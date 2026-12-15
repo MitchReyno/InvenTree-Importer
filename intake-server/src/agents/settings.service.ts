@@ -1,3 +1,9 @@
+import {
+  type HostKeys,
+  applyCredentialChanges,
+  lockVmCredentials,
+  validatePage,
+} from './agent-page.service.ts'
 import { createHash } from 'node:crypto'
 import { lockSettingsSave } from './settings.repository.ts'
 import type { Pool, PoolClient } from 'pg'
@@ -296,26 +302,89 @@ export async function saveAgentSettings(
   pool: Pool,
   binding: CaptureBinding,
   input: AgentSettingsUpdateDto,
+  hostKeys?: HostKeys,
 ): Promise<AgentSettingsDto | AgentSettingsSaveReplayDto> {
   validate('AgentSettingsUpdate', input)
-  checkAgentSettings(input)
+  // PR-D switches credential authority when it removes immediate changes.
+  if (input.credentials !== undefined) {
+    fail('credential_changes_disabled', 422)
+  }
+  return persistSettings(pool, binding, input, hostKeys)
+}
+
+/** Internal page transaction. The public route enables credentials only after the UI cutover. */
+export async function saveAgentPage(
+  pool: Pool,
+  binding: CaptureBinding,
+  input: AgentSettingsUpdateDto,
+) {
+  validate('AgentSettingsUpdate', input)
+  if (input.page_save !== 1) {
+    fail('invalid_agent_settings', 422)
+  }
+  return persistSettings(pool, binding, input)
+}
+
+async function persistSettings(
+  pool: Pool,
+  binding: CaptureBinding,
+  input: AgentSettingsUpdateDto,
+  hostKeys?: HostKeys,
+) {
+  if (!input.page_save) {
+    checkAgentSettings(input)
+  }
   const digest = submittedDigest(input)
   return transaction(pool, async (client) => {
     await lockSettingsScope(client, binding)
-    // Receipts past their age are pruned first, so an idle scope never answers from one.
-    await pruneReceipts(client, binding, (await receiptState(client, binding)).revision)
-    const replay = await priorReceipt(client, binding, input, digest)
+    if (input.page_save) {
+      await lockVmCredentials(client)
+    }
+    const replay = await replayOrCheckRevision(client, binding, input, digest)
     if (replay) {
       return replay
     }
-    if (BigInt(input.expected_revision) < (await receiptState(client, binding)).prunedThrough) {
-      fail('save_outcome_unknown', 409)
+    if (input.page_save) {
+      const previous = await validatePage(client, input, hostKeys)
+      await applyCredentialChanges(client, input, previous)
     }
-    await writeSettings(client, binding, input)
-    await writeReceipt(client, binding, input, digest)
-    await pruneReceipts(client, binding, BigInt(input.expected_revision) + 1n)
-    return readAgentSettings(client, binding)
+    return writePageAndReceipt(client, binding, input, digest)
   })
+}
+
+/** Pruning advances the watermark. Replay still precedes every check of current state. */
+async function replayOrCheckRevision(
+  client: PoolClient,
+  binding: CaptureBinding,
+  input: AgentSettingsUpdateDto,
+  digest: Buffer,
+) {
+  const { revision } = await receiptState(client, binding)
+  await pruneReceipts(client, binding, revision)
+  const replay = await priorReceipt(client, binding, input, digest)
+  if (replay) {
+    return replay
+  }
+  const expected = BigInt(input.expected_revision)
+  if (expected < (await receiptState(client, binding)).prunedThrough) {
+    fail('save_outcome_unknown', 409)
+  }
+  if (input.page_save && expected !== revision) {
+    fail('revision_conflict', 412)
+  }
+  return undefined
+}
+
+async function writePageAndReceipt(
+  client: PoolClient,
+  binding: CaptureBinding,
+  input: AgentSettingsUpdateDto,
+  digest: Buffer,
+) {
+  await writeSettings(client, binding, input)
+  await writeReceipt(client, binding, input, digest)
+  await pruneReceipts(client, binding, BigInt(input.expected_revision) + 1n)
+  return readAgentSettings(client, binding)
 }
 
 /** Writes the settings row under the expected revision and the provider rows with it. */

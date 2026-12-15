@@ -5,6 +5,9 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { request } from 'node:http'
 import { setTimeout as delay } from 'node:timers/promises'
+import { singleProvider } from '#test/support/agent-settings.ts'
+import { saveAgentPage } from './settings.service.ts'
+import { processingFixture } from '#test/support/processing.ts'
 import type { Pool } from 'pg'
 import { createServer } from '#/api/server.ts'
 import { devConfig } from '#/config.ts'
@@ -64,6 +67,7 @@ describe('credential-routes', () => {
     t: TestContext,
     answer: (sent: Sent) => Promise<WorkerCommandAnswer | undefined>,
     profile: ProcessingConfig = processing,
+    pool: Pool = noDatabase,
   ) {
     const app = createServer(config, undefined, discardLog())
     const sent: Sent[] = []
@@ -75,14 +79,13 @@ describe('credential-routes', () => {
         return answer(request)
       },
     }
-    registerAgents(
-      app,
-      noDatabase,
-      profile,
-      async () => ({ statuses: undefined, readAt: new Date() }),
-      { worker, locks: commandLocks(noDatabase) },
-    )
+    const locks = commandLocks(pool)
+    registerAgents(app, pool, profile, async () => ({ statuses: undefined, readAt: new Date() }), {
+      worker,
+      locks,
+    })
     t.after(() => app.close())
+    t.after(() => locks.close())
     return { app, sent }
   }
 
@@ -90,6 +93,404 @@ describe('credential-routes', () => {
     const token = (await app.inject({ url: '/api/v1/bootstrap', headers: host })).json().csrf_token
     return { ...host, origin: config.origin, ...clientLevel, 'x-intake-csrf': token }
   }
+
+  test('Check again keeps a token refusal until the same version passes or is replaced', async (t) => {
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/1', autoStart: false })
+    t.after(() => fixture.dispose())
+    const provider = 'claude'
+    const authentication = 'subscription'
+    const version_id = 'a'.repeat(32)
+    await fixture.db.pool.query(
+      "INSERT INTO agent_credential_observed_default(provider,authentication,version_id,epoch,generation,request_order) VALUES ('claude','subscription',$1,$1,1,1)",
+      [version_id],
+    )
+    await saveAgentPage(fixture.api.pool, fixture.config, {
+      ...singleProvider({
+        expected_revision: '0',
+        selection: { provider, authentication, model: 'sonnet' },
+      }),
+      page_save: 1,
+    })
+    let result: 'accepted' | 'refused' = 'refused'
+    const { app } = server(
+      t,
+      async ({ command }) => {
+        // shared-vm/credentials/credential-command.ts checks the named Claude token without promoting it.
+        assert.deepEqual(command, { provider, kind: 'token', action: 'recheck', version_id })
+        return { provider, outcome: 'rechecked', version_id, result }
+      },
+      fixture.config,
+      fixture.api.pool,
+    )
+    const headers = await commandHeaders(app)
+    const check = async () => {
+      const response = await app.inject({
+        method: 'POST',
+        url: '/api/v1/agents/providers/claude/check',
+        headers,
+        payload: { authentication, version_id },
+      })
+      assert.equal(response.statusCode, 200)
+      return (await app.inject({ url: '/api/v1/agents/readiness', headers })).json()
+    }
+    assert.deepEqual(await check(), {
+      state: 'no_provider_can_run',
+      reasons: { claude: 'refused', codex: 'off' },
+    })
+    result = 'accepted'
+    assert.deepEqual(await check(), { state: 'ready' })
+  })
+
+  test('Check again compares method and version before sending and schedules only that list', async (t) => {
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/1', autoStart: false })
+    t.after(() => fixture.dispose())
+    const version_id = 'a'.repeat(32)
+    const provider = 'claude'
+    const authentication = 'api_key'
+    await fixture.db.pool.query(
+      `INSERT INTO agent_credential_observed_default
+      (provider,authentication,version_id,epoch,generation,request_order)
+      VALUES ('claude','api_key',$1,$1,1,1)`,
+      [version_id],
+    )
+    const { app, sent } = server(
+      t,
+      async ({ command }) => {
+        // shared-vm/credentials/api-key.ts rechecks the exact stored ID and retains the result there.
+        assert.deepEqual(command, { provider, kind: 'key', action: 'recheck', version_id })
+        return {
+          provider,
+          kind: 'key',
+          outcome: 'checked',
+          result: 'refused',
+          version_id,
+          checked_at: new Date().toISOString(),
+          saved_at: new Date().toISOString(),
+        }
+      },
+      fixture.config,
+      fixture.api.pool,
+    )
+    const headers = await commandHeaders(app)
+    const check = (method: string, id: string) =>
+      app.inject({
+        method: 'POST',
+        url: '/api/v1/agents/providers/claude/check',
+        headers,
+        payload: { authentication: method, version_id: id },
+      })
+    assert.equal((await check('subscription', version_id)).statusCode, 409)
+    assert.equal((await check(authentication, 'b'.repeat(32))).json().code, 'credential_changed')
+    assert.equal(sent.length, 0)
+    const answer = await check(authentication, version_id)
+    assert.equal(answer.statusCode, 200)
+    assert.deepEqual(answer.json(), { provider, authentication, version_id, result: 'refused' })
+    assert.equal(sent.length, 1)
+    const requests = await fixture.db.pool.query(
+      'SELECT version_id FROM agent_vm_model_catalog WHERE refresh_requested_at IS NOT NULL',
+    )
+    assert.deepEqual(requests.rows, [{ version_id }])
+  })
+
+  test('readiness ignores a refused API key after a replacement commits during the check', async (t) => {
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/1', autoStart: false })
+    t.after(() => fixture.dispose())
+    const first = 'a'.repeat(32)
+    const second = 'b'.repeat(32)
+    const provider = 'claude'
+    const authentication = 'api_key'
+    for (const id of [first, second]) {
+      await fixture.db.pool.query(
+        `INSERT INTO agent_credential_hold
+        (version_id,provider,authentication,checked_at,expires_at,checked,state)
+        VALUES ($1,'claude','api_key',now(),now()+interval '1 hour','provider','held')`,
+        [id],
+      )
+    }
+    const save = (expected_revision: string, hold_id: string) =>
+      saveAgentPage(fixture.api.pool, fixture.config, {
+        ...singleProvider({
+          expected_revision,
+          selection: { provider, authentication, model: 'sonnet' },
+        }),
+        page_save: 1,
+        credentials: { claude: { api_key: { hold_id } } },
+      })
+    await save('0', first)
+    let replace = false
+    // shared-vm/credentials/credential-command.ts returns only this version's cached check on key status.
+    const { app } = server(
+      t,
+      async ({ command }) => {
+        assert.deepEqual(command, { provider, kind: 'key', action: 'status', version_id: first })
+        if (replace) await save('1', second)
+        return {
+          provider,
+          kind: 'key',
+          outcome: 'checked',
+          result: 'refused',
+          version_id: first,
+          checked_at: new Date().toISOString(),
+          saved_at: new Date().toISOString(),
+        }
+      },
+      fixture.config,
+      fixture.api.pool,
+    )
+    const read = async () =>
+      (await app.inject({ url: '/api/v1/agents/readiness', headers: host })).json()
+    assert.deepEqual(await read(), {
+      state: 'no_provider_can_run',
+      reasons: { claude: 'refused', codex: 'off' },
+    })
+    replace = true
+    assert.deepEqual(await read(), { state: 'ready' })
+  })
+
+  test('a checked key is held once, replayed without a guest call and released without deletion', async (t) => {
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/1', autoStart: false })
+    const version = 'c'.repeat(32)
+    const { app, sent } = server(
+      t,
+      async () => ({
+        provider: 'claude',
+        kind: 'key',
+        outcome: 'held',
+        checked: 'provider',
+        version_id: version,
+        model_count: 7,
+        checked_at: new Date().toISOString(),
+      }),
+      fixture.config,
+      fixture.api.pool,
+    )
+    t.after(() => fixture.dispose())
+    const headers = await commandHeaders(app)
+    const url = '/api/v1/agents/credentials/holds'
+    const payload = {
+      provider: 'claude',
+      authentication: 'api_key',
+      key: 'sk-ant-api03-disposable-fixture',
+      idempotency_key: randomUUID(),
+    }
+    const check = () => app.inject({ method: 'POST', url, headers, payload })
+    const first = await check()
+    assert.equal(first.statusCode, 200)
+    assert.equal(first.json().hold_id, version)
+    assert.equal(first.json().model_count, 7)
+    assert.deepEqual((await check()).json(), first.json())
+    assert.equal(sent.length, 1)
+    const ownerId = (
+      await fixture.db.pool.query<{ owner_id: string }>(
+        'SELECT owner_id FROM agent_credential_owner',
+      )
+    ).rows[0]?.owner_id
+    assert.deepEqual(sent[0]?.command, {
+      provider: 'claude',
+      kind: 'key',
+      action: 'check',
+      key: payload.key,
+      owner_id: ownerId,
+    })
+    const list = await app.inject({ url, headers })
+    assert.deepEqual(list.json(), { holds: [first.json()] })
+    const stored = await fixture.db.pool.query('SELECT * FROM agent_credential_hold')
+    assert.equal(stored.rows.length, 1)
+    assert.equal(stored.rows[0].state, 'held')
+    assert.ok(!JSON.stringify([first.json(), stored.rows]).includes(payload.key))
+    const released = await app.inject({
+      method: 'POST',
+      url: url + '/release',
+      headers,
+      payload: { hold_id: version, idempotency_key: randomUUID() },
+    })
+    assert.equal(released.statusCode, 200)
+    assert.equal(
+      (await fixture.db.pool.query('SELECT state FROM agent_credential_hold')).rows[0].state,
+      'released',
+    )
+    assert.deepEqual((await app.inject({ url, headers })).json(), { holds: [] })
+    assert.equal(sent.length, 1)
+  })
+
+  test('checks refuse bad shapes, refusals and outdated guests without recording holds', async (t) => {
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/1', autoStart: false })
+    const replies: WorkerCommandAnswer[] = [
+      { provider: 'claude', outcome: 'guest_outdated' },
+      { provider: 'claude', outcome: 'refused' },
+    ]
+    const { app, sent } = server(t, async () => replies.shift(), fixture.config, fixture.api.pool)
+    t.after(() => fixture.dispose())
+    const headers = await commandHeaders(app)
+    const url = '/api/v1/agents/credentials/holds'
+    const check = (token: string) =>
+      app.inject({
+        method: 'POST',
+        url,
+        headers,
+        payload: {
+          provider: 'claude',
+          authentication: 'subscription',
+          token,
+          idempotency_key: randomUUID(),
+        },
+      })
+    const wrong = await check('sk-ant-api03-wrong-credential-type')
+    assert.equal(wrong.statusCode, 400)
+    assert.equal(sent.length, 0)
+    const token = 'sk-ant-oat01-check-fixture-only'
+    for (const [status, code] of [
+      [503, 'credential_guest_outdated'],
+      [422, 'credential_refused'],
+    ]) {
+      const answer = await check(token)
+      assert.equal(answer.statusCode, status)
+      assert.equal(answer.json().code, code)
+      assert.ok(!answer.body.includes(token))
+    }
+    assert.equal(sent.length, 2)
+    assert.deepEqual((await fixture.db.pool.query('SELECT * FROM agent_credential_hold')).rows, [])
+    assert.deepEqual(
+      (
+        await fixture.db.pool.query(
+          "SELECT * FROM idempotency_record WHERE action='agent_credential'",
+        )
+      ).rows,
+      [],
+    )
+  })
+
+  test('a fifth check cannot displace a live draft and an expired hold frees capacity', async (t) => {
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/1', autoStart: false })
+    let count = 0
+    const { app, sent } = server(
+      t,
+      async () => ({
+        provider: 'codex',
+        kind: 'key',
+        outcome: 'held',
+        version_id: String(++count).padStart(32, '0'),
+        checked: 'provider',
+        checked_at: new Date().toISOString(),
+        model_count: 2,
+      }),
+      fixture.config,
+      fixture.api.pool,
+    )
+    t.after(() => fixture.dispose())
+    const headers = await commandHeaders(app)
+    const url = '/api/v1/agents/credentials/holds'
+    const check = (idempotency_key: string, key = 'sk-proj-disposable-key') =>
+      app.inject({
+        method: 'POST',
+        url,
+        headers,
+        payload: {
+          provider: 'codex',
+          authentication: 'api_key',
+          key,
+          idempotency_key,
+        },
+      })
+    const firstKey = randomUUID()
+    const first = await check(firstKey)
+    assert.equal(first.statusCode, 200)
+    for (let i = 1; i < 4; i++) {
+      assert.equal((await check(randomUUID())).statusCode, 200)
+    }
+    assert.deepEqual((await check(firstKey)).json(), first.json())
+    assert.equal((await check(firstKey, 'sk-proj-different-key')).json().code, 'payload_conflict')
+    assert.equal((await check(randomUUID())).json().code, 'credential_hold_limit')
+    assert.equal(sent.length, 4)
+    await fixture.db.pool.query(
+      "UPDATE agent_credential_hold SET checked_at=now()-interval '2 hours',expires_at=now()-interval '1 hour' WHERE version_id=$1",
+      [first.json().hold_id],
+    )
+    assert.equal((await check(randomUUID())).statusCode, 200)
+    const list = (await app.inject({ url, headers })).json()
+    assert.equal(list.holds.length, 4)
+    assert.ok(!JSON.stringify(list).includes(first.json().hold_id))
+    assert.equal(sent.length, 5)
+  })
+
+  test('Codex completion reuses one hold across polls and never retains a device code', async (t) => {
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/1', autoStart: false })
+    const version = 'd'.repeat(32)
+    const completed: WorkerCommandAnswer = {
+      provider: 'codex',
+      outcome: 'held',
+      version_id: version,
+    }
+    // shared-vm/credentials/codex-login.ts keeps completion until its deadline. Another poll
+    // can return that ID after this page has released the credential.
+    const replies = [pending, pending, completed, completed, completed]
+    const { app, sent } = server(t, async () => replies.shift(), fixture.config, fixture.api.pool)
+    t.after(() => fixture.dispose())
+    const headers = await commandHeaders(app)
+    const url = '/api/v1/agents/credentials/holds/codex'
+    const startKey = randomUUID()
+    const start = () =>
+      app.inject({
+        method: 'POST',
+        url,
+        headers,
+        payload: { action: 'start', idempotency_key: startKey },
+      })
+    const started = await start()
+    assert.deepEqual(started.json(), {
+      state: 'pending',
+      login_id: loginId,
+      verification_url: pending.verification_url,
+    })
+    assert.deepEqual((await start()).json(), started.json())
+    const poll = () =>
+      app.inject({
+        method: 'POST',
+        url: url + '/status',
+        headers,
+        payload: { login_id: loginId, idempotency_key: randomUUID() },
+      })
+    assert.equal((await poll()).json().user_code, pending.user_code)
+    const held = (await poll()).json()
+    assert.equal(held.state, 'held')
+    assert.equal(held.hold.hold_id, version)
+    assert.equal(held.hold.authentication, 'subscription')
+    assert.deepEqual((await poll()).json(), held)
+    assert.deepEqual(
+      sent.map((s) => s.command.action),
+      ['start_sign_in_hold', 'poll_sign_in_hold', 'poll_sign_in_hold', 'poll_sign_in_hold'],
+    )
+    const receipts = await fixture.db.pool.query(
+      "SELECT response_bytes FROM idempotency_record WHERE action='agent_credential'",
+    )
+    assert.equal(receipts.rows.length, 1)
+    assert.ok(!receipts.rows[0].response_bytes.toString().includes(pending.user_code))
+    assert.equal(
+      (await fixture.db.pool.query('SELECT * FROM agent_credential_hold')).rows.length,
+      1,
+    )
+    await fixture.db.pool.query(`INSERT INTO agent_credential_hold
+      (version_id,provider,authentication,checked_at,expires_at,checked,state)
+      SELECT repeat(n::text,32),'codex','subscription',now(),now()+interval '1 hour','provider','held'
+      FROM generate_series(1,3) AS n`)
+    assert.deepEqual((await start()).json(), started.json())
+    const fifth = await app.inject({
+      method: 'POST',
+      url,
+      headers,
+      payload: { action: 'start', idempotency_key: randomUUID() },
+    })
+    assert.equal(fifth.json().code, 'credential_hold_limit')
+    assert.equal(sent.length, 4)
+    const release = await app.inject({
+      method: 'POST',
+      url: '/api/v1/agents/credentials/holds/release',
+      headers,
+      payload: { hold_id: version, idempotency_key: randomUUID() },
+    })
+    assert.equal(release.statusCode, 200)
+    assert.equal((await poll()).json().code, 'credential_hold_unavailable')
+  })
 
   test("Claude's revision read is a GET that asks the guest and changes nothing", async (t) => {
     const { app, sent } = server(t, async () => ({
@@ -254,7 +655,11 @@ describe('credential-routes', () => {
     async (t) => {
       const { app } = server(t, async () => {
         await delay(11_500)
-        return { provider: 'codex', outcome: 'connected' }
+        return {
+          provider: 'codex',
+          outcome: 'connected',
+          default: { epoch: 'e'.repeat(32), generation: 1, version_id: 'a'.repeat(32) },
+        }
       })
       const headers = await commandHeaders(app)
       await app.listen({ host: '127.0.0.1', port: 0 })

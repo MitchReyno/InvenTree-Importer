@@ -1526,3 +1526,375 @@ The impact pass follows key existence through both HTTP and CLI awaits, error cl
 Review of 4c3322b92 accepted the bounded-filtering assessment but found the shared Claude projection newly copied malformed capabilities into subscription replies. The paired regression reproduced a literal synthetic token in the raw reply. Subscription reads now run the same catalogue normalizer in the guest before framing. Capability, effort and effort-level scalars are refused with only malformed; valid subscription lists still pass. This fixes the newly introduced projection regression; pre-existing reflection through valid subscription metadata remains #869.
 
 The impact pass follows shared trimming into both key and subscription readers and their paired response framing. The normalizer is reused rather than duplicating field rules; missing/null capabilities and ordinary supported effort levels keep their established meaning. The adversarial pass supplies the token at each malformed nesting level and checks the actual bridge answer, not a later host normalization error.
+
+### PR-C work in progress
+
+The legacy command path bounded the guest wait but not all pool, lock and receipt work (#475). The new tests cover blocked receipt inserts and late checkouts on either side of a guest answer. The page path keeps the scope lock before the credential lock. The public marker still refuses credential edits during the staged rollout. Transaction tests exercise the internal path including replay after a retired version has been deleted.
+
+Dispatch selects the version at lane acquisition. The sealed input still owns provider, authentication and model. An explicit removal must never select the guest default.
+
+Open decision for cleanup: a database lock cannot identify a version owned by a different database using the same guest. Confirm the pairing boundary before enabling deletion of unrecognised versions.
+
+### PR-C dispatch, status and cleanup
+
+The coordinator resolves the selected credential after admission to the startup gate. A removed credential now waits for login before any lane request. A missing mount keeps the same pre-command failure as PR-A2. The slot transaction records the mounted identity per attempt and turn to match the failure's turn number, including after a rotation. Readiness compares each fact against a snapshot taken after the guest reads. The historical card line remains subscription-only.
+
+The worker assigns request order before sending, reserving a range per worker start. Generation orders observations inside one epoch. A new epoch uses request order. Host workers report two presence booleans on the signed status channel. PR-C retains the previous Check again shapes for the current page, resolving PM-7. The PR-D switch removes them.
+
+Cleanup lists without the credential lock and rechecks selections, expiry and retirement under it. A missing version still receives the idempotent delete, even on a retry after a lost answer. The separate decision on versions whose ownership is unknown remains open.
+
+### PR-C status, checks and reconnects
+
+The agreed review covers tasks 4–6. Reproducible failures, credential exposure or incorrect selection, unsafe cleanup, partial saves or incorrect replay, existing client regressions, wrong readiness and absent required tests block release.
+
+The optional credentials query keeps the original status response for existing clients. The page can request version IDs and the last check of each API key. A replacement during a status read discards the earlier answer. The signed-in and disconnected Codex command replies now carry the observed default. Claude token checks need their own recorded result because the ordinary token status only reports presence. Readiness uses the latest completed explicit check for the selected ID.
+
+A reconnect after the rate limit but during a long cleanup pass used to be lost. It now queues one follow-up. The worker cancels outstanding cleanup commands on shutdown so that waiting for a guest cannot hold up the bridge shutdown.
+
+### PR-C multi-database ownership (2026-12-15)
+
+On 2026-12-15 Mitch approved multiple intake databases sharing one agent VM, with clean-up restricted to the owning database (superseding the open decision above). No database may delete unknown versions based only on age, nor delete a shared imported/legacy default.
+
+Design updates folded into `design.md`, `specs/shared-vm-execution/spec.md`, `tasks.md` and `proposal.md`:
+
+- Migration `0077` adds immutable singleton `agent_credential_owner(owner_id uuid)` (regenerated on isolated test-database clones, matching `media_store_identity`).
+- Check (`claude` token, `claude`/`codex` key) and Codex hold (`start_sign_in_hold`, `poll_sign_in_hold`, `cancel_sign_in_hold`) commands carry `owner_id`. The guest persists `owner_id` on `<version_id>.json`, across `complete_login` intent/crash recovery and `completed` login entries, and in `checks/<version_id>/owner` for API-key delete retries. Imported, legacy and pre-ownership versions have `owner_id: null`.
+- `list` reports each version's `owner_id`. `delete` replaces `in_use_row_exists` with `owner_id`. The guest refuses `is_default` and `not_owned` (including `null` and foreign UUIDs), revalidating under the store lock.
+- Server clean-up deletes only its own `agent_credential_hold` rows and listed versions with `owner_id === thisDb` past 1 hour (lost check/sign-in replies), without inserting rows for listed versions. `retireCredential` only retires previously `selected` rows and never synthesises an `imported` retirement row for a shared default.
+- Reconciled `#475`: PR-C closes `#475` (task 4.5) because PR-C already bounds pool, lock and receipt writes on both the new and legacy credential command paths and removes that issue's TODO marker.
+
+### PR-C pre-review impact and adversarial pass (2026-12-15)
+
+Merged `origin/main` through `d59eb6fbe` (`#870` clock rule, `#897` `slots.ts` -> `slots.service.ts` rename). Wired injected `Clock` through `credential-receipt.service.ts`, `credential-cleanup.service.ts`, `credential-holds.service.ts`, `provider-check.service.ts`, `credential-commands.ts`, `routes.ts`, `main.ts` and `session-worker-main.ts`.
+
+**Impact check:** traced all readers and callers of `agent_credential_owner`, `owner_id` across guest command decoders/runners/stores (`credential-command.ts`, `credential-versions.ts`, `api-key.ts`, `codex-login.ts`, `credential-intent.ts`), server hold/cleanup/page/status/readiness/catalogue services, `grants.ts`, `table-ownership.json` and the isolated test-DB cloner (`tests/support/database.ts`). Verified `retireCredential` only retires previously selected database-owned rows and never synthesises an `imported` row for a shared default.
+
+**Adversarial pass:** tested two isolated databases sharing both a simulated guest and a real `VersionStore` guest: active foreign versions >1h survive cleanup; owned lost check replies survive <1h and are reclaimed only by the owning database >1h; unowned/imported/shared default versions survive even after one database moves off the default; guest `delete` refuses `is_default` and `not_owned` before `keeper.retire`; interrupted API-key delete retries verify ownership via `checks/<id>/owner` while refusing a foreign owner; Codex pending, completed and crash-recovered logins isolate `owner_id`; saves racing cleanup `list`, 10m retirement grace with keeper `in_use`, and guest resets settling `deleting` rows all hold. Verified 2,000 randomized seeds on `credential-sequence.test.ts` (including shared default, foreign active version, and owned lost-check orphans), 1,275 intake unit/policy tests, 407 contracts tests, targeted PG/functional tests, typecheck, readability/clock lint, test placement, contracts:check and data-ownership check.
+
+### PR-C review 1 (55ef08332) and impact before review 2 (2026-12-15)
+
+Independent read-only review of `55ef08332` returned `CHANGES_REQUESTED` with 3 Important findings, 1 Minor finding, and 1 Nitpick:
+
+| # | Severity | Finding | Resolution |
+| --- | --- | --- | --- |
+| 1 | Important | Stale `agent_vm_model_catalog.reading_since` was not cleared on worker startup (`versionPass()` did not call `clearStaleReads`), leaving `state: 'reading'` stuck and blocking `pruneVersionRows` and `removeOldTombstones`. | Added `clearStaleVersionReads(pool)` in `vm-catalog.repository.ts`, called in `model-catalog/worker.ts` before `versionPass()`. |
+| 2 | Important | `projectVersion` (`vm-catalog.service.ts`) did not emit `failure: 'signed_out'` + `attemptedAt` when the selected version (or observed default) is `null`. | Added optional `at?: Date` to `CredentialResolution` (`credential-holds.repository.ts`) populated from `in_use.updated_at` / `default.observed_at`, and emitted `failure: 'signed_out'` + `attemptedAt` when `versionId === null`. |
+| 3 | Important | `credential-commands.ts` (still on `clock-rule.json` `legacy`) used `systemClock` in `commandLocks` and global `performance.now()` in `commandDeadline`/`budgetLeft`, mixing clocks with `context.clock`. | Passed `clock: Pick<Clock, 'now'>` into `commandLocks`, `commandDeadline`, and `budgetLeft`, updated all callers (`credential-routes.ts`, `credential-holds.service.ts`, `provider-check.service.ts`, `main.ts`, and tests), and removed `src/agents/credential-commands.ts` from `intake-server/clock-rule.json`'s `legacy` list. |
+| 4 | Minor | `vm-catalog.service.ts` used positional `Parameters<typeof settleVersionRead>[2]`. | Exported `VersionReadResult` from `vm-catalog.repository.ts` and used it directly. |
+| 5 | Nitpick | `codex-login.ts` returns `'deleted'` early when `!info.present` without calling `keeper.release`. | Left as-is: consistent with `deleteKey` not sending unknown IDs to keeper, and a missing version has no active keeper state. |
+
+**Impact check:** searched all callers of `commandLocks`, `commandDeadline`, `budgetLeft`, `resolveCredentialForScope`, `clearStaleVersionReads`, and `projectVersion`. All production and test callers now pass the injected clock consistently; `clock-legacy.test.cjs` confirms the legacy shrink is valid. Verified `clearStaleVersionReads` clears only `reading_since` on `agent_vm_model_catalog` for the worker's `vm_host` before the first `versionPass()`, preserving cached `models_json`, `last_error`, and `tombstone_at`. Verified `projectVersion` preserves existing list rows when a selected version is present and only projects `signed_out` with `attemptedAt` when `versionId === null`.
+
+**Adversarial pass:** added targeted PG regression in `vm-catalog.integration.test.ts` that seeds a stale `reading_since` on a version row before starting the worker (confirming startup clears it without waiting for a read) and sets an explicit `none` / `null` selection (confirming `projectVersion` returns `state: 'empty'`, `failure: 'signed_out'`, and `attemptedAt` matching the removal timestamp). Checked `budgetLeft` and `commandLocks` with a fake/injected clock so `commandDeadline`, lock timeouts, `budgetLeft`, and `credentialReceipt` all share one monotonic clock source. Verified formatting, typecheck, readability/clock lint, test placement, contracts:check, data-ownership, `clock-legacy.test.cjs`, `pnpm test:intake` (1,275 intake + contracts/test-kit/media-decoder), 2,000-seed `credential-sequence.test.ts`, and 30 targeted PG tests across `vm-catalog`, `credential-commands`, `credential-routes`, and `credential-cleanup`.
+
+### PR-C review 2 (b162b83a2) and the merge of `origin/main` (2026-12-15)
+
+Independent read-only review of `b162b83a2` returned `CLEAN`, with one nitpick: the round 1 table named `clearStaleVersionReads(pool, vmHost)`, and the function takes only the pool. The table is corrected.
+
+`origin/main` then moved ten commits, to `eca4ab329`: the services and repositories split and its enforcement (#894, #905), the process-wide clock (#895, #903), the processing folders (#907, #912) and four plan or test changes. Ten files conflicted. Each resolution keeps PR-C's behaviour on main's file names and repository functions; the credential-command advisory lock now calls `tryLockCredentialCommand` and `unlockCredentialCommand` inside the same deadline as before.
+
+Main's new rules also applied to PR-C code that merged without a conflict:
+
+| Rule | What changed |
+| --- | --- |
+| Renamed modules | Eleven PR-C files imported modules by their earlier names (`settings.ts`, `credential-commands.ts`, `provider-status.ts`, `sign-in-failures.ts`, `model-catalog/store.ts`, `worker.ts`, `api.ts`). They import the `*.service.ts` files. The plan's file references follow. |
+| A repository writes only parameters or named storage shapes | The services pass every hold state (`held`, `released`, `adopted`, `retired`, `deleting`, `deleted`). `claimDeletions` takes the mark for a row still held and keeps every other row's own (`CASE` on the row's state). `observeDefault` keeps the higher request order with a `CASE` between the row's value and the inserted one. `agent_token_check.singleton` gets `DEFAULT true` in migration `0077`, as `history_identity` has, and the insert no longer writes it. `markReleased` is `releaseLiveHold`. |
+| Read the process-wide `clock`; add no clock parameter | Round 1 had threaded an injected `Clock` through the credential commands, holds, receipt and clean-up services and the agents routes, under the rule of that day. They now import `clock`. `CredentialCommandContext` has no `clock`, `registerAgents` takes no clock, and `credential-commands.service.ts` stays off `clock-rule.json`'s `legacy` list. |
+
+Migration `0077` is new in this PR and has been applied only to disposable test databases, so adding the default changes no applied migration.
+
+**Impact check.** Search used: `commandLocks(`, `commandDeadline(`, `budgetLeft(`, `beforeCredentialDeadline(`, `credentialReceipt(`, `scheduleCleanup(`, `requestCleanup(`, `registerAgents(`, `insertHold(`, `markReleased(`, `adoptHold(`, `retireCredential(`, `claimDeletions(`, `finishDeletion(` and `recordTokenCheck(` across `intake-server/src` and `intake-server/tests`. Every caller is updated: `main.ts`, `session-worker-main.ts`, `routes.ts`, `credential-routes.ts`, `provider-check.service.ts`, `credential-holds.service.ts`, `agent-page.service.ts`, `credential-cleanup.service.ts` and their tests.
+
+- **Readers.** `registerAgents` used to skip the clean-up request and the credential routes when no clock was passed. The web entry point always passed one, so production is unchanged; a test that registers the routes on a VM profile now needs a clock installed, and the credential tests install one.
+- **Siblings.** The four other statements in PR-C's repositories that bound a state inside the repository (`released`, `adopted`, `retired`, `deleting`) follow the same rule as the two the check reported, although the check cannot see a bound array.
+- **Order.** The clock install import stays the first import of `session-worker-main.ts`. No read moved within its function.
+- **State.** No stored field's meaning, setter, clearer or reader changed. The three rewritten statements write the same values as before for every row.
+
+**Adversarial pass.** Tried each rewritten statement against the cases its old form handled. `claimDeletions`: a held row is marked expired, a released, retired or deleting row keeps its mark, and an adopted row is still not claimed, since the `CASE` reads the row's state before the update. `observeDefault`: a reply with a newer generation and an older request order still stores the version and keeps the higher order. `recordTokenCheck`: the first insert takes the default key and a later one still conflicts on it. Tried the clock conversion against a test that mocks only `Date`: the clean-up scheduler test installs a clock whose monotonic reading follows the mocked `Date`, as it passed one before. Found nothing further.
+
+**Stale test found by the targeted runs.** `agent-settings.integration.test.ts` still compared `credentialResolutions` rows without the `at` column that round 1's second fix added, so its late-default test failed at `b162b83a2` too; round 2's targeted runs had not included that file. The test now checks `at` is a timestamp and compares the rest. In the fast suite two `raw-output` tests failed once under machine load and passed on a re-run, as #777 records.
+
+### PR-C review 3 (a2dbe5085) and impact before review 4 (2026-12-15)
+
+Independent read-only review of `a2dbe5085` returned `CHANGES_REQUESTED` with four Important findings, all in PR-C's own code, and one out-of-scope Minor.
+
+| # | Severity | Finding | Resolution |
+| --- | --- | --- | --- |
+| 1 | Important | A refresh on a VM profile with no version known writes a scope-level request. The versioned worker reads only version rows, so the request stayed and the list showed `reading` without end. | The versioned worker clears the scope's refresh requests each pass (`clearScopeRequests`) and the scope's unfinished reads at startup. The request path is unchanged: `main`'s functional tests still run the scope-level worker under a VM profile until task 9 removes that path, so the API cannot refuse the request. Decision 6 says so. |
+| 2 | Important | `observeDefault` still worked out the request-order mark in the repository; the `CASE` was `greatest` respelled. | `credential-default.service.ts` decides under a row lock: insert when the kind has no row, else lock the row, compare, and replace with the higher order. The repository holds three plain statements. |
+| 3 | Important | The repository's `settleVersionRead` decided that `not_listed` clears the list and other failures keep it. | The service's `settleVersionRead` chooses between `storeVersionList` (a list, or the provider listing none) and `storeVersionFailure` (attempt fields only). Both keep the `read_seq` fence. |
+| 4 | Important | The versioned pass and `readVersion` read time from the worker's `now` callback, and the signed-out status used `new Date()`. | They read `clock.wallNow()`. `readVersion` takes no clock argument. |
+| 5 | Minor, out of scope | `shared-vm/api-key.ts` computes a version's age with `Date.now()`. | Already on `main` (`eca4ab329`, line 307) in a module the clock work has not converted; left for that conversion. |
+
+Findings 2 and 3 are the class the merge's own written-values pass was meant to close. That pass relied on the ownership check plus a search for bound state literals; it did not read each statement for a decision made in SQL.
+
+**Impact check.** Searches used, over the lines PR-C adds to production code against `main`: `new Date()`, `Date.now(`, `performance.now(`, a `now` callback or `Clock` parameter; and in PR-C's four repositories `CASE`, `greatest`, `least(`, `coalesce`, `||` and arithmetic on a column; and SQL keywords in PR-C's new services.
+
+- **Clock siblings.** Two matches, `shared-vm/api-key.ts` and `coordinator.ts`'s `bridgeStatus(status, Date.now())`; both lines are on `main` and only re-indented here.
+- **Repository siblings.** Two matches remain: `claimDeletions`' `CASE`, which applies the service's mark to a still-held row and otherwise keeps the row's own (the reviewer judged it a valid preservation shape), and `read_seq+1`, a counter. No SQL in a PR-C service.
+- **Readers.** `observeDefault` callers (`session-worker-main.ts` and three test files) import the service. `settleVersionRead`'s callers are `readVersion` and one test. `readVersion`'s only caller is the versioned pass.
+- **Order and state.** The observed default is still set by each guest answer and never cleared; the acceptance rule is the same, now evaluated on a locked row instead of inside one statement. A scope row's `refresh_requested_at` gains one clearer, the versioned worker's pass; its `reading_since` gains the same worker's startup. Neither is set by that worker.
+
+**Adversarial pass.** Observed default: two first observations of a kind at once (one inserts, the other waits on the conflict, then locks and compares); a late reply with an older generation in the same epoch (dropped, mark unchanged, as before); a newer generation with an older request order (taken, higher order kept); a new epoch with an older order (dropped). Settlement: a late failure after a newer read began (the `read_seq` fence drops it in both statements); `not_listed` after a stored list (cleared); a timeout after a stored list (kept). Scope requests: a first attempt at fixing finding 1 in the API, by never serving a scope row on a VM profile, failed nineteen of `main`'s functional tests and was withdrawn; the worker-side fix leaves them passing. A refresh while the worker is stopped shows `reading` until the worker next runs, as a scope request always has. Found nothing further.
+
+### PR-C review 4 (e8b0b790c) and impact before review 5 (2026-12-15)
+
+Independent read-only review of `e8b0b790c` confirmed round 3's fixes 2 to 4 and returned `CHANGES_REQUESTED` with four Important findings.
+
+| # | Severity | Finding | Resolution |
+| --- | --- | --- | --- |
+| 1 | Important | Round 3's fix cleared a scope request without asking the guest, so an outdated guest was never recorded as such (shared-VM scenario "A guest catalogue from before this change"). | The versioned worker answers a scope request with default discovery (`discoverDefaults`): the guest's `list` answer records the observed default; a failure is stored on the scope's row with its code. `clearScopeRequests` is gone. |
+| 2 | Important | An invalidating refresh from today's dialogs read the old version again and left its list unmarked when the guest's answer to the change was lost. | With a version known, an invalidating refresh also writes the scope request, so the worker asks the guest for its default at once, and the receipt says the list is stale. The window while the VM is unreachable is recorded under "Risks and open decisions"; task 9 removes the dialogs. |
+| 3 | Important | A restore copied `agent_credential_owner`, so a restored copy sharing its source's VM could delete versions the source created after the archive. | The restore gives the database a new owner ID in the transaction that replaces the history identity. The limit this leaves (a replacing restore keeps versions it can no longer delete) is recorded under "Risks and open decisions". |
+| 4 | Important | A Codex delete retry that found the version's files gone answered `deleted` without the keeper's release, leaving the retirement journaled. Round 1 had left this as a nitpick. | The absent case retires and releases in the keeper before answering, as the Claude delete does. |
+
+**Impact check.** Searches used: `deleteVersion(` and `keeper.release(` across `shared-vm/` for the delete paths; `refresh_requested_at` writers and readers; `agent_credential_owner` across `src`, `tests` and `migrations`; `replaceHistoryIdentity(` for other places a database takes a new identity.
+
+- **Siblings.** The Claude token and API-key deletes already reach `keeper.release` for an absent version (`credential-command.ts` `deleteVersion`). Restore is the only caller of `replaceHistoryIdentity`; test clones already renew the owner ID (`tests/support/database.ts`).
+- **Readers.** A scope row can now carry a discovery failure while the worker is versioned. `readModelCatalog` prefers a version row, so the scope row shows only for a kind with no observation, which is the outdated or unreachable case it describes.
+- **Order.** Discovery runs before the versioned pass in the same round, so a default it records is read in that round.
+- **State.** Scope row `reading_since` is now set by discovery (`beginCatalogRead`) and cleared by its success, its failure, or the next worker start. `refresh_requested_at` is cleared by `beginCatalogRead`, as in the scope-level worker. `agent_credential_owner.owner_id` gains one setter, the restore.
+
+**Adversarial pass.** Discovery: a guest that is outdated, then updated (failure shown, then the list); a refresh made during a discovery (cleared with it; the discovery had just run); the worker stopping mid-discovery (the row's `reading_since` is cleared at the next start). Invalidation: the worker's read of the old version failing while the default moves (the earlier list is marked stale); the synthetic profile, whose scope-level worker serves the added request as before. Restore: the immutability trigger is disabled and enabled inside the restore's transaction, and the functional restore test passes as the restoring role. Codex delete: a retry for an absent version a run still holds answers `in_use`. Found the two limits recorded above and nothing further.
+
+### Second merge of `origin/main` (2026-12-15)
+
+`origin/main` moved to `eac5b4782`: the shared-VM files are grouped into `credentials/`, `turns/` and `evidence/` (#914), and the services and repositories change is archived (#916). Four files conflicted, each on an import or a file name: `coordinator.ts`, `shared-vm-credential-command.functional.test.ts`, `tests/support/vm-lanes.ts` and the agents `ARCHITECTURE.md`. Eight PR-C files that merged cleanly still imported `shared-vm/credential-command.ts` or `shared-vm/credential-versions.ts`; they import from `shared-vm/credentials/`. The plan's file references follow. No behaviour changed.
+
+### PR-C review 5 (8622e8ea0) and impact before review 6 (2026-12-15)
+
+Independent read-only review of `8622e8ea0` confirmed round 4's restore and Codex delete fixes and returned `CHANGES_REQUESTED` with three Important findings.
+
+| # | Severity | Finding | Resolution |
+| --- | --- | --- | --- |
+| 1 | Important | A VM turn put back unsent by the send gate kept its `agent_attempt_credential` row. The retry uses the same turn number, so its insert failed on the primary key before dispatch. | `requeueUnstartedTurn` deletes that turn's row in the transaction that rewinds the turn count (`forgetCredentialTurn`); the session role may delete from the table. The send-gate test mounts a version on each claim and checks the retry records its own. |
+| 2 | Important | Default discovery cleared a request made after it started, could overlap with a second round, and treated a guest busy with a credential command as a failed read. | See the rule below. |
+| 3 | Important | PR-C changed the credential command's message shapes (an owner ID in requests, the default in answers) under the greeting `bench-credential-command/2`, which a guest built before PR-C also sends. | The greeting is `/3`. `/1` and `/2` are both refused as outdated at the connection, before any command is sent. |
+
+**Not converging on one class.** Rounds 3, 4 and 5 each found a case in how the versioned worker treats a scope-level refresh request: left standing, then cleared without asking the guest, then cleared without a fence. The cases share one rule, which the scope-level worker already follows: **a round answers only the request it started from, and one runs at a time**. Discovery now follows that rule through the same `refresh_seq` fence (`endCatalogDiscovery`, and `recordCatalogFailure` as before), a single in-flight discovery per worker, and a deferred request when the guest answers busy. The rule is tested directly: a refresh and a second round arriving during a discovery, and a busy guest, each leave the request to be asked again.
+
+**Impact check.** Searches used: `agent_attempt_credential` writers and readers; `updateTurnCount(` for other places a turn number is rewound; `COMMAND_PROTOCOL` and the greeting string across the repository; `refresh_requested_at` and `reading_since` writers.
+
+- **Siblings.** `requeueUnstartedTurn` is the only caller that lowers a turn count; the startup-timeout put-back keeps the turn counted and so keeps its row. The status and catalogue greetings already changed with their shapes in PR-A and PR-B.
+- **Readers.** Readiness reads the latest credential turn per version; a put-back turn no longer appears there as mounted. The API-to-worker channel's label `bench-credential-command/1` is a key-derivation label, not this greeting, and is unchanged.
+- **State.** `agent_attempt_credential` gains a clearer (the put-back). Scope row `reading_since` is cleared by each of discovery's three endings; `refresh_requested_at` only by the ending that answers the request the discovery started from.
+
+**Adversarial pass.** Put-back: a turn put back twice in a row (each rewind deletes the row the claim before it wrote); a put-back of a turn that mounted nothing (the delete matches no row). Discovery: a request during a discovery; two rounds at once; a busy guest; the worker stopping while a second round waits its turn (it runs and returns on the stop signal). Greeting: a `/1` or `/2` guest connecting to this worker is refused and reads as outdated (the functional test sends both greetings). The other direction, a new guest with a worker from before PR-C, was not tried. Found nothing further.
+
+### PR-C review 6 (c75483621) and impact before review 7 (2026-12-15)
+
+Independent read-only review of `c75483621` confirmed round 5's three fixes and returned `CHANGES_REQUESTED` with four Important findings and one out-of-scope Minor.
+
+| # | Severity | Finding | Resolution |
+| --- | --- | --- | --- |
+| 1 | Important | Today's Codex dialog, whose first poll names no login, could read a held sign-in's device code and then cancel it, from this database or another. | A pending sign-in answers only its own flow: hold actions from the owning database reach a held sign-in, and today's `status` and `cancel` reach only a sign-in today's dialog started. |
+| 2 | Important | Once a default was observed, the catalogue's answer came from the version projection alone and hid a discovery that was outstanding or had failed. | `withDiscovery` (below). A successful discovery clears the scope row's failure. |
+| 3 | Important | Each round that arrived during a discovery queued its own scan; `idle()` and `close()` did not wait for discovery, and a queued scan could start after the stop signal. | One discovery runs and rounds that arrive meanwhile share one follow-up. Discovery checks the stop signal before it starts and is part of `idle()` and the bounded `close()`. |
+| 4 | Important | The API chose the versioned store by the catalogue route, which the synthetic guest profile shares, while its worker reads by scope. | The API uses `vmAgentProfile`, the worker's own test. |
+| 5 | Minor, out of scope | The outdated-greeting test took its greetings from the production list. | It names both greetings literally. Fresh coordinator state per greeting is not added. |
+
+**The scope-request class, fourth round.** Findings 2 and 3 are in the same area as one finding in each of rounds 3 to 5. Round 5's rule covered when a request is answered; it did not cover what the catalogue shows meanwhile, or how many discoveries wait. The rule is now stated whole and tested directly in `vm-catalog.integration.test.ts`:
+
+- On a VM agent profile the scope's row carries only default discovery, its request and its outcome. The version rows carry lists and their reads.
+- One discovery runs at a time, with at most one follow-up, and none starts after the stop signal.
+- A discovery answers only the request it started from. A busy guest answers nothing.
+- The catalogue shows a discovery that is outstanding as a read in progress, and a stored list as unconfirmed while one is outstanding. It shows a failed discovery when that is later than the version's own attempt.
+
+If a further round finds this class again, the alternative is to move discovery's request and outcome onto the observed-default row and stop using scope rows on VM profiles, which means rewriting `main`'s scope-level worker tests that run under a VM profile.
+
+**Impact check.** Searches used: `catalogRoute(` and `vmAgentProfile(` across `model-catalog/` and `session-worker-main.ts`; `performPending` callers and `promote` readers in `codex-login.ts`; `discovering`, `running` and `polling` in the worker.
+
+- **Siblings.** `catalogRoute` still decides the view's `read_in` and the readers, where the synthetic profile's guest route is right. `requestForVersion` in the worker already branches on `options.versioned`.
+- **Readers.** `performPending` is reached by every action while a sign-in is pending; the catalogue read and status checks read `pending?.promote` and are unchanged.
+- **State.** The scope row's `failure` gains a clearer, a successful discovery. No field is added.
+
+**Adversarial pass.** Codex: today's `status` with and without the login ID, and `cancel`, against a held sign-in (refused, no device code); hold actions against a sign-in today's dialog started (refused); an expired sign-in of either flow (ended by any action, as before). Projection: an outstanding discovery over a signed-out default, over a version with a list, and a failure older than the version's attempt (not shown). Scheduling: a burst of five rounds during one discovery (two discoveries in all); closing during a discovery with another round waiting (no second discovery). Profile: a synthetic-profile refresh with a default observed writes the scope row only. Found nothing further.
+
+### Third merge of `origin/main` (2026-12-15)
+
+`origin/main` moved to `42f72d969`: logging and the server modules read the process-wide clock (#919), and a docs change (#922). Three files conflicted, each on an import line or the architecture's Time paragraph: `model-catalog/worker.service.ts`, `shared-vm/coordinator.ts` and `intake-server/ARCHITECTURE.md`. Two test files had gained the same clock install from both sides. No behaviour changed.
+
+In the fast suite after this merge one test in `src/live/projection-gate.service.test.ts` failed on an elapsed-time bound while the machine was loaded, and passed three times alone. It is not PR-C's code; it is recorded as #926, and both assertions of that bound are marked. The merge commit's message says it adds the mark; the mark is in the commit after it.
+
+### PR-C review 7 (501d59341) and impact before review 8 (2026-12-15)
+
+Independent read-only review of `501d59341` confirmed round 6's fixes 1 and 4 and returned `CHANGES_REQUESTED` with one Important finding in two parts, and one out-of-scope Minor.
+
+| # | Severity | Finding | Resolution |
+| --- | --- | --- | --- |
+| 1a | Important | An invalidating refresh asked for both a discovery and a list read of the version known before. If the discovery failed, its request was answered and the list read of the earlier version could clear the mark; Try again then read the earlier version again. | The invalidation lives on the scope's row until a discovery succeeds. While it stands, a refresh asks for a discovery and no list read, the stored list reads as from an earlier sign-in, and a successful discovery asks for the list of the version the guest named. |
+| 1b | Important | A stop that arrived during the write that starts a discovery could still reach the guest, and the guest reader dropped the signal. | Discovery checks the stop signal after that write, leaves the request standing and asks nothing; the guest reader checks its signal before the command. |
+| 2 | Minor, out of scope | The agents architecture still said a version 2 greeting clears the outdated mark. | Corrected to `/1` or `/2` refused, version 3 admitted. |
+
+**The scope-request class, fifth round.** The rule from round 6 gains one bullet, which is what 1a lacked: an invalidation is settled only by a successful discovery. The earlier bullets treated a discovery's request as the whole of its state; the sign-in mark is state too and had no stated clearer on a VM profile. The mark's row in the state table: set by an invalidating refresh; cleared by a discovery that succeeds with no later invalidation (`invalidation_seq` unchanged since it started); read by the catalogue's answer and by the refresh route. The fallback design named in round 6 stands if round 8 finds the class again.
+
+**Impact check.** Searches used: `endCatalogDiscovery`, `updateCatalogReadEnded` and `withDiscovery(` across `intake-server/src` (one caller each: the versioned worker's discovery, the service wrapper, the catalogue view); `staleSignIn` readers in `model-catalog/`; `generation(` implementations in `readers.ts`.
+
+- **Siblings.** The scope-level worker (other profiles) does not call `endCatalogDiscovery`, so its mark is still cleared only by a published list. The host readers' `generation` already ignore the signal and start no command.
+- **Readers.** `refreshModelCatalog` now reads the scope's row when a version is known. The receipt's `stale_sign_in` is true whenever the route chose discovery and a list is stored.
+- **Order.** The list read of the named version is requested before the discovery's request is answered, so a crash between them leaves the request standing and the next round repeats both.
+- **State.** No field is added. The mark on a VM profile's scope row gains its clearer, above.
+
+**Adversarial pass.** An invalidation followed by a failed discovery, then two more rounds (list stays marked, the earlier version is not read); Try again without invalidation (goes to the guest, then reads the named version); a second invalidation during a discovery (the mark stays, by `invalidation_seq`; checked by reading the statement, not by a test); a discovery naming no sign-in (no list read is requested); a stop during the starting write (guest not asked, request stands, `reading_since` cleared); the scope-level worker's functional tests under a VM profile (unchanged, pass). Found nothing further.
+
+### PR-C review 8 (c2868a68c) and impact before review 9 (2026-12-15)
+
+Independent read-only review of `c2868a68c` confirmed round 7's fix and returned `CHANGES_REQUESTED` with one Important finding and one out-of-scope Minor.
+
+| # | Severity | Finding | Resolution |
+| --- | --- | --- | --- |
+| 1 | Important | A failed discovery answered its request and kept the invalidation, but nothing asked again. After the guest recovered, a freshly read list stayed marked as from an earlier sign-in until someone refreshed. | An unconfirmed invalidation is itself due for discovery, at the generation poll's pace (`discoveryDue`), with the failure shown between attempts. |
+| 2 | Minor, out of scope (main drops the signal at the same place) | The guest reader checked its signal and then dropped it, so a discovery waiting for a command connection could still send after a stop. | The signal is passed to the bridge's command, which already takes one. |
+
+**The scope-request class, sixth round: a sequence test instead of another scenario.** Rounds 3 to 8 each found an order of events the scenario tests had not listed. `vm-catalog-sequence.integration.test.ts` now generates them: one operator's refreshes and invalidations, the guest signing in and out and turning busy, outdated or unreadable, status observations and worker rounds, with a refresh or invalidation also injected while the worker waits on the guest. After every step a stored list must not read as current while an invalidation is unconfirmed. At the end the guest recovers and nobody clicks: the invalidation must settle and the mark clear; then one refresh must leave the list current, with no request, read or mark left on the scope's row.
+
+The rule, complete:
+
+- On a VM agent profile the scope's row carries only default discovery: its request, its outcome and the invalidation mark. The version rows carry lists and their reads.
+- One discovery runs at a time, with at most one follow-up, and none starts after the stop signal.
+- A discovery answers only the request it started from. A busy guest answers nothing.
+- An invalidation is settled only by a discovery that succeeds and started after it. Until then it is due for discovery again at the poll's pace, a refresh asks for a discovery and no list read, and the stored list reads as from an earlier sign-in.
+- A successful discovery asks for the list of the version the guest named.
+- The catalogue shows an outstanding discovery as a read in progress, and a failed one when it is later than the version's own attempt.
+
+**Seed search.** 1,080 seeds (six runs of 180; a run is one test inside the 60 s limit) pass. Two mutants fail it: the retry clause removed (seed 12), and the invalidation fence removed from `updateCatalogReadEnded` (seed 3). The search's own first failures were in the test: it kept injecting refreshes in the final phase, expected a signed-out kind's earlier list to lose its mark, and let one seed's observed default carry into the next.
+
+**Impact check.** Searches used: `discoveryDue` and `staleSignIn` in `worker.service.ts`; `guestDefaultVersion(` (two callers, the read's own lookup passes no signal as before); `credentialCommand(` implementations of `GuestCatalog`.
+
+- **Readers.** `discoverDefaults` is the only reader of the due rule. A retry sets `reading_since`, so the catalogue shows a read in progress during each attempt.
+- **Siblings.** The scope-level worker does not run discovery. The version pass's own retry of a failed list read is unchanged.
+- **State.** No field is added. `attempted_at` on the scope's row is now also read, as the last discovery attempt's time.
+
+**Adversarial pass.** The sequence test's search above is the pass for event order. By hand: a kind whose method has no reader while the mark stands (the request is cleared and the row skipped each round, as before); the poll interval at its default, where a retry follows a failure by a minute; a stop while the bridge waits for a command connection (the signal now reaches the bridge). Found nothing further.
+
+### Fourth merge of `origin/main` (2026-12-15)
+
+`origin/main` moved to `14a6196c6`: the agent child and the shared-VM files read the process clock (#924), and a logging plan (#923). Two files conflicted where PR-C's lines sat beside a converted clock read, `shared-vm/coordinator.ts` and `shared-vm/credentials/api-key.ts`; both keep PR-C's lines with the process clock. `main` removed the `now` options from the version store, the Claude runner and the Codex status options, so two PR-C tests that passed one install a clock instead: the two-database cleanup test (its wall clock now starts at the real time, since the cleanup service shares it) and the Codex status-interval case in the credential-command functional test. No behaviour changed.
+
+### PR-C review 9 (1b39087cc) and impact before review 10 (2026-12-15)
+
+Independent read-only review of `1b39087cc` confirmed round 8's fix and returned `CHANGES_REQUESTED` with four Important findings, gaps in the sequence test, and one out-of-scope Minor.
+
+| # | Severity | Finding | Resolution |
+| --- | --- | --- | --- |
+| 1 | Important | A retry of an unconfirmed invalidation that met a busy guest was asked again every supervisor round, because the pace was read from the last recorded failure and a busy answer records none. | The pace is counted from the last discovery the worker started (`discoveryStarted`, in memory, on the monotonic clock). A request is still due at once. |
+| 2 | Important | For a signed-out kind the projection's attempt time is when the default was observed, so a later status observation hid a failed discovery. | A discovery failure is compared only with a list read's attempt; with no version chosen it shows until a discovery succeeds. |
+| 3 | Important | A failure or running read the host route left on the scope's row was merged into the VM projection and relabelled. | `withDiscovery` takes the scope's failure and running read only when they were recorded for the VM route. A pending request still counts for either. |
+| 4 | Important | Readiness took each version's latest recorded turn. A retry is recorded before the provider is asked, so it hid a known refusal while it started, and kept hiding it if it then failed for another reason. | Each version's latest turn with a credential outcome decides: a provider refusal, or a turn that ended with no failure (the session rested after it or went on). A turn still starting, and one that failed otherwise, is passed over. |
+| 5 | Minor, out of scope (on main) | The guest reader's `read()` dropped its signal in its own default lookup. | It passes the signal. |
+
+**Sequence test gaps.** Taken: the invalidation now names the method, as the dialog does. Not taken, with reasons: driving the real `guestReader` through a scripted `GuestCatalog` and a manual clock at the real interval, and asserting the visible failure and the requested version after every step. Findings 1 to 3 have scenario regressions instead (`vm-catalog.integration.test.ts`: pace while busy on a manual clock, a repeated status observation, a host failure on the scope's row). The remaining gaps are one Testing known issue to file when PR-C merges; see open items.
+
+**Impact check.** Searches used: `credentialTurns(` and `latestCredentialTurns(` (one caller, `readReadiness`); `discoveryDue`, `discoveryStarted`; `withDiscovery(` (one caller); `guestDefaultVersion(` (both callers now pass the signal).
+
+- **Readers.** `readReadiness` is the only reader of credential turns. The query now returns every recorded turn of the scope with its session's state and turn count; the service decides.
+- **Siblings.** `lastSignInFailures` (the last-session line) reads sessions, not credential turns, and is unchanged. The scope-level worker is unchanged.
+- **State.** `discoveryStarted` is worker memory: set when a discovery starts, never cleared, read by `discoveryDue`. A restarted worker retries at once, then at the pace. No stored field is added.
+
+**Adversarial pass.** Readiness: a refusal, then a recorded retry with no outcome (still refused), then a newer selected version (ready). Catalogue: busy retries at 500 ms steps inside one interval (asked once per interval); a repeated signed-out observation after a failed discovery (failure stays); a host failure and a host read in progress on the scope's row under a VM profile (not shown). The seed search was repeated: seeds 1 to 720 pass. Found nothing further.
+
+**Open items.**
+
+- Testing, Low: the catalogue sequence test uses a fake reader and a zero poll interval; it does not drive `guestReader`, a manual clock at the real interval, or assert the visible failure and requested version per step. To file as a known issue when PR-C merges.
+
+### Fifth merge of `origin/main` (2026-12-15)
+
+`origin/main` moved to `52c45ab57`: the agents, media and processing files are grouped into folders (#927, #929). Four files conflicted on import lines, the clock rule's file list and three bullets of the agents architecture. To follow the new grouping, PR-C's own files moved with it: the credential cleanup, default, holds, receipt and status modules and their tests, and the credential sequence test, into `src/agents/credentials/`; `provider-check.service.ts` into `src/agents/providers/`. The readiness and agent-page modules stay at the agents root, which has no group for them. Imports were repointed; no behaviour changed. File names in earlier sections of these notes are as they were when written.
+
+### PR-C review 10 (2194f737c) and impact before review 11 (2026-12-15)
+
+Independent read-only review of `2194f737c` closed round 9's findings 1 to 3, with no finding in the model catalogue for the first time since round 3, and returned `CHANGES_REQUESTED` with one Important finding in round 9's fix for finding 4.
+
+| # | Severity | Finding | Resolution |
+| --- | --- | --- | --- |
+| 1 | Important | Readiness inferred a turn's credential outcome from the session's state and turn count. A turn requeued after an admission timeout counted as a success once the next was claimed, and a successful turn that settled straight to `queued`, or whose session an operator reply requeued, was passed over. | The outcome is stored, not inferred. `agent_attempt_credential.outcome` is set in the turn's settlement transaction: `refused` when the provider refused the sign-in, `accepted` when the turn ran to its end. Readiness reads each version's latest turn that has one. |
+
+This replaces round 9's rule, which read session state. The round's own rule for the readiness fact: the latest known outcome for the credential version decides; claiming, queuing or starting a turn is not an outcome. The state table in `design.md` has the field's row. The column is added to this change's own migration, `0077`, which no retained database has applied.
+
+**Impact check.** Searches used: `agent_attempt_credential` across `intake-server/src` and `migrations`; `settleCredentialTurn`, `updateCredentialTurnOutcome`, `latestCredentialOutcomes`; the settlement transaction's early returns in `session-runner.service.ts`.
+
+- **Set.** One place, the settlement transaction, after its three early returns (a stale settlement, a turn put back unsent, a startup timeout requeued) and before the session's next state is chosen, so the choice between `finished`, `queued` and `waiting_input` does not affect it.
+- **Cleared.** Never; the row goes with its attempt, and a turn put back unsent deletes its row as before.
+- **Read.** `readReadiness` only.
+- **Grants.** The Processing runner gains `UPDATE (outcome)` on the table.
+- **Siblings.** The last-session line reads session failures, not this table, and is unchanged.
+
+**Adversarial pass.** A refusal, then a retry recorded with no outcome (still refused), then a turn that finished with the same credential (ready), through the real runner; a turn cancelled after the provider refused (the refusal is stored, since the provider did answer); a turn with no recorded credential (the update matches no row); a stale settlement (returns before the write). Not tried through the runner: the admission-timeout requeue and the reply-requeue named in the finding; both take the early return or change only session state, and neither path writes an outcome.
+
+### PR-C review 11 (397410efc) and impact before review 12 (2026-12-15)
+
+Independent read-only review of `397410efc` confirmed that the stored outcome closes both of round 10's transitions, and returned `CHANGES_REQUESTED`.
+
+| # | Severity | Finding | Resolution |
+| --- | --- | --- | --- |
+| 1 | Important | A Claude turn refused with `oauth_org_not_allowed` and no 401 stored no outcome, because the settlement used the last-session line's predicate, so readiness stayed ready. | `credentialRefused` in `failures/sign-in-failures.service.ts` adds Claude's organisation refusal to `providerRefused`; the settlement uses it. The last-session line keeps `providerRefused`. A runner regression covers it. |
+| 2 | Important as raised; taken as a Testing item | No test drives a mounted turn through an admission timeout and the next claim, or reads readiness after a successful turn settles to `queued` or is requeued by a reply. | Not added. The reviewer confirmed the code handles each path; a missing test of correct behaviour is recorded, not fixed in the loop. See open items. |
+| 3 | Minor, out of scope, on main | A Claude token replaced while a turn holds it leaves the displaced version in the guest with no removal recorded. | Filed as #932 (Medium), related to #644, with a `TODO(#932)` at `runRemoval`. |
+
+**Impact check.** Searches used: `providerRefused(` and `credentialRefused(` (the last-session line and its export; the settlement). The Codex side has no organisation-refusal kind in `contracts/src/session-failures.ts`.
+
+**Adversarial pass.** A Claude turn refused for its organisation with no HTTP status, through the real runner, after an accepted turn with the same credential (readiness turns to refused). The same kind on a Codex session (not a Codex kind; no outcome). The last-session line for the same diagnostic (unchanged: still not shown, as on main). Found nothing further.
+
+**Open items (all of PR-C).**
+
+- #932, Medium: a Claude token replaced while a turn holds it leaves the displaced version in the guest. On main.
+- #926, Low: the projection gate's elapsed-time test bound. On main.
+- Testing, Low, to file when PR-C merges: the catalogue sequence test uses a fake reader and a zero poll interval.
+- Testing, Low, to file when PR-C merges: readiness has no runner test for the admission-timeout requeue with a mounted credential, or for a successful turn that settles to `queued` or is requeued by a reply.
+
+### Sixth merge of `origin/main` (2026-12-15)
+
+`origin/main` moved to `c0f9b307d`: sessions, tools, raw output and the channels read the process clock (#930), and the small packages' tests moved to Vitest (#921). Five files conflicted: the clock rule's list (now empty of legacy files, as on main) and import lines in `credentials/credential-commands.service.ts`, `providers/provider-status-channel.ts`, `providers/provider-status.service.ts` and `session/slots.service.ts`. No behaviour changed. In the fast suite after the merge one `raw-output.test.ts` case failed under load and the file passed three times alone, the flake already recorded as #777.
+
+### PR-C review 12 (c3e39e144) and impact before review 13 (2026-12-15)
+
+Independent read-only review of `c3e39e144` confirmed round 11's fix and returned `CHANGES_REQUESTED` with one Important finding and one out-of-scope Minor. It found nothing else blocking in the whole diff.
+
+| # | Severity | Finding | Resolution |
+| --- | --- | --- | --- |
+| 1 | Important | Claude's `account_on_hold` and `verification_required`, without a 401, stored no credential outcome, so readiness stayed ready. The same class as round 11's organisation refusal. | `refusesCredential` in `failures/sign-in-failures.service.ts` names all three account kinds. The last-session line is unchanged. |
+| 2 | Minor, out of scope, Testing | Round 11's runner regression puts an OAuth organisation refusal on an API-key turn, which the real system does not produce. | Not changed; added to the readiness Testing item below. |
+
+**The classification, tested directly.** Rounds 11 and 12 each found a kind the settlement did not count. The reviewer was asked to name every remaining one and named these two; it ruled out `cloud_credential_error` (cloud credential resolution, which no Intake route configures), billing, limits, model access and request-policy kinds, and every Codex kind but `unauthorized`. `sign-in-failures.service.test.ts` runs every kind in `CLAUDE_ERROR_KINDS` and `CODEX_ERROR_KINDS` through the classifier and pins which refuse the credential, so a kind added to the contract has to be placed.
+
+**Impact check.** Searches used: `credentialRefused(`, `refusesCredential(`, `providerRefused(`: the settlement, the new test, and the last-session line, which does not call the wider one.
+
+**Adversarial pass.** Each Claude and Codex kind with no status; `unknown` with 401 and with 403; `invalid_request` with 403 (not a refusal); `account_on_hold` with 403 (a refusal); Claude's account kinds on a Codex session (not a refusal). Found nothing further.
+
+**Open items (all of PR-C).**
+
+- #932, Medium: a Claude token replaced while a turn holds it leaves the displaced version in the guest. On main.
+- #926, Low: the projection gate's elapsed-time test bound. On main.
+- Testing, Low, to file when PR-C merges: the catalogue sequence test uses a fake reader and a zero poll interval.
+- Testing, Low, to file when PR-C merges: readiness has no runner test for the admission-timeout requeue with a mounted credential, or for a successful turn that settles to `queued` or is requeued by a reply; and its organisation-refusal regression uses an API-key turn where a subscription turn is the real case.
+
+### PR-C review 13 (9456abeae) and impact before review 14 (2026-12-15)
+
+Independent read-only review of `9456abeae` confirmed round 12's fix and returned `CHANGES_REQUESTED` with one Important finding and one out-of-scope Minor.
+
+| # | Severity | Finding | Resolution |
+| --- | --- | --- | --- |
+| 1 | Important | Readiness chose each version's latest outcome by when its turn started. Of two overlapping turns, one that started first and was refused after the other finished lost to the earlier acceptance. | `outcome_at` is stored with the outcome in the settlement transaction, and `latestCredentialOutcomes` orders by it. A runner regression holds the first turn open while the second finishes. |
+| 2 | Minor, out of scope, Testing | The classifier test filtered for refusals, so a kind added later and left unclassified would pass. | The Claude table lists both sides in full, and the Codex side is checked as everything but `unauthorized`. |
+
+This is the readiness rule from round 10, the latest known outcome for the credential version decides, applied to order: "latest" is by when the outcome became known. The field's row in `design.md`'s state table says so. Both columns are in this change's own migration, `0077`, with a check that they are set together.
+
+**Impact check.** Searches used: `outcome_at`, `updateCredentialTurnOutcome(`, `latestCredentialOutcomes(`: one writer (settlement), one reader (readiness). The runner's grant covers both columns. The time is the settling process's wall clock; two workers' clocks could disagree by their skew, which is far below the length of a turn.
+
+**Adversarial pass.** Through the real runner: a first turn held open, a second that finishes, then the first refused (refused decides, though it started first). By reading: two outcomes stored in one millisecond (the earlier ordering columns break the tie); a turn with no outcome between them (not selected). Found nothing further.
+
+### PR-C review 14 (0d8c6dfb9): clean, and the seventh merge (2026-12-15)
+
+Independent read-only review of `0d8c6dfb9` confirmed round 13's fix and returned `CLEAN`: no finding under the agreed bar. It reported two Minor items, both out of scope and Low, to file as known issues when PR-C merges:
+
+- Two overlapping turns on one version whose opposite outcomes settle in the same millisecond fall back to start order. Direction: a database sequence for the settlement order.
+- A versioned model-list read that fails is stored as a failure and then logged by the worker as a recovered read run, which affects diagnostics only. Direction: return a typed result from `readVersion` to the scheduler.
+
+`origin/main` then moved to `5c1dfe3b2`: the clock rule's emptied legacy list and its checks are removed (#934) and the clock change archived (#935). One conflict, the Time paragraph of `intake-server/ARCHITECTURE.md`, taken as main's, which no longer lists modules by name. With the merge, one change to PR-C's code after the clean round: `pnpm lint:unused` reported the six Drizzle table declarations PR-C had added to `src/agents/schema.ts`, which nothing imports because the repositories use SQL. They are removed, leaving that file as on main; typecheck and the fast suite pass without them. Nothing else of PR-C's code changed, so the reviewed behaviour is as reviewed.
+
+**Open items (all of PR-C).**
+
+- #932, Medium: a Claude token replaced while a turn holds it leaves the displaced version in the guest. On main.
+- #926, Low: the projection gate's elapsed-time test bound. On main.
+- To file when PR-C merges, each Low: the two items above; the catalogue sequence test's fake reader and zero poll interval (Testing); readiness's missing runner tests for the requeue paths and its API-key organisation-refusal fixture (Testing).
+

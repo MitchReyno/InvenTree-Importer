@@ -1,4 +1,8 @@
+import { singleProvider } from '#test/support/agent-settings.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
+import { readReadiness } from './agent-readiness.service.ts'
+import { observeDefault } from './credentials/credential-default.service.ts'
+import { saveAgentSettings, saveAgentPage } from './settings.service.ts'
 import type { PoolClient } from 'pg'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -28,6 +32,101 @@ import { describe } from 'node:test'
 useSystemClock()
 
 describe('provider-status', () => {
+  test('key status reports only the chosen version, even when it changes during the read', async (t) => {
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/1', autoStart: false })
+    t.after(() => fixture.dispose())
+    const version_id = 'a'.repeat(32)
+    const replacement = 'b'.repeat(32)
+    const select = async (id: string) => {
+      await fixture.db.pool.query(
+        "INSERT INTO agent_credential_hold(version_id,provider,authentication,checked_at,expires_at,checked,state) VALUES ($1,'claude','api_key',now(),now()+interval '1 hour','provider','held')",
+        [id],
+      )
+      const selection = { provider: 'claude', authentication: 'api_key', model: 'sonnet' } as const
+      const page = singleProvider({ expected_revision: id === version_id ? '0' : '1', selection })
+      await saveAgentPage(fixture.api.pool, fixture.config, {
+        ...page,
+        page_save: 1,
+        credentials: { claude: { api_key: { hold_id: id } } },
+      })
+    }
+    await select(version_id)
+    let rotate = false
+    const read = () =>
+      readProviderStatus(
+        fixture.api.pool,
+        fixture.config,
+        async () => ({ statuses: undefined, readAt: new Date() }),
+        false,
+        {
+          worker: {
+            async send(command) {
+              assert.deepEqual(command, {
+                provider: 'claude',
+                kind: 'key',
+                action: 'status',
+                version_id,
+              })
+              if (rotate) await select(replacement)
+              // shared-vm/credentials/api-key.ts reads the last result for the requested version without checking again.
+              return {
+                provider: 'claude',
+                kind: 'key',
+                outcome: 'checked',
+                version_id,
+                result: 'refused',
+                checked_at: checkedAt,
+                saved_at: checkedAt,
+              }
+            },
+          },
+        },
+      )
+    const status = await read()
+    assert.deepEqual(status.credentials?.claude.api_key, {
+      version_id,
+      state: 'refused',
+      checked_at: checkedAt,
+      saved_at: checkedAt,
+    })
+    rotate = true
+    assert.deepEqual((await read()).credentials?.claude.api_key, {
+      version_id: replacement,
+      state: 'unknown',
+      checked_at: null,
+      saved_at: null,
+    })
+    // shared-vm/credentials/api-key.ts returns missing when a reset has lost the selected version.
+    const missing = await readReadiness(
+      fixture.api.pool,
+      fixture.config,
+      async () => ({ statuses: undefined, readAt: new Date() }),
+      {
+        async send(command) {
+          assert.deepEqual(command, {
+            provider: 'claude',
+            kind: 'key',
+            action: 'status',
+            version_id: replacement,
+          })
+          return {
+            provider: 'claude',
+            kind: 'key',
+            outcome: 'checked',
+            version_id: replacement,
+            result: 'missing',
+            checked_at: null,
+            saved_at: null,
+          }
+        },
+      },
+    )
+    assert.deepEqual(missing, {
+      state: 'no_provider_can_run',
+      reasons: { claude: 'missing', codex: 'off' },
+    })
+  })
+
   const revision = '9f7a2b3c-1d4e-4f5a-8b6c-7d8e9f0a1b2c'
   const checkedAt = '2026-11-24T00:10:58.000Z'
   const statuses: BridgeProviderStatuses = {
@@ -73,6 +172,48 @@ describe('provider-status', () => {
     }
     assert.ok(check(), 'timed out waiting for ' + what)
   }
+
+  test('the signed status channel preserves version IDs and host presence but drops revisions', async (t) => {
+    const own = ownedResources(t)
+    const fixture = await processingFixture({ profileId: 'native-agent/2', autoStart: false })
+    own(() => fixture.dispose())
+    const version = 'a'.repeat(32)
+    // session-worker-main reports only presence on the host. The VM coordinator names the requested version.
+    let host = true
+    const worker = serveProviderStatusRequests(fixture.runner.pool, fixture.config, async () =>
+      host
+        ? {
+            claude: { state: 'unknown', reason: 'not_configured' },
+            codex: { state: 'unknown', reason: 'not_configured' },
+            hostKeys: { claude: false, codex: true },
+          }
+        : {
+            claude: {
+              state: 'not_saved',
+              revision: 'private',
+              checked_at: new Date().toISOString(),
+              version_id: version,
+            },
+            codex: {
+              state: 'signed_out',
+              refreshing: false,
+              checked_at: new Date().toISOString(),
+              version_id: null,
+            },
+          },
+    )
+    own(() => worker.close())
+    const read = () => requestProviderStatus(fixture.api.pool, fixture.config, 500)
+    let first = await read()
+    if (!first) first = await read()
+    assert.deepEqual(first?.hostKeys, { claude: false, codex: true })
+    host = false
+    const next = await read()
+    assert.ok(next && next.claude.state === 'not_saved' && next.codex.state === 'signed_out')
+    assert.equal(next.claude.version_id, version)
+    assert.equal(next.codex.version_id, null)
+    assert.ok(!('revision' in next.claude))
+  })
 
   test(
     'the API asks the session worker through the database and gives up at its deadline',
@@ -431,6 +572,215 @@ describe('provider-status', () => {
     }))
     return { claude: status.claude.last_sign_in_failure, codex: status.codex.last_sign_in_failure }
   }
+
+  test('a turn refusal counts only with its own recorded credential and attempt', async (t) => {
+    const own = ownedResources(t)
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/1' })
+    own(() => fixture.dispose())
+    const root = await mkdtemp(join(tmpdir(), 'readiness-'))
+    own(() => rm(root, { recursive: true, force: true }))
+    const slots = await freeSlots(fixture, 4)
+    const selection = { provider: 'claude', authentication: 'api_key', model: 'haiku' } as const
+    const version_id = 'b'.repeat(32)
+    await saveAgentSettings(
+      fixture.api.pool,
+      fixture.config,
+      singleProvider({ expected_revision: '0', selection }),
+    )
+    const observe = (version: string, generation: number) =>
+      observeDefault(
+        fixture.runner.pool,
+        selection,
+        { epoch: version_id, generation, version_id: version },
+        BigInt(generation),
+      )
+    await observe(version_id, 1)
+    const denied = refused('agent_login_required', {
+      kind: 'authentication_failed',
+      result: null,
+      http_status: 401,
+    })
+    const read = () =>
+      readReadiness(fixture.api.pool, fixture.config, async () => ({
+        statuses: undefined,
+        readAt: new Date(),
+      }))
+    await settledSession(own, fixture, slots, root, selection, denied)
+    assert.deepEqual(await read(), { state: 'ready' })
+    // shared-vm/coordinator.ts records the command and the greeting's version before sending.
+    const attempt = await settledSession(
+      own,
+      fixture,
+      slots,
+      root,
+      selection,
+      async (turn, context) => {
+        const credential = {
+          route: 'claude-key',
+          version_id,
+          run_id: '10000000-0000-4000-8000-000000000001',
+        }
+        await context.recordChild?.(
+          { kind: 'vm', command: JSON.stringify({ credential }) },
+          { ...selection, version_id },
+        )
+        return denied(turn, context)
+      },
+    )
+    const recorded = await fixture.db.pool.query(
+      'SELECT version_id FROM agent_attempt_credential WHERE attempt_id=$1',
+      [attempt],
+    )
+    assert.deepEqual(recorded.rows, [{ version_id }])
+    assert.deepEqual(await read(), {
+      state: 'no_provider_can_run',
+      reasons: { claude: 'turn_refused', codex: 'off' },
+    })
+    // A retry with the same credential is recorded before the provider is asked
+    // (shared-vm/coordinator.ts), and says nothing about the credential while it starts.
+    await fixture.db.pool.query(
+      `INSERT INTO agent_attempt_credential
+          (actor_id,target_id,target_context_id,attempt_id,provider,authentication,version_id,turn_count)
+        SELECT actor_id,target_id,target_context_id,attempt_id,provider,authentication,version_id,turn_count+1
+        FROM agent_attempt_credential WHERE attempt_id=$1`,
+      [attempt],
+    )
+    assert.deepEqual(await read(), {
+      state: 'no_provider_can_run',
+      reasons: { claude: 'turn_refused', codex: 'off' },
+    })
+    // A later turn the provider ran with the same credential clears it.
+    await settledSession(own, fixture, slots, root, selection, async (turn, context) => {
+      const credential = {
+        route: 'claude-key',
+        version_id,
+        run_id: '10000000-0000-4000-8000-000000000002',
+      }
+      await context.recordChild?.(
+        { kind: 'vm', command: JSON.stringify({ credential }) },
+        { ...selection, version_id },
+      )
+      return finishes(turn, context)
+    })
+    const outcomes = await fixture.db.pool.query(
+      'SELECT outcome FROM agent_attempt_credential ORDER BY started_at, turn_count',
+    )
+    assert.deepEqual(
+      outcomes.rows.map((row) => row.outcome),
+      ['refused', null, 'accepted'],
+    )
+    assert.deepEqual(await read(), { state: 'ready' })
+    // Claude refusing the account's organisation, with no 401, is a refusal of the credential too.
+    await settledSession(own, fixture, slots, root, selection, async (turn, context) => {
+      const credential = {
+        route: 'claude-key',
+        version_id,
+        run_id: '10000000-0000-4000-8000-000000000003',
+      }
+      await context.recordChild?.(
+        { kind: 'vm', command: JSON.stringify({ credential }) },
+        { ...selection, version_id },
+      )
+      return refused('agent_login_required', {
+        kind: 'oauth_org_not_allowed',
+        result: null,
+        http_status: null,
+      })(turn, context)
+    })
+    assert.deepEqual(await read(), {
+      state: 'no_provider_can_run',
+      reasons: { claude: 'turn_refused', codex: 'off' },
+    })
+  })
+
+  test('of two overlapping turns, the one that settled last decides', async (t) => {
+    const own = ownedResources(t)
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/1' })
+    own(() => fixture.dispose())
+    const root = await mkdtemp(join(tmpdir(), 'readiness-overlap-'))
+    own(() => rm(root, { recursive: true, force: true }))
+    const slots = await freeSlots(fixture, 2)
+    const selection = {
+      provider: 'claude',
+      authentication: 'subscription',
+      model: 'haiku',
+    } as const
+    const version_id = 'c'.repeat(32)
+    await saveAgentSettings(
+      fixture.api.pool,
+      fixture.config,
+      singleProvider({ expected_revision: '0', selection }),
+    )
+    await observeDefault(
+      fixture.runner.pool,
+      selection,
+      { epoch: version_id, generation: 1, version_id },
+      1n,
+    )
+    const mounted =
+      (run: string, outcome: SessionDriver): SessionDriver =>
+      async (turn, context) => {
+        const credential = { route: 'claude', version_id, run_id: run }
+        await context.recordChild?.(
+          { kind: 'vm', command: JSON.stringify({ credential }) },
+          { ...selection, version_id },
+        )
+        return outcome(turn, context)
+      }
+    const gate = () => {
+      let resolve = () => {}
+      const promise = new Promise<void>((done) => {
+        resolve = done
+      })
+
+      return { promise, resolve }
+    }
+    const started = gate()
+    const release = gate()
+    // The first turn starts, waits on a tool, and is refused only after the second has finished.
+    const first = settledSession(
+      own,
+      fixture,
+      slots,
+      root,
+      selection,
+      mounted('10000000-0000-4000-8000-000000000011', async (turn, context) => {
+        started.resolve()
+        await release.promise
+        return refused('agent_login_required', {
+          kind: 'account_on_hold',
+          result: null,
+          http_status: null,
+        })(turn, context)
+      }),
+    )
+    await started.promise
+    await settledSession(
+      own,
+      fixture,
+      slots,
+      root,
+      selection,
+      mounted('10000000-0000-4000-8000-000000000012', finishes),
+    )
+    release.resolve()
+    await first
+    const stored = await fixture.db.pool.query(
+      'SELECT outcome FROM agent_attempt_credential ORDER BY started_at',
+    )
+    assert.deepEqual(
+      stored.rows.map((row) => row.outcome),
+      ['refused', 'accepted'],
+    )
+    const readiness = await readReadiness(fixture.api.pool, fixture.config, async () => ({
+      statuses: undefined,
+      readAt: new Date(),
+    }))
+    assert.deepEqual(readiness, {
+      state: 'no_provider_can_run',
+      reasons: { claude: 'turn_refused', codex: 'off' },
+    })
+  })
 
   test(
     'the last-session line shows only a subscription sign-in the provider refused',

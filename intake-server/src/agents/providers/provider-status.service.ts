@@ -1,3 +1,6 @@
+import { credentialStatus } from '#/agents/credentials/credential-status.service.ts'
+import type { CredentialCommandContext } from '#/agents/credentials/credential-commands.service.ts'
+import { vmAgentProfile } from '#/processing/sessions/session-policy.ts'
 import { clock } from '#/time/clock.ts'
 import type { Pool } from 'pg'
 import type {
@@ -29,7 +32,9 @@ export interface GuestStatusRead {
  * Where the route's guest status comes from; the session worker unless a test supplies one.
  * `refresh` is Check again: it skips the reused read and asks Codex for a fresh check.
  */
-export type GuestStatusSource = (refresh: boolean) => Promise<GuestStatusRead>
+export type GuestStatusSource = ((refresh: boolean) => Promise<GuestStatusRead>) & {
+  invalidate?: () => void
+}
 
 const NOT_CONFIGURED: DisplayProviderStatuses = {
   claude: { state: 'unknown', reason: 'not_configured' },
@@ -92,7 +97,7 @@ export function workerStatusSource(
     )
   }
 
-  return (refresh) => {
+  const source: GuestStatusSource = (refresh) => {
     // Check again never joins a read in flight, which may have been asked for before a sign-in
     // change; its answer is reused like any other.
     if (refresh) {
@@ -106,6 +111,11 @@ export function workerStatusSource(
     }
     return cached!.read
   }
+
+  source.invalidate = () => {
+    cached = undefined
+  }
+  return source
 }
 
 function claudeView(
@@ -157,9 +167,17 @@ export async function readProviderStatus(
   config: ProcessingConfig,
   guest: GuestStatusSource,
   refresh = false,
+  details?: { worker?: CredentialCommandContext['worker'] },
 ): Promise<ProviderStatusDto> {
-  const [read, failures] = await Promise.all([guest(refresh), lastSignInFailures(pool, config)])
+  const [read, failures, credentials] = await Promise.all([
+    guest(refresh),
+    lastSignInFailures(pool, config),
+    details && vmAgentProfile(config.profileId)
+      ? credentialStatus(pool, details.worker)
+      : undefined,
+  ])
   return {
+    ...(credentials ? { credentials } : {}),
     claude: claudeView(read.statuses?.claude, failures.claude),
     codex: codexView(read.statuses?.codex, failures.codex),
     read_at: read.readAt.toISOString(),

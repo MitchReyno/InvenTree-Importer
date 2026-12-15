@@ -19,6 +19,8 @@ useSystemClock()
 describe('shared-vm-claude-versions-command', () => {
   const token = 'sk-ant-oat01-versions-command-sentinel'
   const other = 'sk-ant-oat01-versions-command-other'
+  const owner = '11111111-1111-4111-8111-111111111111'
+  const otherOwner = '22222222-2222-4222-8222-222222222222'
 
   async function store(t: TestContext) {
     const root = await mkdtemp(join(tmpdir(), 'claude-versions-'))
@@ -73,7 +75,9 @@ describe('shared-vm-claude-versions-command', () => {
     const versions = await store(t)
     const { check, seen } = checked({ outcome: 'accepted', modelCount: 14 })
     const run = runner(versions, { check })
-    const answer = await run(command({ provider: 'claude', action: 'check', kind: 'token', token }))
+    const answer = await run(
+      command({ provider: 'claude', action: 'check', kind: 'token', token, owner_id: owner }),
+    )
     if (answer.provider !== 'claude' || answer.outcome !== 'held') {
       assert.fail(JSON.stringify(answer))
     }
@@ -92,7 +96,7 @@ describe('shared-vm-claude-versions-command', () => {
       const versions = await store(t)
       const run = runner(versions, { check: checked({ outcome }).check })
       const answer = await run(
-        command({ provider: 'claude', action: 'check', kind: 'token', token }),
+        command({ provider: 'claude', action: 'check', kind: 'token', token, owner_id: owner }),
       )
       assert.deepEqual(answer, { provider: 'claude', outcome })
       assert.deepEqual((await versions.list()).versions, [])
@@ -109,7 +113,7 @@ describe('shared-vm-claude-versions-command', () => {
       })
     }
     const answer = await runner(versions)(
-      command({ provider: 'claude', action: 'check', kind: 'token', token }),
+      command({ provider: 'claude', action: 'check', kind: 'token', token, owner_id: owner }),
     )
     assert.deepEqual(answer, { provider: 'claude', outcome: 'version_limit' })
   })
@@ -138,7 +142,12 @@ describe('shared-vm-claude-versions-command', () => {
 
   test('delete retires the version with the keeper, removes it, then releases it', async (t) => {
     const versions = await store(t)
-    const id = await versions.createSecret({ secret: token, checked: 'provider', modelCount: 14 })
+    const id = await versions.createSecret({
+      secret: token,
+      checked: 'provider',
+      modelCount: 14,
+      ownerId: owner,
+    })
     const turnKeeper = keeper()
     const run = runner(versions, { keeper: turnKeeper.client })
     const remove = () =>
@@ -148,7 +157,7 @@ describe('shared-vm-claude-versions-command', () => {
           action: 'delete',
           kind: 'token',
           version_id: id,
-          in_use_row_exists: false,
+          owner_id: owner,
         }),
       )
     assert.deepEqual(await remove(), { provider: 'claude', outcome: 'deleted', version_id: id })
@@ -158,38 +167,54 @@ describe('shared-vm-claude-versions-command', () => {
     assert.deepEqual(await remove(), { provider: 'claude', outcome: 'deleted', version_id: id })
   })
 
-  test('delete refuses a version a turn holds, and the default unless an in-use row replaced it', async (t) => {
+  test('delete refuses a version a turn holds, the shared default, and another owner', async (t) => {
     const versions = await store(t)
-    const held = await versions.createSecret({ secret: token, checked: 'provider', modelCount: 14 })
+    const held = await versions.createSecret({
+      secret: token,
+      checked: 'provider',
+      modelCount: 14,
+      ownerId: owner,
+    })
     const chosen = await versions.createSecret({
       secret: other,
       checked: 'provider',
       modelCount: 14,
+      ownerId: owner,
+    })
+    const foreign = await versions.createSecret({
+      secret: 'sk-ant-oat01-versions-command-foreign',
+      checked: 'provider',
+      modelCount: 14,
+      ownerId: otherOwner,
+    })
+    const unowned = await versions.createSecret({
+      secret: 'sk-ant-oat01-versions-command-imported',
+      checked: 'imported',
+      modelCount: null,
     })
     await versions.setDefault(chosen)
     const turnKeeper = keeper(new Set([held]))
     const run = runner(versions, { keeper: turnKeeper.client })
-    const remove = (versionId: string, inUse: boolean) =>
+    const remove = (versionId: string, callerOwner = owner) =>
       run(
         command({
           provider: 'claude',
           action: 'delete',
           kind: 'token',
           version_id: versionId,
-          in_use_row_exists: inUse,
+          owner_id: callerOwner,
         }),
       )
-    assert.deepEqual(await remove(held, false), { provider: 'claude', outcome: 'in_use' })
+    assert.deepEqual(await remove(held), { provider: 'claude', outcome: 'in_use' })
     assert.ok((await versions.list()).versions.some((version) => version.version_id === held))
-    assert.deepEqual(await remove(chosen, false), { provider: 'claude', outcome: 'is_default' })
-    // Refused before any retirement, so the keeper has nothing left journaled for it.
+    assert.deepEqual(await remove(chosen), { provider: 'claude', outcome: 'is_default' })
+    assert.deepEqual(await remove(foreign), { provider: 'claude', outcome: 'not_owned' })
+    assert.deepEqual(await remove(unowned), { provider: 'claude', outcome: 'not_owned' })
+    // Refused before any retirement, so the keeper has nothing left journaled for them.
     assert.ok(!turnKeeper.retired.has(chosen))
-    assert.deepEqual(await remove(chosen, true), {
-      provider: 'claude',
-      outcome: 'deleted',
-      version_id: chosen,
-    })
-    assert.equal((await versions.list()).default, null)
+    assert.ok(!turnKeeper.retired.has(foreign))
+    assert.ok(!turnKeeper.retired.has(unowned))
+    assert.equal((await versions.list()).default, chosen)
   })
 
   test("today's read, save and remove create versions and move the default, at a revision", async (t) => {
@@ -269,6 +294,13 @@ describe('shared-vm-claude-versions-command', () => {
         action: 'delete',
         kind: 'token',
         version_id: 'nope',
+        owner_id: owner,
+      },
+      {
+        provider: 'claude',
+        action: 'delete',
+        kind: 'token',
+        version_id: 'a'.repeat(32),
         in_use_row_exists: false,
       },
       { provider: 'claude', action: 'delete', kind: 'token', version_id: 'a'.repeat(32) },

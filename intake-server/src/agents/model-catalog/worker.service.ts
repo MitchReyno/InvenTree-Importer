@@ -1,7 +1,10 @@
+import { vmCatalogRows, readVersion } from './vm-catalog.service.ts'
+import { clearStaleVersionReads, requestVersionRead } from './vm-catalog.repository.ts'
 // The session worker's model catalogue schedule: when each provider's list is read, and how a
 // read is published under the sign-in it belongs to.
 import { clock } from '#/time/clock.ts'
 import type { Pool } from 'pg'
+import { VERSION_ID_PATTERN } from '#/agents/shared-vm/credentials/credential-versions.ts'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { CaptureBinding } from '#/capture/model.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
@@ -12,6 +15,8 @@ import {
   catalogReadDue,
   clearCatalogRequest,
   clearStaleReads,
+  deferCatalogDiscovery,
+  endCatalogDiscovery,
   observeCatalogGeneration,
   publishCatalogRead,
   readCatalogRows,
@@ -37,6 +42,7 @@ export interface CatalogProviderSetting extends CatalogKey {
 }
 
 export interface CatalogWorkerOptions {
+  versioned?: boolean
   /** Where the worker's records go; none are kept by default. */
   log?: EventLog
   pool: Pool
@@ -81,6 +87,9 @@ export function modelCatalogWorker(options: CatalogWorkerOptions) {
   // The CLI version each key's last admission-triggered request was for.
   const versionRequested = new Map<string, string>()
   let cleared: Promise<void> | undefined
+  let discovering: Promise<void> | undefined
+  let discoverAgain = false
+  const discoveryStarted = new Map<string, number>()
 
   const keyName = (key: CatalogKey) => key.provider + ':' + key.authentication
 
@@ -187,10 +196,161 @@ export function modelCatalogWorker(options: CatalogWorkerOptions) {
     }
   }
 
+  /**
+   * A scope request stands where no version read can answer: no version is known yet, or a
+   * sign-in change is unconfirmed. Asking the guest for the kind's default records it, and a
+   * failure is kept on the scope's row.
+   */
+  /**
+   * A request is due at once. A sign-in change no discovery has confirmed is asked about again at
+   * the poll's pace, counted from the last discovery this worker started, whatever its outcome.
+   */
+  function discoveryDue(row: CatalogRow) {
+    if (row.refreshRequestedAt) {
+      return true
+    }
+    const last = discoveryStarted.get(keyName(row)) ?? Number.NEGATIVE_INFINITY
+
+    return row.staleSignIn && clock.now() - last >= pollMs
+  }
+
+  async function discoverDefaults() {
+    if (stopping.signal.aborted) {
+      return
+    }
+    const rows = await readCatalogRows(pool, scope)
+    for (const row of rows) {
+      if (!discoveryDue(row) || stopping.signal.aborted) {
+        continue
+      }
+      const key = { provider: row.provider, authentication: row.authentication }
+      const reader = options.reader(key)
+      if (!reader) {
+        await clearCatalogRequest(pool, scope, key)
+        continue
+      }
+      discoveryStarted.set(keyName(key), clock.now())
+      const started = await beginCatalogRead(pool, scope, key, reader.readIn, clock.wallNow())
+      // A stop that came during that write: nothing is asked, and the request stays.
+      if (stopping.signal.aborted) {
+        await deferCatalogDiscovery(pool, scope, key)
+        return
+      }
+      const signal = generationSignal()
+      try {
+        const found = await reader.generation(signal)
+        // The list of the version the guest named is read in this round.
+        if (found && VERSION_ID_PATTERN.test(found)) {
+          await requestVersionRead(pool, { ...key, version_id: found })
+        }
+        await endCatalogDiscovery(pool, scope, key, started)
+      } catch (error) {
+        if (stopping.signal.aborted) {
+          return
+        }
+        // A guest busy with a credential command is reachable: ask again next round.
+        if (
+          error instanceof CatalogReadError &&
+          !error.unexpected &&
+          error.code === 'unavailable'
+        ) {
+          await deferCatalogDiscovery(pool, scope, key)
+          continue
+        }
+        const timedOut = signal.aborted && !(error instanceof CatalogReadError)
+        const code = timedOut ? 'timeout' : failureCode(error)
+        await recordCatalogFailure(pool, scope, key, code, started, clock.wallNow())
+      }
+    }
+  }
+
+  /**
+   * One discovery at a time, since the guest answers a second `list` command as busy. Rounds that
+   * arrive meanwhile share one follow-up, which sees any request the first did not start from.
+   */
+  function discoverInTurn() {
+    if (discovering) {
+      discoverAgain = true
+      return discovering
+    }
+
+    const run = async () => {
+      do {
+        discoverAgain = false
+        await discoverDefaults()
+      } while (discoverAgain && !stopping.signal.aborted)
+    }
+
+    discovering = run().finally(() => {
+      discovering = undefined
+    })
+    return discovering
+  }
+
+  async function versionPass() {
+    const rows = await vmCatalogRows(pool)
+    for (const provider of ['claude', 'codex'] as const) {
+      if (running.has(provider)) {
+        continue
+      }
+      const due = rows.filter((row) => {
+        if (row.provider !== provider || !row.latestGeneration) {
+          return false
+        }
+        // An earlier list is for display only. Its age cannot delay the selected version.
+        return catalogReadDue(
+          row.staleSignIn ? { ...row, readAt: null } : row,
+          clock.wallNow(),
+          'vm',
+        )
+      })
+      if (!due.length) {
+        continue
+      }
+
+      const run = async () => {
+        for (const row of due) {
+          if (stopping.signal.aborted) {
+            return
+          }
+          const key = { provider, authentication: row.authentication }
+          const reader = options.reader(key)
+          if (!reader || !row.latestGeneration) {
+            continue
+          }
+          const signal = AbortSignal.any([stopping.signal, AbortSignal.timeout(HOST_READ_MS)])
+          try {
+            await readVersion(pool, { ...key, version_id: row.latestGeneration }, reader, signal)
+            readRuns.succeeded(keyName(key), { ...key })
+          } catch (error) {
+            readRuns.failed(keyName(key), { ...key, error })
+          }
+        }
+      }
+
+      running.set(
+        provider,
+        run().finally(() => running.delete(provider)),
+      )
+    }
+  }
+
   /** One round. A provider still reading from an earlier round is left to finish. */
   async function pass() {
     if (stopping.signal.aborted) {
       return
+    }
+    if (options.versioned) {
+      cleared ??= Promise.all([clearStaleVersionReads(pool), clearStaleReads(pool, scope)]).then(
+        () => undefined,
+        (error: unknown) => {
+          cleared = undefined
+          throw error
+        },
+      )
+      await cleared
+      await discoverInTurn()
+      return versionPass()
     }
     cleared ??= clearStaleReads(pool, scope).catch((error: unknown) => {
       cleared = undefined
@@ -259,11 +419,22 @@ export function modelCatalogWorker(options: CatalogWorkerOptions) {
     authentication: CatalogAuthentication,
     version: string,
   ) {
-    const rows = await readCatalogRows(pool, scope)
+    const rows = options.versioned ? await vmCatalogRows(pool) : await readCatalogRows(pool, scope)
     const row = rows.find((candidate) => sameKey(candidate, { provider, authentication }))
-    const name = keyName({ provider, authentication })
+    const name = keyName({ provider, authentication }) + (row?.latestGeneration ?? '')
     const unchanged = row?.cliVersion === version || versionRequested.get(name) === version
     if (!row?.models || row.source === 'api' || unchanged) {
+      return
+    }
+    if (options.versioned) {
+      if (row.latestGeneration) {
+        await requestVersionRead(pool, {
+          provider,
+          authentication,
+          version_id: row.latestGeneration,
+        })
+        versionRequested.set(name, version)
+      }
       return
     }
     await updateCatalogRefreshRequested(
@@ -284,15 +455,15 @@ export function modelCatalogWorker(options: CatalogWorkerOptions) {
     cliVersionReported,
     /** Settles every read in flight; used by tests and shutdown. */
     async idle() {
-      while (running.size || polling.size) {
-        await Promise.allSettled([...running.values(), ...polling.values()])
+      while (running.size || polling.size || discovering) {
+        await Promise.allSettled([...running.values(), ...polling.values(), discovering])
       }
     },
     async close() {
       stopping.abort()
       const bound = new AbortController()
       await Promise.race([
-        Promise.allSettled([...running.values(), ...polling.values()]),
+        Promise.allSettled([...running.values(), ...polling.values(), discovering]),
         delay(HOST_READ_MS, undefined, { signal: bound.signal }).catch(() => undefined),
       ])
       bound.abort()

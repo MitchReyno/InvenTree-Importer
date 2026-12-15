@@ -179,6 +179,7 @@ export const CATALOGUE = {
   agent_reap_recheck_recovered: { level: 'info', fields: {} },
   instruction_relay_retrying: { level: 'warn', fields: { error: 'error' } },
   instruction_relay_recovered: { level: 'info', fields: {} },
+  credential_cleanup_failed: { level: 'warn', fields: {} },
   model_catalog_pass_retrying: { level: 'warn', fields: { error: 'error' } },
   model_catalog_pass_recovered: { level: 'info', fields: {} },
   model_catalog_read_retrying: {

@@ -1,6 +1,12 @@
 import type {
   AgentSessionQueryDto,
+  ProviderCheckDto,
+  AgentProviderId,
   AgentSettingsUpdateDto,
+  CodexHoldCommandDto,
+  CodexHoldPollDto,
+  CredentialCheckDto,
+  CredentialReleaseDto,
   ClaudeCredentialChangeDto,
   CodexSignInCommandDto,
   CodexSignInPollDto,
@@ -35,6 +41,15 @@ export function agentsClient(baseUrl: string, csrfToken: string, transport: type
           signal,
         }),
       ),
+    checkProvider: (provider: AgentProviderId, body: ProviderCheckDto) =>
+      successfulData(
+        client.POST('/api/v1/agents/providers/{provider}/check', {
+          params: { path: { provider } },
+          body,
+        }),
+      ),
+    readiness: (signal?: AbortSignal) =>
+      successfulData(client.GET('/api/v1/agents/readiness', { signal })),
     settings: () => successfulData(client.GET('/api/v1/agent-settings')),
     saveSettings: (input: AgentSettingsUpdateDto) =>
       successfulData(client.PUT('/api/v1/agent-settings', { body: input })),
@@ -60,12 +75,26 @@ export function agentsClient(baseUrl: string, csrfToken: string, transport: type
      * Each VM provider's sign-in status, read without the management key. `refresh` (Check again)
      * also starts a fresh Codex check; this answer still comes from the last one.
      */
-    providerStatus: (options: { refresh?: boolean } = {}) =>
+    providerStatus: (options: { refresh?: boolean; credentials?: boolean } = {}) =>
       successfulData(
         client.GET('/api/v1/agents/provider-status', {
-          params: { query: options.refresh ? { refresh: 'true' } : {} },
+          params: {
+            query: {
+              refresh: options.refresh ? 'true' : undefined,
+              credentials: options.credentials ? 'true' : undefined,
+            },
+          },
         }),
       ),
+    codexHoldCommand: (input: CodexHoldCommandDto) =>
+      successfulData(client.POST('/api/v1/agents/credentials/holds/codex', { body: input })),
+    codexHoldStatus: (input: CodexHoldPollDto) =>
+      successfulData(client.POST('/api/v1/agents/credentials/holds/codex/status', { body: input })),
+    credentialHolds: () => successfulData(client.GET('/api/v1/agents/credentials/holds')),
+    checkCredential: (input: CredentialCheckDto) =>
+      successfulData(client.POST('/api/v1/agents/credentials/holds', { body: input })),
+    releaseCredential: (input: CredentialReleaseDto) =>
+      successfulData(client.POST('/api/v1/agents/credentials/holds/release', { body: input })),
     /** Whether a Claude token is saved, and the revision a save or remove must name. */
     claudeCredential: () => successfulData(client.GET('/api/v1/agents/credentials/claude')),
     /** Saves or removes the Claude token at a revision; a changed revision writes nothing. */

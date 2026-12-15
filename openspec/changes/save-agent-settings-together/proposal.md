@@ -44,7 +44,7 @@ The other Settings pages keep saving as they change, and Pause all agents stays 
   The design log entry for 2026-12-09 records the approval.
 - Known issues addressed:
   - Fixed: #402, #496 and #502.
-  - Fixed because their commands are replaced: #475 and #495.
+  - Fixed because their commands are replaced: #495. Fixed in PR-C by bounding pool, lock and receipt writes to the route deadline: #475.
   - Fixed when the specs sync in PR-Z: #404. The shared VM's API-key routes get real lists, and "Models listed from each provider" is reworded to match the host and Codex API-key reads.
   - Related, not claimed fixed: #519, and #405. Setup-token lists come from the models endpoint, so the `not_listed` path #405 asks to see live becomes a fallback. It still ships, and no planned check exercises it live, so the issue stays open with its text updated.
 - Builds on BI-035 (`route-frontend-through-intake-api`, Done), which routes credential changes through the intake API and the paired session worker.
@@ -55,18 +55,18 @@ The other Settings pages keep saving as they change, and Pause all agents stays 
 
 - Each subsection has its own React Hook Form wrapper (`frontend/src/components/settings/agents/useSubsectionForm.ts`) with two save channels: autosave for controls and an explicit Save for text.
 - One serial queue per page (`save-queue.ts`) debounces autosaves by 600 ms and resends unanswered saves after 1, 2 and 4 seconds.
-- Every save sends the whole `AgentSettingsUpdate` through `PUT /api/v1/agent-settings` (`contracts/src/agents.ts:102-120`). The request carries `expected_revision` and a `save_id` the server keeps a receipt for (`intake-server/src/agents/settings.ts:233-459`).
+- Every save sends the whole `AgentSettingsUpdate` through `PUT /api/v1/agent-settings` (`contracts/src/agents.ts:102-120`). The request carries `expected_revision` and a `save_id` the server keeps a receipt for (`intake-server/src/agents/settings.service.ts`).
 
 **Refusals before a save**
 
 - At the control, the page refuses turning off the last provider and turning a provider on without a valid model (`ProvidersAndSteps.tsx:84-107`).
 - On dispatch, `withUsableProviders` silently moves the default provider and resets steps (`settings-fields.ts:153-172`).
-- The server refuses an off default provider and steps on an off provider. It accepts every provider off (`settings.ts:180-199`).
+- The server refuses an off default provider and steps on an off provider. It accepts every provider off (`settings.service.ts`).
 
 **Credentials**
 
 - Credential changes take effect when the dialog confirms them: Claude token save and remove (`ClaudeTokenDialog.tsx`), and ChatGPT sign-in, cancel and disconnect (`ChatGPTSignInDialog.tsx`).
-- They travel through the intake API's credential commands (`intake-server/src/agents/credential-commands.ts`), sealed Postgres notifications and the paired worker, to the guest credential processes (`intake-server/src/agents/shared-vm/credential-command.ts`).
+- They travel through the intake API's credential commands (`intake-server/src/agents/credential-commands.service.ts`), sealed Postgres notifications and the paired worker, to the guest credential processes (`intake-server/src/agents/shared-vm/credentials/credential-command.ts`).
 - A Claude token gets only a shape check (`^sk-ant-oat01-…`) before it is stored in the guest's SQLite store under a revision compare-and-swap (`claude-credential.ts`).
 - The Claude management container, which runs these commands, sits on Docker's default network and has no egress socket. Only the catalogue container reaches Anthropic, through the Anthropic-only egress socket (`tooling/deployment/bridge/personal-claude.sh`).
 - A ChatGPT sign-in is staged in `/run/codex-state/login-*` and renamed onto `/run/codex-state/account` as soon as the device flow completes (`codex-login.ts:531-583`).
@@ -85,7 +85,7 @@ The other Settings pages keep saving as they change, and Pause all agents stays 
 
 **Status and warnings**
 
-- Provider status reports only whether a credential is stored or signed in (`contracts/src/agents.ts:300-373`). A credential the provider refused shows only as the separate "Last session couldn't sign in" line, taken from the latest subscription session (`sign-in-failures.ts`).
+- Provider status reports only whether a credential is stored or signed in (`contracts/src/agents.ts:300-373`). A credential the provider refused shows only as the separate "Last session couldn't sign in" line, taken from the latest subscription session (`sign-in-failures.service.ts`).
 - Nothing outside Settings warns that agents can't run. The app shell's alert block (`frontend/src/App.tsx:694-718`) holds only connection and write-block notices.
 
 ## Scope and non-goals
@@ -162,16 +162,16 @@ None. The behaviour extends existing capabilities.
 
 **Intake server**
 
-- `agents/settings.ts`: whole-page validation, the one-transaction save writing the in-use rows, and the `page_save` marker gate; a clean-up module that deletes unused versions.
-- `agents/credential-commands.ts`: the check, `list` and `delete` commands.
+- `agents/settings.service.ts`: whole-page validation, the one-transaction save writing the in-use rows, and the `page_save` marker gate; a clean-up module that deletes unused versions.
+- `agents/credential-commands.service.ts`: the check, `list` and `delete` commands.
 - `agents/routes.ts`: a Check again route taking the method and version; the status GET loses `refresh`.
-- `model-catalog/store.ts` and `worker.ts`: VM list rows keyed by credential version, and reads due for every version in use, or the observed default where none is chosen; held versions are never read.
+- `model-catalog/model-catalog.service.ts` and `worker.service.ts`: VM list rows keyed by credential version, and reads due for every version in use, or the observed default where none is chosen; held versions are never read.
 - A new guest service, `bench-turn-keeper`, that creates and removes every turn container and journals each run.
 - `agents/routes.ts`: the readiness route.
 - `agents/environment.ts` and `shared-vm/native-turn.ts`: guest API keys.
 - `model-catalog`: API-key reads in the guest, and `guestReader` taking the list's source (`api` or `cli`) from the guest's answer.
 - `shared-vm/credential-catalog.ts`: the Claude reader calls the models endpoint with the saved token, falling back to the CLI read.
-- Guest credential processes (`shared-vm/credential-command.ts`, `claude-credential.ts`, `codex-login.ts`) and a new guest key store.
+- Guest credential processes (`shared-vm/credentials/credential-command.ts`, `claude-credential.ts`, `codex-login.ts`) and a new guest key store.
 - A migration adding hold records, the in-use rows and each VM attempt's credential version.
 
 **Deployment**

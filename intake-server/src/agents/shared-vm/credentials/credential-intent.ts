@@ -49,6 +49,7 @@ export async function runRemoval(
   store.checkpoint('retire')
   if (retired === 'in_use') {
     if (removal.op === 'remove_replaced') {
+      // TODO(#932): the displaced version's removal is dropped here and nothing retries it.
       await store.endChange()
     }
     return 'in_use'
@@ -87,6 +88,7 @@ export async function settleLogin(
     placed = await store.adopt(login.version_id, {
       checked: 'provider',
       modelCount: null,
+      ownerId: login.owner_id,
       hashOf: signInContentHash,
     })
   } catch (error) {

@@ -1,3 +1,6 @@
+import { requestVersionRead } from './vm-catalog.repository.ts'
+import { vmCatalogRows, withDiscovery } from './vm-catalog.service.ts'
+import { vmAgentProfile } from '#/processing/sessions/session-policy.ts'
 // `GET /api/v1/agents/models` and `POST /api/v1/agents/models/refresh`. The API reads the rows the
 // worker wrote and may only request a read; the catalogue never changes a saved setting.
 import type { Pool } from 'pg'
@@ -100,9 +103,11 @@ export async function readModelCatalog(
   pool: Pool,
   config: ProcessingConfig,
 ): Promise<AgentModelCatalogDto> {
-  const [settings, rows] = await Promise.all([
+  // Lists are kept by credential version only where the worker reads them so.
+  const [settings, scoped, versions] = await Promise.all([
     readAgentSettings(pool, config),
     readCatalogRows(pool, config),
+    vmAgentProfile(config.profileId) ? vmCatalogRows(pool) : [],
   ])
 
   const forProvider = (provider: CatalogProvider) => {
@@ -111,9 +116,13 @@ export async function readModelCatalog(
     // another route belongs to another sign-in, and a mode with no route keeps the built-in list.
     const route = catalogRoute(config.profileId, authentication)
     const readIn = route === 'guest' ? 'vm' : route
-    const row = rows.find(
-      (candidate) => candidate.provider === provider && candidate.authentication === authentication,
-    )
+
+    const same = (candidate: CatalogRow) =>
+      candidate.provider === provider && candidate.authentication === authentication
+
+    const scope = scoped.find(same)
+    const version = versions.find(same)
+    const row = version ? withDiscovery(version, scope) : scope
     if (!readIn || !row) {
       return providerCatalog(provider, authentication, undefined)
     }
@@ -137,6 +146,26 @@ export async function refreshModelCatalog(
   const authentication =
     request.authentication ??
     (await readAgentSettings(pool, config)).providers[request.provider].authentication
+  if (vmAgentProfile(config.profileId)) {
+    const rows = await vmCatalogRows(pool)
+    const current = rows.find(
+      (row) => row.provider === request.provider && row.authentication === authentication,
+    )
+    if (current?.latestGeneration) {
+      const key = { provider: request.provider, authentication }
+      const scope = (await readCatalogRows(pool, config)).find(
+        (row) => row.provider === key.provider && row.authentication === key.authentication,
+      )
+      // A sign-in change the guest has not confirmed: the worker asks it for its default, and
+      // reads the list of whichever version that names. A retry goes the same way.
+      if (request.invalidate === true || scope?.staleSignIn) {
+        await requestCatalogRefresh(pool, config, key, request.invalidate === true)
+        return { ...key, stale_sign_in: current.staleSignIn || current.models !== null }
+      }
+      await requestVersionRead(pool, { ...key, version_id: current.latestGeneration })
+      return { ...key, stale_sign_in: current.staleSignIn }
+    }
+  }
   const stale = await requestCatalogRefresh(
     pool,
     config,

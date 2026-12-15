@@ -98,6 +98,7 @@ import {
   releaseSessionSlot,
   TurnAttemptNotRunning,
   type TurnChild,
+  type MountedCredential,
 } from './slots.service.ts'
 import {
   SessionCapacityUnavailable,
@@ -140,6 +141,9 @@ import {
 } from './session-reads.repository.ts'
 import { selectAttemptSlot, selectTurnSlot } from './slots.repository.ts'
 import { selectBatchPause } from '#/agents/pauses.repository.ts'
+import { forgetCredentialTurn } from '#/agents/agent-readiness.repository.ts'
+import { settleCredentialTurn } from '#/agents/agent-readiness.service.ts'
+import { credentialRefused } from '#/agents/failures/sign-in-failures.service.ts'
 import { selectAckedSeq, selectDeliverableAfter } from '#/agents/tools/inbox.repository.ts'
 import { deleteResume, selectResumeState, upsertResume } from './resumes.repository.ts'
 import { type ParkReason } from '#/agents/model.ts'
@@ -236,7 +240,7 @@ export interface SessionDriverContext {
    * Commits what the turn is about to start outside its worker, before starting it, so a restart
    * can confirm it gone. The runner provides it; a guest-side context has none.
    */
-  recordChild?: (child: TurnChild) => Promise<void>
+  recordChild?: (child: TurnChild, credential?: MountedCredential) => Promise<void>
   /**
    * Records that a photo view's image was handed to the provider, which a `/7` citation needs.
    * Called by a driver that hands images over itself, after it has; the runner provides it.
@@ -1334,9 +1338,16 @@ export async function runSessionTurn(
     const cwd = await privateDirectory(join(host.stateRoot, 'sessions', current.jobId))
     const turnNumber = current.turnCount + 1n
 
-    const recordChild = async (child: TurnChild) => {
+    const recordChild = async (child: TurnChild, credential?: MountedCredential) => {
       try {
-        await recordTurnChild(pool, attemptId, turnNumber, child, deps.fence)
+        await recordTurnChild(
+          pool,
+          attemptId,
+          turnNumber,
+          child,
+          deps.fence,
+          credential && { binding: config, credential },
+        )
       } catch (error) {
         // Settled as the cancellation it is, without waiting for the next poll to see it.
         if (error instanceof TurnAttemptNotRunning) {
@@ -1520,6 +1531,16 @@ export async function runSessionTurn(
   turnControl.abort()
   await watching
 
+  /** What this turn showed about its credential: refused by the provider, or a turn that ran. */
+  const credentialOutcome = () => {
+    const provider = current.manifest.agent?.provider
+    if (diagnostic) {
+      return provider && credentialRefused(provider, diagnostic) ? 'refused' : null
+    }
+
+    return next === 'finished' ? 'accepted' : null
+  }
+
   const settle = () =>
     transaction(pool, async (client) => {
       // A worker that lost its lock settles only while no replacement holds it.
@@ -1564,6 +1585,7 @@ export async function runSessionTurn(
       }
       // Cancelled since the CLI timed out: the cancellation is the outcome, not the timeout.
       const retainedFailure = startupTimeout && !live ? undefined : diagnostic
+      await settleCredentialTurn(client, attemptId, settledTurn, credentialOutcome())
       // A wake's earlier state no longer applies once a turn has run.
       await deleteResume(client, attemptId)
       if (next === 'finished' && live) {
@@ -1757,6 +1779,7 @@ async function requeueUnstartedTurn(
 ) {
   const settled = (await setSessionState(client, attemptId, current.jobId, 'queued')) || 'queued'
   await updateTurnCount(client, current.turnCount, attemptId)
+  await forgetCredentialTurn(client, attemptId, current.turnCount + 1n)
   await revokeSessionCapability(client, attemptId)
   await releaseSessionSlot(client, attemptId)
   await publish(client, current.batchId, transitionHint('queued', settled))

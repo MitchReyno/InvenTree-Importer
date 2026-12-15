@@ -186,7 +186,8 @@ exec sleep 600
       async () => Response.json(modelsPage(MODEL_IDS)),
     )
     const key = 'sk-ant-api03-synthetic-claude-key'
-    const held = await run({ provider: 'claude', kind: 'key', action: 'check', key })
+    const owner_id = '11111111-1111-4111-8111-111111111111'
+    const held = await run({ provider: 'claude', kind: 'key', action: 'check', key, owner_id })
     assert.ok(held.outcome === 'held')
     const read = await world.bridge.modelCatalog('claude', held.version_id, undefined, 'api_key')
     assert.ok(read.kind === 'read')
@@ -360,7 +361,7 @@ exec sleep 600
         modelCount: 3,
       })
       await world.tokens.setDefault(replacement)
-      await world.tokens.remove(world.versionId, { inUseRowExists: true })
+      await world.tokens.remove(world.versionId, { allowDefault: true })
       assert.deepEqual(await world.bridge.modelCatalog('claude', world.versionId), {
         kind: 'failure',
         failure: 'signed_out',

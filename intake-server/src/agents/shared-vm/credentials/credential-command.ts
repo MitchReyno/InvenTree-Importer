@@ -16,6 +16,7 @@ import type { StatusProvider } from '#/agents/shared-vm/provider-status.ts'
 import {
   decodeDefaultFact,
   defaultOf,
+  OWNER_ID_PATTERN,
   VERSION_ID_PATTERN,
   VersionLimitError,
   type CheckedBy,
@@ -27,9 +28,12 @@ import type { TokenCheck } from './claude-token-check.ts'
 import { finishRecordedChange } from './credential-intent.ts'
 import { discardLog, type EventLog } from '#/events/log.ts'
 
-export const COMMAND_PROTOCOL = 'bench-credential-command/2'
-/** A version 1 guest's greeting, recognised so a version 2 worker can answer it as outdated. */
-export const LEGACY_COMMAND_PROTOCOL = 'bench-credential-command/1'
+export const COMMAND_PROTOCOL = 'bench-credential-command/3'
+/** Earlier guests' greetings, recognised so this worker can answer them as outdated. */
+export const LEGACY_COMMAND_PROTOCOLS = [
+  'bench-credential-command/1',
+  'bench-credential-command/2',
+] as const
 /** Beside the status socket, in the credential container's private `/tmp`. */
 export const COMMAND_SOCKET = '/tmp/bench-status/command.sock'
 /** Room for a Claude token of the longest accepted shape. */
@@ -46,44 +50,52 @@ export type ClaudeCommand =
   | { provider: 'claude'; action: 'read' }
   | { provider: 'claude'; action: 'save'; revision: string; token: string }
   | { provider: 'claude'; action: 'remove'; revision: string }
-  | { provider: 'claude'; action: 'check'; kind: 'token'; token: string }
+  | { provider: 'claude'; action: 'check'; kind: 'token'; token: string; owner_id: string }
+  | { provider: 'claude'; action: 'recheck'; kind: 'token'; version_id: string }
   | { provider: 'claude'; action: 'list'; kind: 'token' }
   | {
       provider: 'claude'
       action: 'delete'
       kind: 'token'
       version_id: string
-      in_use_row_exists: boolean
+      owner_id: string
     }
 
-/** A listed version: its ID, how it was checked and its model count, never its secret. */
+/** A listed version: its ID, how it was checked, its model count and owner, never its secret. */
 export interface ListedVersion {
   version_id: string
   age_ms: number
   checked: CheckedBy
   model_count: number | null
+  owner_id: string | null
 }
 
 /** Today's sign-in actions, which promote a completed sign-in to the default, until PR-D. */
 export type CodexAction = 'status' | 'start' | 'cancel' | 'disconnect'
 export type CodexCommand =
   | { provider: 'codex'; action: CodexAction; login_id?: string }
-  | { provider: 'codex'; action: 'start_sign_in_hold' }
-  | { provider: 'codex'; action: 'poll_sign_in_hold' | 'cancel_sign_in_hold'; login_id: string }
+  | { provider: 'codex'; action: 'start_sign_in_hold'; owner_id: string }
+  | {
+      provider: 'codex'
+      action: 'poll_sign_in_hold' | 'cancel_sign_in_hold'
+      login_id: string
+      owner_id: string
+    }
+  | { provider: 'codex'; action: 'recheck'; kind: 'signin'; version_id: string }
   | { provider: 'codex'; action: 'list'; kind: 'signin' }
   | {
       provider: 'codex'
       action: 'delete'
       kind: 'signin'
       version_id: string
-      in_use_row_exists: boolean
+      owner_id: string
     }
 
 export type KeyCommand = { provider: StatusProvider; kind: 'key' } & (
-  | { action: 'check'; key: string }
+  | { action: 'check'; key: string; owner_id: string }
   | { action: 'list' }
   | { action: 'recheck' | 'status'; version_id: string }
-  | { action: 'delete'; version_id: string; in_use_row_exists: boolean }
+  | { action: 'delete'; version_id: string; owner_id: string }
 )
 export type CredentialCommand = ClaudeCommand | CodexCommand | KeyCommand
 export type KeyResult = 'accepted' | 'refused' | 'unavailable' | 'missing'
@@ -103,7 +115,7 @@ type KeyAnswer = { provider: StatusProvider; kind: 'key' } & (
       saved_at: string | null
     }
   | { outcome: 'versions'; default: DefaultFact; versions: ListedVersion[] }
-  | { outcome: 'refused' | 'version_limit' | 'is_default' | 'in_use' }
+  | { outcome: 'refused' | 'version_limit' | 'is_default' | 'in_use' | 'not_owned' }
   | { outcome: 'deleted'; version_id: string }
 )
 
@@ -117,6 +129,12 @@ export function isKeyCommand(command: CredentialCommand): command is KeyCommand 
  */
 export type GuestCommandAnswer = KeyAnswer | SubscriptionAnswer
 type SubscriptionAnswer =
+  | {
+      provider: StatusProvider
+      outcome: 'rechecked'
+      version_id: string
+      result: KeyResult | 'checking'
+    }
   | { provider: 'claude'; outcome: 'read'; saved: boolean; revision: string; default: DefaultFact }
   | { provider: 'claude'; outcome: 'saved' | 'removed'; revision: string; default: DefaultFact }
   | { provider: 'claude'; outcome: 'stale' }
@@ -127,7 +145,10 @@ type SubscriptionAnswer =
       model_count: number
       checked: 'provider'
     }
-  | { provider: 'claude'; outcome: 'refused' | 'version_limit' | 'in_use' | 'is_default' }
+  | {
+      provider: 'claude'
+      outcome: 'refused' | 'version_limit' | 'in_use' | 'is_default' | 'not_owned'
+    }
   | { provider: 'claude'; outcome: 'deleted'; version_id: string }
   | {
       provider: 'claude'
@@ -143,9 +164,10 @@ type SubscriptionAnswer =
       verification_url: string
       user_code: string
     }
-  | { provider: 'codex'; outcome: 'connected' | 'disconnected' | 'denied' }
+  | { provider: 'codex'; outcome: 'connected' | 'disconnected'; default: DefaultFact }
+  | { provider: 'codex'; outcome: 'denied' }
   | { provider: 'codex'; outcome: 'held'; version_id: string }
-  | { provider: 'codex'; outcome: 'version_limit' | 'in_use' | 'is_default' }
+  | { provider: 'codex'; outcome: 'version_limit' | 'in_use' | 'is_default' | 'not_owned' }
   | { provider: 'codex'; outcome: 'deleted'; version_id: string }
   | {
       provider: 'codex'
@@ -176,6 +198,22 @@ export function credentialCommand(provider: StatusProvider, value: unknown): Cre
   if (!command || command.provider !== provider) {
     throw new Error('invalid_credential_command')
   }
+  if (command.action === 'recheck' && command.kind !== 'key') {
+    if (
+      typeof command.version_id !== 'string' ||
+      !VERSION_ID_PATTERN.test(command.version_id) ||
+      !hasExactly(command, ['provider', 'kind', 'action', 'version_id'])
+    ) {
+      throw new Error('invalid_credential_command')
+    }
+    if (provider === 'claude' && command.kind === 'token') {
+      return { provider, kind: 'token', action: 'recheck', version_id: command.version_id }
+    }
+    if (provider === 'codex' && command.kind === 'signin') {
+      return { provider, kind: 'signin', action: 'recheck', version_id: command.version_id }
+    }
+    throw new Error('invalid_credential_command')
+  }
   const parsed =
     command.kind === 'key'
       ? keyCommand(provider, command)
@@ -194,17 +232,23 @@ function keyCommand(
 ): KeyCommand | undefined {
   const base = { provider, kind: 'key' } as const
   const fields = ['provider', 'kind', 'action']
-  const { action, key, version_id, in_use_row_exists } = value
+  const { action, key, version_id, owner_id } = value
   if (action === 'list' && hasExactly(value, fields)) {
     return { ...base, action }
   }
-  if (action === 'check' && hasExactly(value, [...fields, 'key']) && typeof key === 'string') {
+  if (
+    action === 'check' &&
+    hasExactly(value, [...fields, 'key', 'owner_id']) &&
+    typeof key === 'string' &&
+    typeof owner_id === 'string' &&
+    OWNER_ID_PATTERN.test(owner_id)
+  ) {
     const pattern =
       provider === 'claude'
         ? /^sk-ant-api03-[A-Za-z0-9_-]{10,2048}$/
         : /^sk-(?!ant-)[A-Za-z0-9_-]{10,2048}$/
     if (pattern.test(key)) {
-      return { ...base, action, key: registerSecret(key, 'api key') }
+      return { ...base, action, key: registerSecret(key, 'api key'), owner_id }
     }
   }
   if (typeof version_id !== 'string' || !VERSION_ID_PATTERN.test(version_id)) {
@@ -216,10 +260,11 @@ function keyCommand(
   }
   if (
     action === 'delete' &&
-    typeof in_use_row_exists === 'boolean' &&
-    hasExactly(value, [...fields, 'in_use_row_exists'])
+    typeof owner_id === 'string' &&
+    OWNER_ID_PATTERN.test(owner_id) &&
+    hasExactly(value, [...fields, 'owner_id'])
   ) {
-    return { ...base, action, version_id, in_use_row_exists }
+    return { ...base, action, version_id, owner_id }
   }
   return undefined
 }
@@ -256,32 +301,34 @@ function claudeVersionCommand(command: Record<string, unknown>): ClaudeCommand |
     return undefined
   }
   const token = command.token
+  const ownerId = command.owner_id
+  const validOwner = typeof ownerId === 'string' && OWNER_ID_PATTERN.test(ownerId)
   if (
     command.action === 'check' &&
     typeof token === 'string' &&
     CLAUDE_TOKEN_PATTERN.test(token) &&
-    hasExactly(command, ['provider', 'action', 'kind', 'token'])
+    validOwner &&
+    hasExactly(command, ['provider', 'action', 'kind', 'token', 'owner_id'])
   ) {
-    return { provider: 'claude', action: 'check', kind: 'token', token }
+    return { provider: 'claude', action: 'check', kind: 'token', token, owner_id: ownerId }
   }
   if (command.action === 'list' && hasExactly(command, ['provider', 'action', 'kind'])) {
     return { provider: 'claude', action: 'list', kind: 'token' }
   }
   const versionId = command.version_id
-  const inUse = command.in_use_row_exists
   if (
     command.action === 'delete' &&
     typeof versionId === 'string' &&
     VERSION_ID_PATTERN.test(versionId) &&
-    typeof inUse === 'boolean' &&
-    hasExactly(command, ['provider', 'action', 'kind', 'version_id', 'in_use_row_exists'])
+    validOwner &&
+    hasExactly(command, ['provider', 'action', 'kind', 'version_id', 'owner_id'])
   ) {
     return {
       provider: 'claude',
       action: 'delete',
       kind: 'token',
       version_id: versionId,
-      in_use_row_exists: inUse,
+      owner_id: ownerId,
     }
   }
   return undefined
@@ -311,17 +358,24 @@ function codexCommand(command: Record<string, unknown>): CodexCommand | undefine
 /** The version 2 commands: the sign-in hold flow, list and delete. */
 function codexVersionCommand(command: Record<string, unknown>): CodexCommand | undefined {
   const action = command.action
-  if (action === 'start_sign_in_hold' && hasExactly(command, ['provider', 'action'])) {
-    return { provider: 'codex', action }
+  const ownerId = command.owner_id
+  const validOwner = typeof ownerId === 'string' && OWNER_ID_PATTERN.test(ownerId)
+  if (
+    action === 'start_sign_in_hold' &&
+    validOwner &&
+    hasExactly(command, ['provider', 'action', 'owner_id'])
+  ) {
+    return { provider: 'codex', action, owner_id: ownerId }
   }
   const loginId = command.login_id
   if (
     (action === 'poll_sign_in_hold' || action === 'cancel_sign_in_hold') &&
     typeof loginId === 'string' &&
     loginIdPattern.test(loginId) &&
-    hasExactly(command, ['provider', 'action', 'login_id'])
+    validOwner &&
+    hasExactly(command, ['provider', 'action', 'login_id', 'owner_id'])
   ) {
-    return { provider: 'codex', action, login_id: loginId }
+    return { provider: 'codex', action, login_id: loginId, owner_id: ownerId }
   }
   if (command.kind !== 'signin') {
     return undefined
@@ -330,28 +384,51 @@ function codexVersionCommand(command: Record<string, unknown>): CodexCommand | u
     return { provider: 'codex', action: 'list', kind: 'signin' }
   }
   const versionId = command.version_id
-  const inUse = command.in_use_row_exists
   if (
     action === 'delete' &&
     typeof versionId === 'string' &&
     VERSION_ID_PATTERN.test(versionId) &&
-    typeof inUse === 'boolean' &&
-    hasExactly(command, ['provider', 'action', 'kind', 'version_id', 'in_use_row_exists'])
+    validOwner &&
+    hasExactly(command, ['provider', 'action', 'kind', 'version_id', 'owner_id'])
   ) {
     return {
       provider: 'codex',
       action: 'delete',
       kind: 'signin',
       version_id: versionId,
-      in_use_row_exists: inUse,
+      owner_id: ownerId,
     }
   }
   return undefined
 }
 
+function validSubscriptionCheck(
+  provider: StatusProvider,
+  result: unknown,
+): result is KeyResult | 'checking' {
+  if (result === 'missing' || result === 'unavailable') {
+    return true
+  }
+  return provider === 'codex'
+    ? result === 'checking'
+    : result === 'accepted' || result === 'refused'
+}
+
 /** Accepts only the listed answer shapes for `provider`, so nothing else a guest sends is passed on. */
 export function guestCommandAnswer(provider: StatusProvider, value: unknown): GuestCommandAnswer {
   const answer = record(value)
+  if (answer?.provider === provider && answer.outcome === 'rechecked') {
+    const { version_id, result } = answer
+    if (
+      validSubscriptionCheck(provider, result) &&
+      typeof version_id === 'string' &&
+      VERSION_ID_PATTERN.test(version_id) &&
+      hasExactly(answer, ['provider', 'outcome', 'version_id', 'result'])
+    ) {
+      return { provider, outcome: 'rechecked', version_id, result }
+    }
+    throw new Error('invalid_credential_answer')
+  }
   let parsed: GuestCommandAnswer | undefined
   if (answer?.provider === provider && answer.kind === 'key') {
     parsed = keyAnswer(provider, answer)
@@ -371,6 +448,10 @@ export function commandAnswer(command: CredentialCommand, value: unknown): Guest
   const answer = guestCommandAnswer(command.provider, value)
   const keyAnswer = 'kind' in answer && answer.kind === 'key'
   if (answer.outcome !== 'busy' && answer.outcome !== 'unavailable') {
+    const subscriptionCheck = command.action === 'recheck' && command.kind !== 'key'
+    if (subscriptionCheck !== (answer.outcome === 'rechecked')) {
+      throw new Error('invalid_credential_answer')
+    }
     if (isKeyCommand(command) !== keyAnswer) {
       throw new Error('invalid_credential_answer')
     }
@@ -380,7 +461,7 @@ export function commandAnswer(command: CredentialCommand, value: unknown): Guest
         list: ['versions'],
         recheck: ['checked'],
         status: ['checked'],
-        delete: ['deleted', 'in_use', 'is_default'],
+        delete: ['deleted', 'in_use', 'is_default', 'not_owned'],
       }
       if (!outcomes[command.action].includes(answer.outcome)) {
         throw new Error('invalid_credential_answer')
@@ -426,6 +507,8 @@ function listedVersions(value: unknown): ListedVersion[] | undefined {
       checked === 'unchecked'
     const count = version?.model_count
     const validCount = count === null || (Number.isSafeInteger(count) && (count as number) >= 0)
+    const owner = version?.owner_id
+    const validOwner = owner === null || (typeof owner === 'string' && OWNER_ID_PATTERN.test(owner))
     if (
       !version ||
       typeof version.version_id !== 'string' ||
@@ -434,7 +517,8 @@ function listedVersions(value: unknown): ListedVersion[] | undefined {
       (version.age_ms as number) < 0 ||
       !knownCheck ||
       !validCount ||
-      !hasExactly(version, ['version_id', 'age_ms', 'checked', 'model_count'])
+      !validOwner ||
+      !hasExactly(version, ['version_id', 'age_ms', 'checked', 'model_count', 'owner_id'])
     ) {
       return undefined
     }
@@ -443,6 +527,7 @@ function listedVersions(value: unknown): ListedVersion[] | undefined {
       age_ms: version.age_ms as number,
       checked: checked as CheckedBy,
       model_count: count as number | null,
+      owner_id: owner as string | null,
     })
   }
   return versions
@@ -467,7 +552,8 @@ function keyAnswer(
     (outcome === 'refused' ||
       outcome === 'version_limit' ||
       outcome === 'is_default' ||
-      outcome === 'in_use') &&
+      outcome === 'in_use' ||
+      outcome === 'not_owned') &&
     hasExactly(value, fields)
   ) {
     return { ...base, outcome }
@@ -522,7 +608,8 @@ function claudeAnswer(answer: Record<string, unknown>): SubscriptionAnswer | und
       outcome === 'refused' ||
       outcome === 'version_limit' ||
       outcome === 'in_use' ||
-      outcome === 'is_default') &&
+      outcome === 'is_default' ||
+      outcome === 'not_owned') &&
     hasExactly(answer, ['provider', 'outcome'])
   ) {
     return { provider: 'claude', outcome }
@@ -595,7 +682,10 @@ function codexAnswer(answer: Record<string, unknown>): SubscriptionAnswer | unde
     return { provider: 'codex', outcome, version_id: versionId }
   }
   if (
-    (outcome === 'version_limit' || outcome === 'in_use' || outcome === 'is_default') &&
+    (outcome === 'version_limit' ||
+      outcome === 'in_use' ||
+      outcome === 'is_default' ||
+      outcome === 'not_owned') &&
     hasExactly(answer, ['provider', 'outcome'])
   ) {
     return { provider: 'codex', outcome }
@@ -612,10 +702,14 @@ function codexAnswer(answer: Record<string, unknown>): SubscriptionAnswer | unde
     return { provider: 'codex', outcome, kind: 'signin', default: fact, versions }
   }
   if (
-    (outcome === 'connected' ||
-      outcome === 'disconnected' ||
-      outcome === 'denied' ||
-      outcome === 'expired') &&
+    (outcome === 'connected' || outcome === 'disconnected') &&
+    fact &&
+    hasExactly(answer, ['provider', 'outcome', 'default'])
+  ) {
+    return { provider: 'codex', outcome, default: fact }
+  }
+  if (
+    (outcome === 'denied' || outcome === 'expired') &&
     hasExactly(answer, ['provider', 'outcome'])
   ) {
     return { provider: 'codex', outcome }
@@ -684,26 +778,30 @@ export function legacyRevision(state: StoreState) {
 }
 
 /**
- * Deletes a version: the keeper retires it first, so no turn mounts it, then it is removed and
- * released. A version a run's journal names is refused, as is the default without an in-use row.
+ * Deletes a version: verifies default and ownership before retiring in the keeper, then removes
+ * and releases. A version a run's journal names is refused (`in_use`), the shared default is
+ * refused (`is_default`), and a foreign or unowned version is refused (`not_owned`). When
+ * `ownerId` is undefined (startup incomplete-key sweep), ownership is not checked.
  */
 export async function deleteVersion(
   options: Pick<ClaudeVersionRunnerOptions, 'store' | 'keeper'>,
   versionId: string,
-  inUseRowExists: boolean,
-): Promise<'deleted' | 'in_use' | 'is_default'> {
-  const state = (await options.store.list()).default
-  if (state === versionId && !inUseRowExists) {
+  ownerId: string | undefined,
+): Promise<'deleted' | 'in_use' | 'is_default' | 'not_owned'> {
+  const info = await options.store.ownerOf(versionId)
+  if (info.isDefault) {
     return 'is_default'
+  }
+  if (ownerId !== undefined && info.present && info.ownerId !== ownerId) {
+    return 'not_owned'
   }
   if ((await options.keeper.retire(versionId)) === 'in_use') {
     return 'in_use'
   }
-  const removed = await options.store.remove(versionId, { inUseRowExists })
-  if (removed === 'is_default') {
-    // The default moved to this version after the check above, so it is kept and usable.
+  const removed = await options.store.remove(versionId, { ownerId })
+  if (removed === 'is_default' || removed === 'not_owned') {
     await options.keeper.release(versionId)
-    return 'is_default'
+    return removed
   }
   await options.keeper.release(versionId)
   return 'deleted'
@@ -759,6 +857,7 @@ async function legacyChange(
 async function checkToken(
   options: ClaudeVersionRunnerOptions,
   token: string,
+  ownerId: string,
 ): Promise<SubscriptionAnswer> {
   const result = await options.check(token)
   if (result.outcome !== 'accepted') {
@@ -769,6 +868,7 @@ async function checkToken(
       secret: token,
       checked: 'provider',
       modelCount: result.modelCount,
+      ownerId,
     })
     return {
       provider: 'claude',
@@ -798,6 +898,7 @@ async function listVersions(options: ClaudeVersionRunnerOptions): Promise<GuestC
       age_ms: Math.max(0, now - Date.parse(version.created_at)),
       checked: version.checked,
       model_count: version.model_count,
+      owner_id: version.owner_id,
     })),
   }
 }
@@ -823,13 +924,19 @@ export function claudeVersionRunner(options: ClaudeVersionRunnerOptions): Comman
         return legacyChange(options, command.revision, command.token)
       case 'remove':
         return legacyChange(options, command.revision, null)
+      case 'recheck': {
+        const version_id = command.version_id
+        const token = await options.store.readSecret(version_id)
+        const result = token ? (await options.check(token)).outcome : 'missing'
+        return { provider: 'claude', outcome: 'rechecked', version_id, result }
+      }
       case 'check':
-        return checkToken(options, command.token)
+        return checkToken(options, command.token, command.owner_id)
       case 'list':
         return listVersions(options)
       case 'delete': {
         await resumeChange(options)
-        const outcome = await deleteVersion(options, command.version_id, command.in_use_row_exists)
+        const outcome = await deleteVersion(options, command.version_id, command.owner_id)
         if (outcome === 'deleted') {
           return { provider: 'claude', outcome, version_id: command.version_id }
         }
@@ -841,12 +948,15 @@ export function claudeVersionRunner(options: ClaudeVersionRunnerOptions): Comman
 
 /** The sign-in versions store and the account the Codex runner acts through. */
 export interface CodexRunnerOptions {
-  account: Pick<CodexAccount, 'action' | 'deleteVersion'>
+  account: Pick<CodexAccount, 'action' | 'deleteVersion' | 'readVersionStatus'>
   store: VersionStore
 }
 
 /** Frames what `CodexAccount.action` returned as the command's answer. */
-function codexActionAnswer(result: CodexActionResult): SubscriptionAnswer {
+async function codexActionAnswer(
+  result: CodexActionResult,
+  store: VersionStore,
+): Promise<SubscriptionAnswer> {
   switch (result.state) {
     case 'pending':
       return {
@@ -865,8 +975,9 @@ function codexActionAnswer(result: CodexActionResult): SubscriptionAnswer {
       if (result[ENDED_EXPIRED] === true) {
         return { provider: 'codex', outcome: 'expired' }
       }
-      return { provider: 'codex', outcome: 'disconnected' }
+      return { provider: 'codex', outcome: 'disconnected', default: defaultOf(await store.list()) }
     case 'connected':
+      return { provider: 'codex', outcome: 'connected', default: defaultOf(await store.list()) }
     case 'denied':
       return { provider: 'codex', outcome: result.state }
   }
@@ -885,6 +996,7 @@ async function codexVersions(options: CodexRunnerOptions): Promise<GuestCommandA
       age_ms: Math.max(0, now - Date.parse(version.created_at)),
       checked: version.checked,
       model_count: version.model_count,
+      owner_id: version.owner_id,
     })),
   }
 }
@@ -896,21 +1008,35 @@ export function codexCommandRunner(options: CodexRunnerOptions): CommandRunner {
       return { provider: 'codex', outcome: 'unavailable' }
     }
     try {
+      if (command.action === 'recheck') {
+        const version_id = command.version_id
+        const read = await options.account.readVersionStatus(true, undefined, version_id)
+        if (read.status.state === 'busy' || read.status.state === 'timeout') {
+          return { provider: 'codex', outcome: 'unavailable' }
+        }
+        return {
+          provider: 'codex',
+          outcome: 'rechecked',
+          version_id,
+          result: read.versionId === version_id ? 'checking' : 'missing',
+        }
+      }
       if (command.action === 'list') {
         return await codexVersions(options)
       }
       if (command.action === 'delete') {
-        const outcome = await options.account.deleteVersion(
-          command.version_id,
-          command.in_use_row_exists,
-        )
+        const outcome = await options.account.deleteVersion(command.version_id, command.owner_id)
         if (outcome === 'deleted') {
           return { provider: 'codex', outcome, version_id: command.version_id }
         }
         return { provider: 'codex', outcome }
       }
       const loginId = 'login_id' in command ? command.login_id : undefined
-      return codexActionAnswer(await options.account.action(command.action, loginId))
+      const ownerId = 'owner_id' in command ? command.owner_id : undefined
+      return await codexActionAnswer(
+        await options.account.action(command.action, loginId, ownerId),
+        options.store,
+      )
     } catch {
       // `action` throws when it is busy, the login id doesn't match, or the provider failed.
       return { provider: 'codex', outcome: 'unavailable' }

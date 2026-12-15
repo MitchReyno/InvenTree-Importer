@@ -18,13 +18,9 @@ import {
   type CodexSignInStatusDto,
 } from '@invimport/contracts'
 import { canonical } from '@invimport/contracts/json'
-import { transaction } from '#/db/database.ts'
-import {
-  CommandPayloadConflict,
-  idempotent,
-  retainedResponse,
-  type CommandScope,
-} from '#/db/authority.ts'
+import { discardClient } from '#/db/database.ts'
+import { beforeCredentialDeadline, credentialReceipt } from './credential-receipt.service.ts'
+import { idempotent, retainedResponse, type CommandScope } from '#/db/authority.ts'
 import {
   processingChannelConfigured,
   type ProcessingConfig,
@@ -67,7 +63,7 @@ export function commandLocks(lockPool: Pool) {
     }
     if (client && !released.has(client)) {
       released.add(client)
-      client.release(true)
+      discardClient(client)
     }
   }
 
@@ -84,21 +80,29 @@ export function commandLocks(lockPool: Pool) {
     return session
   }
 
-  const tryLock = async (identity: string) => {
+  const tryLock = async (identity: string, deadline: number) => {
     const opening = lockSession()
-    const client = await opening
-    const result = await tryLockCredentialCommand(client, identity)
-    // Wrapped, so the caller keeps which session holds the lock.
-    return result.rows[0]?.locked === true ? { opening } : undefined
+    const client = await beforeCredentialDeadline(deadline, () => opening)
+    try {
+      const result = await beforeCredentialDeadline(deadline, () =>
+        tryLockCredentialCommand(client, identity),
+      )
+      // Wrapped, so the caller keeps which session holds the lock.
+      return result.rows[0]?.locked === true ? { opening } : undefined
+    } catch (error) {
+      drop(opening, client)
+      throw error
+    }
   }
 
-  const unlock = async (opening: Promise<PoolClient>, identity: string) => {
-    // A lost connection has already released its locks.
+  const unlock = async (opening: Promise<PoolClient>, identity: string, deadline: number) => {
     if (session !== opening) {
       return
     }
     const client = await opening
-    await unlockCredentialCommand(client, identity).catch(() => drop(opening, client))
+    await beforeCredentialDeadline(deadline, () => unlockCredentialCommand(client, identity)).catch(
+      () => drop(opening, client),
+    )
   }
 
   return {
@@ -106,7 +110,11 @@ export function commandLocks(lockPool: Pool) {
      * Runs `work` holding the scope, or refuses at once when another request holds it. `work` gets
      * a check that the advisory lock is still held: a lost session has released it.
      */
-    async hold<T>(scope: CommandScope, work: (held: () => boolean) => Promise<T>): Promise<T> {
+    async hold<T>(
+      scope: CommandScope,
+      work: (held: () => boolean) => Promise<T>,
+      deadline = commandDeadline('claude'),
+    ): Promise<T> {
       const identity = canonical([
         'credential-command-in-flight',
         scope.actorId,
@@ -119,7 +127,7 @@ export function commandLocks(lockPool: Pool) {
       }
       inFlight.add(identity)
       try {
-        const locked = await tryLock(identity).catch(() => {
+        const locked = await tryLock(identity, deadline).catch(() => {
           throw new ProcessingError('credential_unavailable', 503)
         })
         if (!locked) {
@@ -128,7 +136,7 @@ export function commandLocks(lockPool: Pool) {
         try {
           return await work(() => session === locked.opening)
         } finally {
-          await unlock(locked.opening, identity)
+          await unlock(locked.opening, identity, deadline)
         }
       } finally {
         inFlight.delete(identity)
@@ -153,7 +161,7 @@ export type CommandLocks = ReturnType<typeof commandLocks>
  * Refuses at once when this profile runs no agent sessions, so no worker can answer, or when no
  * channel secret is configured, so nothing could be sealed against other database roles.
  */
-function requireSessions(config: ProcessingConfig) {
+export function requireSessions(config: ProcessingConfig) {
   if (
     !config.profileId ||
     !isSessionProfile(config.profileId) ||
@@ -173,7 +181,7 @@ const REFUSALS: Partial<Record<WorkerCommandAnswer['outcome'], readonly [string,
 }
 
 /** Why the guest was not asked or gave no usable answer, as the API reports it. */
-function refusedAnswer(
+export function refusedAnswer(
   answer: WorkerCommandAnswer | undefined,
   mutating: boolean,
 ): ProcessingError {
@@ -189,33 +197,8 @@ function refusedAnswer(
   return new ProcessingError(code, status)
 }
 
-/** The receipt read, with a different payload under the same key reported as a conflict. */
-async function retainedReceipt(pool: Pool, scope: CommandScope, semantic: unknown) {
-  const client = await pool.connect()
-  let broken = false
-
-  // A connection that fails mid-read also reports the failure here; it is not reused.
-  const onError = () => {
-    broken = true
-  }
-
-  client.on('error', onError)
-  try {
-    return await retainedResponse(client, scope, semantic)
-  } catch (error) {
-    if (error instanceof CommandPayloadConflict) {
-      throw new ProcessingError('payload_conflict', 409)
-    }
-    broken = true
-    throw error
-  } finally {
-    client.release(broken)
-    client.removeListener('error', onError)
-  }
-}
-
 /** Time a change keeps after the guest's answer for its receipt write, within the route's budget. */
-const RECEIPT_RESERVE_MS = 3000
+export const RECEIPT_RESERVE_MS = 3000
 
 /**
  * A request's deadline on the monotonic clock, set when its route is entered: the lock, the
@@ -226,7 +209,7 @@ export function commandDeadline(provider: StatusProvider) {
 }
 
 /** What is left of `deadline` for the guest call, keeping `reserveMs`; none refuses unsent. */
-function budgetLeft(deadline: number, reserveMs = 0) {
+export function budgetLeft(deadline: number, reserveMs = 0) {
   const left = Math.floor(deadline - clock.now() - reserveMs)
   if (left <= 0) {
     throw new ProcessingError('credential_unavailable', 503)
@@ -239,13 +222,14 @@ function budgetLeft(deadline: number, reserveMs = 0) {
  * is returned without asking the guest. Otherwise the guest is asked, outside any transaction,
  * and only `acknowledge`'s result for this action is kept, in a short transaction of its own.
  */
-async function mutate<T>(
+export async function mutateCredential<T>(
   context: CredentialCommandContext,
   input: {
     provider: StatusProvider
     key: string
     semantic: Record<string, unknown>
     command: CredentialCommand
+    beforeSend?: (client: PoolClient) => Promise<void>
     acknowledge: (answer: WorkerCommandAnswer | undefined) => T
   },
   deadline: number,
@@ -257,33 +241,34 @@ async function mutate<T>(
     resourceKey: input.provider,
     key: input.key,
   }
-  return context.locks.hold(scope, async (held) => {
-    const prior = await retainedReceipt(context.pool, scope, input.semantic)
-    if (prior !== undefined) {
-      return prior as T
-    }
-    // Another API process may hold the scope once this one's lock session is lost; checked again
-    // just before publishing. Losing it later is safe: the worker sends a key to the guest once,
-    // and `idempotent` keeps the first receipt.
-    if (!held()) {
-      throw new ProcessingError('credential_unavailable', 503)
-    }
-    const budgetMs = budgetLeft(deadline, RECEIPT_RESERVE_MS)
-    const answer = await context.worker.send(input.command, input.key, budgetMs, held)
-    const result = input.acknowledge(answer)
-    // The first receipt for the key is the answer, should another process have stored one.
-    // TODO(#475): this write is not bounded by the request's deadline.
-    try {
-      return (await transaction(context.pool, (client) =>
+  return context.locks.hold(
+    scope,
+    async (held) => {
+      const prior = await credentialReceipt(context.pool, deadline, 'lookup', (client) =>
+        retainedResponse(client, scope, input.semantic),
+      )
+      if (prior !== undefined) {
+        return prior as T
+      }
+      if (input.beforeSend) {
+        await credentialReceipt(context.pool, deadline, 'local', input.beforeSend)
+      }
+      // Another API process may hold the scope once this one's lock session is lost; checked again
+      // just before publishing. Losing it later is safe: the worker sends a key to the guest once,
+      // and `idempotent` keeps the first receipt.
+      if (!held()) {
+        throw new ProcessingError('credential_unavailable', 503)
+      }
+      const budgetMs = budgetLeft(deadline, RECEIPT_RESERVE_MS)
+      const answer = await context.worker.send(input.command, input.key, budgetMs, held)
+      const result = input.acknowledge(answer)
+      // The first receipt for the key is the answer, should another process have stored one.
+      return (await credentialReceipt(context.pool, deadline, 'acknowledged', (client) =>
         idempotent(client, scope, input.semantic, async () => result),
       )) as T
-    } catch (error) {
-      if (error instanceof CommandPayloadConflict) {
-        throw new ProcessingError('payload_conflict', 409)
-      }
-      throw error
-    }
-  })
+    },
+    deadline,
+  )
 }
 
 /** A token's digest for the receipt: it tells two payloads apart, and is never the token. */
@@ -340,7 +325,7 @@ export function changeClaudeCredential(
   if (body.action === 'save') {
     semantic.token_sha256 = tokenDigest(body.token)
   }
-  return mutate(
+  return mutateCredential(
     context,
     {
       provider: 'claude',
@@ -357,7 +342,7 @@ export function changeClaudeCredential(
  * Only an answer that this call changed the sign-in as asked counts: a start that only ended an
  * expired attempt, or found the account already signed in, is not a started sign-in.
  */
-function codexAcknowledgement(
+export function codexAcknowledgement(
   body: CodexSignInCommandDto,
   answer: WorkerCommandAnswer | undefined,
 ): CodexSignInCommandResultDto {
@@ -415,7 +400,7 @@ export function changeCodexSignIn(
   if (loginId !== undefined) {
     semantic.login_id = loginId
   }
-  return mutate(
+  return mutateCredential(
     context,
     {
       provider: 'codex',

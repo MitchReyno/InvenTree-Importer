@@ -14,6 +14,8 @@ import { IntakeError } from '#/errors/intake-error.ts'
 /** A kind refuses more versions than this, so a stalled clean-up shows as a refusal. */
 export const MAX_VERSIONS_PER_KIND = 32
 export const VERSION_ID_PATTERN = /^[0-9a-f]{32}$/
+/** An intake database's immutable credential owner identity (canonical lowercase UUID). */
+export const OWNER_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 /** A Codex device login's ID, as app-server reports it. */
 export const LOGIN_ID_PATTERN = /^[a-fA-F0-9-]{36}$/
 const STORE_FILE = 'store.json'
@@ -30,6 +32,7 @@ export interface VersionFacts {
   created_at: string
   checked: CheckedBy
   model_count: number | null
+  owner_id: string | null
 }
 
 interface VersionRecord extends VersionFacts {
@@ -57,6 +60,8 @@ export type PendingChange =
       expires: number
       /** Today's flow, which makes the sign-in the default. */
       promote: boolean
+      /** Owning database UUID for hold flows, or null for legacy promotion. */
+      owner_id: string | null
     }
 
 /** A completed login's answer, never its device code, so a repeated poll gets the same version. */
@@ -64,6 +69,7 @@ export interface CompletedLogin {
   login_id: string
   version_id: string
   expires: number
+  owner_id: string | null
 }
 
 /** Everything `store.json` holds. The keeper reads only `default`. */
@@ -131,13 +137,15 @@ export interface NewSecretVersion {
   secret: string
   checked: CheckedBy
   modelCount: number | null
+  /** Owning database UUID, or null for imported/legacy versions. */
+  ownerId?: string | null
   /** The import's match; a checked secret's hash is worked out from it. */
   contentHash?: string
   /** Make any initial check result before the version is listed. */
   prepareCheck?: (id: string) => Promise<void>
 }
 
-export type RemoveOutcome = 'removed' | 'is_default'
+export type RemoveOutcome = 'removed' | 'is_default' | 'not_owned'
 
 export class VersionLimitError extends IntakeError {
   readonly code = 'version_limit'
@@ -182,19 +190,31 @@ function isVersionId(value: unknown): value is string {
   return typeof value === 'string' && VERSION_ID_PATTERN.test(value)
 }
 
+function isOwnerId(value: unknown): value is string {
+  return typeof value === 'string' && OWNER_ID_PATTERN.test(value)
+}
+
 function isNonNegativeInteger(value: unknown): value is number {
   return Number.isSafeInteger(value) && (value as number) >= 0
 }
 
 function decodeLogin(value: Record<string, unknown>): CompletedLogin | undefined {
   const validLogin = typeof value.login_id === 'string' && LOGIN_ID_PATTERN.test(value.login_id)
-  if (!validLogin || !isVersionId(value.version_id) || !isNonNegativeInteger(value.expires)) {
+  const owner = value.owner_id ?? null
+  const validOwner = owner === null || isOwnerId(owner)
+  if (
+    !validLogin ||
+    !isVersionId(value.version_id) ||
+    !isNonNegativeInteger(value.expires) ||
+    !validOwner
+  ) {
     return undefined
   }
   return {
     login_id: value.login_id as string,
     version_id: value.version_id,
     expires: value.expires,
+    owner_id: owner,
   }
 }
 
@@ -292,11 +312,14 @@ function decodeRecord(id: string, value: unknown): VersionRecord | undefined {
     checked === 'unchecked'
   const count = record?.model_count
   const validCount = count === null || (Number.isSafeInteger(count) && count! >= 0)
+  const owner = record?.owner_id ?? null
+  const validOwner = owner === null || isOwnerId(owner)
   if (
     record?.version_id !== id ||
     typeof record.created_at !== 'string' ||
     !knownCheck ||
     !validCount ||
+    !validOwner ||
     typeof record.content_hash !== 'string'
   ) {
     return undefined
@@ -306,6 +329,7 @@ function decodeRecord(id: string, value: unknown): VersionRecord | undefined {
     created_at: record.created_at,
     checked: checked!,
     model_count: count ?? null,
+    owner_id: owner,
     content_hash: record.content_hash,
   }
 }
@@ -411,10 +435,11 @@ export class VersionStore {
       const kept = state.completed.filter(
         (entry) => entry.expires > now && entry.login_id !== login.login_id,
       )
-      const answer = {
+      const answer: CompletedLogin = {
         login_id: login.login_id,
         version_id: login.version_id,
         expires: login.expires,
+        owner_id: login.owner_id,
       }
       const chosen = login.promote ? login.version_id : state.default
       await this.writeState({
@@ -445,12 +470,15 @@ export class VersionStore {
     })
   }
 
-  /** The version a login completed into, until the login's deadline. */
-  async completedLogin(loginId: string): Promise<string | undefined> {
+  /** The version a login completed into, until the login's deadline, matching owner when given. */
+  async completedLogin(loginId: string, ownerId?: string | null): Promise<string | undefined> {
     return this.serially(async () => {
       const now = clock.wallNow().getTime()
       const login = (await this.readState()).completed.find(
-        (entry) => entry.login_id === loginId && entry.expires > now,
+        (entry) =>
+          entry.login_id === loginId &&
+          entry.expires > now &&
+          (ownerId === undefined || entry.owner_id === ownerId),
       )
       return login?.version_id
     })
@@ -545,6 +573,7 @@ export class VersionStore {
         checked: version.checked,
         modelCount: version.modelCount,
         contentHash: version.contentHash ?? contentHash(version.secret),
+        ownerId: version.ownerId ?? null,
       },
       version.kind === 'key' ? 'secret' : 'directory',
     )
@@ -556,7 +585,12 @@ export class VersionStore {
    */
   async create(
     fill: (incoming: string, id: string) => Promise<void>,
-    facts: { checked: CheckedBy; modelCount: number | null; contentHash: string },
+    facts: {
+      checked: CheckedBy
+      modelCount: number | null
+      contentHash: string
+      ownerId?: string | null
+    },
     material: 'directory' | 'secret' = 'directory',
   ): Promise<string> {
     return this.serially(async () => {
@@ -615,6 +649,7 @@ export class VersionStore {
     facts: {
       checked: CheckedBy
       modelCount: number | null
+      ownerId?: string | null
       hashOf: (directory: string) => Promise<string | undefined>
     },
   ): Promise<boolean> {
@@ -642,6 +677,7 @@ export class VersionStore {
         checked: facts.checked,
         modelCount: facts.modelCount,
         contentHash: hash,
+        ownerId: facts.ownerId ?? null,
       })
       this.checkpoint('record')
       return true
@@ -675,21 +711,69 @@ export class VersionStore {
     })
   }
 
+  /** Inspects a version's presence, default status and owner without mutating the store. */
+  async ownerOf(
+    versionId: string,
+  ): Promise<{ present: boolean; isDefault: boolean; ownerId: string | null }> {
+    return this.serially(async () => {
+      const state = await this.readState()
+      const isDefault = state.default === versionId
+      const hasDir = existsSync(this.path(versionId))
+      const recordPath = join(this.directory, `${versionId}.json`)
+      const hasRecord = existsSync(recordPath)
+      if (!hasDir && !hasRecord) {
+        return { present: false, isDefault, ownerId: null }
+      }
+      if (!hasRecord) {
+        return { present: true, isDefault, ownerId: null }
+      }
+      try {
+        const text = await readFile(recordPath, 'utf8')
+        const record = decodeRecord(versionId, JSON.parse(text))
+        return { present: true, isDefault, ownerId: record?.owner_id ?? null }
+      } catch {
+        return { present: true, isDefault, ownerId: null }
+      }
+    })
+  }
+
   /**
-   * Removes a version and its record. An unknown version reads as removed. The default is kept
-   * unless the caller knows an in-use row has replaced it; then the default moves to none.
+   * Removes a version and its record. An unknown version reads as removed. The shared default is
+   * protected unless `allowDefault` is set (internal maintenance/tests). When `ownerId` is given,
+   * any present version whose recorded owner differs (including unowned) is refused as `not_owned`.
    */
   async remove(
     versionId: string,
-    options: { inUseRowExists?: boolean } = {},
+    options: { ownerId?: string; allowDefault?: boolean } = {},
   ): Promise<RemoveOutcome> {
     return this.serially(async () => {
       const state = await this.readState()
       if (state.default === versionId) {
-        if (!options.inUseRowExists) {
+        if (!options.allowDefault) {
           return 'is_default'
         }
         await this.writeState({ ...state, generation: state.generation + 1, default: null })
+      }
+      const hasDir = existsSync(this.path(versionId))
+      const recordPath = join(this.directory, `${versionId}.json`)
+      const hasRecord = existsSync(recordPath)
+      if (!hasDir && !hasRecord) {
+        await this.removeFiles(versionId)
+        return 'removed'
+      }
+      if (options.ownerId !== undefined) {
+        if (!hasRecord) {
+          return 'not_owned'
+        }
+        let record: VersionRecord | undefined
+        try {
+          record = decodeRecord(versionId, JSON.parse(await readFile(recordPath, 'utf8')))
+        } catch {
+          record = undefined
+        }
+        if (!record || record.owner_id !== options.ownerId) {
+          return 'not_owned'
+        }
       }
       await this.removeFiles(versionId)
       return 'removed'
@@ -710,13 +794,19 @@ export class VersionStore {
 
   private async writeRecord(
     versionId: string,
-    facts: { checked: CheckedBy; modelCount: number | null; contentHash: string },
+    facts: {
+      checked: CheckedBy
+      modelCount: number | null
+      contentHash: string
+      ownerId?: string | null
+    },
   ) {
     const record: VersionRecord = {
       version_id: versionId,
       created_at: clock.wallNow().toISOString(),
       checked: facts.checked,
       model_count: facts.modelCount,
+      owner_id: facts.ownerId ?? null,
       content_hash: facts.contentHash,
     }
     await replaceDurably(join(this.directory, `${versionId}.json`), JSON.stringify(record))

@@ -1,5 +1,9 @@
 import type { Pool } from 'pg'
-import { validate, type ProviderSignInFailureDto } from '@invimport/contracts'
+import {
+  validate,
+  type ProviderSignInFailureDto,
+  type SessionFailureDto,
+} from '@invimport/contracts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { decodeJobInput } from '#/processing/session-input.ts'
 import type { StatusProvider } from '#/agents/shared-vm/provider-status.ts'
@@ -38,8 +42,12 @@ function refusedSignIn(provider: StatusProvider, row: LatestSessionRow) {
   if (!row.diagnostic) {
     return false
   }
-  validate('SessionFailure', row.diagnostic)
-  const error = row.diagnostic.provider_error
+  return providerRefused(provider, row.diagnostic)
+}
+
+export function providerRefused(provider: StatusProvider, diagnostic: SessionFailureDto) {
+  validate('SessionFailure', diagnostic)
+  const error = diagnostic.provider_error
   if (!error) {
     return false
   }
@@ -74,4 +82,38 @@ export async function lastSignInFailures(
     }
   }
   return lines
+}
+
+/**
+ * Claude's refusals of the account behind the credential, which come without a 401: its
+ * organisation is not allowed, the account is on hold, or it must be verified.
+ */
+const REFUSED_ACCOUNT_KINDS: ReadonlySet<string> = new Set([
+  'oauth_org_not_allowed',
+  'account_on_hold',
+  'verification_required',
+])
+
+/**
+ * Whether a provider error says the provider will not take this credential, as opposed to this
+ * request, this model, a limit or a bill. Wider than the last-session line's `providerRefused`,
+ * which keeps to a refused sign-in.
+ */
+export function refusesCredential(
+  provider: StatusProvider,
+  error: { kind: string; http_status: number | null },
+) {
+  return (
+    error.kind === REFUSED_SIGN_IN_KIND[provider] ||
+    error.http_status === UNAUTHORIZED_HTTP_STATUS ||
+    (provider === 'claude' && REFUSED_ACCOUNT_KINDS.has(error.kind))
+  )
+}
+
+/** Whether a turn's failure says its provider will not take the credential it ran with. */
+export function credentialRefused(provider: StatusProvider, diagnostic: SessionFailureDto) {
+  validate('SessionFailure', diagnostic)
+  const error = diagnostic.provider_error
+
+  return Boolean(error) && refusesCredential(provider, error!)
 }

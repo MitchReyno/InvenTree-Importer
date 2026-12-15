@@ -1,8 +1,9 @@
-import { useSystemClock } from '#test/support/clocks.ts'
+import { useClock, useSystemClock } from '#test/support/clocks.ts'
+import { systemClock } from '#/time/clock.ts'
 import type { KeyCommand, GuestCommandAnswer } from './credentials/credential-command.ts'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
-import { chmod, mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { once } from 'node:events'
@@ -16,12 +17,11 @@ import { pairing } from '#/agents/shared-vm/pair.ts'
 import { Frames } from '#/agents/shared-vm/frames.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
 import { CodexAccount } from './credentials/codex-login.ts'
-import { VersionStore } from './credentials/credential-versions.ts'
+import { defaultOf, VersionStore } from './credentials/credential-versions.ts'
 import {
   CLAUDE_TOKEN_PATTERN,
   COMMAND_FRAME_LIMIT,
   COMMAND_PROTOCOL,
-  LEGACY_COMMAND_PROTOCOL,
   claudeVersionRunner,
   codexCommandRunner,
   legacyRevision,
@@ -201,6 +201,39 @@ describe('shared-vm-credential-command', () => {
     assert.equal(CLAUDE_TOKEN_PATTERN.source, CONTRACT_TOKEN_PATTERN)
   })
 
+  test('a paired token recheck names the held version without promoting or duplicating it', async (t) => {
+    const root = await scratch(t, 'cmd-token-recheck-')
+    const { bridge, port } = await coordinator(t, root)
+    const { store } = await claudeStore(t, root)
+    await relay(t, await commandService(t, root, 'claude', store.runner), port)
+    const provider = 'claude'
+    const kind = 'token'
+    const owner_id = '11111111-1111-4111-8111-111111111111'
+    const hold = await bridge.credentialCommand(
+      { provider, action: 'check', kind, token, owner_id },
+      2000,
+    )
+    assert.ok(hold.outcome === 'held')
+    const before = await store.versions.list()
+    const version_id = hold.version_id
+    const check = (id: string) =>
+      bridge.credentialCommand({ provider, kind, action: 'recheck', version_id: id }, 2000)
+    assert.deepEqual(await check(version_id), {
+      provider,
+      outcome: 'rechecked',
+      version_id,
+      result: 'accepted',
+    })
+    const missing = 'b'.repeat(32)
+    assert.deepEqual(await check(missing), {
+      provider,
+      outcome: 'rechecked',
+      version_id: missing,
+      result: 'missing',
+    })
+    assert.deepEqual(await store.versions.list(), before)
+  })
+
   test('a paired save at the current revision is stored and answered without the token', async (t) => {
     const root = await scratch(t, 'cmd-save-')
     const { bridge, port } = await coordinator(t, root)
@@ -365,17 +398,19 @@ describe('shared-vm-credential-command', () => {
       provider: 'codex',
       outcome: 'vm_unreachable',
     })
-    // An older image's command connection greets with version 1: it is refused, and the guest
-    // reads as outdated even with nothing else connected.
-    const older = await commandPeer(t, root, port, LEGACY_COMMAND_PROTOCOL, 'codex')
-    await once(older, 'close')
-    assert.deepEqual(await bridge.credentialCommand(command, 2000), {
-      provider: 'codex',
-      outcome: 'guest_outdated',
-    })
+    // An older image's command connection greets with an earlier version: it is refused, and
+    // the guest reads as outdated even with nothing else connected.
+    for (const protocol of ['bench-credential-command/1', 'bench-credential-command/2']) {
+      const older = await commandPeer(t, root, port, protocol, 'codex')
+      await once(older, 'close')
+      assert.deepEqual(await bridge.credentialCommand(command, 2000), {
+        provider: 'codex',
+        outcome: 'guest_outdated',
+      })
+    }
     // Only that provider: Claude's service isn't known to be outdated. A version 1 greeting with
     // no valid provider marks nothing.
-    const unnamed = await commandPeer(t, root, port, LEGACY_COMMAND_PROTOCOL, 'other')
+    const unnamed = await commandPeer(t, root, port, 'bench-credential-command/1', 'other')
     await once(unnamed, 'close')
     assert.deepEqual(await bridge.credentialCommand(claudeList, 2000), {
       provider: 'claude',
@@ -461,6 +496,57 @@ describe('shared-vm-credential-command', () => {
     assert.notEqual(await store.revision(), revision)
   })
 
+  test('paired Codex rechecks use the named account and respect the refresh interval', async (t) => {
+    const root = await scratch(t, 'cmd-recheck-')
+    const { bridge, port } = await coordinator(t, root)
+    const store = new VersionStore(join(root, 'codex-versions', 'signin'))
+    const version_id = await store.create(
+      async (home) => writeFile(join(home, 'auth.json'), 'fixture'),
+      {
+        checked: 'provider',
+        modelCount: null,
+        contentHash: 'fixture',
+      },
+    )
+    const homes: string[] = []
+    let now = 0
+    useClock(t, { ...systemClock, now: () => now })
+    const account = new CodexAccount(
+      store,
+      (home) => {
+        homes.push(home)
+        return fakeCodexRpc().rpc()
+      },
+      { status: { minRefreshIntervalMs: 1000 } },
+    )
+    const socketPath = await commandService(
+      t,
+      root,
+      'codex',
+      codexCommandRunner({ account, store }),
+    )
+    await relay(t, socketPath, port)
+    const check = (id: string) =>
+      bridge.credentialCommand(
+        { provider: 'codex', action: 'recheck', kind: 'signin', version_id: id },
+        5000,
+      )
+    const expected = { provider: 'codex', outcome: 'rechecked', version_id, result: 'checking' }
+    assert.deepEqual(await check(version_id), expected)
+    await waitFor(
+      async () => (await account.readStatus(false, undefined, version_id)).state === 'signed_out',
+      'account read',
+    )
+    assert.deepEqual(await check(version_id), expected)
+    assert.deepEqual(homes, [store.path(version_id)])
+    now = 1001
+    assert.deepEqual(await check(version_id), expected)
+    assert.deepEqual(homes, [store.path(version_id), store.path(version_id)])
+    const missing = 'a'.repeat(32)
+    assert.deepEqual(await check(missing), { ...expected, version_id: missing, result: 'missing' })
+    assert.equal((await store.list()).default, null)
+  })
+
   test('a Codex start answers the device code, and a cancel ends that sign-in', async (t) => {
     const root = await scratch(t, 'cmd-codex-')
     const { bridge, port } = await coordinator(t, root)
@@ -487,7 +573,11 @@ describe('shared-vm-credential-command', () => {
       { provider: 'codex', action: 'cancel', login_id: loginId },
       5000,
     )
-    assert.deepEqual(cancelled, { provider: 'codex', outcome: 'disconnected' })
+    assert.deepEqual(cancelled, {
+      provider: 'codex',
+      outcome: 'disconnected',
+      default: defaultOf(await store.list()),
+    })
     assert.ok(calls.includes('account/login/cancel'))
   })
 
@@ -545,11 +635,10 @@ describe('shared-vm-credential-command', () => {
                   }
             const socketPath = await commandService(t, root, provider, async () => answer)
             await relay(t, socketPath, port)
+            const owner_id = '11111111-1111-4111-8111-111111111111'
             const base = { provider, kind: 'key' as const, version_id }
             const command =
-              action === 'delete'
-                ? { ...base, action, in_use_row_exists: false }
-                : { ...base, action }
+              action === 'delete' ? { ...base, action, owner_id } : { ...base, action }
             const actual = await bridge.credentialCommand(command, 5000)
             assert.deepEqual(actual, matching ? answer : { provider, outcome: 'lost' })
           })
@@ -562,16 +651,18 @@ describe('shared-vm-credential-command', () => {
     for (const provider of ['claude', 'codex'] as const) {
       const version_id = '1'.repeat(32)
       const base = { provider, kind: 'key' as const }
+      const owner_id = '11111111-1111-4111-8111-111111111111'
       const commands: KeyCommand[] = [
         {
           ...base,
           action: 'check',
           key: provider === 'claude' ? 'sk-ant-api03-fixture-key' : 'sk-fixture-key',
+          owner_id,
         },
         { ...base, action: 'list' },
         { ...base, action: 'recheck', version_id },
         { ...base, action: 'status', version_id },
-        { ...base, action: 'delete', version_id, in_use_row_exists: false },
+        { ...base, action: 'delete', version_id, owner_id },
       ]
       for (const command of commands) {
         for (const variant of ['kind', 'operation', 'busy', 'unavailable'] as const) {

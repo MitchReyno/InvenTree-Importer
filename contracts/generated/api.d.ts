@@ -1587,6 +1587,147 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/agents/providers/{provider}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    provider: "claude" | "codex";
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ProviderCheck"];
+                };
+            };
+            responses: {
+                /** @description ProviderCheckResult */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProviderCheckResult"];
+                    };
+                };
+                /** @description ErrorDto */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                412: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agents/readiness": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description AgentReadiness */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AgentReadiness"];
+                    };
+                };
+                /** @description ErrorDto */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/agents/provider-status": {
         parameters: {
             query?: never;
@@ -1599,6 +1740,8 @@ export interface paths {
                 query?: {
                     /** @description Asks for a fresh check; the answer still comes from the last one. */
                     refresh?: "true";
+                    /** @description Include version identities and API key status. */
+                    credentials?: "true";
                 };
                 header?: never;
                 path?: never;
@@ -1628,6 +1771,406 @@ export interface paths {
         };
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agents/credentials/holds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description CredentialHolds */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CredentialHolds"];
+                    };
+                };
+                /** @description ErrorDto */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CredentialCheck"];
+                };
+            };
+            responses: {
+                /** @description CredentialHold */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CredentialHold"];
+                    };
+                };
+                /** @description ErrorDto */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                412: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agents/credentials/holds/release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CredentialRelease"];
+                };
+            };
+            responses: {
+                /** @description CredentialReleased */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CredentialReleased"];
+                    };
+                };
+                /** @description ErrorDto */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                412: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agents/credentials/holds/codex": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CodexHoldCommand"];
+                };
+            };
+            responses: {
+                /** @description CodexSignInCommandResult */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CodexSignInCommandResult"];
+                    };
+                };
+                /** @description ErrorDto */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                412: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agents/credentials/holds/codex/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CodexHoldPoll"];
+                };
+            };
+            responses: {
+                /** @description CodexHoldStatus */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CodexHoldStatus"];
+                    };
+                };
+                /** @description ErrorDto */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                412: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;
@@ -5903,6 +6446,10 @@ export interface components {
             message: string;
             recovery: "refresh" | "wait" | "review" | "none";
             correlation_id: string;
+            problems?: {
+                field: string;
+                code: "no_provider" | "provider_off" | "invalid_model" | "invalid_text" | "missing_credential" | "expired_hold" | "invalid_hold";
+            }[];
             step_id?: string;
             fields?: string[];
         };
@@ -36837,6 +37384,38 @@ export interface components {
             };
         };
         AgentSettingsUpdate: {
+            /** @constant */
+            page_save?: 1;
+            credentials?: {
+                claude?: {
+                    subscription?: {
+                        hold_id: string;
+                    } | {
+                        /** @constant */
+                        remove: true;
+                    };
+                    api_key?: {
+                        hold_id: string;
+                    } | {
+                        /** @constant */
+                        remove: true;
+                    };
+                };
+                codex?: {
+                    subscription?: {
+                        hold_id: string;
+                    } | {
+                        /** @constant */
+                        remove: true;
+                    };
+                    api_key?: {
+                        hold_id: string;
+                    } | {
+                        /** @constant */
+                        remove: true;
+                    };
+                };
+            };
             /** Format: int64 */
             expected_revision: string;
             save_id: string;
@@ -37176,7 +37755,43 @@ export interface components {
             sessions: number;
             woken: number;
         };
+        AgentReadiness: {
+            /** @constant */
+            state: "ready";
+        } | {
+            /** @constant */
+            state: "no_provider_can_run";
+            reasons: {
+                claude: "off" | "missing" | "signed_out" | "refused" | "turn_refused";
+                codex: "off" | "missing" | "signed_out" | "refused" | "turn_refused";
+            };
+        } | {
+            /** @constant */
+            state: "default_cannot_run";
+            provider: "codex" | "claude";
+            reason: "off" | "missing" | "signed_out" | "refused" | "turn_refused";
+        };
         ProviderStatus: {
+            credentials?: {
+                claude: {
+                    subscription?: string | null;
+                    api_key: {
+                        state: "saved" | "not_saved" | "refused" | "unknown";
+                        version_id: string | null;
+                        saved_at: string | null;
+                        checked_at: string | null;
+                    };
+                };
+                codex: {
+                    subscription?: string | null;
+                    api_key: {
+                        state: "saved" | "not_saved" | "refused" | "unknown";
+                        version_id: string | null;
+                        saved_at: string | null;
+                        checked_at: string | null;
+                    };
+                };
+            };
             claude: {
                 /** @constant */
                 state: "saved";
@@ -37229,6 +37844,8 @@ export interface components {
         };
         ProviderStatusQuery: {
             /** @constant */
+            credentials?: "true";
+            /** @constant */
             refresh?: "true";
         };
         ProviderSignInFailures: {
@@ -37242,6 +37859,70 @@ export interface components {
                 failure_id: string;
                 failed_at: string;
             } | null;
+        };
+        ProviderCheckParams: {
+            provider: "claude" | "codex";
+        };
+        ProviderCheck: {
+            authentication: "subscription" | "api_key";
+            version_id: string;
+        };
+        ProviderCheckResult: {
+            provider: "claude" | "codex";
+            authentication: "subscription" | "api_key";
+            version_id: string;
+            result: "accepted" | "refused" | "missing" | "checking" | "unavailable";
+        };
+        CredentialCheck: {
+            idempotency_key: string;
+            /** @constant */
+            provider: "claude";
+            /** @constant */
+            authentication: "subscription";
+            token: string;
+        } | {
+            idempotency_key: string;
+            /** @constant */
+            provider: "claude";
+            /** @constant */
+            authentication: "api_key";
+            key: string;
+        } | {
+            idempotency_key: string;
+            /** @constant */
+            provider: "codex";
+            /** @constant */
+            authentication: "api_key";
+            key: string;
+        };
+        CredentialHold: {
+            hold_id: string;
+            provider: "claude" | "codex";
+            authentication: "api_key" | "subscription";
+            checked_at: string;
+            expires_at: string;
+            checked: "provider" | "shape_only";
+            model_count: number | null;
+        };
+        CredentialHolds: {
+            holds: {
+                hold_id: string;
+                provider: "claude" | "codex";
+                authentication: "api_key" | "subscription";
+                checked_at: string;
+                expires_at: string;
+                checked: "provider" | "shape_only";
+                model_count: number | null;
+            }[];
+        };
+        CredentialRelease: {
+            idempotency_key: string;
+            hold_id: string;
+        };
+        CredentialReleased: {
+            hold_id: string;
+            /** @constant */
+            released: true;
         };
         ClaudeCredential: {
             saved: boolean;
@@ -37262,6 +37943,41 @@ export interface components {
         ClaudeCredentialChangeResult: {
             outcome: "saved" | "removed";
             revision: string;
+        };
+        CodexHoldCommand: {
+            /** @constant */
+            action: "start";
+            idempotency_key: string;
+        } | {
+            /** @constant */
+            action: "cancel";
+            idempotency_key: string;
+            login_id: string;
+        };
+        CodexHoldPoll: {
+            idempotency_key: string;
+            login_id: string;
+        };
+        CodexHoldStatus: {
+            /** @constant */
+            state: "held";
+            hold: {
+                hold_id: string;
+                provider: "claude" | "codex";
+                authentication: "api_key" | "subscription";
+                checked_at: string;
+                expires_at: string;
+                checked: "provider" | "shape_only";
+                model_count: number | null;
+            };
+        } | {
+            /** @constant */
+            state: "pending";
+            login_id: string;
+            verification_url: string;
+            user_code: string;
+        } | {
+            state: "disconnected" | "denied";
         };
         CodexSignInCommand: {
             idempotency_key: string;
@@ -73757,12 +74473,24 @@ export type AgentPauseUpdate = components['schemas']['AgentPauseUpdate']
 export type AgentPause = components['schemas']['AgentPause']
 export type AgentPauseAll = components['schemas']['AgentPauseAll']
 export type InstructionDelivery = components['schemas']['InstructionDelivery']
+export type AgentReadiness = components['schemas']['AgentReadiness']
 export type ProviderStatus = components['schemas']['ProviderStatus']
 export type ProviderStatusQuery = components['schemas']['ProviderStatusQuery']
 export type ProviderSignInFailures = components['schemas']['ProviderSignInFailures']
+export type ProviderCheckParams = components['schemas']['ProviderCheckParams']
+export type ProviderCheck = components['schemas']['ProviderCheck']
+export type ProviderCheckResult = components['schemas']['ProviderCheckResult']
+export type CredentialCheck = components['schemas']['CredentialCheck']
+export type CredentialHold = components['schemas']['CredentialHold']
+export type CredentialHolds = components['schemas']['CredentialHolds']
+export type CredentialRelease = components['schemas']['CredentialRelease']
+export type CredentialReleased = components['schemas']['CredentialReleased']
 export type ClaudeCredential = components['schemas']['ClaudeCredential']
 export type ClaudeCredentialChange = components['schemas']['ClaudeCredentialChange']
 export type ClaudeCredentialChangeResult = components['schemas']['ClaudeCredentialChangeResult']
+export type CodexHoldCommand = components['schemas']['CodexHoldCommand']
+export type CodexHoldPoll = components['schemas']['CodexHoldPoll']
+export type CodexHoldStatus = components['schemas']['CodexHoldStatus']
 export type CodexSignInCommand = components['schemas']['CodexSignInCommand']
 export type CodexSignInCommandResult = components['schemas']['CodexSignInCommandResult']
 export type CodexSignInPoll = components['schemas']['CodexSignInPoll']

@@ -22,6 +22,8 @@ import {
   updateCatalogRead,
   updateCatalogRequestCleared,
   updateStaleReadsCleared,
+  updateCatalogReadEnded,
+  updateCatalogReadDeferred,
   upsertCatalogReading,
 } from './model-catalog.repository.ts'
 import { RawRow } from '#/agents/model.ts'
@@ -254,6 +256,22 @@ export async function recordCatalogFailure(
   now: Date,
 ) {
   await updateCatalogFailure(pool, keyParams(scope, key), started.refreshSeq, now, failure)
+}
+
+/** A default discovery that reached the guest: the request it started from is answered. */
+export async function endCatalogDiscovery(
+  pool: Pool,
+  scope: CaptureBinding,
+  key: CatalogKey,
+  started: ReadStart,
+) {
+  // The guest has said what its default is, so no sign-in change is left unconfirmed.
+  await updateCatalogReadEnded(pool, keyParams(scope, key), started, false)
+}
+
+/** A default discovery the guest was too busy for: the request stays for the next round. */
+export async function deferCatalogDiscovery(pool: Pool, scope: CaptureBinding, key: CatalogKey) {
+  await updateCatalogReadDeferred(pool, keyParams(scope, key))
 }
 
 /** Clears a request no reader can answer, such as an API key with no route in the guest. */

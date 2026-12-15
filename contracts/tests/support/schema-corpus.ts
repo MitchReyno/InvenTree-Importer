@@ -39,6 +39,8 @@ export const STRING_CANDIDATES = [
   '1.2.3',
   'outbox:10000000-0000-4000-8000-000000000001:1',
   'sk-ant-oat01-sample-token',
+  'sk-ant-api03-sample-credential',
+  'sk-proj-sample-credential',
 ]
 // The strings above that only fill patterns, and are not worth trying at every string leaf.
 export const SAMPLE_ONLY_FROM = STRING_CANDIDATES.indexOf('2026-01-15')

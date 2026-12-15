@@ -50,7 +50,7 @@ export interface CatalogReader {
    */
   fenced: boolean
   /** Throws `CatalogReadError`; must stop and reap any process when `signal` aborts. */
-  read(signal: AbortSignal): Promise<CatalogRead>
+  read(signal: AbortSignal, selectedVersion?: string): Promise<CatalogRead>
   /** The current sign-in generation, starting no CLI; null when the reader isn't fenced. */
   generation(signal: AbortSignal): Promise<string | null>
 }
@@ -63,7 +63,11 @@ export interface GuestCatalog {
     signal?: AbortSignal,
     method?: CatalogAuthentication,
   ): Promise<BridgeCatalogAnswer>
-  credentialCommand(command: CredentialCommand, budgetMs: number): Promise<BridgeCommandAnswer>
+  credentialCommand(
+    command: CredentialCommand,
+    budgetMs: number,
+    cancel?: AbortSignal,
+  ): Promise<BridgeCommandAnswer>
 }
 
 /** The guest's `list` answers in this, well inside the worker's generation read. */
@@ -93,6 +97,7 @@ async function guestDefaultVersion(
   catalog: GuestCatalog,
   provider: CatalogProvider,
   method: CatalogAuthentication,
+  signal?: AbortSignal,
 ) {
   const command: CredentialCommand =
     method === 'api_key'
@@ -100,7 +105,7 @@ async function guestDefaultVersion(
       : provider === 'claude'
         ? { provider, action: 'list', kind: 'token' }
         : { provider, action: 'list', kind: 'signin' }
-  const answer = await catalog.credentialCommand(command, GUEST_LIST_MS)
+  const answer = await catalog.credentialCommand(command, GUEST_LIST_MS, signal)
   if (answer.outcome === 'versions' && answer.kind === command.kind) {
     return answer.default.version_id
   }
@@ -131,8 +136,9 @@ export function guestReader(
     readIn: 'vm',
     source: 'cli',
     fenced: true,
-    async read(signal) {
-      const versionId = await guestDefaultVersion(catalog, provider, method)
+    async read(signal, selectedVersion) {
+      const versionId =
+        selectedVersion ?? (await guestDefaultVersion(catalog, provider, method, signal))
       if (versionId === null) {
         throw new CatalogReadError('signed_out')
       }
@@ -185,8 +191,11 @@ export function guestReader(
         throw error
       }
     },
-    async generation() {
-      return (await guestDefaultVersion(catalog, provider, method)) ?? GUEST_SIGNED_OUT_GENERATION
+    async generation(signal) {
+      return (
+        (await guestDefaultVersion(catalog, provider, method, signal)) ??
+        GUEST_SIGNED_OUT_GENERATION
+      )
     },
   }
 }

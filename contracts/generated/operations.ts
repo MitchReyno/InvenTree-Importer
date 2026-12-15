@@ -224,11 +224,72 @@ export const clientOperations = new Map<string, ClientOperation>([
     }
   ],
   [
+    "POST /api/v1/agents/providers/{provider}/check",
+    {
+      "timeoutMs": 100000,
+      "errorMode": "typed",
+      "responseSchema": "ProviderCheckResult",
+      "requestSchema": "ProviderCheck"
+    }
+  ],
+  [
+    "GET /api/v1/agents/readiness",
+    {
+      "timeoutMs": 10000,
+      "errorMode": "typed",
+      "responseSchema": "AgentReadiness"
+    }
+  ],
+  [
     "GET /api/v1/agents/provider-status",
     {
       "timeoutMs": 10000,
       "errorMode": "typed",
       "responseSchema": "ProviderStatus"
+    }
+  ],
+  [
+    "GET /api/v1/agents/credentials/holds",
+    {
+      "timeoutMs": 10000,
+      "errorMode": "typed",
+      "responseSchema": "CredentialHolds"
+    }
+  ],
+  [
+    "POST /api/v1/agents/credentials/holds",
+    {
+      "timeoutMs": 100000,
+      "errorMode": "typed",
+      "responseSchema": "CredentialHold",
+      "requestSchema": "CredentialCheck"
+    }
+  ],
+  [
+    "POST /api/v1/agents/credentials/holds/release",
+    {
+      "timeoutMs": 25000,
+      "errorMode": "typed",
+      "responseSchema": "CredentialReleased",
+      "requestSchema": "CredentialRelease"
+    }
+  ],
+  [
+    "POST /api/v1/agents/credentials/holds/codex",
+    {
+      "timeoutMs": 100000,
+      "errorMode": "typed",
+      "responseSchema": "CodexSignInCommandResult",
+      "requestSchema": "CodexHoldCommand"
+    }
+  ],
+  [
+    "POST /api/v1/agents/credentials/holds/codex/status",
+    {
+      "timeoutMs": 100000,
+      "errorMode": "typed",
+      "responseSchema": "CodexHoldStatus",
+      "requestSchema": "CodexHoldPoll"
     }
   ],
   [

@@ -345,9 +345,10 @@ async function regenerateMediaStoreIdentity(url: URL) {
   const pool = provisioningPool(url)
   try {
     await transaction(pool, async (client) => {
-      // The identity is immutable to the application; replica mode skips that guard trigger.
+      // The identities are immutable to the application; replica mode skips those guard triggers.
       await client.query('SET LOCAL session_replication_role = replica')
       await client.query('UPDATE media_store_identity SET store_id = gen_random_uuid()')
+      await client.query('UPDATE agent_credential_owner SET owner_id = gen_random_uuid()')
     })
   } finally {
     await pool.end()
