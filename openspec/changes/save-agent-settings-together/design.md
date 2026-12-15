@@ -595,7 +595,7 @@ The full intake PG and process tiers run in CI after review is clean; locally on
 
 **A sign-in changed by today's dialogs, before the guest reports it**
 
-- Until task 9 removes them, today's dialogs send an invalidating refresh when a change may have landed and its answer was lost. The worker then asks the guest for its default, and the earlier list is marked once that answer is stored. If the VM is unreachable at that moment, the earlier list reads as current until the next guest answer (a status read or a command) reports the new default.
+- Until task 9 removes them, today's dialogs send an invalidating refresh when a change may have landed and its answer was lost. The earlier list is marked as from an earlier sign-in at once, and the worker asks the guest for its default, again at the poll's pace until it answers. A change whose answer was lost and for which no dialog sent an invalidation is not marked: the earlier list reads as current until the next guest answer (a status read or a command) reports the new default.
 
 **Old credentials stay on the guest a little longer**
 
