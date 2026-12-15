@@ -138,7 +138,7 @@ PR-B to PR-E merge in any order. Each takes a merge of `main` before review if a
 
 - PR delivery: PR-B.
 - Outcome: capture, records, header, live, review and Match read time only through the clock.
-- Scope and approach: `capture/routes.ts`, `capture/catalogue.ts`, `capture/repository.ts`, `records/existing.ts`, `header/binding.ts`, `header/connection.ts`, `header/work.ts`, `live/projection-gate.ts`, `review/match-gate.ts`, `review/part-attachments.ts`, `review/prepare-selection.ts`, `processing/match/search.ts`, `processing/match/answers.ts`, `processing/match/settle.ts`. The clock reaches routes through `createServer` and each `register` function.
+- Scope and approach: `capture/routes.ts`, `capture/catalogue.ts`, `capture/repository.ts`, `records/existing.ts`, `header/binding.ts`, `header/connection.ts`, `header/work.ts`, `live/projection-gate.ts`, `review/match-gate.service.ts`, `review/part-attachments.service.ts`, `review/prepare-selection.service.ts`, `processing/match/search.ts`, `processing/match/answers.ts`, `processing/match/settle.ts`. The clock reaches routes through `createServer` and each `register` function.
 - Prerequisites: Task 3.
 - Acceptance: the conversion steps for each file.
 - TDD approach: a refactor under existing coverage.
@@ -192,7 +192,7 @@ PR-B to PR-E merge in any order. Each takes a merge of `main` before review if a
 
 - PR delivery: PR-E.
 - Outcome: `AgentChild` and the shared-VM files read time only through the clock.
-- Scope and approach: `agents/child.ts` and `agents/shared-vm/` `claude-credential.ts`, `codex-login.ts`, `coordinator.ts`, `credential-command.ts`, `credential-process.ts`, `credential-versions.ts`, `guest-turn.ts`, `lane-offers.ts`, `raw-output-trailer.ts`, `turn-timing.ts`, `worker-turn.ts`, with the five guest entry points passing `systemClock`.
+- Scope and approach: `agents/child.ts` and `agents/shared-vm/` `api-key.ts` (two reads, added to `main` by #828 while PR-A was in review), `claude-credential.ts`, `codex-login.ts`, `coordinator.ts`, `credential-command.ts`, `credential-process.ts`, `credential-versions.ts`, `guest-turn.ts`, `lane-offers.ts`, `raw-output-trailer.ts`, `turn-timing.ts`, `worker-turn.ts`, with the five guest entry points passing `systemClock`.
 - Prerequisites: Task 3.
 - Acceptance: the conversion steps for each file.
 - TDD approach: a refactor under the child lifecycle and differential harnesses.

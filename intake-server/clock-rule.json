@@ -41,6 +41,7 @@
     "src/agents/session/session-worker-main.ts",
     "src/agents/session/sessions.ts",
     "src/agents/session/slots.ts",
+    "src/agents/shared-vm/api-key.ts",
     "src/agents/shared-vm/claude-credential.ts",
     "src/agents/shared-vm/codex-login.ts",
     "src/agents/shared-vm/coordinator.ts",
@@ -78,9 +79,9 @@
     "src/processing/match/search.ts",
     "src/processing/match/settle.ts",
     "src/records/existing.ts",
-    "src/review/match-gate.ts",
-    "src/review/part-attachments.ts",
-    "src/review/prepare-selection.ts"
+    "src/review/match-gate.service.ts",
+    "src/review/part-attachments.service.ts",
+    "src/review/prepare-selection.service.ts"
   ],
   "realTime": []
 }
