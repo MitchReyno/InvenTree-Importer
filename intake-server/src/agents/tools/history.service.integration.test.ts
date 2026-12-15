@@ -1,3 +1,4 @@
+import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
@@ -834,7 +835,7 @@ describe('session-history', () => {
           turn: '0',
           stage: 'turn',
         }),
-        discardLog(),
+        discardLog(systemClock),
       ),
     )
   }
@@ -1392,7 +1393,10 @@ describe('session-history', () => {
     const research = (await successors(led.id)).find((row) => row.stage === 'research')!
     await setState(fixture, research.attempt_id, 'running', 'running')
     await photoWithNote(fixture, batchId, 'Reel', 'LED 0603 red')
-    await triggerExamine(fixture.writer.pool, fixture.config, { log: discardLog(), quietMs: 0 })
+    await triggerExamine(fixture.writer.pool, fixture.config, {
+      log: discardLog(systemClock),
+      quietMs: 0,
+    })
     await transaction(fixture.runner.pool, (client) => queueSessionResume(client, leadJob))
     assert.equal(await runSessionTurn(deps, leadAttempt, new AbortController().signal), 'finished')
 

@@ -60,6 +60,19 @@ export default [
       '.amp/**',
     ],
   },
+  // The editor loads every eslint.config.* in one process. typescript-eslint then
+  // will not guess which directory is tsconfigRootDir, so set this config's own.
+  {
+    files: [
+      ...frontendSources,
+      ...packageSources,
+      'intake-server/tests/**/*.test.ts',
+      ...nodeUnitTestFiles,
+    ],
+    languageOptions: {
+      parserOptions: { tsconfigRootDir: import.meta.dirname },
+    },
+  },
   {
     ...readability,
     ignores: intakeTests,

@@ -1,6 +1,6 @@
 import { write } from 'node:fs'
 import type { EventCode, FieldsOf } from '#/events/catalogue.ts'
-import { discardLog, type EventLog } from '#/events/log.ts'
+import type { EventLog } from '#/events/log.ts'
 
 /** Raw output events held for stderr at most; past it, events are dropped and counted. */
 export const RAW_OUTPUT_EVENT_CAPACITY = 64
@@ -38,12 +38,13 @@ export class RawOutputEvents {
 
   constructor(
     private writer: EventWriter = threadPoolWriter,
-    private log: EventLog = discardLog(),
+    private log?: EventLog,
   ) {}
 
   /**
-   * Formats later events as `log` does; each entrypoint attaches its root logger first. Returns a
-   * function that puts the previous logger back, for tests.
+   * Formats later events as `log` does. An event emitted before any logger is attached is dropped,
+   * so each entrypoint attaches one first. Returns a function that puts the previous logger back,
+   * for tests.
    */
   attach(log: EventLog) {
     const previous = this.log
@@ -72,11 +73,14 @@ export class RawOutputEvents {
     this.pump()
   }
 
-  /** The event's record line, formatted as the process's logger formats it; none below its level. */
+  /**
+   * The event's record line, formatted as the process's logger formats it; none below its level,
+   * and none while no logger is attached.
+   */
   private record<E extends RawOutputEvent>(event: E, fields?: FieldsOf<E>) {
     let line: string | undefined
     this.log
-      .redirect((formatted) => {
+      ?.redirect((formatted) => {
         line = formatted
       })
       .write(event, fields)

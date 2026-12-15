@@ -3,7 +3,7 @@ import { appendEvent } from '#/db/authority.ts'
 import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 import { type TurnChildKind } from './schema.ts'
 import { interruptSessionState, type InterruptOutcome } from './session/session-runner.service.ts'
-import { discardLog, type EventLog } from '#/events/log.ts'
+import type { EventLog } from '#/events/log.ts'
 import { writeResult } from '#/events/interface-lines.ts'
 import { heldLaneAttempts } from '#/processing/reads.service.ts'
 import { selectHeldSlots, updateConfirmedSlotReleased } from './session/slots.repository.ts'
@@ -82,8 +82,8 @@ export interface HeldCapacityChecks {
   signal?: AbortSignal
   /** Overrides `STARTUP_REAP_CHECK_MS`, for tests. */
   reapCheckMs?: number
-  /** Where each outcome is recorded; none are kept by default. */
-  log?: EventLog
+  /** Where each outcome is recorded. */
+  log: EventLog
 }
 
 export interface HeldCapacityOutcome {
@@ -225,7 +225,7 @@ async function interruptHeldSession(
 export async function recoverHeldCapacity(
   owner: PoolClient,
   config: ProcessingConfig,
-  checks: HeldCapacityChecks = {},
+  checks: HeldCapacityChecks,
   /**
    * Attempts this worker is still driving, read live rather than copied by the caller. A slot
    * is left alone when its attempt was driving as the check started or is driving as it is considered.
@@ -256,7 +256,7 @@ export async function recoverHeldCapacity(
     let reason: HeldCapacityOutcome['reason'] = verdict.reason
     if (verdict.release && item.holds === 'slot') {
       checks.signal?.throwIfAborted()
-      released = await releaseConfirmedSlot(owner, config, item, checks.log ?? discardLog())
+      released = await releaseConfirmedSlot(owner, config, item, checks.log)
       if (!released) {
         reason = 'held_capacity_changed'
       }
@@ -297,7 +297,7 @@ export async function recheckSettledCapacity(
 ) {
   const outcomes = await recoverHeldCapacity(owner, config, checks, drivingAttemptIds)
   reportHeldCapacity(
-    checks.log ?? discardLog(),
+    checks.log,
     outcomes.filter((outcome) => outcome.released),
   )
   return outcomes
@@ -307,10 +307,10 @@ export async function recheckSettledCapacity(
 export async function requireFreeCapacity(
   owner: PoolClient,
   config: ProcessingConfig,
-  checks: HeldCapacityChecks = {},
+  checks: HeldCapacityChecks,
 ) {
   const outcomes = await recoverHeldCapacity(owner, config, checks)
-  reportHeldCapacity(checks.log ?? discardLog(), outcomes)
+  reportHeldCapacity(checks.log, outcomes)
   if (outcomes.some((outcome) => !outcome.released)) {
     throw new Error('agent_reap_confirmation_required')
   }

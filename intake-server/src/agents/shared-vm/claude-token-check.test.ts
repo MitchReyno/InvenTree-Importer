@@ -1,3 +1,4 @@
+import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { checkClaudeToken } from '#/agents/shared-vm/claude-token-check.ts'
@@ -70,7 +71,7 @@ describe('claude-token-check', () => {
   })
 
   test('a revoked, malformed or forbidden token is refused', async () => {
-    const log = recordingLog()
+    const log = recordingLog({ clock: systemClock })
     for (const answer of [
       json(401, refusal('OAuth access token has been revoked.')),
       json(401, refusal('Invalid bearer token')),
@@ -109,7 +110,7 @@ describe('claude-token-check', () => {
       json(529, { type: 'error', error: { type: 'overloaded_error', message: 'busy' } }),
       () => new Response('not json', { status: 200 }),
     ]
-    const log = recordingLog()
+    const log = recordingLog({ clock: systemClock })
     for (const answer of answers) {
       const { fetcher } = scriptedFetch([answer])
       assert.deepEqual(

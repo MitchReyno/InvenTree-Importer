@@ -1,3 +1,4 @@
+import { rawOutputEvents } from '#/agents/raw-output-events.ts'
 import { registerHeader } from './header/routes.ts'
 import { scopedConnectionStatus, targetHealthReport } from './header/binding.ts'
 import { headerWork } from './header/work.ts'
@@ -65,6 +66,7 @@ import { IntakeError } from './errors/intake-error.ts'
 import { writeMarker } from './events/interface-lines.ts'
 import {
   InvalidLogLevel,
+  discardLog,
   processLog,
   processLogFromEnvironment,
   type EventLog,
@@ -151,6 +153,8 @@ function bindReadOnlyTarget(
 }
 
 async function main(log: EventLog) {
+  // Raw output's events are discarded in this process.
+  rawOutputEvents.attach(discardLog(systemClock))
   const config = devConfig(process.env)
   // Checked at startup, so the switch outside the owned test fake refuses to start.
   const catalogueCreationTest = catalogueCreationSwitch(process.env, config)
@@ -228,6 +232,7 @@ async function main(log: EventLog) {
         historyId,
       },
       log,
+      systemClock,
     )
     server.addHook('onClose', releaseStore)
     registerReadiness(
@@ -239,7 +244,7 @@ async function main(log: EventLog) {
       process.env.INTAKE_DEPLOYMENT_ID,
     )
     if (db) {
-      registerLive(server, projectionDb!.pool, config, historyId, log)
+      registerLive(server, projectionDb!.pool, config, historyId, log, systemClock)
       server.addHook('onClose', closeDatabase)
       // Only the read closure crosses the capture boundary. No browser-supplied origin/key.
       const readTarget = configureReadTarget(config, readOrigin, saved)
@@ -257,10 +262,19 @@ async function main(log: EventLog) {
             read: targetReads.read,
             targetContextId: config.targetContextId,
             log,
+            clock: systemClock,
           })
         : undefined
       const processing = processingConfig(config, process.env)
-      registerCapture(server, db.pool, config, read, catalogue, matchCaptureHooks(processing))
+      registerCapture(
+        server,
+        db.pool,
+        config,
+        read,
+        catalogue,
+        matchCaptureHooks(processing),
+        systemClock,
+      )
       const runtime = {
         deploymentId: process.env.INTAKE_DEPLOYMENT_ID,
         readOrigin: process.env.INTAKE_READ_ORIGIN,
@@ -268,7 +282,7 @@ async function main(log: EventLog) {
       }
       const manualConfig = { ...config, ...runtime }
       const headerConfig = { ...manualConfig, ...processing }
-      registerProcessing(server, db.pool, processing, lockCaptureForEdit)
+      registerProcessing(server, db.pool, processing, lockCaptureForEdit, systemClock)
       // Match's searches run here, the process that holds the target-bound reader.
       const reader = targetReads
         ? matchReader({
@@ -303,11 +317,16 @@ async function main(log: EventLog) {
         targetReads?.serverVersion,
         readTarget?.holder,
         targetHealthReport(log),
+        systemClock,
       )
       server.addHook('onReady', async () => connection.start())
       server.addHook('preClose', async () => connection.stop())
-      registerHeader(server, config, connection, (batchId) =>
-        headerWork(db.pool, headerConfig, batchId),
+      registerHeader(
+        server,
+        config,
+        connection,
+        (batchId) => headerWork(db.pool, headerConfig, batchId, systemClock),
+        systemClock,
       )
       registerInventoryCredential(server, {
         secretsDir: secretsDir,
@@ -333,7 +352,14 @@ async function main(log: EventLog) {
       registerAttention(
         server,
         config,
-        attentionReader(db.pool, manualConfig, readRecords.withProcessing),
+        // The attention reads write no records.
+        attentionReader(
+          db.pool,
+          manualConfig,
+          readRecords.withProcessing,
+          discardLog(systemClock),
+          systemClock,
+        ),
       )
       registerRecords(
         server,
@@ -343,6 +369,7 @@ async function main(log: EventLog) {
           read: existingValuesReader({
             targetContextId: config.targetContextId,
             read: targetReads.read,
+            clock: systemClock,
           }),
           fence: () => requireCurrentTargetContext(db.pool, config),
         },
@@ -356,6 +383,7 @@ async function main(log: EventLog) {
         processing,
         { reader },
         log,
+        systemClock,
       )
     }
     if (existsSync(FRONTEND_ASSETS)) {
@@ -395,10 +423,10 @@ async function main(log: EventLog) {
 /** The root logger, or a refusal already written when `INTAKE_LOG_LEVEL` names no level. */
 function rootLog(): EventLog | undefined {
   try {
-    return processLogFromEnvironment('web', process.env)
+    return processLogFromEnvironment('web', process.env, systemClock)
   } catch (error) {
     // No minimum level exists yet; lifecycle records are written at any level.
-    processLog({ role: 'web', level: 'error' }).write('web_startup_refused', {
+    processLog({ role: 'web', level: 'error', clock: systemClock }).write('web_startup_refused', {
       code: startupFailureCode(error),
     })
     process.exitCode = 1

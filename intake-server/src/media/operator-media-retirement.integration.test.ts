@@ -1,3 +1,5 @@
+import { discardLog } from '#/events/log.ts'
+import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -42,7 +44,7 @@ describe('operator-media-retirement', () => {
         targetContextId: identity.context,
       }
       const store = await BlobStore.initialize(root, await readMediaStoreIdentity(db.pool))
-      const capture = captureService(db.pool, binding)
+      const capture = captureService(db.pool, binding, undefined, systemClock)
       let batch = captureValue(await capture.create(randomUUID(), { title: 'Split bag', note: '' }))
       batch = captureValue(
         await capture.edit(batch.id, randomUUID(), {
@@ -90,7 +92,7 @@ describe('operator-media-retirement', () => {
 
       const mediaRevision = (await media.snapshot(batch.id)).revision
       const config = { ...operatorConfig, apiKey: 'fake-only' }
-      app = createServer(config, { mediaEnabled: true })
+      app = createServer(config, { mediaEnabled: true }, discardLog(systemClock), systemClock)
       registerMediaRoutes(app, db.pool, config, store)
       config.origin = await app.listen({ host: '127.0.0.1', port: 0 })
       const bootstrap = await (await fetch(`${config.origin}/api/v1/bootstrap`)).json()

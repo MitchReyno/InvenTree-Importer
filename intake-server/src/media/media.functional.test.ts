@@ -1,3 +1,5 @@
+import { discardLog } from '#/events/log.ts'
+import { systemClock } from '#/time/clock.ts'
 import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -81,8 +83,8 @@ describe('media', () => {
     let loseReceipt = false
 
     async function start() {
-      const app = createServer(config, { mediaEnabled: true })
-      registerCapture(app, runtime.pool, config)
+      const app = createServer(config, { mediaEnabled: true }, discardLog(systemClock), systemClock)
+      registerCapture(app, runtime.pool, config, undefined, undefined, undefined, systemClock)
       registerMediaRoutes(app, runtime.pool, config, store)
       app.addHook('onSend', async (request, reply, payload) => {
         if (loseReceipt && request.url.endsWith('/media/originals')) {
@@ -263,7 +265,7 @@ describe('media', () => {
       runtimeUrl.password = password
       const runtime = database(runtimeUrl.toString())
       try {
-        const capture = captureService(db.pool, binding)
+        const capture = captureService(db.pool, binding, undefined, systemClock)
         const batch = captureValue(
           await capture.create(randomUUID(), { title: 'Decoder role', note: '' }),
         )
@@ -367,7 +369,7 @@ describe('media', () => {
     let collection: Promise<boolean> | null = null
     try {
       const batch = captureValue(
-        await captureService(db.pool, binding).create(randomUUID(), {
+        await captureService(db.pool, binding, undefined, systemClock).create(randomUUID(), {
           title: 'Publication race',
           note: '',
         }),
@@ -498,7 +500,7 @@ describe('media', () => {
       }
 
       try {
-        const capture = captureService(db.pool, binding)
+        const capture = captureService(db.pool, binding, undefined, systemClock)
         let batch = captureValue(
           await capture.create(randomUUID(), { title: 'Locked media', note: '' }),
         )
@@ -643,7 +645,7 @@ describe('media', () => {
     let waiting: Promise<unknown> | null = null
     try {
       const batch = captureValue(
-        await captureService(db.pool, binding).create(randomUUID(), {
+        await captureService(db.pool, binding, undefined, systemClock).create(randomUUID(), {
           title: 'Media ordering',
           note: '',
         }),
@@ -725,7 +727,7 @@ describe('media', () => {
     const restricted = new Pool({ connectionString: url.toString(), max: 1 })
     try {
       const batch = captureValue(
-        await captureService(db.pool, binding).create(randomUUID(), {
+        await captureService(db.pool, binding, undefined, systemClock).create(randomUUID(), {
           title: 'GC candidates',
           note: '',
         }),
@@ -837,7 +839,7 @@ describe('media', () => {
     const caller = await db.pool.connect()
     try {
       const batch = captureValue(
-        await captureService(db.pool, binding).create(randomUUID(), {
+        await captureService(db.pool, binding, undefined, systemClock).create(randomUUID(), {
           title: 'Empty scope',
           note: '',
         }),
@@ -909,7 +911,7 @@ describe('media', () => {
       try {
         const store = await BlobStore.initialize(root, await readMediaStoreIdentity(db.pool))
         const batch = captureValue(
-          await captureService(db.pool, binding).create(randomUUID(), {
+          await captureService(db.pool, binding, undefined, systemClock).create(randomUUID(), {
             title: 'Capacity',
             note: '',
           }),

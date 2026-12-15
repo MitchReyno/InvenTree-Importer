@@ -1,3 +1,5 @@
+import { discardLog } from '#/events/log.ts'
+import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { validate } from '@invimport/contracts'
@@ -36,7 +38,13 @@ describe('catalogue', () => {
     read: (operation: ReadOperation) => Promise<Response> = async () =>
       new Response('{}', { status: 404 }),
   ) {
-    return catalogueReader({ list, read, targetContextId: CONTEXT })
+    return catalogueReader({
+      clock: systemClock,
+      log: discardLog(systemClock),
+      list,
+      read,
+      targetContextId: CONTEXT,
+    })
   }
 
   test('search sends one bounded strict query and keeps exact identity, path and coverage', async () => {
@@ -320,8 +328,9 @@ describe('catalogue', () => {
     let clock = 0
     const timeouts: number[] = []
     const slow = catalogueReader({
+      log: discardLog(systemClock),
       targetContextId: CONTEXT,
-      now: () => clock,
+      clock: { now: () => clock },
       read: async () => new Response('{}', { status: 404 }),
       list: async (operation, timeoutMs) => {
         timeouts.push(timeoutMs)
@@ -365,8 +374,9 @@ describe('catalogue', () => {
   })
 
   test('a refused catalogue read logs its cause with the target’s status, never the body', async () => {
-    const log = recordingLog()
+    const log = recordingLog({ clock: systemClock })
     const limited = catalogueReader({
+      clock: systemClock,
       list: async () => new Response('{"detail":"slow down please"}', { status: 429 }),
       read: async () => new Response('{}', { status: 404 }),
       targetContextId: CONTEXT,

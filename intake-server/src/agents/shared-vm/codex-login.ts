@@ -1,3 +1,4 @@
+import { systemClock } from '#/time/clock.ts'
 import { rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { AgentChild, record } from '#/agents/child.ts'
@@ -284,7 +285,7 @@ export class CodexAccount {
   ) {
     this.status = { ...CODEX_STATUS_OPTIONS, ...options.status }
     this.keeper = options.keeper ?? NO_KEEPER
-    this.log = options.log ?? discardLog()
+    this.log = options.log ?? discardLog(systemClock)
     this.checkRuns = failureRun(this.log, {
       failed: 'codex_account_check_retrying',
       recovered: 'codex_account_check_recovered',

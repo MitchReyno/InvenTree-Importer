@@ -1,3 +1,5 @@
+import { discardLog } from '#/events/log.ts'
+import { systemClock } from '#/time/clock.ts'
 import type { TestContext } from 'node:test'
 import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -95,6 +97,8 @@ export async function guestTurn(
   await mkdir(join(sessionsRoot, job), { recursive: true, mode: 0o700 })
   await writeFile(join(sessionsRoot, job, 'fake-session.json'), JSON.stringify({ mode, log }))
   const tools = await startSessionToolServer({
+    clock: systemClock,
+    log: discardLog(systemClock),
     pool: fixture.runner.pool,
     config: fixture.config,
     statusIntervalMs: 0,

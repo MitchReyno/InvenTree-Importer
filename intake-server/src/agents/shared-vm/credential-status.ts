@@ -9,7 +9,7 @@ import {
   type StatusProvider,
   type StatusReader,
 } from './provider-status.ts'
-import { discardLog, type EventLog } from '#/events/log.ts'
+import type { EventLog } from '#/events/log.ts'
 
 /**
  * Claude's answer from its token versions: about the version asked for, or the default. The
@@ -75,7 +75,7 @@ export async function startStatusService(
   read: StatusReader,
   pairDirectory: string,
   socketPath: string,
-  log: EventLog = discardLog(),
+  log: EventLog,
 ) {
   let identity: Awaited<ReturnType<typeof pairing>>
   try {

@@ -15,16 +15,18 @@ Complete and verify a checkbox action, then check it before committing the work 
 | 1. Local coverage command | Tooling | None |
 | 2. CI coverage jobs and Coveralls upload | CI configuration | Task 1 |
 | 3. Documentation | Documentation | Tasks 1 and 2 |
-| 4. Integration and functional tier coverage | CI configuration | PR-A merged and run on `main`; the repository enabled at Coveralls |
+| 4. Integration and functional tier coverage | CI configuration | Task 6 merged and run on `main`; the repository enabled at Coveralls |
 | 5. Sync specs and archive | Lifecycle | Every other task merged |
+| 6. Coverage builds on `main` and review follow-ups | CI configuration | PR-A merged |
 
 ## PR delivery map
 
 | Bundle | Outcome and included work | Task/checklist coverage | Why this boundary is sensible | Prerequisites and merge order | Base, branch and subject | Verification and merge gates |
 | --- | --- | --- | --- | --- | --- | --- |
 | PR-A | `pnpm coverage` for the frontend and the Node packages' local suites; CI coverage jobs; Coveralls uploads; documentation; this plan | Tasks 1, 2 and 3 | The command, the jobs that call it and their documentation are one reviewable unit, and its real run answers the Coveralls unknowns cheaply | None | Base `main`; branch `ci/add-test-coverage`; subject `ci(add-test-coverage): measure coverage locally and in CI` | Tooling tests, lint and format checks, local `pnpm coverage`, a review round with no blocking finding, CI green |
-| PR-B | Coverage for the intake integration and functional tiers | Task 4 | The costly, load-sensitive tiers follow once the reporting path is proved | PR-A merged | Base `main`; branch `ci/add-test-coverage-tiers`; subject `ci(add-test-coverage): cover the integration and functional tiers` | Tooling tests, the changed scripts run on individual files, review, CI green |
-| PR-Z | Archive the change | Task 5 | It closes the change once its work has merged | PR-A and PR-B merged | Base `main`; branch `docs/add-test-coverage-archive`; subject `docs(add-test-coverage): sync specs and archive` | Overlap check, strict validation, no unchecked box in the archived `tasks.md`, review, CI green |
+| PR-A2 | A coverage build for every push to `main`; review round 4's follow-ups | Task 6 | Task 4.1 needs builds on `main` to read a comparison, and the follow-ups change the same files | PR-A merged | Base `main`; branch `ci/add-test-coverage-base`; subject `ci(add-test-coverage): measure every push to main` | Tooling tests, CI script tests, lint, review, CI green |
+| PR-B | Coverage for the intake integration and functional tiers | Task 4 | The costly, load-sensitive tiers follow once the reporting path is proved | PR-A2 merged | Base `main`; branch `ci/add-test-coverage-tiers`; subject `ci(add-test-coverage): cover the integration and functional tiers` | Tooling tests, the changed scripts run on individual files, review, CI green |
+| PR-Z | Archive the change | Task 5 | It closes the change once its work has merged | PR-A, PR-A2 and PR-B merged | Base `main`; branch `docs/add-test-coverage-archive`; subject `docs(add-test-coverage): sync specs and archive` | Overlap check, strict validation, no unchecked box in the archived `tasks.md`, review, CI green |
 
 ## 1. Local coverage command
 
@@ -114,7 +116,7 @@ Complete and verify a checkbox action, then check it before committing the work 
 
 - Scope and approach: the `COVERAGE_DIR` clause in `test:pg`, `test:process:parallel` and `test:process:serial`; coverage shards with one flag each; the `carryforward` list and its test; `TESTING.md`. The design leaves the shard layout open; decide it here from PR-A's runs.
 
-- Prerequisites: PR-A merged and run on `main`; the repository enabled at Coveralls.
+- Prerequisites: task 6.4 has confirmed a build for `main` at Coveralls; the repository claimed at Coveralls.
 
 - Acceptance: the required integration and functional shards are unchanged; each coverage shard uploads its own flag; the killed-child limit is documented.
 
@@ -124,7 +126,7 @@ Complete and verify a checkbox action, then check it before committing the work 
 
 - Risks and decisions: load-sensitive functional tests may fail under coverage; the shards tolerate that as the other coverage jobs do. If Coveralls did not meet the need in PR-A's runs, stop and raise the in-repo fallback with the owner before this task.
 
-- [ ] 4.1 Read PR-A's Coveralls builds: project coverage, the comparison with the base, the comment, and a run that carried a flag forward. Record the result in `notes.md`.
+- [ ] 4.1 Read the Coveralls build of a ready pull request whose base commit task 6.4 confirmed: project coverage, the comparison with the base, the comment, and a run that carried a flag forward. Record the result in `notes.md`.
 
 - [ ] 4.2 Choose the shard layout and record it in the design and `notes.md`.
 
@@ -142,7 +144,7 @@ Complete and verify a checkbox action, then check it before committing the work 
 
 - Outcome: every `tasks.md` box is checked and the change is moved to `openspec/changes/archive/`.
 
-- Prerequisites: every other task is complete and PR-A and PR-B have merged.
+- Prerequisites: every other task is complete and PR-A, PR-A2 and PR-B have merged.
 
 - Verification: `pnpm openspec:overlap --change add-test-coverage`, strict validation, and no unchecked box left in `tasks.md`.
 
@@ -155,3 +157,29 @@ Complete and verify a checkbox action, then check it before committing the work 
 ## Delivery evidence and lifecycle follow-up
 
 Each bundle's reviewed commit, check results and merge are recorded in its PR description as they happen. There is no BI item to update.
+
+## 6. Coverage builds on `main` and review follow-ups
+
+- PR delivery: PR-A2.
+
+- Outcome: every push to `main` leaves a Coveralls build that holds every suite, and review round 4's follow-ups are fixed.
+
+- Scope and approach: `coverage-main.yml`, which calls `coverage.yml` with both groups on every push to `main`, with no concurrency group; the `ci.yml` coverage job limited to pull requests; `continue-on-error` on the Coveralls steps; `lcovTotals` counting only complete records; the wording follow-ups in the design and the proposal; `TESTING.md`.
+
+- Prerequisites: PR-A merged.
+
+- Acceptance: a push to `main` that changes only Markdown still measures every suite; a pull request is measured once, by `ci.yml`; a truncated final record adds nothing to the totals.
+
+- TDD approach: the workflow and parser tests in `tooling/tests/coverage.test.cjs` are extended with the change.
+
+- Verification: `node --test tooling/tests/coverage.test.cjs`, `pnpm test:tooling`, the CI script tests, `pnpm lint:tooling`, `pnpm format:check`, `pnpm lint:markdown`, then the first push to `main` after the merge.
+
+- Risks and decisions: every push to `main` now spends two coverage jobs, about six minutes each. Runs for several pushes can overlap.
+
+- [x] 6.1 Add `coverage-main.yml`, limit the `ci.yml` coverage job to pull requests, and test both.
+
+- [x] 6.2 Fix review round 4's follow-ups: `continue-on-error` on the Coveralls steps, complete records only in `lcovTotals`, and the two wording points.
+
+- [x] 6.3 Update `TESTING.md` and the design.
+
+- [ ] 6.4 Read the first push to `main` after the merge: both coverage jobs ran and Coveralls shows a finished build for that commit.

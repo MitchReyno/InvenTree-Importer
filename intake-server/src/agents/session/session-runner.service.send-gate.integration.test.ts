@@ -1,3 +1,4 @@
+import { systemClock } from '#/time/clock.ts'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -138,7 +139,10 @@ describe('send-gate-sequence', () => {
     fixture.config.syntheticRoute = 'local'
     const capture = await fixture.seedCapture()
     await photoWithNote(fixture, capture.batch.id, 'Tray', 'LED 0603 red ×500')
-    await triggerExamine(fixture.writer.pool, fixture.config, { log: discardLog(), quietMs: 0 })
+    await triggerExamine(fixture.writer.pool, fixture.config, {
+      log: discardLog(systemClock),
+      quietMs: 0,
+    })
     const {
       rows: [lead],
     } = await fixture.db.pool.query<{ job_id: string; attempt_id: string; revision: string }>(
@@ -266,7 +270,7 @@ describe('send-gate-sequence', () => {
     await photoWithNote(fixture, batchId, 'Tray', 'LED 0603 red ×500')
     const removed = await photoWithNote(fixture, batchId, 'Reel', 'Capacitor 100n ×4000')
     await triggerExamine(fixture.writer.pool, fixture.config, {
-      log: discardLog(),
+      log: discardLog(systemClock),
       quietMs: 0,
     })
     const {
@@ -364,7 +368,7 @@ describe('send-gate-sequence', () => {
     const batchId = capture.batch.id
     await photoWithNote(fixture, batchId, 'Tray', 'LED 0603 red ×500')
     await triggerExamine(fixture.writer.pool, fixture.config, {
-      log: discardLog(),
+      log: discardLog(systemClock),
       quietMs: 0,
     })
     const {
@@ -385,7 +389,12 @@ describe('send-gate-sequence', () => {
         'synthetic-session/1': async (_turn: unknown, context: SessionDriverContext) => {
           await context.recordChild!({ kind: 'vm', command: '{}' })
           // The operator archives the batch while the lead waits for a VM peer.
-          const repository = captureService(fixture.api.pool, fixture.config)
+          const repository = captureService(
+            fixture.api.pool,
+            fixture.config,
+            undefined,
+            systemClock,
+          )
           const current = await repository.read(batchId)
           await repository.edit(batchId, randomUUID(), {
             expected_revision: current.revision,

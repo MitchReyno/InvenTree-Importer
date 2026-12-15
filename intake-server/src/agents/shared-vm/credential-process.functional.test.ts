@@ -1,3 +1,4 @@
+import { systemClock } from '#/time/clock.ts'
 import { setTimeout as delay } from 'node:timers/promises'
 import { deferred } from '@invimport/test-kit'
 import { recordingLog } from '#/events/log.ts'
@@ -187,7 +188,7 @@ describe('shared-vm-credential-process', () => {
         { mode: 0o700 },
       )
     await cliMode('answer')
-    const log = recordingLog()
+    const log = recordingLog({ clock: systemClock })
 
     process.env.PATH = root + ':' + path
     t.after(() => {

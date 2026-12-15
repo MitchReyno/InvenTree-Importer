@@ -1,6 +1,8 @@
 // Every multi-step credential change records its intent first (design decision 3). Each change
 // here is stopped after its Nth step, for every N, then the management process "restarts": new
 // store and account objects run the same start-up the process runs, and the invariants are checked.
+import { discardLog } from '#/events/log.ts'
+import { systemClock } from '#/time/clock.ts'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
@@ -138,11 +140,20 @@ describe('shared-vm-credential-intent', () => {
 
   /** The management process's start, with its keeper. */
   function startClaude(g: Guest, store: VersionStore, keeper: Keeper) {
-    return prepareClaude(g.paths, store, { keeper: keeper.client, retry: retryNow() })
+    return prepareClaude(g.paths, store, {
+      log: discardLog(systemClock),
+      keeper: keeper.client,
+      retry: retryNow(),
+    })
   }
 
   function startCodex(g: Guest, store: VersionStore, account: CodexAccount, keeper: Keeper) {
-    return prepareCodex(g.paths, store, { account, keeper: keeper.client, retry: retryNow() })
+    return prepareCodex(g.paths, store, {
+      log: discardLog(systemClock),
+      account,
+      keeper: keeper.client,
+      retry: retryNow(),
+    })
   }
 
   /** Codex's app-server per home: a completed login writes `auth.json`, a logout removes it. */
@@ -583,7 +594,7 @@ describe('shared-vm-credential-intent', () => {
 
     // Back within the retries: the sign-out finishes before the start completes.
     keeper.state.failures = 2
-    const log = recordingLog()
+    const log = recordingLog({ clock: systemClock })
     const again = new CodexAccount(restarted, codex.factory, { keeper: keeper.client, log })
     await startCodex(g, restarted, again, keeper)
     assert.equal((await restarted.list()).default, null)
@@ -619,7 +630,7 @@ describe('shared-vm-credential-intent', () => {
 
     codex.state.logoutFails = true
     const restarted = g.store('signin')
-    const log = recordingLog()
+    const log = recordingLog({ clock: systemClock })
     await startCodex(
       g,
       restarted,

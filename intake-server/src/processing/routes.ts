@@ -1,3 +1,4 @@
+import type { Clock } from '#/time/clock.ts'
 import { forReadLevel } from '#/api/read-level.ts'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import type { Pool } from 'pg'
@@ -57,6 +58,7 @@ export function registerProcessing(
   pool: Pool,
   config: ProcessingConfig,
   lockCapture: LockCapture,
+  clock: Pick<Clock, 'wallNow'>,
 ) {
   const repository = processingService(pool, config, lockCapture)
   app.register(async (scope) => {
@@ -100,7 +102,7 @@ export function registerProcessing(
           : {}),
       })
     })
-    registerMatchRoutes(scope, pool, config)
+    registerMatchRoutes(scope, pool, config, clock)
     scope.get(
       '/api/v1/processing-activity',
       { schema: { response: { 200: schemas.ProcessingActivity } } },

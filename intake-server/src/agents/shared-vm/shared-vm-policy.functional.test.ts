@@ -1,3 +1,5 @@
+import { discardLog } from '#/events/log.ts'
+import { systemClock } from '#/time/clock.ts'
 import { createServer as httpServer } from 'node:http'
 import { evidenceFormatHeader } from '#/agents/shared-vm/evidence-release.ts'
 import { test, type TestContext } from 'node:test'
@@ -253,6 +255,8 @@ describe('shared-vm-policy', () => {
             [randomUUID(), job, evidence, photo.version],
           )
           return startSessionToolServer({
+            clock: systemClock,
+            log: discardLog(systemClock),
             pool: fixture.runner.pool,
             config: fixture.config,
             store,

@@ -1,3 +1,4 @@
+import { systemClock } from '#/time/clock.ts'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -51,7 +52,7 @@ describe('shared-vm-turn-capacity', () => {
     t.after(() => rm(root, { recursive: true, force: true }))
     await pairedCertificates(root)
     const port = await freePort()
-    const log = recordingLog()
+    const log = recordingLog({ clock: systemClock })
     const bridge = await startSessionBridge(
       join(root, 'bench-coordinator'),
       port,

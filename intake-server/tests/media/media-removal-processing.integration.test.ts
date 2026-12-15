@@ -1,3 +1,4 @@
+import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -394,13 +395,13 @@ describe('media-removal-processing', () => {
     const media = mediaEditor(fixture.api.pool, fixture.config, capture.batch.id)
     await media.applied({ kind: 'remove', evidence_ids: [photo.evidence] })
     const swept = await triggerExamine(fixture.writer.pool, fixture.config, {
-      log: discardLog(),
+      log: discardLog(systemClock),
       quietMs: 0,
     })
     assert.deepEqual(swept.created, [], 'removed evidence never wakes the lead')
     await media.applied({ kind: 'restore', evidence_ids: [photo.evidence] })
     const woken = await triggerExamine(fixture.writer.pool, fixture.config, {
-      log: discardLog(),
+      log: discardLog(systemClock),
       quietMs: 0,
     })
     assert.equal(woken.created.length, 1)

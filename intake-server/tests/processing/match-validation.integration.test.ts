@@ -72,7 +72,16 @@ describe('match-validation', () => {
       const settled = await settlePendingSearches(
         fixture.api.pool,
         processing(fixture),
-        matchSearch(fixture.api.pool, processing(fixture), fixture.matchReader),
+        matchSearch(
+          fixture.api.pool,
+          processing(fixture),
+          fixture.matchReader,
+          undefined,
+          systemClock,
+        ),
+        undefined,
+        undefined,
+        systemClock,
       )
       if (!settled.length && !scan.pageFilled) {
         return outcomes
@@ -1092,6 +1101,7 @@ describe('match-validation', () => {
         request: requestFor(capture.batch.id, capture.a.id, [{ kind: 'nsn', nsn: NSN }]),
       },
       Date.now() + 30_000,
+      systemClock,
     )
     assert.notEqual(found.candidates, 'unavailable')
     const parts = (found.candidates as Exclude<typeof found.candidates, string>).filter(
@@ -1152,6 +1162,7 @@ describe('match-validation', () => {
         fixture.matchReader,
         standing,
         Date.now() + 30_000,
+        systemClock,
       )
     assert.deepEqual(validationFindings(decided, await search()), [])
     // More stock with the batch code, and the covered item's quantity changing, both block.
@@ -1195,6 +1206,7 @@ describe('match-validation', () => {
       slow,
       { batchId, commandId: command, lotId: capture.b.id },
       deadline,
+      systemClock,
     )
     const found = await validationSearch(
       fixture.api.pool,
@@ -1208,6 +1220,7 @@ describe('match-validation', () => {
         ]),
       },
       deadline,
+      systemClock,
     )
     await journal.settled()
     assert.equal(found.candidates, 'unavailable')
@@ -1262,12 +1275,15 @@ describe('match-validation', () => {
         request: requestFor(capture.batch.id, capture.a.id, keys),
       },
       Date.now() + 30_000,
+      systemClock,
     )
     // The question still shows five.
     const question = await matchSearch(
       fixture.api.pool,
       processing(fixture),
       fixture.matchReader,
+      undefined,
+      systemClock,
     )(requestFor(capture.batch.id, capture.a.id, keys))
     assert.equal(question.candidates.length, 5)
     const covered = parts
@@ -1301,11 +1317,14 @@ describe('match-validation', () => {
         request: requestFor(capture.batch.id, capture.a.id, keys),
       },
       Date.now() + 30_000,
+      systemClock,
     )
     const question = await matchSearch(
       fixture.api.pool,
       processing(fixture),
       fixture.matchReader,
+      undefined,
+      systemClock,
     )(requestFor(capture.batch.id, capture.a.id, keys))
     const shownStock = question.candidates.flatMap((item) =>
       item.kind === 'part' ? item.stock : [],
@@ -1414,6 +1433,7 @@ describe('match-validation', () => {
       counting,
       { batchId, commandId: command, lotId: capture.b.id },
       Date.now() - 1,
+      systemClock,
     )
     const read = await journal.reader.list({
       kind: 'search_parts',
@@ -1463,6 +1483,7 @@ describe('match-validation', () => {
           request: requestFor(capture.batch.id, capture.a.id, keys),
         },
         Date.now() + 30_000,
+        systemClock,
       )
       const target = (found.candidates as Exclude<typeof found.candidates, string>).find(
         (candidate) => candidate.kind === 'part' && candidate.part.pk === '144',
@@ -1517,6 +1538,7 @@ describe('match-validation', () => {
         request: requestFor(capture.batch.id, capture.a.id, [{ kind: 'ipn', ipn: 'ASM-77' }]),
       },
       Date.now() + 30_000,
+      systemClock,
     )
     assert.equal(found.candidates, 'unavailable')
   })

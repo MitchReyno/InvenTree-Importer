@@ -1,3 +1,4 @@
+import type { Clock } from '#/time/clock.ts'
 import { routeIdContext, wrapForeign } from '#/errors/foreign.ts'
 import { randomUUID } from 'node:crypto'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
@@ -44,11 +45,12 @@ export function registerCapture(
   app: FastifyInstance,
   pool: Pool,
   config: DevConfig,
-  read?: CaptureRead,
-  catalogue?: CatalogueReader,
-  hooks?: CaptureHooks,
+  read: CaptureRead | undefined,
+  catalogue: CatalogueReader | undefined,
+  hooks: CaptureHooks | undefined,
+  clock: Pick<Clock, 'wallNow'>,
 ) {
-  const repo = captureService(pool, config, hooks)
+  const repo = captureService(pool, config, hooks, clock)
   const configured = bootstrap(config).status === 'configured'
 
   async function currentCatalogue(): Promise<CatalogueReader> {
@@ -217,7 +219,7 @@ export function registerCapture(
           label: observed.label,
           ...(observed.mapping ? { mapping: observed.mapping } : {}),
           target_context_id: config.targetContextId,
-          observed_at: new Date().toISOString(),
+          observed_at: clock.wallNow().toISOString(),
         }
         validate('CaptureObservation', value)
         return reply.code(201).send(await repo.observe(id, key, value))

@@ -39,16 +39,17 @@ Modules move to this layout one owner at a time. Until a module is in the map's 
 
 Read the time through a `Clock` (`src/time/clock.ts`) that the caller passes in, never from the global. A test then controls it without patching `Date` or `performance`.
 
-| To read | Call | Never write |
-| --- | --- | --- |
-| A date to store or show | `clock.wallNow()` | `new Date()` |
-| Epoch milliseconds, for a time another process or a later run compares | `clock.epochMs()` | `Date.now()` |
-| Monotonic milliseconds, for an interval or a deadline inside one process | `clock.now()` | `performance.now()` |
+| To read                                                                  | Call              | Never write         |
+| ------------------------------------------------------------------------ | ----------------- | ------------------- |
+| A date to store or show                                                  | `clock.wallNow()` | `new Date()`        |
+| Epoch milliseconds, for a time another process or a later run compares   | `clock.epochMs()` | `Date.now()`        |
+| Monotonic milliseconds, for an interval or a deadline inside one process | `clock.now()`     | `performance.now()` |
 
 - **No default.** A function that needs time takes its clock as a required argument, and only an entry point imports `systemClock`. A file still on the `legacy` list may import it as a bridge to a caller that has no clock yet; the import goes when the file leaves the list. Take `Pick<Clock, 'wallNow'>` (or `'epochMs'`, `'now'`) where one reading is enough, so the signature says which. A helper that only calculates takes the reading as a value from its caller.
 - **Where the clock goes.** Put it in the function's options or dependencies object, or make it the last parameter. Never put it before an existing positional parameter: the deployment smoke tests call this code against a previous image. Where leaving an argument out means something to the function, never make a caller pass it only to carry the clock; give the clock its own parameter. An options object whose absence meant only defaults may become required.
 - **Converting an existing read keeps it exact.** Replace the expression with the member in the table and change nothing else: not which clock it is, not where in the function it is read, not its rounding. A function that already takes a time and also reads a global has two inputs; keep them separate.
 - **Platform timers are outside the rule.** `setTimeout`, `setInterval` and `AbortSignal.timeout` are still called directly where they are today, and a manual clock does not fire those. Code that already schedules through `clock.after()`, as the Match sweep does, keeps doing so, and a manual clock's `advance` fires its timers.
+- **A process that uses `rawOutputEvents` attaches a logger at start.** Nothing can hand that module a clock when it loads, so it holds no logger until `attach` and drops an event emitted before it. A process that wants those events discarded attaches `discardLog(systemClock)`.
 - **Real time on purpose.** Code that must measure real work keeps the direct call under `// eslint-disable-next-line <rule> -- real time: <reason>`, one comment for each read, and `intake-server/clock-rule.json` lists its file under `realTime` with the number of those comments.
 
 `pnpm lint:readability` refuses `Date.now`, `new Date()`, `Date()`, `performance.now` and `performance.timeOrigin` outside `src/time/clock.ts`, and an import of `systemClock` or `processStartedAt` outside the entry points and the `legacy` files `clock-rule.json` lists. Files that still read time directly are listed there under `legacy`; CI refuses a new path on that list unless git reports it as a rename of a listed file (`tooling/clock/legacy-shrinks.cjs`), and a tooling test refuses a listed file that no longer reads time, so converting a file takes it off. Never add to the list. Lint cannot see an aliased global (`const D = Date`), `globalThis.Date` or an inline `/* eslint ...: off */` comment, and does not stop a listed file gaining a read; review does.

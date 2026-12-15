@@ -1,3 +1,4 @@
+import { systemClock } from '#/time/clock.ts'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
@@ -39,7 +40,7 @@ export function createDecoderDispatcher(
   image: string | undefined,
   capacity: 1 | 2,
   launch: (image: string, packet: Buffer) => Promise<Buffer>,
-  log: EventLog = discardLog(),
+  log: EventLog = discardLog(systemClock),
 ) {
   type Lease = {
     token: string

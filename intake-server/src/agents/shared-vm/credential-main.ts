@@ -1,3 +1,4 @@
+import { systemClock } from '#/time/clock.ts'
 import { startCredentialProcess } from './credential-process.ts'
 import { providerProxy, startManagementProxy } from './provider-proxy.ts'
 import { STATUS_SOCKET } from './provider-status.ts'
@@ -38,4 +39,4 @@ async function main(log: EventLog) {
   )
 }
 
-runEntrypoint('vm-credentials', main)
+runEntrypoint('vm-credentials', main, undefined, undefined, systemClock)

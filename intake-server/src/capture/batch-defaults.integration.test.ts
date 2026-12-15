@@ -1,3 +1,5 @@
+import { discardLog } from '#/events/log.ts'
+import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -106,8 +108,8 @@ describe('batch-defaults', () => {
         return record ? { status: 'found', record } : { status: 'not_found' }
       },
     }
-    const app = createServer(config)
-    await registerCapture(app, runtime.pool, config, undefined, catalogue)
+    const app = createServer(config, undefined, discardLog(systemClock), systemClock)
+    await registerCapture(app, runtime.pool, config, undefined, catalogue, undefined, systemClock)
     config.origin = await app.listen({ host: '127.0.0.1', port: 0 })
     const token = (await (await fetch(`${config.origin}/api/v1/bootstrap`)).json())
       .csrf_token as string

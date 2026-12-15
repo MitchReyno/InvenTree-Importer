@@ -1,3 +1,5 @@
+import { discardLog } from '#/events/log.ts'
+import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { connect } from 'node:net'
@@ -152,7 +154,7 @@ describe('web-logging', () => {
       },
     } as unknown as Pool
     const server = await loggedServer((app, log, config) => {
-      registerLive(app, pool, config, undefined, log)
+      registerLive(app, pool, config, undefined, log, systemClock)
     })
     t.after(() => server.app.close())
     const socket = new WebSocket(`ws://127.0.0.1:${server.port}/api/v1/live`, {
@@ -221,7 +223,7 @@ describe('web-logging', () => {
   })
 
   test('a failing target-health scope read warns once with its cause and recovers only after a read works', () => {
-    const log = recordingLog()
+    const log = recordingLog({ clock: systemClock })
     const report = targetHealthReport(log)
     const cause = Object.assign(new Error('connection refused'), { code: 'ECONNREFUSED' })
     const scopeEvents = () =>
@@ -283,7 +285,7 @@ describe('web-logging', () => {
       Promise.reject(Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' }))
     const pool = { query: refused, connect: refused } as unknown as Pool
     const server = await loggedServer((app, _log, config) => {
-      registerOperatorReview(app, pool, config as never)
+      registerOperatorReview(app, pool, config as never, discardLog(systemClock))
     })
     t.after(() => server.app.close())
     const response = await server.send({ path: `/api/v1/batches/${batch}/operator-review` })

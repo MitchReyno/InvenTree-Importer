@@ -1,3 +1,4 @@
+import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import { randomUUID } from 'node:crypto'
 import { saveAgentSettings, unsavedAgentSettings } from '#/agents/settings.service.ts'
@@ -30,7 +31,7 @@ describe('examine-trigger', () => {
       assert.deepEqual(
         (
           await triggerExamine(fixture.writer.pool, fixture.config, {
-            log: discardLog(),
+            log: discardLog(systemClock),
             quietMs: 600_000,
           })
         ).created,
@@ -38,8 +39,14 @@ describe('examine-trigger', () => {
       )
       // Concurrent sweeps still leave one lead job.
       await Promise.all([
-        triggerExamine(fixture.writer.pool, fixture.config, { log: discardLog(), quietMs: 0 }),
-        triggerExamine(fixture.writer.pool, fixture.config, { log: discardLog(), quietMs: 0 }),
+        triggerExamine(fixture.writer.pool, fixture.config, {
+          log: discardLog(systemClock),
+          quietMs: 0,
+        }),
+        triggerExamine(fixture.writer.pool, fixture.config, {
+          log: discardLog(systemClock),
+          quietMs: 0,
+        }),
       ])
       const jobs = await leadJobs(fixture, batchId)
       assert.equal(jobs.length, 1)
@@ -47,7 +54,7 @@ describe('examine-trigger', () => {
       assert.deepEqual(
         (
           await triggerExamine(fixture.writer.pool, fixture.config, {
-            log: discardLog(),
+            log: discardLog(systemClock),
             quietMs: 0,
           })
         ).created,
@@ -98,17 +105,20 @@ describe('examine-trigger', () => {
       const capture = await fixture.seedCapture()
       const batchId = capture.batch.id
       await seedPhoto(fixture, batchId, { width: 768, height: 512 }, 'Tape front')
-      await triggerExamine(fixture.writer.pool, fixture.config, { log: discardLog(), quietMs: 0 })
+      await triggerExamine(fixture.writer.pool, fixture.config, {
+        log: discardLog(systemClock),
+        quietMs: 0,
+      })
       const [lead] = await leadJobs(fixture, batchId)
       const back = await seedPhoto(fixture, batchId, { width: 768, height: 512 }, 'Tape back')
       const first = await triggerExamine(fixture.writer.pool, fixture.config, {
-        log: discardLog(),
+        log: discardLog(systemClock),
         quietMs: 0,
       })
       assert.deepEqual(first, { created: [], notified: [back.version], failed: [] })
       assert.deepEqual(
         await triggerExamine(fixture.writer.pool, fixture.config, {
-          log: discardLog(),
+          log: discardLog(systemClock),
           quietMs: 0,
         }),
         {
@@ -139,7 +149,10 @@ describe('examine-trigger', () => {
       const capture = await archived.seedCapture()
       await seedPhoto(archived, capture.batch.id, { width: 768, height: 512 })
       await capture.edit({ kind: 'batch', archived: true })
-      await triggerExamine(archived.writer.pool, archived.config, { log: discardLog(), quietMs: 0 })
+      await triggerExamine(archived.writer.pool, archived.config, {
+        log: discardLog(systemClock),
+        quietMs: 0,
+      })
       assert.equal((await leadJobs(archived, capture.batch.id)).length, 0)
     } finally {
       await archived.dispose()
@@ -148,7 +161,10 @@ describe('examine-trigger', () => {
     try {
       const capture = await native.seedCapture()
       await seedPhoto(native, capture.batch.id, { width: 768, height: 512 })
-      await triggerExamine(native.writer.pool, native.config, { log: discardLog(), quietMs: 0 })
+      await triggerExamine(native.writer.pool, native.config, {
+        log: discardLog(systemClock),
+        quietMs: 0,
+      })
       assert.equal((await leadJobs(native, capture.batch.id)).length, 0)
     } finally {
       await native.dispose()
@@ -164,12 +180,12 @@ describe('examine-trigger', () => {
       await seedPhoto(fixture, batchId, { width: 768, height: 512 }, 'Just ready', 5)
       // The first photo is past the quiet period, but the second one restarted it.
       await triggerExamine(fixture.writer.pool, fixture.config, {
-        log: discardLog(),
+        log: discardLog(systemClock),
         quietMs: 20_000,
       })
       assert.equal((await leadJobs(fixture, batchId)).length, 0)
       await triggerExamine(fixture.writer.pool, fixture.config, {
-        log: discardLog(),
+        log: discardLog(systemClock),
         quietMs: 4_000,
       })
       assert.equal((await leadJobs(fixture, batchId)).length, 1)
@@ -189,7 +205,7 @@ describe('examine-trigger', () => {
       await seedPhoto(fixture, small.batch.id, { width: 768, height: 512 })
       const skipped = new Map<string, string>()
       const first = await triggerExamine(fixture.writer.pool, fixture.config, {
-        log: discardLog(),
+        log: discardLog(systemClock),
         quietMs: 0,
         skipped,
       })
@@ -199,7 +215,7 @@ describe('examine-trigger', () => {
       assert.deepEqual(
         (
           await triggerExamine(fixture.writer.pool, fixture.config, {
-            log: discardLog(),
+            log: discardLog(systemClock),
             quietMs: 0,
             skipped,
           })
@@ -210,7 +226,7 @@ describe('examine-trigger', () => {
       assert.deepEqual(
         (
           await triggerExamine(fixture.writer.pool, fixture.config, {
-            log: discardLog(),
+            log: discardLog(systemClock),
             quietMs: 0,
             skipped,
           })
@@ -237,7 +253,7 @@ describe('examine-trigger', () => {
       }
       const skipped = new Map<string, string>()
       const first = await triggerExamine(fixture.writer.pool, fixture.config, {
-        log: discardLog(),
+        log: discardLog(systemClock),
         quietMs: 0,
         skipped,
       })
@@ -246,7 +262,7 @@ describe('examine-trigger', () => {
       assert.deepEqual(
         (
           await triggerExamine(fixture.writer.pool, fixture.config, {
-            log: discardLog(),
+            log: discardLog(systemClock),
             quietMs: 0,
             skipped,
           })
@@ -263,7 +279,7 @@ describe('examine-trigger', () => {
       assert.deepEqual(
         (
           await triggerExamine(fixture.writer.pool, fixture.config, {
-            log: discardLog(),
+            log: discardLog(systemClock),
             quietMs: 0,
             skipped,
           })
@@ -289,7 +305,10 @@ describe('examine-trigger', () => {
         )
       ).rows[0].id
       await seedPhoto(fixture, batchId, { width: 768, height: 512 }, 'Front')
-      await triggerExamine(fixture.writer.pool, fixture.config, { log: discardLog(), quietMs: 0 })
+      await triggerExamine(fixture.writer.pool, fixture.config, {
+        log: discardLog(systemClock),
+        quietMs: 0,
+      })
       const [lead] = await leadJobs(fixture, batchId)
       const inbox = await fixture.db.pool.query<{ payload: unknown; actor_id: string | null }>(
         "SELECT payload,actor_id FROM agent_session_inbox WHERE session_lineage_id=$1 AND kind='instruction'",

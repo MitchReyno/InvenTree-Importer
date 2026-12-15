@@ -1,3 +1,4 @@
+import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { formedBatch, photoWithNote } from '#test/support/lot-pipeline.ts'
@@ -224,7 +225,7 @@ describe('selective-rework', () => {
 
     const back = await photoWithNote(formed.fixture, formed.batchId, 'Reel back', 'LED 0603 red')
     await triggerExamine(formed.fixture.writer.pool, formed.fixture.config, {
-      log: discardLog(),
+      log: discardLog(systemClock),
       quietMs: 0,
     })
     await transaction(formed.fixture.runner.pool, (client) =>

@@ -1,3 +1,4 @@
+import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -46,7 +47,10 @@ describe('stable-identity', () => {
     const before = await successors(led.id)
     // A later photo of the same reel joins the LED lot: its observation set changes.
     await photoWithNote(fixture, batchId, 'Reel', 'LED 0603 red')
-    await triggerExamine(fixture.writer.pool, fixture.config, { log: discardLog(), quietMs: 0 })
+    await triggerExamine(fixture.writer.pool, fixture.config, {
+      log: discardLog(systemClock),
+      quietMs: 0,
+    })
     await transaction(fixture.runner.pool, (client) => queueSessionResume(client, leadJob))
     assert.equal(await runSessionTurn(deps, leadAttempt, new AbortController().signal), 'finished')
 
@@ -85,7 +89,10 @@ describe('stable-identity', () => {
       [research.attempt_id],
     )
     await photoWithNote(fixture, batchId, 'Reel', 'LED 0603 red')
-    await triggerExamine(fixture.writer.pool, fixture.config, { log: discardLog(), quietMs: 0 })
+    await triggerExamine(fixture.writer.pool, fixture.config, {
+      log: discardLog(systemClock),
+      quietMs: 0,
+    })
     await transaction(fixture.runner.pool, (client) => queueSessionResume(client, leadJob))
     assert.equal(await runSessionTurn(deps, leadAttempt, new AbortController().signal), 'finished')
 

@@ -1,3 +1,4 @@
+import { systemClock } from '#/time/clock.ts'
 import { describe, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { deferred, runs } from '@invimport/test-kit'
@@ -33,7 +34,7 @@ function sweepHarness({ earlyMs = 0 } = {}) {
     ...time.clock,
     after: (ms, fire) => time.clock.after(Math.max(0, ms - earlyMs), fire),
   }
-  const log = recordingLog()
+  const log = recordingLog({ clock: systemClock })
   const starts: number[] = []
   const passes: Array<ReturnType<typeof deferred<SweepPassResult>>> = []
   const attempts: Attempt[] = []

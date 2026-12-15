@@ -1,3 +1,5 @@
+import { discardLog } from '#/events/log.ts'
+import { systemClock } from '#/time/clock.ts'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -61,7 +63,7 @@ describe('credential-routes', () => {
     answer: (sent: Sent) => Promise<WorkerCommandAnswer | undefined>,
     profile: ProcessingConfig = processing,
   ) {
-    const app = createServer(config)
+    const app = createServer(config, undefined, discardLog(systemClock), systemClock)
     const sent: Sent[] = []
     const worker = {
       send: async (command: CredentialCommand, dispatchKey: string | null, budgetMs: number) => {

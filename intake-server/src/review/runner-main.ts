@@ -1,3 +1,4 @@
+import { systemClock } from '#/time/clock.ts'
 import { DESIGNATED_EFFECTS_BUILD, effectsBuildFor } from '#/execution/effects/effects-plan.ts'
 import { bindDesignatedProfile } from '#/execution/designation.service.ts'
 import { DBOS, DBOSClient } from '@dbos-inc/dbos-sdk'
@@ -96,9 +97,14 @@ async function main() {
   }
 }
 
-runEntrypoint('runner', main, () =>
-  writeMarker(
-    'stderr',
-    'Manual runner stopped; inspect retained original-run authority before recovery.',
-  ),
+runEntrypoint(
+  'runner',
+  main,
+  () =>
+    writeMarker(
+      'stderr',
+      'Manual runner stopped; inspect retained original-run authority before recovery.',
+    ),
+  undefined,
+  systemClock,
 )

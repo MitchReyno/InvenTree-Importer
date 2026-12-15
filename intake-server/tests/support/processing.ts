@@ -194,7 +194,12 @@ export async function processingFixture(options: ProcessingFixtureOptions = {}) 
       }
       // Read as the web role, as `main.ts` does.
       historyId = await readHistoryId(api.pool)
-      app = createServer(config, { mediaEnabled: web.mediaStore !== undefined, historyId })
+      app = createServer(
+        config,
+        { mediaEnabled: web.mediaStore !== undefined, historyId },
+        discardLog(systemClock),
+        systemClock,
+      )
       if (options.bootstrapFault === 'close_socket') {
         app.addHook('onSend', async (request, reply, payload) => {
           if (request.url === '/api/v1/bootstrap') {
@@ -203,8 +208,16 @@ export async function processingFixture(options: ProcessingFixtureOptions = {}) 
           return payload
         })
       }
-      registerCapture(app, api.pool, config, undefined, undefined, matchCaptureHooks(config))
-      registerProcessing(app, api.pool, config, lockCaptureForEdit)
+      registerCapture(
+        app,
+        api.pool,
+        config,
+        undefined,
+        undefined,
+        matchCaptureHooks(config),
+        systemClock,
+      )
+      registerProcessing(app, api.pool, config, lockCaptureForEdit, systemClock)
       if (web.matchSweep) {
         registerMatchSweep(
           app,
@@ -217,13 +230,21 @@ export async function processingFixture(options: ProcessingFixtureOptions = {}) 
       }
       registerAgents(app, api.pool, config)
       if (web.live) {
-        registerLive(app, api.pool, config, historyId)
+        registerLive(app, api.pool, config, historyId, discardLog(systemClock), systemClock)
       }
       if (web.mediaStore) {
         registerMediaRoutes(app, api.pool, config, web.mediaStore)
       }
       if (web.readOnlyInventoryActivity) {
-        const inventory = manualService(db.pool, config)
+        const inventory = manualService(
+          db.pool,
+          config,
+          undefined,
+          undefined,
+          undefined,
+          discardLog(systemClock),
+          systemClock,
+        )
         app.get('/api/v1/activity', { schema: { response: { 200: schemas.ManualActivity } } }, () =>
           inventory.activity(),
         )
@@ -276,7 +297,7 @@ export async function processingFixture(options: ProcessingFixtureOptions = {}) 
       // A command that queued `/7` lots leaves them unclaimed; the session worker's claim, which
       // runs every pass, groups them before the test looks.
       if (body !== undefined) {
-        await claimLotGroups(writer.pool, config, lotClaimRuns(discardLog()))
+        await claimLotGroups(writer.pool, config, lotClaimRuns(discardLog(systemClock)))
       }
       return response
     }

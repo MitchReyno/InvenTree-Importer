@@ -1,3 +1,4 @@
+import { systemClock } from '#/time/clock.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
 import { processLog } from '#/events/log.ts'
 import { runEntrypoint } from '#/events/entrypoint.ts'
@@ -13,7 +14,12 @@ class ChildFailure extends IntakeError {
   readonly code = 'child_failure'
 }
 
-const log = processLog({ role: 'test-child', level: 'debug', redactor: new LogRedactor() })
+const log = processLog({
+  role: 'test-child',
+  level: 'debug',
+  clock: systemClock,
+  redactor: new LogRedactor(),
+})
 const mode = process.argv[2]
 
 if (mode === 'large' || mode === 'large-nonblocking') {
@@ -37,11 +43,17 @@ if (mode === 'large' || mode === 'large-nonblocking') {
   log.write('web_draining')
 } else if (mode === 'held-open') {
   // A service whose startup fails after it opened a listener, which keeps the process alive.
-  runEntrypoint('test-child', async () => {
-    const server = createServer().listen(0, '127.0.0.1')
-    await once(server, 'listening')
-    throw new ChildFailure('startup failed after listening')
-  })
+  runEntrypoint(
+    'test-child',
+    async () => {
+      const server = createServer().listen(0, '127.0.0.1')
+      await once(server, 'listening')
+      throw new ChildFailure('startup failed after listening')
+    },
+    undefined,
+    undefined,
+    systemClock,
+  )
 } else if (mode === 'exit') {
   log.write('match_scan_failed', { error: new ChildFailure('before exit') })
   process.exit(1)

@@ -1,3 +1,4 @@
+import { systemClock } from '#/time/clock.ts'
 import { randomUUID } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
 import { discardLog, type EventLog } from '#/events/log.ts'
@@ -430,7 +431,7 @@ export async function renderFigureStep(
   binding: CaptureBinding,
   render: RenderView,
   clock: () => Date = () => new Date(),
-  runs: FigureRenderRuns = figureRenderRuns(discardLog()),
+  runs: FigureRenderRuns = figureRenderRuns(discardLog(systemClock)),
 ): Promise<RenderStepOutcome> {
   const claimed = await claimRender(pool, binding, clock())
   if (!claimed) {

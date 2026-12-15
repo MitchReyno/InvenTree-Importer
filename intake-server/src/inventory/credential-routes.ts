@@ -9,7 +9,7 @@ import {
 import { readModelError } from '#/api/errors.ts'
 import { fail } from '#/capture/model.ts'
 import { readBoundedBody } from '#/capture/bounded-body.ts'
-import { discardLog, type EventLog } from '#/events/log.ts'
+import type { EventLog } from '#/events/log.ts'
 import { registerSecret } from '#/redaction/secrets.ts'
 import { deleteCredential, saveCredential, SecretStoreError } from './credential-store.ts'
 import type { ReadTarget } from './read-target.ts'
@@ -28,7 +28,7 @@ export interface InventoryCredentialRoutes {
   fence: () => Promise<void>
   /** Runs after the token in use changes, so no observation of the old one survives. */
   changed: () => void
-  log?: EventLog
+  log: EventLog
 }
 
 /** Turns a store failure into its response; anything else stays an internal error. */
@@ -148,7 +148,7 @@ export function registerInventoryCredential(
   app: FastifyInstance,
   routes: InventoryCredentialRoutes,
 ) {
-  const log = routes.log ?? discardLog()
+  const log = routes.log
   // One change at a time; another arriving meanwhile is refused rather than queued past its
   // caller's deadline.
   let changing = false

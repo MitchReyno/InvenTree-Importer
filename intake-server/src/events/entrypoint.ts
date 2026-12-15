@@ -1,3 +1,4 @@
+import type { Clock } from '#/time/clock.ts'
 import { processLog, processLogFromEnvironment, type EventLog } from './log.ts'
 
 /**
@@ -27,6 +28,7 @@ export function runEntrypoint(
   main: (log: EventLog) => Promise<unknown>,
   onStop: (error: unknown) => void = () => undefined,
   stopRecord: StopRecord = 'process_stopped',
+  clock: Pick<Clock, 'wallNow'>,
 ) {
   const stop = (log: EventLog, error: unknown) => {
     if (typeof stopRecord === 'string') {
@@ -41,10 +43,10 @@ export function runEntrypoint(
 
   let log: EventLog
   try {
-    log = processLogFromEnvironment(role, process.env)
+    log = processLogFromEnvironment(role, process.env, clock)
   } catch (error) {
     // No minimum level exists yet; the stop record is written at any level.
-    stop(processLog({ role, level: 'error' }), error)
+    stop(processLog({ role, level: 'error', clock }), error)
     return
   }
   main(log).catch((error: unknown) => stop(log, error))

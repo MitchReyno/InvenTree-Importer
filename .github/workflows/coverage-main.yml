@@ -1,0 +1,20 @@
+name: Coverage (main)
+
+# Every push to main measures every suite, so Coveralls has a build on the base branch to compare
+# a pull request with. ci.yml cannot provide it: a later push cancels its run, and its changed
+# paths can select no suite. There is no concurrency group, so no push's run is cancelled or dropped.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  coverage:
+    name: Coverage
+    uses: ./.github/workflows/coverage.yml
+    with:
+      frontend: true
+      intake: true
+      draft: false

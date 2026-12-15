@@ -67,7 +67,7 @@ export async function lockAgentSupervisor(
 export async function acquireAgentSupervisor(
   pool: Pool,
   config: ProcessingConfig,
-  checks: HeldCapacityChecks = {},
+  checks: HeldCapacityChecks,
 ): Promise<SupervisorLock> {
   const lock = await lockAgentSupervisor(pool, config)
   try {

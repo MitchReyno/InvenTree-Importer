@@ -1,3 +1,4 @@
+import { systemClock } from '#/time/clock.ts'
 import { failureCauseCode, NativeSessionError, sessionFailure } from '#/agents/failure-model.ts'
 import { retainSessionFailure } from '#/agents/failures.service.ts'
 import type {
@@ -418,7 +419,7 @@ export async function interruptRunningSessions(
   pool: Pool,
   config: ProcessingConfig,
   fence?: SupervisorFence,
-  log: EventLog = discardLog(),
+  log: EventLog = discardLog(systemClock),
 ) {
   // Only this worker's account: another actor's worker may be running its own sessions.
   const running = await selectRunningSessions(
@@ -892,7 +893,7 @@ export async function runSessionTurn(
   signal: AbortSignal,
 ) {
   const { pool, config, host } = deps
-  const log = deps.log ?? discardLog()
+  const log = deps.log ?? discardLog(systemClock)
 
   const claim = () =>
     transaction(pool, async (client) => {

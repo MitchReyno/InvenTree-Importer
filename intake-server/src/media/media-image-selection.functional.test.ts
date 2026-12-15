@@ -1,3 +1,4 @@
+import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -100,7 +101,7 @@ describe('media-image-selection', () => {
       targetContextId: identity.context,
     }
     const store = await BlobStore.initialize(root, await readMediaStoreIdentity(db.pool))
-    const capture = captureService(db.pool, binding)
+    const capture = captureService(db.pool, binding, undefined, systemClock)
     let batch = captureValue(await capture.create(randomUUID(), { title: 'Images', note: '' }))
     for (const label of ['Packet A', 'Packet B', 'Packet C']) {
       batch = captureValue(
@@ -352,7 +353,7 @@ describe('media-image-selection', () => {
       assert.deepEqual(await fixture.counts(), baseline)
 
       // A lot retired by a split keeps its history and takes no new images.
-      const capture = captureService(fixture.db.pool, fixture.binding)
+      const capture = captureService(fixture.db.pool, fixture.binding, undefined, systemClock)
       const current = captureValue(await capture.read(fixture.batch.id))
       await operatorReviewService(fixture.db.pool, {
         ...fixture.binding,

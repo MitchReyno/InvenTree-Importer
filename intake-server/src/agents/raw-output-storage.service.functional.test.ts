@@ -1,3 +1,4 @@
+import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { rawOutputEvents } from '#/agents/raw-output-events.ts'
@@ -167,7 +168,7 @@ describe('raw-output-storage', () => {
       return write(chunk as never, ...(rest as []))
     }) as typeof process.stderr.write
     // Raw output events go through their sink; here it writes them where this helper reads.
-    const restoreLog = rawOutputEvents.attach(recordingLog({ level: 'debug' }))
+    const restoreLog = rawOutputEvents.attach(recordingLog({ clock: systemClock, level: 'debug' }))
     const restoreWriter = rawOutputEvents.useWriter((line, done) => {
       process.stderr.write(line)
       done(true)
@@ -332,7 +333,7 @@ describe('raw-output-storage', () => {
     const reapPending = frameDriver(() => {
       throw new ResearchReapPendingError({ cause: new Error('frame_over_limit') })
     })
-    const log = recordingLog()
+    const log = recordingLog({ clock: systemClock })
     await assert.rejects(
       runTurn(fixture, reaping, reapPending, { deps: { log } }),
       ResearchReapPendingError,
@@ -455,7 +456,7 @@ describe('raw-output-storage', () => {
 
     // The runner's records go to its log, not stderr.
     const refusals: string[] = []
-    const log = recordingLog().redirect((line) => {
+    const log = recordingLog({ clock: systemClock }).redirect((line) => {
       if (line.includes('"event":"settlement_fence_refused"')) {
         refusals.push(line)
         refused()
