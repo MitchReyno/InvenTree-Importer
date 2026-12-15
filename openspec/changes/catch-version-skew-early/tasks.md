@@ -35,7 +35,7 @@ Complete and verify a checkbox action, then mark it checked before committing it
 | PR-C2 | The coordinator claims only a compatible guest and reports `agent_vm_outdated` from current evidence; deployment guide and architecture updated | Task 6 | The one behaviour change for guests, with its failure code and docs | After PR-B and PR-C1. Coordinate with BI-032 and BI-031 | `main`, `feat/catch-version-skew-early-claim-check`, `feat(catch-version-skew-early): claim only guests that can read the manifest` | As PR-C1 plus `pnpm test:frontend`, `pnpm lint:frontend`, `pnpm build`; optional real-VM greeting check; review; CI |
 | PR-D | Write tools distinguish known rollback, unknown commit and known commit for every session; the synthetic lead does not republish an uncertain publication | Task 7 | The answers and the one lead guard they need ship together, so no lead resends an uncertain write | After PR-B. Coordinate the lead with BI-031 | `main`, `fix/catch-version-skew-early-write-outcomes`, `fix(catch-version-skew-early): report what is known about a write's outcome` | `pnpm test:intake`, `pnpm contracts:check`, `pnpm db:intake test` recorded; review; CI |
 | PR-E | A `/6` proposal resting on a superseded source is stored stale with its notice and no downstream effect | Task 8 | Independent of the guest and outcome work; one behaviour change in `publish` | None; before BI-022 PR-G2 | `main`, `feat/catch-version-skew-early-v6-currentness`, `feat(catch-version-skew-early): store /6 proposals with superseded sources stale` | `pnpm test:intake`, `pnpm contracts:check`, `pnpm db:intake test` recorded; review; CI |
-| PR-Z | Sync the delta specs into the main specs and archive the change | Task 9 | It closes the change once its delivered work has merged | Every other bundle merged | `main`, `docs/catch-version-skew-early-archive`, `docs(catch-version-skew-early): sync specs and archive` | Overlap check, strict validation, no unchecked box in the archived `tasks.md`, review, CI green |
+| PR-Z | Sync the delta specs into the main specs and archive the change, then remove its worktrees and local branches | Task 9 | It closes the change once its delivered work has merged | Every other bundle merged | `main`, `docs/catch-version-skew-early-archive`, `docs(catch-version-skew-early): sync specs and archive` | Overlap check, strict validation, no unchecked box in the archived `tasks.md`, worktrees and local branches removed after the archive, review, CI green |
 
 PR-A and PR-B can proceed in parallel. PR-C1 follows PR-A; PR-C2 needs PR-B and PR-C1; PR-D needs only PR-B. PR-E is independent. PR-Z follows every other bundle.
 
@@ -217,16 +217,28 @@ PR-A and PR-B can proceed in parallel. PR-C1 follows PR-A; PR-C2 needs PR-B and 
 ## 9. Sync specs and archive
 
 - PR delivery: PR-Z, the change's final PR.
-- Outcome: the delta specs are merged into the main specs, every `tasks.md` box is checked, and the change is moved to `openspec/changes/archive/`.
+- Outcome: the delta specs are merged into the main specs, every `tasks.md` box is checked, and the change is moved to `openspec/changes/archive/`. The worktrees and local branches used by the change are then removed.
 - Prerequisites: every other task complete and every other bundle merged.
-- Verification: `pnpm openspec:overlap --change catch-version-skew-early`, strict validation of the change and the main specs, and no unchecked box left in `tasks.md`.
+- Verification: `pnpm openspec:overlap --change catch-version-skew-early`, strict validation of the change and the main specs, and no unchecked box left in `tasks.md`. The change's worktrees and local branches are removed after the archive.
 
 - [ ] 9.1 Reconcile `tasks.md` so every box outside this task is checked. Check each unchecked line whose action has already been done, in this PR. Do not check work that has not been done: finish it first, or stop and ask the user.
 - [ ] 9.2 Run `pnpm openspec:overlap --change catch-version-skew-early`, then sync the delta specs into the main specs.
 - [ ] 9.3 Record the final open items in `notes.md`, archive the change and update BI-034's link to the archived path.
 
+- [ ] 9.4 After the change is archived and that commit is pushed, remove the worktrees and local branches used by the change. Follow the removal rules below. Check this box only once every belonging checkout except this one is gone.
+
+Keep the following removal rules in every change. Do not drop them when rewriting the plan.
+
+Do this only after the change directory is under `openspec/changes/archive/` and the commit that put it there has been pushed. Do not remove these checkouts before the archive. Leave remote branches in place; the archive pull request keeps its remote branch.
+
+A local branch belongs to this change when the longest canonical change name whose kebab-case segments appear in order in the branch name is this change. `feat/match-outcome-levels-validation` belongs to `match-outcome-levels`, not to `match`, and `catalog` does not belong to a change named `log`. A worktree checked out on a branch belongs to that branch's change, and its directory name does not count. A detached worktree belongs by its own directory name, using the same rule. If two names of the same length both match, the checkout belongs to neither. Leave it and report it. The other names are the active directories under `openspec/changes/` and the archived directory names with the leading `YYYY-MM-DD-` removed. Do not judge the rest of the path.
+
+Remove each belonging worktree with `git worktree remove` and no `--force`, then delete each belonging local branch with `git branch -d`. Use `git branch -D` only when `-d` refuses a branch that has no commit missing from its upstream, or whose upstream ref is gone and whose tip is the head of a merged pull request for this change. Leave the trunk, another change's checkout, a dirty or locked worktree, and any branch that is ahead of its upstream or that has commits not on a remote.
+
+Run the removals from a checkout that is not being removed. Remove every belonging worktree and local branch except the checkout that will push this box. Check the box, commit and push, then from the main checkout remove that last worktree and its local branch. If a removal is refused, report it and do not force it. If the last removal fails after this box was pushed, say so on the archive pull request; the step is not finished. A belonging checkout that remains, or one left because its name is ambiguous, keeps this box unchecked until the user says to leave it.
+
 ## Delivery evidence and lifecycle follow-up
 
 - [ ] PR-A to PR-E: each implemented, reviewed independently at its exact head until a round finds nothing new, published with local PG and process results in the description (CI runs those tiers only when Intake is selected), CI green, and merged when authorized, in the order the map allows.
 - [ ] Update BI-034's status in `docs/PLANNED_FUNCTIONALITY.md` and item 5's status in `docs/tech-debt.md` as PRs merge; Done only after the required PRs have merged.
-- [ ] Sync and archive through task 9, in PR-Z.
+- [ ] Sync and archive through task 9, in PR-Z, including removing the change's worktrees and local branches after the archive.
