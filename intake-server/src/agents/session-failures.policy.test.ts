@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { readdirSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -16,6 +17,8 @@ import {
 import { decideContinuation } from '#/agents/session/continuation.service.ts'
 import { nativeTurnOutcome } from '#/agents/shared-vm/native-outcome.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('session-failures', () => {
   const context = {

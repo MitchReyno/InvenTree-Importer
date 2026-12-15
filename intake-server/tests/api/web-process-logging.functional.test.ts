@@ -1,4 +1,4 @@
-import { systemClock } from '#/time/clock.ts'
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
@@ -10,6 +10,8 @@ import type { ErrorRecord } from '#/events/error-record.ts'
 import { LogRedactor } from '#/redaction/log-redaction.ts'
 import { environmentSecrets } from '#/redaction/secrets.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('web-process-logging', () => {
   const MAIN = fileURLToPath(new URL('../../src/main.ts', import.meta.url))
@@ -136,7 +138,7 @@ describe('web-process-logging', () => {
   test('an error quoting the database URL is written with the password redacted', () => {
     const databaseUrl = `postgresql://intake_web:${DATABASE_PASSWORD}@db.internal:5432/intake`
     const redactor = new LogRedactor(environmentSecrets({ INTAKE_DATABASE_URL: databaseUrl }))
-    const log = recordingLog({ clock: systemClock, role: 'web', redactor })
+    const log = recordingLog({ role: 'web', redactor })
     log.write('web_startup_refused', {
       code: 'web_startup_refused',
       error: new Error(`could not connect to ${databaseUrl}`),

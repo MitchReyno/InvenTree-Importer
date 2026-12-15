@@ -197,8 +197,7 @@ export async function processingFixture(options: ProcessingFixtureOptions = {}) 
       app = createServer(
         config,
         { mediaEnabled: web.mediaStore !== undefined, historyId },
-        discardLog(systemClock),
-        systemClock,
+        discardLog(),
       )
       if (options.bootstrapFault === 'close_socket') {
         app.addHook('onSend', async (request, reply, payload) => {
@@ -208,16 +207,8 @@ export async function processingFixture(options: ProcessingFixtureOptions = {}) 
           return payload
         })
       }
-      registerCapture(
-        app,
-        api.pool,
-        config,
-        undefined,
-        undefined,
-        matchCaptureHooks(config),
-        systemClock,
-      )
-      registerProcessing(app, api.pool, config, lockCaptureForEdit, systemClock)
+      registerCapture(app, api.pool, config, undefined, undefined, matchCaptureHooks(config))
+      registerProcessing(app, api.pool, config, lockCaptureForEdit)
       if (web.matchSweep) {
         registerMatchSweep(
           app,
@@ -230,7 +221,7 @@ export async function processingFixture(options: ProcessingFixtureOptions = {}) 
       }
       registerAgents(app, api.pool, config)
       if (web.live) {
-        registerLive(app, api.pool, config, historyId, discardLog(systemClock), systemClock)
+        registerLive(app, api.pool, config, historyId, discardLog())
       }
       if (web.mediaStore) {
         registerMediaRoutes(app, api.pool, config, web.mediaStore)
@@ -242,8 +233,7 @@ export async function processingFixture(options: ProcessingFixtureOptions = {}) 
           undefined,
           undefined,
           undefined,
-          discardLog(systemClock),
-          systemClock,
+          discardLog(),
         )
         app.get('/api/v1/activity', { schema: { response: { 200: schemas.ManualActivity } } }, () =>
           inventory.activity(),
@@ -297,7 +287,7 @@ export async function processingFixture(options: ProcessingFixtureOptions = {}) 
       // A command that queued `/7` lots leaves them unclaimed; the session worker's claim, which
       // runs every pass, groups them before the test looks.
       if (body !== undefined) {
-        await claimLotGroups(writer.pool, config, lotClaimRuns(discardLog(systemClock)))
+        await claimLotGroups(writer.pool, config, lotClaimRuns(discardLog()))
       }
       return response
     }

@@ -1,4 +1,4 @@
-import type { Clock } from '#/time/clock.ts'
+import { clock } from '#/time/clock.ts'
 import { randomUUID } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
 import type { ManualIssueDto } from '@invimport/contracts'
@@ -162,7 +162,6 @@ export function journalledReader(
   reader: MatchReader,
   scope: { batchId: string; commandId: string; lotId: string },
   deadline: number,
-  clock: Pick<Clock, 'epochMs'>,
 ) {
   const receipts: MatchReadReceipt[] = []
   let sequence = 0
@@ -310,12 +309,7 @@ const PARAMETER_PAGE = 100
  * (`proveCompleteList`), or undefined when the read fails, the budget is spent or the list can't
  * be proved complete.
  */
-async function parameterRows(
-  reader: MatchReader,
-  part: string,
-  deadline: number,
-  clock: Pick<Clock, 'epochMs'>,
-) {
+async function parameterRows(reader: MatchReader, part: string, deadline: number) {
   const left = deadline - clock.epochMs()
   if (left < 1) {
     return undefined
@@ -351,7 +345,6 @@ async function stageFactsOf(
   search: ValidationSearch,
   reader: MatchReader | undefined,
   deadline: number,
-  clock: Pick<Clock, 'epochMs'>,
 ): Promise<StageFacts | null> {
   const decision = decisionOf(standing)
   const found =
@@ -381,7 +374,7 @@ async function stageFactsOf(
     const fills = decision === 'fill_gaps' && parametersKnown && templates.length > 0
     let rows: { pk: string; template: string; data: string }[] = []
     if (fills) {
-      const read = reader ? await parameterRows(reader, found.part.pk, deadline, clock) : undefined
+      const read = reader ? await parameterRows(reader, found.part.pk, deadline) : undefined
       if (!read) {
         return null
       }
@@ -430,25 +423,17 @@ export async function runValidations(
   scope: { batchId: string; commandId: string },
   standings: readonly ValidationStanding[],
   deadline: number,
-  clock: Pick<Clock, 'epochMs'>,
 ): Promise<LotValidation[]> {
   const validations: LotValidation[] = []
   for (const standing of standings) {
     const journal = deps.reader
-      ? journalledReader(pool, deps.reader, { ...scope, lotId: standing.lotId }, deadline, clock)
+      ? journalledReader(pool, deps.reader, { ...scope, lotId: standing.lotId }, deadline)
       : undefined
     let search: ValidationSearch
     let stage: StageFacts | null
     try {
-      search = await validationSearch(
-        pool,
-        deps.processing!,
-        journal?.reader,
-        standing,
-        deadline,
-        clock,
-      )
-      stage = await stageFactsOf(standing, search, journal?.reader, deadline, clock)
+      search = await validationSearch(pool, deps.processing!, journal?.reader, standing, deadline)
+      stage = await stageFactsOf(standing, search, journal?.reader, deadline)
     } finally {
       await journal?.settled()
     }

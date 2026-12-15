@@ -1,5 +1,4 @@
 import '#/time/install.ts'
-import { systemClock } from '#/time/clock.ts'
 import { DBOS, DBOSClient } from '@dbos-inc/dbos-sdk'
 import type { PoolClient } from 'pg'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -173,5 +172,4 @@ runEntrypoint(
       'Native agent supervisor stopped. Inspect retained sessions and confirm child termination before recovering an occupied lane.',
     ),
   { event: 'native_agent_stopped', code: nativeStopCode },
-  systemClock,
 )

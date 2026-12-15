@@ -1,5 +1,4 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { systemClock } from '#/time/clock.ts'
 import assert from 'node:assert/strict'
 import { fork, spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -547,7 +546,7 @@ describe('stop-report', () => {
       () => assert.fail('the election succeeded'),
       (failure: unknown) => failure,
     )
-    const log = recordingLog({ clock: systemClock, role: 'dev-media' })
+    const log = recordingLog({ role: 'dev-media' })
     log.write('development_decoder_stopped', { error })
     return { line: log.lines[0]!, record: log.records[0]!.error as Record<string, unknown> }
   }

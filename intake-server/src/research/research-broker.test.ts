@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { discardLog } from '#/events/log.ts'
-import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
@@ -49,7 +48,7 @@ describe('research-broker', () => {
     let inventoryReads = 0
     let sourceSends = 0
     const broker = researchBroker({
-      log: discardLog(systemClock),
+      log: discardLog(),
       access: {
         manifest: fixture.manifest,
         scope: {

@@ -1,8 +1,8 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 // Every multi-step credential change records its intent first (design decision 3). Each change
 // here is stopped after its Nth step, for every N, then the management process "restarts": new
 // store and account objects run the same start-up the process runs, and the invariants are checked.
 import { discardLog } from '#/events/log.ts'
-import { systemClock } from '#/time/clock.ts'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
@@ -24,6 +24,8 @@ import {
 import type { KeeperRetry } from '#/agents/shared-vm/credential-intent.ts'
 import { recordingLog } from '#/events/log.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('shared-vm-credential-intent', () => {
   const loginId = 'be8d5568-670e-4618-a98a-557c7c7862d0'
@@ -141,7 +143,7 @@ describe('shared-vm-credential-intent', () => {
   /** The management process's start, with its keeper. */
   function startClaude(g: Guest, store: VersionStore, keeper: Keeper) {
     return prepareClaude(g.paths, store, {
-      log: discardLog(systemClock),
+      log: discardLog(),
       keeper: keeper.client,
       retry: retryNow(),
     })
@@ -149,7 +151,7 @@ describe('shared-vm-credential-intent', () => {
 
   function startCodex(g: Guest, store: VersionStore, account: CodexAccount, keeper: Keeper) {
     return prepareCodex(g.paths, store, {
-      log: discardLog(systemClock),
+      log: discardLog(),
       account,
       keeper: keeper.client,
       retry: retryNow(),
@@ -594,7 +596,7 @@ describe('shared-vm-credential-intent', () => {
 
     // Back within the retries: the sign-out finishes before the start completes.
     keeper.state.failures = 2
-    const log = recordingLog({ clock: systemClock })
+    const log = recordingLog()
     const again = new CodexAccount(restarted, codex.factory, { keeper: keeper.client, log })
     await startCodex(g, restarted, again, keeper)
     assert.equal((await restarted.list()).default, null)
@@ -630,7 +632,7 @@ describe('shared-vm-credential-intent', () => {
 
     codex.state.logoutFails = true
     const restarted = g.store('signin')
-    const log = recordingLog({ clock: systemClock })
+    const log = recordingLog()
     await startCodex(
       g,
       restarted,

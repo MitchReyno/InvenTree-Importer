@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type {
@@ -35,6 +36,8 @@ import {
 import { questionOptions } from '#/processing/match/questions.ts'
 import { jobsAfter } from '#/processing/job-queue.service.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('match-rules', () => {
   const LOT = '0b0bb2b7-9595-41f3-92bf-e901d1823cfb'

@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { discardLog } from '#/events/log.ts'
-import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
@@ -28,8 +27,7 @@ describe('session-tool-refusal', () => {
     const fixture = await processingFixture()
     const pool = fixture.runner.pool
     const server = await startSessionToolServer({
-      clock: systemClock,
-      log: discardLog(systemClock),
+      log: discardLog(),
       pool,
       config: fixture.config,
       statusIntervalMs: 0,
@@ -73,9 +71,8 @@ describe('session-tool-refusal', () => {
     // TODO(#846): teardown should release the agent and server before the fixture.
     const fixture = await processingFixture()
     t.after(() => fixture.dispose())
-    const log = recordingLog({ clock: systemClock })
+    const log = recordingLog()
     const server = await startSessionToolServer({
-      clock: systemClock,
       pool: fixture.runner.pool,
       config: fixture.config,
       statusIntervalMs: 0,

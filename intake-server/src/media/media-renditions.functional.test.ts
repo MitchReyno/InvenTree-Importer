@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { discardLog } from '#/events/log.ts'
-import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -187,13 +186,8 @@ describe('media-renditions', () => {
           credentialRef: 'owned_media_fixture',
           apiKey: 'fake-only',
         }
-        const app = createServer(
-          config,
-          { mediaEnabled: true },
-          discardLog(systemClock),
-          systemClock,
-        )
-        registerCapture(app, runtime.pool, config, undefined, undefined, undefined, systemClock)
+        const app = createServer(config, { mediaEnabled: true }, discardLog())
+        registerCapture(app, runtime.pool, config)
         registerMediaRoutes(app, runtime.pool, config, store)
         config.origin = await app.listen({ host: '127.0.0.1', port: 0 })
         apps.push(app)
@@ -396,8 +390,8 @@ describe('media-renditions', () => {
         credentialRef: 'owned_media_fixture',
         apiKey: 'fake-only',
       }
-      const app = createServer(config, { mediaEnabled: true }, discardLog(systemClock), systemClock)
-      registerCapture(app, runtime.pool, config, undefined, undefined, undefined, systemClock)
+      const app = createServer(config, { mediaEnabled: true }, discardLog())
+      registerCapture(app, runtime.pool, config)
       registerMediaRoutes(app, runtime.pool, config, store, join(root, 'crop-cache'))
       try {
         const batch = (await world.capture.create(randomUUID(), {

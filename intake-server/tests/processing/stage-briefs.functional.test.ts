@@ -1,5 +1,4 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { systemClock } from '#/time/clock.ts'
 import { failOnWarnings } from '#test/support/logs.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -274,7 +273,7 @@ describe('stage-briefs', () => {
       const batchId = capture.batch.id
       await notedPhoto(fixture, batchId, 'Tray', '16 MHz crystal')
       await triggerExamine(fixture.writer.pool, fixture.config, {
-        log: discardLog(systemClock),
+        log: discardLog(),
         quietMs: 0,
       })
       const before = await startWorker(fixture, root, 'local')
@@ -334,7 +333,7 @@ describe('stage-briefs', () => {
     await triggerExamine(
       fixture.writer.pool,
       { ...fixture.config, syntheticRoute: 'local' },
-      { log: discardLog(systemClock), quietMs: 0 },
+      { log: discardLog(), quietMs: 0 },
     )
     assert.equal(await leadVersion(fixture, local.batch.id), 'bench-intake-input/7')
     const bridged = await fixture.seedCapture()

@@ -11,7 +11,6 @@ import { grantMedia } from '#/media/grants.ts'
 import { mediaService } from '#/media/media.service.ts'
 import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
 import { grantFoundation, grantProjection } from '#/operations/grants.ts'
-import { systemClock } from '#/time/clock.ts'
 import { isolatedDatabase, seedAuthority } from './database.ts'
 
 /** A purpose `grantMedia` accepts. */
@@ -70,7 +69,7 @@ export async function mediaWorld(options: MediaWorldOptions) {
     for (const request of options.roles ?? []) {
       roles.push(await openMediaRole(db.pool, db.url, request))
     }
-    const capture = captureService(db.pool, binding, undefined, systemClock)
+    const capture = captureService(db.pool, binding)
     const media = mediaService(db.pool, binding, store)
 
     function role(index: number) {

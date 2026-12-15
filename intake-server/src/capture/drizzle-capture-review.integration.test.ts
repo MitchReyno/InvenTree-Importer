@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -7,6 +8,8 @@ import { CaptureError } from '#/capture/model.ts'
 import { recordDisposition, recordInstruction } from '#/capture/operator-commands.service.ts'
 import { latestInstructions, loadReviewContext } from '#/capture/review-context.service.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('drizzle-capture-review', () => {
   const ABOVE_SAFE_INTEGER = '9007199254740993'

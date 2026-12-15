@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { discardLog } from '#/events/log.ts'
-import { systemClock } from '#/time/clock.ts'
 import { validate, type ProcessingReceiptDto } from '@invimport/contracts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -109,7 +108,7 @@ describe('agents', () => {
       assert.equal(manifest.schema_version, 'bench-intake-input/4')
       await assert.rejects(
         acquireAgentSupervisor(fixture.runner.pool, fixture.config, {
-          log: discardLog(systemClock),
+          log: discardLog(),
         }),
         {
           message: 'agent_reap_confirmation_required',
@@ -186,12 +185,12 @@ describe('agents', () => {
     const fixture = await processingFixture({ profileId: nativeProfileId })
     try {
       const { owner } = await acquireAgentSupervisor(fixture.runner.pool, fixture.config, {
-        log: discardLog(systemClock),
+        log: discardLog(),
       })
       try {
         await assert.rejects(
           acquireAgentSupervisor(fixture.runner.pool, fixture.config, {
-            log: discardLog(systemClock),
+            log: discardLog(),
           }),
           {
             message: 'agent_supervisor_already_running',
@@ -201,7 +200,7 @@ describe('agents', () => {
         owner.release(true)
       }
       const replacement = await acquireAgentSupervisor(fixture.runner.pool, fixture.config, {
-        log: discardLog(systemClock),
+        log: discardLog(),
       })
       replacement.owner.release(true)
     } finally {

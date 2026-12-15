@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { controlledResearchSession } from '#/research/child-transport.ts'
@@ -6,6 +7,8 @@ import type { ProcessingEnvelopeDto } from '@invimport/contracts'
 import { researchInputFixture } from '#test/support/research-input.ts'
 import { validateProposalSources } from '#/processing/provenance.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('research-child', () => {
   const fixtureScript = new URL('../../tests/fixtures/research-protocol-child.cjs', import.meta.url)

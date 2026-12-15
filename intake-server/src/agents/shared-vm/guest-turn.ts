@@ -1,6 +1,5 @@
 // One paired session turn on an established TLS connection: greeting, command validation,
 // the journaled turn and its terminal outcome. The entrypoint owns the transport.
-import { systemClock } from '#/time/clock.ts'
 import { mkdir, readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -334,7 +333,7 @@ export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOption
               ? isolatedToolTurnAt(
                   TOOL_WORKER_SOCKET,
                   turnCredential(lane),
-                  options.log ?? discardLog(systemClock),
+                  options.log ?? discardLog(),
                 )
               : nativeTurn)
           await runNative(

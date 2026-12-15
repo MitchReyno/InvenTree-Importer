@@ -1,5 +1,4 @@
 import '#/time/install.ts'
-import { systemClock } from '#/time/clock.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
 import { processLog } from '#/events/log.ts'
 import { runEntrypoint } from '#/events/entrypoint.ts'
@@ -18,7 +17,6 @@ class ChildFailure extends IntakeError {
 const log = processLog({
   role: 'test-child',
   level: 'debug',
-  clock: systemClock,
   redactor: new LogRedactor(),
 })
 const mode = process.argv[2]
@@ -50,11 +48,7 @@ if (mode === 'large' || mode === 'large-nonblocking') {
       const server = createServer().listen(0, '127.0.0.1')
       await once(server, 'listening')
       throw new ChildFailure('startup failed after listening')
-    },
-    undefined,
-    undefined,
-    systemClock,
-  )
+    })
 } else if (mode === 'exit') {
   log.write('match_scan_failed', { error: new ChildFailure('before exit') })
   process.exit(1)

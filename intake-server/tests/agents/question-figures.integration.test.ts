@@ -1217,8 +1217,7 @@ describe('question-figures', () => {
       }
       const stop = consumer(setup, fakeRenderer(options))
       const server = await startSessionToolServer({
-        clock: systemClock,
-        log: discardLog(systemClock),
+        log: discardLog(),
         pool: setup.fixture.runner.pool,
         config: setup.fixture.config,
         store: setup.store,
@@ -1514,7 +1513,7 @@ describe('question-figures', () => {
         [exhausted!.id, randomUUID(), new Date(t0.getTime() + 3_600_000), MAX_RENDER_ATTEMPTS],
       )
       const ok = fakeRenderer()
-      const renderLog = recordingLog({ clock: systemClock })
+      const renderLog = recordingLog()
       const renderRuns = figureRenderRuns(renderLog)
       const step = (clock: () => Date, render: RenderView = ok) =>
         withClock({ ...systemClock, wallNow: clock }, () =>

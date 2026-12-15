@@ -1,4 +1,4 @@
-import type { Clock } from '#/time/clock.ts'
+import { clock } from '#/time/clock.ts'
 import { routeIdContext, wrapForeign } from '#/errors/foreign.ts'
 import { randomUUID } from 'node:crypto'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
@@ -45,12 +45,11 @@ export function registerCapture(
   app: FastifyInstance,
   pool: Pool,
   config: DevConfig,
-  read: CaptureRead | undefined,
-  catalogue: CatalogueReader | undefined,
-  hooks: CaptureHooks | undefined,
-  clock: Pick<Clock, 'wallNow'>,
+  read?: CaptureRead,
+  catalogue?: CatalogueReader,
+  hooks?: CaptureHooks,
 ) {
-  const repo = captureService(pool, config, hooks, clock)
+  const repo = captureService(pool, config, hooks)
   const configured = bootstrap(config).status === 'configured'
 
   async function currentCatalogue(): Promise<CatalogueReader> {

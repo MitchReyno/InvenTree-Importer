@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { validate } from '@invimport/contracts'
@@ -6,6 +7,8 @@ import { processingInputIsCurrent } from '#/processing/authority.service.ts'
 import { processingProfiles } from '#/processing/policy.ts'
 import { manualInputFixture, emptyProcessingMedia } from '#test/support/processing-input.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('research-model', () => {
   test('restricted input is additive and seals canonical admitted URLs without changing metadata-only input', () => {

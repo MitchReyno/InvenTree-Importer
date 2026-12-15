@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { once } from 'node:events'
@@ -18,6 +19,8 @@ import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
 import type { SessionTurn } from '#/agents/session/session-adapters.ts'
 import type { SessionDriverContext } from '#/agents/session/session-runner.service.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('shared-vm-tool-images', () => {
   interface ToolImage {

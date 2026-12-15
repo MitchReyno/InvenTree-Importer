@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
@@ -20,6 +21,8 @@ import {
 import { serveProviderStatusRequests } from '#/agents/provider-status-channel.ts'
 import type { CredentialCommand } from '#/agents/shared-vm/credential-command.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('credential-command-channel', () => {
   const binding = {

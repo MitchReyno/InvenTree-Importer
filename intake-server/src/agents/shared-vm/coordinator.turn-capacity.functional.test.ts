@@ -1,4 +1,4 @@
-import { systemClock } from '#/time/clock.ts'
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -21,6 +21,8 @@ import type { TurnChild } from '#/agents/session/slots.service.ts'
 import { NativeSessionError } from '#/agents/failure-model.ts'
 import { describe } from 'node:test'
 import { recordingLog, type RecordingLog } from '#/events/log.ts'
+
+useSystemClock()
 
 describe('shared-vm-turn-capacity', () => {
   /** A tool-capable Claude guest's greeting, as the paired supervisor sends it. */
@@ -52,7 +54,7 @@ describe('shared-vm-turn-capacity', () => {
     t.after(() => rm(root, { recursive: true, force: true }))
     await pairedCertificates(root)
     const port = await freePort()
-    const log = recordingLog({ clock: systemClock })
+    const log = recordingLog()
     const bridge = await startSessionBridge(
       join(root, 'bench-coordinator'),
       port,

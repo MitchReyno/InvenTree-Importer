@@ -67,7 +67,7 @@ The clocks to install:
 - **`capturedClock()`** stays on real time after a later mock.
 - **`{ ...systemClock, wallNow: () => later }`** fakes one reading and leaves the others real.
 
-Each test file runs in its own process, so a file's clock reaches no other file. Within a file the clock is shared: tests that install different clocks must not run concurrently, and work left running after a test ends reads the next clock. A manual clock fires the timers set through its own `after`, and does not fire `setTimeout`; a test that must control timers too still mocks them with `t.mock.timers`. Code that still takes a `Clock` argument gets one from the test as before; give a value's producer and its readers the same clock.
+Each test file runs in its own process, so a file's clock reaches no other file. Within a file the clock is shared: tests that install different clocks must not run concurrently, and work left running after a test ends reads the next clock. A manual clock fires the timers set through its own `after`, and does not fire `setTimeout`; a test that must control timers too still mocks them with `t.mock.timers`. The Match sweep's schedule is the only code that takes a `Clock` argument (`SweepOptions.clock`); a test that speeds the schedule passes `fastClock` there and leaves the installed clock real. Give a value's producer and its readers the same clock.
 
 ## Distinct test tiers
 

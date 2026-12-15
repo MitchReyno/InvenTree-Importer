@@ -1,7 +1,10 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { inventoryTransport, type TargetProfile } from '#/inventory/transport.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('transport-fourth', () => {
   const SOURCE = '00000000-0000-4000-8000-000000000021'

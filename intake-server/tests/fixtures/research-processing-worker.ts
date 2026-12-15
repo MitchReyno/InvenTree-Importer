@@ -1,6 +1,5 @@
 import '#/time/install.ts'
 import { discardLog } from '#/events/log.ts'
-import { systemClock } from '#/time/clock.ts'
 import { DBOS, DBOSClient } from '@dbos-inc/dbos-sdk'
 import { readFile } from 'node:fs/promises'
 import { database } from '#/db/database.ts'
@@ -36,7 +35,7 @@ const cancellation = new AbortController()
 const runner = restrictedResearchRunner({
   signal: cancellation.signal,
   createBroker: createResearchBrokerFactory({
-    log: discardLog(systemClock),
+    log: discardLog(),
     pool: db.pool,
     config,
     mediaStore: store,
