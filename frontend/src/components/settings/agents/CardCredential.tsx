@@ -69,8 +69,13 @@ export function CardCredential({ client, provider, inPlace, host }: Props) {
   /** The version in use as this change is made, for the card to tell a later change elsewhere. */
   function seenNow(changed: AgentCredentialMethod) {
     const version = inPlace.version[changed]
+    if (version !== undefined) {
+      return [version]
+    }
 
-    return version === undefined ? undefined : [version]
+    // The server's records name no version for it: none was in use, so one that appears later
+    // was put there since.
+    return inPlace.recorded ? [null] : undefined
   }
 
   function use(changed: AgentCredentialMethod, hold: CredentialHoldDto) {

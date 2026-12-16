@@ -1040,6 +1040,60 @@ describe('a credential a dialog checks waits in the page’s draft', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
+  test('with the server’s credential records, a worker that gave no status answer is still an agent VM profile', async () => {
+    const noAnswer = {
+      state: 'unknown',
+      reason: 'worker_unavailable',
+      last_sign_in_failure: null,
+    } as const
+    const api = client()
+    // The records come only from a profile with an agent VM.
+    api.providerStatus.mockResolvedValue(
+      providerStatus({ claude: noAnswer, codex: noAnswer, credentials: versionsInUse('saved') }),
+    )
+    await renderAgents(api)
+    const row = credentialRow('Claude')
+    await waitFor(() => expectCard('Claude', 'Session worker not answering'))
+    const button = row.getByRole('button', { name: 'Subscription token…' })
+    await waitFor(() => expect(button).not.toHaveAttribute('aria-disabled', 'true'))
+    fireEvent.click(button)
+
+    expect(await screen.findByLabelText('Subscription token')).toBeVisible()
+  })
+
+  test('a first token drafted over none on record is marked once another tab’s token is in use', async () => {
+    const api = client()
+    // A fresh profile: the server's records name no subscription version for Claude at all.
+    const none = { state: 'unknown', version_id: null, saved_at: null, checked_at: null } as const
+    const fresh = { claude: { api_key: none }, codex: { api_key: none } }
+    const noToken = {
+      state: 'not_saved',
+      checked_at: CHECKED_AT,
+      last_sign_in_failure: null,
+    } as const
+    api.providerStatus.mockResolvedValue(providerStatus({ claude: noToken, credentials: fresh }))
+    await renderAgents(api)
+    const row = credentialRow('Claude')
+    await waitFor(() => expectCard('Claude', 'No token'))
+    checks.push(held(1, { authentication: 'subscription' }))
+    fireEvent.click(row.getByRole('button', { name: 'Add subscription token…' }))
+    fireEvent.change(screen.getByLabelText('Subscription token'), {
+      target: { value: `sk-ant-oat01-${'c'.repeat(24)}` },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Check token' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Use this token' }))
+    expect(row.queryByText('Changed in both places')).not.toBeInTheDocument()
+
+    // Another tab saved a token of its own.
+    const theirs = { ...fresh, claude: { ...fresh.claude, subscription: holdId(8) } }
+    api.providerStatus.mockResolvedValue(providerStatus({ credentials: theirs }))
+    api.settings.mockResolvedValue({ ...bothOn, revision: '8' })
+    api.saveSettings.mockRejectedValueOnce(new IntakeRequestError(412, 'revision_conflict'))
+    await saved(() => expect(api.saveSettings).toHaveBeenCalledTimes(1))
+
+    expect(await row.findByText('Changed in both places')).toBeVisible()
+  })
+
   test('after a conflict, Save waits for the read of which credentials are in use', async () => {
     const api = client()
     const inUse = versionsInUse('saved')

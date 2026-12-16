@@ -43,6 +43,18 @@ function inUse(provider: AgentProviderId, method: AgentCredentialMethod): InUse 
   return version === null ? null : { version, at: fakeVm.savedAt.get(version) ?? '' }
 }
 
+/**
+ * A provider's subscription as the server's records show it: left out while nothing was ever
+ * chosen for it, as `credentialStatus` in the intake server's credential status service does.
+ */
+function subscriptionRecord(provider: AgentProviderId) {
+  if (fakeVm.vm.facts.presence(provider, 'subscription') === 'unknown') {
+    return {}
+  }
+
+  return { subscription: inUse(provider, 'subscription')?.version ?? null }
+}
+
 /** How long the fake VM's Codex check takes, like `account/read` on the real one. */
 const CODEX_CHECK_MS = 1500
 
@@ -89,11 +101,11 @@ export function fakeProviderStatus() {
   return {
     credentials: {
       claude: {
-        subscription: claude.subscription?.version ?? null,
+        ...subscriptionRecord('claude'),
         api_key: keyStatus(claude.api_key, checkedAt),
       },
       codex: {
-        subscription: codex.subscription?.version ?? null,
+        ...subscriptionRecord('codex'),
         api_key: keyStatus(codex.api_key, checkedAt),
       },
     },

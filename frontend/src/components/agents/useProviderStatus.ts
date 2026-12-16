@@ -71,6 +71,8 @@ export type VersionInUse = string | null | undefined
 export type CredentialsInPlace = {
   subscription: boolean | undefined
   api_key: boolean | undefined
+  /** The server answered with its record of the credentials in use, which may name none. */
+  recorded: boolean
   version: { subscription: VersionInUse; api_key: VersionInUse }
 }
 
@@ -564,6 +566,7 @@ export function useProviderStatus(client: StatusSource) {
       return {
         subscription: undefined,
         api_key: undefined,
+        recorded: false,
         version: { subscription: undefined, api_key: undefined },
       }
     }
@@ -576,6 +579,7 @@ export function useProviderStatus(client: StatusSource) {
     return {
       subscription,
       api_key: inUse ? inUse.api_key.version_id !== null : undefined,
+      recorded: inUse !== undefined,
       version: { subscription: inUse?.subscription, api_key: inUse?.api_key.version_id },
     }
   }
@@ -584,9 +588,12 @@ export function useProviderStatus(client: StatusSource) {
   // A worker that gave no answer says nothing of the profile; any other answer is the worker's.
   const answered =
     claude !== undefined && !(claude.state === 'unknown' && claude.reason === 'worker_unavailable')
-  const noVmNow = answered
+  const hostAnswer = answered
     ? claude.state === 'unknown' && claude.reason === 'not_configured'
     : undefined
+  // The server sends its credential records only for a profile with an agent VM
+  // (`readProviderStatus` in the intake server's provider status service).
+  const noVmNow = read?.status.credentials ? false : hostAnswer
   // The profile doesn't change while the server runs, so the last answer stands through reads
   // that say nothing of it.
   if (noVmNow !== undefined && noVmNow !== knownNoVm) {

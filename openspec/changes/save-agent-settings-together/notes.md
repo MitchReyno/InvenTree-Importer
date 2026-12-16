@@ -2336,3 +2336,28 @@ Impact check of the fixes, before review 6:
 - State. `unended`: set by any cancel not confirmed and by an ending's poll the worker stayed too busy for; cleared when a start's entry takes it. `inUseReads`: a count, raised when a conflict starts its read and lowered when that read ends, either way. `knownNoVm`: set during render from a read the worker answered; never cleared.
 - Tried to break, by a test: a refused cancel then a new code; Save pressed while the conflict's read is out, then after; a save replacing a refused key with the fresh read still out; a release refused as unavailable, then lost, then taken, and one never taken; a status read with no worker answer.
 - Tried to break, by reading the code only: the conflict's read cancelled by a fresh read (the refetch promise still settles, so the count returns to zero); the page unmounted while that read is out (the count is set on an unmounted hook, which React ignores); a release retried after its dialog closed (the helper holds the client and the request, nothing of the dialog); two conflicts in a row (a count, not a flag).
+
+### PR-D2b2 review 6 (72b692e81) and impact before review 7 (2026-12-17)
+
+GPT-6.2-Sol, read-only, under the bar restated for round 5: changes requested, three blocking findings, two non-blocking. All three fixed.
+
+- **1. A refused cancel still blocked a new sign-in from a reloaded page or another tab.** Round 5 kept an unconfirmed ending for the same page's next start, and no other page knows the login. The cancel is now sent again inside its queue entry, as the same request, up to three times after no answer or a server failure, and for as long as round 4 allows while the worker is busy. What remains is a limit: a cancel that fails four times running, followed by a reload, leaves the login for the guest to end when its code expires.
+- **2. A first token drafted where the server's records named no version got no baseline, so a token another tab saved meanwhile was not marked.** The records leave a subscription out until one is chosen. A draft made over records that name none now has "none" as its baseline, so a version that appears later is marked. This can mark a change the agent VM's own first status read recorded, which is the cautious side. A draft made while the status itself was unread still has no baseline.
+- **3. On an agent VM profile, one missed worker answer left both credential buttons waiting.** This was a regression from round 5's fifth fix. The server sends its credential records only for a profile with an agent VM, so their presence now says the profile has one; the worker's answer decides only when they are absent.
+
+Non-blocking, done: the Settings fixture leaves out a subscription nothing was chosen for, as the server does. Left for the Testing issue: the model answers a replayed release with a refusal where the API answers from its receipt, and the sign-in sequence test still excuses a refused or lost ending, so it says nothing about recovery across page loads.
+
+Tests, each fix reverted once and restored from a copy. All three fail when reverted:
+
+- Finding 1: `ChatGPTSignInDialog.test.tsx`, "a cancel the API refused once is sent again as the same cancel, so another page can start", and the round 5 scenario, now with the cancel refused four times.
+- Finding 2: `AgentsSection.test.tsx`, "a first token drafted over none on record is marked once another tab's token is in use", with the server's real shape: the subscription left out.
+- Finding 3: `AgentsSection.test.tsx`, "with the server's credential records, a worker that gave no status answer is still an agent VM profile".
+
+Impact check of the fixes, before review 7:
+
+- Readers. `CredentialsInPlace` gained `recorded`; it is built in one place (`inPlace` in `useProviderStatus`) and read by `CardCredential.seenNow`. `cancelLogin` keeps its callers and now resolves after its retries.
+- Siblings. The API key's version is always in the records (null for none), so only the subscription needed the baseline. The ending's poll keeps a new key each time and is retried only while the worker is busy: a poll with no answer goes on to the cancel, as before.
+- Order. A cancel's retries run inside its queue entry, for up to 6 seconds more after failures that are not the worker being busy; a start still waits for it.
+- State. No new stored state. `unended` is now reached only after the cancel's own retries.
+- Tried to break, by a test: a cancel refused once, then a page with fresh state; a cancel refused four times, then the same page's next start; a first token over records that name none, then another tab's token; a VM profile whose worker gave no answer.
+- Tried to break, by reading the code only: a cancel the write gate never sent (not retried; kept for the next start); a draft made on a host profile (no records, so no baseline and no mark, as before); records present with the status read later failing (`noVm` keeps its last answer).

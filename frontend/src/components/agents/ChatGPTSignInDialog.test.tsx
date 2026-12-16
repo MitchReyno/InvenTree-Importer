@@ -21,7 +21,13 @@ import {
 import { deferred } from '#/test/deferred'
 import { render } from '#/test/render'
 import { ChatGPTSignInDialog } from './ChatGPTSignInDialog'
-import { BUSY_RETRIES, BUSY_RETRY_MS, POLL_MS, resetCodexQueue } from './useChatGPTSignIn'
+import {
+  BUSY_RETRIES,
+  BUSY_RETRY_MS,
+  CANCEL_RETRIES,
+  POLL_MS,
+  resetCodexQueue,
+} from './useChatGPTSignIn'
 
 type Reply = Response | Promise<Response> | Error
 
@@ -493,16 +499,40 @@ test('a cancel the API refused leaves its login for the next start to end first'
   // intake-server/src/agents/credentials/credential-receipt.service.ts): the login is still pending.
   starts.push(codexStarted(1), codexStarted(2))
   await open()
-  cancels.push(apiError('credential_unavailable', 503))
+  const refusals = Array.from({ length: CANCEL_RETRIES + 1 }, () =>
+    apiError('credential_unavailable', 503),
+  )
+  cancels.push(...refusals)
   press('Cancel sign-in')
-  await tick()
-  expect(sent()).toEqual(['start', 'poll 1', 'poll 1', 'cancel 1'])
+  await tick(BUSY_RETRY_MS * (CANCEL_RETRIES + 1))
+  expect(sent().slice(3)).toEqual(refusals.map(() => 'cancel 1'))
 
   send.mockClear()
   press('Get a new code')
   await tick()
   expect(screen.getByLabelText('Sign-in code')).toHaveTextContent('TEST-CODE')
   expect(sent()).toEqual(['poll 1', 'cancel 1', 'start', 'poll 2'])
+})
+
+test('a cancel the API refused once is sent again as the same cancel, so another page can start', async () => {
+  starts.push(codexStarted(1), codexStarted(2))
+  await open()
+  cancels.push(apiError('credential_unavailable', 503))
+  press('Cancel sign-in')
+  await tick(BUSY_RETRY_MS)
+
+  const cancelKeys = sentCalls(send)
+    .filter(({ body }) => body?.action === 'cancel')
+    .map(({ body }) => body?.idempotency_key)
+  expect(cancelKeys).toHaveLength(2)
+  expect(cancelKeys[1]).toBe(cancelKeys[0])
+
+  // A page loaded afresh knows nothing of the first login, and has nothing left to end.
+  resetCodexQueue()
+  send.mockClear()
+  press('Get a new code')
+  await tick()
+  expect(sent()).toEqual(['start', 'poll 2'])
 })
 
 test('a login the worker stayed too busy to end is ended by the next start first', async () => {

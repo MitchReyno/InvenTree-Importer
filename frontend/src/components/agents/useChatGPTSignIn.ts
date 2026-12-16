@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { CodexHoldStatusDto, CredentialHoldDto } from '@invimport/contracts'
-import type { agentsClient } from '@invimport/contracts/client'
+import { IntakeRequestError, type agentsClient } from '@invimport/contracts/client'
 import {
   classifyCredentialFailure,
   keepsRequestKey,
@@ -36,6 +36,24 @@ let unansweredStart: string | null = null
 /** How often, and how many times, a call the worker refused as busy is sent again. */
 export const BUSY_RETRY_MS = 2000
 export const BUSY_RETRIES = 15
+/** How many times a cancel that may not have been taken is sent again, as the same request. */
+export const CANCEL_RETRIES = 3
+
+const SERVER_FAILED = 500
+
+/** Whether a failed cancel may have left the login pending: no answer came, or the server failed. */
+function mayBePending(error: unknown) {
+  const failure = classifyCredentialFailure(error)
+  if (failure.kind === 'not_sent' || failure.kind === 'boundary') {
+    return false
+  }
+
+  return !(error instanceof IntakeRequestError) || error.status >= SERVER_FAILED
+}
+
+function wait(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
 
 /**
  * A login whose ending isn't confirmed: its cancel was refused or got no answer, or the worker
@@ -69,7 +87,7 @@ async function whenFree<T>(call: () => Promise<T>): Promise<T> {
       if (!refusedBusy(error) || retries === BUSY_RETRIES) {
         throw error
       }
-      await new Promise((resolve) => setTimeout(resolve, BUSY_RETRY_MS))
+      await wait(BUSY_RETRY_MS)
     }
   }
 }
@@ -154,16 +172,36 @@ export function useChatGPTSignIn({ client, inDraft }: Options) {
     })
   }
 
-  /** Cancels a login. One not confirmed as cancelled is kept for the next start to end first. */
+  /**
+   * Sends one cancel until it is taken: again while the worker is busy, and a few times more as
+   * the same request when it got no answer or the server failed, which may have left the login
+   * pending.
+   */
+  async function sendCancel(loginId: string) {
+    const request = {
+      action: 'cancel' as const,
+      idempotency_key: crypto.randomUUID(),
+      login_id: loginId,
+    }
+    for (let retries = 0; ; retries += 1) {
+      try {
+        return await whenFree(() => latest.current.client.codexHoldCommand(request))
+      } catch (error) {
+        if (!mayBePending(error) || retries === CANCEL_RETRIES) {
+          throw error
+        }
+        await wait(BUSY_RETRY_MS)
+      }
+    }
+  }
+
+  /**
+   * Cancels a login inside its queue entry, so a start waits for it. One still not confirmed as
+   * cancelled is kept for this page's next start to end first.
+   */
   async function cancelLogin(loginId: string) {
     try {
-      await whenFree(() =>
-        latest.current.client.codexHoldCommand({
-          action: 'cancel',
-          idempotency_key: crypto.randomUUID(),
-          login_id: loginId,
-        }),
-      )
+      await sendCancel(loginId)
     } catch {
       unended = loginId
     }
