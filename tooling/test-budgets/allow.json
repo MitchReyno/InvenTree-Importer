@@ -98,5 +98,9 @@
   {
     "file": "frontend/src/ProcessingShell.feature.test.tsx",
     "issue": 774
+  },
+  {
+    "file": "frontend/src/components/settings/agents/useAgentsPage.dom.test.ts",
+    "issue": 970
   }
 ]

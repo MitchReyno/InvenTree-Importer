@@ -14,6 +14,7 @@ test('an agent setting keeps its saved value after a reload', async ({ page }) =
       response.request().method() !== 'GET',
   )
   await stepper.getByRole('button', { name: 'One more' }).click()
+  await page.getByRole('button', { name: 'Save changes' }).click()
   expect((await saved).ok()).toBe(true)
 
   await page.reload()
