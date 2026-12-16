@@ -2382,3 +2382,19 @@ Impact check of the fixes, before review 8:
 - Order. The poll after a spent key runs inside the cancel's queue entry, before any start.
 - State. None added.
 - Tried to break, by a test: a cancel refused 503 and then told its key is spent, with the login still pending. By reading only: the poll after a spent key finding the sign-in held (released, and the cancel ends); that poll getting no answer or a busy worker (a new cancel is sent, which the guest answers for a login already over); a host profile (no records, no baseline).
+
+### PR-D2b2 review 8 (2aa19abd0) and impact before review 9 (2026-12-17)
+
+GPT-6.2-Sol, read-only: changes requested, one blocking finding, two non-blocking. All three done.
+
+- **Blocking: a credential whose save was confirmed from its receipt, with the read after it failing, still said "New key · unsaved" on its card.** The Save bar already took such a save as what is saved (`pageChangesAfter`); the card read the draft itself. The page now gives the cards `pendingCredential`, derived from the same `changes`, and `ProviderCard` uses it for the unsaved note, its help and the both-places mark. `CardCredential` and its dialog still read the draft: there it says which hold must not be released and that a credential is in place, both true of an applied one.
+- Non-blocking, done: the Settings fixture counts a Codex poll toward its staged approval only when the model's worker took it; the architecture paragraph that still called the token's time a save time.
+
+Test, the fix reverted once and restored from a copy; it fails when reverted: `AgentsSection.test.tsx`, "a key whose save is confirmed, though its read failed, is no longer marked unsaved on the card".
+
+Impact check, before review 9:
+
+- Readers. `pendingCredential` is read by `ProviderCard` only. Searched `values.credentials` under `frontend/src/components/settings` outside tests: `CardCredential` and `CardCredentialDialog`, left as they are for the reason above.
+- Siblings. The Save bar and the leave prompt already use `changes`. Field marks use `changes` through `FieldMark`.
+- Order and state. None changed or added.
+- Tried to break, by a test: a key saved with its answer lost, Try again answered from the receipt, the read refused. By reading only: a later replacement over an applied credential (it differs from the applied draft, so `changes` names it and the card marks it unsaved); a conflict or an ordinary draft (`changes` names every credential the draft holds, as before).

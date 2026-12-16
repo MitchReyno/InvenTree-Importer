@@ -730,6 +730,12 @@ export function useAgentsPage({
     savedTimes,
     edited,
     setCredential,
+    /**
+     * The credential change a save would still carry: none once a save known to have applied
+     * carried it, as `changes` says.
+     */
+    pendingCredential: (provider: AgentProviderId, method: AgentCredentialMethod) =>
+      changed.has(credentialKey(provider, method)) ? values.credentials[provider][method] : null,
     /** What this page's own saves may have put in use since a credential's draft change was made. */
     ownVersions: (provider: AgentProviderId, method: AgentCredentialMethod) =>
       ownVersions(

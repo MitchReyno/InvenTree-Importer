@@ -1123,6 +1123,36 @@ describe('a credential a dialog checks waits in the page’s draft', () => {
     expect(row.queryByText('Changed in both places')).not.toBeInTheDocument()
   })
 
+  test('a key whose save is confirmed, though its read failed, is no longer marked unsaved on the card', async () => {
+    const api = client()
+    api.providerStatus.mockResolvedValue(providerStatus({ credentials: versionsInUse('saved') }))
+    await renderAgents(api)
+    const row = credentialRow('Claude')
+    fireEvent.click(
+      within(screen.getByRole('group', { name: 'Claude' })).getByRole('button', {
+        name: 'API key',
+      }),
+    )
+    checks.push(held(1))
+    fireEvent.click(await row.findByRole('button', { name: 'Replace API key…' }))
+    await useKey(API_KEY)
+    expect(row.getByText('New key · unsaved')).toBeVisible()
+
+    // The save applies and its answer is lost; Try again is answered from the receipt, and the
+    // read of what it left is refused.
+    api.saveSettings.mockRejectedValueOnce(new TypeError('network_failed'))
+    await saved(() => expect(api.saveSettings).toHaveBeenCalledTimes(1))
+    const bar = within(screen.getByRole('region', { name: 'Unsaved changes' }))
+    api.saveSettings.mockImplementationOnce(
+      async ({ save_id }) => ({ save_id, revision: '8', replayed: true }) as never,
+    )
+    api.settings.mockRejectedValueOnce(new TypeError('network_failed'))
+    fireEvent.click(await bar.findByRole('button', { name: 'Try again' }))
+
+    expect(await bar.findByText('Saved.')).toBeVisible()
+    expect(row.queryByText('New key · unsaved')).not.toBeInTheDocument()
+  })
+
   test('after a conflict, Save waits for the read of which credentials are in use', async () => {
     const api = client()
     const inUse = versionsInUse('saved')

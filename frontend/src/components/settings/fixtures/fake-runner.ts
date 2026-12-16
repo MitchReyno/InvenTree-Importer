@@ -198,15 +198,17 @@ export const fakeCredentialCommands = {
     }),
   codexHoldStatus: (input: CodexHoldPollDto) =>
     worked('codex', COMMAND_MS, () => {
-      if (fakeVm.vm.pendingLogin === input.login_id) {
+      const answer = fakeVm.vm.pollLogin(input.login_id, 'BENCH-4821')
+      // Staged: nobody approves the code in ChatGPT here, so the fixture does once the worker has
+      // taken two polls, and the third finds the sign-in.
+      if ('state' in answer && answer.state === 'pending') {
         fakeVm.polls += 1
-        // Staged: nobody approves the code in ChatGPT here, so the fixture does by the third poll.
-        if (fakeVm.polls === 3) {
+        if (fakeVm.polls === 2) {
           fakeVm.vm.operator('approved')
         }
       }
 
-      return fakeVm.vm.pollLogin(input.login_id, 'BENCH-4821')
+      return answer
     }),
 }
 
