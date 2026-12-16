@@ -2361,3 +2361,24 @@ Impact check of the fixes, before review 7:
 - State. No new stored state. `unended` is now reached only after the cancel's own retries.
 - Tried to break, by a test: a cancel refused once, then a page with fresh state; a cancel refused four times, then the same page's next start; a first token over records that name none, then another tab's token; a VM profile whose worker gave no answer.
 - Tried to break, by reading the code only: a cancel the write gate never sent (not retried; kept for the next start); a draft made on a host profile (no records, so no baseline and no mark, as before); records present with the status read later failing (`noVm` keeps its last answer).
+
+### PR-D2b2 review 7 (9b822f4c9) and impact before review 8 (2026-12-17)
+
+GPT-6.2-Sol, read-only: changes requested, three blocking findings, two non-blocking. All three fixed.
+
+- **1. A cancel refused after the worker had reserved its key was answered `credential_command_dispatched` on the retry, and the retry stopped there.** A cancel told its key is spent now polls the login; one still pending gets a cancel under a new key, within the same bounded retries, and a login found over ends the retry. The limit from round 6 stands: retries that all fail, then a reload.
+- **2. Round 6's "none" baseline was given whenever the records named no version, including for a token in place that the records hadn't named yet, so its first record read as a change elsewhere.** The baseline is "none" only when the records name no version and the status says none is in place; a credential in place but not on record leaves the baseline unknown, as before round 6.
+- **3. The sign-in help said "Saved" with the time the credential was checked.** The agent VM reports when the version was created, which is the check or sign-in and not the page's Save. The help now says "Added". Sending the row's own change time is a server change, left out of this PR. The Settings fixture still stamps that time at Save; that goes with the model's differences in the Testing issue.
+
+Tests, each behaviour fix reverted once and restored from a copy; both fail when reverted. The label has no test.
+
+- Finding 1: `ChatGPTSignInDialog.test.tsx`, "a cancel whose key the server calls spent is followed by a poll and, for a login still pending, a new cancel".
+- Finding 2: `AgentsSection.test.tsx`, "a token in place but not yet on record gives a replacement no baseline, so its first record is not a change"; round 6's test for a genuinely empty method still passes.
+
+Impact check of the fixes, before review 8:
+
+- Readers. `sendCancel` is called only by `cancelLogin`. `seenNow` is called by the three draft-making paths in `CardCredential`. `SignInFacts` is rendered only by `ProviderCard`; searched `Saved <` under `frontend/src`: the other match is the batch instructions record, which is a save time.
+- Siblings. The start's spent key is already handled (`unansweredStart` and `keepsRequestKey`). The ending's poll takes a new key each time, so it cannot be spent.
+- Order. The poll after a spent key runs inside the cancel's queue entry, before any start.
+- State. None added.
+- Tried to break, by a test: a cancel refused 503 and then told its key is spent, with the login still pending. By reading only: the poll after a spent key finding the sign-in held (released, and the cancel ends); that poll getting no answer or a busy worker (a new cancel is sent, which the guest answers for a login already over); a host profile (no records, no baseline).

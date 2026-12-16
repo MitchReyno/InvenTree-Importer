@@ -514,6 +514,24 @@ test('a cancel the API refused leaves its login for the next start to end first'
   expect(sent()).toEqual(['poll 1', 'cancel 1', 'start', 'poll 2'])
 })
 
+test('a cancel whose key the server calls spent is followed by a poll and, for a login still pending, a new cancel', async () => {
+  starts.push(codexStarted(1))
+  await open()
+  cancels.push(
+    apiError('credential_unavailable', 503),
+    apiError('credential_command_dispatched', 409),
+  )
+  press('Cancel sign-in')
+  await tick(BUSY_RETRY_MS * 2)
+
+  expect(sent().slice(3)).toEqual(['cancel 1', 'cancel 1', 'poll 1', 'cancel 1'])
+  const keys = sentCalls(send)
+    .filter(({ body }) => body?.action === 'cancel')
+    .map(({ body }) => body?.idempotency_key)
+  expect(keys[1]).toBe(keys[0])
+  expect(keys[2]).not.toBe(keys[0])
+})
+
 test('a cancel the API refused once is sent again as the same cancel, so another page can start', async () => {
   starts.push(codexStarted(1), codexStarted(2))
   await open()

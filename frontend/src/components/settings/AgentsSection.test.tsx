@@ -1094,6 +1094,35 @@ describe('a credential a dialog checks waits in the page’s draft', () => {
     expect(await row.findByText('Changed in both places')).toBeVisible()
   })
 
+  test('a token in place but not yet on record gives a replacement no baseline, so its first record is not a change', async () => {
+    const api = client()
+    // An imported token: the status says one is saved, and the records don't name it yet.
+    const none = { state: 'unknown', version_id: null, saved_at: null, checked_at: null } as const
+    const unrecorded = { claude: { api_key: none }, codex: { api_key: none } }
+    api.providerStatus.mockResolvedValue(providerStatus({ credentials: unrecorded }))
+    await renderAgents(api)
+    const row = credentialRow('Claude')
+    await waitFor(() => expectCard('Claude', 'Token saved'))
+    checks.push(held(1, { authentication: 'subscription' }))
+    fireEvent.click(row.getByRole('button', { name: 'Subscription token…' }))
+    fireEvent.change(screen.getByLabelText('Subscription token'), {
+      target: { value: `sk-ant-oat01-${'c'.repeat(24)}` },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Check token' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Use this token' }))
+
+    // Another tab saved a setting; the read after the conflict is the first to name the token.
+    const recorded = { ...unrecorded, claude: { ...unrecorded.claude, subscription: holdId(8) } }
+    api.providerStatus.mockResolvedValue(providerStatus({ credentials: recorded }))
+    api.settings.mockResolvedValue({ ...bothOn, revision: '8' })
+    api.saveSettings.mockRejectedValueOnce(new IntakeRequestError(412, 'revision_conflict'))
+    await saved(() => expect(api.saveSettings).toHaveBeenCalledTimes(1))
+    const save = screen.getByRole('button', { name: 'Save changes' })
+    await waitFor(() => expect(save).not.toHaveAccessibleDescription())
+
+    expect(row.queryByText('Changed in both places')).not.toBeInTheDocument()
+  })
+
   test('after a conflict, Save waits for the read of which credentials are in use', async () => {
     const api = client()
     const inUse = versionsInUse('saved')

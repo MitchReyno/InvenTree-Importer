@@ -172,22 +172,43 @@ export function useChatGPTSignIn({ client, inDraft }: Options) {
     })
   }
 
+  /** Whether a login is known to be over; a sign-in found held on the way is released. */
+  async function knownEnded(loginId: string) {
+    const now = await lastStatus(loginId)
+    if (now === null || now === 'busy' || now.state === 'pending') {
+      return false
+    }
+    if (now.state === 'held') {
+      release(now.hold.hold_id)
+    }
+
+    return true
+  }
+
   /**
-   * Sends one cancel until it is taken: again while the worker is busy, and a few times more as
-   * the same request when it got no answer or the server failed, which may have left the login
-   * pending.
+   * Sends a cancel until it is taken: again while the worker is busy, and a few times more when
+   * it got no answer or the server failed, which may have left the login pending. Those go as
+   * the same request, until the server says that request's key is spent: then a poll says whether
+   * the login ended, and one still pending gets a new cancel.
    */
   async function sendCancel(loginId: string) {
-    const request = {
-      action: 'cancel' as const,
-      idempotency_key: crypto.randomUUID(),
-      login_id: loginId,
-    }
+    let key = crypto.randomUUID()
     for (let retries = 0; ; retries += 1) {
+      const request = { action: 'cancel' as const, idempotency_key: key, login_id: loginId }
       try {
-        return await whenFree(() => latest.current.client.codexHoldCommand(request))
+        await whenFree(() => latest.current.client.codexHoldCommand(request))
+
+        return
       } catch (error) {
-        if (!mayBePending(error) || retries === CANCEL_RETRIES) {
+        if (retries === CANCEL_RETRIES) {
+          throw error
+        }
+        if (classifyCredentialFailure(error).kind === 'spent') {
+          if (await knownEnded(loginId)) {
+            return
+          }
+          key = crypto.randomUUID()
+        } else if (!mayBePending(error)) {
           throw error
         }
         await wait(BUSY_RETRY_MS)

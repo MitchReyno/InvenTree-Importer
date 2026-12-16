@@ -73,9 +73,9 @@ export function CardCredential({ client, provider, inPlace, host }: Props) {
       return [version]
     }
 
-    // The server's records name no version for it: none was in use, so one that appears later
-    // was put there since.
-    return inPlace.recorded ? [null] : undefined
+    // The server's records name no version and the status says none is in place: one that
+    // appears later was put there since. One in place but not yet on record is left unknown.
+    return inPlace.recorded && inPlace[changed] === false ? [null] : undefined
   }
 
   function use(changed: AgentCredentialMethod, hold: CredentialHoldDto) {
