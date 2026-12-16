@@ -60,9 +60,11 @@ export function ProvidersAndSteps({
               key={provider}
               provider={provider}
               status={status[provider]}
+              keyStatus={status.keys[provider]}
               checking={status.checking}
-              onCheckAgain={() => {
-                void status.checkAgain()
+              checkRefused={status.checkRefused === provider}
+              onCheckAgain={(authentication) => {
+                void status.checkAgain({ provider, authentication })
                 void catalog.refresh(provider)
               }}
               credential={credentials[provider]}

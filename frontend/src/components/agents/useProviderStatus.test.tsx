@@ -1,7 +1,13 @@
 import { act, waitFor } from '@testing-library/react'
 import { useState } from 'react'
 import { afterEach, expect, test, vi } from 'vitest'
-import type { ProviderSignInFailuresDto, ProviderStatusDto } from '@invimport/contracts'
+import type {
+  AgentProviderId,
+  ProviderCheckDto,
+  ProviderSignInFailuresDto,
+  ProviderStatusDto,
+} from '@invimport/contracts'
+import { IntakeRequestError } from '@invimport/contracts/client'
 import { createServerQueryClient } from '#/queries/client'
 import { serverQueryKey } from '#/queries/scope'
 import { deferred } from '#/test/deferred'
@@ -47,12 +53,13 @@ const codexChecking: ProviderStatusDto['codex'] = {
 function renderStatus(
   providerStatus: (options?: { refresh?: boolean }) => Promise<ProviderStatusDto>,
   signInFailures?: () => Promise<ProviderSignInFailuresDto>,
+  checkProvider?: (provider: AgentProviderId, check: ProviderCheckDto) => Promise<unknown>,
 ) {
   const cache = createServerQueryClient()
   const latest: { current?: ProviderStatusState; shown?: (value: boolean) => void } = {}
 
   function Probe() {
-    latest.current = useProviderStatus({ providerStatus, signInFailures })
+    latest.current = useProviderStatus({ providerStatus, signInFailures, checkProvider })
     return null
   }
 
@@ -506,4 +513,120 @@ test('a failed read ends a run, so coming back starts a new one rather than revi
   act(() => latest.shown(true))
   await waitFor(() => expect(latest.current.codex.pill.word).toBe('Checking…'))
   expect(latest.current.codex.refreshing).toBe(false)
+})
+
+const TOKEN_VERSION = '81000000000040008000000000000001'
+const KEY_VERSION = '82000000000040008000000000000002'
+
+/** A status naming the Claude versions in use: a token, and a key the VM has in `key` state. */
+function statusWithVersions(key: 'saved' | 'refused' | 'unknown' = 'saved'): ProviderStatusDto {
+  const none = { state: 'not_saved', version_id: null, saved_at: null, checked_at: null } as const
+  return {
+    ...status('saved'),
+    credentials: {
+      claude: {
+        subscription: TOKEN_VERSION,
+        api_key: {
+          state: key,
+          version_id: KEY_VERSION,
+          saved_at: CHECKED_AT,
+          checked_at: CHECKED_AT,
+        },
+      },
+      codex: { api_key: none },
+    },
+  }
+}
+
+test('every read asks for the credentials in use, so a card can name the version it shows', async () => {
+  const providerStatus = vi.fn(async () => statusWithVersions())
+  const { latest } = renderStatus(providerStatus)
+
+  await waitFor(() => expect(latest.current.keys.claude.pill.word).toBe('Key saved'))
+  expect(providerStatus).toHaveBeenCalledWith({ credentials: true })
+  expect(latest.current.keys.claude.savedAt).toBe(CHECKED_AT)
+  expect(latest.current.keys.codex.pill.word).toBe('No key')
+})
+
+test('a refused key says when the VM found it refused', async () => {
+  const { latest } = renderStatus(async () => statusWithVersions('refused'))
+
+  await waitFor(() => expect(latest.current.keys.claude.pill.word).toBe('Key rejected'))
+  expect(latest.current.keys.claude.refusedAt).toBe(CHECKED_AT)
+})
+
+test('Check again sends the method and version the card shows, then reads without a refresh', async () => {
+  const providerStatus = vi.fn<
+    (options?: { refresh?: boolean; credentials?: boolean }) => Promise<ProviderStatusDto>
+  >(async () => statusWithVersions('unknown'))
+  const checkProvider = vi.fn(async () => ({ result: 'accepted' }))
+  const { latest } = renderStatus(providerStatus, undefined, checkProvider)
+  await waitFor(() => expect(latest.current.keys.claude.pill.word).toBe('Key not checked'))
+
+  providerStatus.mockImplementation(async () => statusWithVersions('saved'))
+  await act(() => latest.current.checkAgain({ provider: 'claude', authentication: 'api_key' }))
+
+  expect(checkProvider).toHaveBeenCalledExactlyOnceWith('claude', {
+    authentication: 'api_key',
+    version_id: KEY_VERSION,
+  })
+  expect(latest.current.keys.claude.pill.word).toBe('Key saved')
+  expect(latest.current.checkRefused).toBeUndefined()
+  // The check itself asked the VM, so no read asks for the status read's own refresh.
+  expect(providerStatus.mock.calls.map(([options]) => options)).toEqual([
+    { credentials: true },
+    { credentials: true },
+  ])
+
+  await act(() => latest.current.checkAgain({ provider: 'claude', authentication: 'subscription' }))
+  expect(checkProvider).toHaveBeenLastCalledWith('claude', {
+    authentication: 'subscription',
+    version_id: TOKEN_VERSION,
+  })
+})
+
+test('a version another tab’s save replaced is not checked: the status is read again and nothing is reported', async () => {
+  const providerStatus = vi.fn(async () => statusWithVersions('unknown'))
+  const checkProvider = vi.fn(async () => {
+    throw new IntakeRequestError(409, 'credential_changed')
+  })
+  const { latest } = renderStatus(providerStatus, undefined, checkProvider)
+  await waitFor(() => expect(latest.current.keys.claude.pill.word).toBe('Key not checked'))
+
+  providerStatus.mockImplementation(async () => statusWithVersions('saved'))
+  await act(() => latest.current.checkAgain({ provider: 'claude', authentication: 'api_key' }))
+
+  expect(providerStatus).toHaveBeenCalledTimes(2)
+  expect(latest.current.keys.claude.pill.word).toBe('Key saved')
+  expect(latest.current.checkRefused).toBeUndefined()
+})
+
+test('a check the server couldn’t carry out is reported for its provider until the next one', async () => {
+  const providerStatus = vi.fn(async () => statusWithVersions('unknown'))
+  const checkProvider = vi
+    .fn<(provider: AgentProviderId, check: ProviderCheckDto) => Promise<unknown>>()
+    .mockRejectedValueOnce(new IntakeRequestError(503, 'credential_unavailable'))
+    .mockResolvedValue({ result: 'accepted' })
+  const { latest } = renderStatus(providerStatus, undefined, checkProvider)
+  await waitFor(() => expect(latest.current.keys.claude.pill.word).toBe('Key not checked'))
+
+  await act(() => latest.current.checkAgain({ provider: 'claude', authentication: 'api_key' }))
+  expect(latest.current.checkRefused).toBe('claude')
+  // The status is still read, so the card shows what the VM says now.
+  expect(providerStatus).toHaveBeenCalledTimes(2)
+
+  await act(() => latest.current.checkAgain({ provider: 'claude', authentication: 'api_key' }))
+  expect(latest.current.checkRefused).toBeUndefined()
+})
+
+test('a sign-in with no version in use is checked by the status read’s own refresh', async () => {
+  const providerStatus = vi.fn(async () => status('saved'))
+  const checkProvider = vi.fn(async () => ({ result: 'accepted' }))
+  const { latest } = renderStatus(providerStatus, undefined, checkProvider)
+  await waitFor(() => expect(latest.current.claude.pill.word).toBe('Token saved'))
+
+  await act(() => latest.current.checkAgain({ provider: 'codex', authentication: 'subscription' }))
+
+  expect(checkProvider).not.toHaveBeenCalled()
+  expect(providerStatus).toHaveBeenLastCalledWith({ refresh: true, credentials: true })
 })

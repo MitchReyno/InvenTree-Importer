@@ -2041,3 +2041,35 @@ Both rounds' blocking findings were statements in docs and the plan, not behavio
 Open items: #972.
 
 **PR-D2a review round 3 (gpt-6.2-sol, `5ac1e12db`).** No regression found. One plan finding, fixed: decision 10, tasks 2 and 9 and the proposal still said the old commands go "with their last caller", which did not say that the browser's calls go in PR-D2b and the routes and guest commands in PR-D2c. One wording finding, fixed: the schema refuses step instructions over 2,000 UTF-16 units before the page check counts 1,000 characters. Three rounds found no behaviour defect and one test defect; every blocking finding was a statement in docs or the plan. The loop stops here on wording: these fixes are not sent for a fourth round.
+
+**PR-D2b split (2026-12-17).** Task 8 is delivered as two pull requests, for the same reason PR-D2 was split: each is reviewable on its own.
+
+- PR-D2b1: the provider card. Four fixed rows (header with the pill and the On switch; sign-in method; credential; default model and effort), detail behind help buttons, the pill and the row's notes following the sign-in method the card shows, and Check again through `POST /api/v1/agents/providers/{provider}/check` with that method and its version in use.
+- PR-D2b2: the dialogs on holds, the API key dialogs, Sign out, the pending-change text, the server taking `credentials` in a page save, the browser's last calls to today's commands, and task 8.0a.
+
+What PR-D2b1 leaves as it is, until PR-D2b2:
+
+- The credential button still opens today's subscription dialogs, which apply at once. It shows only while the card's method is Subscription. With API key chosen the row has no button; the sign-in help button says where the key is set.
+- A sign-in change made in those dialogs still asks for a fresh status read (`refresh=true`). Check again does too when no version is in use for the method it checks, which is every credential today's dialogs saved: they move the guest's default and write no in-use row, so the status names no version for them. Once PR-D2b2's page saves write those rows, Check again names the version.
+
+Departures from the S2 board in PR-D2b1, each because S3 replaced the rule or the contract cannot carry it:
+
+- No automatic switch-off, no locked switch and no "refused switch" popover. S3 says nothing locks or flips by itself; Save refuses the page instead, with the problem marked on the card's row.
+- The sign-in help shows saved and checked times, not the signed-in account: the status contract carries no account.
+- A row's notes wrap beside its button. The credential row is as tall as two lines of notes, so the card keeps its height for one or two; three at once (a refused key, a failed session sign-in and a save's refusal) would grow it.
+
+PR-D2b1 notes:
+
+- The card and hook were written before their tests, not RED first. To show the tests detect what they claim, two mutations were run and restored from copies: the pill ignoring the method (4 card tests failed), and Check again never naming a version (2 hook tests and 2 card tests failed).
+- `HelpButton` gained `detail`, for facts shown under its explanation. Its rule narrows from "never status" to "never a warning or anything a person must read to act": the S2 board puts saved and checked times behind an info button.
+- Check again shows only where the pill reports a failed check (tone `warn`), as S2 says. A known answer, a refused key included, offers none: the VM already answered.
+- With API key chosen, a status with no `credentials` block (a profile with no agent VM) reads "Key set on the host". With a block but no key in use, the server says `unknown` with no version; the card reads that as "No key", since there was nothing to check.
+
+**PR-D2b1 impact check and adversarial pass (before review round 1).**
+
+- Readers. `useProviderStatus` is read by `AgentsSection` only, which passes it to `ProvidersAndSteps`; `checkAgain` has that one caller, and `signInChanged` keeps its two (today's dialogs). `ProviderCard` has one caller. `HelpButton` has many, none passing `detail`. Search: `rg "useProviderStatus|checkAgain|ProviderCard\b|HelpButton" frontend/src` outside tests.
+- Siblings. The status route's other client callers: `request-targets-api.ts` (unchecked query, #786) and the settings fixture's fake, which ignore the new `credentials=true`; the server's schema already takes it. `useModelCatalog.refresh` still sends its provider-only refresh from Check again (PM-7's other half, PR-D2b2).
+- Order. A version-bound check awaits the POST, then a plain status read. A plain read asked for while a fresh read is out ends as the status read stands, as before. The fresh-read path is unchanged.
+- State. No stored field. Two pieces of component state: `checking` (now true for the POST as well as the read) and `checkRefused`, set by a failed check and cleared by the next Check again; the card shows it only while the pill still reports a failed check, so it cannot sit beside a known answer.
+- Tried to break it: Check again with the version replaced by another tab (`credential_changed`: read again, nothing reported, tested); the POST failing for any other reason (reported on that card only, status still read, tested); no version in use (falls back to the fresh read, tested); a profile with no VM (no block: "Key set on the host", no check offered); the method switched in the draft before any save (pill, button and notes follow at once, tested, and nothing is sent); a Codex check running while API key is shown (the "Checking…" note and the screen-reader announcement belong to the subscription sign-in, so both are silent on API key); a second click while a check runs (button disabled). Checked in a browser at 1440 and 430 px wide: both cards the same height on Subscription and API key, with and without a note.
+

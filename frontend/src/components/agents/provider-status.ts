@@ -1,6 +1,7 @@
 import type {
   ClaudeProviderStatusDto,
   CodexProviderStatusDto,
+  KeyStatusDto,
   ProviderStatusUnknownReason,
 } from '@invimport/contracts'
 import type { PillTone } from '#/components/ui'
@@ -61,4 +62,46 @@ export function providerPill(
 /** A confirmed state the card shows until the VM's own status catches up. */
 export function confirmedPill(state: Exclude<ProviderState, 'unknown'>) {
   return STATE_PILL[state]
+}
+
+const KEY_PILL: Record<Exclude<KeyStatusDto['state'], 'unknown'>, ProviderPill> = {
+  saved: { word: 'Key saved', tone: 'ok', glyph: '✓' },
+  not_saved: { word: 'No key', tone: 'outline', glyph: '–' },
+  refused: { word: 'Key rejected', tone: 'bad', glyph: '×' },
+}
+
+/** The agent VM holds a key in use but couldn't say whether its provider takes it. */
+export const KEY_NOT_CHECKED: ProviderPill = { word: 'Key not checked', tone: 'warn', glyph: '!' }
+
+/** No agent VM holds this profile's keys, so nothing here can read one. */
+export const KEY_ELSEWHERE: ProviderPill = {
+  word: 'Key set on the host',
+  tone: 'outline',
+  glyph: '–',
+}
+
+/**
+ * The pill for a provider's API key. `key` is absent where no agent VM holds keys. A key the VM
+ * couldn't check takes the provider's own reason when its status has one.
+ */
+export function keyPill(
+  key: KeyStatusDto | undefined,
+  provider: ClaudeProviderStatusDto | CodexProviderStatusDto,
+): ProviderPill {
+  if (!key) {
+    return KEY_ELSEWHERE
+  }
+  if (key.state !== 'unknown') {
+    return KEY_PILL[key.state]
+  }
+  // No key is in use for this method, so there was nothing to check.
+  if (key.version_id === null) {
+    return KEY_PILL.not_saved
+  }
+  return provider.state === 'unknown' ? providerPill(provider) : KEY_NOT_CHECKED
+}
+
+/** Whether a pill reports a check that failed, where the card offers Check again. */
+export function checkFailed(pill: ProviderPill) {
+  return pill.tone === 'warn'
 }
