@@ -867,6 +867,43 @@ describe('a credential a dialog checks waits in the page’s draft', () => {
     expect(row.queryByText('Changed in both places')).not.toBeInTheDocument()
   })
 
+  test('a removal a refused save carried doesn’t hide a later removal in another tab', async () => {
+    const api = client()
+    const inUse = versionsInUse('saved')
+    api.providerStatus.mockResolvedValue(providerStatus({ credentials: inUse }))
+    await renderAgents(api)
+    await waitFor(() => expectCard('Claude', 'Token saved'))
+    const card = within(screen.getByRole('group', { name: 'Claude' }))
+    const row = credentialRow('Claude')
+    fireEvent.click(row.getByRole('button', { name: 'Subscription token…' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Remove token' }))
+    fireEvent.click(card.getByRole('button', { name: 'API key' }))
+    // Another tab changed a setting, so the save carrying the removal is refused.
+    api.settings.mockResolvedValue({ ...bothOn, revision: '8' })
+    api.saveSettings.mockRejectedValueOnce(new IntakeRequestError(412, 'revision_conflict'))
+    await saved(() => expect(api.saveSettings).toHaveBeenCalledTimes(1))
+
+    // The removal is replaced by a new token, checked while the old one is still in use.
+    fireEvent.click(card.getByRole('button', { name: 'Subscription' }))
+    checks.push(held(1, { authentication: 'subscription' }))
+    fireEvent.click(await row.findByRole('button', { name: 'Add subscription token…' }))
+    fireEvent.change(screen.getByLabelText('Subscription token'), {
+      target: { value: `sk-ant-oat01-${'c'.repeat(24)}` },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Check token' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Use this token' }))
+    expect(row.queryByText('Changed in both places')).not.toBeInTheDocument()
+
+    // Another tab then removes the old token.
+    const removed = { ...inUse, claude: { ...inUse.claude, subscription: null } }
+    api.providerStatus.mockResolvedValue(providerStatus({ credentials: removed }))
+    api.settings.mockResolvedValue({ ...bothOn, revision: '9' })
+    api.saveSettings.mockRejectedValueOnce(new IntakeRequestError(412, 'revision_conflict'))
+    await saved(() => expect(api.saveSettings).toHaveBeenCalledTimes(2))
+
+    expect(await row.findByText('Changed in both places')).toBeVisible()
+  })
+
   test('Remove in the token dialog is a draft change, which Save refuses while the provider is on', async () => {
     const api = await renderAgents()
     await waitFor(() => expectCard('Claude', 'Token saved'))
@@ -927,6 +964,28 @@ describe('a credential a dialog checks waits in the page’s draft', () => {
     await saved(() => expect(api.saveSettings).toHaveBeenCalledTimes(1))
     expect(savedCredentials(api)).toEqual({ codex: { subscription: { hold_id: holdId(9) } } })
     // Handed to the page: the dialog neither cancelled the login nor released its sign-in.
+    expect(sentCalls(send).map(({ path }) => path)).toEqual([CODEX_HOLDS, CODEX_HOLD_STATUS])
+  })
+
+  test('a status read that finds a ChatGPT sign-in leaves the open sign-in dialog alone', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const api = client()
+    const firstRead = deferred<ProviderStatusDto>()
+    api.providerStatus.mockReturnValue(firstRead.promise)
+    await renderAgents(api)
+    await screen.findByRole('group', { name: 'Codex' })
+    const row = credentialRow('Codex')
+    fireEvent.click(row.getByRole('button', { name: 'Sign in to ChatGPT…' }))
+    const dialog = within(await screen.findByRole('dialog', { name: /Sign in to ChatGPT/ }))
+    await dialog.findByRole('button', { name: 'Use this sign-in' })
+
+    firstRead.resolve(providerStatus({ codex: codex('signed_in') }))
+    // Behind the dialog, the card's button becomes Sign out.
+    await row.findByRole('button', { name: 'Sign out', hidden: true })
+
+    // Still the same dialog, with its sign-in neither cancelled nor released.
+    fireEvent.click(dialog.getByRole('button', { name: 'Use this sign-in' }))
+    expect(row.getByText('New sign-in · unsaved')).toBeVisible()
     expect(sentCalls(send).map(({ path }) => path)).toEqual([CODEX_HOLDS, CODEX_HOLD_STATUS])
   })
 

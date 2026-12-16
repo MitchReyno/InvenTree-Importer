@@ -81,14 +81,18 @@ export function ProviderCard({
   catalogs,
   onRetry,
 }: Props) {
-  const { form, edited, values } = useAgentsPageDraft()
+  const { form, edited, values, ownVersions } = useAgentsPageDraft()
   const { setValue } = form
   const settings = form.watch(`providers.${provider}`)
   const pending = values.credentials[provider][settings.authentication]
   // Each draft change a save would carry over a credential put in use elsewhere since, the
   // sign-in method the card isn't showing included: Save sends that change too.
   const bothPlaces = METHODS.filter((method) =>
-    changedElsewhere(values.credentials[provider][method], inUse[method]),
+    changedElsewhere(
+      values.credentials[provider][method],
+      inUse[method],
+      ownVersions(provider, method),
+    ),
   )
   const noun = credentialNoun(provider, settings.authentication)
   const label = PROVIDER_LABEL[provider]

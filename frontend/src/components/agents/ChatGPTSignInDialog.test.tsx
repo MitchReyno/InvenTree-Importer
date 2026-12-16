@@ -407,6 +407,26 @@ test('a start the API says can never answer is not sent again: the next start is
   expect(keys[2]).not.toBe(keys[0])
 })
 
+test('a resent start refused before its receipt could be read keeps its key', async () => {
+  // The receipt read failed, which says nothing of what the first start did
+  // (`credentialReceipt`'s lookup in intake-server/src/agents/credentials/credential-receipt.service.ts).
+  starts.push(
+    Promise.reject(new TypeError('network_failed')),
+    apiError('credential_unavailable', 503),
+    codexStarted(2),
+  )
+  await open()
+  press('Get a new code')
+  await tick()
+  press('Get a new code')
+  await tick()
+
+  const keys = startKeys()
+  expect(keys).toHaveLength(3)
+  expect(keys[1]).toBe(keys[0])
+  expect(keys[2]).toBe(keys[0])
+})
+
 test('a sign-in confirmed to a poll still out when the dialog closes is released once, by the final poll', async () => {
   starts.push(codexStarted(1))
   await open()

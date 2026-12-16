@@ -40,6 +40,40 @@ const NOTHING_HELD = new Set([
   'codex_sign_in_expired',
 ])
 
+/**
+ * Refusals that say nothing of an earlier attempt of the same request. The intake API gives the
+ * first three before it reads the request's receipt: with no agent sessions configured, or with
+ * the receipt read itself failing (`checkCredential` and `mutateCredential` in the intake
+ * server's credential services). A busy worker refuses before it looks at the request's key
+ * (`perform` in its credential command channel).
+ */
+const EARLIER_ATTEMPT_OPEN = new Set([
+  'access_denied',
+  'credential_not_configured',
+  'credential_unavailable',
+  'credential_busy',
+])
+
+/**
+ * Whether a failed request's key is sent again by the next attempt, making that attempt the same
+ * request. A request with no usable answer is sent again. So is a resend that was never sent, or
+ * that was refused without a look at the earlier attempt (`EARLIER_ATTEMPT_OPEN`): neither says
+ * what the earlier attempt did. Any other failure of a resend settles it.
+ */
+export function keepsRequestKey(failure: CredentialFailure, resent: boolean) {
+  if (failure.kind === 'unknown') {
+    return true
+  }
+  if (!resent) {
+    return false
+  }
+
+  return (
+    failure.kind === 'not_sent' ||
+    (failure.kind === 'refused' && EARLIER_ATTEMPT_OPEN.has(failure.code))
+  )
+}
+
 export function classifyCredentialFailure(error: unknown): CredentialFailure {
   if (error instanceof HistoryChanged) {
     return error.dispatched ? { kind: 'boundary' } : { kind: 'not_sent', block: error.reason }

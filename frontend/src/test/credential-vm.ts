@@ -26,7 +26,8 @@ import {
  * written once. Each rule names the code it follows, under intake-server/src/agents:
  *
  * - holds: credentials/credential-holds.service.ts and credential-holds.repository.ts
- * - receipts: credentials/credential-commands.service.ts and credential-command-channel.ts
+ * - receipts: credentials/credential-commands.service.ts, credential-receipt.service.ts and
+ *   credential-command-channel.ts
  * - logins: shared-vm/credentials/codex-login.ts and credential-versions.ts
  * - saves: agent-page.service.ts
  *
@@ -50,26 +51,28 @@ type Recorded = CredentialHoldDto & { state: 'held' | 'released' | 'adopted' }
 
 type Login = { id: string; operator: 'waiting' | 'approved' | 'declined'; expires: number }
 
-type InUse = Record<AgentProviderId, Record<AgentCredentialMethod, string | null>>
+/** Per sign-in method: the version in use, null for none, undefined with nothing chosen yet. */
+type InUse = Record<AgentProviderId, Partial<Record<AgentCredentialMethod, string | null>>>
 
 type Options = {
   /** The server's clock, in epoch milliseconds. */
   now?: () => number
-  /** The versions in use at the start. */
-  inUse?: { [P in AgentProviderId]?: Partial<InUse[P]> }
+  /** The versions in use at the start. A method left out has nothing chosen: no row. */
+  inUse?: Partial<InUse>
 }
 
 const refusal = (code: string, status: number) => new IntakeRequestError(status, code)
 
 export function credentialVm({ now = () => Date.now(), inUse = {} }: Options = {}) {
   const holds = new Map<string, Recorded>()
-  const selected: InUse = {
-    claude: { subscription: null, api_key: null, ...inUse.claude },
-    codex: { subscription: null, api_key: null, ...inUse.codex },
-  }
-  // The answer kept for each command key, and the keys the worker sent to the guest.
+  const selected: InUse = { claude: { ...inUse.claude }, codex: { ...inUse.codex } }
+  // The answer kept for each command key, with the hold a check committed beside it, and the keys
+  // the worker sent to the guest.
   const receipts = new Map<string, unknown>()
+  const heldBy = new Map<string, string>()
   const dispatched = new Set<string>()
+  // The providers the worker is running a command for.
+  const running = new Set<AgentProviderId>()
   // The guest's one pending login, and the version each completed login became.
   let pending: Login | undefined
   const completed = new Map<string, { version: string; until: number }>()
@@ -112,16 +115,30 @@ export function credentialVm({ now = () => Date.now(), inUse = {} }: Options = {
     return hold
   }
 
+  /** `perform` in the command channel: one command a provider, refused before anything is kept. */
+  function refuseBusy(provider: AgentProviderId) {
+    if (running.has(provider)) {
+      throw refusal('credential_busy', 409)
+    }
+  }
+
   /**
    * One keyed command (`mutateCredential`, `checkCredential`): a key with a receipt is answered
-   * with it; the worker sends a key to the guest once (`perform` in the command channel), so a key
-   * sent on with no receipt kept is refused; a refusal keeps no receipt.
+   * with it. The worker (`perform`) refuses a provider it is busy with, keeping nothing, and
+   * sends a key to the guest once, so a key sent on with no receipt kept is refused. A refusal
+   * keeps no receipt.
    */
-  function once<T>(key: string, beforeSend: () => void, run: () => T): T {
+  function once<T>(
+    provider: AgentProviderId,
+    key: string,
+    beforeSend: () => void,
+    run: () => T,
+  ): T {
     if (receipts.has(key)) {
       return receipts.get(key) as T
     }
     beforeSend()
+    refuseBusy(provider)
     if (dispatched.has(key)) {
       throw refusal('credential_command_dispatched', 409)
     }
@@ -162,6 +179,7 @@ export function credentialVm({ now = () => Date.now(), inUse = {} }: Options = {
     /** `checkCredential`: the provider accepted or refused the pasted text. */
     check(kind: Kind, key: string, accepted: boolean, modelCount: number): CredentialHoldDto {
       return once(
+        kind.provider,
         key,
         () => checkCapacity(kind),
         () => {
@@ -171,6 +189,7 @@ export function credentialVm({ now = () => Date.now(), inUse = {} }: Options = {
           // Another check can have finished meanwhile: capacity is checked again at the insert.
           checkCapacity(kind)
           versions += 1
+          heldBy.set(key, holdId(versions))
 
           return record(kind, holdId(versions), modelCount)
         },
@@ -191,6 +210,7 @@ export function credentialVm({ now = () => Date.now(), inUse = {} }: Options = {
     /** `codexHoldCommand` start: one login at a time (`performPending`, `codexAcknowledgement`). */
     startLogin(key: string) {
       return once(
+        'codex',
         key,
         () => checkCapacity({ provider: 'codex', authentication: 'subscription' }),
         () => {
@@ -216,6 +236,7 @@ export function credentialVm({ now = () => Date.now(), inUse = {} }: Options = {
     /** `codexHoldCommand` cancel: ends the login it names; with none pending it has what it asked. */
     cancelLogin(key: string, login: string) {
       return once(
+        'codex',
         key,
         () => undefined,
         () => {
@@ -233,6 +254,7 @@ export function credentialVm({ now = () => Date.now(), inUse = {} }: Options = {
 
     /** `codexHoldStatus`: a completed login is looked up first (`perform`, `completedLogin`). */
     pollLogin(login: string, userCode = 'TEST-CODE'): CodexHoldStatusDto {
+      refuseBusy('codex')
       const earlier = completed.get(login)
       if (earlier && earlier.until > now()) {
         return { state: 'held', hold: rememberSignIn(earlier.version) }
@@ -273,9 +295,16 @@ export function credentialVm({ now = () => Date.now(), inUse = {} }: Options = {
       return true
     },
 
-    /** `pageFacts`: what a page save's check reads. */
+    /** `pageFacts`: what a page save's check reads. With no row for a method, it is unknown. */
     facts: {
-      presence: (provider, method) => (selected[provider][method] === null ? 'missing' : 'present'),
+      presence(provider, method) {
+        const version = selected[provider][method]
+        if (version === undefined) {
+          return 'unknown'
+        }
+
+        return version === null ? 'missing' : 'present'
+      },
       hold(provider, method, id) {
         const hold = holds.get(id)
         if (!hold || !sameKind(hold, { provider, authentication: method })) {
@@ -291,44 +320,71 @@ export function credentialVm({ now = () => Date.now(), inUse = {} }: Options = {
 
     /**
      * `applyCredentialChanges`, after the caller's page check passed: a hold is adopted and put in
-     * use, and a removal leaves nothing in use. Returns the kinds changed.
+     * use, and a removal leaves nothing in use. One refused change leaves every change undone, as
+     * the save's transaction does (`saveAgentSettings` in settings.service.ts). Returns the kinds
+     * changed.
      */
     apply(input: Pick<AgentSettingsUpdateDto, 'credentials'>) {
-      const changed: Kind[] = []
+      const changes: { kind: Kind; hold: Recorded | null }[] = []
       for (const provider of ['claude', 'codex'] as const) {
         for (const authentication of ['subscription', 'api_key'] as const) {
           const change = input.credentials?.[provider]?.[authentication]
           if (!change) {
             continue
           }
-          const next = 'hold_id' in change ? change.hold_id : null
-          if (next !== null) {
-            const hold = holds.get(next)
-            // `adoptHold`: held, of this kind and not run out.
-            if (!live(hold) || !sameKind(hold, { provider, authentication })) {
-              throw new IntakeRequestError(422, 'invalid_agent_settings', undefined, undefined, [
-                { field: `credentials.${provider}.${authentication}`, code: 'expired_hold' },
-              ])
-            }
-            hold.state = 'adopted'
+          const kind = { provider, authentication }
+          if (!('hold_id' in change)) {
+            changes.push({ kind, hold: null })
+            continue
           }
-          selected[provider][authentication] = next
-          changed.push({ provider, authentication })
+          const hold = holds.get(change.hold_id)
+          // `adoptHold`: held, of this kind and not run out.
+          if (!live(hold) || !sameKind(hold, kind)) {
+            throw new IntakeRequestError(422, 'invalid_agent_settings', undefined, undefined, [
+              { field: `credentials.${provider}.${authentication}`, code: 'expired_hold' },
+            ])
+          }
+          changes.push({ kind, hold })
         }
       }
+      for (const { kind, hold } of changes) {
+        if (hold) {
+          hold.state = 'adopted'
+        }
+        selected[kind.provider][kind.authentication] = hold?.hold_id ?? null
+      }
 
-      return changed
+      return changes.map(({ kind }) => kind)
     },
 
     /** Whether a receipt is kept for this key, so a resend is answered with it. */
     answered: (key: string) => receipts.has(key),
 
     /**
-     * The API lost the worker's answer to this key before keeping a receipt for it. Only for a key
-     * just dispatched: a kept receipt is never lost.
+     * The API lost the worker's answer to this key before committing it. A check's hold row and
+     * its receipt commit together (`checkCredential`'s last transaction), so neither exists: what
+     * the guest stored is no hold. A login the guest started stays pending. Only for a key just
+     * dispatched: a kept receipt is never lost.
      */
-    dropReceipt(key: string) {
+    loseAnswer(key: string) {
       receipts.delete(key)
+      const held = heldBy.get(key)
+      if (held !== undefined) {
+        holds.delete(held)
+        heldBy.delete(key)
+      }
+    },
+
+    /**
+     * The worker starts a command for this provider, such as a status check or another tab's
+     * check, and is busy with it until the returned function is called.
+     */
+    occupy(provider: AgentProviderId) {
+      running.add(provider)
+
+      return () => {
+        running.delete(provider)
+      }
     },
 
     /** A hold's hour runs out now. */
@@ -349,7 +405,9 @@ export function credentialVm({ now = () => Date.now(), inUse = {} }: Options = {
       return hold.state === 'held' && !live(hold) ? 'expired' : hold.state
     },
 
-    inUse: (provider: AgentProviderId, method: AgentCredentialMethod) => selected[provider][method],
+    /** The version in use: null for none, chosen or not. */
+    inUse: (provider: AgentProviderId, method: AgentCredentialMethod) =>
+      selected[provider][method] ?? null,
 
     get pendingLogin() {
       return pending?.id

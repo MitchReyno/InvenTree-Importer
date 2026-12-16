@@ -1,7 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import type { CredentialHoldDto } from '@invimport/contracts'
 import type { agentsClient } from '@invimport/contracts/client'
-import { classifyCredentialFailure, notSentReason, refusalReason } from './credential-failure'
+import {
+  classifyCredentialFailure,
+  keepsRequestKey,
+  notSentReason,
+  refusalReason,
+} from './credential-failure'
 
 type AgentsClient = ReturnType<typeof agentsClient>
 
@@ -21,8 +26,9 @@ let codexQueue: Promise<unknown> = Promise.resolve()
 
 /**
  * The key of a start that got no answer. The next start sends it again, so a login the guest did
- * start is found instead of blocking every new one until its code expires. A key the API says
- * can never answer is not kept: its login, if any, is the guest's to end when its code expires.
+ * start is found instead of blocking every new one until its code expires. It is kept until an
+ * answer settles it (`keepsRequestKey`). A key the API says can never answer is not kept: its
+ * login, if any, is the guest's to end when its code expires.
  */
 let unansweredStart: string | null = null
 
@@ -131,7 +137,8 @@ export function useChatGPTSignIn({ client, inDraft }: Options) {
    * out of time just before is sent again rather than met by its own pending login.
    */
   async function sendStart() {
-    const idempotencyKey = unansweredStart ?? crypto.randomUUID()
+    const earlier = unansweredStart
+    const idempotencyKey = earlier ?? crypto.randomUUID()
     unansweredStart = null
     try {
       return await latest.current.client.codexHoldCommand({
@@ -139,7 +146,7 @@ export function useChatGPTSignIn({ client, inDraft }: Options) {
         idempotency_key: idempotencyKey,
       })
     } catch (error) {
-      if (classifyCredentialFailure(error).kind === 'unknown') {
+      if (keepsRequestKey(classifyCredentialFailure(error), earlier !== null)) {
         unansweredStart = idempotencyKey
       }
       throw error

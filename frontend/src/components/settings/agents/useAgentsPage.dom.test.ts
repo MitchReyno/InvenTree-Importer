@@ -99,6 +99,14 @@ async function run(seed: number, steps: number) {
   const mine = new Map<Edited, { value: unknown; at: number; soft?: boolean }>()
   let frozenAt = 0
   let heldAt = 0
+  // Saves the server answered, and those it refused outright: the page knows what each did.
+  const answered = new Set<string>()
+  const refused = new Set<string>()
+  // The newest change another tab made to the key in use: when, and how many of this page's own
+  // key changes had applied by then.
+  let elsewhere: { at: number; ownApplied: number } | undefined
+  // The key in use when the draft's key change was made.
+  let draftOver: string | null = null
   let clock = 0
   let lastAction = ''
   // What a request broke, noted where it was seen and asserted outside the client the hook calls.
@@ -136,6 +144,7 @@ async function run(seed: number, steps: number) {
     try {
       const answer = await inner(request)
       learned.add(request.save_id)
+      answered.add(request.save_id)
 
       return answer
     } catch (caught) {
@@ -143,6 +152,12 @@ async function run(seed: number, steps: number) {
         late.push(request.save_id)
       }
       const problems = caught instanceof IntakeRequestError ? (caught.problems ?? []) : []
+      if (
+        caught instanceof IntakeRequestError &&
+        ['revision_conflict', 'invalid_agent_settings'].includes(caught.code)
+      ) {
+        refused.add(request.save_id)
+      }
       // Rule 4: Save the rest dropped the hold that ran out, so the rest must stand without it.
       if (fresh && lastAction === 'save the rest' && problems.length > 0) {
         broken.push(`Save the rest was refused: ${problems.map(({ code }) => code).join(', ')}`)
@@ -249,7 +264,7 @@ async function run(seed: number, steps: number) {
     }
     if (status.kind === 'savedUnread') {
       // Rule 1: a save known to have applied leaves none of its own edits marked unsaved.
-      const keyUsedSince = heldKey() !== undefined && heldAt > frozenAt ? 1 : 0
+      const keyUsedSince = values.credentials.claude.api_key !== null && heldAt > frozenAt ? 1 : 0
       const sinceSent = [...mine].filter(([, edit]) => edit.at > frozenAt).length + keyUsedSince
       expect(changes.length, `applied edits marked unsaved; ${where}`).toBeLessThanOrEqual(
         sinceSent,
@@ -289,11 +304,20 @@ async function run(seed: number, steps: number) {
         expect(released.has(id), `a dropped hold was left held; ${where}`).toBe(true)
       }
     }
-    // Rule 5.
-    expect(
-      changedElsewhere(values.credentials.claude.api_key, vm.inUse('claude', 'api_key')),
-      `its own save read as a change elsewhere; ${where}`,
-    ).toBe(false)
+    const keyDraft = values.credentials.claude.api_key
+    const keyInUse = vm.inUse('claude', 'api_key')
+    const marked = changedElsewhere(keyDraft, keyInUse, page().ownVersions('claude', 'api_key'))
+    if (elsewhere === undefined || elsewhere.ownApplied < ownKeySaves().applied) {
+      // Rule 5.
+      expect(marked, `its own save read as a change elsewhere; ${where}`).toBe(false)
+    } else if (keyDraft && heldAt < elsewhere.at && ownKeySaves().inDoubt === 0) {
+      // Rule 6: with every save of its own settled, the draft is marked when saving it would
+      // overwrite what another tab put in use since. A key removed in both places overwrites
+      // nothing, and neither does a draft over what is in use once more.
+      const sameRemoval = keyDraft.kind === 'remove' && keyInUse === null
+      const overwrites = keyInUse !== draftOver && !sameRemoval
+      expect(marked, `a change elsewhere marked wrongly; ${where}`).toBe(overwrites)
+    }
     if (status.kind === 'expired') {
       expect(status.key, `expired names another credential; ${where}`).toBe(
         'credentials.claude.api_key',
@@ -311,6 +335,56 @@ async function run(seed: number, steps: number) {
     return draft?.kind === 'hold' ? draft.hold.hold_id : undefined
   }
 
+  /** This page's saves that named the key: those that applied, and those it can't know about. */
+  function ownKeySaves() {
+    const named = server.sent().filter((request) => request.credentials?.claude?.api_key)
+    const ids = [...new Set(named.map((request) => request.save_id))]
+
+    return {
+      applied: ids.filter((id) => applied.has(id)).length,
+      inDoubt: ids.filter((id) => !answered.has(id) && !refused.has(id)).length,
+    }
+  }
+
+  /** The operator removes the Claude API key in use, as its dialog's Remove does. */
+  function removeKey() {
+    const inUse = vm.inUse('claude', 'api_key')
+    if (inUse === null) {
+      return
+    }
+    log.push('remove key')
+    lastAction = 'edit'
+    clock += 1
+    heldAt = clock
+    draftOver = inUse
+    act(() => page().setCredential('claude', 'api_key', { kind: 'remove', seen: [inUse] }))
+  }
+
+  /** Another tab replaces the key in use with one it checked, or removes it, and saves. */
+  function keyElsewhere() {
+    const usesKey =
+      server.saved.providers.claude.enabled &&
+      server.saved.providers.claude.authentication === 'api_key'
+    const remove = !usesKey && vm.inUse('claude', 'api_key') !== null && random() < 0.5
+    let change: { remove: true } | { hold_id: string }
+    if (remove) {
+      change = { remove: true }
+    } else {
+      try {
+        change = { hold_id: vm.check(KEY, `elsewhere-${clock}`, true, 3).hold_id }
+      } catch {
+        // Four keys already wait unsaved (`MAX_HELD_PER_KIND`).
+        return
+      }
+    }
+    log.push(remove ? 'other tab removes the key' : 'other tab replaces the key')
+    clock += 1
+    vm.apply({ credentials: { claude: { api_key: change } } })
+    server.otherTab({})
+    record()
+    elsewhere = { at: clock, ownApplied: ownKeySaves().applied }
+  }
+
   /** The operator checks a Claude API key in its dialog and uses it. */
   function takeKey() {
     let checked
@@ -326,12 +400,13 @@ async function run(seed: number, steps: number) {
     lastAction = 'edit'
     clock += 1
     heldAt = clock
+    draftOver = vm.inUse('claude', 'api_key')
     act(() =>
       page().setCredential('claude', 'api_key', {
         kind: 'hold',
         hold: { hold_id, checked_at, expires_at, model_count },
         // As the card records it: the version in use when the key is used.
-        seen: [vm.inUse('claude', 'api_key')],
+        seen: [draftOver],
       }),
     )
   }
@@ -520,15 +595,16 @@ async function run(seed: number, steps: number) {
     check()
   }
 
-  /** Once nothing is out, a value set back during a save is an edit unless it is what is saved. */
+  /**
+   * Once nothing is out, a value that is what is saved is no edit, whether it was set back
+   * during a save or a conflict read newer settings that hold it: the field then follows newer
+   * settings. Any other value set back during a save is an edit.
+   */
   function resolveSoft() {
     if (page().unsettled) {
       return
     }
     for (const [key, own] of mine) {
-      if (!own.soft) {
-        continue
-      }
       if (JSON.stringify(fieldValue(page().saved, key)) === JSON.stringify(own.value)) {
         mine.delete(key)
       } else {
@@ -552,6 +628,18 @@ async function run(seed: number, steps: number) {
     return go
   }
 
+  /** A removal is drafted and saved after another tab's change, which the save may conflict with. */
+  async function removalAfterOtherTab() {
+    if (page().unsettled || page().status.kind !== 'idle') {
+      return
+    }
+    removeKey()
+    otherTab()
+    if (page().changes.length > 0) {
+      await press('save')
+    }
+  }
+
   let reached = 0
   try {
     for (let step = 0; step < steps; step += 1) {
@@ -564,6 +652,10 @@ async function run(seed: number, steps: number) {
         commitLate,
         takeKey,
         keyOnly,
+        removeKey,
+        keyElsewhere,
+        keyElsewhere,
+        removalAfterOtherTab,
         runOut,
         runOut,
       ]

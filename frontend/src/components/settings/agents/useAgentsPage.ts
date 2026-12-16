@@ -20,6 +20,8 @@ import {
   draftFields,
   credentialDrafts,
   heldCredentials,
+  ownVersions,
+  unreadSaves,
   versionAfter,
   pageChanges,
   pageChangesAfter,
@@ -33,6 +35,7 @@ import {
   type CredentialKey,
   type PageProblem,
   type PageValues,
+  type SentVersion,
 } from './page-draft'
 import type { SettingsFields } from './settings-fields'
 
@@ -204,8 +207,9 @@ export function useAgentsPage({
   // a second press sends nothing, and its holds aren't released from an older render.
   const pending = useRef<FrozenSave | null>(null)
   const sending = useRef(false)
-  // The versions this visit's saves named for each credential, applied or not.
-  const sentVersions = useRef(new Map<CredentialKey, (string | null)[]>())
+  // The versions this visit's saves named for credentials, in the order sent. A save known not
+  // to have applied is forgotten.
+  const [sentVersions, setSentVersions] = useState<readonly SentVersion[]>([])
   const latest = useRef({ base, frozen, onDirtyChange })
   useEffect(() => {
     latest.current = { base, frozen, onDirtyChange }
@@ -351,7 +355,10 @@ export function useAgentsPage({
       .catch(() => undefined)
   }
 
-  /** Sets, replaces or clears one sign-in method's credential change, releasing a hold it drops. */
+  /**
+   * Sets, replaces or clears one sign-in method's credential change, releasing a hold it drops.
+   * `next.seen` is the one version in use the agent VM's status showed as the change was made.
+   */
   function setCredential(
     provider: AgentProviderId,
     method: AgentCredentialMethod,
@@ -367,8 +374,9 @@ export function useAgentsPage({
     const key = credentialKey(provider, method)
     // What this page's own saves put in use is its doing, which a later change accounts for:
     // the status the card read may predate a save just confirmed, or one still unsettled.
-    const own = sentVersions.current.get(key) ?? []
-    const accounted = next?.seen ? { ...next, seen: [...next.seen, ...own] } : next
+    const read = next?.seen?.[0]
+    const accounted =
+      next && read !== undefined ? { ...next, unread: unreadSaves(sentVersions, key, read) } : next
     form.setValue(`credentials.${provider}.${method}`, accounted, { shouldDirty: true })
     setServerProblems((shown) => shown.filter((problem) => problem.key !== key))
     edited()
@@ -542,6 +550,11 @@ export function useAgentsPage({
     setStatus({ kind: 'invalid' })
   }
 
+  /** A save known not to have applied put nothing in use. */
+  function forgetSent(saveId: string) {
+    setSentVersions((sent) => sent.filter((version) => version.saveId !== saveId))
+  }
+
   async function settle(sent: FrozenSave, resend = false) {
     if (sending.current) {
       return
@@ -574,6 +587,9 @@ export function useAgentsPage({
     setFrozen(null)
     setAppliedUnread(false)
     settleDeferred(outcome.kind === 'saved')
+    if (outcome.kind !== 'saved') {
+      forgetSent(sent.request.save_id)
+    }
     if (outcome.kind === 'saved') {
       afterSaved(outcome.settings, sent)
     } else if (outcome.kind === 'conflict') {
@@ -618,14 +634,15 @@ export function useAgentsPage({
       return
     }
     setBoth([])
-    for (const { key, draft: change } of credentialDrafts(draft)) {
-      sentVersions.current.set(key, [
-        ...(sentVersions.current.get(key) ?? []),
-        versionAfter(change),
-      ])
-    }
+    const saveId = crypto.randomUUID()
+    const named = credentialDrafts(draft).map(({ key, draft: change }) => ({
+      key,
+      saveId,
+      version: versionAfter(change),
+    }))
+    setSentVersions((sent) => [...sent, ...named])
     void settle({
-      request: saveRequest(draft, base.revision, crypto.randomUUID()),
+      request: saveRequest(draft, base.revision, saveId),
       values: structuredClone(draft),
       changes: pageChanges(draft, saved).map((change) => change.key),
     })
@@ -707,6 +724,13 @@ export function useAgentsPage({
     savedTimes,
     edited,
     setCredential,
+    /** What this page's own saves may have put in use since a credential's draft change was made. */
+    ownVersions: (provider: AgentProviderId, method: AgentCredentialMethod) =>
+      ownVersions(
+        values.credentials[provider][method],
+        credentialKey(provider, method),
+        sentVersions,
+      ),
     save: () => save(),
     saveRest,
     tryAgain,

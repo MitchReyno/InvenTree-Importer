@@ -391,6 +391,26 @@ test('a check the API says can never answer is checked again as a new one', asyn
   expect(keys[2]).not.toBe(keys[0])
 })
 
+test('a resent check refused before its receipt could be read stays the same check', async () => {
+  // The receipt read failed, which says nothing of what the first check held
+  // (`credentialReceipt` in intake-server/src/agents/credentials/credential-receipt.service.ts).
+  checks.push(new TypeError('network_failed'), apiError('credential_unavailable', 503), held(1))
+  open()
+  paste(KEY)
+  press('Check key')
+  await screen.findByRole('alert')
+  press('Check again')
+  await screen.findByText(/Couldn’t reach the agent VM/)
+  press('Check again')
+  await screen.findByRole('button', { name: 'Use this key' })
+
+  const keys = sentCalls(send)
+    .filter(({ path }) => path === HOLDS)
+    .map(({ body }) => body?.idempotency_key)
+  expect(keys[1]).toBe(keys[0])
+  expect(keys[2]).toBe(keys[0])
+})
+
 test('a refused check is not sent again as the same check', async () => {
   checks.push(apiError('credential_refused', 422), held(1))
   open()

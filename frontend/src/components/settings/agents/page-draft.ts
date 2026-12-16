@@ -28,13 +28,45 @@ export type HeldCredential = Pick<
 >
 
 /**
- * What the draft does to one sign-in method's credential when the page saves. `seen` lists the
- * versions in use the change accounts for (null for none): the one in use when it was made, and
- * what a save of this page still unsettled then would put in use. Absent when the agent VM hadn't
- * said what was in use.
+ * What the draft does to one sign-in method's credential when the page saves. `seen` holds the
+ * version in use the agent VM's status showed when the change was made (null for none), and is
+ * absent when the agent VM hadn't said. `unread` names this page's saves that status may not
+ * have shown yet (`unreadSaves`).
  */
 export type CredentialDraft = ({ kind: 'hold'; hold: HeldCredential } | { kind: 'remove' }) & {
   seen?: readonly (string | null)[] | undefined
+  unread?: readonly string[] | undefined
+}
+
+/** A version one of this page's saves named for a credential, while that save may have applied. */
+export type SentVersion = { key: CredentialKey; saveId: string; version: string | null }
+
+/**
+ * This page's saves of one credential that a status read may not show yet: those sent after the
+ * last one whose version the read does show. A save the read has caught up with needs no
+ * accounting, so a later change elsewhere to what it left is still told apart.
+ */
+export function unreadSaves(sent: readonly SentVersion[], key: CredentialKey, read: string | null) {
+  const own = sent.filter((version) => version.key === key)
+  const shown = own.findLastIndex(({ version }) => version === read)
+
+  return own.slice(shown + 1).map(({ saveId }) => saveId)
+}
+
+/**
+ * What this page's own saves may have put in use since the status a draft change was made over:
+ * the versions of its `unread` saves still in `sent`, which drops a save known not to have applied.
+ */
+export function ownVersions(
+  draft: CredentialDraft | null,
+  key: CredentialKey,
+  sent: readonly SentVersion[],
+) {
+  const unread = draft?.unread ?? []
+
+  return sent
+    .filter((version) => version.key === key && unread.includes(version.saveId))
+    .map(({ version }) => version)
 }
 
 /** The version a draft change leaves in use once its save applies: null for none. */
@@ -43,16 +75,22 @@ export function versionAfter(draft: CredentialDraft) {
 }
 
 /**
- * Whether saving a draft change would replace or remove a credential put in use elsewhere since
- * the change was made. `inUse` is what the agent VM last said: undefined while it hasn't.
+ * Whether what is in use changed elsewhere since a draft change was made, so saving it would
+ * overwrite a credential put in use, or put back one removed. `inUse` is what the agent VM last
+ * said: undefined while it hasn't. `own` is what this page's own saves may have put in use since
+ * (`ownVersions`).
  */
-export function changedElsewhere(draft: CredentialDraft | null, inUse: string | null | undefined) {
+export function changedElsewhere(
+  draft: CredentialDraft | null,
+  inUse: string | null | undefined,
+  own: readonly (string | null)[] = [],
+) {
   if (!draft?.seen || inUse === undefined) {
     return false
   }
 
   // Its own hold in use is this page's save, applied before its answer was read.
-  return inUse !== versionAfter(draft) && !draft.seen.includes(inUse)
+  return inUse !== versionAfter(draft) && !draft.seen.includes(inUse) && !own.includes(inUse)
 }
 
 export type CredentialKey = `credentials.${AgentProviderId}.${AgentCredentialMethod}`

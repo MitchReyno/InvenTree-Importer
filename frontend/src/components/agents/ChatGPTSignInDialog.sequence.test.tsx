@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { CredentialHoldDto } from '@invimport/contracts'
 import {
+  apiError,
   CODEX_HOLD_STATUS,
   CODEX_HOLDS,
   credentialClient,
@@ -131,6 +132,10 @@ async function run(seed: number, steps: number) {
   })
 
   const LOSSES = ['lost-before', 'lost-after', 'lost-unkept'] as const
+  // Refusals that reach no guest: the worker is running another Codex command, or the API
+  // couldn't read the request's receipt (`credentialReceipt` in
+  // intake-server/src/agents/credentials/credential-receipt.service.ts).
+  const REFUSALS = ['busy', 'unavailable'] as const
 
   /**
    * A request still out is answered, or its answer is lost: before it reached the server, after
@@ -138,7 +143,9 @@ async function run(seed: number, steps: number) {
    * kept a receipt, so the same key can never answer. Usually the oldest request, sometimes
    * another, since a release and a poll travel separately.
    */
-  async function answer(how = pick(['answer', 'answer', 'answer', 'answer', ...LOSSES] as const)) {
+  async function answer(
+    how = pick(['answer', 'answer', 'answer', 'answer', ...LOSSES, ...REFUSALS] as const),
+  ) {
     const index = random() < 0.25 ? Math.floor(random() * out.length) : 0
     const [next] = out.splice(index, 1)
     if (!next) {
@@ -153,22 +160,35 @@ async function run(seed: number, steps: number) {
 
       return
     }
+    if (how === 'unavailable') {
+      noteLost(next, known)
+      next.answer.resolve(apiError('credential_unavailable', 503))
+
+      return
+    }
     const key = String(next.body.idempotency_key)
     // A resend the server answers from its receipt keeps that receipt, whatever happens to it.
     const replay = vm.answered(key)
+    // A release is the API's own write, which no worker runs.
+    const free = how === 'busy' && next.path !== RELEASE ? vm.occupy('codex') : undefined
     const response = serve(next)
+    free?.()
     if (how === 'lost-unkept' && next.path === CODEX_HOLDS && !replay) {
-      vm.dropReceipt(key)
+      vm.loseAnswer(key)
       const started = next.body.action === 'start' ? vm.pendingLogin : undefined
       if (started !== undefined && started !== known) {
         unreachable.add(started)
       }
     }
-    if (how !== 'answer') {
+    if (how !== 'answer' && how !== 'busy') {
       noteLost(next, known ?? vm.pendingLogin)
       next.answer.reject(new TypeError('network_failed'))
 
       return
+    }
+    if (!response.ok) {
+      // A refused poll or cancel leaves its login as it was.
+      noteLost(next, known)
     }
     const body: unknown = await response.clone().json()
     noteTold(next, response, body as Record<string, unknown>)

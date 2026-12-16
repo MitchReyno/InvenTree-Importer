@@ -3,6 +3,8 @@ import { validate } from '@invimport/contracts'
 import { agentSettings } from '#/test/agent-settings'
 import {
   changedElsewhere,
+  ownVersions,
+  unreadSaves,
   pageChanges,
   pageProblems,
   pageValues,
@@ -249,6 +251,39 @@ describe('withoutCredential', () => {
     expect(rest.credentials.codex.subscription).toEqual({ kind: 'remove' })
     expect(rest.session_concurrency).toBe(5)
     expect(values.credentials.claude.api_key).not.toBeNull()
+  })
+})
+
+describe('a page’s own saves of a credential', () => {
+  const OLD = 'b'.repeat(32)
+  const OTHER = 'c'.repeat(32)
+  const KEY = 'credentials.claude.api_key'
+  const sent = [
+    { key: KEY, saveId: 'first', version: OLD },
+    { key: 'credentials.codex.api_key', saveId: 'first', version: 'd'.repeat(32) },
+    { key: KEY, saveId: 'second', version: null },
+    { key: KEY, saveId: 'third', version: OTHER },
+  ] as const
+
+  test('a status that shows none of them leaves them all unread', () => {
+    expect(unreadSaves(sent, KEY, 'e'.repeat(32))).toEqual(['first', 'second', 'third'])
+  })
+
+  test('a status that shows one leaves only the saves sent after it', () => {
+    expect(unreadSaves(sent, KEY, OLD)).toEqual(['second', 'third'])
+    expect(unreadSaves(sent, KEY, null)).toEqual(['third'])
+    expect(unreadSaves(sent, KEY, OTHER)).toEqual([])
+  })
+
+  test('a draft accounts for its unread saves only while they may have applied', () => {
+    const draft = { kind: 'hold', hold: HOLD, seen: [OLD], unread: ['second', 'third'] } as const
+
+    expect(ownVersions(draft, KEY, sent)).toEqual([null, OTHER])
+    expect(changedElsewhere(draft, null, ownVersions(draft, KEY, sent))).toBe(false)
+    // The second save was refused, and forgotten: nothing in use is then someone else's doing.
+    const left = sent.filter(({ saveId }) => saveId !== 'second')
+    expect(ownVersions(draft, KEY, left)).toEqual([OTHER])
+    expect(changedElsewhere(draft, null, ownVersions(draft, KEY, left))).toBe(true)
   })
 })
 

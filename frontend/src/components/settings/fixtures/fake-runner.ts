@@ -120,17 +120,53 @@ const CHECK_MS = 1400
 
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
+/** The providers the fake worker is running a command for. */
+const working = new Set<AgentProviderId>()
+
+/**
+ * Runs one command through the worker, which takes one a provider at a time (`perform` in
+ * intake-server/src/agents/credentials/credential-command-channel.ts). A command that arrives
+ * while another runs is answered at once, by the model: from its receipt, or refused as busy.
+ */
+async function worked<T>(provider: AgentProviderId, ms: number, run: () => T): Promise<T> {
+  if (working.has(provider)) {
+    let answer: () => T
+    try {
+      const value = run()
+      answer = () => value
+    } catch (error) {
+      answer = () => {
+        throw error
+      }
+    }
+    await delay(COMMAND_MS)
+
+    return answer()
+  }
+  working.add(provider)
+  const free = fakeVm.vm.occupy(provider)
+  try {
+    await delay(ms)
+  } finally {
+    free()
+    working.delete(provider)
+  }
+
+  return run()
+}
+
 /** The dialogs' credential checks, as the in-memory agents client answers them. */
 export const fakeCredentialCommands = {
-  checkCredential: async (input: CredentialCheckDto) => {
+  checkCredential: (input: CredentialCheckDto) => {
     const text = 'token' in input ? input.token : input.key
-    await delay(CHECK_MS)
 
-    return fakeVm.vm.check(
-      { provider: input.provider, authentication: input.authentication },
-      input.idempotency_key,
-      !text.includes('refused'),
-      input.provider === 'claude' ? 14 : 9,
+    return worked(input.provider, CHECK_MS, () =>
+      fakeVm.vm.check(
+        { provider: input.provider, authentication: input.authentication },
+        input.idempotency_key,
+        !text.includes('refused'),
+        input.provider === 'claude' ? 14 : 9,
+      ),
     )
   },
   releaseCredential: async (input: CredentialReleaseDto) => {
@@ -138,28 +174,28 @@ export const fakeCredentialCommands = {
 
     return fakeVm.vm.release(input.hold_id)
   },
-  codexHoldCommand: async (input: CodexHoldCommandDto) => {
-    await delay(COMMAND_MS)
-    if (input.action === 'cancel') {
-      return fakeVm.vm.cancelLogin(input.idempotency_key, input.login_id)
-    }
-    const started = fakeVm.vm.startLogin(input.idempotency_key)
-    fakeVm.polls = 0
-
-    return started
-  },
-  codexHoldStatus: async (input: CodexHoldPollDto) => {
-    await delay(COMMAND_MS)
-    if (fakeVm.vm.pendingLogin === input.login_id) {
-      fakeVm.polls += 1
-      // Staged: nobody approves the code in ChatGPT here, so the fixture does by the third poll.
-      if (fakeVm.polls === 3) {
-        fakeVm.vm.operator('approved')
+  codexHoldCommand: (input: CodexHoldCommandDto) =>
+    worked('codex', COMMAND_MS, () => {
+      if (input.action === 'cancel') {
+        return fakeVm.vm.cancelLogin(input.idempotency_key, input.login_id)
       }
-    }
+      const started = fakeVm.vm.startLogin(input.idempotency_key)
+      fakeVm.polls = 0
 
-    return fakeVm.vm.pollLogin(input.login_id, 'BENCH-4821')
-  },
+      return started
+    }),
+  codexHoldStatus: (input: CodexHoldPollDto) =>
+    worked('codex', COMMAND_MS, () => {
+      if (fakeVm.vm.pendingLogin === input.login_id) {
+        fakeVm.polls += 1
+        // Staged: nobody approves the code in ChatGPT here, so the fixture does by the third poll.
+        if (fakeVm.polls === 3) {
+          fakeVm.vm.operator('approved')
+        }
+      }
+
+      return fakeVm.vm.pollLogin(input.login_id, 'BENCH-4821')
+    }),
 }
 
 /**

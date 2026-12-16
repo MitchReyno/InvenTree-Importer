@@ -3,7 +3,7 @@ import { executedTuples, runs } from '@invimport/test-kit'
 import { useState } from 'react'
 import { expect, test, vi } from 'vitest'
 import type { CredentialHoldDto } from '@invimport/contracts'
-import { credentialClient, HOLDS, RELEASE, sentCalls } from '#/test/credential-api'
+import { apiError, credentialClient, HOLDS, RELEASE, sentCalls } from '#/test/credential-api'
 import { credentialVm, holdRouteReply } from '#/test/credential-vm'
 import { deferred } from '#/test/deferred'
 import { render } from '#/test/render'
@@ -117,12 +117,24 @@ async function run(seed: number, steps: number) {
 
   const settle = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)))
 
-  const ANSWERS = ['held', 'held', 'refused', 'lost-before', 'lost-after', 'lost-unkept'] as const
+  const ANSWERS = [
+    'held',
+    'held',
+    'refused',
+    'lost-before',
+    'lost-after',
+    'lost-unkept',
+    'busy',
+    'unavailable',
+  ] as const
 
   /**
    * The server answers the oldest check still out, or its answer is lost: before it reached the
    * server, after the server kept it, or (`lost-unkept`) after the guest held the key and before
-   * the API kept a receipt, so the same check can never answer.
+   * the API kept a receipt, so the same check can never answer. `busy` is the worker running
+   * another command for Claude, and `unavailable` the API failing to read the check's receipt
+   * (`credentialReceipt` in intake-server/src/agents/credentials/credential-receipt.service.ts):
+   * neither reaches the guest.
    */
   async function answer(how = pick(ANSWERS)) {
     const next = pending.shift()
@@ -135,7 +147,13 @@ async function run(seed: number, steps: number) {
 
       return
     }
+    if (how === 'unavailable') {
+      next.answer.resolve(apiError('credential_unavailable', 503))
+
+      return
+    }
     const replay = vm.answered(String(next.body.idempotency_key))
+    const free = how === 'busy' ? vm.occupy('claude') : undefined
     const response = holdRouteReply(
       vm,
       { path: HOLDS, body: next.body },
@@ -145,9 +163,10 @@ async function run(seed: number, steps: number) {
     if (body && !textOf.has(body.hold_id)) {
       textOf.set(body.hold_id, next.text)
     }
+    free?.()
     // A resend the server answers from its receipt keeps that receipt.
     if (how === 'lost-unkept' && !replay) {
-      vm.dropReceipt(String(next.body.idempotency_key))
+      vm.loseAnswer(String(next.body.idempotency_key))
     }
     if (how === 'lost-after' || how === 'lost-unkept') {
       next.answer.reject(new TypeError('network_failed'))

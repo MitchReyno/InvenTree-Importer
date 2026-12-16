@@ -69,8 +69,46 @@ test('a key answers again with its receipt, and never once its answer was lost u
 
   const started = vm.startLogin('s')
   expect(vm.startLogin('s')).toEqual(started)
-  vm.dropReceipt('s')
+  vm.loseAnswer('s')
   expect(refusalOf(() => vm.startLogin('s'))).toBe('409 credential_command_dispatched')
+})
+
+test('a check whose answer was lost before it was kept left no hold, and its login stays', () => {
+  const { vm } = clocked()
+  const lost = vm.check(KEY, 'a', true, 14)
+  vm.loseAnswer('a')
+
+  expect(vm.holdState(lost.hold_id)).toBeUndefined()
+  expect(vm.facts.hold('claude', 'api_key', lost.hold_id)).toBe('invalid')
+  expect(refusalOf(() => vm.release(lost.hold_id))).toBe('409 credential_hold_unavailable')
+  expect(refusalOf(() => vm.check(KEY, 'a', true, 14))).toBe('409 credential_command_dispatched')
+  // It takes none of the kind's four places.
+  for (let index = 0; index < MAX_HELD_PER_KIND; index += 1) {
+    expect(refusalOf(() => vm.check(KEY, `k${index}`, true, 14))).toBeUndefined()
+  }
+
+  const { login_id: login } = vm.startLogin('s')
+  vm.loseAnswer('s')
+  expect(vm.pendingLogin).toBe(login)
+})
+
+test('the worker runs one command a provider, and a command it refuses as busy can be sent again', () => {
+  const { vm } = clocked()
+  const kept = vm.check(KEY, 'kept', true, 14)
+  const free = vm.occupy('claude')
+
+  expect(refusalOf(() => vm.check(KEY, 'a', true, 14))).toBe('409 credential_busy')
+  // A receipt is read before the worker is asked, and another provider's worker is free.
+  expect(vm.check(KEY, 'kept', true, 14)).toEqual(kept)
+  expect(refusalOf(() => vm.startLogin('s'))).toBeUndefined()
+  free()
+  // Refused before it was sent on, so the same key is a first send.
+  expect(refusalOf(() => vm.check(KEY, 'a', true, 14))).toBeUndefined()
+
+  const busy = vm.occupy('codex')
+  expect(refusalOf(() => vm.pollLogin(loginId(1)))).toBe('409 credential_busy')
+  busy()
+  expect(vm.pollLogin(loginId(1))).toMatchObject({ state: 'pending' })
 })
 
 test('the guest takes one login at a time and acts only on the login a command names', () => {
@@ -126,7 +164,9 @@ test('a save adopts the hold it names, which then is in use and no longer a hold
   const hold = vm.check(KEY, 'a', true, 14)
   const other = vm.check({ provider: 'codex', authentication: 'api_key' }, 'b', true, 9)
 
-  expect(vm.facts.presence('claude', 'api_key')).toBe('missing')
+  // No row for a method nothing was ever chosen for (`pageFacts`).
+  expect(vm.facts.presence('claude', 'api_key')).toBe('unknown')
+  expect(vm.inUse('claude', 'api_key')).toBeNull()
   expect(vm.facts.hold('claude', 'api_key', hold.hold_id)).toBe('held')
   // A hold of another kind is not this kind's.
   expect(vm.facts.hold('claude', 'api_key', other.hold_id)).toBe('invalid')
@@ -140,4 +180,28 @@ test('a save adopts the hold it names, which then is in use and no longer a hold
   expect(vm.facts.hold('codex', 'api_key', other.hold_id)).toBe('expired')
   vm.apply({ credentials: { claude: { api_key: { remove: true } } } })
   expect(vm.facts.presence('claude', 'api_key')).toBe('missing')
+})
+
+test('a save whose second hold has run out adopts neither', () => {
+  const { vm, pass } = clocked()
+  const key = vm.check(KEY, 'a', true, 14)
+  const token = vm.check({ provider: 'claude', authentication: 'subscription' }, 'b', true, 14)
+  vm.expire(token.hold_id)
+  pass(1)
+
+  expect(
+    refusalOf(() =>
+      vm.apply({
+        credentials: {
+          claude: {
+            api_key: { hold_id: key.hold_id },
+            subscription: { hold_id: token.hold_id },
+          },
+        },
+      }),
+    ),
+  ).toBe('422 invalid_agent_settings')
+  expect(vm.holdState(key.hold_id)).toBe('held')
+  expect(vm.inUse('claude', 'api_key')).toBeNull()
+  expect(vm.facts.presence('claude', 'api_key')).toBe('unknown')
 })

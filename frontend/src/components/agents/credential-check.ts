@@ -5,7 +5,7 @@ import {
   type AgentProviderId,
   type CredentialCheckDto,
 } from '@invimport/contracts'
-import { classifyCredentialFailure, notSentReason, refusalReason } from './credential-failure'
+import { notSentReason, refusalReason, type CredentialFailure } from './credential-failure'
 
 /** A credential the operator pastes for the agent VM to check: a token or a key. */
 export type PastedKind =
@@ -123,12 +123,11 @@ export function checkRequest(
  * A check that offered nothing: whether the same text is worth sending again, and whether no
  * answer came, so the agent VM may hold it.
  */
-export type CheckProblem = { text: string; again: boolean; unanswered?: true }
+export type CheckProblem = { text: string; again: boolean }
 
 /** Why the agent VM holds no checked credential after a failed check. */
-export function checkProblem(kind: PastedKind, error: unknown): CheckProblem {
+export function checkProblem(kind: PastedKind, failure: CredentialFailure): CheckProblem {
   const { noun, vendor } = kindText(kind)
-  const failure = classifyCredentialFailure(error)
   if (failure.kind === 'not_sent') {
     return { text: notSentReason(failure.block, 'sign-ins'), again: false }
   }
@@ -142,11 +141,9 @@ export function checkProblem(kind: PastedKind, error: unknown): CheckProblem {
     return {
       text: `The check didn’t answer. Check the ${noun} again.`,
       again: true,
-      unanswered: true,
     }
   }
   if (failure.kind === 'spent') {
-    // Not `unanswered`: the same check sent again could never answer, so the next is a new one.
     return { text: `The check’s answer was lost. Check the ${noun} again.`, again: true }
   }
   if (failure.code === 'credential_refused') {
