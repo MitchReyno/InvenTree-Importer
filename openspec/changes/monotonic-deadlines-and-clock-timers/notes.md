@@ -186,3 +186,11 @@
   3. Important: dynamic `.then()` exception allowed regular `function ({ setImmediate }) { arguments[0].scheduler.wait(1) }` and rejected wrapped arrows `(({ setImmediate }) => ...)!`. Unwrapped the callback with `unwrapExpression` and restricted it to `ArrowFunctionExpression` (no `arguments` binding), with both fixtures.
   4. Minor: Wrapped `intake-server/src/time/clock.test.ts` under one outer `describe('clock', ...)` suite per `intake-server/TESTING.md`.
 - **Pre-review impact check (Round 8):** Verified clock tests, clock tooling tests, `timer-legacy-shrinks.cjs`, `eslint`, `lint:tooling`, `lint:tests`, `typecheck`, `lint:markdown`, and `format:check`.
+
+### 2026-12-16 — PR-A Review Round 8 (Codex `gpt-6.2-sol`, reviewed `34835ca3c`)
+
+- **Findings (0 Critical, 2 Important, 1 Minor, 0 Nitpick):**
+  1. Important: `every()` could leave a successor timer pending if an inline first tick threw before `every()` returned `stop()`. Wrapped initial `schedule(period)` in `try/catch` calling `stop()` before rethrowing, with a regression.
+  2. Important: `ImportExpression` did not unwrap TS wrappers on `node.source` (`import('node:timers/promises' as const)`), and `unwrapExpression` omitted `TSInstantiationExpression` for `.then()` callbacks. Added `unwrapExpression(node.source)` and `TSInstantiationExpression` support in `ast-helpers.cjs` / `clock.mjs`, with both fixtures.
+  3. Minor: Updated `design.md` D3 to reflect the shipped 60 `legacyTimers` files (retaining the 58 pre-rebase count as historical context) and that BI-055 PR-F already removed `legacy`.
+- **Pre-review impact check (Round 9):** Verified clock tests, clock tooling tests, `timer-legacy-shrinks.cjs`, `eslint`, `lint:tooling`, `typecheck`, `lint:markdown`, and `format:check`.

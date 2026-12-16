@@ -58,6 +58,7 @@ const TIMERS = [
   "import { scheduler } from 'node:timers/promises'",
   "export { scheduler as schedulerReexport } from 'node:timers/promises'",
   "export const dynTimer = async () => { const { setTimeout: s } = await import('node:timers/promises'); return s }",
+  "export const dynAsConst = async () => (await import('node:timers/promises' as const)).setTimeout(1)",
   "export const dynThenFn = () => import('node:timers/promises').then(function ({ setImmediate }) { return arguments[0].scheduler.wait(1) })",
   "export { setTimeout as reexportedTimeout } from 'node:timers'",
   "export * from 'node:timers/promises'",
@@ -67,6 +68,7 @@ const TIMERS = [
   "export const dynImmediateWrapped = async () => { const { setImmediate: imm } = (await import('node:timers/promises'))!; return imm }",
   "export const dynImmediateThen = () => import('node:timers/promises').then(({ setImmediate }) => setImmediate())",
   "export const dynImmediateThenWrapped = () => import('node:timers/promises').then((({ setImmediate }) => setImmediate())!)",
+  "export const dynImmediateThenInst = () => import('node:timers/promises').then(((<T>({ setImmediate }: { setImmediate: () => T }) => setImmediate()))<Promise<void>>)",
   "export const dynImmediateMember = async () => (await import('node:timers/promises')).setImmediate",
   "export type { setTimeout as TimeoutType } from 'node:timers'",
   'export const ok1 = setImmediate(() => {})',
@@ -78,7 +80,7 @@ const TIMERS = [
 ]
 const TIMER_LINES = [
   1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27,
-  28, 29,
+  28, 29, 30,
 ]
 const TEST_SUPPORT = "export const support = () => import('#test/support/clocks.ts')"
 
@@ -176,7 +178,7 @@ const REFUSED = {
   'agents/library.ts': [...READ_LINES, 10, 11, 13, 14, 15, 16, 17, 20, 21, 22, 23],
   'agents/timers.ts': TIMER_LINES,
   'agents/ambient-timer.ts': [3, 4],
-  'agents/legacy-timer.ts': [44],
+  'agents/legacy-timer.ts': [46],
   'agents/real-timer.ts': [3],
   'agents/cross-category.ts': [2, 4],
   'agents/library.test.ts': [11, 12, 13],

@@ -41,6 +41,7 @@ const TRANSPARENT_PARENTS = new Set([
   'TSAsExpression',
   'TSSatisfiesExpression',
   'TSTypeAssertion',
+  'TSInstantiationExpression',
   'ChainExpression',
   'ParenthesizedExpression',
 ])
@@ -186,11 +187,12 @@ export const noDirectTimersRule = {
         context.report({ node, message: TIMER_MESSAGE })
       },
       ImportExpression(node) {
+        const source = unwrapExpression(node.source)
         const specifier =
-          node.source.type === 'Literal' && typeof node.source.value === 'string'
-            ? node.source.value
-            : node.source.type === 'TemplateLiteral' && node.source.expressions.length === 0
-              ? (node.source.quasis[0]?.value?.cooked ?? '')
+          source?.type === 'Literal' && typeof source.value === 'string'
+            ? source.value
+            : source?.type === 'TemplateLiteral' && source.expressions.length === 0
+              ? (source.quasis[0]?.value?.cooked ?? '')
               : null
         if (specifier === null || !TIMER_MODULES.test(specifier)) return
         const expr = climbTransparentParents(node)

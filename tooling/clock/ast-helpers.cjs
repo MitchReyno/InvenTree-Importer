@@ -14,6 +14,7 @@ function unwrapExpression(node) {
       current.type === 'TSAsExpression' ||
       current.type === 'TSSatisfiesExpression' ||
       current.type === 'TSTypeAssertion' ||
+      current.type === 'TSInstantiationExpression' ||
       current.type === 'ChainExpression' ||
       current.type === 'ParenthesizedExpression'
     ) {

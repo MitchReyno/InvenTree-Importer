@@ -192,13 +192,20 @@ export function every(ms: number, fire: () => void, options?: AfterOptions): () 
     }
   }
 
-  schedule(period)
-  return () => {
+  const stop = () => {
     stopped = true
     const cancel = cancelTimer
     cancelTimer = undefined
     cancel?.()
   }
+
+  try {
+    schedule(period)
+  } catch (error) {
+    stop()
+    throw error
+  }
+  return stop
 }
 
 /** Options for `timeoutSignal`. */

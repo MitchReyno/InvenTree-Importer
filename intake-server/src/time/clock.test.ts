@@ -466,6 +466,40 @@ describe('clock', () => {
       assert.equal(ticks, 1)
     })
 
+    it('every cancels any successor timer if an inline first tick throws before every() returns', (t) => {
+      const manual = manualClock(0, 0)
+      let firstInline = true
+      let ticks = 0
+      t.after(
+        installClock({
+          now: manual.clock.now,
+          wallNow: manual.clock.wallNow,
+          epochMs: manual.clock.epochMs,
+          after(ms, fire, options) {
+            if (firstInline) {
+              firstInline = false
+              fire()
+              return () => undefined
+            }
+            return manual.clock.after(ms, fire, options)
+          },
+        }),
+      )
+
+      assert.throws(
+        () =>
+          every(100, () => {
+            ticks += 1
+            throw new Error('inline setup failure')
+          }),
+        /inline setup failure/,
+      )
+      assert.equal(ticks, 1)
+      assert.equal(manual.pendingTimers().length, 0)
+      manual.advance(500)
+      assert.equal(ticks, 1)
+    })
+
     it('sleep and timeoutSignal cancel immediately and idempotently when after() aborts without firing', async (t) => {
       const sleepController = new AbortController()
       const sleepReason = new Error('aborted during sleep after')
