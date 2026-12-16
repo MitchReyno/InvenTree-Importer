@@ -20,7 +20,7 @@ const fields = {
   auto_tags_default: false,
   web: { public_pages: true, prefer_datasheets: true },
 }
-const update = { ...fields, expected_revision: '4', save_id: id(9) }
+const update = { ...fields, page_save: 1, expected_revision: '4', save_id: id(9) }
 
 // Four UTF-16 units each: two astral characters.
 const ASTRAL = '\u{1F50C}'

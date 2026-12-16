@@ -83,7 +83,7 @@ export function registerAgents(
       },
       async (request) => {
         const hostKeys =
-          config.profileId === 'native-agent/2' && request.body.page_save
+          config.profileId === 'native-agent/2'
             ? ((await guestStatus(false)).statuses?.hostKeys ?? {})
             : undefined
         const result = await saveAgentSettings(pool, config, request.body, hostKeys)

@@ -171607,6 +171607,7 @@
         "additionalProperties": false,
         "type": "object",
         "required": [
+          "page_save",
           "expected_revision",
           "save_id",
           "providers",

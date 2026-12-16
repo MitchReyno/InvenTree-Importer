@@ -612,6 +612,25 @@ describe('credential-routes', () => {
     }
   })
 
+  test('the settings route refuses a save not marked as a whole page, and takes the marked one', async (t) => {
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/1', autoStart: false })
+    testCleanup(t).after(() => fixture.dispose())
+    const { app } = server(t, async () => undefined, fixture.config, fixture.api.pool)
+    const headers = await commandHeaders(app)
+    const marked = singleProvider({
+      expected_revision: '0',
+      selection: { provider: 'claude', authentication: 'subscription', model: 'sonnet' },
+    })
+    const { page_save: _page, ...unmarked } = marked
+    const put = (payload: object) =>
+      app.inject({ method: 'PUT', url: '/api/v1/agent-settings', headers, payload })
+    assert.equal((await put(unmarked)).statusCode, 400)
+    assert.equal((await fixture.db.pool.query('SELECT 1 FROM agent_settings')).rowCount, 0)
+    const saved = await put(marked)
+    assert.equal(saved.statusCode, 200)
+    assert.equal(saved.json().revision, '1')
+  })
+
   test('a request whose deadline has passed before sending is refused unsent', async () => {
     const sent: unknown[] = []
     const context = {

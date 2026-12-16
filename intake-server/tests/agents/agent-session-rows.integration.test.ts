@@ -732,15 +732,9 @@ describe('agent-session-rows', () => {
       assert.deepEqual((await eligibility(f, [session.job], native)).get(session.job), {
         allowed: true,
       })
-      const enabled = singleProvider({ expected_revision: '1', selection })
-      await saveAgentSettings(f.api.pool, f.config, {
-        ...enabled,
-        providers: {
-          ...enabled.providers,
-          claude: { ...enabled.providers.claude, enabled: false },
-        },
-        default_provider: null,
-      })
+      // A save refuses a page with every provider off, so the rows are set directly.
+      await f.db.pool.query('UPDATE agent_provider_settings SET enabled=false')
+      await f.db.pool.query('UPDATE agent_settings SET default_provider=NULL')
       assert.deepEqual((await eligibility(f, [session.job], native)).get(session.job), {
         allowed: false,
         reason: 'agent_settings_required',
