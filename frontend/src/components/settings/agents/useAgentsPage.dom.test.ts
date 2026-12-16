@@ -82,9 +82,18 @@ async function run(seed: number, steps: number) {
   // (`holdState` in intake-server/src/agents/agent-page.service.ts answers `expired` for them).
   const ranOut = new Set<string>()
   const handed: string[] = []
+  // Each hold's state on the server. A released or adopted hold is no longer one a save can
+  // name (`hold` in `pageFacts`, intake-server/src/agents/agent-page.service.ts).
+  const holdState = new Map<string, 'held' | 'released' | 'adopted'>()
   server.credentials({
     presence: PRESENCE,
-    hold: (_provider, _method, id) => (ranOut.has(id) ? 'expired' : 'held'),
+    hold: (_provider, _method, id) => {
+      if (ranOut.has(id)) {
+        return 'expired'
+      }
+
+      return holdState.get(id) === 'held' ? 'held' : 'invalid'
+    },
   })
   const history = new Map<string, AgentSettingsDto>([[server.saved.revision, server.saved]])
 
@@ -148,6 +157,11 @@ async function run(seed: number, steps: number) {
       if (server.saved !== before) {
         applied.add(request.save_id)
         record()
+        const choice = request.credentials?.claude?.api_key
+        if (choice && 'hold_id' in choice) {
+          // `adoptHold`: the save puts the hold in use, and it is a hold no longer.
+          holdState.set(choice.hold_id, 'adopted')
+        }
       }
     }
   })
@@ -155,7 +169,19 @@ async function run(seed: number, steps: number) {
   let leave: BeforeLeave | undefined
   let dirty = false
   const releaseCredential = vi.fn<(request: { hold_id: string }) => Promise<object>>(
-    async () => ({}),
+    async ({ hold_id }) => {
+      // Only a live hold is released (`releaseLiveHold` in
+      // intake-server/src/agents/credentials/credential-holds.repository.ts).
+      if (holdState.get(hold_id) !== 'held' || ranOut.has(hold_id)) {
+        if (holdState.get(hold_id) !== 'held') {
+          broken.push(`released a hold the server ${holdState.get(hold_id) ?? 'never had'}`)
+        }
+        throw new IntakeRequestError(409, 'credential_hold_unavailable')
+      }
+      holdState.set(hold_id, 'released')
+
+      return { hold_id, released: true }
+    },
   )
   const client = {
     ...server.client,
@@ -172,6 +198,7 @@ async function run(seed: number, steps: number) {
           queueMicrotask(() => act(() => hook.rerender({ loaded: settings })))
         },
         onSaved: () => {},
+        onCredentialConflict: () => {},
         onDirtyChange: (value, beforeLeave) => {
           dirty = value
           leave = beforeLeave
@@ -297,6 +324,7 @@ async function run(seed: number, steps: number) {
   function useKey() {
     const id = (handed.length + 1).toString(16).padStart(32, '0')
     handed.push(id)
+    holdState.set(id, 'held')
     log.push(`use key ${handed.length}`)
     lastAction = 'edit'
     clock += 1

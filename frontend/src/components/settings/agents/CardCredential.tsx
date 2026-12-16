@@ -60,12 +60,13 @@ export function CardCredential({ client, provider, inPlace, host }: Props) {
     page.setCredential(provider, method, {
       kind: 'hold',
       hold: { hold_id, checked_at, expires_at, model_count },
+      over: inPlace.version[method],
     })
     setOpen(false)
   }
 
   function remove() {
-    page.setCredential(provider, method, { kind: 'remove' })
+    page.setCredential(provider, method, { kind: 'remove', over: inPlace.version[method] })
     setOpen(false)
   }
 

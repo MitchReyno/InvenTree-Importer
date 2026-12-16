@@ -332,10 +332,10 @@ function Opener() {
   )
 }
 
-test('mounted twice, as React does in development, the first login is cancelled before the second starts', async () => {
+test('mounted twice, as React does in development, only the second mount starts a login', async () => {
   // The guest refuses a start while a login is pending (`performPending` in
   // intake-server/src/agents/shared-vm/credentials/codex-login.ts).
-  starts.push(codexStarted(1), codexStarted(2))
+  starts.push(codexStarted(1))
   render(
     <StrictMode>
       <Opener />
@@ -346,7 +346,58 @@ test('mounted twice, as React does in development, the first login is cancelled 
   await tick()
 
   expect(screen.getByLabelText('Sign-in code')).toHaveTextContent('TEST-CODE')
-  expect(sent().slice(0, 4)).toEqual(['start', 'cancel 1', 'start', 'poll 2'])
+  expect(sent().slice(0, 2)).toEqual(['start', 'poll 1'])
+  expect(sent().filter((call) => call === 'start')).toHaveLength(1)
+})
+
+function startKeys() {
+  return sentCalls(send)
+    .filter(({ path, body }) => path === CODEX_HOLDS && body?.action === 'start')
+    .map(({ body }) => body?.idempotency_key)
+}
+
+test('a dialog closed before its queued start is sent never sends it', async () => {
+  const late = deferred<Response>()
+  starts.push(late.promise)
+  await open()
+  press('Close')
+  // Opened again while the first start is still out, then closed before its own turn comes.
+  await open()
+  press('Close')
+  await act(async () => late.resolve(codexStarted(4)))
+  await tick()
+
+  expect(sent()).toEqual(['start', 'cancel 4'])
+})
+
+test('reopened while a start is still out, a start that then gets no answer is sent again as itself', async () => {
+  const late = deferred<Response>()
+  starts.push(late.promise, codexStarted(1))
+  await open()
+  press('Close')
+  await open()
+  await act(async () => late.reject(new TypeError('network_failed')))
+  await tick()
+
+  expect(screen.getByLabelText('Sign-in code')).toHaveTextContent('TEST-CODE')
+  const keys = startKeys()
+  expect(keys).toHaveLength(2)
+  expect(keys[1]).toBe(keys[0])
+})
+
+test('a sign-in confirmed to a poll still out when the dialog closes is released once, by the final poll', async () => {
+  starts.push(codexStarted(1))
+  await open()
+  const late = deferred<Response>()
+  polls.push(late.promise)
+  await tick(POLL_MS)
+  press('Close')
+  // A completed login's poll answers with its hold again (`rememberSignIn`, same file).
+  polls.push(codexHeld(5))
+  await act(async () => late.resolve(codexHeld(5)))
+  await tick()
+
+  expect(sent()).toEqual(['start', 'poll 1', 'poll 1', 'poll 1', 'release 5'])
 })
 
 test('a new code asked for straight after Cancel sign-in waits for that login to be cancelled', async () => {

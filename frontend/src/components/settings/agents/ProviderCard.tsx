@@ -15,7 +15,11 @@ import {
 import { useAgentsPageDraft } from '#/context'
 import { color, radius, size, space, typeVar } from '#/theme/generated/tokens'
 import { checkFailed } from '#/components/agents/provider-status'
-import type { KeyCardStatus, ProviderCardStatus } from '#/components/agents/useProviderStatus'
+import type {
+  CredentialsInPlace,
+  KeyCardStatus,
+  ProviderCardStatus,
+} from '#/components/agents/useProviderStatus'
 import { catalogLine, type CatalogViews, type ProviderCatalogView } from '#/agents/model-catalog'
 import { ModelEffortRow } from './ModelEffortRow'
 import { FieldMark, FieldProblem } from './FieldMark'
@@ -47,6 +51,8 @@ type Props = {
   onCheckAgain: () => void
   /** The credential button of the sign-in method the card shows, with its dialog. */
   credential: ReactNode
+  /** The credential version in use for each sign-in method, as the agent VM last said. */
+  inUse: CredentialsInPlace['version']
   /** Each provider's model list; this card's picker lists its own. */
   catalogs: CatalogViews
   /** Try again, inside its list after a failed read. */
@@ -67,6 +73,7 @@ export function ProviderCard({
   checking,
   onCheckAgain,
   credential,
+  inUse,
   catalogs,
   onRetry,
 }: Props) {
@@ -74,6 +81,15 @@ export function ProviderCard({
   const { setValue } = form
   const settings = form.watch(`providers.${provider}`)
   const pending = values.credentials[provider][settings.authentication]
+  const nowInUse = inUse[settings.authentication]
+  const own = pending?.kind === 'hold' ? pending.hold.hold_id : undefined
+  // Saving would replace or remove a credential another save put in use since this change was
+  // made. The draft's own hold in use is this page's save, applied before its answer was read.
+  const replacedElsewhere =
+    pending?.over !== undefined &&
+    nowInUse !== undefined &&
+    nowInUse !== pending.over &&
+    nowInUse !== own
   const noun = credentialNoun(provider, settings.authentication)
   const label = PROVIDER_LABEL[provider]
   const statusId = `${provider}-card-status`
@@ -206,6 +222,7 @@ export function ProviderCard({
             keys={[`credentials.${provider}.subscription`, `credentials.${provider}.api_key`]}
           />
           {pending?.kind === 'hold' && <Note>New {noun} · unsaved</Note>}
+          {replacedElsewhere && <Note>Changed in both places</Note>}
           {pending?.kind === 'remove' && (
             <Note>{noun === 'sign-in' ? 'Signs out on save' : 'Removed on save'}</Note>
           )}

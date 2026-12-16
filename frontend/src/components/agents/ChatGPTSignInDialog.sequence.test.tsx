@@ -33,7 +33,10 @@ import { POLL_MS, resetCodexQueue } from './useChatGPTSignIn'
  * 4. It then leaves no login pending that it was told of, unless a request about that login was
  *    lost, in which case the guest ends the login when its code expires.
  * 5. It never asks for a start the guest refuses for a login of its own that it has not yet
- *    ended, again unless a request about that login was lost.
+ *    ended, unless a poll or cancel of that login was lost. A lost start is no excuse: the same
+ *    start is sent again and finds its login.
+ * 6. It sends a start only while a dialog is open.
+ * 7. It never releases a sign-in twice, unless the first release's answer was lost.
  */
 
 function generator(seed: number) {
@@ -87,6 +90,8 @@ async function run(seed: number, steps: number) {
   const told = new Set<number>()
   const toldHeld = new Set<number>()
   const lost = new Set<number>()
+  // Logins a poll or cancel was lost for, which the dialog can't know it ended.
+  const lostEnding = new Set<number>()
   let used: CredentialHoldDto | undefined
 
   const loginOf = (body: Record<string, unknown>) => Number(String(body.login_id ?? '').slice(-12))
@@ -96,6 +101,9 @@ async function run(seed: number, steps: number) {
     if (path === RELEASE) {
       const hold = Number.parseInt(String(body.hold_id), 16)
       // `releaseCredential`: only a live hold is released.
+      if (holds.get(hold) === 'released' && !lostReleases.has(hold)) {
+        broken.push(`released sign-in ${hold} twice`)
+      }
       if (holds.get(hold) !== 'held') {
         return apiError('credential_hold_unavailable', 409)
       }
@@ -149,7 +157,7 @@ async function run(seed: number, steps: number) {
     }
     if (pending) {
       // `performPending`: a start while a login is pending is refused.
-      if (!lost.has(pending.login)) {
+      if (!lostEnding.has(pending.login)) {
         broken.push(`a start refused for its own login ${pending.login}`)
       }
 
@@ -176,16 +184,23 @@ async function run(seed: number, steps: number) {
     if (sent.path === RELEASE && used?.hold_id === sent.body.hold_id) {
       broken.push('released the sign-in it handed over')
     }
+    if (sent.body.action === 'start' && !screen.queryByRole('dialog')) {
+      broken.push('a start sent with no dialog open')
+    }
     out.push(sent)
 
     return sent.answer.promise
   })
 
-  /** The oldest request still out is answered, or its answer is lost before or after it applied. */
+  /**
+   * A request still out is answered, or its answer is lost before or after it applied: usually
+   * the oldest, sometimes another, since a release and a poll travel separately.
+   */
   function answer(
     how = pick(['answer', 'answer', 'answer', 'lost-before', 'lost-after'] as const),
   ) {
-    const next = out.shift()
+    const index = random() < 0.25 ? Math.floor(random() * out.length) : 0
+    const [next] = out.splice(index, 1)
     if (!next) {
       return
     }
@@ -219,6 +234,9 @@ async function run(seed: number, steps: number) {
     const login = sent.body.login_id === undefined ? pendingLogin : loginOf(sent.body)
     if (login !== undefined) {
       lost.add(login)
+      if (sent.body.action !== 'start') {
+        lostEnding.add(login)
+      }
     }
     if (sent.path === RELEASE) {
       lostReleases.add(Number.parseInt(String(sent.body.hold_id), 16))
@@ -245,7 +263,7 @@ async function run(seed: number, steps: number) {
   function Harness() {
     const [open, setOpen] = useState(true)
     if (!open) {
-      return <p>Closed</p>
+      return <button onClick={() => setOpen(true)}>Open</button>
     }
 
     return (
@@ -282,7 +300,8 @@ async function run(seed: number, steps: number) {
   let reached = 0
   try {
     await settle()
-    for (let step = 0; step < steps && screen.queryByRole('dialog'); step += 1) {
+    // A handed-over sign-in ends the run: the page's draft owns it from there.
+    for (let step = 0; step < steps && !used; step += 1) {
       reached = step + 1
       const event = pick([
         () => answer(),
@@ -300,6 +319,9 @@ async function run(seed: number, steps: number) {
         () => press('Use this sign-in'),
         () => press('Use this sign-in'),
         () => press('Close'),
+        // Reopened while the closed dialog's requests may still be out or queued.
+        () => press('Open'),
+        () => press('Open'),
       ])
       event()
       await settle(random() < 0.5 ? POLL_MS : 0)
@@ -334,7 +356,7 @@ async function run(seed: number, steps: number) {
   return reached
 }
 
-test('random sequences of polls, approvals, lost answers, cancels and closing keep the dialog’s four rules', async () => {
+test('random sequences of polls, approvals, lost answers, cancels and closing keep the dialog’s rules', async () => {
   const seeds = runs('frontend/chatgpt-sign-in')
   const executed = executedTuples('frontend/chatgpt-sign-in', 'default')
   try {

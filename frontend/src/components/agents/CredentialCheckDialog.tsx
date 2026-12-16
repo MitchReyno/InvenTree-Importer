@@ -4,6 +4,7 @@ import type { CredentialHoldDto } from '@invimport/contracts'
 import type { agentsClient } from '@invimport/contracts/client'
 import { Button, Dialog } from '#/components/ui'
 import { useWritesBlocked } from '#/context'
+import { useDraftHandle } from '#/lifecycle/useDraftHandle'
 import { isBoundaryBlock } from '#/lifecycle/write-gate'
 import { TextField } from '#/forms'
 import { color, space } from '#/theme/generated/tokens'
@@ -63,7 +64,9 @@ export function CredentialCheckDialog({
   const checking = state.phase === 'checking'
   const blocked = useWritesBlocked()
   const [typed, setTyped] = useState(false)
-  // After a restore the page's notice offers the discard; pasted text isn't dropped by a stray close.
+  // Text in the field is unsaved input: leaving asks first, and a restore waits for its discard.
+  const unsaved = useDraftHandle()
+  // After a restore the page's notice offers the discard; nothing here drops or hands on the text.
   const keepOpen = isBoundaryBlock(blocked) && typed
 
   function submit() {
@@ -101,7 +104,9 @@ export function CredentialCheckDialog({
           autoComplete="off"
           spellCheck={false}
           onChange={(event) => {
-            setTyped(event.target.value !== '')
+            const present = event.target.value !== ''
+            unsaved.set(present)
+            setTyped(present)
             edited()
           }}
         />
@@ -111,12 +116,16 @@ export function CredentialCheckDialog({
         )}
         {state.phase === 'problem' && <Bad role="alert">{state.text}</Bad>}
         <Actions>
-          {removable && <Button onClick={onRemove}>Remove {noun}</Button>}
+          {removable && (
+            <Button onClick={onRemove} disabled={keepOpen}>
+              Remove {noun}
+            </Button>
+          )}
           <Trailing>
             <Button onClick={onClose} disabled={keepOpen}>
               Cancel
             </Button>
-            <Button type="submit" variant="primary" disabled={checking}>
+            <Button type="submit" variant="primary" disabled={checking || keepOpen}>
               {action}
             </Button>
           </Trailing>

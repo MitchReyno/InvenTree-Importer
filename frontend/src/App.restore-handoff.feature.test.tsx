@@ -488,6 +488,8 @@ test('an open Claude subscription token dialog keeps entered token across a rest
     const tokenInput = within(dialog).getByLabelText('Subscription token')
     await user.type(tokenInput, 'sk-ant-oat01-abcdefghijklmnop')
     expect(tokenInput).toHaveValue('sk-ant-oat01-abcdefghijklmnop')
+    // The typed token alone holds the restore: nothing else on the page is unsaved.
+    expect(hasUnsavedDrafts()).toBe(true)
 
     server.setPhase('online', { history: restoredHistory })
     act(() => {
@@ -502,6 +504,7 @@ test('an open Claude subscription token dialog keeps entered token across a rest
     // Neither Close nor Cancel drops the pasted token while the restore's notice offers the discard.
     expect(within(dialog).getByRole('button', { name: 'Close' })).toBeDisabled()
     expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeDisabled()
+    expect(within(dialog).getByRole('button', { name: 'Check token' })).toBeDisabled()
 
     await user.click(discard)
     await waitFor(() =>

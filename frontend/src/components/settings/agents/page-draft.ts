@@ -27,8 +27,14 @@ export type HeldCredential = Pick<
   'hold_id' | 'checked_at' | 'expires_at' | 'model_count'
 >
 
-/** What the draft does to one sign-in method's credential when the page saves. */
-export type CredentialDraft = { kind: 'hold'; hold: HeldCredential } | { kind: 'remove' }
+/**
+ * What the draft does to one sign-in method's credential when the page saves. `over` is the
+ * version in use when the change was made (null for none, absent when the agent VM hadn't said),
+ * so a card can tell a credential since replaced elsewhere.
+ */
+export type CredentialDraft = ({ kind: 'hold'; hold: HeldCredential } | { kind: 'remove' }) & {
+  over?: string | null
+}
 
 export type CredentialKey = `credentials.${AgentProviderId}.${AgentCredentialMethod}`
 
@@ -330,6 +336,15 @@ export function changesSince(values: PageValues, sent: PageValues): ChangeKey[] 
   }
 
   return keys
+}
+
+/** The sign-in methods whose credential the draft replaces or removes. */
+export function changedCredentials(values: PageValues) {
+  return PROVIDERS.flatMap((provider) =>
+    METHODS.filter((method) => values.credentials[provider][method] !== null).map((method) =>
+      credentialKey(provider, method),
+    ),
+  )
 }
 
 /** The credentials the draft holds, which a discard or an abandoned page must release. */

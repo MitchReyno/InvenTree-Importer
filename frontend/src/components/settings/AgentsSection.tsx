@@ -238,6 +238,7 @@ export function AgentsSection({
       presence={PRESENCE_UNKNOWN}
       publish={publish}
       onSaved={readAfterSave}
+      onCredentialConflict={providerStatus.reread}
       onDirtyChange={onDirtyChange}
     >
       {(page) => subsections(page.saved)}

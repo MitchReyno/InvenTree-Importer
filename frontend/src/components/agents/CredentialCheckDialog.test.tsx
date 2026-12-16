@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react
 import { useState } from 'react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { CredentialHoldDto } from '@invimport/contracts'
+import { hasUnsavedDrafts } from '#/lifecycle/unsaved-drafts'
 import { createWriteGate } from '#/lifecycle/write-gate'
 import {
   apiError,
@@ -154,7 +155,26 @@ test('with none saved the checked credential is saved, not a replacement', async
   ).toBeInTheDocument()
 })
 
-test('a key checked by its shape alone says who checks it later', async () => {
+test('an OpenAI key is checked with OpenAI, as a Claude key is with Anthropic', async () => {
+  // The VM asks the provider's models endpoint for either key (`check` in
+  // intake-server/src/agents/shared-vm/credentials/api-key.ts).
+  checks.push(held(1, { provider: 'codex', model_count: 9 }))
+  open({ kind: { provider: 'codex', method: 'api_key' } })
+  paste(OPENAI_KEY)
+  press('Check key')
+
+  expect(
+    await screen.findByText(
+      '✓ The key works: 9 models. It replaces the saved key when you save the page.',
+    ),
+  ).toBeInTheDocument()
+  expect(sent()).toEqual([
+    { path: HOLDS, provider: 'codex', authentication: 'api_key', key: OPENAI_KEY },
+  ])
+})
+
+test('a hold the contract marks as checked by shape alone is not said to work', async () => {
+  // No check answers this today; the contract allows it, so the dialog never overstates it.
   checks.push(held(1, { provider: 'codex', checked: 'shape_only', model_count: null }))
   open({ kind: { provider: 'codex', method: 'api_key' } })
   paste(OPENAI_KEY)
@@ -165,9 +185,32 @@ test('a key checked by its shape alone says who checks it later', async () => {
       /^✓ The key has the right shape\. OpenAI checks it when a session first uses it\./,
     ),
   ).toBeInTheDocument()
-  expect(sent()).toEqual([
-    { path: HOLDS, provider: 'codex', authentication: 'api_key', key: OPENAI_KEY },
-  ])
+})
+
+test('text in the field is unsaved input until it is cleared, handed over or the dialog closes', async () => {
+  checks.push(held(1))
+  open()
+  expect(hasUnsavedDrafts()).toBe(false)
+  paste(KEY)
+  expect(hasUnsavedDrafts()).toBe(true)
+  paste('')
+  expect(hasUnsavedDrafts()).toBe(false)
+  paste(KEY)
+  press('Check key')
+  await screen.findByRole('button', { name: 'Use this key' })
+  expect(hasUnsavedDrafts()).toBe(true)
+  press('Use this key')
+
+  expect(used).toHaveBeenCalledTimes(1)
+  expect(hasUnsavedDrafts()).toBe(false)
+})
+
+test('closing with text in the field leaves no unsaved input behind', () => {
+  open()
+  paste(KEY)
+  press('Cancel')
+
+  expect(hasUnsavedDrafts()).toBe(false)
 })
 
 test('a key the provider refuses keeps the dialog open, offers no Use and holds nothing', async () => {

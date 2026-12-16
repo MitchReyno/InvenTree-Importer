@@ -61,8 +61,18 @@ export type KeyCardStatus = {
   refusedAt: string | null
 }
 
-/** Whether each sign-in method's credential is in place; undefined until the agent VM has said. */
-export type CredentialsInPlace = { subscription: boolean | undefined; api_key: boolean | undefined }
+/** The credential version in use for a sign-in method: null for none, undefined while unknown. */
+export type VersionInUse = string | null | undefined
+
+/**
+ * Whether each sign-in method's credential is in place, undefined until the agent VM has said,
+ * and which version of it is in use.
+ */
+export type CredentialsInPlace = {
+  subscription: boolean | undefined
+  api_key: boolean | undefined
+  version: { subscription: VersionInUse; api_key: VersionInUse }
+}
 
 /** The states that say a subscription sign-in is in place, and those that say none is. */
 const SUBSCRIPTION_IN_PLACE: Partial<Record<ProviderState, boolean>> = {
@@ -528,7 +538,11 @@ export function useProviderStatus(client: StatusSource) {
   /** What is in place for a provider, by the credentials the server has in use, else its status. */
   function inPlace(provider: AgentProviderId): CredentialsInPlace {
     if (query.isError || !read) {
-      return { subscription: undefined, api_key: undefined }
+      return {
+        subscription: undefined,
+        api_key: undefined,
+        version: { subscription: undefined, api_key: undefined },
+      }
     }
     const inUse = read.status.credentials?.[provider]
     const subscription =
@@ -536,7 +550,11 @@ export function useProviderStatus(client: StatusSource) {
         ? SUBSCRIPTION_IN_PLACE[read.status[provider].state]
         : inUse.subscription !== null
 
-    return { subscription, api_key: inUse ? inUse.api_key.version_id !== null : undefined }
+    return {
+      subscription,
+      api_key: inUse ? inUse.api_key.version_id !== null : undefined,
+      version: { subscription: inUse?.subscription, api_key: inUse?.api_key.version_id },
+    }
   }
 
   const claude = read?.status.claude
@@ -551,6 +569,8 @@ export function useProviderStatus(client: StatusSource) {
     checking: checking && fetching,
     checkAgain,
     signInChanged,
+    /** Reads the status again, as its polling would, without marking anything as changed. */
+    reread: () => void query.refetch(),
   }
 }
 

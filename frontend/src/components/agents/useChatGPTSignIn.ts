@@ -14,6 +14,8 @@ export const DEVICE_URL = 'https://auth.openai.com/codex/device'
  * The guest's Codex takes one action at a time and refuses a start while a login is pending, so
  * every dialog shares one queue. It outlives the dialog, because a closing dialog's final poll
  * and cancel run after it has gone, as one entry; a reopened dialog's start waits for them.
+ * An entry decides whether it is still wanted when its turn comes, not when it was queued: a
+ * start or poll of a dialog since closed sends nothing. Only an ending releases or cancels.
  */
 let codexQueue: Promise<unknown> = Promise.resolve()
 
@@ -85,6 +87,8 @@ export function useChatGPTSignIn({ client, inDraft }: Options) {
   // A start whose answer hasn't come; closing or a newer start leaves its login to be cancelled.
   const starting = useRef<object | null>(null)
   const offered = useRef<string | null>(null)
+  // Sign-ins a poll found held after its login stopped being shown, for that login's ending.
+  const heldUnseen = useRef(new Map<string, string>())
   const latest = useRef({ client, inDraft })
   useEffect(() => {
     latest.current = { client, inDraft }
@@ -119,25 +123,43 @@ export function useChatGPTSignIn({ client, inDraft }: Options) {
   }
 
   /**
+   * Sends a start, as its turn in the queue comes. The key is chosen then, so a start that ran
+   * out of time just before is sent again rather than met by its own pending login.
+   */
+  async function sendStart() {
+    const idempotencyKey = unansweredStart ?? crypto.randomUUID()
+    unansweredStart = null
+    try {
+      return await latest.current.client.codexHoldCommand({
+        action: 'start',
+        idempotency_key: idempotencyKey,
+      })
+    } catch (error) {
+      if (classifyCredentialFailure(error).kind === 'unknown') {
+        unansweredStart = idempotencyKey
+      }
+      throw error
+    }
+  }
+
+  /**
    * Ends a login no dialog shows any more, as one entry in the queue so no start runs between its
    * steps: a sign-in the last poll finds held is released, and a login still pending is cancelled.
    */
   function finish(loginId: string) {
     return queued(async () => {
-      try {
-        const last = await readStatus(loginId)
-        if (last.state === 'held') {
-          release(last.hold.hold_id)
+      const last = await readStatus(loginId).catch(() => null)
+      const held = last?.state === 'held' ? last.hold.hold_id : heldUnseen.current.get(loginId)
+      if (held !== undefined) {
+        release(held)
 
-          return
-        }
-        if (last.state !== 'pending') {
-          return
-        }
-      } catch {
-        // Whether it is still pending is unknown, so it is cancelled.
-        // TODO(#974): a sign-in this poll completed, with its answer lost, is held until it expires.
+        return
       }
+      if (last !== null && last.state !== 'pending') {
+        return
+      }
+      // Still pending, or unknown with no answer.
+      // TODO(#974): a sign-in this poll completed, with its answer lost, is held until it expires.
       await cancelLogin(loginId)
     })
   }
@@ -172,15 +194,13 @@ export function useChatGPTSignIn({ client, inDraft }: Options) {
     const mine = {}
     starting.current = mine
     setState({ phase: 'starting' })
-    const idempotencyKey = unansweredStart ?? crypto.randomUUID()
-    unansweredStart = null
     try {
       // One entry in the queue: a login nobody will see is cancelled before the next start runs.
       const started = await queued(async () => {
-        const answer = await latest.current.client.codexHoldCommand({
-          action: 'start',
-          idempotency_key: idempotencyKey,
-        })
+        if (starting.current !== mine) {
+          return null
+        }
+        const answer = await sendStart()
         const unseen =
           answer.state === 'pending' &&
           (starting.current !== mine || answer.verification_url !== DEVICE_URL)
@@ -190,7 +210,7 @@ export function useChatGPTSignIn({ client, inDraft }: Options) {
 
         return answer
       })
-      if (starting.current !== mine) {
+      if (started === null || starting.current !== mine) {
         // Closed meanwhile: nobody saw its code.
         return
       }
@@ -211,9 +231,6 @@ export function useChatGPTSignIn({ client, inDraft }: Options) {
       shown.current = started.login_id
       setState({ phase: 'pending', loginId: started.login_id, polling: true })
     } catch (error) {
-      if (classifyCredentialFailure(error).kind === 'unknown') {
-        unansweredStart = idempotencyKey
-      }
       if (starting.current !== mine) {
         return
       }
@@ -222,13 +239,19 @@ export function useChatGPTSignIn({ client, inDraft }: Options) {
     }
   }
 
-  /** One status poll of the shown login. Its answer is used only while that login is still shown. */
+  /** One status poll of the shown login, sent and used only while that login is still shown. */
   async function poll(loginId: string) {
     try {
-      const status = await queued(() => readStatus(loginId))
+      const status = await queued(() =>
+        shown.current === loginId ? readStatus(loginId) : Promise.resolve(null),
+      )
+      if (status === null) {
+        return
+      }
+      // A login no longer shown is its ending's to release or cancel.
       if (shown.current !== loginId) {
         if (status.state === 'held') {
-          release(status.hold.hold_id)
+          heldUnseen.current.set(loginId, status.hold.hold_id)
         }
 
         return

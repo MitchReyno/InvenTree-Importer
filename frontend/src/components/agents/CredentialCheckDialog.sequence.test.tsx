@@ -18,13 +18,14 @@ import { render } from '#/test/render'
 import { CredentialCheckDialog } from './CredentialCheckDialog'
 
 /*
- * Three rules, checked over random sequences of typing, checking, answers (accepted, refused,
+ * Four rules, checked over random sequences of typing, checking, answers (accepted, refused,
  * lost before or after the agent VM held the key), using and closing:
  *
  * 1. The hold the dialog hands over was made for the text in the field when Use was pressed.
  * 2. Once the dialog has closed and every answer has landed, each hold whose answer reached the
  *    dialog is the one handed over or has been released, and the one handed over is not released.
  * 3. One check key never carries two different texts.
+ * 4. It releases only a hold the server has, and never the same one twice.
  *
  * A hold whose answer was lost is the server's to expire unless the same text is checked again,
  * which the same check key then finds.
@@ -68,7 +69,15 @@ async function run(seed: number, steps: number) {
     const [call] = sentCalls({ mock: { calls: [request] } })
     const body = call?.body ?? {}
     if (call?.path === RELEASE) {
-      released.add(String(body.hold_id))
+      const id = String(body.hold_id)
+      // Only a live hold is released (`releaseLiveHold` in
+      // intake-server/src/agents/credentials/credential-holds.repository.ts).
+      if (!textOf.has(id) || released.has(id)) {
+        broken.push(`released hold ${id}, which the server doesn’t hold`)
+
+        return apiError('credential_hold_unavailable', 409)
+      }
+      released.add(id)
 
       return apiJson({ hold_id: body.hold_id, released: true })
     }
@@ -215,7 +224,7 @@ async function run(seed: number, steps: number) {
   return reached
 }
 
-test('random sequences of typing, checks, answers, Use and closing keep the dialog’s three rules', async () => {
+test('random sequences of typing, checks, answers, Use and closing keep the dialog’s rules', async () => {
   const seeds = runs('frontend/credential-check')
   const executed = executedTuples('frontend/credential-check', 'default')
   try {

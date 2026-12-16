@@ -51,17 +51,18 @@ let saved: AgentSettingsDto = fixtureSettings(listState)
 /** An in-memory agents client; the fake VM in `fake-runner.ts` answers the credential dialogs. */
 const agents = {
   settings: async () => saved,
-  saveSettings: async ({
-    expected_revision,
-    save_id: _saveId,
-    page_save: _page,
-    credentials,
-    ...fields
-  }: AgentSettingsUpdateDto) => {
+  saveSettings: async (input: AgentSettingsUpdateDto) => {
+    const {
+      expected_revision,
+      save_id: _saveId,
+      page_save: _page,
+      credentials: _credentials,
+      ...fields
+    } = input
     if (expected_revision !== saved.revision) {
       throw new IntakeRequestError(412, 'revision_conflict')
     }
-    fakeApplyCredentials(credentials)
+    fakeApplyCredentials(input)
     saved = { ...fields, revision: String(Number(expected_revision) + 1) }
     return saved
   },

@@ -788,8 +788,8 @@ describe('a credential a dialog checks waits in the page’s draft', () => {
 
     const openAiKey = (letter: string) => `sk-proj-${letter.repeat(24)}`
 
-    const shapeOnly = { provider: 'codex', checked: 'shape_only', model_count: null } as const
-    checks.push(held(1, shapeOnly), held(2, shapeOnly))
+    const openAi = { provider: 'codex', model_count: 9 } as const
+    checks.push(held(1, openAi), held(2, openAi))
     fireEvent.click(await row.findByRole('button', { name: 'Add API key…' }))
     // Nothing is in use, so there is nothing to remove.
     expect(screen.queryByRole('button', { name: 'Remove key' })).not.toBeInTheDocument()
@@ -806,6 +806,40 @@ describe('a credential a dialog checks waits in the page’s draft', () => {
     )
     await saved(() => expect(api.saveSettings).toHaveBeenCalledTimes(1))
     expect(savedCredentials(api)).toEqual({ codex: { api_key: { hold_id: holdId(2) } } })
+  })
+
+  test('a key replaced by another tab’s save is marked as changed in both places after the conflict', async () => {
+    const api = client()
+    const inUse = versionsInUse('saved')
+    api.providerStatus.mockResolvedValue(providerStatus({ credentials: inUse }))
+    await renderAgents(api)
+    fireEvent.click(
+      within(screen.getByRole('group', { name: 'Claude' })).getByRole('button', {
+        name: 'API key',
+      }),
+    )
+    const row = credentialRow('Claude')
+    checks.push(held(1))
+    fireEvent.click(await row.findByRole('button', { name: 'Replace API key…' }))
+    await useKey(API_KEY)
+    expect(row.queryByText('Changed in both places')).not.toBeInTheDocument()
+
+    // Another tab saved a key of its own: the settings moved on, and another version is in use.
+    const replaced = {
+      ...inUse,
+      claude: { ...inUse.claude, api_key: { ...inUse.claude.api_key, version_id: holdId(8) } },
+    }
+    api.providerStatus.mockResolvedValue(providerStatus({ credentials: replaced }))
+    api.settings.mockResolvedValue({ ...bothOn, revision: '8' })
+    api.saveSettings.mockRejectedValueOnce(new IntakeRequestError(412, 'revision_conflict'))
+    const readsBefore = api.providerStatus.mock.calls.length
+    await saved(() => expect(api.saveSettings).toHaveBeenCalledTimes(1))
+
+    expect(await row.findByText('Changed in both places')).toBeVisible()
+    // The held key stays in the draft, and the status was read once more, not afresh.
+    expect(row.getByText('New key · unsaved')).toBeVisible()
+    expect(refreshes(api).slice(readsBefore)).toEqual([false])
+    expect(sentCalls(send).map(({ path }) => path)).toEqual([HOLDS])
   })
 
   test('Remove in the token dialog is a draft change, which Save refuses while the provider is on', async () => {

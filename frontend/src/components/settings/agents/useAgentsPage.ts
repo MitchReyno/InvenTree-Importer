@@ -18,6 +18,7 @@ import {
   credentialOf,
   describeProblems,
   draftFields,
+  changedCredentials,
   heldCredentials,
   pageChanges,
   pageChangesAfter,
@@ -143,6 +144,8 @@ type Options = {
   publish: (settings: AgentSettingsDto) => void
   /** A save was confirmed, or may have applied; `changes` names what it changed. */
   onSaved: (changes: readonly ChangeKey[]) => void
+  /** A save met newer settings while the draft changes a credential, which may be newer too. */
+  onCredentialConflict: () => void
   /** Reports unsaved changes to the navigation guard, with how leaving asks about them. */
   onDirtyChange: (dirty: boolean, beforeLeave?: () => Promise<boolean | 'stay'>) => void
 }
@@ -158,6 +161,7 @@ export function useAgentsPage({
   presence,
   publish,
   onSaved,
+  onCredentialConflict,
   onDirtyChange,
 }: Options) {
   const mounted = useMountedRef()
@@ -479,6 +483,9 @@ export function useAgentsPage({
     unrebased.current = null
     setConflictUnread(false)
     publish(newer)
+    if (changedCredentials(form.getValues()).length > 0) {
+      onCredentialConflict()
+    }
     // Edits the newer settings already hold leave nothing to check or save.
     const left = pageChanges(rebased.values, fieldsOf(newer)).length > 0
     setBoth(left ? rebased.both : [])

@@ -8,6 +8,7 @@ import type {
   CredentialHoldDto,
   CredentialReleaseDto,
 } from '@invimport/contracts'
+import { checkAgentSettingsPage, type CredentialFacts } from '@invimport/contracts'
 import { IntakeRequestError } from '@invimport/contracts/client'
 
 type InUse = { version: string; at: string } | null
@@ -126,7 +127,6 @@ const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 function hold(
   provider: AgentProviderId,
   authentication: AgentCredentialMethod,
-  checked: CredentialHoldDto['checked'],
   modelCount: number | null,
 ): CredentialHoldDto {
   fakeVm.made += 1
@@ -137,7 +137,8 @@ function hold(
     authentication,
     checked_at: new Date(now).toISOString(),
     expires_at: new Date(now + HOLD_MS).toISOString(),
-    checked,
+    // Every check today asks the provider (`checked: 'provider'` in the same file).
+    checked: 'provider',
     model_count: modelCount,
   }
   fakeVm.holds.set(made.hold_id, made)
@@ -149,19 +150,14 @@ function hold(
 export const fakeCredentialCommands = {
   checkCredential: async (input: CredentialCheckDto) => {
     const text = 'token' in input ? input.token : input.key
-    // Only Claude's credentials are checked with their provider before a session uses them.
-    const byProvider = input.provider === 'claude'
-    await delay(byProvider ? CHECK_MS : COMMAND_MS)
+    await delay(CHECK_MS)
+    // The VM asks the provider's models endpoint for every pasted credential, and one it refuses
+    // is never held (`check` in intake-server/src/agents/shared-vm/credentials/api-key.ts).
     if (text.includes('refused')) {
       throw new IntakeRequestError(422, 'credential_refused')
     }
 
-    return hold(
-      input.provider,
-      input.authentication,
-      byProvider ? 'provider' : 'shape_only',
-      byProvider ? 14 : null,
-    )
+    return hold(input.provider, input.authentication, input.provider === 'claude' ? 14 : 9)
   },
   releaseCredential: async (input: CredentialReleaseDto) => {
     await delay(COMMAND_MS)
@@ -173,7 +169,14 @@ export const fakeCredentialCommands = {
   },
   codexHoldCommand: async (input: CodexHoldCommandDto) => {
     await delay(COMMAND_MS)
+    // The guest takes one login at a time and acts only on the login a command names
+    // (`performPending` in intake-server/src/agents/shared-vm/credentials/codex-login.ts).
+    const named = input.action === 'cancel' ? input.login_id : null
+    if (fakeVm.login !== null && fakeVm.login.id !== named) {
+      throw new IntakeRequestError(503, 'credential_unavailable')
+    }
     if (input.action === 'cancel') {
+      // A cancel that finds no login has what it asked for (`codexAcknowledgement`).
       fakeVm.login = null
 
       return { state: 'disconnected' as const, login_id: input.login_id }
@@ -186,10 +189,15 @@ export const fakeCredentialCommands = {
   codexHoldStatus: async (input: CodexHoldPollDto) => {
     await delay(COMMAND_MS)
     const login = fakeVm.login
-    if (login?.id !== input.login_id) {
+    if (login === null) {
+      // No login is pending, which the poll route answers as disconnected (`perform`).
       return { state: 'disconnected' as const }
     }
+    if (login.id !== input.login_id) {
+      throw new IntakeRequestError(503, 'credential_unavailable')
+    }
     login.polls += 1
+    // Staged: nobody approves the code in ChatGPT here, so the fixture approves it by the third poll.
     if (login.polls < 3) {
       return {
         state: 'pending' as const,
@@ -200,15 +208,39 @@ export const fakeCredentialCommands = {
     }
     fakeVm.login = null
 
-    return { state: 'held' as const, hold: hold('codex', 'subscription', 'provider', null) }
+    return { state: 'held' as const, hold: hold('codex', 'subscription', null) }
   },
 }
 
-/** A page save puts its held credentials in use and removes those it names, as the server does. */
-export function fakeApplyCredentials(changes: AgentSettingsUpdateDto['credentials']) {
-  for (const provider of ['claude', 'codex'] as const) {
-    for (const method of ['subscription', 'api_key'] as const) {
-      const change = changes?.[provider]?.[method]
+const PROVIDERS = ['claude', 'codex'] as const
+const METHODS = ['subscription', 'api_key'] as const
+
+/** What the fake VM has in use and holds, as the page check asks (`pageFacts` in agent-page.service.ts). */
+const vmFacts: CredentialFacts = {
+  presence: (provider, method) => (fakeVm.inUse[provider][method] ? 'present' : 'missing'),
+  hold: (provider, method, id) => {
+    const held = fakeVm.holds.get(id)
+    if (held?.provider !== provider || held.authentication !== method) {
+      return 'invalid'
+    }
+
+    return Date.parse(held.expires_at) > Date.now() ? 'held' : 'expired'
+  },
+}
+
+/**
+ * A page save's credential changes, as the server makes them: the whole page is checked first
+ * and nothing changes when it is refused (`validatePage`, then `applyCredentialChanges`, in
+ * intake-server/src/agents/agent-page.service.ts).
+ */
+export function fakeApplyCredentials(input: AgentSettingsUpdateDto) {
+  const problems = checkAgentSettingsPage(input, vmFacts)
+  if (problems.length > 0) {
+    throw new IntakeRequestError(422, 'invalid_agent_settings', undefined, undefined, problems)
+  }
+  for (const provider of PROVIDERS) {
+    for (const method of METHODS) {
+      const change = input.credentials?.[provider]?.[method]
       if (!change) {
         continue
       }
@@ -216,10 +248,7 @@ export function fakeApplyCredentials(changes: AgentSettingsUpdateDto['credential
         fakeVm.inUse[provider][method] = null
         continue
       }
-      if (!fakeVm.holds.delete(change.hold_id)) {
-        const problem = { field: `credentials.${provider}.${method}`, code: 'invalid_hold' } as const
-        throw new IntakeRequestError(422, 'invalid_agent_settings', undefined, undefined, [problem])
-      }
+      fakeVm.holds.delete(change.hold_id)
       fakeVm.inUse[provider][method] = { version: change.hold_id, at: new Date().toISOString() }
       if (provider === 'codex' && method === 'subscription') {
         // Like the real VM, a sign-in forgets the last check, so the next reads say checking.
