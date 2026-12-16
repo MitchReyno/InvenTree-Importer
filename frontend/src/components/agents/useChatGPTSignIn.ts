@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { CredentialHoldDto } from '@invimport/contracts'
+import type { CodexHoldStatusDto, CredentialHoldDto } from '@invimport/contracts'
 import type { agentsClient } from '@invimport/contracts/client'
 import {
   classifyCredentialFailure,
@@ -32,10 +32,44 @@ let codexQueue: Promise<unknown> = Promise.resolve()
  */
 let unansweredStart: string | null = null
 
+/** How often, and how many times, a call the worker refused as busy is sent again. */
+export const BUSY_RETRY_MS = 2000
+export const BUSY_RETRIES = 15
+
+/**
+ * A login whose ending the worker refused as busy for the whole wait, so the guest still has it
+ * pending. The next start ends it first, since the guest refuses a start while it is pending.
+ */
+let unended: string | null = null
+
 /** Gives tests a fresh queue, so a call one test leaves pending can't hold up the next. */
 export function resetCodexQueue() {
   codexQueue = Promise.resolve()
   unansweredStart = null
+  unended = null
+}
+
+function refusedBusy(error: unknown) {
+  const failure = classifyCredentialFailure(error)
+
+  return failure.kind === 'refused' && failure.code === 'credential_busy'
+}
+
+/**
+ * Sends a call again while the worker refuses it as busy with another Codex command: such a
+ * refusal reached no guest, so the call is still owed. Any other outcome is the call's own.
+ */
+async function whenFree<T>(call: () => Promise<T>): Promise<T> {
+  for (let retries = 0; ; retries += 1) {
+    try {
+      return await call()
+    } catch (error) {
+      if (!refusedBusy(error) || retries === BUSY_RETRIES) {
+        throw error
+      }
+      await new Promise((resolve) => setTimeout(resolve, BUSY_RETRY_MS))
+    }
+  }
 }
 
 function queued<T>(call: () => Promise<T>): Promise<T> {
@@ -121,15 +155,24 @@ export function useChatGPTSignIn({ client, inDraft }: Options) {
     })
   }
 
-  /** Cancels a login. Whether the answer comes or not, the guest ends it when its code expires. */
-  function cancelLogin(loginId: string) {
-    return latest.current.client
-      .codexHoldCommand({
-        action: 'cancel',
-        idempotency_key: crypto.randomUUID(),
-        login_id: loginId,
-      })
-      .catch(() => undefined)
+  /**
+   * Cancels a login. A cancel with no answer is left: the guest ends the login when its code
+   * expires. One the worker stayed too busy to take is kept for the next start to end.
+   */
+  async function cancelLogin(loginId: string) {
+    try {
+      await whenFree(() =>
+        latest.current.client.codexHoldCommand({
+          action: 'cancel',
+          idempotency_key: crypto.randomUUID(),
+          login_id: loginId,
+        }),
+      )
+    } catch (error) {
+      if (refusedBusy(error)) {
+        unended = loginId
+      }
+    }
   }
 
   /**
@@ -153,26 +196,43 @@ export function useChatGPTSignIn({ client, inDraft }: Options) {
     }
   }
 
+  /** A login's last poll, or null when it got no answer. */
+  async function lastStatus(loginId: string): Promise<CodexHoldStatusDto | 'busy' | null> {
+    try {
+      return await whenFree(() => readStatus(loginId))
+    } catch (error) {
+      return refusedBusy(error) ? 'busy' : null
+    }
+  }
+
+  /** Ends a login: a sign-in its last poll finds held is released, one still pending cancelled. */
+  async function end(loginId: string) {
+    const last = await lastStatus(loginId)
+    if (last === 'busy') {
+      unended = loginId
+
+      return
+    }
+    const held = last?.state === 'held' ? last.hold.hold_id : heldUnseen.current.get(loginId)
+    if (held !== undefined) {
+      release(held)
+
+      return
+    }
+    if (last !== null && last.state !== 'pending') {
+      return
+    }
+    // Still pending, or unknown with no answer.
+    // TODO(#974): a sign-in this poll completed, with its answer lost, is held until it expires.
+    await cancelLogin(loginId)
+  }
+
   /**
    * Ends a login no dialog shows any more, as one entry in the queue so no start runs between its
-   * steps: a sign-in the last poll finds held is released, and a login still pending is cancelled.
+   * steps.
    */
   function finish(loginId: string) {
-    return queued(async () => {
-      const last = await readStatus(loginId).catch(() => null)
-      const held = last?.state === 'held' ? last.hold.hold_id : heldUnseen.current.get(loginId)
-      if (held !== undefined) {
-        release(held)
-
-        return
-      }
-      if (last !== null && last.state !== 'pending') {
-        return
-      }
-      // Still pending, or unknown with no answer.
-      // TODO(#974): a sign-in this poll completed, with its answer lost, is held until it expires.
-      await cancelLogin(loginId)
-    })
+    return queued(() => end(loginId))
   }
 
   // Syncs the agent VM's device sign-in with the dialog: opening starts a login, and closing ends
@@ -210,6 +270,11 @@ export function useChatGPTSignIn({ client, inDraft }: Options) {
       const started = await queued(async () => {
         if (starting.current !== mine) {
           return null
+        }
+        if (unended !== null) {
+          const left = unended
+          unended = null
+          await end(left)
         }
         const answer = await sendStart()
         const unseen =

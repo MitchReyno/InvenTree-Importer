@@ -59,6 +59,9 @@ async function run(seed: number, steps: number) {
   const textOf = new Map<string, string>()
   const reached = new Set<string>()
   const released = new Set<string>()
+  // The key of each text's check whose outcome the dialog was never told: while the dialog is
+  // open that text is the same check, so a hold it made is found, not doubled.
+  const owed = new Map<string, string>()
   let used: { hold: CredentialHoldDto; field: string } | undefined
 
   const send = vi.fn<typeof fetch>(async (...request) => {
@@ -82,6 +85,12 @@ async function run(seed: number, steps: number) {
       broken.push('one check key carried two texts')
     }
     textOfKey.set(key, text)
+    if (pending.some((other) => other.text === text)) {
+      broken.push('the same text checked twice at once')
+    }
+    if (owed.has(text) && owed.get(text) !== key) {
+      broken.push('text whose check got no answer sent as a new check')
+    }
     const answer = deferred<Response>()
     pending.push({ body, text, answer })
 
@@ -142,7 +151,9 @@ async function run(seed: number, steps: number) {
       return
     }
     log.push(`answer ${how}`)
+    const key = String(next.body.idempotency_key)
     if (how === 'lost-before') {
+      owed.set(next.text, key)
       next.answer.reject(new TypeError('network_failed'))
 
       return
@@ -169,9 +180,14 @@ async function run(seed: number, steps: number) {
       vm.loseAnswer(String(next.body.idempotency_key))
     }
     if (how === 'lost-after' || how === 'lost-unkept') {
+      owed.set(next.text, key)
       next.answer.reject(new TypeError('network_failed'))
 
       return
+    }
+    // A busy worker says nothing of an earlier attempt; any other answer settles the check.
+    if (how !== 'busy') {
+      owed.delete(next.text)
     }
     if (body) {
       reached.add(body.hold_id)

@@ -179,6 +179,13 @@ export function ProviderCard({
                       : `The ${noun} is removed when you save the page. Until then sessions keep using it.`}
                   </p>
                 )}
+                {bothPlaces.map((method) => (
+                  <p key={method}>
+                    {NOUN_TITLE[credentialNoun(provider, method)]} changed in both places: it was
+                    also changed somewhere else, such as another tab, after the change waiting here
+                    was made. Saving the page puts this page’s change in use over that one.
+                  </p>
+                ))}
                 <SignInFacts
                   status={pill.word}
                   savedAt={byKey ? keyStatus.savedAt : status.savedAt}
@@ -225,7 +232,7 @@ export function ProviderCard({
           <FieldProblem
             keys={[`credentials.${provider}.subscription`, `credentials.${provider}.api_key`]}
           />
-          {pending?.kind === 'hold' && <Note>New {noun} · unsaved</Note>}
+          {/* Before the draft's own note, which a narrow card cuts first. */}
           {bothPlaces.map((method) => (
             <Note key={method}>
               {method === settings.authentication
@@ -233,6 +240,7 @@ export function ProviderCard({
                 : `${NOUN_TITLE[credentialNoun(provider, method)]} changed in both places`}
             </Note>
           ))}
+          {pending?.kind === 'hold' && <Note>New {noun} · unsaved</Note>}
           {pending?.kind === 'remove' && (
             <Note>{noun === 'sign-in' ? 'Signs out on save' : 'Removed on save'}</Note>
           )}

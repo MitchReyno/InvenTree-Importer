@@ -17,7 +17,7 @@ type Props = {
   method: AgentCredentialMethod
   /** The agent VM has a credential of this method in use. */
   saved: boolean
-  /** This profile runs agents on the host, where credentials live outside the app. */
+  /** The profile ran agents on the host, where credentials live outside the app, when it opened. */
   host: boolean
   onUse: (hold: CredentialHoldDto) => void
   onRemove: () => void

@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
-import { useState } from 'react'
+import { StrictMode, useState } from 'react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { CredentialHoldDto } from '@invimport/contracts'
 import { hasUnsavedDrafts } from '#/lifecycle/unsaved-drafts'
@@ -409,6 +409,63 @@ test('a resent check refused before its receipt could be read stays the same che
     .map(({ body }) => body?.idempotency_key)
   expect(keys[1]).toBe(keys[0])
   expect(keys[2]).toBe(keys[0])
+})
+
+test('text edited and put back while its check is out is not checked a second time', async () => {
+  const first = deferred<Response>()
+  checks.push(first.promise)
+  open()
+  paste(KEY)
+  press('Check key')
+  paste(`${KEY}x`)
+  paste(KEY)
+  press('Check key')
+  await act(async () => first.resolve(held(1)))
+
+  // The one check's answer is the one offered: nothing was sent twice or released.
+  expect(await screen.findByRole('button', { name: 'Use this key' })).toBeVisible()
+  expect(sentCalls(send).map(({ path }) => path)).toEqual([HOLDS])
+})
+
+test('a check that got no answer while its text was edited is the same check once the text is back', async () => {
+  const first = deferred<Response>()
+  checks.push(first.promise, held(1))
+  open()
+  paste(KEY)
+  press('Check key')
+  paste(`${KEY}x`)
+  // Lost while the field held other text, so nobody was told.
+  await act(async () => first.reject(new TypeError('network_failed')))
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  paste(KEY)
+  press('Check key')
+  await screen.findByRole('button', { name: 'Use this key' })
+
+  const keys = sentCalls(send)
+    .filter(({ path }) => path === HOLDS)
+    .map(({ body }) => body?.idempotency_key)
+  expect(keys).toHaveLength(2)
+  expect(keys[1]).toBe(keys[0])
+})
+
+test('mounted twice, as React does in development, a check with no answer is still the same check', async () => {
+  checks.push(new TypeError('network_failed'), held(1))
+  used.mockReset()
+  render(
+    <StrictMode>
+      <Harness />
+    </StrictMode>,
+  )
+  paste(KEY)
+  press('Check key')
+  await screen.findByRole('alert')
+  press('Check again')
+  await screen.findByRole('button', { name: 'Use this key' })
+
+  const keys = sentCalls(send)
+    .filter(({ path }) => path === HOLDS)
+    .map(({ body }) => body?.idempotency_key)
+  expect(keys[1]).toBe(keys[0])
 })
 
 test('a refused check is not sent again as the same check', async () => {

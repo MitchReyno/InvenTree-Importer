@@ -21,7 +21,7 @@ import {
 import { deferred } from '#/test/deferred'
 import { render } from '#/test/render'
 import { ChatGPTSignInDialog } from './ChatGPTSignInDialog'
-import { POLL_MS, resetCodexQueue } from './useChatGPTSignIn'
+import { BUSY_RETRIES, BUSY_RETRY_MS, POLL_MS, resetCodexQueue } from './useChatGPTSignIn'
 
 type Reply = Response | Promise<Response> | Error
 
@@ -30,6 +30,8 @@ const send = vi.fn<typeof fetch>()
 /** Answers to each start and each status poll, in order. A poll with none stays pending. */
 let starts: Reply[] = []
 let polls: Reply[] = []
+/** Answers to each cancel, in order. A cancel with none is taken. */
+let cancels: Reply[] = []
 
 function taken(reply: Reply | undefined) {
   if (reply instanceof Error) {
@@ -44,6 +46,7 @@ beforeEach(() => {
   resetCodexQueue()
   starts = []
   polls = []
+  cancels = []
   send.mockReset()
   send.mockImplementation(async (...request) => {
     const [call] = sentCalls({ mock: { calls: [request] } })
@@ -55,7 +58,7 @@ beforeEach(() => {
       return taken(polls.shift()) ?? codexPending(Number(String(body.login_id).slice(-12)))
     }
     if (call?.path === CODEX_HOLDS && body.action === 'cancel') {
-      return apiJson({ state: 'disconnected', login_id: body.login_id })
+      return taken(cancels.shift()) ?? apiJson({ state: 'disconnected', login_id: body.login_id })
     }
     const started = taken(starts.shift())
     if (!started) {
@@ -452,6 +455,52 @@ test('a new code asked for straight after Cancel sign-in waits for that login to
 
   expect(screen.getByLabelText('Sign-in code')).toHaveTextContent('TEST-CODE')
   expect(sent()).toEqual(['start', 'poll 1', 'poll 1', 'cancel 1', 'start', 'poll 2'])
+})
+
+test('an ending the worker is too busy to take is sent again before the next start', async () => {
+  // The worker refuses a command while it runs another for Codex, before any guest sees it
+  // (`perform` in intake-server/src/agents/credentials/credential-command-channel.ts).
+  const busy = () => apiError('credential_busy', 409)
+
+  starts.push(codexStarted(1), codexStarted(2))
+  await open()
+  polls.push(busy(), busy())
+  cancels.push(busy())
+  press('Cancel sign-in')
+  press('Get a new code')
+  await tick()
+
+  // Still ending the first login: no start has gone out.
+  expect(sent()).toEqual(['start', 'poll 1', 'poll 1'])
+  await tick(BUSY_RETRY_MS * 3)
+
+  expect(screen.getByLabelText('Sign-in code')).toHaveTextContent('TEST-CODE')
+  expect(sent()).toEqual([
+    'start',
+    'poll 1',
+    'poll 1',
+    'poll 1',
+    'poll 1',
+    'cancel 1',
+    'cancel 1',
+    'start',
+    'poll 2',
+  ])
+})
+
+test('a login the worker stayed too busy to end is ended by the next start first', async () => {
+  starts.push(codexStarted(1), codexStarted(2))
+  await open()
+  send.mockClear()
+  polls.push(...Array.from({ length: BUSY_RETRIES + 1 }, () => apiError('credential_busy', 409)))
+  press('Cancel sign-in')
+  await tick(BUSY_RETRY_MS * (BUSY_RETRIES + 1))
+  expect(sent()).toEqual(Array.from({ length: BUSY_RETRIES + 1 }, () => 'poll 1'))
+
+  send.mockClear()
+  press('Get a new code')
+  await tick()
+  expect(sent()).toEqual(['poll 1', 'cancel 1', 'start', 'poll 2'])
 })
 
 test('a start with no answer is sent again as the same start, so a login it did begin is found', async () => {

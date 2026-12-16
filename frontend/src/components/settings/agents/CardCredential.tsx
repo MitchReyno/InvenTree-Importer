@@ -15,9 +15,15 @@ type Props = {
   client: ReturnType<typeof agentsClient>
   provider: AgentProviderId
   inPlace: CredentialsInPlace
-  /** This profile runs agents on the host, where credentials live outside the app. */
-  host: boolean
+  /**
+   * This profile runs agents on the host, where credentials live outside the app. Undefined
+   * until the status has said which kind of profile this is.
+   */
+  host: boolean | undefined
 }
+
+/** A dialog a card has open: its sign-in method, and the kind of profile it was opened on. */
+type Opened = { method: AgentCredentialMethod; host: boolean }
 
 /** The button's label when one is in place and stays, and when the card has none to keep. */
 const LABEL = {
@@ -36,15 +42,29 @@ export function CardCredential({ client, provider, inPlace, host }: Props) {
   const page = useAgentsPageDraft()
   const method = page.form.watch(`providers.${provider}.authentication`)
   const draft: CredentialDraft | null = page.values.credentials[provider][method]
-  // The sign-in method the open dialog was opened for. Only closing it, or using what it
-  // checked, ends the dialog: a status read that changes the button leaves it open.
-  const [opened, setOpened] = useState<AgentCredentialMethod | null>(null)
+  // Only closing the open dialog, or using what it checked, ends it: a status read that changes
+  // the button leaves it open, and it stays the kind of dialog it was opened as.
+  const [opened, setOpened] = useState<Opened | null>(null)
   const saved = inPlace[method] === true
   // What the page would leave in place if it saved now.
   const kept = draft ? draft.kind === 'hold' : saved
   const label = LABEL[`${provider}.${method}`][kept ? 'replace' : 'add']
   // A ChatGPT sign-in in place is signed out before another account signs in.
-  const signsOut = provider === 'codex' && method === 'subscription' && saved && draft === null
+  const signsOut =
+    host === false && provider === 'codex' && method === 'subscription' && saved && draft === null
+  const hostLabel = method === 'api_key' ? 'API key…' : 'Sign-in…'
+
+  function press() {
+    if (host === undefined) {
+      return
+    }
+    if (signsOut) {
+      remove(method)
+
+      return
+    }
+    setOpened({ method, host })
+  }
 
   /** The version in use as this change is made, for the card to tell a later change elsewhere. */
   function seenNow(changed: AgentCredentialMethod) {
@@ -70,28 +90,28 @@ export function CardCredential({ client, provider, inPlace, host }: Props) {
 
   return (
     <>
-      {host && (
-        <Button onClick={() => setOpened(method)}>
-          {method === 'api_key' ? 'API key…' : 'Sign-in…'}
-        </Button>
-      )}
-      {!host && signsOut && <Button onClick={() => remove(method)}>Sign out</Button>}
-      {!host && !signsOut && (
-        <Button variant={kept ? 'secondary' : 'primary'} onClick={() => setOpened(method)}>
-          {label}
-        </Button>
-      )}
+      {/* One button whatever it does, so a dialog that outlives its label returns focus to it. */}
+      <Button
+        variant={host === true || signsOut || kept ? 'secondary' : 'primary'}
+        // Which dialog it opens isn't known until the status says what kind of profile this is.
+        disabledReason={host === undefined ? 'Waiting for the sign-in status.' : undefined}
+        reasonDisplay="quiet"
+        onClick={press}
+      >
+        {host === true && hostLabel}
+        {host !== true && (signsOut ? 'Sign out' : label)}
+      </Button>
       {opened && (
         <CardCredentialDialog
           // Its check belongs to one method.
-          key={opened}
+          key={opened.method}
           client={client}
           provider={provider}
-          method={opened}
-          saved={inPlace[opened] === true}
-          host={host}
-          onUse={(hold) => use(opened, hold)}
-          onRemove={() => remove(opened)}
+          method={opened.method}
+          saved={inPlace[opened.method] === true}
+          host={opened.host}
+          onUse={(hold) => use(opened.method, hold)}
+          onRemove={() => remove(opened.method)}
           onClose={() => setOpened(null)}
         />
       )}

@@ -418,12 +418,30 @@ export function useProviderStatus(client: StatusSource) {
     state?: KnownState,
     { late = false }: { late?: boolean } = {},
   ) {
+    changed([provider], state, late)
+  }
+
+  /**
+   * A save put credentials in use or removed them. One fresh read answers for every provider, so
+   * the save's providers share it: a read each would have the VM check twice at once.
+   */
+  function credentialsSaved(providers: readonly AgentProviderId[]) {
+    if (providers.length > 0) {
+      changed(providers)
+    }
+  }
+
+  /** Marks each provider's sign-in as changed and sends the one fresh read they wait for. */
+  function changed(providers: readonly AgentProviderId[], state?: KnownState, late = false) {
     const freshAt = nextFresh()
     updateSettling((current) => {
-      // A late answer to an older change restarts the wait but keeps a newer confirmation.
-      const kept = late ? current.changes[provider]?.state : state
-      const change = { at: Date.now(), state: kept, freshAt, settled: false }
-      return { ...current, changes: { ...current.changes, [provider]: change } }
+      const changes = { ...current.changes }
+      for (const provider of providers) {
+        // A late answer to an older change restarts the wait but keeps a newer confirmation.
+        const kept = late ? current.changes[provider]?.state : state
+        changes[provider] = { at: Date.now(), state: kept, freshAt, settled: false }
+      }
+      return { ...current, changes }
     })
     void readAfresh(freshAt)
   }
@@ -564,11 +582,15 @@ export function useProviderStatus(client: StatusSource) {
     codex: cardStatus('codex'),
     keys: { claude: keyStatus('claude'), codex: keyStatus('codex') },
     inPlace: { claude: inPlace('claude'), codex: inPlace('codex') },
-    /** This profile has no agent VM: its agents run on the host. */
-    noVm: claude?.state === 'unknown' && claude.reason === 'not_configured',
+    /**
+     * This profile has no agent VM: its agents run on the host. Unknown until a status read has
+     * answered, and then kept from the last one that did.
+     */
+    noVm: claude ? claude.state === 'unknown' && claude.reason === 'not_configured' : undefined,
     checking: checking && fetching,
     checkAgain,
     signInChanged,
+    credentialsSaved,
     /** Reads the status again, as its polling would, without marking anything as changed. */
     reread: () => void query.refetch(),
   }

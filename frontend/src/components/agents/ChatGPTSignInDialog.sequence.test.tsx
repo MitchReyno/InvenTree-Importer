@@ -186,8 +186,10 @@ async function run(seed: number, steps: number) {
 
       return
     }
-    if (!response.ok) {
-      // A refused poll or cancel leaves its login as it was.
+    // A busy worker's refusal of a poll or cancel reached no guest, and the dialog is to send
+    // it again: its login is not excused. Any other refusal leaves the login as it was.
+    const owed = how === 'busy' && next.body.action !== 'start'
+    if (!response.ok && !owed) {
       noteLost(next, known)
     }
     const body: unknown = await response.clone().json()

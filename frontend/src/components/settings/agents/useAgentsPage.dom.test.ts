@@ -27,8 +27,10 @@ import { useAgentsPage } from './useAgentsPage'
  *    saved in time" is said only of a hold the draft still names.
  * 4. Save the rest is offered only for a page the server takes without the credential that ran
  *    out: the save it sends is never refused as an invalid page.
- * 5. No other tab changes a credential here, so the draft's key is never one "changed in both
- *    places": what this page's own saves put in use, settled or not, is accounted for.
+ * 5. Until another tab changes the key, the draft's key is never one "changed in both places":
+ *    what this page's own saves put in use, settled or not, is accounted for.
+ * 6. Once another tab has replaced or removed the key, and each of this page's saves of it has
+ *    settled, the draft is marked exactly when saving it would overwrite what that tab did.
  */
 
 const claude = { provider: 'claude', authentication: 'subscription', model: 'opus' } as const

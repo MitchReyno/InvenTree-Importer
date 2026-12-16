@@ -148,9 +148,7 @@ export function AgentsSection({
           changes.includes(`providers.${provider}.authentication`),
       ),
     )
-    for (const provider of credentialChanged) {
-      providerStatus.signInChanged(provider)
-    }
+    providerStatus.credentialsSaved(credentialChanged)
   }
 
   /** Publishes settings a save or read confirmed, never over newer ones already known. */

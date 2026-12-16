@@ -31,12 +31,12 @@ export function useCredentialCheck({ client, kind, inDraft }: Options) {
   const [state, setState] = useState<CheckState>({ phase: 'idle' })
   // The attempt whose answer the dialog still wants; an edit, a newer check or closing drops it.
   const wanted = useRef<Attempt | null>(null)
-  // An attempt whose outcome isn't known: the same text is sent again as the same check, so a
-  // credential it may have held comes back instead of a second one being held.
-  // TODO(#974): other text, or closing, leaves a hold that attempt made until it expires.
-  const unanswered = useRef<Attempt | null>(null)
-  // The attempt whose request is out.
-  const inFlight = useRef<Attempt | null>(null)
+  // Attempts whose outcome isn't known, by their text: the same text is sent again as the same
+  // check, so a credential it may have held comes back instead of a second one being held.
+  // TODO(#974): closing leaves a hold such an attempt made until it expires.
+  const unanswered = useRef(new Map<string, Attempt>())
+  // Attempts whose request is out, by their text.
+  const out = useRef(new Map<string, Attempt>())
   // The hold the dialog offers and has not handed over.
   const offered = useRef<string | null>(null)
   const latest = useRef({ client, inDraft })
@@ -66,14 +66,17 @@ export function useCredentialCheck({ client, kind, inDraft }: Options) {
   useEffect(
     () => () => {
       wanted.current = null
-      unanswered.current = null
+      unanswered.current.clear()
       dropOffered()
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once, on close; reads refs only
     [],
   )
 
-  /** The text changed: what was checked or is being checked is no longer what would be used. */
+  /**
+   * The text changed: what was checked or is being checked is no longer what would be used. The
+   * checks themselves stay known (`out`, `unanswered`), so the same text is never a second check.
+   */
   function edited() {
     wanted.current = null
     dropOffered()
@@ -81,8 +84,14 @@ export function useCredentialCheck({ client, kind, inDraft }: Options) {
   }
 
   async function check(pasted: string) {
-    if (inFlight.current !== null && inFlight.current === wanted.current) {
-      // A second press while the same check is out.
+    const running = out.current.get(pasted)
+    if (running) {
+      // This text's check is still out, pressed twice or edited and put back: its answer is used.
+      if (wanted.current !== running) {
+        wanted.current = running
+        setState({ phase: 'checking' })
+      }
+
       return
     }
     dropOffered()
@@ -93,11 +102,11 @@ export function useCredentialCheck({ client, kind, inDraft }: Options) {
 
       return
     }
-    const earlier = unanswered.current?.pasted === pasted ? unanswered.current : null
+    const earlier = unanswered.current.get(pasted) ?? null
     const attempt: Attempt = earlier ?? { pasted, idempotencyKey: crypto.randomUUID() }
-    unanswered.current = null
+    unanswered.current.delete(pasted)
     wanted.current = attempt
-    inFlight.current = attempt
+    out.current.set(pasted, attempt)
     setState({ phase: 'checking' })
     try {
       const hold = await client.checkCredential(
@@ -111,19 +120,18 @@ export function useCredentialCheck({ client, kind, inDraft }: Options) {
       offered.current = hold.hold_id
       setState({ phase: 'checked', hold })
     } catch (error) {
+      const failure = classifyCredentialFailure(error)
+      // Kept whether or not its answer would still be shown: the text may be put back.
+      if (keepsRequestKey(failure, earlier !== null)) {
+        unanswered.current.set(pasted, attempt)
+      }
       if (wanted.current !== attempt) {
         return
       }
-      const failure = classifyCredentialFailure(error)
       const problem = checkProblem(kind, failure)
-      if (keepsRequestKey(failure, earlier !== null)) {
-        unanswered.current = attempt
-      }
       setState({ phase: 'problem', text: problem.text, again: problem.again })
     } finally {
-      if (inFlight.current === attempt) {
-        inFlight.current = null
-      }
+      out.current.delete(pasted)
     }
   }
 
