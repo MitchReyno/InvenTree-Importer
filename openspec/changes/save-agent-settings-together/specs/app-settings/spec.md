@@ -403,7 +403,7 @@ The card SHALL offer "Check again" only while the pill reports a check that fail
 
 - **GIVEN** Codex's pill says "Can't reach the agent VM"
 - **WHEN** the operator chooses Check again
-- **THEN** the card asks the VM again and reads until the check lands, a read fails or about 15 seconds pass. Check again goes once the pill shows a known answer.
+- **THEN** the card asks the VM again and reads until the check lands, a read fails or about 15 seconds pass. Check again goes once the pill stops reporting a failed check, which includes "Checking…" before a known answer.
 
 #### Scenario: The VM checks Codex while it is signed in
 

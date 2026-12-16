@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import styled from 'styled-components'
 import type { AgentProviderId } from '@invimport/contracts'
 import {
@@ -78,11 +78,24 @@ export function ProviderCard({
   const byKey = settings.authentication === 'api_key'
   const pill = byKey ? keyStatus.pill : status.pill
   const failed = checkFailed(pill)
+  const card = useRef<HTMLDivElement>(null)
+  const checkHeld = useRef(false)
+  const helpLabel = `About ${label}’s sign-in`
+
+  // Check again goes when its check stops failing. Focus it held moves to the sign-in help, which
+  // says the new status, so a keyboard keeps its place in the card.
+  useEffect(() => {
+    if (failed || !checkHeld.current) {
+      return
+    }
+    checkHeld.current = false
+    card.current?.querySelector<HTMLElement>(`button[aria-label="${helpLabel}"]`)?.focus()
+  }, [failed, helpLabel])
   const list = catalogs[provider]
   const listWarning = LIST_WARNING[list.state]
 
   return (
-    <Card role="group" aria-label={label} aria-describedby={statusId}>
+    <Card ref={card} role="group" aria-label={label} aria-describedby={statusId}>
       <Head>
         <Status>
           <b>{label}</b>
@@ -121,7 +134,7 @@ export function ProviderCard({
         />
         <Marked>
           <HelpButton
-            label={`About ${label}’s sign-in`}
+            label={helpLabel}
             explanation={
               byKey
                 ? `${label} sessions sign in with an API key.`
@@ -148,11 +161,26 @@ export function ProviderCard({
       <CredentialRow role="group" aria-label={`${label} credential`}>
         {!byKey && credential}
         {failed && (
-          <Button size="sm" variant="link" disabled={checking} onClick={onCheckAgain}>
+          <Button
+            size="sm"
+            variant="link"
+            disabled={checking}
+            onClick={onCheckAgain}
+            onFocus={() => {
+              checkHeld.current = true
+            }}
+            onBlur={() => {
+              checkHeld.current = false
+            }}
+          >
             Check again
           </Button>
         )}
         <Notes>
+          {/* First, so a save's refusal is never the note a narrow row cuts. */}
+          <FieldProblem
+            keys={[`credentials.${provider}.subscription`, `credentials.${provider}.api_key`]}
+          />
           {!byKey && status.refreshing && <Note>Checking…</Note>}
           {byKey && keyStatus.refusedAt && (
             <Warning>
@@ -164,9 +192,6 @@ export function ProviderCard({
               Session sign-in failed · <EventTime at={status.failedAt} />
             </Warning>
           )}
-          <FieldProblem
-            keys={[`credentials.${provider}.subscription`, `credentials.${provider}.api_key`]}
-          />
         </Notes>
       </CredentialRow>
       <Model role="group" aria-labelledby={`${provider}-model-label`}>

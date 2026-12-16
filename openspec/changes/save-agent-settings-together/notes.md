@@ -2135,3 +2135,13 @@ Impact check of these changes, before round 4:
 
 Impact check, before round 5: `keyPill` has one reader, `keyStatus`; the card's Check again follows the pill's tone, so a subscription-only failure no longer offers it on API key. The row's button rule reaches the credential button and Check again only (`rg "<CredentialRow" frontend/src` finds one use).
 
+**PR-D2b1 review round 5 (GPT-6.2-Sol, read-only, on `7a1189aee`): changes requested.** Round 4's fixes confirmed. Two blocking findings and three minor ones.
+
+1. On a 320 px card a failed session sign-in could fill the two lines of notes and cut a save's refusal ("On, but not signed in"). Fixed: the refusal is the first note in the row, so it is never the one cut. No component test pins the order (a refusal beside a failed sign-in needs a refused page save and a session failure together); recorded as a weak-test gap, not blocking.
+2. A keyboard's focus on Check again was lost when a status read recovered and the button went. Fixed: focus the button held moves to the same card's sign-in help, which says the new status. Tested, and the test fails with the focus call removed.
+3. (Minor) The spec said Check again goes at a known answer; it goes when the pill stops reporting a failed check, "Checking…" included. Reworded.
+4. (Minor) The weak-test gap of finding 1, as above.
+5. (Minor, pre-existing, out of scope) #402 again.
+
+Impact check, before round 6: the effect reads `failed` only and acts once per disappearance; a button that loses focus normally clears the mark on blur, so a later recovery moves no focus. `FieldProblem`'s anchor id is unchanged, so "Show first problem" still scrolls to it.
+

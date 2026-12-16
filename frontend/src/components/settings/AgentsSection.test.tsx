@@ -600,6 +600,23 @@ describe('a provider card follows the sign-in method it shows', () => {
     expect(help.getByText(/^Refused/)).toBeVisible()
   })
 
+  test('focus on Check again moves to the sign-in help when the check stops failing', async () => {
+    const api = client()
+    api.providerStatus.mockResolvedValue(providerStatus({ credentials: versionsInUse('unknown') }))
+    await renderAgents(api)
+    const card = within(screen.getByRole('group', { name: 'Claude' }))
+    fireEvent.click(card.getByRole('button', { name: 'API key' }))
+    await waitFor(() => expectCard('Claude', 'Key not checked'))
+    const again = card.getByRole('button', { name: 'Check again' })
+    again.focus()
+
+    api.providerStatus.mockResolvedValue(providerStatus({ credentials: versionsInUse('saved') }))
+    fireEvent.click(again)
+
+    await waitFor(() => expectCard('Claude', 'Key saved'))
+    expect(card.getByRole('button', { name: 'About Claude’s sign-in' })).toHaveFocus()
+  })
+
   test('Check again on a key the VM couldn’t check asks for a fresh status read', async () => {
     const api = client()
     api.providerStatus.mockResolvedValue(providerStatus({ credentials: versionsInUse('unknown') }))
