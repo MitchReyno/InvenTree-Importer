@@ -8,45 +8,61 @@ Give every intake-server process one structured log record shape that carries ea
 
 ### Requirement: One record envelope
 
-Every log record an intake-server process writes SHALL be one JSON line on stderr holding `time` (ISO 8601 UTC), `level` (`debug`, `info`, `warn` or `error`), `role` (the process's fixed role name, such as `web`, `session-worker` or `apply`) and `event` (a fixed snake_case code), plus only the fields that event declares.
+Every log record an intake-server process writes SHALL be one JSON line on stderr holding `time` (ISO 8601 UTC), `level` (`debug`, `info`, `warn` or `error`) and `role` (the process's fixed role name, such as `web`, `session-worker` or `apply`). It SHALL also hold `event` (a fixed snake_case code), `message` (fixed text), or both, and a call that gives neither gets the message `unlabelled record`. It MAY hold any fields the caller gives, each a string, number, boolean, null, error record or JSON value built from them. `time`, `level` and `role` SHALL come only from the process: a caller's field of one of those names is dropped. They are fixed text and SHALL NOT be redacted; `event` and every other value a caller gives SHALL be. A string SHALL be clipped to 4096 characters, a stack to 16384, with a marker saying how much was cut. A record SHALL NOT exceed 65536 bytes. One that would is first shortened in its stacks and causes, and failing that is cut down to a fixed set: `time`, `level`, `role`, `event`, `message`, the identifiers `request_id`, `batch_id`, `lot_id`, `session_id` and `job_id` whether bound or given by the caller, `route`, the leading error's type and code, each clipped to 256 characters, and a `truncated_bytes` count.
 
 #### Scenario: A record from a worker
 
 - **GIVEN** the session worker running with the default level
 - **WHEN** it logs that a lot claim pass will be retried
-- **THEN** stderr gets one JSON line with `time`, `level: "warn"`, `role: "session-worker"`, `event: "lot_claim_retrying"` and an `error` record, and nothing else
+- **THEN** stderr gets one JSON line with `time`, `level: "warn"`, `role: "session-worker"`, `event: "lot_claim_retrying"` and an `error` record
 
-### Requirement: A configured minimum level
+#### Scenario: A message with no event
 
-A process SHALL write only records at or above its minimum level, `info` by default and set by `INTAKE_LOG_LEVEL`. Lifecycle records (startup refusal, drain and stop) SHALL be written whatever the minimum. An unknown value SHALL refuse startup with `invalid_log_level`.
-
-#### Scenario: Level filter
-
-- **GIVEN** a process started with `INTAKE_LOG_LEVEL=warn`
-- **WHEN** it handles a request that completes normally
-- **THEN** no request record is written, and a later `warn` record still is
-
-#### Scenario: Drain at the highest minimum
-
-- **GIVEN** the web process started with `INTAKE_LOG_LEVEL=error`
-- **WHEN** it receives SIGTERM
-- **THEN** it writes `web_draining` and exits with code 0
-
-#### Scenario: Invalid level
-
-- **GIVEN** `INTAKE_LOG_LEVEL=verbose`
-- **WHEN** the web process starts
-- **THEN** it refuses with `invalid_log_level` and writes no other record
-
-### Requirement: Fields are declared
-
-A record SHALL carry only the fields its event declares, each a string, number, boolean, null or error record. A string SHALL be clipped to 4096 characters, a stack to 16384, with a marker saying how much was cut. An undeclared field with a defined value SHALL be dropped and counted in `dropped_fields`; an undefined one is omitted uncounted.
-
-#### Scenario: An undeclared field
-
-- **GIVEN** code that passes a defined field its event does not declare
+- **GIVEN** code that logs the sentence "media drain started" at `info` with no event code
 - **WHEN** the record is written
-- **THEN** at runtime the field is dropped and the record carries `dropped_fields: 1`; the runtime allowlist is authoritative; typechecking also refuses many such calls, but not every one
+- **THEN** the line holds `time`, `level: "info"`, `role` and `message: "media drain started"`, and no `event`
+
+#### Scenario: An oversized value
+
+- **GIVEN** a record whose `detail` field is a 10,000-character string
+- **WHEN** it is written
+- **THEN** the field holds its first 4096 characters and a marker naming the 5,904 cut
+
+#### Scenario: An error logged with nothing else
+
+- **GIVEN** code that logs only an error object, with no event code and no message
+- **WHEN** the record is written
+- **THEN** the line holds the error record and `message: "unlabelled record"`
+
+#### Scenario: A credential that spells the role
+
+- **GIVEN** a process whose role is `web`, holding a registered database password that is also the string `web`
+- **WHEN** it writes a record whose message contains ` web `
+- **THEN** the line keeps `role: "web"` unchanged, and the message has the password replaced by a marker
+
+#### Scenario: A credential in the event field
+
+- **GIVEN** a registered credential `sample_password`, and code that passes it as a record's `event`
+- **WHEN** the record is written
+- **THEN** the line's `event` holds a redaction marker, not the credential
+
+#### Scenario: A field that cannot be read
+
+- **GIVEN** code that logs an object with a `detail` property whose getter throws
+- **WHEN** the record is written
+- **THEN** the call does not throw, and one line is written with `detail` replaced by a marker and its other fields kept
+
+#### Scenario: A caller field named like the envelope
+
+- **GIVEN** code that logs with fields `role: "other"`, `level: "other"` and `time: "other"`
+- **WHEN** the record is written
+- **THEN** the line holds the process's own `time`, `level` and `role`, each once
+
+#### Scenario: A record too large to shorten
+
+- **GIVEN** a `request_failed` record, and a record with only a message, each carrying enough ordinary fields to pass 65536 bytes
+- **WHEN** each is written
+- **THEN** each line is under 65536 bytes and valid JSON; the first keeps its `event`, its `request_id`, its `route` and its error's type and code, the second keeps its clipped `message`, and both carry `truncated_bytes`
 
 ### Requirement: Error records carry full detail
 
@@ -146,7 +162,7 @@ The web API SHALL give each request a random UUID as its ID, ignoring any ID the
 
 - **GIVEN** the web process has started draining
 - **WHEN** Fastify answers a new request 503 before routing it
-- **THEN** no request record is written for it, and the process's `web_draining` record marks the period
+- **THEN** no request record is written for it, and the process's `web_draining` record, written subject to the minimum level, marks the period
 
 ### Requirement: Unexpected request errors are recorded under the client's ID
 
@@ -166,7 +182,7 @@ When a route fails unexpectedly and the server attempts an `internal_error` answ
 
 ### Requirement: Session tool server requests are recorded
 
-The session tool server SHALL give each request a random UUID and exactly one record: `tool_request_completed` with its status, or `tool_request_aborted`. When capability lookup or connecting the protocol server fails, it SHALL also write `tool_request_failed` with the error record and answer 500 `{"error":"tool_request_failed"}`, or close the connection if a response has started. A failing tool call SHALL write `session_tool_failed` with its error record.
+The session tool server SHALL give each request a random UUID and, subject to the minimum level, exactly one record: `tool_request_completed` with its status, or `tool_request_aborted`. When capability lookup or connecting the protocol server fails, it SHALL also write `tool_request_failed` with the error record and answer 500 `{"error":"tool_request_failed"}`, or close the connection if a response has started. A failing tool call SHALL write `session_tool_failed` with its error record, subject to the minimum level.
 
 #### Scenario: Capability lookup fails
 
@@ -257,3 +273,65 @@ Ready markers, the VM guest's `bench-turn-claimed` line and command results SHAL
 - **GIVEN** in turn: a state directory reached through a symlinked folder that points into the checkout, a run entry in the log root that is a symlink to another directory, and a log root that cannot be written
 - **WHEN** `pnpm dev` starts
 - **THEN** the root in the checkout and the unwritable root each save nothing, with one warning, and the services start; the symlinked entry's target is never touched
+
+### Requirement: Records carry their request and work identifiers
+
+Every log record a process writes while handling a web API request or a session tool request SHALL carry that request's ID as `request_id`, whichever module writes it, including any record written through the request's own logger. A media worker's records for a claimed command SHALL carry its `batch_id` the same way. A bound identifier SHALL override a caller's field of the same name. Other work SHALL get no identifier attached; a field a caller gives to name its record's subject is kept.
+
+#### Scenario: A record from below the route
+
+- **GIVEN** a web API request whose handler calls a service that absorbs a failed inventory read
+- **WHEN** the service writes its `warn` record
+- **THEN** the record's `request_id` equals the `correlation_id` the response carries
+
+#### Scenario: Two requests at once
+
+- **GIVEN** two requests in flight, each awaiting a database read
+- **WHEN** each handler writes a record after its read resolves
+- **THEN** each record carries its own request's ID
+
+#### Scenario: A late socket callback
+
+- **GIVEN** an accepted live-update socket whose request has long since been answered
+- **WHEN** a socket error is logged through that request's logger
+- **THEN** the record carries that request's ID
+
+#### Scenario: A caller field named like a bound identifier
+
+- **GIVEN** a request in flight, and code below its route that logs with its own `request_id` field
+- **WHEN** the record is written
+- **THEN** the line holds the request's ID once, not the caller's value
+
+#### Scenario: Background work
+
+- **GIVEN** a sweep whose timer was started at process start, running while a request is in flight
+- **WHEN** the sweep writes a record naming the batch it worked on
+- **THEN** the record carries no `request_id`, and the `batch_id` field the sweep itself gave is kept
+
+#### Scenario: A media command and an idle pass
+
+- **GIVEN** a media worker that claims a command for one batch, fails to decode it, and then runs a pass that finds no command
+- **WHEN** it writes a record during the decode and one during the idle pass
+- **THEN** the first carries that batch's `batch_id` and the second carries none
+
+### Requirement: A minimum level set by configuration
+
+A process SHALL write only records at or above its minimum level, `info` by default and set by `INTAKE_LOG_LEVEL`. An unknown value SHALL refuse startup with `invalid_log_level`.
+
+#### Scenario: Level filter
+
+- **GIVEN** a process started with `INTAKE_LOG_LEVEL=warn`
+- **WHEN** it handles a request that completes normally
+- **THEN** no request record is written, and a later `warn` record still is
+
+#### Scenario: Drain at the default level
+
+- **GIVEN** the web process started with no `INTAKE_LOG_LEVEL`
+- **WHEN** it receives SIGTERM
+- **THEN** it writes `web_draining` and exits with code 0
+
+#### Scenario: Invalid level
+
+- **GIVEN** `INTAKE_LOG_LEVEL=verbose`
+- **WHEN** the web process starts
+- **THEN** it refuses with `invalid_log_level` and writes no other record

@@ -152,6 +152,28 @@ The web API SHALL give each request a random UUID as its ID, ignoring any ID the
 - **WHEN** Fastify answers a new request 503 before routing it
 - **THEN** no request record is written for it, and the process's `web_draining` record, written subject to the minimum level, marks the period
 
+### Requirement: Session tool server requests are recorded
+
+The session tool server SHALL give each request a random UUID and, subject to the minimum level, exactly one record: `tool_request_completed` with its status, or `tool_request_aborted`. When capability lookup or connecting the protocol server fails, it SHALL also write `tool_request_failed` with the error record and answer 500 `{"error":"tool_request_failed"}`, or close the connection if a response has started. A failing tool call SHALL write `session_tool_failed` with its error record, subject to the minimum level.
+
+#### Scenario: Capability lookup fails
+
+- **GIVEN** the database is unreachable when an agent calls the tool server
+- **WHEN** the capability lookup rejects
+- **THEN** one `tool_request_failed` record carries the request ID and the error record, the agent receives 500 `tool_request_failed` instead of a hung connection, and one `tool_request_completed` records status 500
+
+#### Scenario: The transport fails internally
+
+- **GIVEN** a fault inside the protocol transport after capability lookup succeeds
+- **WHEN** the transport answers 500 itself
+- **THEN** one `tool_request_completed` records status 500
+
+#### Scenario: Two requests on one connection
+
+- **GIVEN** an agent sends two tool requests on one keep-alive connection, and the second ends in a 500 the transport writes itself
+- **WHEN** both responses have finished and the connection is still open
+- **THEN** each request already has its own `tool_request_completed`, with status 200 and 500
+
 ## REMOVED Requirements
 
 ### Requirement: Fields are declared

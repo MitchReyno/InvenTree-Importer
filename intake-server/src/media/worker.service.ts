@@ -212,6 +212,7 @@ async function processAdmittedCommand(
     return 'idle'
   }
   // From the claim until the command settles, every record carries its batch.
+  // TODO(#961): a rejection that stops the process is recorded outside this context, without the batch.
   return withLogContext({ batch_id: command.batch_id }, () =>
     processClaimedCommand(pool, store, binding, image, dispatch, command),
   )
