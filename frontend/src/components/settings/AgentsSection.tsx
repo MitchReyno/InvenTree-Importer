@@ -1,15 +1,13 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
-import type { AgentProviderId, AgentSettingsDto } from '@invimport/contracts'
+import { useQueryClient } from '@tanstack/react-query'
+import type { AgentSettingsDto } from '@invimport/contracts'
 import type { agentsClient } from '@invimport/contracts/client'
 import { serverQueryKey } from '#/queries/scope'
 import { useFreshRead } from '#/queries/useFreshRead'
 import type { AgentSubsectionId } from '#/navigation/app-route'
 import { useReportRefreshing, useRetainedPollInterval, useServerScope } from '#/context'
 import { Banner, Button, DisplayOnly, ReadState, SettingRow } from '#/components/ui'
-import { ChatGPTSignIn } from '#/components/agents/ChatGPTSignIn'
 import { PauseAllAgents } from '#/components/agents/PauseAllAgents'
-import { PersonalClaudeCredential } from '#/components/agents/PersonalClaudeCredential'
 import { useProviderStatus } from '#/components/agents/useProviderStatus'
 import { useModelCatalog } from '#/agents/useModelCatalog'
 import { newestRevision } from './newest-revision'
@@ -27,32 +25,18 @@ import { SessionsForm } from './agents/SessionsForm'
 import { TagSuggestionsForm } from './agents/TagSuggestionsForm'
 import { useRegionVisible } from './agents/useRegionVisible'
 import { AgentsPage } from './agents/AgentsPage'
+import { CardCredential } from './agents/CardCredential'
 import type { ChangeKey } from './agents/page-draft'
 import { PROVIDERS } from './agents/provider-form'
 import type { BeforeLeave } from '#/navigation/useNavigationGuard'
 import { sessionListKey } from '#/agents/session-list'
 import { invalidateStartFreshReads } from '#/processing/start-fresh'
 
-/** Each provider's newest sign-in change, numbered across visits so an older one never matches. */
-type SignInOrder = Partial<Record<AgentProviderId, number>>
-
-const NO_SIGN_IN_CHANGES: SignInOrder = {}
-
-let signInChangeCount = 0
-
 const DESCRIPTIONS_LEAD =
   'How agents write the free-text fields InvenTree shows. Existing records keep their text unless you change it in Review.'
 
 /** Every session, for the list's totals; no page or filter narrows them. */
 const ALL_SESSIONS = { filter: 'all' } as const
-
-/** What a confirmed Claude change leaves stored, or undefined when only the VM can say. */
-function claudeState(configured: boolean | undefined) {
-  if (configured === undefined) {
-    return undefined
-  }
-  return configured ? 'saved' : 'not_saved'
-}
 
 type Props = {
   client: ReturnType<typeof agentsClient>
@@ -84,18 +68,8 @@ export function AgentsSection({
   const scope = useServerScope()
   const poll = useRetainedPollInterval()
   const providerStatus = useProviderStatus(client)
-  // Shared with Processing; a sign-in change marks it stale before the dialog confirms.
+  // Shared with Processing; a save that changes a sign-in marks its list until it is read again.
   const catalog = useModelCatalog(client)
-  // Each provider's newest sign-in change, kept with the status read so it outlives this visit.
-  const signInOrderKey = serverQueryKey(scope, 'provider-status', 'sign-in-order')
-  useQuery({
-    queryKey: signInOrderKey,
-    queryFn: () => NO_SIGN_IN_CHANGES,
-    enabled: false,
-    initialData: NO_SIGN_IN_CHANGES,
-    staleTime: Infinity,
-    gcTime: Infinity,
-  })
   const queryClient = useQueryClient()
   const settingsKey = serverQueryKey(scope, 'agent-settings')
   const settingsFresh = useFreshRead({
@@ -158,49 +132,25 @@ export function AgentsSection({
   }, [subsection, ready, routeFromScroll, beforeScroll])
 
   /**
-   * A sign-in change the VM confirmed: the server is asked to mark the provider's subscription list
-   * as from an earlier sign-in first, then the card shows the change. A newer change made
-   * meanwhile wins, so an older continuation never publishes over it; a late answer to a closed
-   * dialog never displaces a newer one. Answers whether the server marked the list, so the dialog
-   * can say when the list may be out of date for up to a minute.
+   * Reads what a confirmed save changes: Start fresh's eligibility, which list each sign-in has,
+   * and the status of each provider whose credential it put in place or removed.
    */
-  async function afterSignInChange(
-    provider: AgentProviderId,
-    { late = false }: { late?: boolean },
-    publish: () => void,
-  ) {
-    const newest = () => queryClient.getQueryData<SignInOrder>(signInOrderKey)?.[provider]
-
-    if (!late) {
-      signInChangeCount += 1
-      const change = signInChangeCount
-      queryClient.setQueryData<SignInOrder>(signInOrderKey, (order = NO_SIGN_IN_CHANGES) => ({
-        ...order,
-        [provider]: change,
-      }))
-    }
-    const mine = newest()
-    const marked = await catalog.signInChanged(provider, 'subscription')
-    if (newest() === mine) {
-      publish()
-    }
-
-    return marked
-  }
-
-  /** Reads a confirmed save changes: Start fresh's eligibility, and which list each sign-in has. */
   function readAfterSave(changes: readonly ChangeKey[]) {
     invalidateStartFreshReads(queryClient, scope)
+    const credentialChanged = PROVIDERS.filter((provider) =>
+      changes.some((key) => key.startsWith(`credentials.${provider}.`)),
+    )
     // A read sent before the save may still answer with a changed sign-in's old list as current.
     void catalog.signInsSaved(
-      PROVIDERS.filter((provider) =>
-        changes.some(
-          (key) =>
-            key === `providers.${provider}.authentication` ||
-            key.startsWith(`credentials.${provider}.`),
-        ),
+      PROVIDERS.filter(
+        (provider) =>
+          credentialChanged.includes(provider) ||
+          changes.includes(`providers.${provider}.authentication`),
       ),
     )
+    for (const provider of credentialChanged) {
+      providerStatus.signInChanged(provider)
+    }
   }
 
   /** Publishes settings a save or read confirmed, never over newer ones already known. */
@@ -252,26 +202,19 @@ export function AgentsSection({
         catalog={catalog}
         credentials={{
           claude: (
-            <PersonalClaudeCredential
+            <CardCredential
               client={client}
-              onChanged={(configured, late) =>
-                afterSignInChange('claude', { late }, () =>
-                  providerStatus.signInChanged('claude', claudeState(configured), { late }),
-                )
-              }
+              provider="claude"
+              inPlace={providerStatus.inPlace.claude}
+              host={providerStatus.noVm}
             />
           ),
           codex: (
-            <ChatGPTSignIn
+            <CardCredential
               client={client}
-              onConfirmed={() =>
-                afterSignInChange('codex', {}, () =>
-                  providerStatus.signInChanged('codex', 'signed_in'),
-                )
-              }
-              onChanged={() =>
-                afterSignInChange('codex', {}, () => providerStatus.signInChanged('codex'))
-              }
+              provider="codex"
+              inPlace={providerStatus.inPlace.codex}
+              host={providerStatus.noVm}
             />
           ),
         }}

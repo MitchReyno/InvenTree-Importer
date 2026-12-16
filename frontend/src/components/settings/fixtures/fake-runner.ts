@@ -1,21 +1,45 @@
+import type {
+  AgentCredentialMethod,
+  AgentProviderId,
+  AgentSettingsUpdateDto,
+  CodexHoldCommandDto,
+  CodexHoldPollDto,
+  CredentialCheckDto,
+  CredentialHoldDto,
+  CredentialReleaseDto,
+} from '@invimport/contracts'
 import { IntakeRequestError } from '@invimport/contracts/client'
 
+type InUse = { version: string; at: string } | null
+
 /**
- * The fixture's stand-in for the agent VM: the read-only provider status, and the credential
- * commands the sign-in dialogs send through the intake API. Staged for the demo: a Claude token
- * saves when its shape is right, and a ChatGPT sign-in is confirmed on the third status read after a start.
+ * The fixture's stand-in for the agent VM: the read-only provider status, the credential checks
+ * the dialogs send through the intake API, and what a page save puts in use. Staged for the demo:
+ * a pasted credential is held unless its text contains `refused`, and a ChatGPT sign-in is held
+ * on the third status read after its start.
  */
 export const fakeVm = {
-  claudeSaved: true,
-  claudeSavedAt: '2026-11-24T02:10:00.000Z' as string | null,
-  claudeRevision: 1,
-  codex: 'disconnected' as 'disconnected' | 'pending' | 'connected',
-  polls: 0,
+  inUse: {
+    claude: {
+      subscription: { version: versionId(1), at: '2026-11-24T02:10:00.000Z' } as InUse,
+      api_key: null as InUse,
+    },
+    codex: { subscription: null as InUse, api_key: null as InUse },
+  },
+  /** Checked credentials no save has put in use. */
+  holds: new Map<string, CredentialHoldDto>(),
+  made: 1,
+  /** The pending ChatGPT login and how often its status was read. */
+  login: null as { id: string; polls: number } | null,
   /** When the VM last checked Codex, and when a check it is running finishes. */
   codexCheckedAt: Date.now() - 4 * 60_000,
   codexCheckEndsAt: 0,
   /** A sign-in change forgot the last check, and none has finished since. */
   codexForgotten: false,
+}
+
+function versionId(index: number) {
+  return index.toString(16).padStart(32, '0')
 }
 
 /** How long the fake VM's Codex check takes, like `account/read` on the real one. */
@@ -28,6 +52,27 @@ export function fakeCodexCheck() {
   }
 }
 
+function keyStatus(key: InUse, checkedAt: string) {
+  if (!key) {
+    return { state: 'unknown' as const, version_id: null, saved_at: null, checked_at: null }
+  }
+
+  return { state: 'saved' as const, version_id: key.version, saved_at: key.at, checked_at: checkedAt }
+}
+
+function codexStatus(now: number) {
+  if (fakeVm.codexForgotten && fakeVm.inUse.codex.subscription) {
+    return { state: 'unknown' as const, reason: 'checking' as const, last_sign_in_failure: null }
+  }
+
+  return {
+    state: fakeVm.inUse.codex.subscription ? ('signed_in' as const) : ('signed_out' as const),
+    checked_at: new Date(fakeVm.codexCheckedAt).toISOString(),
+    refreshing: fakeVm.codexCheckEndsAt > now,
+    last_sign_in_failure: null,
+  }
+}
+
 /** The read-only status the intake API reports, from the fake VM's state. */
 export function fakeProviderStatus() {
   const now = Date.now()
@@ -37,15 +82,23 @@ export function fakeProviderStatus() {
     fakeVm.codexForgotten = false
   }
   const checkedAt = new Date(now).toISOString()
-  const codexState = { disconnected: 'signed_out', pending: 'signing_in', connected: 'signed_in' }[
-    fakeVm.codex
-  ] as 'signed_out' | 'signing_in' | 'signed_in'
-  const codexChecking = fakeVm.codexForgotten && fakeVm.codex === 'connected'
+  const { claude, codex } = fakeVm.inUse
+
   return {
-    claude: fakeVm.claudeSaved
+    credentials: {
+      claude: {
+        subscription: claude.subscription?.version ?? null,
+        api_key: keyStatus(claude.api_key, checkedAt),
+      },
+      codex: {
+        subscription: codex.subscription?.version ?? null,
+        api_key: keyStatus(codex.api_key, checkedAt),
+      },
+    },
+    claude: claude.subscription
       ? {
           state: 'saved' as const,
-          saved_at: fakeVm.claudeSavedAt,
+          saved_at: claude.subscription.at,
           checked_at: checkedAt,
           last_sign_in_failure: {
             attempt_id: '70000000-0000-4000-8000-000000000007',
@@ -54,81 +107,125 @@ export function fakeProviderStatus() {
           },
         }
       : { state: 'not_saved' as const, checked_at: checkedAt, last_sign_in_failure: null },
-    codex: codexChecking
-      ? { state: 'unknown' as const, reason: 'checking' as const, last_sign_in_failure: null }
-      : {
-          state: codexState,
-          // A pending login is read from memory, so it is as of now.
-          checked_at: new Date(fakeVm.codex === 'pending' ? now : fakeVm.codexCheckedAt).toISOString(),
-          refreshing: fakeVm.codexCheckEndsAt > now,
-          last_sign_in_failure: null,
-        },
+    codex: codexStatus(now),
     read_at: checkedAt,
   }
 }
 
-const LOGIN_ID = '6d1f2a40-0000-4000-8000-000000000001'
 const DEVICE_URL = 'https://auth.openai.com/codex/device'
 
-/** How long the fake VM takes over a credential command. */
+/** How long the fake VM takes over a credential command, and over a check with the provider. */
 const COMMAND_MS = 500
+const CHECK_MS = 1400
 
-const commandDelay = () => new Promise((resolve) => setTimeout(resolve, COMMAND_MS))
+/** How long a checked credential waits for a save, as the intake server keeps it. */
+const HOLD_MS = 60 * 60_000
 
-/** The revision as the intake API names it: an id, never the token. */
-function revisionId() {
-  return `7a000000-0000-4000-8000-${String(fakeVm.claudeRevision).padStart(12, '0')}`
+const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+function hold(
+  provider: AgentProviderId,
+  authentication: AgentCredentialMethod,
+  checked: CredentialHoldDto['checked'],
+  modelCount: number | null,
+): CredentialHoldDto {
+  fakeVm.made += 1
+  const now = Date.now()
+  const made: CredentialHoldDto = {
+    hold_id: versionId(fakeVm.made),
+    provider,
+    authentication,
+    checked_at: new Date(now).toISOString(),
+    expires_at: new Date(now + HOLD_MS).toISOString(),
+    checked,
+    model_count: modelCount,
+  }
+  fakeVm.holds.set(made.hold_id, made)
+
+  return made
 }
 
-/** The dialogs' credential commands, as the in-memory agents client answers them. */
+/** The dialogs' credential checks, as the in-memory agents client answers them. */
 export const fakeCredentialCommands = {
-  claudeCredential: async () => {
-    await commandDelay()
-    return { saved: fakeVm.claudeSaved, revision: revisionId() }
-  },
-  changeClaudeCredential: async (input: { action: 'save' | 'remove'; revision: string }) => {
-    await commandDelay()
-    if (input.revision !== revisionId()) {
-      throw new IntakeRequestError(409, 'credential_revision_conflict')
+  checkCredential: async (input: CredentialCheckDto) => {
+    const text = 'token' in input ? input.token : input.key
+    // Only Claude's credentials are checked with their provider before a session uses them.
+    const byProvider = input.provider === 'claude'
+    await delay(byProvider ? CHECK_MS : COMMAND_MS)
+    if (text.includes('refused')) {
+      throw new IntakeRequestError(422, 'credential_refused')
     }
-    fakeVm.claudeSaved = input.action === 'save'
-    if (input.action === 'save') {
-      fakeVm.claudeSavedAt = new Date().toISOString()
-    }
-    fakeVm.claudeRevision += 1
-    return { outcome: input.action === 'save' ? 'saved' : 'removed', revision: revisionId() }
+
+    return hold(
+      input.provider,
+      input.authentication,
+      byProvider ? 'provider' : 'shape_only',
+      byProvider ? 14 : null,
+    )
   },
-  codexSignIn: async (input: { action: 'start' | 'cancel' | 'disconnect' }) => {
-    await commandDelay()
-    if (input.action === 'start') {
-      fakeVm.codex = 'pending'
-      fakeVm.polls = 0
-      return { state: 'pending', login_id: LOGIN_ID, verification_url: DEVICE_URL }
+  releaseCredential: async (input: CredentialReleaseDto) => {
+    await delay(COMMAND_MS)
+    if (!fakeVm.holds.delete(input.hold_id)) {
+      throw new IntakeRequestError(409, 'credential_hold_unavailable')
     }
-    fakeVm.codex = 'disconnected'
-    return input.action === 'cancel'
-      ? { state: 'disconnected', login_id: LOGIN_ID }
-      : { state: 'disconnected' }
+
+    return { hold_id: input.hold_id, released: true as const }
   },
-  codexSignInStatus: async () => {
-    await commandDelay()
-    if (fakeVm.codex === 'pending') {
-      fakeVm.polls += 1
-      if (fakeVm.polls >= 3) {
-        fakeVm.codex = 'connected'
+  codexHoldCommand: async (input: CodexHoldCommandDto) => {
+    await delay(COMMAND_MS)
+    if (input.action === 'cancel') {
+      fakeVm.login = null
+
+      return { state: 'disconnected' as const, login_id: input.login_id }
+    }
+    fakeVm.made += 1
+    fakeVm.login = { id: `6d1f2a40-0000-4000-8000-${String(fakeVm.made).padStart(12, '0')}`, polls: 0 }
+
+    return { state: 'pending' as const, login_id: fakeVm.login.id, verification_url: DEVICE_URL }
+  },
+  codexHoldStatus: async (input: CodexHoldPollDto) => {
+    await delay(COMMAND_MS)
+    const login = fakeVm.login
+    if (login?.id !== input.login_id) {
+      return { state: 'disconnected' as const }
+    }
+    login.polls += 1
+    if (login.polls < 3) {
+      return {
+        state: 'pending' as const,
+        login_id: login.id,
+        verification_url: DEVICE_URL,
+        user_code: 'BENCH-4821',
+      }
+    }
+    fakeVm.login = null
+
+    return { state: 'held' as const, hold: hold('codex', 'subscription', 'provider', null) }
+  },
+}
+
+/** A page save puts its held credentials in use and removes those it names, as the server does. */
+export function fakeApplyCredentials(changes: AgentSettingsUpdateDto['credentials']) {
+  for (const provider of ['claude', 'codex'] as const) {
+    for (const method of ['subscription', 'api_key'] as const) {
+      const change = changes?.[provider]?.[method]
+      if (!change) {
+        continue
+      }
+      if ('remove' in change) {
+        fakeVm.inUse[provider][method] = null
+        continue
+      }
+      if (!fakeVm.holds.delete(change.hold_id)) {
+        const problem = { field: `credentials.${provider}.${method}`, code: 'invalid_hold' } as const
+        throw new IntakeRequestError(422, 'invalid_agent_settings', undefined, undefined, [problem])
+      }
+      fakeVm.inUse[provider][method] = { version: change.hold_id, at: new Date().toISOString() }
+      if (provider === 'codex' && method === 'subscription') {
         // Like the real VM, a sign-in forgets the last check, so the next reads say checking.
         fakeVm.codexForgotten = true
         fakeVm.codexCheckEndsAt = Date.now() + CODEX_CHECK_MS
       }
     }
-    if (fakeVm.codex === 'pending') {
-      return {
-        state: 'pending',
-        login_id: LOGIN_ID,
-        verification_url: DEVICE_URL,
-        user_code: 'BENCH-4821',
-      }
-    }
-    return { state: fakeVm.codex }
-  },
+  }
 }

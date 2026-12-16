@@ -22,7 +22,12 @@ import { useNavigationGuard } from '#/navigation/useNavigationGuard'
 import { space } from '#/theme/generated/tokens'
 import type { HeaderClient } from '#/header/types'
 import { Settings } from '../Settings'
-import { fakeCodexCheck, fakeCredentialCommands, fakeProviderStatus } from './fake-runner'
+import {
+  fakeApplyCredentials,
+  fakeCodexCheck,
+  fakeCredentialCommands,
+  fakeProviderStatus,
+} from './fake-runner'
 import { fakeModelCatalog, fixtureListState, fixtureSettings } from './fake-model-catalog'
 
 const scope = {
@@ -43,19 +48,20 @@ const listState = fixtureListState()
 const models = fakeModelCatalog(listState)
 let saved: AgentSettingsDto = fixtureSettings(listState)
 
-/** An in-memory agents client; the fake VM in `fake-runner.ts` answers the sign-in dialogs. */
+/** An in-memory agents client; the fake VM in `fake-runner.ts` answers the credential dialogs. */
 const agents = {
   settings: async () => saved,
   saveSettings: async ({
     expected_revision,
     save_id: _saveId,
     page_save: _page,
-    credentials: _credentials,
+    credentials,
     ...fields
   }: AgentSettingsUpdateDto) => {
     if (expected_revision !== saved.revision) {
       throw new IntakeRequestError(412, 'revision_conflict')
     }
+    fakeApplyCredentials(credentials)
     saved = { ...fields, revision: String(Number(expected_revision) + 1) }
     return saved
   },

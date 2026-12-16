@@ -64,6 +64,13 @@ export function credentialKey(
   return `credentials.${provider}.${method}`
 }
 
+/** The provider and sign-in method a credential key names. */
+export function credentialOf(key: CredentialKey) {
+  const [, provider, method] = key.split('.') as [string, AgentProviderId, AgentCredentialMethod]
+
+  return { provider, method }
+}
+
 /** The draft of saved settings: every field as saved, and no credential change. */
 export function pageValues(settings: SettingsFields): PageValues {
   const stages = Object.fromEntries(
@@ -296,6 +303,16 @@ export function pageChanges(values: PageValues, saved: SettingsFields): PageChan
   }
 
   return changes
+}
+
+/**
+ * What the draft changes against a draft whose save applied: that save's fields are what is
+ * saved, and its credential changes are in place.
+ */
+export function pageChangesAfter(values: PageValues, applied: PageValues): PageChange[] {
+  const since = new Set(changesSince(values, applied))
+
+  return pageChanges(values, draftFields(applied)).filter((change) => since.has(change.key))
 }
 
 /** What the draft changes against a draft that was sent: the edits that save doesn't carry. */

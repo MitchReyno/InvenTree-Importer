@@ -15,10 +15,12 @@ import { newestRevision } from '#/components/settings/newest-revision'
 import {
   changesSince,
   credentialKey,
+  credentialOf,
   describeProblems,
   draftFields,
   heldCredentials,
   pageChanges,
+  pageChangesAfter,
   pageProblems,
   pageValues,
   rebaseDraft,
@@ -33,6 +35,10 @@ import {
 import type { SettingsFields } from './settings-fields'
 
 type AgentsClient = ReturnType<typeof agentsClient>
+
+/** A status as kept: what Save the rest could save is worked out from the draft when shown. */
+type StoredStatus =
+  Exclude<SaveStatus, { kind: 'expired' }> | { kind: 'expired'; key: CredentialKey }
 
 /** What the Save bar reports, beyond the count of unsaved changes. */
 export type SaveStatus =
@@ -164,7 +170,7 @@ export function useAgentsPage({
     defaultValues: pageValues(fieldsOf(base)),
     values: touched ? undefined : pageValues(fieldsOf(base)),
   })
-  const [status, setStatus] = useState<SaveStatus>({ kind: 'idle' })
+  const [status, setStatus] = useState<StoredStatus>({ kind: 'idle' })
   const [both, setBoth] = useState<readonly ChangeKey[]>([])
   // Holds the server said had run out; they stay in the draft, marked, until replaced.
   const [expired, setExpired] = useState<ReadonlySet<string>>(new Set())
@@ -200,14 +206,32 @@ export function useAgentsPage({
   const values = form.watch()
   const saved = fieldsOf(base)
   // A save known to have applied is what is saved, though the read of it failed.
-  const changes = pageChanges(values, appliedUnread && frozen ? draftFields(frozen.values) : saved)
+  const changes =
+    appliedUnread && frozen ? pageChangesAfter(values, frozen.values) : pageChanges(values, saved)
   const changed = new Set(changes.map((change) => change.key))
   // A field set to the newer value is no longer in conflict, and a draft with none left is settled.
   const stillBoth = both.filter((key) => changed.has(key))
   // What a save attempt left behind is about a draft: with no change and no save out, it is over.
   const over =
     changes.length === 0 && frozen === null && !conflictUnread && status.kind !== 'saving'
-  const shown: SaveStatus = over ? { kind: 'idle' } : status
+
+  /**
+   * "Wasn't saved in time", as the draft stands now: over once the credential that ran out is no
+   * longer the one the draft holds, and offering Save the rest only while the rest is valid.
+   */
+  function expiredNow(key: CredentialKey): SaveStatus {
+    const { provider, method } = credentialOf(key)
+    const draft = values.credentials[provider][method]
+    if (draft?.kind !== 'hold' || !expired.has(draft.hold.hold_id)) {
+      return { kind: 'idle' }
+    }
+    const rest = pageProblems(withoutCredential(values, key), presence, expired)
+
+    return { kind: 'expired', key, canSaveRest: rest.length === 0 }
+  }
+
+  const current = status.kind === 'expired' ? expiredNow(status.key) : status
+  const shown: SaveStatus = over ? { kind: 'idle' } : current
   const draftProblems = marking && !over ? pageProblems(values, presence, expired) : []
   const problems = over
     ? []
@@ -466,11 +490,7 @@ export function useAgentsPage({
     const ranOut = refused.filter((problem) => problem.code === 'expired_hold')
     const named = new Set<string>()
     for (const problem of ranOut) {
-      const [, provider, method] = problem.field.split('.') as [
-        string,
-        AgentProviderId,
-        AgentCredentialMethod,
-      ]
+      const { provider, method } = credentialOf(problem.field as CredentialKey)
       const draft = sent.credentials[provider][method]
       if (draft?.kind === 'hold') {
         named.add(draft.hold.hold_id)
@@ -487,9 +507,7 @@ export function useAgentsPage({
     )
     const first = ranOut[0]
     if (first && ranOut.length === refused.length) {
-      const key = first.field as CredentialKey
-      const rest = pageProblems(withoutCredential(form.getValues(), key), presence, nowExpired)
-      setStatus({ kind: 'expired', key, canSaveRest: rest.length === 0 })
+      setStatus({ kind: 'expired', key: first.field as CredentialKey })
 
       return
     }
@@ -564,9 +582,7 @@ export function useAgentsPage({
       const ranOut = refused.filter((problem) => problem.code === 'expired_hold')
       const first = ranOut[0]
       if (first && ranOut.length === refused.length) {
-        const key = first.key as CredentialKey
-        const rest = pageProblems(withoutCredential(draft, key), presence, expired)
-        setStatus({ kind: 'expired', key, canSaveRest: rest.length === 0 })
+        setStatus({ kind: 'expired', key: first.key as CredentialKey })
       } else {
         setStatus({ kind: 'invalid' })
       }
@@ -583,15 +599,12 @@ export function useAgentsPage({
 
   /** Saves the other edits without the credential that ran out. */
   function saveRest() {
-    if (status.kind !== 'expired') {
+    if (shown.kind !== 'expired' || !shown.canSaveRest) {
       return
     }
-    const [, provider, method] = status.key.split('.') as [
-      string,
-      AgentProviderId,
-      AgentCredentialMethod,
-    ]
-    form.setValue(`credentials.${provider}.${method}`, null, { shouldDirty: true })
+    const { provider, method } = credentialOf(shown.key)
+    // Dropped as any credential change is, so the guard hears of a draft left with nothing.
+    setCredential(provider, method, null)
     setStatus({ kind: 'idle' })
     save(form.getValues())
   }

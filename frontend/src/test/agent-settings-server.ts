@@ -37,7 +37,7 @@ const ALL_PRESENT: CredentialFacts = { presence: () => 'present', hold: () => 'h
 
 /**
  * An in-memory agent settings server with save receipts, as the intake server keeps them
- * (`saveAgentPage` in `intake-server/src/agents/settings.service.ts`): a resend of an applied
+ * (`saveAgentSettings` in `intake-server/src/agents/settings.service.ts`): a resend of an applied
  * save answers with its receipt, a resend over a pruned receipt can't be told apart, a stale
  * revision is a conflict, and a page that fails the shared page check is refused with its problems
  * (`validatePage` in `agent-page.service.ts`), after the revision is checked.

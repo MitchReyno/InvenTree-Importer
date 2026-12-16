@@ -15,7 +15,6 @@ import {
 import { agentSettings } from '#/test/agent-settings'
 import { builtinModelCatalog } from '#/test/model-catalog'
 import { sessionList } from '#/test/agent-sessions'
-import { revision as credentialRevision } from '#/test/credential-api'
 import { snapshots } from './queries/snapshots'
 import {
   attemptHeader,
@@ -118,10 +117,6 @@ function agentRoutes(server: AppServer) {
       read_at: checkedAt,
     }))
     .on('GET /api/v1/agents/sign-in-failures', () => ({ claude: null, codex: null }))
-    .on('GET /api/v1/agents/credentials/claude', () => ({
-      saved: false,
-      revision: credentialRevision(1),
-    }))
     .on('GET /api/v1/agent-sessions', () => sessionList())
 }
 
@@ -487,7 +482,7 @@ test('an open Claude subscription token dialog keeps entered token across a rest
 
   const view = render(<App />)
   try {
-    const trigger = await screen.findByRole('button', { name: 'Subscription token…' })
+    const trigger = await screen.findByRole('button', { name: 'Add subscription token…' })
     await user.click(trigger)
     const dialog = screen.getByRole('dialog', { name: 'Claude subscription token' })
     const tokenInput = within(dialog).getByLabelText('Subscription token')
@@ -504,6 +499,9 @@ test('an open Claude subscription token dialog keeps entered token across a rest
     })
     await waitFor(() => expect(discard).toBeEnabled())
     expect(tokenInput).toHaveValue('sk-ant-oat01-abcdefghijklmnop')
+    // Neither Close nor Cancel drops the pasted token while the restore's notice offers the discard.
+    expect(within(dialog).getByRole('button', { name: 'Close' })).toBeDisabled()
+    expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeDisabled()
 
     await user.click(discard)
     await waitFor(() =>

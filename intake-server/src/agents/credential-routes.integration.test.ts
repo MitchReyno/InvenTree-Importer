@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto'
 import { request } from 'node:http'
 import { setTimeout as delay } from 'node:timers/promises'
 import { singleProvider } from '#test/support/agent-settings.ts'
-import { saveAgentPage } from './settings.service.ts'
+import { saveAgentSettings } from './settings.service.ts'
 import { processingFixture } from '#test/support/processing.ts'
 import type { Pool } from 'pg'
 import { createServer } from '#/api/server.ts'
@@ -103,7 +103,7 @@ describe('credential-routes', () => {
       "INSERT INTO agent_credential_observed_default(provider,authentication,version_id,epoch,generation,request_order) VALUES ('claude','subscription',$1,$1,1,1)",
       [version_id],
     )
-    await saveAgentPage(fixture.api.pool, fixture.config, {
+    await saveAgentSettings(fixture.api.pool, fixture.config, {
       ...singleProvider({
         expected_revision: '0',
         selection: { provider, authentication, model: 'sonnet' },
@@ -207,7 +207,7 @@ describe('credential-routes', () => {
       )
     }
     const save = (expected_revision: string, hold_id: string) =>
-      saveAgentPage(fixture.api.pool, fixture.config, {
+      saveAgentSettings(fixture.api.pool, fixture.config, {
         ...singleProvider({
           expected_revision,
           selection: { provider, authentication, model: 'sonnet' },
@@ -629,6 +629,44 @@ describe('credential-routes', () => {
     const saved = await put(marked)
     assert.equal(saved.statusCode, 200)
     assert.equal(saved.json().revision, '1')
+  })
+
+  test('the settings route puts a held credential in use with the page it saves', async (t) => {
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/1', autoStart: false })
+    testCleanup(t).after(() => fixture.dispose())
+    const { app } = server(t, async () => undefined, fixture.config, fixture.api.pool)
+    const headers = await commandHeaders(app)
+    const held = 'd'.repeat(32)
+    await fixture.db.pool.query(
+      `INSERT INTO agent_credential_hold
+      (version_id,provider,authentication,checked_at,expires_at,checked,state)
+      VALUES ($1,'claude','subscription',now(),now()+interval '1 hour','provider','held')`,
+      [held],
+    )
+    const page = (expected_revision: string, hold_id: string) => ({
+      ...singleProvider({
+        expected_revision,
+        selection: { provider: 'claude', authentication: 'subscription', model: 'sonnet' },
+      }),
+      credentials: { claude: { subscription: { hold_id } } },
+    })
+    const put = (payload: object) =>
+      app.inject({ method: 'PUT', url: '/api/v1/agent-settings', headers, payload })
+
+    const unknown = await put(page('0', 'e'.repeat(32)))
+    assert.equal(unknown.statusCode, 422)
+    assert.deepEqual(unknown.json().problems, [
+      { field: 'credentials.claude.subscription', code: 'invalid_hold' },
+    ])
+    assert.equal((await fixture.db.pool.query('SELECT 1 FROM agent_settings')).rowCount, 0)
+
+    const saved = await put(page('0', held))
+    assert.equal(saved.statusCode, 200)
+    assert.equal(saved.json().revision, '1')
+    const inUse = await fixture.db.pool.query(
+      "SELECT version_id FROM agent_credential_in_use WHERE provider='claude' AND authentication='subscription'",
+    )
+    assert.deepEqual(inUse.rows, [{ version_id: held }])
   })
 
   test('a request whose deadline has passed before sending is refused unsent', async () => {

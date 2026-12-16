@@ -1,138 +1,107 @@
-import type { RefObject } from 'react'
 import styled from 'styled-components'
+import type { CredentialHoldDto } from '@invimport/contracts'
 import type { agentsClient } from '@invimport/contracts/client'
 import { Button, Dialog } from '#/components/ui'
-import { useWritesBlocked } from '#/context'
-import { isBoundaryBlock } from '#/lifecycle/write-gate'
-import { color, space } from '#/theme/generated/tokens'
-import { useChatGPTSignIn } from './useChatGPTSignIn'
+import { color, space, type, typeVar } from '#/theme/generated/tokens'
+import { Note, Steps } from './CredentialSteps'
+import { DEVICE_URL, useChatGPTSignIn } from './useChatGPTSignIn'
 
 type Props = {
-  cleanupUnconfirmed: RefObject<boolean>
   client: ReturnType<typeof agentsClient>
-  /** The VM confirmed the ChatGPT account after a sign-in in the dialog. */
-  onConfirmed: () => void
-  /** The sign-in may have changed; the card reads its status again. */
-  onChanged: () => void | Promise<boolean | void>
+  /** Codex is signed in now, so a new sign-in replaces that one on save. */
+  saved: boolean
+  /** The held sign-in the draft already uses, if any. */
+  inDraft: string | null
+  /** Adds the held sign-in to the draft. */
+  onUse: (hold: CredentialHoldDto) => void
   onClose: () => void
-  /** The confirmed account is being recorded; nothing can change it until that settles. */
-  settling?: boolean
-  /** The server couldn't mark Codex's model list as from an earlier sign-in. */
-  listNotMarked?: boolean
 }
 
-/** The ChatGPT sign-in dialog: the sign-in status, then the device sign-in. */
-export function ChatGPTSignInDialog({
-  client,
-  cleanupUnconfirmed,
-  onConfirmed,
-  onChanged,
-  onClose,
-  settling = false,
-  listNotMarked = false,
-}: Props) {
-  const writesBlocked = useWritesBlocked()
-  const signIn = useChatGPTSignIn({ client, onConfirmed, onChanged, cleanupUnconfirmed })
-  const { busy, shown, shownMessage, request, checkAgain } = signIn
-  const blocked = signIn.blocked || settling || signIn.recording
+/**
+ * The ChatGPT sign-in dialog: the device sign-in's steps, its code, and, once ChatGPT confirms
+ * the account, the sign-in the agent VM holds unsaved. "Use this sign-in" adds it to the page's
+ * draft; nothing is in place until the page saves.
+ */
+export function ChatGPTSignInDialog({ client, saved, inDraft, onUse, onClose }: Props) {
+  const { state, start, checkAgain, cancel, take } = useChatGPTSignIn({ client, inDraft })
 
-  function account() {
-    if (shown?.state === 'connected') {
-      return (
-        <>
-          <p role="status">
-            {settling ? 'Signed in to ChatGPT. Updating the model list…' : 'Signed in to ChatGPT'}
-          </p>
-          <Button disabled={blocked} onClick={() => void request('disconnect')}>
-            Disconnect ChatGPT
-          </Button>
-        </>
-      )
+  function use() {
+    const hold = take()
+    if (hold) {
+      onUse(hold)
     }
-    if (shown?.state === 'pending') {
-      return (
-        <>
-          <p>
-            Open{' '}
-            <a href={shown.verificationUrl} target="_blank" rel="noreferrer">
-              OpenAI device verification
-            </a>{' '}
-            and enter{' '}
-            {shown.userCode ? (
-              <strong>{shown.userCode}</strong>
-            ) : (
-              'the code shown here once it is read'
-            )}
-            . This dialog closes once the agent VM confirms the account.
-          </p>
-          <Button disabled={blocked} onClick={() => void request('cancel', shown.loginId)}>
-            Cancel sign-in
-          </Button>
-        </>
-      )
-    }
-    if (shown) {
-      return (
-        <>
-          <p role="status">
-            {shown.state === 'denied' ? 'Sign-in was declined or expired.' : 'Not signed in.'}
-          </p>
-          <Button variant="primary" disabled={blocked} onClick={() => void request('start')}>
-            Sign in with ChatGPT
-          </Button>
-        </>
-      )
-    }
-    if (busy) {
-      return <p role="status">Checking…</p>
-    }
-    return (
-      <>
-        <p role="status">The sign-in status couldn’t be read.</p>
-        <Button disabled={blocked} onClick={checkAgain}>
-          Check again
-        </Button>
-      </>
-    )
   }
 
   return (
-    <Dialog
-      title="Sign in to ChatGPT"
-      onClose={onClose}
-      closeDisabled={isBoundaryBlock(writesBlocked) && signIn.hasPending}
-    >
+    <Dialog title="Sign in to ChatGPT for Codex" onClose={onClose}>
       <Body>
-        <p>
-          Enable device code sign-in for Codex in{' '}
-          <a href="https://chatgpt.com/#settings/Security" target="_blank" rel="noreferrer">
-            ChatGPT Security Settings
-          </a>{' '}
-          before starting. If you just enabled it, cancel the previous code and start again.
-        </p>
-        {account()}
-        {(listNotMarked || signIn.listNotMarked) && (
-          <p role="status">Codex’s model list may be out of date for up to a minute.</p>
+        <Steps>
+          <li>
+            Turn on Device code authorization for Codex in{' '}
+            <a href="https://chatgpt.com/#settings/Security" target="_blank" rel="noreferrer">
+              ChatGPT › Settings › Security
+            </a>
+            . You only need to do this once; if you just turned it on, cancel this sign-in and start
+            again.
+          </li>
+          <li>
+            Open{' '}
+            <a href={DEVICE_URL} target="_blank" rel="noreferrer">
+              auth.openai.com/codex/device
+            </a>{' '}
+            and sign in with the ChatGPT account whose plan Codex should use.
+          </li>
+          <li>
+            Enter this code there and approve the sign-in:
+            {state.phase === 'pending' && state.userCode ? (
+              <Code aria-label="Sign-in code">{state.userCode}</Code>
+            ) : (
+              <NoCode>
+                {state.phase === 'ended' || state.phase === 'held'
+                  ? 'This code is no longer in use.'
+                  : 'Reading the code…'}
+              </NoCode>
+            )}
+          </li>
+        </Steps>
+        <Note>
+          Enter it only on auth.openai.com. It works once and expires after 15 minutes; cancel and
+          start again for a new code.
+        </Note>
+        {state.phase === 'pending' && !state.problem && (
+          <p role="status">Waiting for you to approve it…</p>
         )}
-        {signIn.hasUnconfirmed && (isBoundaryBlock(writesBlocked) || !shownMessage) && (
-          <Alert role="alert">
-            {isBoundaryBlock(writesBlocked)
-              ? 'An earlier sign-in change didn’t confirm before the restore; discard to load the restored data and check its status.'
-              : 'An earlier sign-in change wasn’t confirmed; check again to read its status.'}
-          </Alert>
+        {state.phase === 'pending' && state.problem && <Bad role="alert">{state.problem}</Bad>}
+        {state.phase === 'held' && (
+          <Good role="status">
+            ✓ Signed in.{' '}
+            {saved
+              ? 'This sign-in replaces the current one when you save the page.'
+              : 'This sign-in is saved when you save the page.'}
+          </Good>
         )}
-        {shownMessage && <Alert role="alert">{shownMessage}</Alert>}
-        {writesBlocked === 'update_required' && signIn.hasPending && (
-          <Button
-            variant="ghost"
-            onClick={() => {
-              cleanupUnconfirmed.current = false
-              onClose()
-            }}
-          >
-            Discard and close
-          </Button>
-        )}
+        {state.phase === 'ended' && <Bad role="alert">{state.text}</Bad>}
+        <Actions>
+          {state.phase === 'pending' && <Button onClick={cancel}>Cancel sign-in</Button>}
+          <Trailing>
+            {state.phase === 'held' && <Button onClick={onClose}>Cancel</Button>}
+            {state.phase === 'ended' && (
+              <Button variant="primary" onClick={() => void start()}>
+                Get a new code
+              </Button>
+            )}
+            {state.phase === 'pending' && state.problem && (
+              <Button variant="primary" onClick={checkAgain}>
+                Check again
+              </Button>
+            )}
+            {state.phase === 'held' && (
+              <Button variant="primary" onClick={use}>
+                Use this sign-in
+              </Button>
+            )}
+          </Trailing>
+        </Actions>
       </Body>
     </Dialog>
   )
@@ -141,13 +110,42 @@ export function ChatGPTSignInDialog({
 const Body = styled.div`
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
   gap: ${space[5]};
   p {
     margin: 0;
   }
 `
 
-const Alert = styled.p`
+const Code = styled.strong`
+  display: block;
+  margin-top: ${space[2]};
+  font-family: ${type.mono};
+  font-size: ${typeVar.h2.size};
+  letter-spacing: 0.08em;
+`
+
+const NoCode = styled.span`
+  display: block;
+  margin-top: ${space[2]};
+  color: ${color.muted};
+`
+
+const Actions = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  gap: ${space[3]};
+`
+
+const Trailing = styled.div`
+  display: flex;
+  gap: ${space[3]};
+  margin-left: auto;
+`
+
+const Good = styled.p`
+  color: ${color.ok};
+`
+
+const Bad = styled.p`
   color: ${color.bad};
 `

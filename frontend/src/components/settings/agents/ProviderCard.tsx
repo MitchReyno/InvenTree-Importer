@@ -19,8 +19,8 @@ import type { KeyCardStatus, ProviderCardStatus } from '#/components/agents/useP
 import { catalogLine, type CatalogViews, type ProviderCatalogView } from '#/agents/model-catalog'
 import { ModelEffortRow } from './ModelEffortRow'
 import { FieldMark, FieldProblem } from './FieldMark'
+import { credentialNoun } from './page-draft'
 import { PROVIDER_LABEL } from './provider-form'
-import { SignInHelp } from './SignInHelp'
 import { SignInFacts } from './SignInFacts'
 
 const AUTHENTICATION = [
@@ -45,7 +45,7 @@ type Props = {
   /** Check again is running. */
   checking: boolean
   onCheckAgain: () => void
-  /** The button that opens its subscription sign-in dialog. */
+  /** The credential button of the sign-in method the card shows, with its dialog. */
   credential: ReactNode
   /** Each provider's model list; this card's picker lists its own. */
   catalogs: CatalogViews
@@ -70,9 +70,11 @@ export function ProviderCard({
   catalogs,
   onRetry,
 }: Props) {
-  const { form, edited } = useAgentsPageDraft()
+  const { form, edited, values } = useAgentsPageDraft()
   const { setValue } = form
   const settings = form.watch(`providers.${provider}`)
+  const pending = values.credentials[provider][settings.authentication]
+  const noun = credentialNoun(provider, settings.authentication)
   const label = PROVIDER_LABEL[provider]
   const statusId = `${provider}-card-status`
   const clock = useMinute()
@@ -143,7 +145,20 @@ export function ProviderCard({
             }
             detail={
               <>
-                <SignInHelp provider={provider} authentication={settings.authentication} />
+                {pending?.kind === 'hold' && (
+                  <p>
+                    A new {noun}, checked <EventTime at={pending.hold.checked_at} />, replaces what
+                    is in place when you save the page. Until then sessions keep using the current
+                    one.
+                  </p>
+                )}
+                {pending?.kind === 'remove' && (
+                  <p>
+                    {noun === 'sign-in'
+                      ? 'Codex signs out when you save the page. Until then sessions keep using the current sign-in.'
+                      : `The ${noun} is removed when you save the page. Until then sessions keep using it.`}
+                  </p>
+                )}
                 <SignInFacts
                   status={pill.word}
                   savedAt={byKey ? keyStatus.savedAt : status.savedAt}
@@ -161,7 +176,7 @@ export function ProviderCard({
       </Row>
       <CredentialRow role="group" aria-label={`${label} credential`}>
         <Actions>
-          {!byKey && credential}
+          {credential}
           {failed && (
             <Button
               size="sm"
@@ -190,6 +205,10 @@ export function ProviderCard({
           <FieldProblem
             keys={[`credentials.${provider}.subscription`, `credentials.${provider}.api_key`]}
           />
+          {pending?.kind === 'hold' && <Note>New {noun} · unsaved</Note>}
+          {pending?.kind === 'remove' && (
+            <Note>{noun === 'sign-in' ? 'Signs out on save' : 'Removed on save'}</Note>
+          )}
           {!byKey && status.refreshing && <Note>Checking…</Note>}
           {byKey && keyStatus.refusedAt && (
             <Warning>

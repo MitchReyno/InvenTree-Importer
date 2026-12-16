@@ -61,6 +61,18 @@ export type KeyCardStatus = {
   refusedAt: string | null
 }
 
+/** Whether each sign-in method's credential is in place; undefined until the agent VM has said. */
+export type CredentialsInPlace = { subscription: boolean | undefined; api_key: boolean | undefined }
+
+/** The states that say a subscription sign-in is in place, and those that say none is. */
+const SUBSCRIPTION_IN_PLACE: Partial<Record<ProviderState, boolean>> = {
+  saved: true,
+  signed_in: true,
+  not_saved: false,
+  signed_out: false,
+  signing_in: false,
+}
+
 type KnownState = Exclude<ProviderState, 'unknown'>
 
 /**
@@ -513,10 +525,29 @@ export function useProviderStatus(client: StatusSource) {
     return { pill, savedAt: key.saved_at, checkedAt: key.checked_at, refusedAt }
   }
 
+  /** What is in place for a provider, by the credentials the server has in use, else its status. */
+  function inPlace(provider: AgentProviderId): CredentialsInPlace {
+    if (query.isError || !read) {
+      return { subscription: undefined, api_key: undefined }
+    }
+    const inUse = read.status.credentials?.[provider]
+    const subscription =
+      inUse?.subscription === undefined
+        ? SUBSCRIPTION_IN_PLACE[read.status[provider].state]
+        : inUse.subscription !== null
+
+    return { subscription, api_key: inUse ? inUse.api_key.version_id !== null : undefined }
+  }
+
+  const claude = read?.status.claude
+
   return {
     claude: cardStatus('claude'),
     codex: cardStatus('codex'),
     keys: { claude: keyStatus('claude'), codex: keyStatus('codex') },
+    inPlace: { claude: inPlace('claude'), codex: inPlace('codex') },
+    /** This profile has no agent VM: its agents run on the host. */
+    noVm: claude?.state === 'unknown' && claude.reason === 'not_configured',
     checking: checking && fetching,
     checkAgain,
     signInChanged,

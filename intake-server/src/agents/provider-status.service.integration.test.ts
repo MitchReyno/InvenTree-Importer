@@ -2,7 +2,7 @@ import { singleProvider } from '#test/support/agent-settings.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { readReadiness } from './agent-readiness.service.ts'
 import { observeDefault } from './credentials/credential-default.service.ts'
-import { saveAgentSettings, saveAgentPage } from './settings.service.ts'
+import { saveAgentSettings } from './settings.service.ts'
 import type { PoolClient } from 'pg'
 import { test, describe } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
@@ -44,7 +44,7 @@ describe('provider-status', () => {
       )
       const selection = { provider: 'claude', authentication: 'api_key', model: 'sonnet' } as const
       const page = singleProvider({ expected_revision: id === version_id ? '0' : '1', selection })
-      await saveAgentPage(fixture.api.pool, fixture.config, {
+      await saveAgentSettings(fixture.api.pool, fixture.config, {
         ...page,
         page_save: 1,
         credentials: { claude: { api_key: { hold_id: id } } },

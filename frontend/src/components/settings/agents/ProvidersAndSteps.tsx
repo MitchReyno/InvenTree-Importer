@@ -33,7 +33,7 @@ export function ProvidersAndSteps({
   status: ProviderStatusState
   /** Each provider's model list, with a read on request. */
   catalog: ModelCatalogState
-  /** Each provider card's sign-in dialog button. */
+  /** Each provider card's credential button, with its dialog. */
   credentials: Record<AgentProviderId, ReactNode>
   /** The Sessions subsection, placed between Providers and the steps. */
   sessions: ReactNode

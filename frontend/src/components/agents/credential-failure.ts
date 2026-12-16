@@ -2,12 +2,12 @@ import { IntakeRequestError } from '@invimport/contracts/client'
 import { HistoryChanged, WritesBlocked, type WriteBlock } from '#/lifecycle/write-gate'
 
 /**
- * Why a credential call failed, by what the agent VM may now hold:
- * - `not_sent`: the page's write gate refused it before sending, so nothing changed;
+ * Why a credential check or sign-in call failed, by what the agent VM may now hold:
+ * - `not_sent`: the page's write gate refused it before sending, so nothing is held;
  * - `boundary`: it was sent, then the page saw another database history, so its outcome belongs
  *   to the earlier one and is unknown;
- * - `refused`: the intake API answered that it changed nothing;
- * - `unknown`: no usable answer, so the change may have applied.
+ * - `refused`: the intake API answered that it holds nothing new;
+ * - `unknown`: no usable answer, so a credential may be held, unsaved, until it runs out.
  */
 export type CredentialFailure =
   | { kind: 'not_sent'; block: WriteBlock }
@@ -16,10 +16,10 @@ export type CredentialFailure =
   | { kind: 'unknown' }
 
 /**
- * The intake API's answers that say the VM's sign-in is unchanged. Any other code, such as
- * `credential_outcome_unknown` or a server error, may follow a change the guest made.
+ * The intake API's answers that say the agent VM holds nothing new. Any other code, such as
+ * `credential_outcome_unknown` or a server error, may follow a check that held a credential.
  */
-const UNCHANGED = new Set([
+const NOTHING_HELD = new Set([
   'access_denied',
   'invalid_request',
   'not_found',
@@ -27,31 +27,23 @@ const UNCHANGED = new Set([
   'credential_busy',
   'credential_guest_outdated',
   'credential_vm_unreachable',
+  // TODO(#495): the guest can't yet say it failed before any effect, so this may follow a hold.
   'credential_unavailable',
   'credential_not_configured',
-  'credential_revision_conflict',
+  'credential_refused',
+  'credential_hold_limit',
+  'credential_version_limit',
   'codex_sign_in_expired',
-  'codex_already_signed_in',
 ])
 
-/**
- * `change` marks a call that may change the sign-in. The guest answers `credential_unavailable`
- * for any failure, including one after the change applied, so for a change it is not a refusal.
- */
-export function classifyCredentialFailure(error: unknown, change = false): CredentialFailure {
+export function classifyCredentialFailure(error: unknown): CredentialFailure {
   if (error instanceof HistoryChanged) {
     return error.dispatched ? { kind: 'boundary' } : { kind: 'not_sent', block: error.reason }
   }
   if (error instanceof WritesBlocked) {
     return { kind: 'not_sent', block: error.reason }
   }
-  // TODO(#495): the guest can't yet say a change failed before any effect.
-  const unchanged = !(
-    change &&
-    error instanceof IntakeRequestError &&
-    error.code === 'credential_unavailable'
-  )
-  if (error instanceof IntakeRequestError && unchanged && UNCHANGED.has(error.code)) {
+  if (error instanceof IntakeRequestError && NOTHING_HELD.has(error.code)) {
     return { kind: 'refused', code: error.code }
   }
   return { kind: 'unknown' }
@@ -60,10 +52,10 @@ export function classifyCredentialFailure(error: unknown, change = false): Crede
 /** Why the agent VM couldn't take a sign-in change, for a refusal that is not the dialog's own. */
 export function refusalReason(code: string) {
   if (code === 'credential_busy') {
-    return 'The agent VM is busy with another sign-in change. Try again in a moment.'
+    return 'The agent VM is busy with another sign-in check. Try again in a moment.'
   }
   if (code === 'credential_guest_outdated') {
-    return 'The agent VM’s image is too old to change sign-ins from here. Refresh it with pnpm vm:setup.'
+    return 'The agent VM’s image is too old to check sign-ins from here. Refresh it with pnpm vm:setup.'
   }
   if (code === 'credential_not_configured') {
     return 'Intake isn’t set up to run agents in the VM, so sign-ins can’t be changed here.'

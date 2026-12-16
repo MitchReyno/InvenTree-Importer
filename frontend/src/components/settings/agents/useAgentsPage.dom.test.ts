@@ -16,13 +16,17 @@ import { useAgentsPage } from './useAgentsPage'
 
 /*
  * Two rules, checked after every step of random sequences of edits, saves, lost answers, refusals,
- * other tabs' saves, pruned receipts, reloads, discards and leave prompts:
+ * other tabs' saves, pruned receipts, reloads, discards, leave prompts, and checked keys that are
+ * used, replaced and run out:
  *
  * 1. Only evidence about one save changes what the page says of it. The page never says "saved" of
  *    a save the server didn't apply, never says "nothing changed" of one it did, and never starts
  *    a new save while an earlier one applied without the page having learned it.
  * 2. What the page shows describes the current draft: every mark is on a field still changed, and
  *    a save carries, for each field, the operator's own value or the one the server held.
+ * 3. A held credential is the page's to release only once the draft has dropped it: the hold the
+ *    draft names is never released, one dropped before any save named it always is, and "wasn't
+ *    saved in time" is said only of a hold the draft still names.
  */
 
 const claude = { provider: 'claude', authentication: 'subscription', model: 'opus' } as const
@@ -74,7 +78,14 @@ async function run(seed: number, steps: number) {
     agentSettings('7', claude, { stage_selections: { research: STEPS[1] } }),
   )
   // What the server held at each revision, to check what a save was built on.
-  server.credentials({ presence: PRESENCE })
+  // Checked Claude API keys the agent VM holds, and those whose hour ran out
+  // (`holdState` in intake-server/src/agents/agent-page.service.ts answers `expired` for them).
+  const ranOut = new Set<string>()
+  const handed: string[] = []
+  server.credentials({
+    presence: PRESENCE,
+    hold: (_provider, _method, id) => (ranOut.has(id) ? 'expired' : 'held'),
+  })
   const history = new Map<string, AgentSettingsDto>([[server.saved.revision, server.saved]])
 
   const record = () => history.set(server.saved.revision, server.saved)
@@ -88,6 +99,7 @@ async function run(seed: number, steps: number) {
   // depends on how that save settles, so the settings' own value is as good.
   const mine = new Map<Edited, { value: unknown; at: number; soft?: boolean }>()
   let frozenAt = 0
+  let heldAt = 0
   let clock = 0
   let lastAction = ''
   // What a request broke, noted where it was seen and asserted outside the client the hook calls.
@@ -142,9 +154,12 @@ async function run(seed: number, steps: number) {
 
   let leave: BeforeLeave | undefined
   let dirty = false
+  const releaseCredential = vi.fn<(request: { hold_id: string }) => Promise<object>>(
+    async () => ({}),
+  )
   const client = {
     ...server.client,
-    releaseCredential: vi.fn(async () => ({})),
+    releaseCredential,
   } as unknown as Parameters<typeof useAgentsPage>[0]['client']
   const hook = renderHook(
     ({ loaded }: { loaded: AgentSettingsDto }) =>
@@ -188,7 +203,7 @@ async function run(seed: number, steps: number) {
     const unknown = last !== undefined && applied.has(last) && !learned.has(last)
     expect(broken, where).toEqual([])
     // Rule 2: every problem shown is a problem of the draft as it is now.
-    const real = pageProblems(values, PRESENCE).map((problem) => problem.key)
+    const real = pageProblems(values, PRESENCE, ranOut).map((problem) => problem.key)
     expect(
       problems.filter((problem) => !real.includes(problem.key)),
       `stale problem; ${where}`,
@@ -205,9 +220,10 @@ async function run(seed: number, steps: number) {
     // Rule 1: what is said of the last save is what the server did with it.
     if (announced) {
       expect(last !== undefined && applied.has(last), `announced unapplied; ${where}`).toBe(true)
-      expect(['save', 'try again', 'reload', 'answer'], `stale announcement; ${where}`).toContain(
-        lastAction,
-      )
+      expect(
+        ['save', 'save the rest', 'try again', 'reload', 'answer'],
+        `stale announcement; ${where}`,
+      ).toContain(lastAction)
     }
     if (status.kind === 'failed') {
       expect(unknown, `said nothing changed of an applied save; ${where}`).toBe(false)
@@ -220,7 +236,8 @@ async function run(seed: number, steps: number) {
     }
     if (status.kind === 'savedUnread') {
       // Rule 1: a save known to have applied leaves none of its own edits marked unsaved.
-      const sinceSent = [...mine].filter(([, edit]) => edit.at > frozenAt).length
+      const keyUsedSince = heldKey() !== undefined && heldAt > frozenAt ? 1 : 0
+      const sinceSent = [...mine].filter(([, edit]) => edit.at > frozenAt).length + keyUsedSince
       expect(changes.length, `applied edits marked unsaved; ${where}`).toBeLessThanOrEqual(
         sinceSent,
       )
@@ -240,6 +257,69 @@ async function run(seed: number, steps: number) {
     if (leaving?.sent === 'none') {
       expect(unknown, `prompt offers to discard a sent save; ${where}`).toBe(false)
       expect(leaving.count, `prompt discards nothing; ${where}`).toBeGreaterThan(0)
+    }
+    // Rule 3: the hold the draft names is kept, and one dropped unsent is released.
+    const named = heldKey()
+    const released = new Set(releaseCredential.mock.calls.map(([request]) => request.hold_id))
+    const sentHolds = new Set(
+      server.sent().map((request) => {
+        const choice = request.credentials?.claude?.api_key
+
+        return choice && 'hold_id' in choice ? choice.hold_id : undefined
+      }),
+    )
+    if (named) {
+      expect(released.has(named), `released the hold the draft names; ${where}`).toBe(false)
+    }
+    for (const id of handed) {
+      if (id !== named && !sentHolds.has(id)) {
+        expect(released.has(id), `a dropped hold was left held; ${where}`).toBe(true)
+      }
+    }
+    if (status.kind === 'expired') {
+      expect(status.key, `expired names another credential; ${where}`).toBe(
+        'credentials.claude.api_key',
+      )
+      expect(named !== undefined && ranOut.has(named), `expired of a hold not held; ${where}`).toBe(
+        true,
+      )
+    }
+  }
+
+  /** The hold the draft names for Claude's API key. */
+  function heldKey() {
+    const draft = page().values.credentials.claude.api_key
+
+    return draft?.kind === 'hold' ? draft.hold.hold_id : undefined
+  }
+
+  /** The operator checks a Claude API key in its dialog and uses it. */
+  function useKey() {
+    const id = (handed.length + 1).toString(16).padStart(32, '0')
+    handed.push(id)
+    log.push(`use key ${handed.length}`)
+    lastAction = 'edit'
+    clock += 1
+    heldAt = clock
+    act(() =>
+      page().setCredential('claude', 'api_key', {
+        kind: 'hold',
+        hold: {
+          hold_id: id,
+          checked_at: '2026-12-17T01:00:00.000Z',
+          expires_at: '2026-12-17T02:00:00.000Z',
+          model_count: 3,
+        },
+      }),
+    )
+  }
+
+  /** The hour of the hold the draft names runs out on the server. */
+  function runOut() {
+    const named = heldKey()
+    if (named) {
+      log.push('hold runs out')
+      ranOut.add(named)
     }
   }
 
@@ -350,8 +430,9 @@ async function run(seed: number, steps: number) {
     return how
   }
 
-  async function press(action: 'save' | 'try again' | 'reload' | 'discard') {
-    const how = action === 'save' || action === 'try again' ? ` (${arrange()})` : ''
+  async function press(action: 'save' | 'save the rest' | 'try again' | 'reload' | 'discard') {
+    const sends = action === 'save' || action === 'save the rest' || action === 'try again'
+    const how = sends ? ` (${arrange()})` : ''
     log.push(action + how)
     lastAction = action
     const sentBefore = seen.length
@@ -359,6 +440,8 @@ async function run(seed: number, steps: number) {
     act(() => {
       if (action === 'save') {
         page().save()
+      } else if (action === 'save the rest') {
+        page().saveRest()
       } else if (action === 'try again') {
         page().tryAgain()
       } else if (action === 'reload') {
@@ -445,7 +528,14 @@ async function run(seed: number, steps: number) {
     for (let step = 0; step < steps; step += 1) {
       reached = step + 1
       const { status, changes, unsettled } = page()
-      const offered: (() => Promise<unknown> | void)[] = [edit, edit, otherTab, commitLate]
+      const offered: (() => Promise<unknown> | void)[] = [
+        edit,
+        edit,
+        otherTab,
+        commitLate,
+        useKey,
+        runOut,
+      ]
       if (status.kind === 'unconfirmed') {
         offered.push(
           setBack,
@@ -469,6 +559,12 @@ async function run(seed: number, steps: number) {
           () => press('save'),
           () => press('discard'),
         )
+        if (status.kind === 'expired' && status.canSaveRest) {
+          offered.push(
+            () => press('save the rest'),
+            () => press('save the rest'),
+          )
+        }
       }
       if (random() < 0.1) {
         log.push('prune')
