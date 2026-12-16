@@ -200,3 +200,11 @@
 - **Findings (0 Critical, 1 Important, 0 Minor, 0 Nitpick):**
   1. Important: `ImportExpression`, `staticPropertyName`, and `staticPatternKey` only recognized inline literals, missing statically known `const` string bindings (`const mod = 'node:timers/promises'; await import(mod)` and `const key = 'setInterval'; globalThis[key](...)`). Added `resolveStaticString(refMap, node)` in `tooling/clock/ast-helpers.cjs` and reused it across `clock.mjs` and `timer-legacy-shrinks.cjs`, with paired regressions preserving shadowed bindings and `setImmediate`.
 - **Pre-review impact check (Round 10):** Verified clock tooling tests, `timer-legacy-shrinks.cjs`, `lint:tooling`, `lint:markdown`, and `format:check`.
+
+### 2026-12-16 — PR-A Review Round 10 (Codex `gpt-6.2-sol`, reviewed `4340295df`)
+
+- **Findings (0 Critical, 3 Important, 0 Minor, 0 Nitpick):**
+  1. Important: `resolveStaticString` kept `variable` in `visited` after returning, misclassifying reused `const` parts (`suffix + 'setTimeout' + suffix`) as cycles. Cleared `visited` in `finally`, with ESLint and socket-audit regressions.
+  2. Important: `resolveStaticString` resolved destructured declarators (`const { length: index } = 'setTimeout'`) to the whole initializer, falsely counting `handlers[index]()` as a socket timeout. Required `def.node.id === def.name`, with numeric-index control fixtures in both suites.
+  3. Important: `createRequire(import.meta.url)('node:timers')` bypassed `clock/no-direct-timers`. Tracked `createRequire` imports/loaders from `node:module`/`module` and applied the shared `isSetImmediateOnlyAccess` check to loader calls, with `setImmediate` and local-loader controls.
+- **Pre-review impact check (Round 11):** Verified clock tooling tests, `timer-legacy-shrinks.cjs`, `lint:tooling`, `lint:markdown`, and `format:check`.

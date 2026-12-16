@@ -61,12 +61,18 @@ const TIMERS = [
   "export const dynAsConst = async () => (await import('node:timers/promises' as const)).setTimeout(1)",
   "export const dynConstMod = async () => { const mod = 'node:timers/promises'; const { setTimeout: delay } = await import(mod); return delay }",
   "export const constComputedKey = () => { const key = 'setInterval'; return globalThis[key](() => {}, 10) }",
+  "export const constReusedPart = () => { const suffix = ''; const key = suffix + 'setTimeout' + suffix; return globalThis[key](() => {}, 10) }",
   "export const constDestructureKey = () => { const key = 'timeout'; const { [key]: t } = AbortSignal; return t }",
+  "import { createRequire } from 'node:module'",
+  "export const cjsTimer = () => { const load = createRequire(import.meta.url); const { setInterval: r } = load('node:timers'); return r }",
   "export const dynThenFn = () => import('node:timers/promises').then(function ({ setImmediate }) { return arguments[0].scheduler.wait(1) })",
   "export { setTimeout as reexportedTimeout } from 'node:timers'",
   "export * from 'node:timers/promises'",
   "import { setImmediate as immediate } from 'node:timers/promises'",
   "export { setImmediate as reexportedImmediate } from 'node:timers/promises'",
+  "export const cjsImmediate = () => { const load = createRequire(import.meta.url); const { setImmediate: imm } = load('node:timers/promises'); return imm }",
+  "export const localLoader = (load: (name: string) => { setTimeout(): void }) => load('node:timers')",
+  "export const destructuredLengthOk = (handlers: Record<number, () => void>) => { const { length: index } = 'setTimeout'; return handlers[index]() }",
   "export const dynImmediate = async () => { const { setImmediate: imm } = await import('node:timers/promises'); return imm }",
   "export const dynImmediateConstMod = async () => { const mod = 'node:timers/promises'; const { setImmediate: imm } = await import(mod); return imm }",
   "export const dynImmediateWrapped = async () => { const { setImmediate: imm } = (await import('node:timers/promises'))!; return imm }",
@@ -84,7 +90,7 @@ const TIMERS = [
 ]
 const TIMER_LINES = [
   1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27,
-  28, 29, 30, 31, 32, 33,
+  28, 29, 30, 31, 33, 34, 35, 36,
 ]
 const TEST_SUPPORT = "export const support = () => import('#test/support/clocks.ts')"
 
@@ -182,7 +188,7 @@ const REFUSED = {
   'agents/library.ts': [...READ_LINES, 10, 11, 13, 14, 15, 16, 17, 20, 21, 22, 23],
   'agents/timers.ts': TIMER_LINES,
   'agents/ambient-timer.ts': [3, 4],
-  'agents/legacy-timer.ts': [50],
+  'agents/legacy-timer.ts': [56],
   'agents/real-timer.ts': [3],
   'agents/cross-category.ts': [2, 4],
   'agents/library.test.ts': [11, 12, 13],

@@ -278,8 +278,11 @@ test('socketTimeoutFailures verifies member .setTimeout counts and ignores globa
   write(
     'intake-server/src/sock.ts',
     [
-      'export function f(s: { setTimeout(ms: number): void }) {',
-      "  const method = 'setTimeout'",
+      'export function f(s: { setTimeout(ms: number): void }, handlers: Record<number, () => void>) {',
+      "  const suffix = ''",
+      "  const method = suffix + 'setTimeout' + suffix",
+      "  const { length: index } = 'setTimeout'",
+      '  handlers[index]()',
       '  s.setTimeout(100)',
       "  s['setTimeout'](0)",
       '  s[method](25)',

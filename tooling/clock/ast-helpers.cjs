@@ -57,13 +57,18 @@ function resolveStaticString(refMap, node, visited = new Set()) {
     if (
       isAmbientDef(def) ||
       def.node?.type !== 'VariableDeclarator' ||
+      def.node.id !== def.name ||
       def.parent?.kind !== 'const' ||
       !def.node.init
     ) {
       return null
     }
     visited.add(variable)
-    return resolveStaticString(refMap, def.node.init, visited)
+    try {
+      return resolveStaticString(refMap, def.node.init, visited)
+    } finally {
+      visited.delete(variable)
+    }
   }
   return null
 }

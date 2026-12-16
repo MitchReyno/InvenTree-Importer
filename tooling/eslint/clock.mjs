@@ -36,6 +36,7 @@ const TEST_INSTALL_MESSAGE =
 const TIMER_GLOBALS = new Set(['setTimeout', 'setInterval'])
 const TIMER_MODULE_EXPORTS = new Set(['setTimeout', 'setInterval', 'scheduler', 'default'])
 const TIMER_MODULES = /^(?:node:)?timers(?:\/promises)?$/
+const MODULE_BUILTINS = /^(?:node:)?module$/
 const TRANSPARENT_PARENTS = new Set([
   'AwaitExpression',
   'TSNonNullExpression',
@@ -106,6 +107,102 @@ export const noDirectTimersRule = {
     const checkDestructuring = (pattern, source) => {
       if (!pattern || pattern.type !== 'ObjectPattern' || !source) return
       walkObjectPattern(pattern, classifyReceiver(refMap, source))
+    }
+    const isCreateRequireFn = (node) => {
+      const unwrapped = unwrapExpression(node)
+      if (!unwrapped) return false
+      if (unwrapped.type === 'Identifier') {
+        const variable = refMap.get(unwrapped)?.resolved
+        if (!variable || variable.defs.length !== 1) return false
+        const def = variable.defs[0]
+        if (
+          def.type === 'ImportBinding' &&
+          def.parent?.type === 'ImportDeclaration' &&
+          typeof def.parent.source.value === 'string' &&
+          MODULE_BUILTINS.test(def.parent.source.value) &&
+          def.node?.type === 'ImportSpecifier' &&
+          (def.node.imported.type === 'Identifier'
+            ? def.node.imported.name
+            : def.node.imported.value) === 'createRequire'
+        ) {
+          return true
+        }
+        return (
+          def.node?.type === 'VariableDeclarator' &&
+          def.node.id === def.name &&
+          def.parent?.kind === 'const' &&
+          Boolean(def.node.init) &&
+          isCreateRequireFn(def.node.init)
+        )
+      }
+      if (
+        unwrapped.type === 'MemberExpression' &&
+        staticPropertyName(unwrapped, refMap) === 'createRequire'
+      ) {
+        const obj = unwrapExpression(unwrapped.object)
+        if (obj?.type !== 'Identifier') return false
+        const variable = refMap.get(obj)?.resolved
+        if (!variable || variable.defs.length !== 1) return false
+        const def = variable.defs[0]
+        return (
+          def.type === 'ImportBinding' &&
+          def.parent?.type === 'ImportDeclaration' &&
+          typeof def.parent.source.value === 'string' &&
+          MODULE_BUILTINS.test(def.parent.source.value) &&
+          (def.node?.type === 'ImportDefaultSpecifier' ||
+            def.node?.type === 'ImportNamespaceSpecifier')
+        )
+      }
+      return false
+    }
+    const isRequireLoader = (node) => {
+      const unwrapped = unwrapExpression(node)
+      if (!unwrapped) return false
+      if (unwrapped.type === 'CallExpression' && isCreateRequireFn(unwrapped.callee)) {
+        return true
+      }
+      if (unwrapped.type === 'Identifier') {
+        const variable = refMap.get(unwrapped)?.resolved
+        if (!variable || variable.defs.length !== 1) return false
+        const def = variable.defs[0]
+        return (
+          def.node?.type === 'VariableDeclarator' &&
+          def.node.id === def.name &&
+          def.parent?.kind === 'const' &&
+          Boolean(def.node.init) &&
+          isRequireLoader(def.node.init)
+        )
+      }
+      return false
+    }
+    const isSetImmediateOnlyAccess = (node) => {
+      const expr = climbTransparentParents(node)
+      const holder = expr.parent
+      if (holder?.type === 'MemberExpression' && holder.object === expr) {
+        const prop = staticPropertyName(holder, refMap)
+        if (prop === 'setImmediate') return true
+        if (
+          prop === 'then' &&
+          holder.parent?.type === 'CallExpression' &&
+          holder.parent.callee === holder
+        ) {
+          const callback = unwrapExpression(holder.parent.arguments[0])
+          if (
+            callback?.type === 'ArrowFunctionExpression' &&
+            callback.params.length === 1 &&
+            isSetImmediateOnlyPattern(callback.params[0], refMap)
+          ) {
+            return true
+          }
+        }
+      }
+      const pattern =
+        holder?.type === 'VariableDeclarator' && holder.init === expr
+          ? holder.id
+          : holder?.type === 'AssignmentExpression' && holder.right === expr
+            ? holder.left
+            : null
+      return isSetImmediateOnlyPattern(pattern, refMap)
     }
     return {
       'Program:exit'(program) {
@@ -187,36 +284,17 @@ export const noDirectTimersRule = {
         }
         context.report({ node, message: TIMER_MESSAGE })
       },
+      CallExpression(node) {
+        if (!isRequireLoader(node.callee)) return
+        const specifier = resolveStaticString(refMap, node.arguments[0])
+        if (specifier === null || !TIMER_MODULES.test(specifier)) return
+        if (isSetImmediateOnlyAccess(node)) return
+        context.report({ node, message: TIMER_MESSAGE })
+      },
       ImportExpression(node) {
         const specifier = resolveStaticString(refMap, node.source)
         if (specifier === null || !TIMER_MODULES.test(specifier)) return
-        const expr = climbTransparentParents(node)
-        const holder = expr.parent
-        if (holder?.type === 'MemberExpression' && holder.object === expr) {
-          const prop = staticPropertyName(holder, refMap)
-          if (prop === 'setImmediate') return
-          if (
-            prop === 'then' &&
-            holder.parent?.type === 'CallExpression' &&
-            holder.parent.callee === holder
-          ) {
-            const callback = unwrapExpression(holder.parent.arguments[0])
-            if (
-              callback?.type === 'ArrowFunctionExpression' &&
-              callback.params.length === 1 &&
-              isSetImmediateOnlyPattern(callback.params[0], refMap)
-            ) {
-              return
-            }
-          }
-        }
-        const pattern =
-          holder?.type === 'VariableDeclarator' && holder.init === expr
-            ? holder.id
-            : holder?.type === 'AssignmentExpression' && holder.right === expr
-              ? holder.left
-              : null
-        if (isSetImmediateOnlyPattern(pattern, refMap)) return
+        if (isSetImmediateOnlyAccess(node)) return
         context.report({ node, message: TIMER_MESSAGE })
       },
     }
