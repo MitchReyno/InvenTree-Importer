@@ -402,7 +402,7 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
 - [x] 8.2 RED: add the failing card and dialog tests, including a newer token typed during a check, sign out then sign in as another account, closing after a check releasing the hold, and the default provider greyed but kept.
 - [x] 8.3 GREEN: implement the cards, help buttons, dialogs and API key dialogs.
 - [x] 8.4 Refactor shared dialog steps and help content.
-- [ ] 8.5 Run the checks above, record the demo and attach it to PR-D2.
+- [x] 8.5 Run the checks above, record the demo and attach it to PR-D2.
 - [ ] 8.6 (PR-D2c) Check again sends the version-bound check with the method and version the card shows, and re-reads on `credential_changed`, under the rules PM-7 lists. RED tests first. `useProviderStatus.signInChanged` loses its `state` and `late` options, which have no caller after PR-D2b2.
 
 ## 9. Remove the immediate credential routes and update docs
