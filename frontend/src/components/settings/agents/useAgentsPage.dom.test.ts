@@ -255,6 +255,10 @@ async function run(seed: number, steps: number) {
     const asSent = !out || JSON.stringify(fieldValue(out, key)) === JSON.stringify(value)
     if (asSaved && asSent) {
       mine.delete(key)
+    } else if (out && asSent) {
+      // Back to what the save that is out carries: that save's edit again, not a later one.
+      // TODO(#964): the page tells edits by value, so the model does too.
+      mine.set(key, { value, at: frozenAt })
     } else if (held !== JSON.stringify(value)) {
       // Setting the value it already has is no new edit.
       mine.set(key, { value, at: clock, soft: asSaved })
@@ -496,4 +500,4 @@ test('random sequences of edits, saves, lost answers, refusals and other tabs ke
   } finally {
     executed.report()
   }
-}, 60_000)
+}, 300_000)

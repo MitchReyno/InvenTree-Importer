@@ -13,6 +13,12 @@ test('an agent setting keeps its saved value after a reload', async ({ page }) =
       new URL(response.url()).pathname === '/api/v1/agent-settings' &&
       response.request().method() !== 'GET',
   )
+  // A new server has no provider on and no default, and Save refuses a page without them.
+  await page.getByRole('group', { name: 'Claude' }).getByRole('switch', { name: 'On' }).click()
+  await page
+    .getByRole('group', { name: 'Default provider' })
+    .getByRole('button', { name: 'Claude' })
+    .click()
   await stepper.getByRole('button', { name: 'One more' }).click()
   await page.getByRole('button', { name: 'Save changes' }).click()
   expect((await saved).ok()).toBe(true)
