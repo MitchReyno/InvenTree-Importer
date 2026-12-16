@@ -4,6 +4,7 @@ import { afterEach, expect, test, vi } from 'vitest'
 import type {
   AgentProviderId,
   ProviderCheckDto,
+  ProviderCheckResultDto,
   ProviderSignInFailuresDto,
   ProviderStatusDto,
 } from '@invimport/contracts'
@@ -49,11 +50,23 @@ const codexChecking: ProviderStatusDto['codex'] = {
   last_sign_in_failure: null,
 }
 
+type CheckProvider = (
+  provider: AgentProviderId,
+  check: ProviderCheckDto,
+) => Promise<ProviderCheckResultDto>
+
+/** The check route's answer for a version the provider takes: it names what was asked. */
+const accepted: CheckProvider = async (provider, check) => ({
+  provider,
+  ...check,
+  result: 'accepted',
+})
+
 /** Renders the hook, handing its latest state to the test. */
 function renderStatus(
   providerStatus: (options?: { refresh?: boolean }) => Promise<ProviderStatusDto>,
   signInFailures?: () => Promise<ProviderSignInFailuresDto>,
-  checkProvider?: (provider: AgentProviderId, check: ProviderCheckDto) => Promise<unknown>,
+  checkProvider?: CheckProvider,
 ) {
   const cache = createServerQueryClient()
   const latest: { current?: ProviderStatusState; shown?: (value: boolean) => void } = {}
@@ -559,7 +572,7 @@ test('Check again sends the method and version the card shows, then reads withou
   const providerStatus = vi.fn<
     (options?: { refresh?: boolean; credentials?: boolean }) => Promise<ProviderStatusDto>
   >(async () => statusWithVersions('unknown'))
-  const checkProvider = vi.fn(async () => ({ result: 'accepted' }))
+  const checkProvider = vi.fn(accepted)
   const { latest } = renderStatus(providerStatus, undefined, checkProvider)
   await waitFor(() => expect(latest.current.keys.claude.pill.word).toBe('Key not checked'))
 
@@ -604,9 +617,8 @@ test('a version another tab’s save replaced is not checked: the status is read
 test('a check the server couldn’t carry out is reported for its provider until the next one', async () => {
   const providerStatus = vi.fn(async () => statusWithVersions('unknown'))
   const checkProvider = vi
-    .fn<(provider: AgentProviderId, check: ProviderCheckDto) => Promise<unknown>>()
+    .fn<CheckProvider>(accepted)
     .mockRejectedValueOnce(new IntakeRequestError(503, 'credential_unavailable'))
-    .mockResolvedValue({ result: 'accepted' })
   const { latest } = renderStatus(providerStatus, undefined, checkProvider)
   await waitFor(() => expect(latest.current.keys.claude.pill.word).toBe('Key not checked'))
 
@@ -621,7 +633,7 @@ test('a check the server couldn’t carry out is reported for its provider until
 
 test('a sign-in with no version in use is checked by the status read’s own refresh', async () => {
   const providerStatus = vi.fn(async () => status('saved'))
-  const checkProvider = vi.fn(async () => ({ result: 'accepted' }))
+  const checkProvider = vi.fn(accepted)
   const { latest } = renderStatus(providerStatus, undefined, checkProvider)
   await waitFor(() => expect(latest.current.claude.pill.word).toBe('Token saved'))
 
@@ -629,4 +641,21 @@ test('a sign-in with no version in use is checked by the status read’s own ref
 
   expect(checkProvider).not.toHaveBeenCalled()
   expect(providerStatus).toHaveBeenLastCalledWith({ refresh: true, credentials: true })
+})
+
+test('a token a dialog just saved says nothing of the key: after a failed read the key waits for the next', async () => {
+  const next = deferred<ProviderStatusDto>()
+  const providerStatus = vi
+    .fn<(options?: { refresh?: boolean }) => Promise<ProviderStatusDto>>()
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockReturnValue(next.promise)
+  const { latest } = renderStatus(providerStatus)
+  await waitFor(() => expect(latest.current.keys.claude.pill.word).toBe('Status unavailable'))
+
+  act(() => latest.current.signInChanged('claude', 'saved'))
+
+  await waitFor(() => expect(latest.current.claude.pill.word).toBe('Token saved'))
+  expect(latest.current.keys.claude.pill.word).toBe('Checking…')
+  next.resolve(statusWithVersions('refused'))
+  await waitFor(() => expect(latest.current.keys.claude.pill.word).toBe('Key rejected'))
 })

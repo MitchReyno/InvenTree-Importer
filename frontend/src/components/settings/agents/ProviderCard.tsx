@@ -81,14 +81,14 @@ export function ProviderCard({
   return (
     <Card role="group" aria-label={label} aria-describedby={statusId}>
       <Head>
-        <Name>
+        <Status>
           <b>{label}</b>
-          <span id={statusId}>
+          <StatusPill id={statusId} title={pill.word}>
             <Pill tone={pill.tone} glyph={pill.glyph}>
               {pill.word}
             </Pill>
-          </span>
-        </Name>
+          </StatusPill>
+        </Status>
         <Name>
           <FieldMark keys={[`providers.${provider}.enabled`]} />
           <Switch
@@ -155,7 +155,7 @@ export function ProviderCard({
               Refused · <EventTime at={keyStatus.refusedAt} />
             </Warning>
           )}
-          {status.failedAt && (
+          {!byKey && status.failedAt && (
             <Warning>
               Session sign-in failed · <EventTime at={status.failedAt} />
             </Warning>
@@ -266,9 +266,9 @@ const Card = styled.div`
   background: ${color.surface};
 `
 
+// One line in every state: a pill too long for a narrow card is cut short, never wrapped.
 const Head = styled.div`
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: ${space[4]};
@@ -278,8 +278,21 @@ const Head = styled.div`
 
 const Name = styled.div`
   display: flex;
+  flex: none;
   align-items: center;
   gap: ${space[4]};
+`
+
+const Status = styled(Name)`
+  flex: 1;
+  min-width: 0;
+`
+
+const StatusPill = styled.span`
+  display: flex;
+  min-width: 0;
+  overflow: hidden;
+  border-radius: ${radius.pill};
 `
 
 // A row is as tall with nothing in it as with a control, so a card's height doesn't follow its

@@ -2063,7 +2063,7 @@ PR-D2b1 notes:
 - The card and hook were written before their tests, not RED first. To show the tests detect what they claim, two mutations were run and restored from copies: the pill ignoring the method (4 card tests failed), and Check again never naming a version (2 hook tests and 2 card tests failed).
 - `HelpButton` gained `detail`, for facts shown under its explanation. Its rule narrows from "never status" to "never a warning or anything a person must read to act": the S2 board puts saved and checked times behind an info button.
 - Check again shows only where the pill reports a failed check (tone `warn`), as S2 says. A known answer, a refused key included, offers none: the VM already answered.
-- With API key chosen, a status with no `credentials` block (a profile with no agent VM) reads "Key set on the host". With a block but no key in use, the server says `unknown` with no version; the card reads that as "No key", since there was nothing to check.
+- With API key chosen, a status with no `credentials` block (a profile with no agent VM) reads "Host key not checked" (round 1 changed it from "Key set on the host"). With a block but no key in use, the server says `unknown` with no version; the card reads that as "No key", since there was nothing to check.
 
 **PR-D2b1 impact check and adversarial pass (before review round 1).**
 
@@ -2072,4 +2072,22 @@ PR-D2b1 notes:
 - Order. A version-bound check awaits the POST, then a plain status read. A plain read asked for while a fresh read is out ends as the status read stands, as before. The fresh-read path is unchanged.
 - State. No stored field. Two pieces of component state: `checking` (now true for the POST as well as the read) and `checkRefused`, set by a failed check and cleared by the next Check again; the card shows it only while the pill still reports a failed check, so it cannot sit beside a known answer.
 - Tried to break it: Check again with the version replaced by another tab (`credential_changed`: read again, nothing reported, tested); the POST failing for any other reason (reported on that card only, status still read, tested); no version in use (falls back to the fresh read, tested); a profile with no VM (no block: "Key set on the host", no check offered); the method switched in the draft before any save (pill, button and notes follow at once, tested, and nothing is sent); a Codex check running while API key is shown (the "Checking…" note and the screen-reader announcement belong to the subscription sign-in, so both are silent on API key); a second click while a check runs (button disabled). Checked in a browser at 1440 and 430 px wide: both cards the same height on Subscription and API key, with and without a note.
+
+**PR-D2b1 review round 1 (GPT-6.2-Sol, read-only, on `5cb60fd7c`): changes requested.** Four blocking findings and two minor ones.
+
+1. Check again no longer shows on a settled status. Not fixed in code: the S2 board says "Check again appears only here" of the failed-check state, S3 keeps that state unchanged and shows a refused key with no Check again, and the designs are to be followed. The spec scenarios that started from a settled status were the stale part, so they now match the board: the status requirement says when Check again is offered, "Check again while the VM checks Codex" now starts from a failed check, "The VM checks Codex while it is signed in" keeps the quiet "Checking…" rule, and "A refused API key" and the model list's "Check again" no longer start from a settled status. The operator's remaining way to re-check a settled sign-in is to open the section again, which reads the status. This choice between the board and the earlier spec text was made in the change, not by Mitch; it is raised in the PR body.
+2. The API-key pill could read "Token saved": after a failed status read, a token saved in the dialog made `keyStatus` borrow the subscription card's pill. Fixed: the key's loading and failed pills come from the read's own state. Regression test added and checked by restoring the old line (it failed).
+3. "Key set on the host" claimed a key the status can't see. Fixed: "Host key not checked", with a spec sentence and scenario for it.
+4. The header could wrap on a narrow card with a long pill. Fixed: the header is one line at every width and a pill too long for it is cut short, with its words as its `title`. Measured in a browser with "Session worker not answering" and an edited On switch at 12 widths from 1440 to 360 px: header 32 px and equal card heights in each.
+5. (Minor, pre-existing) "Session sign-in failed" followed the operator onto the API-key row. Fixed: shown on Subscription only, since only subscription sessions report one (`failures/sign-in-failures.service.ts`). Test added.
+6. (Minor) The check mocks answered less than the contract's result. Fixed: `checkProvider` is typed to `ProviderCheckResultDto` in the hook and the mocks echo the request.
+
+Impact check of these fixes, before round 2:
+
+- Readers of `keyStatus().pill`: `ProviderCard` only (pill, `checkFailed`, Check again). A failed read now gives "Status unavailable" (tone `warn`), so Check again shows on API key as it does on Subscription; with no version known it asks for the fresh read.
+- Siblings of the key pill's error branch: `cardStatus` keeps the dialog's confirmed state on purpose (subscription only). Search: `rg "isError" frontend/src/components/agents/useProviderStatus.ts`, 8 lines: `waiting` (1, unaffected), the failed-sign-in line (2, subscription only), `cardStatus` (2), `announce` (1, subscription announcement), `keyStatus` (2, fixed).
+- `KEY_ELSEWHERE` readers: `keyPill` only. Tone stays `outline`, so no Check again on a host profile.
+- The header change moves nothing between rows; the pill's id stays on its wrapper, which the card's `aria-describedby` names, so a cut pill is still read in full.
+- `failedAt` hidden on API key: the readiness strip and the session list read the failure elsewhere and are unchanged.
+- Tried to break the fixes: the failed read followed by a slow one with the dialog's change (tested); switching to API key and back with a failed sign-in (tested); the longest pill at the narrowest side-by-side width (measured).
 

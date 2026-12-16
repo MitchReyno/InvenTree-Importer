@@ -73,9 +73,9 @@ const KEY_PILL: Record<Exclude<KeyStatusDto['state'], 'unknown'>, ProviderPill> 
 /** The agent VM holds a key in use but couldn't say whether its provider takes it. */
 export const KEY_NOT_CHECKED: ProviderPill = { word: 'Key not checked', tone: 'warn', glyph: '!' }
 
-/** No agent VM holds this profile's keys, so nothing here can read one. */
+/** No agent VM holds this profile's keys, and the status can't say whether the host has one. */
 export const KEY_ELSEWHERE: ProviderPill = {
-  word: 'Key set on the host',
+  word: 'Host key not checked',
   tone: 'outline',
   glyph: '–',
 }

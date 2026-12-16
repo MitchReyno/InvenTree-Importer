@@ -9,6 +9,7 @@ import {
 import type {
   AgentProviderId,
   ProviderCheckDto,
+  ProviderCheckResultDto,
   ProviderSignInFailuresDto,
   ProviderStatusDto,
 } from '@invimport/contracts'
@@ -98,7 +99,10 @@ type StatusSource = {
     credentials?: boolean
   }) => Promise<ProviderStatusDto>
   /** Checks one credential version with its provider; absent where a caller only reads. */
-  checkProvider?: (provider: AgentProviderId, check: ProviderCheckDto) => Promise<unknown>
+  checkProvider?: (
+    provider: AgentProviderId,
+    check: ProviderCheckDto,
+  ) => Promise<ProviderCheckResultDto>
   /** The last-session lines from stored state alone, so live updates can refresh them. */
   signInFailures?: () => Promise<ProviderSignInFailuresDto>
 }
@@ -546,8 +550,9 @@ export function useProviderStatus(client: StatusSource) {
   function keyStatus(provider: AgentProviderId): KeyCardStatus {
     const answer = read?.status[provider]
     const quiet = { savedAt: null, checkedAt: null, refusedAt: null }
+    // The read's own state alone: a change a subscription dialog confirmed says nothing of a key.
     if (query.isError || !answer) {
-      return { ...quiet, pill: cardStatus(provider).pill }
+      return { ...quiet, pill: query.isError && !fetching ? READ_FAILED : checkingPill() }
     }
     const key = read?.status.credentials?.[provider].api_key
     const pill = keyPill(key, answer)

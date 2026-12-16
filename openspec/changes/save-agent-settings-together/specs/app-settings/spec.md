@@ -379,6 +379,8 @@ Each provider card SHALL show the status of its selected sign-in method as a sta
 
 A status read SHALL NOT turn a provider off or change the draft.
 
+The card SHALL offer "Check again" only while the pill reports a check that failed. A known answer, a refused key included, offers none. On a profile with no agent VM the status cannot say whether the host has a key, so an API key's pill SHALL say "Host key not checked" and claim neither a key nor its absence.
+
 #### Scenario: Opening Settings
 
 - **GIVEN** a saved Claude token and Codex signed out
@@ -393,15 +395,27 @@ A status read SHALL NOT turn a provider off or change the draft.
 
 #### Scenario: Check again while the VM checks Codex
 
-- **GIVEN** Codex signed in, last checked some minutes ago
+- **GIVEN** Codex's pill says "Can't reach the agent VM"
 - **WHEN** the operator chooses Check again
-- **THEN** the pill keeps "Signed in" with a quiet "Checking…" beside it, and the card reads the VM again until that check lands, a read fails or about 15 seconds pass; once the check finishes it says "Checked just now".
+- **THEN** the card asks the VM again and reads until the check lands, a read fails or about 15 seconds pass. Check again goes once the pill shows a known answer.
+
+#### Scenario: The VM checks Codex while it is signed in
+
+- **GIVEN** Codex signed in, and the VM running its own check
+- **WHEN** the card reads its status
+- **THEN** the pill keeps "Signed in" with a quiet "Checking…" beside it and no Check again; once the check finishes the sign-in help says "Checked just now".
+
+#### Scenario: A host profile's API key
+
+- **GIVEN** the host profile and Codex set to API key
+- **WHEN** the card renders
+- **THEN** the pill says "Host key not checked" whether or not the worker has a key, and Save still refuses a missing one.
 
 #### Scenario: A refused API key
 
 - **GIVEN** Claude on with a saved API key that Anthropic now refuses
-- **WHEN** the operator chooses Check again
-- **THEN** the pill says "Key rejected" with the check's time, the switch stays on, and the readiness strip follows the rules for a provider that can't run
+- **WHEN** the card reads its status
+- **THEN** the pill says "Key rejected" with the check's time, no Check again shows, the switch stays on, and the readiness strip follows the rules for a provider that can't run
 
 ### Requirement: Subscription sign-in in a dialog
 
@@ -525,7 +539,7 @@ Before a provider's first read lands, its picker SHALL show "Reading <provider>'
 
 #### Scenario: Check again
 
-- **GIVEN** Claude's list read this morning
+- **GIVEN** Claude's list read this morning, and a status check that failed
 - **WHEN** the operator chooses Check again on the Claude card
 - **THEN** Claude's list is read again and the card's read time updates when it lands.
 

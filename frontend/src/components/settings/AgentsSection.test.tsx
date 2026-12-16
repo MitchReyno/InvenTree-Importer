@@ -8,6 +8,9 @@ import type {
   AgentSessionListDto,
   AgentSettingsDto,
   AgentSettingsUpdateDto,
+  AgentProviderId,
+  ProviderCheckDto,
+  ProviderCheckResultDto,
   ProviderStatusDto,
 } from '@invimport/contracts'
 import { IntakeRequestError, type agentsClient } from '@invimport/contracts/client'
@@ -102,7 +105,16 @@ function client() {
     providerStatus: vi.fn<(options?: { refresh?: boolean }) => Promise<ProviderStatusDto>>(
       async () => providerStatus(),
     ),
-    checkProvider: vi.fn(async () => ({ result: 'accepted' })),
+    checkProvider: vi.fn(
+      async (
+        provider: AgentProviderId,
+        check: ProviderCheckDto,
+      ): Promise<ProviderCheckResultDto> => ({
+        provider,
+        ...check,
+        result: 'accepted',
+      }),
+    ),
     // The server answers each provider's list for its saved sign-in method.
     modelCatalog: vi.fn(async () => {
       // The newest save, else what the settings read answers, without counting as a read.
@@ -483,6 +495,33 @@ describe('provider cards read their sign-in status from the agent VM', () => {
     expect(
       within(screen.getByRole('group', { name: 'Codex' })).queryByText(/sign-in failed/),
     ).not.toBeInTheDocument()
+  })
+
+  test('a subscription session’s failed sign-in is not shown against an API key', async () => {
+    const api = client()
+    api.providerStatus.mockResolvedValue(
+      providerStatus({
+        claude: {
+          state: 'saved',
+          saved_at: null,
+          checked_at: CHECKED_AT,
+          last_sign_in_failure: {
+            attempt_id: '70000000-0000-4000-8000-000000000007',
+            failure_id: '71000000-0000-4000-8000-000000000007',
+            failed_at: '2026-11-24T04:00:00.000Z',
+          },
+        },
+      }),
+    )
+    await renderAgents(api)
+    const claude = within(screen.getByRole('group', { name: 'Claude' }))
+    expect(await claude.findByText(/Session sign-in failed/)).toBeVisible()
+
+    fireEvent.click(claude.getByRole('button', { name: 'API key' }))
+    expect(claude.queryByText(/Session sign-in failed/)).not.toBeInTheDocument()
+
+    fireEvent.click(claude.getByRole('button', { name: 'Subscription' }))
+    expect(claude.getByText(/Session sign-in failed/)).toBeVisible()
   })
 })
 

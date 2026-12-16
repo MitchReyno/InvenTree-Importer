@@ -42,8 +42,11 @@ test('a key in use the VM couldn’t check takes the provider’s reason, or say
   expect(keyPill(key('unknown'), signedIn).word).toBe('Key not checked')
 })
 
-test('a profile with no agent VM says the key is set on the host', () => {
-  expect(keyPill(undefined, signedIn).word).toBe('Key set on the host')
+test('a profile with no agent VM claims no key: it says the host’s key isn’t checked', () => {
+  const pill = keyPill(undefined, signedIn)
+
+  expect(pill.word).toBe('Host key not checked')
+  expect(checkFailed(pill)).toBe(false)
 })
 
 test('Check again is offered for a check that failed, never for a known answer or one still running', () => {
