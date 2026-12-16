@@ -26,22 +26,56 @@ function unwrapExpression(node) {
   return current
 }
 
-function staticPropertyName(node) {
-  if (!node.computed && node.property.type === 'Identifier') return node.property.name
-  const prop = unwrapExpression(node.property)
-  if (prop?.type === 'Literal' && typeof prop.value === 'string') return prop.value
-  if (prop?.type === 'TemplateLiteral' && prop.expressions.length === 0)
-    return prop.quasis[0]?.value?.cooked ?? null
+/**
+ * Resolves a statically known string expression (string literal, template literal with static
+ * interpolations, `+` string concatenation, or a single-assignment `const` identifier binding).
+ */
+function resolveStaticString(refMap, node, visited = new Set()) {
+  const unwrapped = unwrapExpression(node)
+  if (!unwrapped) return null
+  if (unwrapped.type === 'Literal' && typeof unwrapped.value === 'string') return unwrapped.value
+  if (unwrapped.type === 'TemplateLiteral') {
+    let out = unwrapped.quasis[0]?.value?.cooked ?? ''
+    for (let i = 0; i < unwrapped.expressions.length; i += 1) {
+      const part = resolveStaticString(refMap, unwrapped.expressions[i], visited)
+      if (part === null) return null
+      out += part + (unwrapped.quasis[i + 1]?.value?.cooked ?? '')
+    }
+    return out
+  }
+  if (unwrapped.type === 'BinaryExpression' && unwrapped.operator === '+') {
+    const left = resolveStaticString(refMap, unwrapped.left, visited)
+    if (left === null) return null
+    const right = resolveStaticString(refMap, unwrapped.right, visited)
+    return right === null ? null : left + right
+  }
+  if (unwrapped.type === 'Identifier' && refMap) {
+    const ref = refMap.get(unwrapped)
+    const variable = ref?.resolved
+    if (!variable || visited.has(variable) || variable.defs.length !== 1) return null
+    const def = variable.defs[0]
+    if (
+      isAmbientDef(def) ||
+      def.node?.type !== 'VariableDeclarator' ||
+      def.parent?.kind !== 'const' ||
+      !def.node.init
+    ) {
+      return null
+    }
+    visited.add(variable)
+    return resolveStaticString(refMap, def.node.init, visited)
+  }
   return null
 }
 
-function staticPatternKey(prop) {
+function staticPropertyName(node, refMap = null) {
+  if (!node.computed && node.property.type === 'Identifier') return node.property.name
+  return resolveStaticString(refMap, node.property)
+}
+
+function staticPatternKey(prop, refMap = null) {
   if (!prop.computed && prop.key.type === 'Identifier') return prop.key.name
-  const key = unwrapExpression(prop.key)
-  if (key?.type === 'Literal' && typeof key.value === 'string') return key.value
-  if (key?.type === 'TemplateLiteral' && key.expressions.length === 0)
-    return key.quasis[0]?.value?.cooked ?? null
-  return null
+  return resolveStaticString(refMap, prop.key)
 }
 
 /** Builds a lookup from each AST `Identifier` node to its `scopeManager` `Reference`. */
@@ -88,7 +122,7 @@ function isGlobalObject(refMap, node) {
     return true
   }
   if (unwrapped?.type === 'MemberExpression') {
-    const prop = staticPropertyName(unwrapped)
+    const prop = staticPropertyName(unwrapped, refMap)
     return (prop === 'globalThis' || prop === 'global') && isGlobalObject(refMap, unwrapped.object)
   }
   return false
@@ -99,7 +133,7 @@ function isGlobalAbortSignal(refMap, node) {
   if (isUnshadowedGlobal(refMap, unwrapped, 'AbortSignal')) return true
   return (
     unwrapped?.type === 'MemberExpression' &&
-    staticPropertyName(unwrapped) === 'AbortSignal' &&
+    staticPropertyName(unwrapped, refMap) === 'AbortSignal' &&
     isGlobalObject(refMap, unwrapped.object)
   )
 }
@@ -118,6 +152,7 @@ module.exports = {
   isGlobalAbortSignal,
   isGlobalObject,
   isUnshadowedGlobal,
+  resolveStaticString,
   staticPatternKey,
   staticPropertyName,
   unwrapExpression,

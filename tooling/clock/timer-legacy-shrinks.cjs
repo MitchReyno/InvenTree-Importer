@@ -240,7 +240,7 @@ function socketTimeoutFailures(root, socketTimeouts) {
         const callee = unwrapExpression(node.callee)
         if (
           callee?.type === 'MemberExpression' &&
-          staticPropertyName(callee) === 'setTimeout' &&
+          staticPropertyName(callee, refMap) === 'setTimeout' &&
           classifyReceiver(refMap, callee.object) !== 'global'
         ) {
           count += 1

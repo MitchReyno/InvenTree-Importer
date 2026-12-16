@@ -9,6 +9,7 @@ const {
   buildReferenceMap,
   classifyReceiver,
   hasRuntimeBinding,
+  resolveStaticString,
   staticPatternKey,
   staticPropertyName,
   unwrapExpression,
@@ -46,12 +47,12 @@ const TRANSPARENT_PARENTS = new Set([
   'ParenthesizedExpression',
 ])
 
-function isSetImmediateOnlyPattern(pattern) {
+function isSetImmediateOnlyPattern(pattern, refMap) {
   return (
     pattern?.type === 'ObjectPattern' &&
     pattern.properties.length > 0 &&
     pattern.properties.every(
-      (prop) => prop.type === 'Property' && staticPatternKey(prop) === 'setImmediate',
+      (prop) => prop.type === 'Property' && staticPatternKey(prop, refMap) === 'setImmediate',
     )
   )
 }
@@ -87,7 +88,7 @@ export const noDirectTimersRule = {
       if (!pattern || pattern.type !== 'ObjectPattern' || receiverKind === 'other') return
       for (const prop of pattern.properties) {
         if (prop.type !== 'Property') continue
-        const key = staticPatternKey(prop)
+        const key = staticPatternKey(prop, refMap)
         if (
           (receiverKind === 'global' && TIMER_GLOBALS.has(key)) ||
           (receiverKind === 'abortSignal' && key === 'timeout')
@@ -121,7 +122,7 @@ export const noDirectTimersRule = {
         }
       },
       MemberExpression(node) {
-        const prop = staticPropertyName(node)
+        const prop = staticPropertyName(node, refMap)
         const receiver = classifyReceiver(refMap, node.object)
         if (
           (receiver === 'global' && TIMER_GLOBALS.has(prop)) ||
@@ -187,18 +188,12 @@ export const noDirectTimersRule = {
         context.report({ node, message: TIMER_MESSAGE })
       },
       ImportExpression(node) {
-        const source = unwrapExpression(node.source)
-        const specifier =
-          source?.type === 'Literal' && typeof source.value === 'string'
-            ? source.value
-            : source?.type === 'TemplateLiteral' && source.expressions.length === 0
-              ? (source.quasis[0]?.value?.cooked ?? '')
-              : null
+        const specifier = resolveStaticString(refMap, node.source)
         if (specifier === null || !TIMER_MODULES.test(specifier)) return
         const expr = climbTransparentParents(node)
         const holder = expr.parent
         if (holder?.type === 'MemberExpression' && holder.object === expr) {
-          const prop = staticPropertyName(holder)
+          const prop = staticPropertyName(holder, refMap)
           if (prop === 'setImmediate') return
           if (
             prop === 'then' &&
@@ -209,7 +204,7 @@ export const noDirectTimersRule = {
             if (
               callback?.type === 'ArrowFunctionExpression' &&
               callback.params.length === 1 &&
-              isSetImmediateOnlyPattern(callback.params[0])
+              isSetImmediateOnlyPattern(callback.params[0], refMap)
             ) {
               return
             }
@@ -221,7 +216,7 @@ export const noDirectTimersRule = {
             : holder?.type === 'AssignmentExpression' && holder.right === expr
               ? holder.left
               : null
-        if (isSetImmediateOnlyPattern(pattern)) return
+        if (isSetImmediateOnlyPattern(pattern, refMap)) return
         context.report({ node, message: TIMER_MESSAGE })
       },
     }

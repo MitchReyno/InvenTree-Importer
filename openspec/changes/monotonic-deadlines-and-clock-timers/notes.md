@@ -194,3 +194,9 @@
   2. Important: `ImportExpression` did not unwrap TS wrappers on `node.source` (`import('node:timers/promises' as const)`), and `unwrapExpression` omitted `TSInstantiationExpression` for `.then()` callbacks. Added `unwrapExpression(node.source)` and `TSInstantiationExpression` support in `ast-helpers.cjs` / `clock.mjs`, with both fixtures.
   3. Minor: Updated `design.md` D3 to reflect the shipped 60 `legacyTimers` files (retaining the 58 pre-rebase count as historical context) and that BI-055 PR-F already removed `legacy`.
 - **Pre-review impact check (Round 9):** Verified clock tests, clock tooling tests, `timer-legacy-shrinks.cjs`, `eslint`, `lint:tooling`, `typecheck`, `lint:markdown`, and `format:check`.
+
+### 2026-12-16 — PR-A Review Round 9 (Codex `gpt-6.2-sol`, reviewed `228f428ab`)
+
+- **Findings (0 Critical, 1 Important, 0 Minor, 0 Nitpick):**
+  1. Important: `ImportExpression`, `staticPropertyName`, and `staticPatternKey` only recognized inline literals, missing statically known `const` string bindings (`const mod = 'node:timers/promises'; await import(mod)` and `const key = 'setInterval'; globalThis[key](...)`). Added `resolveStaticString(refMap, node)` in `tooling/clock/ast-helpers.cjs` and reused it across `clock.mjs` and `timer-legacy-shrinks.cjs`, with paired regressions preserving shadowed bindings and `setImmediate`.
+- **Pre-review impact check (Round 10):** Verified clock tooling tests, `timer-legacy-shrinks.cjs`, `lint:tooling`, `lint:markdown`, and `format:check`.

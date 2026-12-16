@@ -279,11 +279,14 @@ test('socketTimeoutFailures verifies member .setTimeout counts and ignores globa
     'intake-server/src/sock.ts',
     [
       'export function f(s: { setTimeout(ms: number): void }) {',
+      "  const method = 'setTimeout'",
       '  s.setTimeout(100)',
       "  s['setTimeout'](0)",
+      '  s[method](25)',
       '  globalThis.setTimeout(() => {}, 10)',
       '  globalThis.globalThis.setTimeout(() => {}, 10)',
       "  globalThis['setTimeout'](() => {}, 10)",
+      '  globalThis[method](() => {}, 10)',
       '}',
       'export function shadowed(globalThis: { setTimeout(ms: number): void }) {',
       "  globalThis['setTimeout'](50)",
@@ -308,19 +311,19 @@ test('socketTimeoutFailures verifies member .setTimeout counts and ignores globa
 
   const entry = (calls, reason = 'socket idle reset') => ({ file: 'src/sock.ts', calls, reason })
   const modEntry = { file: 'src/mod-shadow.ts', calls: 1, reason: 'module-level local socket' }
-  assert.deepEqual(socketTimeoutFailures(cwd, [entry(5), modEntry]), [])
+  assert.deepEqual(socketTimeoutFailures(cwd, [entry(6), modEntry]), [])
   assert.deepEqual(socketTimeoutFailures(cwd, [modEntry]), [
-    'intake-server/src/sock.ts: 5 member .setTimeout() call(s) with no socketTimeouts entry',
+    'intake-server/src/sock.ts: 6 member .setTimeout() call(s) with no socketTimeouts entry',
   ])
   assert.deepEqual(socketTimeoutFailures(cwd, [entry(1), modEntry]), [
-    'intake-server/src/sock.ts: 5 member .setTimeout() call(s), socketTimeouts says 1',
+    'intake-server/src/sock.ts: 6 member .setTimeout() call(s), socketTimeouts says 1',
   ])
-  assert.deepEqual(socketTimeoutFailures(cwd, [entry(5, ''), modEntry]), [
+  assert.deepEqual(socketTimeoutFailures(cwd, [entry(6, ''), modEntry]), [
     'intake-server/src/sock.ts: socketTimeouts entry has no reason',
   ])
   assert.deepEqual(
     socketTimeoutFailures(cwd, [
-      entry(5),
+      entry(6),
       modEntry,
       { file: 'src/none.ts', calls: 1, reason: 'r' },
     ]),
