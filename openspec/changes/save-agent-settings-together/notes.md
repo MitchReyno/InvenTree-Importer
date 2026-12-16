@@ -2398,3 +2398,23 @@ Impact check, before review 9:
 - Siblings. The Save bar and the leave prompt already use `changes`. Field marks use `changes` through `FieldMark`.
 - Order and state. None changed or added.
 - Tried to break, by a test: a key saved with its answer lost, Try again answered from the receipt, the read refused. By reading only: a later replacement over an applied credential (it differs from the applied draft, so `changes` names it and the card marks it unsaved); a conflict or an ordinary draft (`changes` names every credential the draft holds, as before).
+
+### PR-D2b2 review 9 (07ced1438) and impact before review 10 (2026-12-17)
+
+GPT-6.2-Sol, read-only: changes requested, two blocking findings, one non-blocking (model and fixture differences, for the Testing issue). Both fixed.
+
+- **1. After a save confirmed from its receipt with the settings read failing, the card kept the old key's status until Reload.** `settle` now calls `onSaved` when the receipt confirms the save, so the status and the model lists are read then. Reload's own `afterSaved` calls it again, which reads once more.
+- **2. A save refused after the operator left the page stranded the holds it named.** Leaving clears the deferred releases with the draft. `settle` now releases the holds an abandoned save named when its answer proves nothing was put in place (a conflict, a refused check, any refusal of a first send).
+
+Tests, each fix reverted once and restored from a copy; both fail when reverted:
+
+- Finding 1: `AgentsSection.test.tsx`, "a key whose save is confirmed, though its read failed, is no longer marked unsaved on the card", now starting from a rejected key and ending on "Key saved".
+- Finding 2: `AgentsSection.test.tsx`, "a save refused after the operator left releases the key it named".
+
+Impact check, before review 10:
+
+- Readers. `onSaved` is `AgentsSection.readAfterSave`; a second call at Reload invalidates and reads again, nothing else. `NOTHING_APPLIED` is read only in `settle`.
+- Siblings. A save left in flight that applies keeps its holds, now in use. One whose answer is unconfirmed or unprovable leaves them to run out, as before: whether they were taken is unknown. Discard with a save unsettled goes through `release` and the deferred set, unchanged.
+- Order. The release after leaving runs when the answer arrives, after the draft was dropped; nothing else of the page runs then.
+- State. None added.
+- Tried to break, by a test: both scenarios above. By reading only: leaving, then the save answered as saved (nothing released); a resend refused before its receipt (kind unconfirmed, so nothing released); the hold already released by Discard before leaving (the release helper's request is refused as gone, which ends it).

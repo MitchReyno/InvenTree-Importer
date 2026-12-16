@@ -83,6 +83,9 @@ type Sent =
   | { kind: 'unprovable' }
   | { kind: 'unconfirmed' }
 
+/** The answers that prove a save put nothing in place. */
+const NOTHING_APPLIED: ReadonlySet<Sent['kind']> = new Set(['conflict', 'invalid', 'refused'])
+
 /**
  * Refusals made before the save's receipt is looked up. They prove only that this attempt wrote
  * nothing: an earlier attempt of the same save may still have applied.
@@ -570,8 +573,15 @@ export function useAgentsPage({
     setStatus({ kind: 'saving' })
     const outcome = await send(sent.request, resend)
     sending.current = false
-    // Leaving abandoned the save while it was in flight.
+    // Leaving abandoned the save while it was in flight, and dropped the draft with it.
     if (!mounted.current || pending.current !== sent) {
+      if (NOTHING_APPLIED.has(outcome.kind)) {
+        // Nothing will use the holds it named.
+        for (const { hold } of heldCredentials(sent.values)) {
+          void releaseHold(client, hold.hold_id)
+        }
+      }
+
       return
     }
     if (outcome.kind === 'unconfirmed') {
@@ -584,6 +594,10 @@ export function useAgentsPage({
       // Still unsettled for the guard until Reload reads what is saved.
       setAppliedUnread(outcome.kind === 'savedUnread')
       setStatus({ kind: outcome.kind })
+      if (outcome.kind === 'savedUnread') {
+        // The save is known to have applied: what it changed is read now, not at Reload.
+        onSaved(sent.changes)
+      }
 
       return
     }

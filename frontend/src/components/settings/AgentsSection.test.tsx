@@ -1125,7 +1125,7 @@ describe('a credential a dialog checks waits in the page’s draft', () => {
 
   test('a key whose save is confirmed, though its read failed, is no longer marked unsaved on the card', async () => {
     const api = client()
-    api.providerStatus.mockResolvedValue(providerStatus({ credentials: versionsInUse('saved') }))
+    api.providerStatus.mockResolvedValue(providerStatus({ credentials: versionsInUse('refused') }))
     await renderAgents(api)
     const row = credentialRow('Claude')
     fireEvent.click(
@@ -1147,10 +1147,45 @@ describe('a credential a dialog checks waits in the page’s draft', () => {
       async ({ save_id }) => ({ save_id, revision: '8', replayed: true }) as never,
     )
     api.settings.mockRejectedValueOnce(new TypeError('network_failed'))
+    api.providerStatus.mockResolvedValue(providerStatus({ credentials: versionsInUse('saved') }))
     fireEvent.click(await bar.findByRole('button', { name: 'Try again' }))
 
     expect(await bar.findByText('Saved.')).toBeVisible()
     expect(row.queryByText('New key · unsaved')).not.toBeInTheDocument()
+    // The status is read afresh for the key now in use, without waiting for Reload.
+    await waitFor(() => expectCard('Claude', 'Key saved'))
+  })
+
+  test('a save refused after the operator left releases the key it named', async () => {
+    const api = client()
+    api.providerStatus.mockResolvedValue(providerStatus({ credentials: versionsInUse('saved') }))
+    await renderAgents(api)
+    fireEvent.click(
+      within(screen.getByRole('group', { name: 'Claude' })).getByRole('button', {
+        name: 'API key',
+      }),
+    )
+    checks.push(held(1))
+    fireEvent.click(
+      await credentialRow('Claude').findByRole('button', { name: 'Replace API key…' }),
+    )
+    await useKey(API_KEY)
+
+    let refuse: (error: Error) => void = () => undefined
+
+    api.saveSettings.mockImplementationOnce(
+      () => new Promise<never>((_, reject) => (refuse = reject)),
+    )
+    await saved(() => expect(api.saveSettings).toHaveBeenCalledTimes(1))
+    fireEvent.click(screen.getByRole('button', { name: 'Leave Agents' }))
+    send.mockClear()
+    refuse(new IntakeRequestError(412, 'revision_conflict'))
+
+    await waitFor(() =>
+      expect(sentCalls(send).map(({ path, body }) => [path, body?.hold_id])).toEqual([
+        [RELEASE, holdId(1)],
+      ]),
+    )
   })
 
   test('after a conflict, Save waits for the read of which credentials are in use', async () => {
