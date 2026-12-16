@@ -664,10 +664,10 @@ Several source folders hold 50 to 125 files directly, which makes one feature's 
 The intake server, contracts, media decoder and test kit ran their tests on Node's built-in runner, while the frontend used Vitest, so mocking, fake timers, the placement guard and the CI reports existed twice. This change moves those four packages to Vitest with assertions unchanged. A trial on 2026-12-15 converted 153 files, all passing, and ran the intake unit files in 31–39 s against 48–65 s. The nine tests that run inside app images stay on the built-in runner.
 
 - Change: `node-tests-on-vitest`
-- Status: In progress — the shared pieces, the test kit, the media decoder, contracts and the intake server's unit, policy, integration and functional tests run on Vitest, and the codemod and the leftover built-in-runner tooling are removed. The nine tests that run inside app images and one test-kit file stay on the built-in runner. The archive follows.
+- Status: Done — the plan merged in #909. PR-A (#921) added the shared runner, guard, launcher and codemod and moved the test kit and the media decoder; PR-B (#936) moved contracts; PR-C (#944), PR-D (#950) and PR-E (#955) moved the intake server's unit and policy, integration and functional tests, each with its case list equal to the base's (compared locally for PR-C and from CI reports for PR-D and PR-E); PR-F (#959) removed the codemod and the leftover built-in-runner tooling. The nine tests that run inside app images and one test-kit file stay on the built-in runner.
 - Size: L — about 450 test files by codemod, 11 by hand, and the CI shard, report, budget and coverage tooling.
 - Prerequisites: None for the shared pieces and small packages. The intake-server work follows the archive of [BI-052](../openspec/changes/archive/2026-12-15-intake-services-and-repositories/), the intake moves of [BI-063](../openspec/changes/archive/2026-12-15-group-source-folders/) and the test changes of [BI-055](../openspec/changes/archive/2026-12-15-inject-the-clock/).
-- OpenSpec: [node-tests-on-vitest](../openspec/changes/node-tests-on-vitest/)
+- OpenSpec: [node-tests-on-vitest](../openspec/changes/archive/2026-12-16-node-tests-on-vitest/)
 
 ### Unassessed
 
@@ -718,5 +718,5 @@ Writing a log line in the intake server means being handed a logger, which is a 
 - Change: `log-through-pino`
 - Status: In progress — plan merged; PR-A (the logger module, Fastify, request context and the launcher), PR-B (the web process and its services), PR-C (media and processing) and PR-D (agents, the guest and raw-output events) are merged; PR-E (removing the passed-down loggers) is in review. Syncing the specs and archiving remain.
 - Size: L — one logger module, then a codemod over about 68 source files and the tests that build or pass a logger, in five PRs after the plan.
-- Prerequisites: The archive of [BI-055](../openspec/changes/archive/2026-12-15-inject-the-clock/) and the intake moves of [BI-063](../openspec/changes/archive/2026-12-15-group-source-folders/). Coordinates test wiring with [BI-064](../openspec/changes/node-tests-on-vitest/).
+- Prerequisites: The archive of [BI-055](../openspec/changes/archive/2026-12-15-inject-the-clock/) and the intake moves of [BI-063](../openspec/changes/archive/2026-12-15-group-source-folders/). Coordinates test wiring with [BI-064](../openspec/changes/archive/2026-12-16-node-tests-on-vitest/).
 - OpenSpec: [log-through-pino](../openspec/changes/log-through-pino/)
