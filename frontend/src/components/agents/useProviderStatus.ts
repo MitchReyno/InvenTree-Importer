@@ -16,6 +16,7 @@ import { serverQueryKey } from '#/queries/scope'
 import {
   checkingPill,
   confirmedPill,
+  keyPill,
   providerPill,
   READ_FAILED,
   TIMED_OUT,
@@ -49,6 +50,17 @@ export type ProviderCardStatus = {
   failedAt: string | null
 }
 
+/** What a provider card shows of the API key in use. */
+export type KeyCardStatus = {
+  pill: ProviderPill
+  /** When the agent VM stored the key, where it says. */
+  savedAt: string | null
+  /** When the VM last asked the provider about the key. */
+  checkedAt: string | null
+  /** When that check found the provider refusing the key. */
+  refusedAt: string | null
+}
+
 type KnownState = Exclude<ProviderState, 'unknown'>
 
 /**
@@ -72,7 +84,10 @@ const NONE_SETTLING: SettlingState = { changes: {}, latestFresh: 0, freshOut: 0 
 const FRESH_ATTEMPTS = 3
 
 type StatusSource = {
-  providerStatus: (options?: { refresh?: boolean }) => Promise<ProviderStatusDto>
+  providerStatus: (options?: {
+    refresh?: boolean
+    credentials?: boolean
+  }) => Promise<ProviderStatusDto>
   /** The last-session lines from stored state alone, so live updates can refresh them. */
   signInFailures?: () => Promise<ProviderSignInFailuresDto>
 }
@@ -124,7 +139,9 @@ async function readStatus(
 ): Promise<StatusRead> {
   const asked = { at: Date.now(), monotonic: performance.now(), freshAt }
   const refresh = freshAt !== undefined
-  const status = await client.providerStatus(refresh ? { refresh: true } : undefined)
+  // The credentials in use come with every read, so a card can show its API key's status.
+  const options = refresh ? { refresh: true, credentials: true } : { credentials: true }
+  const status = await client.providerStatus(options)
   return { status, requestedAt: asked.at, run: runFor(status, previous, asked) }
 }
 
@@ -479,9 +496,27 @@ export function useProviderStatus(client: StatusSource) {
     return read?.run?.ended ? `Codex checked: ${pill.word}` : ''
   }
 
+  /** The API key in use for a provider, as the last read's VM answer describes it. */
+  function keyStatus(provider: AgentProviderId): KeyCardStatus {
+    const answer = read?.status[provider]
+    const quiet = { savedAt: null, checkedAt: null, refusedAt: null }
+    // The read's own state alone: a change a subscription dialog confirmed says nothing of a key.
+    if (query.isError || !answer) {
+      return { ...quiet, pill: query.isError && !fetching ? READ_FAILED : checkingPill() }
+    }
+    const key = read?.status.credentials?.[provider].api_key
+    const pill = keyPill(key, answer)
+    if (!key) {
+      return { ...quiet, pill }
+    }
+    const refusedAt = key.state === 'refused' ? key.checked_at : null
+    return { pill, savedAt: key.saved_at, checkedAt: key.checked_at, refusedAt }
+  }
+
   return {
     claude: cardStatus('claude'),
     codex: cardStatus('codex'),
+    keys: { claude: keyStatus('claude'), codex: keyStatus('codex') },
     checking: checking && fetching,
     checkAgain,
     signInChanged,

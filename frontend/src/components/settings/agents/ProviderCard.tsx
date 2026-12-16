@@ -1,39 +1,51 @@
-import type { ReactNode } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import styled from 'styled-components'
 import type { AgentProviderId } from '@invimport/contracts'
 import {
   Button,
   EventTime,
+  HelpButton,
+  media,
   Pill,
-  RelativeTime,
   SegmentedControl,
-  Small,
   Switch,
   useMinute,
   VisuallyHidden,
 } from '#/components/ui'
 import { useAgentsPageDraft } from '#/context'
-import { color, radius, space, typeVar } from '#/theme/generated/tokens'
-import type { ProviderCardStatus } from '#/components/agents/useProviderStatus'
-import { catalogLine, type CatalogViews } from '#/agents/model-catalog'
+import { color, radius, size, space, typeVar } from '#/theme/generated/tokens'
+import { checkFailed } from '#/components/agents/provider-status'
+import type { KeyCardStatus, ProviderCardStatus } from '#/components/agents/useProviderStatus'
+import { catalogLine, type CatalogViews, type ProviderCatalogView } from '#/agents/model-catalog'
 import { ModelEffortRow } from './ModelEffortRow'
 import { FieldMark, FieldProblem } from './FieldMark'
 import { PROVIDER_LABEL } from './provider-form'
 import { SignInHelp } from './SignInHelp'
+import { SignInFacts } from './SignInFacts'
 
 const AUTHENTICATION = [
   { id: 'subscription', label: 'Subscription' },
   { id: 'api_key', label: 'API key' },
 ]
 
+type Authentication = 'api_key' | 'subscription'
+
+/** Said in view when the model list may not be the current sign-in's; the rest is in its help. */
+const LIST_WARNING: Partial<Record<ProviderCatalogView['state'], string>> = {
+  stale_sign_in: 'List from an earlier sign-in',
+  failed: 'Couldn’t read the list just now',
+}
+
 type Props = {
   provider: AgentProviderId
-  /** Its sign-in status, read from the agent VM. */
+  /** Its subscription sign-in, read from the agent VM. */
   status: ProviderCardStatus
-  /** Check again is reading the status. */
+  /** Its API key in use, read from the agent VM. */
+  keyStatus: KeyCardStatus
+  /** Check again is running. */
   checking: boolean
   onCheckAgain: () => void
-  /** The button that opens its sign-in dialog. */
+  /** The button that opens its subscription sign-in dialog. */
   credential: ReactNode
   /** Each provider's model list; this card's picker lists its own. */
   catalogs: CatalogViews
@@ -42,13 +54,16 @@ type Props = {
 }
 
 /**
- * One provider, set up on its own: on or off, sign-in and default model and effort, all part of
- * the page's draft; its sign-in status from the agent VM, the button for its sign-in dialog, and
- * where its model list was read. Its switch changes nothing else.
+ * One provider, set up on its own, in four rows that every state keeps: the header with its
+ * status and On switch, the sign-in method, that method's credential, and the default model and
+ * effort. The pill and the credential row follow the method the card shows. Detail sits behind the
+ * help buttons; a warning stays in view on a row the card already has. Its switch changes nothing
+ * else.
  */
 export function ProviderCard({
   provider,
   status,
+  keyStatus,
   checking,
   onCheckAgain,
   credential,
@@ -61,67 +76,142 @@ export function ProviderCard({
   const label = PROVIDER_LABEL[provider]
   const statusId = `${provider}-card-status`
   const clock = useMinute()
+  const byKey = settings.authentication === 'api_key'
+  const pill = byKey ? keyStatus.pill : status.pill
+  const failed = checkFailed(pill)
+  const card = useRef<HTMLDivElement>(null)
+  const checkHeld = useRef(false)
+  const helpLabel = `About ${label}’s sign-in`
+
+  // Check again goes when its check stops failing. Focus it held moves to the sign-in help, which
+  // says the new status, so a keyboard keeps its place in the card.
+  useEffect(() => {
+    if (failed || !checkHeld.current) {
+      return
+    }
+    checkHeld.current = false
+    card.current?.querySelector<HTMLElement>(`button[aria-label="${helpLabel}"]`)?.focus()
+  }, [failed, helpLabel])
+  const list = catalogs[provider]
+  const listWarning = LIST_WARNING[list.state]
 
   return (
-    <Card role="group" aria-label={label} aria-describedby={statusId}>
+    <Card ref={card} role="group" aria-label={label} aria-describedby={statusId}>
       <Head>
-        <b>{label}</b>
-        <span id={statusId}>
-          <Pill tone={status.pill.tone} glyph={status.pill.glyph}>
-            {status.pill.word}
-          </Pill>
-        </span>
+        <Status>
+          <b>{label}</b>
+          <StatusPill id={statusId} title={pill.word}>
+            <Pill tone={pill.tone} glyph={pill.glyph}>
+              {pill.word}
+            </Pill>
+          </StatusPill>
+        </Status>
+        <Name>
+          <FieldMark keys={[`providers.${provider}.enabled`]} />
+          <Switch
+            label="On"
+            checked={settings.enabled}
+            onChange={(enabled) => {
+              setValue(`providers.${provider}.enabled`, enabled, { shouldDirty: true })
+              edited()
+            }}
+          />
+        </Name>
       </Head>
-      {status.savedAt && (
-        <Small>
-          Saved <EventTime at={status.savedAt} />
-        </Small>
-      )}
-      <CheckLine status={status} />
-      {/* Always present, so the check's progress and outcome are announced as they change. */}
-      <VisuallyHidden role="status">{status.announcement}</VisuallyHidden>
-      {status.failedAt && (
-        <Failure>
-          Last session couldn’t sign in · <EventTime at={status.failedAt} />
-        </Failure>
-      )}
+      {/* Always present, so the sign-in check's progress and outcome are announced as they change. */}
+      <VisuallyHidden role="status">{byKey ? '' : status.announcement}</VisuallyHidden>
       <Row>
-        {credential}
-        <Button size="sm" variant="link" disabled={checking} onClick={onCheckAgain}>
-          Check again
-        </Button>
-      </Row>
-      <Row>
-        <Switch
-          label="On"
-          checked={settings.enabled}
-          onChange={(enabled) => {
-            setValue(`providers.${provider}.enabled`, enabled, { shouldDirty: true })
+        <RowLabel>Sign-in</RowLabel>
+        <SegmentedControl
+          label={`${label} sign-in`}
+          options={AUTHENTICATION}
+          value={settings.authentication}
+          onChange={(id) => {
+            setValue(`providers.${provider}.authentication`, id as Authentication, {
+              shouldDirty: true,
+            })
             edited()
           }}
         />
-        <FieldMark keys={[`providers.${provider}.enabled`]} />
+        <Marked>
+          <HelpButton
+            label={helpLabel}
+            explanation={
+              byKey
+                ? `${label} sessions sign in with an API key.`
+                : `${label} sessions sign in with your subscription.`
+            }
+            detail={
+              <>
+                <SignInHelp provider={provider} authentication={settings.authentication} />
+                <SignInFacts
+                  status={pill.word}
+                  savedAt={byKey ? keyStatus.savedAt : status.savedAt}
+                  checkedAt={byKey ? keyStatus.checkedAt : status.checkedAt}
+                  refusedAt={byKey ? keyStatus.refusedAt : null}
+                  failedAt={byKey ? null : status.failedAt}
+                />
+              </>
+            }
+          />
+          <MarkSlot>
+            <FieldMark keys={[`providers.${provider}.authentication`]} />
+          </MarkSlot>
+        </Marked>
       </Row>
-      <FieldProblem
-        keys={[`credentials.${provider}.subscription`, `credentials.${provider}.api_key`]}
-      />
-      <SegmentedControl
-        label={`${label} sign-in`}
-        options={AUTHENTICATION}
-        value={settings.authentication}
-        onChange={(id) => {
-          setValue(`providers.${provider}.authentication`, id as 'api_key' | 'subscription', {
-            shouldDirty: true,
-          })
-          edited()
-        }}
-      />
-      <FieldMark keys={[`providers.${provider}.authentication`]} />
-      <Small>
-        <SignInHelp provider={provider} authentication={settings.authentication} />
-      </Small>
+      <CredentialRow role="group" aria-label={`${label} credential`}>
+        <Actions>
+          {!byKey && credential}
+          {failed && (
+            <Button
+              size="sm"
+              variant="link"
+              // Not `disabled`: a browser blurs a focused button it disables, and the focus is
+              // needed for the hand-off when the button goes.
+              aria-disabled={checking}
+              onClick={() => {
+                if (!checking) {
+                  onCheckAgain()
+                }
+              }}
+              onFocus={() => {
+                checkHeld.current = true
+              }}
+              onBlur={() => {
+                checkHeld.current = false
+              }}
+            >
+              Check again
+            </Button>
+          )}
+        </Actions>
+        <Notes>
+          {/* First, so a save's refusal is never the note a narrow card cuts. */}
+          <FieldProblem
+            keys={[`credentials.${provider}.subscription`, `credentials.${provider}.api_key`]}
+          />
+          {!byKey && status.refreshing && <Note>Checking…</Note>}
+          {byKey && keyStatus.refusedAt && (
+            <Warning>
+              Refused · <EventTime at={keyStatus.refusedAt} />
+            </Warning>
+          )}
+          {!byKey && status.failedAt && (
+            <Warning>
+              Session sign-in failed · <EventTime at={status.failedAt} />
+            </Warning>
+          )}
+        </Notes>
+      </CredentialRow>
       <Model role="group" aria-labelledby={`${provider}-model-label`}>
-        <ModelLabel id={`${provider}-model-label`}>Default model and effort</ModelLabel>
+        <ModelHead>
+          <RowLabel id={`${provider}-model-label`}>Default model and effort</RowLabel>
+          <HelpButton
+            label={`About ${label}’s model list`}
+            explanation={catalogLine(list, clock)}
+          />
+          {listWarning && <ListWarning title={listWarning}>{listWarning}</ListWarning>}
+        </ModelHead>
         <ModelEffortRow
           label="Default model"
           labelHidden
@@ -157,34 +247,8 @@ export function ProviderCard({
             </>
           }
         />
-        <Small>{catalogLine(catalogs[provider], clock)}</Small>
       </Model>
     </Card>
-  )
-}
-
-/** When the VM last checked, and quietly whether a newer check runs, beside the pill. */
-function CheckLine({ status }: { status: ProviderCardStatus }) {
-  const clock = useMinute()
-  if (!status.checkedAt && !status.refreshing) {
-    return null
-  }
-
-  // The VM's clock, or a minute tick still due, can put a check after the page's clock; it
-  // reads as just now rather than in the future.
-  const checked = status.checkedAt ? Date.parse(status.checkedAt) : Number.NaN
-  const now = Number.isNaN(checked) ? clock : Math.max(clock, checked)
-
-  return (
-    <Small>
-      {status.checkedAt && (
-        <span>
-          Checked <RelativeTime at={status.checkedAt} now={now} />
-        </span>
-      )}
-      {status.checkedAt && status.refreshing && ' · '}
-      {status.refreshing && <span>Checking…</span>}
-    </Small>
   )
 }
 
@@ -199,28 +263,105 @@ const Card = styled.div`
   border: 1px solid ${color.lineStrong};
   border-radius: ${radius.btn};
   background: ${color.surface};
-  code {
-    overflow-wrap: anywhere;
-  }
-  small {
-    color: ${color.muted};
-  }
 `
 
+// One line in every state: a pill too long for a narrow card is cut short, never wrapped.
 const Head = styled.div`
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: ${space[4]};
   width: 100%;
+  min-height: ${size.control};
 `
 
+const Name = styled.div`
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: ${space[4]};
+`
+
+const Status = styled(Name)`
+  flex: 1;
+  min-width: 0;
+`
+
+const StatusPill = styled.span`
+  display: flex;
+  min-width: 0;
+  overflow: hidden;
+  border-radius: ${radius.pill};
+`
+
+// A row is as tall with nothing in it as with a control, so a card's height doesn't follow its
+// state.
 const Row = styled.div`
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: ${space[4]};
+  width: 100%;
+  min-height: ${size.touch};
+`
+
+// Two lines of fixed height: the buttons, then the notes across the card's whole width, so no
+// button can crowd a note out.
+const CredentialRow = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: ${space[1]};
+  width: 100%;
+`
+
+// As tall with no button as with one. A button's label never wraps.
+const Actions = styled.div`
+  display: flex;
+  align-items: center;
+  gap: ${space[4]};
+  min-height: ${size.control};
+  button {
+    flex: none;
+    white-space: nowrap;
+  }
+  /* A button is touch-sized on a compact screen, and the line with it. */
+  ${media.compact} {
+    min-height: ${size.touch};
+  }
+`
+
+// One line, present in every state. A note past its end is cut; the sign-in help says it in full.
+const Notes = styled.div`
+  height: 1.3em;
+  overflow: hidden;
+  font-size: ${typeVar.small.size};
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  > * + * {
+    margin-left: ${space[4]};
+  }
+`
+
+// The unsaved mark hangs beside the help button without taking a place in the row.
+const Marked = styled.span`
+  position: relative;
+  display: flex;
+  flex: none;
+`
+
+const MarkSlot = styled.span`
+  position: absolute;
+  top: 50%;
+  left: 100%;
+  margin-left: ${space[2]};
+  white-space: nowrap;
+  transform: translateY(-50%);
+`
+
+const RowLabel = styled.span`
+  font-size: ${typeVar.small.size};
+  font-weight: ${typeVar.label.weight};
 `
 
 const Model = styled.div`
@@ -231,12 +372,33 @@ const Model = styled.div`
   max-width: 440px;
 `
 
-const ModelLabel = styled.span`
-  font-size: ${typeVar.small.size};
-  font-weight: ${typeVar.label.weight};
+// The label and its help button keep their width; a warning beside them takes what is left.
+const ModelHead = styled.div`
+  display: flex;
+  align-items: center;
+  gap: ${space[3]};
+  width: 100%;
+  > :not(:last-child),
+  > :only-child {
+    flex: none;
+    white-space: nowrap;
+  }
 `
 
-const Failure = styled.span`
+const Note = styled.span`
+  font-size: ${typeVar.small.size};
+  color: ${color.muted};
+`
+
+const Warning = styled.span`
   font-size: ${typeVar.small.size};
   color: ${color.warn};
+`
+
+// One line beside the heading at every width, cut short on a narrow card.
+const ListWarning = styled(Warning)`
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 `

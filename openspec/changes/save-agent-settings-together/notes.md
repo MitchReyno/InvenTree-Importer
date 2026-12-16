@@ -2041,3 +2041,127 @@ Both rounds' blocking findings were statements in docs and the plan, not behavio
 Open items: #972.
 
 **PR-D2a review round 3 (gpt-6.2-sol, `5ac1e12db`).** No regression found. One plan finding, fixed: decision 10, tasks 2 and 9 and the proposal still said the old commands go "with their last caller", which did not say that the browser's calls go in PR-D2b and the routes and guest commands in PR-D2c. One wording finding, fixed: the schema refuses step instructions over 2,000 UTF-16 units before the page check counts 1,000 characters. Three rounds found no behaviour defect and one test defect; every blocking finding was a statement in docs or the plan. The loop stops here on wording: these fixes are not sent for a fourth round.
+
+**PR-D2b split (2026-12-17).** Task 8 is delivered as two pull requests, for the same reason PR-D2 was split: each is reviewable on its own.
+
+- PR-D2b1: the provider card. Four fixed rows (header with the pill and the On switch; sign-in method; credential; default model and effort), detail behind help buttons, the pill and the row's notes following the sign-in method the card shows, and Check again shown only on a failed check. (Check again by method and version was built here first and moved to PR-D2b2 after review round 2; see that round.)
+- PR-D2b2: the dialogs on holds, Check again by method and version, the API key dialogs, Sign out, the pending-change text, the server taking `credentials` in a page save, the browser's last calls to today's commands, and task 8.0a.
+
+What PR-D2b1 leaves as it is, until PR-D2b2:
+
+- The credential button still opens today's subscription dialogs, which apply at once. It shows only while the card's method is Subscription. With API key chosen the row has no button; the sign-in help button says where the key is set.
+- A sign-in change made in those dialogs still asks for a fresh status read (`refresh=true`), and so does Check again, with its provider-only list refresh, as before.
+
+Departures from the S2 board in PR-D2b1, each because S3 replaced the rule or the contract cannot carry it:
+
+- No automatic switch-off, no locked switch and no "refused switch" popover. S3 says nothing locks or flips by itself; Save refuses the page instead, with the problem marked on the card's row.
+- The sign-in help shows saved and checked times, not the signed-in account: the status contract carries no account.
+- A row's notes wrap beside its button. The credential row is as tall as two lines of notes, so the card keeps its height for one or two; three at once (a refused key, a failed session sign-in and a save's refusal) would grow it.
+
+PR-D2b1 notes:
+
+- The card and hook were written before their tests, not RED first. To show the tests detect what they claim, two mutations were run and restored from copies: the pill ignoring the method (4 card tests failed), and Check again never naming a version (2 hook tests and 2 card tests failed).
+- `HelpButton` gained `detail`, for facts shown under its explanation. Its rule narrows from "never status" to "never a warning or anything a person must read to act": the S2 board puts saved and checked times behind an info button.
+- Check again shows only where the pill reports a failed check (tone `warn`), as S2 says. A known answer, a refused key included, offers none: the VM already answered.
+- With API key chosen, a status with no `credentials` block (a profile with no agent VM) reads "Host key not checked" (round 1 changed it from "Key set on the host"). With a block but no key in use, the server says `unknown` with no version; the card reads that as "No key", since there was nothing to check.
+
+**PR-D2b1 impact check and adversarial pass (before review round 1).**
+
+- Readers. `useProviderStatus` is read by `AgentsSection` only, which passes it to `ProvidersAndSteps`; `checkAgain` has that one caller, and `signInChanged` keeps its two (today's dialogs). `ProviderCard` has one caller. `HelpButton` has many, none passing `detail`. Search: `rg "useProviderStatus|checkAgain|ProviderCard\b|HelpButton" frontend/src` outside tests.
+- Siblings. The status route's other client callers: `request-targets-api.ts` (unchecked query, #786) and the settings fixture's fake, which ignore the new `credentials=true`; the server's schema already takes it. `useModelCatalog.refresh` still sends its provider-only refresh from Check again (PM-7's other half, PR-D2b2).
+- Order. A version-bound check awaits the POST, then a plain status read. A plain read asked for while a fresh read is out ends as the status read stands, as before. The fresh-read path is unchanged.
+- State. No stored field. Two pieces of component state: `checking` (now true for the POST as well as the read) and `checkRefused`, set by a failed check and cleared by the next Check again; the card shows it only while the pill still reports a failed check, so it cannot sit beside a known answer.
+- Tried to break it: Check again with the version replaced by another tab (`credential_changed`: read again, nothing reported, tested); the POST failing for any other reason (reported on that card only, status still read, tested); no version in use (falls back to the fresh read, tested); a profile with no VM (no block: "Key set on the host", no check offered); the method switched in the draft before any save (pill, button and notes follow at once, tested, and nothing is sent); a Codex check running while API key is shown (the "Checking…" note and the screen-reader announcement belong to the subscription sign-in, so both are silent on API key); a second click while a check runs (button disabled). Checked in a browser at 1440 and 430 px wide: both cards the same height on Subscription and API key, with and without a note.
+
+**PR-D2b1 review round 1 (GPT-6.2-Sol, read-only, on `5cb60fd7c`): changes requested.** Four blocking findings and two minor ones.
+
+1. Check again no longer shows on a settled status. Not fixed in code: the S2 board says "Check again appears only here" of the failed-check state, S3 keeps that state unchanged and shows a refused key with no Check again, and the designs are to be followed. The spec scenarios that started from a settled status were the stale part, so they now match the board: the status requirement says when Check again is offered, "Check again while the VM checks Codex" now starts from a failed check, "The VM checks Codex while it is signed in" keeps the quiet "Checking…" rule, and "A refused API key" and the model list's "Check again" no longer start from a settled status. The operator's remaining way to re-check a settled sign-in is to open the section again, which reads the status. This choice between the board and the earlier spec text was made in the change, not by Mitch; it is raised in the PR body.
+2. The API-key pill could read "Token saved": after a failed status read, a token saved in the dialog made `keyStatus` borrow the subscription card's pill. Fixed: the key's loading and failed pills come from the read's own state. Regression test added and checked by restoring the old line (it failed).
+3. "Key set on the host" claimed a key the status can't see. Fixed: "Host key not checked", with a spec sentence and scenario for it.
+4. The header could wrap on a narrow card with a long pill. Fixed: the header is one line at every width and a pill too long for it is cut short, with its words as its `title`. Measured in a browser with "Session worker not answering" and an edited On switch at 12 widths from 1440 to 360 px: header 32 px and equal card heights in each.
+5. (Minor, pre-existing) "Session sign-in failed" followed the operator onto the API-key row. Fixed: shown on Subscription only, since only subscription sessions report one (`failures/sign-in-failures.service.ts`). Test added.
+6. (Minor) The check mocks answered less than the contract's result. Fixed: `checkProvider` is typed to `ProviderCheckResultDto` in the hook and the mocks echo the request.
+
+Impact check of these fixes, before round 2:
+
+- Readers of `keyStatus().pill`: `ProviderCard` only (pill, `checkFailed`, Check again). A failed read now gives "Status unavailable" (tone `warn`), so Check again shows on API key as it does on Subscription; with no version known it asks for the fresh read.
+- Siblings of the key pill's error branch: `cardStatus` keeps the dialog's confirmed state on purpose (subscription only). Search: `rg "isError" frontend/src/components/agents/useProviderStatus.ts`, 8 lines: `waiting` (1, unaffected), the failed-sign-in line (2, subscription only), `cardStatus` (2), `announce` (1, subscription announcement), `keyStatus` (2, fixed).
+- `KEY_ELSEWHERE` readers: `keyPill` only. Tone stays `outline`, so no Check again on a host profile.
+- The header change moves nothing between rows; the pill's id stays on its wrapper, which the card's `aria-describedby` names, so a cut pill is still read in full.
+- `failedAt` hidden on API key: the readiness strip and the session list read the failure elsewhere and are unchanged.
+- Tried to break the fixes: the failed read followed by a slow one with the dialog's change (tested); switching to API key and back with a failed sign-in (tested); the longest pill at the narrowest side-by-side width (measured).
+
+**PR-D2b1 review round 2 (GPT-6.2-Sol, read-only, on `8fecc401c`): changes requested.** The round 1 fixes were confirmed. Seven new findings and two minor ones.
+
+Findings 1, 2, 3 and 5 are one class, which round 1's finding 2 also belonged to: the new version-bound Check again running beside today's fresh-read machinery. The POST also sent a provider-only list refresh (1); its follow-up read could be dropped for a dialog's fresh read already out (2); its in-flight guard was component state, so leaving and returning could send it twice (3); and its failure was kept by provider alone, so it followed the operator across methods (5). Two rounds running found this class, so the cases were not patched one at a time. The cause was removed: **Check again by method and version moves to PR-D2b2.** Two facts make that the right place. No operator can reach the path before PR-D2b2, because no in-use row exists until a page save may carry credentials. And three of the four cases come from the immediate dialogs' fresh read, which PR-D2b2 removes. PR-D2b1's Check again is again the fresh read it was on main. The rules the path must hold are written into design.md PM-7 for PR-D2b2. This was decided in the change, not by Mitch; it is raised in the PR body.
+
+4. An unknown key took "Checking…" from a Codex subscription check and hid Check again. Fixed: a subscription check says nothing of the key, so it reads "Key not checked".
+6. The model heading's warning could wrap under the label on a narrow card. Fixed: the label and help button keep their width and the warning is cut short on one line. Measured with a stand-in warning at 1440, 900, 660, 430 and 360 px: heading 22 px and equal card heights.
+7. `SignInTimes` and `ListWarning` shared the card's file. Fixed: `SignInTimes.tsx`; the warning is a value in the card.
+8. (Minor) The no-key fixture is now the absent-row form the server projects, citing `credential-status.service.ts`.
+9. (Minor, pre-existing, out of scope) The `shared-vm-execution` overlap with `catch-version-skew-early`: for PR-Z's sync.
+
+Impact check of these changes, before round 3:
+
+- Readers of the removed names: `rg "checkRefused|checkProvider|CheckTarget|versionInUse" frontend/src` finds nothing. `checkAgain()` has its one caller back in the form main has; `checking` is again the state and a read in flight.
+- `keyPill` readers: `keyStatus` only. "Key not checked" is tone `warn`, so Check again shows and asks for the fresh read; Codex's check then runs and the key is read again with it.
+- `ModelHead` holds the label, the help button and the warning only; `ModelEffortRow` sits outside it.
+- Not covered: at 320 px wide, below the narrowest width measured elsewhere, an unsaved mark on the sign-in row wraps it and that card is 15 px taller.
+
+**PR-D2b1 review round 3 (GPT-6.2-Sol, read-only, on `97663c1ec`): changes requested.** No ordering findings; three blocking findings about what the card displays, and two minor ones.
+
+1. With no row for the API-key method the server answers `unknown` with no version, and the card read that as "No key", also with the VM stopped. Fixed: the provider's reason comes first ("Can't reach the agent VM"); otherwise "No key chosen" (outline, no Check again). "No key" is kept for the server's `not_saved`. Spec wording added.
+2. A pill cut short on a narrow card could be read in full only by hover or a screen reader. Fixed: the sign-in help repeats the status in full, with the row's refusal or failed-sign-in note and the times (`SignInFacts`, was `SignInTimes`).
+3. At 320 px an unsaved mark wrapped the sign-in row (recorded in round 2 as not covered). Fixed: the mark hangs off the help button without a place in the row.
+4. (Minor) The unknown-key fixture had a save time and no check time, which neither real path gives. Fixed: both times, as the guest's `unavailable` gives, citing `api-key.ts`.
+5. (Minor, pre-existing, out of scope) `SignInHelp` gives host steps on a VM profile: #402, fixed in PR-D2b2.
+
+Card height came up in all three rounds (the header in round 1, the model heading in round 2, the sign-in row in round 3), so the rule the cases share is now written down and held by construction, not case by case: **no row's height depends on its content at any width.** The header, the sign-in row and the model heading are single lines whose parts cannot wrap; the credential row's notes are held to two lines; what a row cuts short is repeated in full in the sign-in help. Measured in a browser at 12 widths from 1440 to 360 px and at 320 px, before and after an edit: equal card heights in each. Left outside the rule: `ModelEffortRow`'s own picker and effort controls, shared with the step pickers and unchanged here, and a save's refusal text there.
+
+Impact check of these changes, before round 4:
+
+- `keyPill` readers: `keyStatus` only. "No key chosen" is tone `outline`, so no Check again; with the VM out of reach the reason pill is `warn` and Check again asks for the fresh read.
+- `SignInFacts` has one user, `ProviderCard`. The help panel mounts only while open, so the repeated notes are not found twice by the card's tests or by a screen reader until it is opened.
+- The mark: `changeMark` finds it by attribute wherever it sits, so the Save bar's "Show it" still scrolls to it; "Changed in both places" is text beside the dot and now runs past the row's end on a narrow card instead of wrapping it.
+- Notes held to two lines: a third line is cut; the sign-in help has the refusal and failed sign-in, and the Save bar names a save's refusal.
+
+**PR-D2b1 review round 4 (GPT-6.2-Sol, read-only, on `a56a895ec`): changes requested.** Two blocking findings and three minor ones.
+
+1. A Codex subscription timeout showed on the API-key pill as "Status timed out" with Check again, though no key was chosen. This is the third case of the subscription's status reaching the key's pill (round 1: a dialog's confirmed token; round 2: a subscription check), so the rule is now one line of code, not a list of exceptions: **the key's pill takes the provider's reason only when that reason means the VM or its worker can't be asked at all** (`VM_WIDE`: unreachable, needs an update, worker not answering, no VM in the profile). Every other reason belongs to the subscription sign-in, and the key then reads "No key chosen" or "Key not checked". Tested for each subscription-only reason.
+2. At an effective width near 240 px the credential row's button labels could wrap inside the buttons and grow the row when Check again appeared. Fixed under the row-height rule: a button in that row never wraps its label or shrinks. Measured with a stand-in Check again at 320, 280 and 240 px: the row stays 44 px.
+3. (Minor) The unit helper's saved and refused keys had no times. Fixed: an answered version has both, an unanswered one neither, citing the guest and the projection.
+4. (Minor) The architecture now says the Codex announcement speaks only on Subscription.
+5. (Minor, pre-existing, out of scope) #402 again.
+
+Impact check, before round 5: `keyPill` has one reader, `keyStatus`; the card's Check again follows the pill's tone, so a subscription-only failure no longer offers it on API key. The row's button rule reaches the credential button and Check again only (`rg "<CredentialRow" frontend/src` finds one use).
+
+**PR-D2b1 review round 5 (GPT-6.2-Sol, read-only, on `7a1189aee`): changes requested.** Round 4's fixes confirmed. Two blocking findings and three minor ones.
+
+1. On a 320 px card a failed session sign-in could fill the two lines of notes and cut a save's refusal ("On, but not signed in"). Fixed: the refusal is the first note in the row, so it is never the one cut. No component test pins the order (a refusal beside a failed sign-in needs a refused page save and a session failure together); recorded as a weak-test gap, not blocking.
+2. A keyboard's focus on Check again was lost when a status read recovered and the button went. Fixed: focus the button held moves to the same card's sign-in help, which says the new status. Tested, and the test fails with the focus call removed.
+3. (Minor) The spec said Check again goes at a known answer; it goes when the pill stops reporting a failed check, "Checking…" included. Reworded.
+4. (Minor) The weak-test gap of finding 1, as above.
+5. (Minor, pre-existing, out of scope) #402 again.
+
+Impact check, before round 6: the effect reads `failed` only and acts once per disappearance; a button that loses focus normally clears the mark on blur, so a later recovery moves no focus. `FieldProblem`'s anchor id is unchanged, so "Show first problem" still scrolls to it.
+
+**PR-D2b1 review round 6 (GPT-6.2-Sol, read-only, on `7b966cece`): changes requested.** One blocking finding and three minor ones.
+
+1. Pressing Enter on Check again disabled the focused button, which a browser blurs, so round 5's focus hand-off had nothing to move. Fixed: the button stays focusable with `aria-disabled` while its read runs and ignores a second press. The test now holds the read open and checks focus, the attribute and that a second press asks for nothing.
+2. (Minor, weak test) The model-list tests read the help button's `title`, not the opened panel. Not changed; `HelpButton.test.tsx` covers that the panel shows the same explanation.
+3. (Minor) The architecture overview described the card's old layout. Shortened to point at the four-row description.
+4. (Minor, pre-existing, out of scope) #402 again.
+
+Impact check, before round 7: `Button` styles `aria-disabled` as it does `disabled`; `checking` is true only while a Check again read is out, so the guard and the attribute cover the same span the `disabled` did.
+
+**PR-D2b1 review round 7 (GPT-6.2-Sol, read-only, on `193154608`): changes requested.** Round 6's fix confirmed. One blocking finding and two minor ones.
+
+1. With Check again beside the credential button, a narrow card left about 22 px for a save's refusal. Round 5 found the same refusal cut another way, and measuring showed cards this narrow at about 660 to 720 px and 900 px as well as at 320 px, so the row's design changed instead of taking another patch: **the credential row is two lines of fixed height, the buttons and then the notes across the card's whole width.** No button can crowd a note, the refusal is first, and it fits whole at 320 px (119 px of 262). The row is 51 px on a wide screen where it was 44, and the same in every state. This departs from the boards, which draw a note beside its button at desktop width.
+2. (Minor) The host-key unit test now uses the host worker's own answer, `not_configured`.
+3. (Minor, pre-existing, out of scope) #402 again.
+
+Impact check, before round 8: the row's `role="group"` and name are unchanged, so tests and the card's four-row structure find it as before; the buttons line is as tall with no button (API key) as with one, at the control height and at the touch height on a compact screen. Measured in a browser at 12 widths from 1440 to 360 px, and at 320, 280 and 240 px with a stand-in Check again and refusal: equal cards and a 62 px row in each compact case.
+
+**PR-D2b1 review round 8 (GPT-6.2-Sol, read-only, on `906a5831d`): clean, no blocking finding.** Two minor findings, both applied in the commit after it, which was not reviewed again and changes no shipped code: the API-key retry test also asserts that the fresh read asks for the credentials, and the architecture says when Check again goes after a failed status read. #402 was noted again as out of scope.
+
+Eight rounds ran. Three rules came out of the findings that repeated, each now held in one place: Check again by version waits for PR-D2b2 (round 2); the key's pill takes only a VM-wide reason from the provider's status (round 4); no row's height depends on its content, with the credential row's notes on their own line (rounds 3 and 7).

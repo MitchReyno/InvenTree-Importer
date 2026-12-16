@@ -27,3 +27,22 @@ test('opens the explanation beside it; Escape closes it and returns focus', asyn
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   expect(help).toHaveFocus()
 })
+
+test('shows its detail under the explanation, in the panel only', async () => {
+  const user = userEvent.setup()
+  render(
+    <HelpButton
+      label="About sign-in"
+      explanation="Sessions sign in with your subscription."
+      detail={<span>Saved today</span>}
+    />,
+  )
+  const help = screen.getByRole('button', { name: 'About sign-in' })
+  expect(screen.queryByText('Saved today')).not.toBeInTheDocument()
+  expect(help).toHaveAttribute('title', 'Sessions sign in with your subscription.')
+
+  await user.click(help)
+
+  const panel = await screen.findByRole('dialog', { name: 'About sign-in' })
+  expect(panel).toHaveTextContent('Sessions sign in with your subscription.Saved today')
+})

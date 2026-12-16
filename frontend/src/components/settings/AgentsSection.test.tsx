@@ -201,6 +201,19 @@ function expectCard(provider: 'Claude' | 'Codex', status: string) {
   expect(screen.getByRole('group', { name: provider })).toHaveAccessibleDescription(status)
 }
 
+/** Opens a card's sign-in help, leaving any other open one closed, and answers its panel. */
+function signInHelp(provider: 'Claude' | 'Codex') {
+  const label = `About ${provider}’s sign-in`
+  fireEvent.click(screen.getByRole('button', { name: label }))
+  return within(screen.getByRole('dialog', { name: label }))
+}
+
+const unreachable: ProviderStatusDto['codex'] = {
+  state: 'unknown',
+  reason: 'vm_unreachable',
+  last_sign_in_failure: null,
+}
+
 /** The intake API's credential routes, as the sign-in dialogs' client reaches them. */
 let send: Mock<typeof fetch>
 /** Any request sent around the client; nothing on this page sends one. */
@@ -288,7 +301,7 @@ describe('provider cards read their sign-in status from the agent VM', () => {
     expectCard('Codex', 'Checking…')
   })
 
-  test('Codex says quietly when the VM last checked it', async () => {
+  test('the sign-in help says when the VM last checked Codex, and the card stays quiet', async () => {
     const api = client()
     const twoMinutesAgo = new Date(Date.now() - 2 * 60_000).toISOString()
     api.providerStatus.mockResolvedValue(
@@ -297,12 +310,11 @@ describe('provider cards read their sign-in status from the agent VM', () => {
     await renderAgents(api)
     await waitFor(() => expectCard('Codex', 'Signed in'))
     const card = within(screen.getByRole('group', { name: 'Codex' }))
-    expect(card.getByText(/^Checked/)).toHaveTextContent('Checked 2 minutes ago')
+    expect(card.queryByText(/^Checked/)).not.toBeInTheDocument()
     expect(card.queryByText('Checking…')).not.toBeInTheDocument()
-    // Claude is read on every request, so its card says nothing of when.
-    expect(
-      within(screen.getByRole('group', { name: 'Claude' })).queryByText(/^Checked/),
-    ).not.toBeInTheDocument()
+    expect(signInHelp('Codex').getByText(/^Checked/)).toHaveTextContent('Checked 2 minutes ago')
+    // Claude is read on every request, so its help says nothing of when.
+    expect(signInHelp('Claude').queryByText(/^Checked/)).not.toBeInTheDocument()
   })
 
   test('a check time ahead of the browser’s clock reads as just now, never in the future', async () => {
@@ -313,8 +325,7 @@ describe('provider cards read their sign-in status from the agent VM', () => {
     )
     await renderAgents(api)
     await waitFor(() => expectCard('Codex', 'Signed in'))
-    const card = within(screen.getByRole('group', { name: 'Codex' }))
-    expect(card.getByText(/^Checked/)).toHaveTextContent('Checked just now')
+    expect(signInHelp('Codex').getByText(/^Checked/)).toHaveTextContent('Checked just now')
   })
 
   test('a first check the VM is still making is read again until it lands', async () => {
@@ -335,47 +346,42 @@ describe('provider cards read their sign-in status from the agent VM', () => {
     await act(() => vi.advanceTimersByTimeAsync(POLL_MS * 5))
     expect(refreshes(api)).toEqual([false, false])
   })
-  test('Check again asks the VM for a fresh check, keeps the pill and reads until it lands', async () => {
+  test('Check again shows only where the status couldn’t be read, asks for a fresh check and reads until it lands', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     const api = client()
+    api.providerStatus.mockResolvedValue(providerStatus({ codex: unreachable }))
+    await renderAgents(api)
+    await waitFor(() => expectCard('Codex', 'Can’t reach the agent VM'))
+    const card = within(screen.getByRole('group', { name: 'Codex' }))
+    // Claude's status was read, so its card offers no check.
+    expect(
+      within(screen.getByRole('group', { name: 'Claude' })).queryByRole('button', {
+        name: 'Check again',
+      }),
+    ).not.toBeInTheDocument()
+
+    // The VM answers at once with the last check, and says a newer one is running.
     const earlier = new Date(Date.now() - 5 * 60_000).toISOString()
     api.providerStatus.mockResolvedValue(
-      providerStatus({ codex: codex('signed_in', { checkedAt: earlier }) }),
+      providerStatus({ codex: codex('signed_in', { checkedAt: earlier, refreshing: true }) }),
     )
-    await renderAgents(api)
-    await waitFor(() => expectCard('Codex', 'Signed in'))
-    const card = within(screen.getByRole('group', { name: 'Codex' }))
-    expect(card.getByText(/^Checked/)).toHaveTextContent('Checked 5 minutes ago')
-
-    // While Check again's read runs, Codex keeps its pill and says it is checking; Claude is read
-    // on every request, so only Codex has a check that runs.
-    const fresh = deferred<ProviderStatusDto>()
-    api.providerStatus.mockImplementationOnce(() => fresh.promise)
     fireEvent.click(card.getByRole('button', { name: 'Check again' }))
-    await waitFor(() => expect(card.getByText(/Checking…/)).toBeVisible())
+    await waitFor(() => expect(card.getByText('Checking…')).toBeVisible())
+    expect(card.getByRole('status')).toHaveTextContent('Checking Codex sign-in…')
     expectCard('Codex', 'Signed in')
     expect(
       within(screen.getByRole('group', { name: 'Claude' })).queryByText(/Checking…/),
     ).not.toBeInTheDocument()
-    // The VM answers at once with the last check, and says a newer one is running.
-    await act(async () =>
-      fresh.resolve(
-        providerStatus({ codex: codex('signed_in', { checkedAt: earlier, refreshing: true }) }),
-      ),
-    )
-    expect(card.getByText('Checking…')).toBeVisible()
-    expect(card.getByRole('status')).toHaveTextContent('Checking Codex sign-in…')
-    expectCard('Codex', 'Signed in')
 
     const now = new Date().toISOString()
     api.providerStatus.mockResolvedValue(
       providerStatus({ codex: codex('signed_in', { checkedAt: now }) }),
     )
     await act(() => vi.advanceTimersByTimeAsync(POLL_MS))
-    await waitFor(() => expect(card.getByText(/^Checked/)).toHaveTextContent('Checked just now'))
-    expect(card.queryByText('Checking…')).not.toBeInTheDocument()
+    await waitFor(() => expect(card.queryByText('Checking…')).not.toBeInTheDocument())
     // A screen reader hears the outcome too.
     expect(card.getByRole('status')).toHaveTextContent('Codex checked: Signed in')
+    expect(card.queryByRole('button', { name: 'Check again' })).not.toBeInTheDocument()
     // Only Check again asked for a fresh check; the reads after it ask for the result.
     expect(refreshes(api)).toEqual([false, true, false])
   })
@@ -383,8 +389,9 @@ describe('provider cards read their sign-in status from the agent VM', () => {
   test('reading until a check lands stops after a while', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     const api = client()
+    api.providerStatus.mockResolvedValue(providerStatus({ codex: unreachable }))
     await renderAgents(api)
-    await waitFor(() => expectCard('Codex', 'Not signed in'))
+    await waitFor(() => expectCard('Codex', 'Can’t reach the agent VM'))
     api.providerStatus.mockResolvedValue(
       providerStatus({ codex: codex('signed_out', { refreshing: true }) }),
     )
@@ -406,8 +413,9 @@ describe('provider cards read their sign-in status from the agent VM', () => {
   test('a read that fails while waiting for a check ends the wait', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     const api = client()
+    api.providerStatus.mockResolvedValueOnce(providerStatus({ codex: unreachable }))
     await renderAgents(api)
-    await waitFor(() => expectCard('Codex', 'Not signed in'))
+    await waitFor(() => expectCard('Codex', 'Can’t reach the agent VM'))
     api.providerStatus
       .mockResolvedValueOnce(providerStatus({ codex: codex('signed_out', { refreshing: true }) }))
       .mockRejectedValue(new IntakeRequestError(503, 'unavailable'))
@@ -451,7 +459,7 @@ describe('provider cards read their sign-in status from the agent VM', () => {
     expectCard('Codex', 'Status unavailable')
   })
 
-  test('the last session’s sign-in failure shows on its own line, apart from the pill', async () => {
+  test('the last session’s sign-in failure shows on the credential row, apart from the pill', async () => {
     const api = client()
     api.providerStatus.mockResolvedValue(
       providerStatus({
@@ -469,11 +477,196 @@ describe('provider cards read their sign-in status from the agent VM', () => {
     )
     await renderAgents(api)
     const claude = within(screen.getByRole('group', { name: 'Claude' }))
-    expect(await claude.findByText(/Last session couldn’t sign in/)).toBeVisible()
+    expect(await claude.findByText(/Session sign-in failed/)).toBeVisible()
     expectCard('Claude', 'Token saved')
     expect(
-      within(screen.getByRole('group', { name: 'Codex' })).queryByText(/couldn’t sign in/),
+      within(screen.getByRole('group', { name: 'Codex' })).queryByText(/sign-in failed/),
     ).not.toBeInTheDocument()
+  })
+
+  test('a subscription session’s failed sign-in is not shown against an API key', async () => {
+    const api = client()
+    api.providerStatus.mockResolvedValue(
+      providerStatus({
+        claude: {
+          state: 'saved',
+          saved_at: null,
+          checked_at: CHECKED_AT,
+          last_sign_in_failure: {
+            attempt_id: '70000000-0000-4000-8000-000000000007',
+            failure_id: '71000000-0000-4000-8000-000000000007',
+            failed_at: '2026-11-24T04:00:00.000Z',
+          },
+        },
+      }),
+    )
+    await renderAgents(api)
+    const claude = within(screen.getByRole('group', { name: 'Claude' }))
+    expect(await claude.findByText(/Session sign-in failed/)).toBeVisible()
+
+    fireEvent.click(claude.getByRole('button', { name: 'API key' }))
+    expect(claude.queryByText(/Session sign-in failed/)).not.toBeInTheDocument()
+
+    fireEvent.click(claude.getByRole('button', { name: 'Subscription' }))
+    expect(claude.getByText(/Session sign-in failed/)).toBeVisible()
+  })
+})
+
+const TOKEN_VERSION = '81000000000040008000000000000001'
+const KEY_VERSION = '82000000000040008000000000000002'
+
+/**
+ * The versions in use on a VM profile: a Claude token and key, and nothing chosen for Codex. With
+ * no row for a method the server answers `unknown` and no version
+ * (`intake-server/src/agents/credentials/credential-status.service.ts`, `project`). A key the
+ * guest couldn't check keeps both its times
+ * (`intake-server/src/agents/shared-vm/credentials/api-key.ts`, `status`).
+ */
+function versionsInUse(
+  key: 'saved' | 'refused' | 'unknown',
+): NonNullable<ProviderStatusDto['credentials']> {
+  const none = { state: 'unknown', version_id: null, saved_at: null, checked_at: null } as const
+  return {
+    claude: {
+      subscription: TOKEN_VERSION,
+      api_key: {
+        state: key,
+        version_id: KEY_VERSION,
+        saved_at: CHECKED_AT,
+        checked_at: CHECKED_AT,
+      },
+    },
+    codex: { api_key: none },
+  }
+}
+
+describe('a provider card follows the sign-in method it shows', () => {
+  test('on API key the pill and the credential row describe the key, and the token dialog is not offered', async () => {
+    const api = client()
+    api.providerStatus.mockResolvedValue(providerStatus({ credentials: versionsInUse('refused') }))
+    await renderAgents(api)
+    await waitFor(() => expectCard('Claude', 'Token saved'))
+    const card = within(screen.getByRole('group', { name: 'Claude' }))
+    const row = within(card.getByRole('group', { name: 'Claude credential' }))
+    expect(row.getByRole('button', { name: 'Subscription token…' })).toBeVisible()
+    expect(row.queryByText(/Refused/)).not.toBeInTheDocument()
+
+    fireEvent.click(card.getByRole('button', { name: 'API key' }))
+    expectCard('Claude', 'Key rejected')
+    expect(row.getByText(/^Refused ·/)).toBeVisible()
+    expect(row.queryByRole('button', { name: 'Subscription token…' })).not.toBeInTheDocument()
+    // A refused key is a known answer, so there is nothing to check again.
+    expect(row.queryByRole('button', { name: 'Check again' })).not.toBeInTheDocument()
+
+    // The draft's method decides, before any save: back on Subscription the token shows again.
+    fireEvent.click(card.getByRole('button', { name: 'Subscription' }))
+    expectCard('Claude', 'Token saved')
+    expect(row.getByRole('button', { name: 'Subscription token…' })).toBeVisible()
+    expect(api.saveSettings).not.toHaveBeenCalled()
+  })
+
+  test('with nothing chosen for a method, the card says so and offers no check', async () => {
+    const api = client()
+    api.providerStatus.mockResolvedValue(providerStatus({ credentials: versionsInUse('saved') }))
+    await renderAgents(api)
+    const card = within(screen.getByRole('group', { name: 'Codex' }))
+    fireEvent.click(card.getByRole('button', { name: 'API key' }))
+    await waitFor(() => expectCard('Codex', 'No key chosen'))
+    expect(card.queryByRole('button', { name: 'Check again' })).not.toBeInTheDocument()
+  })
+
+  test('with nothing chosen and the VM out of reach, the key reads as unreachable, not absent', async () => {
+    const api = client()
+    api.providerStatus.mockResolvedValue(
+      providerStatus({ codex: unreachable, credentials: versionsInUse('saved') }),
+    )
+    await renderAgents(api)
+    const card = within(screen.getByRole('group', { name: 'Codex' }))
+    fireEvent.click(card.getByRole('button', { name: 'API key' }))
+    await waitFor(() => expectCard('Codex', 'Can’t reach the agent VM'))
+    expect(card.getByRole('button', { name: 'Check again' })).toBeVisible()
+  })
+
+  test('the sign-in help repeats the status and the row’s notes in full', async () => {
+    const api = client()
+    api.providerStatus.mockResolvedValue(providerStatus({ credentials: versionsInUse('refused') }))
+    await renderAgents(api)
+    const card = within(screen.getByRole('group', { name: 'Claude' }))
+    fireEvent.click(card.getByRole('button', { name: 'API key' }))
+    await waitFor(() => expectCard('Claude', 'Key rejected'))
+
+    const help = signInHelp('Claude')
+    expect(help.getByText('Status: Key rejected')).toBeVisible()
+    expect(help.getByText(/^Refused/)).toBeVisible()
+  })
+
+  test('focus on Check again moves to the sign-in help when the check stops failing', async () => {
+    const api = client()
+    api.providerStatus.mockResolvedValue(providerStatus({ credentials: versionsInUse('unknown') }))
+    await renderAgents(api)
+    const card = within(screen.getByRole('group', { name: 'Claude' }))
+    fireEvent.click(card.getByRole('button', { name: 'API key' }))
+    await waitFor(() => expectCard('Claude', 'Key not checked'))
+    const again = card.getByRole('button', { name: 'Check again' })
+    again.focus()
+
+    const fresh = deferred<ProviderStatusDto>()
+    api.providerStatus.mockReturnValue(fresh.promise)
+    fireEvent.click(again)
+
+    // It stays focusable while its read runs, and a second press asks for nothing more.
+    await waitFor(() => expect(again).toHaveAttribute('aria-disabled', 'true'))
+    expect(again).toBeEnabled()
+    expect(again).toHaveFocus()
+    const asked = api.providerStatus.mock.calls.length
+    fireEvent.click(again)
+    expect(api.providerStatus).toHaveBeenCalledTimes(asked)
+
+    fresh.resolve(providerStatus({ credentials: versionsInUse('saved') }))
+    await waitFor(() => expectCard('Claude', 'Key saved'))
+    expect(card.getByRole('button', { name: 'About Claude’s sign-in' })).toHaveFocus()
+  })
+
+  test('Check again on a key the VM couldn’t check asks for a fresh status read', async () => {
+    const api = client()
+    api.providerStatus.mockResolvedValue(providerStatus({ credentials: versionsInUse('unknown') }))
+    await renderAgents(api)
+    const card = within(screen.getByRole('group', { name: 'Claude' }))
+    fireEvent.click(card.getByRole('button', { name: 'API key' }))
+    await waitFor(() => expectCard('Claude', 'Key not checked'))
+
+    api.providerStatus.mockResolvedValue(providerStatus({ credentials: versionsInUse('saved') }))
+    fireEvent.click(card.getByRole('button', { name: 'Check again' }))
+
+    await waitFor(() => expectCard('Claude', 'Key saved'))
+    expect(refreshes(api)).toContain(true)
+    expect(api.providerStatus).toHaveBeenCalledWith({ refresh: true, credentials: true })
+    expect(card.queryByRole('button', { name: 'Check again' })).not.toBeInTheDocument()
+  })
+
+  test.each([
+    ['both signed in', providerStatus({ codex: codex('signed_in') })],
+    ['the VM out of reach', providerStatus({ codex: unreachable })],
+    ['a Codex check running', providerStatus({ codex: codex('signed_in', { refreshing: true }) })],
+    ['keys in use', providerStatus({ credentials: versionsInUse('refused') })],
+  ])('each card keeps its four rows with %s', async (_state, answer) => {
+    const api = client()
+    api.providerStatus.mockResolvedValue(answer)
+    await renderAgents(api)
+    await waitFor(() => expectCard('Claude', 'Token saved'))
+
+    for (const provider of ['Claude', 'Codex'] as const) {
+      for (const method of ['Subscription', 'API key']) {
+        const card = within(screen.getByRole('group', { name: provider }))
+        fireEvent.click(card.getByRole('button', { name: method }))
+        expect(card.getByRole('switch', { name: 'On' })).toBeVisible()
+        expect(card.getByRole('group', { name: `${provider} sign-in` })).toBeVisible()
+        expect(card.getByRole('group', { name: `${provider} credential` })).toBeVisible()
+        expect(card.getByRole('group', { name: 'Default model and effort' })).toBeVisible()
+        // Detail sits behind the help buttons: no saved or checked time is printed on the card.
+        expect(card.queryByText(/^(Saved|Checked) /)).not.toBeInTheDocument()
+      }
+    }
   })
 })
 
@@ -636,23 +829,26 @@ describe('sign-in dialogs update the card', () => {
     send
       .mockResolvedValueOnce(claudeRead(true, 1))
       .mockResolvedValueOnce(claudeChanged('removed', 2))
-    api.providerStatus.mockResolvedValue(providerStatus({ claude: notSaved }))
+    // The change's own fresh read can't reach the VM, which settles the change.
+    const lost: ProviderStatusDto['claude'] = {
+      state: 'unknown',
+      reason: 'vm_unreachable',
+      last_sign_in_failure: null,
+    }
+    api.providerStatus.mockResolvedValue(providerStatus({ claude: lost }))
     fireEvent.click(screen.getByRole('button', { name: 'Subscription token…' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Remove token' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-    await waitFor(() => expect(refreshes(api)).toEqual([false, true]))
-    // A token saved elsewhere since, which Check again reads.
+    await waitFor(() => expectCard('Claude', 'Can’t reach the agent VM'))
+    // A token saved elsewhere since, which Check again reads: the removal doesn't show again.
     const claude = within(screen.getByRole('group', { name: 'Claude' }))
-    api.providerStatus.mockResolvedValue(providerStatus())
-    fireEvent.click(claude.getByRole('button', { name: 'Check again' }))
-    await waitFor(() => expectCard('Claude', 'Token saved'))
     const fresh = deferred<ProviderStatusDto>()
     api.providerStatus.mockImplementationOnce(() => fresh.promise)
     fireEvent.click(claude.getByRole('button', { name: 'Check again' }))
     await act(() => vi.advanceTimersByTimeAsync(10))
-    expectCard('Claude', 'Token saved')
+    expectCard('Claude', 'Can’t reach the agent VM')
     await act(async () => fresh.resolve(providerStatus()))
-    expectCard('Claude', 'Token saved')
+    await waitFor(() => expectCard('Claude', 'Token saved'))
   })
 
   test('a late answer to an older dialog keeps a newer confirmed change', async () => {
@@ -898,7 +1094,8 @@ test('a provider card’s switch, sign-in and default model save with the steps,
   const codex = screen.getByRole('group', { name: 'Codex' })
   fireEvent.click(within(codex).getByRole('switch', { name: 'On' }))
   fireEvent.click(within(codex).getByRole('button', { name: 'API key' }))
-  expect(within(codex).getByText('OPENAI_API_KEY')).toBeVisible()
+  expect(signInHelp('Codex').getByText('OPENAI_API_KEY')).toBeVisible()
+  fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })
   expect(screen.queryByLabelText('API key')).not.toBeInTheDocument()
   // Codex's API-key list isn't read until the switch saves, so the ID is typed.
   pick(

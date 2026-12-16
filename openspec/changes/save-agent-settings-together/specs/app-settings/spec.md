@@ -209,6 +209,12 @@ Explanations, failure details and the model-list source SHALL sit behind help bu
 - **WHEN** the cards render side by side
 - **THEN** both cards and both headers have the same height, and the failure and the sign-out note sit in the credential rows
 
+#### Scenario: A narrow card
+
+- **GIVEN** a card too narrow for its status pill or for its credential row's notes
+- **WHEN** the card renders
+- **THEN** each row keeps its height by cutting short what does not fit, a save's refusal is the first note and shows whole, and the sign-in help repeats the status and the other notes in full
+
 ### Requirement: Agent readiness strip on every page
 
 Every page SHALL show a strip under the masthead when no provider can run agents, or when the default provider is on but can't run, so Default steps will fail. A provider can't run when it is off, its credential is missing, signed out or refused by a check, or a turn using that same credential couldn't sign in. An unreadable status SHALL NOT count. The strip SHALL name the provider, link to Settings › Agents › Providers and clear with its reason.
@@ -374,10 +380,12 @@ Each provider card SHALL show the status of its selected sign-in method as a sta
 
 - Claude subscription: "Token saved" or "No token".
 - Codex subscription: "Signed in", "Signing in" or "Not signed in".
-- An API key: "Key saved", "No key", or "Key rejected" when the VM's last check of the key was refused by the provider.
+- An API key: "Key saved", "No key", or "Key rejected" when the VM's last check of the key was refused by the provider; "No key chosen" where no key was ever chosen for the method, so there is no version to ask the VM about.
 - Any method: "Checking…", or an unknown state naming its reason, such as "Can't reach the agent VM", "Agent VM needs an update", "Agent VM busy" or "Status timed out".
 
 A status read SHALL NOT turn a provider off or change the draft.
+
+The card SHALL offer "Check again" only while the pill reports a check that failed. A known answer, a refused key included, offers none. On a profile with no agent VM the status cannot say whether the host has a key, so an API key's pill SHALL say "Host key not checked" and claim neither a key nor its absence.
 
 #### Scenario: Opening Settings
 
@@ -393,15 +401,27 @@ A status read SHALL NOT turn a provider off or change the draft.
 
 #### Scenario: Check again while the VM checks Codex
 
-- **GIVEN** Codex signed in, last checked some minutes ago
+- **GIVEN** Codex's pill says "Can't reach the agent VM"
 - **WHEN** the operator chooses Check again
-- **THEN** the pill keeps "Signed in" with a quiet "Checking…" beside it, and the card reads the VM again until that check lands, a read fails or about 15 seconds pass; once the check finishes it says "Checked just now".
+- **THEN** the card asks the VM again and reads until the check lands, a read fails or about 15 seconds pass. Check again goes once the pill stops reporting a failed check, which includes "Checking…" before a known answer.
+
+#### Scenario: The VM checks Codex while it is signed in
+
+- **GIVEN** Codex signed in, and the VM running its own check
+- **WHEN** the card reads its status
+- **THEN** the pill keeps "Signed in" with a quiet "Checking…" beside it and no Check again; once the check finishes the sign-in help says "Checked just now".
+
+#### Scenario: A host profile's API key
+
+- **GIVEN** the host profile and Codex set to API key
+- **WHEN** the card renders
+- **THEN** the pill says "Host key not checked" whether or not the worker has a key, and Save still refuses a missing one.
 
 #### Scenario: A refused API key
 
 - **GIVEN** Claude on with a saved API key that Anthropic now refuses
-- **WHEN** the operator chooses Check again
-- **THEN** the pill says "Key rejected" with the check's time, the switch stays on, and the readiness strip follows the rules for a provider that can't run
+- **WHEN** the card reads its status
+- **THEN** the pill says "Key rejected" with the check's time, no Check again shows, the switch stays on, and the readiness strip follows the rules for a provider that can't run
 
 ### Requirement: Subscription sign-in in a dialog
 
@@ -525,7 +545,7 @@ Before a provider's first read lands, its picker SHALL show "Reading <provider>'
 
 #### Scenario: Check again
 
-- **GIVEN** Claude's list read this morning
+- **GIVEN** Claude's list read this morning, and a status check that failed
 - **WHEN** the operator chooses Check again on the Claude card
 - **THEN** Claude's list is read again and the card's read time updates when it lands.
 

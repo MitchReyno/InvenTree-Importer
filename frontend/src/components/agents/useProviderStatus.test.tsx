@@ -507,3 +507,64 @@ test('a failed read ends a run, so coming back starts a new one rather than revi
   await waitFor(() => expect(latest.current.codex.pill.word).toBe('Checking…'))
   expect(latest.current.codex.refreshing).toBe(false)
 })
+
+const TOKEN_VERSION = '81000000000040008000000000000001'
+const KEY_VERSION = '82000000000040008000000000000002'
+
+/**
+ * A status naming the Claude versions in use: a token, and a key the VM has in `key` state. Codex
+ * has no row for either method, which the server answers as `unknown` with no version
+ * (`intake-server/src/agents/credentials/credential-status.service.ts`, `project`).
+ */
+function statusWithVersions(key: 'saved' | 'refused' | 'unknown' = 'saved'): ProviderStatusDto {
+  const none = { state: 'unknown', version_id: null, saved_at: null, checked_at: null } as const
+  return {
+    ...status('saved'),
+    credentials: {
+      claude: {
+        subscription: TOKEN_VERSION,
+        api_key: {
+          state: key,
+          version_id: KEY_VERSION,
+          saved_at: CHECKED_AT,
+          checked_at: CHECKED_AT,
+        },
+      },
+      codex: { api_key: none },
+    },
+  }
+}
+
+test('every read asks for the credentials in use, so a card can show its key’s status', async () => {
+  const providerStatus = vi.fn(async () => statusWithVersions())
+  const { latest } = renderStatus(providerStatus)
+
+  await waitFor(() => expect(latest.current.keys.claude.pill.word).toBe('Key saved'))
+  expect(providerStatus).toHaveBeenCalledWith({ credentials: true })
+  expect(latest.current.keys.claude.savedAt).toBe(CHECKED_AT)
+  expect(latest.current.keys.codex.pill.word).toBe('No key chosen')
+})
+
+test('a refused key says when the VM found it refused', async () => {
+  const { latest } = renderStatus(async () => statusWithVersions('refused'))
+
+  await waitFor(() => expect(latest.current.keys.claude.pill.word).toBe('Key rejected'))
+  expect(latest.current.keys.claude.refusedAt).toBe(CHECKED_AT)
+})
+
+test('a token a dialog just saved says nothing of the key: after a failed read the key waits for the next', async () => {
+  const next = deferred<ProviderStatusDto>()
+  const providerStatus = vi
+    .fn<(options?: { refresh?: boolean }) => Promise<ProviderStatusDto>>()
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockReturnValue(next.promise)
+  const { latest } = renderStatus(providerStatus)
+  await waitFor(() => expect(latest.current.keys.claude.pill.word).toBe('Status unavailable'))
+
+  act(() => latest.current.signInChanged('claude', 'saved'))
+
+  await waitFor(() => expect(latest.current.claude.pill.word).toBe('Token saved'))
+  expect(latest.current.keys.claude.pill.word).toBe('Checking…')
+  next.resolve(statusWithVersions('refused'))
+  await waitFor(() => expect(latest.current.keys.claude.pill.word).toBe('Key rejected'))
+})
