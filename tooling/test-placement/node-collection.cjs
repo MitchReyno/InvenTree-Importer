@@ -10,7 +10,14 @@ const { execFileSync } = require('node:child_process')
 const { existsSync, globSync, readFileSync, readdirSync, writeFileSync } = require('node:fs')
 const { join, relative, sep } = require('node:path')
 
-const { NODE_TEST, PROJECTS, VITEST, keptOnNodeTest, projectOf } = require('./node-projects.cjs')
+const {
+  NODE_TEST,
+  NO_SWEEP,
+  PROJECTS,
+  VITEST,
+  keptOnNodeTest,
+  projectOf,
+} = require('./node-projects.cjs')
 
 const ROOT = join(__dirname, '../..')
 
@@ -75,28 +82,28 @@ function words(command) {
       return ' '
     })
     .replace(/\$\{[A-Z_]+:-([^}]*)\}/g, '$1')
-  return { tokens: split(always), conditional }
+  const tokens = split(always)
+  // The one assignment a script may make: it leaves the database sweep out and chooses no file.
+  if (tokens[0] === `${NO_SWEEP}=1`) {
+    tokens.shift()
+  }
+  return { tokens, conditional }
 }
 
 // Every argument a runner command may carry. Anything else might change which files run, so the
 // command is refused instead of read as running them all.
 const NODE_TEST_FLAGS = [
   /^--test$/,
-  /^--max-opt=\d+$/,
   /^--test-timeout=\d+$/,
   /^--test-reporter=\S+$/,
   /^--test-reporter-destination=\S+$/,
-  /^--test-global-setup=\S+$/,
   /^--test-concurrency=\d+$/,
 ]
-const NODE_TEST_CONDITIONAL_FLAGS = [
-  /^--test-reporter=\S+$/,
-  /^--test-reporter-destination=\S+$/,
-  /^--experimental-test-coverage$/,
-  /^'--test-coverage-(?:include|exclude)=[^']+'$/,
-  // A shard set from the environment: CI's matrix runs every shard, which the workflow check holds.
-  /^--test-shard=\$[A-Z_]+$/,
-]
+const NODE_TEST_CONDITIONAL_FLAGS = [/^--test-reporter=\S+$/, /^--test-reporter-destination=\S+$/]
+// None changes which files a run finds: one is the exit code of a run that finds none, the
+// others how many files run at a time.
+const VITEST_FLAGS = [/^--passWithNoTests$/, /^--maxWorkers=\d+$/, /^--no-file-parallelism$/]
+
 const VITEST_CONDITIONAL_FLAGS = [
   /^--coverage$/,
   /^--coverage\.reportsDirectory=\S+$/,
@@ -113,7 +120,7 @@ function vitestCommand({ tokens, conditional }, projects) {
   const refused = unread(conditional, VITEST_CONDITIONAL_FLAGS)
   for (let index = 2; index < tokens.length; index++) {
     if (tokens[index] !== '--project') {
-      refused.push(tokens[index])
+      refused.push(...unread([tokens[index]], VITEST_FLAGS))
       continue
     }
     const project = tokens[++index]
@@ -322,6 +329,16 @@ function ownerOf(pkg, file) {
 const WORKFLOW_CALL =
   /pnpm --filter ['"]?@invimport\/([a-z-]+)['"]? (?:run )?("?\$[A-Z_]+"?|[\w:-]+)([^\n]*)/g
 const MATRIX_ENTRY = /script: '([^']+)'(?:, shard: '([^']*)')?/g
+// A case deadline changes how long a case may run, not which files run. pnpm hands an argument
+// to a script's last command, so it is read only where the script is one Vitest run.
+const CASE_DEADLINE = /^\s+--testTimeout=\d+(?=\s|$)/
+const ONE_VITEST_RUN = /^vitest run\b(?!.*(?:&&|\|\||;))/
+
+/** Whether the text after a call closes a quote that the text before it, on its line, left open. */
+function closesQuote(after, before) {
+  const quote = /^\s*(["'])/.exec(after)?.[1]
+  return quote !== undefined && before.split(quote).length % 2 === 0
+}
 
 /**
  * Problems in how one workflow calls the packages' test scripts. A script named through a
@@ -331,7 +348,9 @@ const MATRIX_ENTRY = /script: '([^']+)'(?:, shard: '([^']*)')?/g
 function workflowProblems(context, { name, text }) {
   const problems = []
   const matrix = [...text.matchAll(MATRIX_ENTRY)].map(([, script, shard]) => ({ script, shard }))
-  for (const [, packageName, called, rest] of text.matchAll(WORKFLOW_CALL)) {
+  for (const call of text.matchAll(WORKFLOW_CALL)) {
+    const [, packageName, called, rest] = call
+    const before = text.slice(text.lastIndexOf('\n', call.index) + 1, call.index)
     const pkg = context.packages.get(packageName)
     if (!pkg) {
       continue
@@ -345,8 +364,11 @@ function workflowProblems(context, { name, text }) {
       if (!(script in pkg.scripts)) {
         problems.push(`${name} calls ${packageName} ${script}, which the package does not have`)
       }
-      // The line may go on with the shell's own words, or close a quoted command.
-      if (!/^\s*(?:$|["']|\d?>|[|;&])/.test(rest)) {
+      const read = ONE_VITEST_RUN.test(pkg.scripts[script] ?? '')
+        ? rest.replace(CASE_DEADLINE, '')
+        : rest
+      // The line may go on with the shell's own words, or close the quoted command the call is in.
+      if (!/^\s*(?:$|\d?>|[|;&])/.test(read) && !closesQuote(read, before)) {
         problems.push(
           `${name} passes ${packageName} ${script} an argument this check cannot read:${rest}`,
         )
@@ -477,6 +499,13 @@ function workflows(root) {
 }
 
 function main(argv) {
+  // A shard job keeps the list beside its case list, for the rollup to hold the shards to. The
+  // packages job is where the check itself runs.
+  const listIndex = argv.indexOf('--list')
+  if (listIndex >= 0) {
+    writeFileSync(argv[listIndex + 1], JSON.stringify(checkCollection().collection))
+    return
+  }
   const { problems, collection } = checkCollection({ workflows: workflows(ROOT) })
   for (const { name } of PACKAGES.filter(({ name }) => PROJECTS[name].length > 0)) {
     problems.push(...compareWithVitest(name, collection, vitestCollected(join(ROOT, name))))

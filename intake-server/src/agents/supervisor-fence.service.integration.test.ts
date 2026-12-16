@@ -1,6 +1,7 @@
+import { captureLogs } from '#test/support/logs.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
-import { discardLog } from '#/events/log.ts'
-import { test, type TestContext } from 'node:test'
+import { test, type TestContext, describe } from 'vitest'
+import { testCleanup } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -30,8 +31,6 @@ import { claimProcessingCommand } from '#/processing/runner.service.ts'
 import { startProcessing } from '#/processing/jobs/jobs.service.ts'
 import { saveAgentSettings } from '#/agents/settings.service.ts'
 import { nativeProfileId } from '#/agents/policy.ts'
-import { describe } from 'node:test'
-import { recordingLog } from '#/events/log.ts'
 
 useSystemClock()
 
@@ -48,7 +47,7 @@ describe('supervisor-fence', () => {
   ) {
     const fixture = await processingFixture(options)
     const cleanups: (() => unknown)[] = []
-    t.after(async () => {
+    testCleanup(t).after(async () => {
       for (const cleanup of cleanups.reverse()) {
         await cleanup()
       }
@@ -185,7 +184,7 @@ describe('supervisor-fence', () => {
     const old = await lockAgentSupervisor(fixture.runner.pool, fixture.config)
     await loseLock(fixture, old)
     const replacement = await quietly(() =>
-      acquireAgentSupervisor(fixture.runner.pool, fixture.config, { log: discardLog() }),
+      acquireAgentSupervisor(fixture.runner.pool, fixture.config, {}),
     )
     defer(() => replacement.owner.release(true))
     let driven = 0
@@ -227,8 +226,6 @@ describe('supervisor-fence', () => {
     let recordOutcome: unknown = 'not attempted'
     const replacement = await quietly(() =>
       acquireAgentSupervisor(fixture.runner.pool, fixture.config, {
-        log: discardLog(),
-        // The old worker's driver records its VM command while the replacement asks the guest.
         confirmVmReaped: async () => {
           recordOutcome = await recordTurnChild(
             fixture.runner.pool,
@@ -282,7 +279,7 @@ describe('supervisor-fence', () => {
     const old = await lockAgentSupervisor(fixture.runner.pool, fixture.config)
     await loseLock(fixture, old)
     const replacement = await quietly(() =>
-      acquireAgentSupervisor(fixture.runner.pool, fixture.config, { log: discardLog() }),
+      acquireAgentSupervisor(fixture.runner.pool, fixture.config, {}),
     )
     defer(() => replacement.owner.release(true))
 
@@ -349,7 +346,7 @@ describe('supervisor-fence', () => {
 
     let checked = false
     const replacement = quietly(() =>
-      acquireAgentSupervisor(fixture.runner.pool, fixture.config, { log: discardLog() }),
+      acquireAgentSupervisor(fixture.runner.pool, fixture.config, {}),
     ).finally(() => {
       checked = true
     })
@@ -508,7 +505,7 @@ describe('supervisor-fence', () => {
     const running = new Promise<void>((resolve) => (reached = resolve))
     let proceed!: () => void
     const ended = new Promise<void>((resolve) => (proceed = resolve))
-    const log = recordingLog()
+    const log = captureLogs(t)
     const deps = {
       ...(await sessionDeps(fixture, old, async (_turn, context) => {
         // A host child the old worker confirmed gone; no start can confirm it from the record.
@@ -527,9 +524,7 @@ describe('supervisor-fence', () => {
     await inFlight.query('BEGIN')
     await requireSupervisorFence(inFlight, old.fence, 'ownership')
     await loseLock(fixture, old)
-    const replacement = acquireAgentSupervisor(fixture.runner.pool, fixture.config, {
-      log: discardLog(),
-    }).then(
+    const replacement = acquireAgentSupervisor(fixture.runner.pool, fixture.config, {}).then(
       (lock) => {
         lock.owner.release(true)
         return lock

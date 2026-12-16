@@ -1,12 +1,26 @@
 import { write } from 'node:fs'
-import type { EventCode, FieldsOf } from '#/events/catalogue.ts'
-import type { EventLog } from '#/events/log.ts'
+import { formatRecord, type Level } from '#/events/log.ts'
 
 /** Raw output events held for stderr at most; past it, events are dropped and counted. */
 export const RAW_OUTPUT_EVENT_CAPACITY = 64
 
-/** The events raw output writes through this queue. */
-export type RawOutputEvent = Extract<EventCode, `raw_output_${string}`>
+/** The events raw output writes through this queue, each with its level. */
+const EVENT_LEVELS = {
+  raw_output_parameter_logging_unset: 'warn',
+  raw_output_disabled: 'info',
+  raw_output_store_refused: 'warn',
+  raw_output_parameter_logging: 'warn',
+  raw_output_storage_full: 'warn',
+  raw_output_store_failed: 'warn',
+  raw_output_logging_unsafe: 'warn',
+  raw_output_sweep_failed: 'warn',
+  raw_output_connection_unavailable: 'warn',
+  raw_output_queue_full: 'warn',
+  raw_output_dropped: 'warn',
+  raw_output_events_dropped: 'warn',
+} as const satisfies Record<string, Level>
+
+export type RawOutputEvent = keyof typeof EVENT_LEVELS
 
 /** Writes one line and calls `done` when it has finished, saying whether all of it was written. */
 export type EventWriter = (line: string, done: (written: boolean) => void) => void
@@ -35,26 +49,23 @@ export class RawOutputEvents {
   private closed = false
   private lastWritten = true
   private lastWasReport = false
+  private enabled = false
 
-  constructor(
-    private writer: EventWriter = threadPoolWriter,
-    private log?: EventLog,
-  ) {}
+  constructor(private writer: EventWriter = threadPoolWriter) {}
 
   /**
-   * Formats later events as `log` does. An event emitted before any logger is attached is dropped,
-   * so each entrypoint attaches one first. Returns a function that puts the previous logger back,
-   * for tests.
+   * Switches the events on. An event emitted before this is dropped, so an entrypoint that wants
+   * them calls it at start. Returns a function that puts the previous setting back, for tests.
    */
-  attach(log: EventLog) {
-    const previous = this.log
-    this.log = log
+  enable() {
+    const previous = this.enabled
+    this.enabled = true
     return () => {
-      this.log = previous
+      this.enabled = previous
     }
   }
 
-  emit<E extends RawOutputEvent>(event: E, fields?: FieldsOf<E>) {
+  emit(event: RawOutputEvent, fields?: Record<string, unknown>) {
     if (this.closed) {
       return
     }
@@ -74,17 +85,14 @@ export class RawOutputEvents {
   }
 
   /**
-   * The event's record line, formatted as the process's logger formats it; none below its level,
-   * and none while no logger is attached.
+   * The event's record line, formatted as the process's logger formats it; none below the
+   * minimum level, and none until the events are enabled.
    */
-  private record<E extends RawOutputEvent>(event: E, fields?: FieldsOf<E>) {
-    let line: string | undefined
-    this.log
-      ?.redirect((formatted) => {
-        line = formatted
-      })
-      .write(event, fields)
-    return line
+  private record(event: RawOutputEvent, fields?: Record<string, unknown>) {
+    if (!this.enabled) {
+      return undefined
+    }
+    return formatRecord(EVENT_LEVELS[event], { event, ...fields })
   }
 
   /** Drops what is queued; nothing more is written. */

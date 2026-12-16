@@ -1,5 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
 import { readdir, readFile } from 'node:fs/promises'
@@ -10,7 +10,6 @@ import { sealed } from '#/processing/model.ts'
 import { transaction } from '#/db/database.ts'
 import { migrate } from '#/operations/migrate.service.ts'
 import { devConfig, processingConfig } from '#/config.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

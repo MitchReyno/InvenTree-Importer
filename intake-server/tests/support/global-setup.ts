@@ -2,7 +2,10 @@ import '#/time/install.ts'
 import { adminPool, migratedTemplateName, testAdminUrl } from './database.ts'
 import { STALE_ALLOCATION_POLICY, sweepStaleAllocations } from './stale-allocations.ts'
 
-/** Runs once before the PG tier and the parallel process files, which pass it to `--test-global-setup`. */
+/**
+ * Runs once before the integration and functional tiers, as their Vitest projects' global setup.
+ * The named-file launcher passes it to `--test-global-setup` for files on the built-in runner.
+ */
 export async function globalSetup() {
   const admin = adminPool(testAdminUrl())
   try {
@@ -26,3 +29,6 @@ export async function globalSetup() {
     await admin.end()
   }
 }
+
+/** The name Vitest calls. */
+export const setup = globalSetup

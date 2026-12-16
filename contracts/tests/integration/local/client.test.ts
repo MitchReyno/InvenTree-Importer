@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import { test, vi } from 'vitest'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
 import {
@@ -163,10 +163,10 @@ test('manual facade derives its approval path/body and preserves selected recove
   assert.equal(new Headers(calls[1].init.headers).get('idempotency-key'), key)
 })
 
-test('operation deadlines remain distinct and aborts propagate without retry', async (context) => {
+test('operation deadlines remain distinct and aborts propagate without retry', async () => {
   const deadlines: number[] = []
   let controller = new AbortController()
-  context.mock.method(AbortSignal, 'timeout', (milliseconds: number) => {
+  vi.spyOn(AbortSignal, 'timeout').mockImplementation((milliseconds: number) => {
     deadlines.push(milliseconds)
     return controller.signal
   })

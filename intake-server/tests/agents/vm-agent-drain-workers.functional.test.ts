@@ -1,6 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { discardLog } from '#/events/log.ts'
-import { test, type TestContext } from 'node:test'
+import { test, describe } from 'vitest'
+import { testCleanup, type TestHooks } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
@@ -29,7 +29,6 @@ import { cancelProcessing, startProcessing } from '#/processing/jobs/jobs.servic
 import { ResearchReapPendingError } from '#/research/errors.ts'
 import { lockAgentSupervisor } from '#/agents/worker.service.ts'
 import { recoverHeldCapacity } from '#/agents/held-capacity.service.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -189,7 +188,7 @@ describe('vm-agent-drain-workers', () => {
   }
 
   /** A paired guest connection, retried until the worker's bridge listens. */
-  async function guestPeer(t: TestContext, root: string, port: number) {
+  async function guestPeer(t: TestHooks, root: string, port: number) {
     const deadline = Date.now() + 60_000
     for (;;) {
       try {
@@ -204,10 +203,10 @@ describe('vm-agent-drain-workers', () => {
   }
 
   /** A `/3` actor with a provider on, a pairing root for its worker and two batches. */
-  async function vm3World(t: TestContext) {
+  async function vm3World(t: TestHooks) {
     // Short, as `stale-slots.functional.test.ts` keeps it: the pairing socket path sits in it.
     const root = await mkdtemp('/tmp/vm-drain-')
-    t.after(() => rm(root, { recursive: true, force: true }))
+    testCleanup(t).after(() => rm(root, { recursive: true, force: true }))
     await pairedCertificates(root)
     await mkdir(join(root, 'state'), { mode: 0o700 })
     const own = ownedResources(t)
@@ -770,7 +769,6 @@ describe('vm-agent-drain-workers', () => {
       profile: vm1,
     })
     const tools = await startSessionToolServer({
-      log: discardLog(),
       pool: fixture.runner.pool,
       writerPool: fixture.writer.pool,
       config: fixture.config,
@@ -928,7 +926,6 @@ describe('vm-agent-drain-workers', () => {
       const lock = await lockAgentSupervisor(fixture.runner.pool, fixture.config)
       try {
         await recoverHeldCapacity(lock.owner, fixture.config, {
-          log: discardLog(),
           confirmVmReaped: async () => true,
         })
       } finally {

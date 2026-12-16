@@ -13,13 +13,13 @@ import {
   type MatchSearch,
 } from './settle.service.ts'
 import { failureRun } from '#/events/failure-run.ts'
-import type { EventLog } from '#/events/log.ts'
 import { requestDriftedSearches } from './match.service.ts'
 import { driftMemory } from './drift-memory.ts'
 import type { Clock } from '#/time/clock.ts'
 import { database } from '#/db/database.ts'
 import { subscribeToCommits } from './ui-events-channel.ts'
 import { scheduleSweep, type SweepPassResult } from './sweep-schedule.ts'
+import { log } from '#/events/log.ts'
 
 export type SweepOptions = {
   /** Paces the schedule only. A parameter, so a test can speed the schedule and leave the rest of its process on real time. */
@@ -51,11 +51,10 @@ export function startMatchSweep(
   pool: Pool,
   config: ProcessingConfig,
   search: MatchSearch,
-  log: EventLog,
   options: SweepOptions,
 ) {
-  const { pass } = matchSweepRuns(pool, config, search, log, options)
-  return scheduleSweep(pass, subscribeToCommits(pool, options.clock), log, options.clock)
+  const { pass } = matchSweepRuns(pool, config, search, options)
+  return scheduleSweep(pass, subscribeToCommits(pool, options.clock), options.clock)
 }
 
 /** One sweep pass at a time, with its two failure runs; `startMatchSweep` drives it on a timer. */
@@ -63,11 +62,13 @@ export function matchSweepRuns(
   pool: Pool,
   config: ProcessingConfig,
   search: MatchSearch,
-  log: EventLog,
   { clock, driftLimit }: SweepOptions,
 ) {
-  const scan = failureRun(log, { failed: 'match_scan_failed', recovered: 'match_scan_recovered' })
-  const settle = settleFailures(log)
+  const scan = failureRun({
+    failed: 'match_scan_failed',
+    recovered: 'match_scan_recovered',
+  })
+  const settle = settleFailures()
   const looked = driftMemory(clock)
 
   const pass = async (): Promise<SweepPassResult> => {
@@ -112,7 +113,7 @@ export function matchSweepRuns(
 }
 
 /** The settle run: the requests whose settlement failed, and how each has since left. */
-function settleFailures(log: EventLog) {
+function settleFailures() {
   const failed = new Map<string, MatchRequestKey>()
   let settled = 0
   let superseded = 0
@@ -143,7 +144,8 @@ function settleFailures(log: EventLog) {
         return
       }
       if (!failing) {
-        log.write('match_settle_failed', {
+        log.warn({
+          event: 'match_settle_failed',
           lot_id: outcome.lotId,
           generation: outcome.generation,
           error: outcome.error,
@@ -154,7 +156,7 @@ function settleFailures(log: EventLog) {
     },
     endOfPass() {
       if (failing && failed.size === 0) {
-        log.write('match_settle_recovered', { settled, superseded })
+        log.info({ event: 'match_settle_recovered', settled, superseded })
         failing = false
         settled = 0
         superseded = 0
@@ -173,14 +175,13 @@ export function registerMatchSweep(
   databaseUrl: string,
   config: ProcessingConfig,
   reader: MatchReader | undefined,
-  log: EventLog,
   clock: Clock,
 ) {
   let own: ReturnType<typeof database> | undefined
   let sweep: ReturnType<typeof startMatchSweep> | undefined
   server.addHook('onReady', async () => {
     own = database(databaseUrl, MATCH_SWEEP_CONNECTIONS, MATCH_SWEEP_APPLICATION)
-    sweep = startMatchSweep(own.pool, config, matchSearch(own.pool, config, reader), log, { clock })
+    sweep = startMatchSweep(own.pool, config, matchSearch(own.pool, config, reader), { clock })
   })
   server.addHook('preClose', async () => {
     await sweep?.stop()

@@ -1,6 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { validate, type ProcessingReceiptDto, type ManualPreviewDto } from '@invimport/contracts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { devConfig } from '#/config.ts'
@@ -16,7 +16,6 @@ import { grantProcessing } from '#/processing/grants.ts'
 import { grantManual } from '#/review/grants.ts'
 import { listAgentSessions } from '#/agents/session/sessions.service.ts'
 import { startProcessing } from '#/processing/jobs/jobs.service.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

@@ -30,7 +30,7 @@ const OTHER_SERIAL = 'src/a/five.functional.serial.test.ts'
 const tools = { tsxCli: () => 'TSX', vitestCli: () => 'VITEST' }
 const builtIn = { runnerOf: () => 'node:test', projectOf: () => null }
 
-/** Ownership as a later conversion leaves it: the named kinds on Vitest, the rest built-in. */
+/** Ownership with the named kinds on Vitest and the rest on the built-in runner. */
 function converted(...kinds) {
   const project = (file) => {
     const name = [
@@ -55,8 +55,15 @@ function planned(files, overrides, ownership = builtIn) {
   return launcher.plan(files, options(overrides), { ownership, tools })
 }
 
-test('every intake file is owned by the built-in runner today', () => {
-  for (const file of [UNIT, INTEGRATION, FUNCTIONAL, SERIAL]) {
+test('each intake kind has its Vitest project, and a mounted file stays on the built-in runner', () => {
+  assert.equal(nodeProjects.projectOf('intake-server', UNIT), 'unit')
+  assert.equal(nodeProjects.projectOf('intake-server', 'tests/a/audit.policy.test.ts'), 'policy')
+  assert.equal(nodeProjects.projectOf('intake-server', INTEGRATION), 'integration')
+  assert.equal(nodeProjects.projectOf('intake-server', FUNCTIONAL), 'functional')
+  assert.equal(nodeProjects.projectOf('intake-server', SERIAL), 'functional-serial')
+  const mounted = nodeProjects.keptOnNodeTest('intake-server')
+  assert.equal(mounted.length, 9)
+  for (const file of mounted) {
     assert.equal(nodeProjects.runnerOf('intake-server', file), 'node:test')
   }
 })
@@ -207,6 +214,31 @@ test('Vitest files are swept once, by the first project that reaches the databas
     ],
   )
   assert.ok(steps.every((step) => step.args.includes('--maxWorkers=2')))
+})
+
+test('with the real owners, a serial-only selection is swept once and a mounted file runs built-in', () => {
+  const real = (files, overrides) => planned(files, overrides, nodeProjects)
+  const [mounted] = nodeProjects.keptOnNodeTest('intake-server')
+  const shape = (steps) =>
+    steps.map((step) => [step.runner, step.serial, step.files, step.env ?? 'built-in'])
+
+  // The first serial step sweeps: nothing ran before it to do so.
+  assert.deepEqual(shape(real([SERIAL, OTHER_SERIAL])), [
+    ['vitest', true, [SERIAL, OTHER_SERIAL], {}],
+  ])
+  assert.ok(real([SERIAL])[0].args.includes('--no-file-parallelism'))
+  assert.deepEqual(real([SERIAL], { sweep: false })[0].env, { [launcher.NO_SWEEP]: '1' })
+
+  const steps = real([SERIAL, mounted, FUNCTIONAL, INTEGRATION])
+  assert.deepEqual(shape(steps), [
+    ['node:test', false, [mounted], 'built-in'],
+    ['vitest', false, [FUNCTIONAL], { [launcher.NO_SWEEP]: '1' }],
+    ['vitest', false, [INTEGRATION], { [launcher.NO_SWEEP]: '1' }],
+    ['vitest', true, [SERIAL], { [launcher.NO_SWEEP]: '1' }],
+  ])
+  assert.deepEqual(steps[1].args.slice(1, 4), ['run', '--project', 'functional'])
+  // The mounted step swept for the whole selection.
+  assert.ok(steps[0].args.includes('--test-global-setup=tests/support/global-setup.ts'))
 })
 
 test('a name pattern reaches the built-in runner', () => {
@@ -489,7 +521,15 @@ async function real(t, files, argv, mode = 'local') {
   delete env.NODE_TEST_CONTEXT
   const code = await launcher.runTestFiles(
     launcher.parseArguments([...argv, ...(mode === 'legacy' ? [`--checkout=${directory}`] : [])]),
-    { packageRoot: join(directory, 'intake-server'), mode, env, stdout, stderr },
+    // The fixture checkout has no Vitest, so every file in it runs under the built-in runner.
+    {
+      packageRoot: join(directory, 'intake-server'),
+      mode,
+      env,
+      stdout,
+      stderr,
+      ownership: builtIn,
+    },
   )
   const results = launcher.parseResultLines(stdout.text())
   return { code, results, stderr: stderr.text(), swept: existsSync(swept) }

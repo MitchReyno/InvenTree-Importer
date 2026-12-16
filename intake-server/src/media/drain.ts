@@ -15,7 +15,7 @@ import {
   RENDER_SWEEP_INTERVAL_MS,
 } from './figure-renders/figure-render-consumer.ts'
 import { withDecoderAdmission } from './decoder-admission.ts'
-import type { EventLog } from '#/events/log.ts'
+import { log } from '#/events/log.ts'
 
 /** The primary lane serves maintenance between decodes. A second lane serves photos only. */
 export async function drainMedia(
@@ -25,19 +25,20 @@ export async function drainMedia(
   image: string,
   slots: 1 | 2,
   signal: AbortSignal,
-  log: EventLog,
 ) {
   const failed = new AbortController()
   const stop = AbortSignal.any([signal, failed.signal])
   const render = isolatedViewRenderer(image)
-  const backfill = backfillRuns(log)
-  const renders = figureRenderRuns(log)
+  const backfill = backfillRuns()
+  const renders = figureRenderRuns()
   let nextSweep = 0
 
   async function primaryStep() {
-    const step = await mediaWorkerStep(pool, store, binding, image, { log, runs: backfill })
+    const step = await mediaWorkerStep(pool, store, binding, image, { runs: backfill })
     if (step === 'completed' || step === 'skipped_mismatch') {
-      log.write(step === 'completed' ? 'renditions_backfilled' : 'renditions_skipped_mismatch', {})
+      log.info({
+        event: step === 'completed' ? 'renditions_backfilled' : 'renditions_skipped_mismatch',
+      })
     }
     if (stop.aborted) {
       return !pauseAfter(step)
@@ -55,7 +56,7 @@ export async function drainMedia(
     if (figure === 'idle') {
       return !pauseAfter(step)
     }
-    log.write('figure_render', { outcome: figure })
+    log.info({ event: 'figure_render', outcome: figure })
     return true
   }
 
@@ -76,7 +77,7 @@ export async function drainMedia(
 
   const lanes = [lane(primaryStep)]
   if (slots === 2) {
-    lanes.push(lane(() => processMediaCommand(pool, store, binding, image, { log })))
+    lanes.push(lane(() => processMediaCommand(pool, store, binding, image, {})))
   }
   // TODO(#745): when both lanes fail, the second lane's error is dropped.
   const results = await Promise.allSettled(lanes)

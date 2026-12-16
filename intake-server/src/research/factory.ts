@@ -1,4 +1,3 @@
-import type { EventLog } from '#/events/log.ts'
 import type { Pool } from 'pg'
 import type { BlobStore } from '#/media/blobs/blob-store.service.ts'
 import { mediaContent } from '#/media/content.service.ts'
@@ -16,7 +15,6 @@ export interface ResearchBrokerServices {
   config: ProcessingConfig
   mediaStore: BlobStore
   readInventory: ResearchInventoryRead
-  log: EventLog
   resolveSource?: SourceResolver
   sourceTransport?: SourceTransport
 }
@@ -36,7 +34,6 @@ export function createResearchBrokerFactory(
       receipts: researchReceiptStore(services.pool, access.scope),
       readEvidence: (versionId) => content.original(access.scope.batchId, versionId),
       readInventory: services.readInventory,
-      log: services.log,
       protectedOrigins: services.config.sourceProtectedOrigins ?? [],
       resolveSource: services.resolveSource,
       sourceTransport: services.sourceTransport,

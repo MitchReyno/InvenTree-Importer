@@ -1,12 +1,11 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import {
   heldCapacityVerdict,
   type HeldCapacity,
   type VmReapProof,
 } from '#/agents/held-capacity.service.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

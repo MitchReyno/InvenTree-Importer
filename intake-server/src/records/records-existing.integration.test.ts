@@ -1,7 +1,6 @@
 import { systemClock } from '#/time/clock.ts'
 import { useClock, useSystemClock } from '#test/support/clocks.ts'
-import { discardLog } from '#/events/log.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import {
   MAX_EXISTING_RECORDS,
@@ -17,7 +16,6 @@ import { existingValuesReader } from '#/records/existing.ts'
 import { registerRecords } from '#/records/routes.ts'
 import type { ReadOperation } from '#/inventory/transport.ts'
 import { clientLevel, outdatedLevels } from '#test/support/client-level.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -194,7 +192,7 @@ describe('records-existing', () => {
     fence?: () => Promise<void>
   }) {
     const { target: fake, reads } = target(options.rows)
-    const app = createServer(routeConfig, undefined, discardLog())
+    const app = createServer(routeConfig)
     registerRecords(app, routeConfig, async () => options.projection(), {
       read: existingValuesReader({ ...fake }),
       fence: options.fence ?? (async () => undefined),

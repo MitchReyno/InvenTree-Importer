@@ -12,7 +12,6 @@ import {
 import { strictJson } from '@invimport/contracts/json'
 import { authorizeLive } from '#/api/server.ts'
 import { bootstrap, type DevConfig } from '#/config.ts'
-import type { EventLog } from '#/events/log.ts'
 import { requestRecorder } from '#/events/request-recorder.ts'
 import { projectHeads } from './projection.service.ts'
 import {
@@ -21,6 +20,7 @@ import {
   projectionGate,
 } from './projection-gate.service.ts'
 import { sendLiveFrame } from './frames.ts'
+import { log } from '#/events/log.ts'
 
 const MAX_CONNECTIONS = 8
 const READ_INTERVAL_MS = 1000
@@ -36,7 +36,6 @@ export function registerLive(
   pool: Pool,
   config: DevConfig,
   historyId: string | undefined,
-  log: EventLog,
 ) {
   const configured = bootstrap(config).status === 'configured'
   const gate = projectionGate(pool)
@@ -180,7 +179,7 @@ export function registerLive(
                 : 'projection_unavailable'
             // A pass the closing socket aborted is not a fault; anything else is absorbed here.
             if (!(error instanceof ProjectionAborted && error.reason === 'closed')) {
-              log.write('live_socket_closed', { reason, error })
+              log.warn({ event: 'live_socket_closed', reason, error })
             }
             socket.close(1012, reason)
           } finally {
@@ -242,7 +241,7 @@ export function registerLive(
 
         socket.on('close', cleanup)
         // A socket error ends only this subscriber. The upgrade's record was already written, and
-        // @fastify/websocket logs the error itself as a framework_error.
+        // @fastify/websocket logs the error itself.
         socket.on('error', () => {
           socket.terminate()
           cleanup()

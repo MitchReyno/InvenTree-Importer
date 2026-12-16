@@ -3,7 +3,7 @@ import { appendEvent } from '#/db/authority.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { type TurnChildKind } from './schema.ts'
 import { interruptSessionState, type InterruptOutcome } from './session/session-runner.service.ts'
-import type { EventLog } from '#/events/log.ts'
+import { log } from '#/events/log.ts'
 import { writeResult } from '#/events/interface-lines.ts'
 import { heldLaneAttempts } from '#/processing/reads.service.ts'
 import { selectHeldSlots, updateConfirmedSlotReleased } from './session/slots.repository.ts'
@@ -82,8 +82,6 @@ export interface HeldCapacityChecks {
   signal?: AbortSignal
   /** Overrides `STARTUP_REAP_CHECK_MS`, for tests. */
   reapCheckMs?: number
-  /** Where each outcome is recorded. */
-  log: EventLog
 }
 
 export interface HeldCapacityOutcome {
@@ -153,12 +151,11 @@ async function releaseConfirmedSlot(
   owner: PoolClient,
   config: ProcessingConfig,
   held: Extract<HeldCapacity, { holds: 'slot' }>,
-  log: EventLog,
 ) {
   await owner.query('BEGIN')
   try {
     // Job, attempt and session before the slot, the order settlement takes them in.
-    const interruption = await interruptHeldSession(owner, held.attemptId, log)
+    const interruption = await interruptHeldSession(owner, held.attemptId)
     const released = await updateConfirmedSlotReleased(
       owner,
       config.actorId,
@@ -207,14 +204,13 @@ async function publishRelease(
 async function interruptHeldSession(
   owner: PoolClient,
   attemptId: string,
-  log: EventLog,
 ): Promise<InterruptOutcome> {
   const sessions = await selectHeldSession(owner, attemptId)
   const session = sessions[0]
   if (!session) {
     return 'unchanged'
   }
-  return interruptSessionState(owner, session, log)
+  return interruptSessionState(owner, session)
 }
 
 /**
@@ -256,7 +252,7 @@ export async function recoverHeldCapacity(
     let reason: HeldCapacityOutcome['reason'] = verdict.reason
     if (verdict.release && item.holds === 'slot') {
       checks.signal?.throwIfAborted()
-      released = await releaseConfirmedSlot(owner, config, item, checks.log)
+      released = await releaseConfirmedSlot(owner, config, item)
       if (!released) {
         reason = 'held_capacity_changed'
       }
@@ -267,10 +263,11 @@ export async function recoverHeldCapacity(
 }
 
 /** One record per outcome: attempt IDs and fixed reasons only. */
-function reportHeldCapacity(log: EventLog, outcomes: HeldCapacityOutcome[]) {
+function reportHeldCapacity(outcomes: HeldCapacityOutcome[]) {
   for (const outcome of outcomes) {
     const event = outcome.released ? 'held_capacity_released' : 'agent_reap_unconfirmed'
-    log.write(event, {
+    log[outcome.released ? 'info' : 'warn']({
+      event,
       holds: outcome.holds,
       attempt_id: outcome.attemptId,
       reason: outcome.reason,
@@ -296,10 +293,7 @@ export async function recheckSettledCapacity(
   drivingAttemptIds: ReadonlySet<string>,
 ) {
   const outcomes = await recoverHeldCapacity(owner, config, checks, drivingAttemptIds)
-  reportHeldCapacity(
-    checks.log,
-    outcomes.filter((outcome) => outcome.released),
-  )
+  reportHeldCapacity(outcomes.filter((outcome) => outcome.released))
   return outcomes
 }
 
@@ -310,7 +304,7 @@ export async function requireFreeCapacity(
   checks: HeldCapacityChecks,
 ) {
   const outcomes = await recoverHeldCapacity(owner, config, checks)
-  reportHeldCapacity(checks.log, outcomes)
+  reportHeldCapacity(outcomes)
   if (outcomes.some((outcome) => !outcome.released)) {
     throw new Error('agent_reap_confirmation_required')
   }

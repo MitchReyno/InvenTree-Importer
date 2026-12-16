@@ -182,16 +182,3 @@ export async function withClock<T>(clock: Clock, work: () => Promise<T>): Promis
     close(scope)
   }
 }
-
-/**
- * Calls `fn` with the real clock after its arguments. The VM smoke tests mount these files over
- * an app image, and one built while these functions took a clock still needs it there; a current
- * one ignores the extra argument. Pass every argument the older signature had before its clock.
- */
-export function withLegacyClock<A extends unknown[], R>(fn: (...args: A) => R, ...args: A): R {
-  const withClockLast = fn as (...all: unknown[]) => R
-  return withClockLast(...args, time.systemClock)
-}
-
-/** The same for a function that took the clock as an option: spread it into the options. */
-export const legacyClockOption: object = { clock: time.systemClock }

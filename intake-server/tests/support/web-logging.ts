@@ -3,19 +3,25 @@ import type { AddressInfo } from 'node:net'
 import type { FastifyInstance } from 'fastify'
 import { createServer, LISTEN_TEXT } from '#/api/server.ts'
 import { devConfig, type DevConfig } from '#/config.ts'
-import { recordingLog, type RecordingLog } from '#/events/log.ts'
 import { clientLevel } from './client-level.ts'
+import { startLogCapture, type CapturedLogs } from './logs.ts'
 
-/** A configured web API with a recording logger; `extend` adds routes before it listens. */
+/**
+ * A configured web API whose `log` holds every record written while it runs, in order: the
+ * server's, the request recorder's, Fastify's and its routes'. Capturing stops when the app
+ * closes. `extend` adds routes before it listens.
+ */
 export async function loggedServer(
-  extend: (app: FastifyInstance, log: RecordingLog, config: DevConfig) => void | Promise<void>,
+  extend: (app: FastifyInstance, log: CapturedLogs, config: DevConfig) => void | Promise<void>,
 ) {
   const config = devConfig({
     INTAKE_DEV_API_KEY: 'synthetic-web-logging-key',
     INTAKE_CREDENTIAL_REF: 'fixture',
   })
-  const log = recordingLog()
-  const app = createServer(config, { mediaEnabled: false }, log)
+  const capture = startLogCapture()
+  const log: CapturedLogs = capture
+  const app = createServer(config, { mediaEnabled: false })
+  app.addHook('onClose', async () => capture.stop())
   await extend(app, log, config)
   await app.listen({ host: '127.0.0.1', port: 0, ...LISTEN_TEXT })
   const port = (app.server.address() as AddressInfo).port

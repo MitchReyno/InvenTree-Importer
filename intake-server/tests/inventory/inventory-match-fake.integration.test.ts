@@ -1,10 +1,9 @@
-import { after, before, test } from 'node:test'
+import { afterAll, beforeAll, test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { isolatedDatabase } from '#test/support/database.ts'
 import { inventoryFake } from '#test/fixtures/inventory-fake.ts'
 import { inventoryTransport } from '#/inventory/transport.ts'
 import { matchReader, type MatchReader } from '#/inventory/match-reads.ts'
-import { describe } from 'node:test'
 
 describe('inventory-match-fake', () => {
   const BINDING = { targetId: 'target-match-pg', contextId: 'context-match-pg' }
@@ -32,7 +31,7 @@ describe('inventory-match-fake', () => {
     })
   }
 
-  before(async () => {
+  beforeAll(async () => {
     db = await isolatedDatabase({ migrate: false })
     fake = await inventoryFake(db.pool)
     const overBound = Array.from({ length: 101 }, (_, index) => ({
@@ -94,7 +93,7 @@ describe('inventory-match-fake', () => {
     reader = readerFor(fake.origin)
   })
 
-  after(async () => {
+  afterAll(async () => {
     await fake?.close()
     await db?.dispose()
   })

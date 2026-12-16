@@ -1,30 +1,32 @@
-import type { EventCode, FieldsOf } from './catalogue.ts'
-import type { EventLog } from './log.ts'
+import { log } from './log.ts'
 
-export interface FailureRun<F extends EventCode, R extends EventCode> {
+/** A record's fields beside its event. */
+type Fields = Record<string, unknown>
+
+export interface FailureRun {
   /** Records the failure when it starts a run; later failures in the same run are silent. */
-  failed(fields: FieldsOf<F>): void
+  failed(fields: Fields): void
   /** Ends a run with one recovery record. Call it only on evidence the failed work succeeded. */
-  succeeded(fields?: FieldsOf<R>): void
+  succeeded(fields?: Fields): void
   readonly failing: boolean
 }
 
-/** One `failed` record when a run of failures starts, and one `recovered` record when it ends. */
-export function failureRun<F extends EventCode, R extends EventCode>(
-  log: EventLog,
-  events: { failed: F; recovered: R },
-): FailureRun<F, R> {
+/**
+ * One `failed` record, a warning, when a run of failures starts, and one `recovered` record, at
+ * `info`, when it ends.
+ */
+export function failureRun(events: { failed: string; recovered: string }): FailureRun {
   let failing = false
   return {
     failed(fields) {
       if (!failing) {
-        log.write(events.failed, fields)
+        log.warn({ event: events.failed, ...fields })
       }
       failing = true
     },
     succeeded(fields) {
       if (failing) {
-        log.write(events.recovered, fields)
+        log.info({ event: events.recovered, ...fields })
       }
       failing = false
     },
@@ -34,11 +36,11 @@ export function failureRun<F extends EventCode, R extends EventCode>(
   }
 }
 
-export interface KeyedFailureRun<F extends EventCode, R extends EventCode> {
+export interface KeyedFailureRun {
   /** Records a key's failure when it starts failing; its later failures are silent. */
-  failed(key: string, fields: FieldsOf<F>): void
+  failed(key: string, fields: Fields): void
   /** Records the key's recovery if it was failing. Call it only when that key's own work went through. */
-  succeeded(key: string, fields?: FieldsOf<R>): void
+  succeeded(key: string, fields?: Fields): void
   /** Forgets a failing key without a record: its work ended for good or is no longer owed. */
   gone(key: string): void
 }
@@ -48,21 +50,18 @@ export interface KeyedFailureRun<F extends EventCode, R extends EventCode> {
  * `recovered` record when that same key's work next goes through. Another key's success, or work
  * that only waited, is not recovery.
  */
-export function keyedFailureRun<F extends EventCode, R extends EventCode>(
-  log: EventLog,
-  events: { failed: F; recovered: R },
-): KeyedFailureRun<F, R> {
+export function keyedFailureRun(events: { failed: string; recovered: string }): KeyedFailureRun {
   const failing = new Set<string>()
   return {
     failed(key, fields) {
       if (!failing.has(key)) {
-        log.write(events.failed, fields)
+        log.warn({ event: events.failed, ...fields })
         failing.add(key)
       }
     },
     succeeded(key, fields) {
       if (failing.delete(key)) {
-        log.write(events.recovered, fields)
+        log.info({ event: events.recovered, ...fields })
       }
     },
     gone(key) {

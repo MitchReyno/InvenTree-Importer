@@ -1,7 +1,8 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
-import { test, type TestContext } from 'node:test'
+import { test, describe } from 'vitest'
+import { testCleanup, type TestHooks } from '@invimport/test-kit'
 import type {
   BatchMatchDto,
   CaptureObservationDto,
@@ -38,7 +39,6 @@ import {
   seedOriginal,
   type Original,
 } from '#test/support/stage-images.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -64,7 +64,7 @@ describe('stage-preparation', () => {
   }
 
   async function stageFixture(
-    t: TestContext,
+    t: TestHooks,
     records: MatchFakeRecords = {},
     deployment: 'stage' | 'records' | 'fourth' = 'stage',
     wrapMatchReader?: (reader: MatchReader) => MatchReader,
@@ -79,7 +79,7 @@ describe('stage-preparation', () => {
           ? { fourth: true }
           : { records: true }),
     })
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     await fixture.fake.seedMatch(records)
     return fixture
   }

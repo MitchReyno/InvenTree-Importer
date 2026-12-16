@@ -9,18 +9,16 @@ import { serveGuestTurn } from './turns/guest-turn.ts'
 import { pairing } from './pair.ts'
 import { startGuestProvider } from './provider-proxy.ts'
 import { TURN_POLICY_PATH } from './turns/turn-policy.ts'
-import { TURN_CLAIMED_MARKER } from './turns/turn-claimed.ts'
 import { laneFromEnvironment, providerRoute } from './lane-binding.ts'
 import { rawOutputEvents } from '#/agents/raw-output-events.ts'
 import { runEntrypoint } from '#/events/entrypoint.ts'
-import { writeMarker } from '#/events/interface-lines.ts'
-import type { EventLog } from '#/events/log.ts'
+import { writeTurnClaimed } from '#/events/interface-lines.ts'
 
 /** Where the keeper binds its removal records into a probe's guest (`container-specs.mjs`). */
 const REMOVAL_RECORDS = '/run/keeper-runs'
 
-async function main(log: EventLog) {
-  rawOutputEvents.attach(log)
+async function main() {
+  rawOutputEvents.enable()
   const socket = connect({
     ...(await pairing('/run/bench-pair')),
     servername: 'bench-coordinator',
@@ -50,11 +48,10 @@ async function main(log: EventLog) {
       reapPath: '/run/reap/turn',
       policyPath: TURN_POLICY_PATH,
       // The relay reads this line to tell a connection the coordinator used from one it didn't.
-      onClaimed: () => writeMarker('stderr', TURN_CLAIMED_MARKER),
+      onClaimed: writeTurnClaimed,
       memoryBytes: await guestMemoryBytes(),
       lane,
       ...(lane.selector === 'probe' ? { removalRecords: REMOVAL_RECORDS } : {}),
-      log,
     })
   } catch (error) {
     socket.destroy()

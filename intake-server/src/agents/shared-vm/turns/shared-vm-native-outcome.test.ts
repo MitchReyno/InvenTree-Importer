@@ -1,12 +1,11 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { nativeTurnOutcome } from './native-outcome.ts'
 import { finalFrame } from './turn-end.ts'
 import { NativeSessionError } from '#/agents/failures/failure-model.ts'
 import { SessionResumeUnavailable } from '#/agents/session/session-adapters.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

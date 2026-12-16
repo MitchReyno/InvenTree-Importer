@@ -1,6 +1,4 @@
 import '#/time/install.ts'
-import { discardLog } from '#/events/log.ts'
-import { rawOutputEvents } from '#/agents/raw-output-events.ts'
 import { createServer } from 'node:net'
 import { once } from 'node:events'
 import { mkdir, writeFile } from 'node:fs/promises'
@@ -8,7 +6,6 @@ import { fileURLToPath } from 'node:url'
 import { manualProcess } from '../support/manual-process.ts'
 
 // Raw output's events are discarded in this process.
-rawOutputEvents.attach(discardLog())
 
 // Explicit owned qualification fixture, never loaded by web/runtime imports.
 // T02 keeps4310; this separate mutation-capable fake namespace reserves4330.

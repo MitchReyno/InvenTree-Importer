@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { discardLog } from '#/events/log.ts'
-import { describe, test } from 'node:test'
+import { describe, test } from 'vitest'
 import assert from 'node:assert/strict'
 import Fastify from 'fastify'
 import {
@@ -207,7 +206,7 @@ describe('server', () => {
       INTAKE_TARGET_ID: secondId,
       INTAKE_TARGET_CONTEXT_ID: id,
     })
-    const app = createServer(config, undefined, discardLog())
+    const app = createServer(config)
     app.post(
       '/fixture',
       { schema: { body: schemas.BatchCreate, response: { 200: schemas.BatchCreate } } },
@@ -295,7 +294,7 @@ describe('server', () => {
     } finally {
       await app.close()
     }
-    const missing = createServer(devConfig({}), undefined, discardLog())
+    const missing = createServer(devConfig({}))
     try {
       assert.equal(
         (
@@ -313,7 +312,7 @@ describe('server', () => {
       INTAKE_DEV_API_KEY: 'fake-test-key-only',
       INTAKE_CREDENTIAL_REF: 'fixture-v1',
     })
-    const app = createServer(config, { mediaEnabled: false, historyId: history }, discardLog())
+    const app = createServer(config, { mediaEnabled: false, historyId: history })
     app.post(
       '/fixture',
       { schema: { body: schemas.BatchCreate, response: { 200: schemas.BatchCreate } } },
@@ -362,7 +361,7 @@ describe('server', () => {
       INTAKE_DEV_API_KEY: 'fake-test-key-only',
       INTAKE_CREDENTIAL_REF: 'fixture-v1',
     })
-    const app = createServer(config, undefined, discardLog())
+    const app = createServer(config)
     // Schema validation refuses these bodies before any query, so no database is reached.
     registerProcessing(app, {} as Pool, processingConfig(config, {}), (async () => {
       throw new Error('not reached')
@@ -408,11 +407,7 @@ describe('server', () => {
   })
 
   test('generated typed client consumes actual loopback bootstrap API', async () => {
-    const app = createServer(
-      devConfig({ INTAKE_ORIGIN: 'http://127.0.0.1:4319' }),
-      undefined,
-      discardLog(),
-    )
+    const app = createServer(devConfig({ INTAKE_ORIGIN: 'http://127.0.0.1:4319' }))
     try {
       await app.listen({ host: '127.0.0.1', port: 4319 })
       const response = await intakeClient('http://127.0.0.1:4319').bootstrap()

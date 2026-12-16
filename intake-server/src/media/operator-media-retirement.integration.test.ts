@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { discardLog } from '#/events/log.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import sharp from 'sharp'
@@ -12,7 +11,6 @@ import { createServer } from '#/api/server.ts'
 import { registerMediaRoutes } from '#/media/routes.ts'
 import { mediaWorld } from '#test/support/media-world.ts'
 import { clientLevel } from '#test/support/client-level.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -80,7 +78,7 @@ describe('operator-media-retirement', () => {
 
       const mediaRevision = (await media.snapshot(batch.id)).revision
       const config = { ...operatorConfig, apiKey: 'fake-only' }
-      app = createServer(config, { mediaEnabled: true }, discardLog())
+      app = createServer(config, { mediaEnabled: true })
       registerMediaRoutes(app, db.pool, config, store)
       config.origin = await app.listen({ host: '127.0.0.1', port: 0 })
       const bootstrap = await (await fetch(`${config.origin}/api/v1/bootstrap`)).json()

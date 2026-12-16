@@ -1,6 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { discardLog } from '#/events/log.ts'
-import { test } from 'node:test'
+import { test, describe, vi } from 'vitest'
+import { testCleanup } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
@@ -10,11 +10,10 @@ import { lotSession } from '#test/support/sessions.ts'
 import { transaction } from '#/db/database.ts'
 import { issueSessionCapability } from '#/agents/tools/capability.service.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
-import { describe } from 'node:test'
 import { Agent, request as httpRequest } from 'node:http'
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/server'
 import { until } from '@invimport/test-kit/io'
-import { recordingLog } from '#/events/log.ts'
+import { captureLogs } from '#test/support/logs.ts'
 
 useSystemClock()
 
@@ -27,7 +26,6 @@ describe('session-tool-refusal', () => {
     const fixture = await processingFixture()
     const pool = fixture.runner.pool
     const server = await startSessionToolServer({
-      log: discardLog(),
       pool,
       config: fixture.config,
       statusIntervalMs: 0,
@@ -70,22 +68,21 @@ describe('session-tool-refusal', () => {
   test('two requests on one kept-alive connection each get a completed record with the status the client saw', async (t) => {
     // TODO(#846): teardown should release the agent and server before the fixture.
     const fixture = await processingFixture()
-    t.after(() => fixture.dispose())
-    const log = recordingLog()
+    testCleanup(t).after(() => fixture.dispose())
+    const log = captureLogs(t)
     const server = await startSessionToolServer({
       pool: fixture.runner.pool,
       config: fixture.config,
       statusIntervalMs: 0,
-      log,
     })
-    t.after(() => server.close())
+    testCleanup(t).after(() => server.close())
     const capture = await fixture.seedCapture()
     const session = await lotSession(fixture, capture, capture.packetA)
     const token = await transaction(fixture.runner.pool, (db) =>
       issueSessionCapability(db, session.attempt),
     )
     const agent = new Agent({ keepAlive: true, maxSockets: 1 })
-    t.after(() => agent.destroy())
+    testCleanup(t).after(() => agent.destroy())
     const initialize = JSON.stringify({
       jsonrpc: '2.0',
       id: 1,
@@ -120,13 +117,12 @@ describe('session-tool-refusal', () => {
 
     const first = await post()
     // The injected fault: the transport's scope check throws, which the SDK answers with a 500.
-    t.mock.method(
+    vi.spyOn(
       WebStandardStreamableHTTPServerTransport.prototype as unknown as Record<string, () => never>,
       '_checkScopeChallenge',
-      () => {
-        throw new Error('scope_check_fault')
-      },
-    )
+    ).mockImplementation(() => {
+      throw new Error('scope_check_fault')
+    })
     const second = await post()
 
     assert.equal(first.status, 200)
@@ -145,5 +141,55 @@ describe('session-tool-refusal', () => {
       log.records.some((record) => record.event === 'tool_request_failed'),
       false,
     )
+  })
+
+  test('a tool that fails is recorded under the ID of the request that called it', async (t) => {
+    const fixture = await processingFixture()
+    const pool = fixture.runner.pool
+    const log = captureLogs(t)
+    const server = await startSessionToolServer({
+      pool,
+      config: fixture.config,
+      statusIntervalMs: 0,
+    })
+    const client = new Client({ name: 'session-tool-failure-test', version: '1' })
+    try {
+      const capture = await fixture.seedCapture()
+      const session = await lotSession(fixture, capture, capture.packetA)
+      const token = await transaction(pool, (db) => issueSessionCapability(db, session.attempt))
+      await client.connect(
+        new StreamableHTTPClientTransport(new URL(server.url), {
+          requestInit: { headers: { Authorization: `Bearer ${token}` } },
+        }),
+      )
+      // The injected fault: a tool's transaction takes its connection with no callback, which the
+      // capability lookup's plain queries do not, so only the tool fails.
+      const connect = pool.connect.bind(pool) as (callback?: unknown) => unknown
+      vi.spyOn(pool, 'connect').mockImplementation((callback?: unknown) => {
+        if (callback === undefined) {
+          throw new Error('tool_connection_fault')
+        }
+        return connect(callback)
+      })
+      const result = await client.callTool({ name: 'read_inbox', arguments: { after_seq: '0' } })
+      vi.restoreAllMocks()
+
+      assert.equal((result.structuredContent as { error?: string }).error, 'tool_failed')
+      const failed = log.records.filter((record) => record.event === 'session_tool_failed')
+      assert.equal(failed.length, 1)
+      assert.equal(failed[0]!.tool, 'read_inbox')
+      const completed = () =>
+        log.records.filter(
+          (record) =>
+            record.event === 'tool_request_completed' &&
+            record.request_id === failed[0]!.request_id,
+        )
+      await until('the failed call’s request record', completed, (records) => records.length === 1)
+      assert.match(String(failed[0]!.request_id), /^[0-9a-f-]{36}$/)
+    } finally {
+      await client.close()
+      await server.close()
+      await fixture.dispose()
+    }
   })
 })

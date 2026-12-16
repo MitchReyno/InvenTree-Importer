@@ -1,5 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import type {
@@ -20,7 +20,6 @@ import { lockCaptureForEdit, captureService } from '#/capture/capture.service.ts
 import { database, transaction } from '#/db/database.ts'
 import { commitAckProxy } from '#test/fixtures/commit-ack-proxy.ts'
 import { sha256 } from '#/db/authority.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

@@ -1,8 +1,8 @@
+import { captureLogs } from '#test/support/logs.ts'
 import { systemClock } from '#/time/clock.ts'
 import { useSystemClock, useClock } from '#test/support/clocks.ts'
-import { discardLog } from '#/events/log.ts'
-import { test, type TestContext } from 'node:test'
-import { recordingLog, type EventLog } from '#/events/log.ts'
+import { test, describe, vi } from 'vitest'
+import { testCleanup, type TestHooks } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
 import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -35,7 +35,6 @@ import {
   serveProviderStatus,
   type StatusReader,
 } from '#/agents/shared-vm/provider-status.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -71,9 +70,9 @@ describe('shared-vm-provider-status', () => {
     }
   }
 
-  async function scratch(t: TestContext, prefix: string) {
+  async function scratch(t: TestHooks, prefix: string) {
     const root = await mkdtemp(join(tmpdir(), prefix))
-    t.after(() => rm(root, { recursive: true, force: true }))
+    testCleanup(t).after(() => rm(root, { recursive: true, force: true }))
     return root
   }
 
@@ -94,7 +93,7 @@ describe('shared-vm-provider-status', () => {
   }
 
   /** A paired coordinator bridge, as the session worker runs it. */
-  async function coordinator(t: TestContext, root: string, timing?: StatusTiming) {
+  async function coordinator(t: TestHooks, root: string, timing?: StatusTiming) {
     await pairedCertificates(root)
     const port = await freePort()
     const bridge = await startSessionBridge(
@@ -103,14 +102,14 @@ describe('shared-vm-provider-status', () => {
       undefined,
       timing,
     )
-    t.after(() => bridge.close())
+    testCleanup(t).after(() => bridge.close())
     return { bridge, port }
   }
 
   type StatusTiming = Parameters<typeof startSessionBridge>[3]
 
   /** The relay's byte pump: the status socket's bytes to the coordinator's listener and back. */
-  async function relayStatus(t: TestContext, socketPath: string, port: number) {
+  async function relayStatus(t: TestHooks, socketPath: string, port: number) {
     const guest = connectNet(socketPath)
     await once(guest, 'connect')
     const host = connectNet(port, '127.0.0.1')
@@ -124,7 +123,7 @@ describe('shared-vm-provider-status', () => {
         host.destroy()
       })
     }
-    t.after(() => {
+    testCleanup(t).after(() => {
       guest.destroy()
       host.destroy()
     })
@@ -133,24 +132,21 @@ describe('shared-vm-provider-status', () => {
 
   /** A credential process's status-only endpoint, in its own private socket directory. */
   async function statusService(
-    t: TestContext,
+    t: TestHooks,
     root: string,
     provider: 'claude' | 'codex',
     read: StatusReader,
     deadlineMs?: number,
-    log?: EventLog,
   ) {
     const socketPath = join(root, provider + '-status', 'status.sock')
     const server = await serveProviderStatus({
-      log: discardLog(),
       provider,
       pairing: await pairing(join(root, 'bench-guest')),
       socketPath,
       read,
       deadlineMs,
-      ...(log ? { log } : {}),
     })
-    t.after(() => new Promise<void>((resolve) => server.close(() => resolve())))
+    testCleanup(t).after(() => new Promise<void>((resolve) => server.close(() => resolve())))
     return socketPath
   }
 
@@ -166,9 +162,9 @@ describe('shared-vm-provider-status', () => {
   }
 
   /** A turn relay's lane offer, as it waits between turns (`relay.mjs`, `LANE_OFFER`). */
-  async function laneOffer(t: TestContext, port: number, provider: 'claude' | 'codex') {
+  async function laneOffer(t: TestHooks, port: number, provider: 'claude' | 'codex') {
     const socket = connectNet(port, '127.0.0.1')
-    t.after(() => socket.destroy())
+    testCleanup(t).after(() => socket.destroy())
     socket.on('error', () => socket.destroy())
     await once(socket, 'connect')
     socket.write(`bench-lane/2 ${provider} subscription plain\n`)
@@ -177,7 +173,7 @@ describe('shared-vm-provider-status', () => {
 
   /** A status peer that answers each read as `answer` says, for coordinator-only checks. */
   async function fakeStatusPeer(
-    t: TestContext,
+    t: TestHooks,
     root: string,
     port: number,
     provider: string,
@@ -189,7 +185,7 @@ describe('shared-vm-provider-status', () => {
       host: '127.0.0.1',
       servername: 'bench-coordinator',
     })
-    t.after(() => socket.destroy())
+    testCleanup(t).after(() => socket.destroy())
     await once(socket, 'secureConnect')
     const frames = new Frames(socket)
     await frames.send({ ready: STATUS_PROTOCOL, provider })
@@ -206,14 +202,14 @@ describe('shared-vm-provider-status', () => {
   }
 
   /** A status connection from an older image, which greets with version 1. */
-  async function legacyStatusPeer(t: TestContext, root: string, port: number, provider: string) {
+  async function legacyStatusPeer(t: TestHooks, root: string, port: number, provider: string) {
     const socket = connectTls({
       ...(await pairing(join(root, 'bench-guest'))),
       port,
       host: '127.0.0.1',
       servername: 'bench-coordinator',
     })
-    t.after(() => socket.destroy())
+    testCleanup(t).after(() => socket.destroy())
     socket.on('error', () => socket.destroy())
     await once(socket, 'secureConnect')
     await new Frames(socket).send({ ready: LEGACY_STATUS_PROTOCOL, provider })
@@ -281,12 +277,12 @@ describe('shared-vm-provider-status', () => {
   test('a Claude status read is read-only and runs beside a turn reading the token', async (t) => {
     const directory = await scratch(t, 'claude-status-')
     const store = credentialStore(directory)
-    t.after(() => store.close())
+    testCleanup(t).after(() => store.close())
     assert.equal(readClaudeStatus(directory).configured, false)
     assert.equal(store.change(store.status().revision, token), true)
     // A turn holds its own read-only connection while the status is read.
     const turn = new DatabaseSync(join(directory, 'claude.sqlite'), { readOnly: true })
-    t.after(() => turn.close())
+    testCleanup(t).after(() => turn.close())
     turn.exec('BEGIN')
     assert.equal(turn.prepare('SELECT token FROM credential WHERE id=1').get()!.token, token)
     const before = store.status().revision
@@ -362,7 +358,7 @@ describe('shared-vm-provider-status', () => {
   test('a Codex status read never cancels, completes or changes a sign-in', async (t) => {
     const store = signins(await scratch(t, 'codex-status-read-'))
     const when = Date.now()
-    t.mock.timers.enable({ apis: ['Date', 'setInterval'], now: when })
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'], now: when })
     const methods: string[] = []
     const homes: string[] = []
     let connected = false
@@ -396,7 +392,7 @@ describe('shared-vm-provider-status', () => {
     assert.equal(methods.length, 0)
 
     // Expired but not yet cancelled: still read as signing in, and left as it is.
-    t.mock.timers.setTime(when + 16 * 60_000)
+    vi.setSystemTime(when + 16 * 60_000)
     rpc.completion = { loginId, success: true }
     connected = true
     assert.equal((await account.readStatus()).state, 'signing_in')
@@ -464,7 +460,7 @@ describe('shared-vm-provider-status', () => {
     let failing = false
     let clock = 0
     useClock(t, { ...systemClock, now: () => clock })
-    const log = recordingLog()
+    const log = captureLogs(t)
     const account = new CodexAccount(
       store,
       () => {
@@ -481,7 +477,7 @@ describe('shared-vm-provider-status', () => {
           request: async () => device,
         }
       },
-      { status: { freshMs: 0, minRefreshIntervalMs: 300 }, log },
+      { status: { freshMs: 0, minRefreshIntervalMs: 300 } },
     )
     assert.equal((await checked(account)).state, 'signed_in')
     failing = true
@@ -816,14 +812,14 @@ process.stdin.on('data', (chunk) => {
 `
 
   /** Puts the fake `codex` on PATH for this test; `codexText` may replace the app-server. */
-  async function fakeCodexBin(t: TestContext, root: string, codexText = FAKE_CODEX) {
+  async function fakeCodexBin(t: TestHooks, root: string, codexText = FAKE_CODEX) {
     const bin = join(root, 'bin')
     await mkdir(bin)
     await writeFile(join(bin, 'codex'), codexText)
     await chmod(join(bin, 'codex'), 0o755)
     const savedPath = process.env.PATH
     process.env.PATH = bin + ':' + process.env.PATH
-    t.after(() => {
+    testCleanup(t).after(() => {
       process.env.PATH = savedPath
     })
   }
@@ -885,11 +881,10 @@ process.stdin.on('data', (chunk) => {
     const store = signins(root)
     await signIn(store)
     await writeFile(join(store.directory, 'refuse'), '')
-    const log = recordingLog()
+    const log = captureLogs(t)
     // A long interval, so the failed check isn't started again while the test waits.
     const account = new CodexAccount(store, undefined, {
       status: { refreshTimeoutMs: 3000, minRefreshIntervalMs: 60_000 },
-      log,
     })
     await account.readStatus()
     await waitFor(() => log.records.length > 0, 'the failed check', 10_000)
@@ -946,12 +941,12 @@ process.stdin.on('data', (chunk) => {
    * name a version before the worker sends one. `close` ends it; the status service's own cleanup
    * waits for its connections, so a test closes the client before that runs.
    */
-  async function pairedStatusClient(t: TestContext, root: string, socketPath: string) {
+  async function pairedStatusClient(t: TestHooks, root: string, socketPath: string) {
     const server = createTlsServer({
       ...(await pairing(join(root, 'bench-coordinator'))),
       requestCert: true,
     })
-    t.after(() => server.close())
+    testCleanup(t).after(() => server.close())
     server.listen(0, '127.0.0.1')
     await once(server, 'listening')
     const accepted = once(server, 'secureConnection') as Promise<[TLSSocket]>
@@ -960,7 +955,7 @@ process.stdin.on('data', (chunk) => {
     const relayed = await relayStatus(t, socketPath, address.port)
     const [socket] = await accepted
     socket.on('error', () => socket.destroy())
-    t.after(() => socket.destroy())
+    testCleanup(t).after(() => socket.destroy())
     const frames = new Frames(socket)
     assert.deepEqual(await frames.read(), { ready: STATUS_PROTOCOL, provider: 'claude' })
     return {
@@ -1163,7 +1158,7 @@ process.stdin.on('data', (chunk) => {
       impostor.on('tlsClientError', () => {})
       impostor.listen(0, '127.0.0.1')
       await once(impostor, 'listening')
-      t.after(() => impostor.close())
+      testCleanup(t).after(() => impostor.close())
       const address = impostor.address()
       assert.ok(address && typeof address === 'object')
       const relayed = await relayStatus(t, socketPath, address.port)
@@ -1532,7 +1527,7 @@ process.stdin.on('data', (chunk) => {
   test('a status read that fails unexpectedly answers unavailable and keeps its error', async (t) => {
     const root = await scratch(t, 'status-read-failed-')
     const { bridge, port } = await coordinator(t, root)
-    const log = recordingLog()
+    const log = captureLogs(t)
     let fails = true
     const socketPath = await statusService(
       t,
@@ -1545,7 +1540,6 @@ process.stdin.on('data', (chunk) => {
         return { provider: 'claude', state: 'not_saved', revision: randomUUID(), ...noVersion }
       },
       undefined,
-      log,
     )
     await relayStatus(t, socketPath, port)
     // The coordinator shows a guest's `unavailable` as unknown.

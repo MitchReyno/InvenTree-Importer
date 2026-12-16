@@ -2,8 +2,9 @@
 
 The rollup job runs this after every shard in the group has finished. Exit 0
 only when that job result is success, every expected shard uploaded a report,
-and every report parsed with no failing test. The workflow skips the rollup, and therefore this program, only
-on the condition that skips the shard jobs.
+every report parsed with no failing test, and the files in the shards' case
+lists are the tier's files, each in one shard. The workflow skips the rollup,
+and therefore this program, only on the condition that skips the shard jobs.
 """
 
 from __future__ import annotations
@@ -18,6 +19,17 @@ from pathlib import Path
 # The run summary is for triage. The artifact keeps the rest of the report.
 FAILURE_LIST_LIMIT = 25
 FAILURE_MESSAGE_LIMIT = 2_000
+FILE_LIST_LIMIT = 25
+
+PACKAGE = "intake-server"
+# Longest first: a serial file also ends with the functional suffix's last part.
+KIND_SUFFIXES = (
+    (".functional.serial.test.ts", "serial"),
+    (".functional.test.ts", "functional"),
+    (".integration.test.ts", "integration"),
+    (".policy.test.ts", "policy"),
+    (".test.ts", "unit"),
+)
 
 
 @dataclass(frozen=True)
@@ -55,8 +67,20 @@ def main() -> int:
     if not raw_expected.isdecimal() or int(raw_expected) < 1:
         print("EXPECTED_SHARDS must be a count of at least 1", file=sys.stderr)
         return 2
+    kinds = tuple(os.environ.get("TIER_KINDS", "").split())
+    known = {kind for _, kind in KIND_SUFFIXES}
+    if not kinds or not set(kinds) <= known:
+        print("TIER_KINDS must name the tier's kinds of test file", file=sys.stderr)
+        return 2
 
-    markdown, code = publish(report_dir, shard_result, title, int(raw_expected))
+    markdown, code = publish(
+        report_dir,
+        shard_result,
+        title,
+        int(raw_expected),
+        kinds,
+        baseline=os.environ.get("BASELINE") == "true",
+    )
     sys.stdout.write(markdown)
     summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary_path:
@@ -66,11 +90,169 @@ def main() -> int:
 
 
 def publish(
-    report_dir: Path, shard_result: str, title: str, expected: int | None = None
+    report_dir: Path,
+    shard_result: str,
+    title: str,
+    expected: int | None = None,
+    kinds: tuple[str, ...] | None = None,
+    baseline: bool = False,
 ) -> tuple[str, int]:
-    """`expected` is the number of shards that must each have uploaded a report."""
+    """`expected` is the number of shards that must each have uploaded a report.
+
+    `kinds` names the tier's kinds of test file, which the shards' case lists
+    are held to.
+    """
     shards = load_reports(report_dir)
-    return render(title, shard_result, shards, expected)
+    file_problems: list[str] = []
+    file_note = None
+    if kinds is not None and baseline and predates_collection_list(report_dir):
+        file_note = (
+            "The measured commit predates the collection list, "
+            "so the files its shards ran are not checked."
+        )
+    elif kinds is not None:
+        file_problems = tier_file_problems(report_dir, kinds)
+    return render(title, shard_result, shards, expected, file_problems, file_note)
+
+
+def predates_collection_list(report_dir: Path) -> bool:
+    """Whether every shard says its checkout cannot write a collection list.
+
+    Only a tier baseline measures a commit other than the workflow's own, so
+    only there can the list be rightly absent.
+    """
+    directories = shard_directories(report_dir)
+    return bool(directories) and all(
+        shard_metadata(directory).get("collection") == "unsupported"
+        and not (directory / "collection.json").exists()
+        for directory in directories
+    )
+
+
+def shard_directories(report_dir: Path) -> list[Path]:
+    if not report_dir.is_dir():
+        return []
+    return sorted(
+        (child for child in report_dir.iterdir() if child.is_dir()),
+        key=lambda directory: directory.name,
+    )
+
+
+def file_kind(file: str) -> str | None:
+    for suffix, kind in KIND_SUFFIXES:
+        if file.endswith(suffix):
+            return kind
+    return None
+
+
+def tier_file_problems(report_dir: Path, kinds: tuple[str, ...]) -> list[str]:
+    """What stops the shards' case lists from proving the tier ran its files.
+
+    Each shard uploads the measured commit's collection list beside its case
+    list. The tier's files are that list's files of the tier's kinds. Every one
+    must be in exactly one shard's case list, and no other file in any.
+    """
+    problems: list[str] = []
+    expected: set[str] | None = None
+    ran: dict[str, list[str]] = {}
+    for directory in shard_directories(report_dir):
+        name = shard_name(directory)
+        listed = collection_files(directory / "collection.json", kinds)
+        if listed is None:
+            problems.append(f"{name}: no readable collection list was uploaded")
+        elif expected is None:
+            expected = listed
+        elif listed != expected:
+            problems.append(f"{name}: its collection list differs from another shard's")
+        files = inventory_files(directory / "inventory.jsonl")
+        if files is None:
+            problems.append(f"{name}: no readable case list was uploaded")
+            continue
+        for file in files:
+            ran.setdefault(file, []).append(name)
+    if expected is None:
+        problems.append(
+            "No shard uploaded a collection list, so the files are unchecked"
+        )
+        return problems
+
+    twice = [
+        f"{file} ({', '.join(sorted(names))})"
+        for file, names in sorted(ran.items())
+        if len(names) > 1
+    ]
+    problems.extend(listed_files("in more than one shard's case list", twice))
+    problems.extend(
+        listed_files("of the tier in no shard's case list", sorted(expected - set(ran)))
+    )
+    problems.extend(
+        listed_files("in a case list and not of the tier", sorted(set(ran) - expected))
+    )
+    return problems
+
+
+def listed_files(what: str, files: list[str]) -> list[str]:
+    if not files:
+        return []
+    shown = files[:FILE_LIST_LIMIT]
+    hidden = len(files) - len(shown)
+    more = f", and {hidden} more" if hidden else ""
+    return [
+        f"{count_phrase(len(files), 'file', 'files')} {what}: {', '.join(shown)}{more}"
+    ]
+
+
+def collection_files(path: Path, kinds: tuple[str, ...]) -> set[str] | None:
+    """The package's files of these kinds in a collection list, or None if unreadable."""
+    try:
+        entries = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(entries, list):
+        return None
+    files: set[str] = set()
+    for entry in entries:
+        if not isinstance(entry, dict) or not isinstance(entry.get("file"), str):
+            return None
+        if entry.get("package") == PACKAGE and file_kind(entry["file"]) in kinds:
+            files.add(entry["file"])
+    return files
+
+
+def inventory_files(path: Path) -> set[str] | None:
+    """The files a case list names, or None if it is missing or unreadable."""
+    try:
+        # The reporters end a row with a line feed; a name may hold any other line break.
+        lines = path.read_text(encoding="utf-8").split("\n")
+    except (OSError, ValueError):
+        return None
+    files: set[str] = set()
+    for line in lines:
+        if not line.strip():
+            continue
+        try:
+            entry = json.loads(line)
+        except json.JSONDecodeError:
+            return None
+        if not is_case_list_row(entry):
+            return None
+        files.add(entry["file"])
+    return files
+
+
+def is_case_list_row(entry: object) -> bool:
+    """A row as the inventory reporters write it: a file, a name path, a type, an outcome."""
+    if not isinstance(entry, dict):
+        return False
+    names = entry.get("names")
+    return (
+        isinstance(entry.get("file"), str)
+        and isinstance(names, list)
+        and bool(names)
+        and all(isinstance(name, str) for name in names)
+        and entry.get("type") in ("suite", "case")
+        and entry.get("outcome") in ("pass", "fail", "skip", "todo")
+    )
 
 
 def load_reports(report_dir: Path) -> list[ShardReport]:
@@ -102,15 +284,17 @@ def load_shard(directory: Path) -> ShardReport:
     return ShardReport(name, tests, failed, skipped, duration, tuple(failures), None)
 
 
-def shard_name(directory: Path) -> str:
-    metadata = directory / "shard.json"
-    if not metadata.is_file():
-        return directory.name
+def shard_metadata(directory: Path) -> dict:
+    """What the shard job recorded about itself, or nothing if unreadable."""
     try:
-        payload = json.loads(metadata.read_text(encoding="utf-8"))
-    except json.JSONDecodeError:
-        return directory.name
-    name = payload.get("name") if isinstance(payload, dict) else None
+        payload = json.loads((directory / "shard.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return payload if isinstance(payload, dict) else {}
+
+
+def shard_name(directory: Path) -> str:
+    name = shard_metadata(directory).get("name")
     if isinstance(name, str) and name.strip():
         return name.strip()
     return directory.name
@@ -193,9 +377,23 @@ def render(
     shard_result: str,
     shards: list[ShardReport],
     expected: int | None = None,
+    file_problems: list[str] | None = None,
+    file_note: str | None = None,
 ) -> tuple[str, int]:
+    file_problems = file_problems or []
     code = report_status(shard_result, shards, expected)
+    if file_problems:
+        code = 1
     lines = [f"# {title}", "", status_line(shard_result, code), ""]
+    if file_note:
+        lines.append(file_note)
+        lines.append("")
+    if file_problems:
+        lines.append("## Files the shards ran")
+        lines.append("")
+        for problem in file_problems:
+            lines.append(f"- {table_cell(problem)}")
+        lines.append("")
     if expected is not None and len(shards) != expected:
         lines.append(f"{len(shards)} of {expected} shard reports were uploaded.")
         lines.append("")
@@ -273,7 +471,7 @@ def status_line(shard_result: str, code: int) -> str:
     if shard_result == "success":
         return (
             "The shard jobs reported success. The combined report is missing, "
-            "unreadable, or contains a failing test."
+            "unreadable, contains a failing test, or does not cover the tier's files."
         )
     return f"The shard jobs finished with `{shard_result}`."
 

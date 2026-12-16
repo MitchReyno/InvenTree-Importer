@@ -1,8 +1,7 @@
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { cutoverPhase } from '#/config.ts'
 import { VM_AGENT_DRAIN_ENABLED } from '#/agents/drain-build.ts'
-import { describe } from 'node:test'
 
 describe('cutover-phase', () => {
   const VM3 = { INTAKE_PROCESSING_PROFILE: 'shared-vm-agent/3' }

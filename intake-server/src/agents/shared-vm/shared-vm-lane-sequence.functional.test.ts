@@ -7,7 +7,8 @@ import { useSystemClock } from '#test/support/clocks.ts'
 // Invariants are checked after every attempt; a failure prints its seed and events.
 // `LANE_SEQUENCE_SEEDS` widens the search, `LANE_SEQUENCE_FIRST_SEED` starts it later and
 // `LANE_SEQUENCE_TRACE=1` prints each passing seed's events, to check what the search reaches.
-import { test, type TestContext } from 'node:test'
+import { test, describe } from 'vitest'
+import type { TestHooks } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
 import { setTimeout as delay } from 'node:timers/promises'
 import { existsSync } from 'node:fs'
@@ -25,7 +26,6 @@ import {
   type LaneKind,
   type StartedLane,
 } from '#test/support/vm-lanes.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -66,7 +66,7 @@ describe('shared-vm-lane-sequence', () => {
     settled?: unknown
   }
 
-  async function runSeed(t: TestContext, seed: number, trace: string[]) {
+  async function runSeed(t: TestHooks, seed: number, trace: string[]) {
     const random = generator(seed)
     const known = [...INITIAL_VERSIONS]
     const attempts = new Map<string, Attempt>()

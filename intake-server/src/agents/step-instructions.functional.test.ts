@@ -1,6 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { discardLog } from '#/events/log.ts'
-import { test, type TestContext } from 'node:test'
+import { test, describe } from 'vitest'
+import type { TestHooks } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -11,7 +11,6 @@ import { guestTurn } from '#test/support/guest-turn.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import { ownedResources, ownedTask } from '@invimport/test-kit/owned'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -22,7 +21,7 @@ describe('step-instructions', () => {
 
   /** One host session turn of the fake CLI, whose input seals `stageInstructions`; its opening. */
   async function hostOpening(
-    t: TestContext,
+    t: TestHooks,
     provider: 'claude' | 'codex',
     stageInstructions?: string,
   ) {
@@ -30,7 +29,6 @@ describe('step-instructions', () => {
     const fixture = await processingFixture()
     own(() => fixture.dispose())
     const server = await startSessionToolServer({
-      log: discardLog(),
       pool: fixture.runner.pool,
       config: fixture.config,
       statusIntervalMs: 0,

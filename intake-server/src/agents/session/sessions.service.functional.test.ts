@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { discardLog } from '#/events/log.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { writeFileSync } from 'node:fs'
 import { mkdtemp, mkdir, readFile, writeFile, readdir, unlink } from 'node:fs/promises'
@@ -25,7 +24,6 @@ import { runClaudeSession } from '#/agents/session/session-adapters.ts'
 import { TurnEnding } from '#/agents/session/turn-error.ts'
 import { agentEnvironment } from '#/agents/environment.ts'
 import { holdItemWrite, loggedBlocking } from '#test/support/held-write.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -35,7 +33,6 @@ describe('sessions', () => {
   async function sessionHarness(provider: Provider, { guestTools = false } = {}) {
     const fixture = await processingFixture()
     const server = await startSessionToolServer({
-      log: discardLog(),
       pool: fixture.runner.pool,
       config: fixture.config,
       statusIntervalMs: 0,

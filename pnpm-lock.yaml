@@ -231,9 +231,6 @@ importers:
       '@types/node':
         specifier: 24.19.2
         version: 24.19.2
-      tsx:
-        specifier: 4.23.15
-        version: 4.23.15
       typescript:
         specifier: 6.0.3
         version: 6.0.3
@@ -430,6 +427,9 @@ importers:
       pg:
         specifier: 8.16.3
         version: 8.16.3
+      pino:
+        specifier: 10.4.0
+        version: 10.4.0
       sharp:
         specifier: 0.35.5
         version: 0.35.5(@types/node@24.19.2)

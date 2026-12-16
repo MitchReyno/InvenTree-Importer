@@ -4,8 +4,8 @@
 import type { RetireClient } from './credential-command.ts'
 import { signInContentHash } from './credential-import.ts'
 import { VersionLimitError, type PendingChange, type VersionStore } from './credential-versions.ts'
-import type { EventLog } from '#/events/log.ts'
 import { failureRun } from '#/events/failure-run.ts'
+import { log } from '#/events/log.ts'
 
 export type Removal = Extract<PendingChange, { op: 'sign_out' | 'remove_replaced' }>
 type LoginCompletion = Extract<PendingChange, { op: 'complete_login' }>
@@ -154,9 +154,8 @@ export async function finishAtStart(
   store: VersionStore,
   effects: RemovalEffects,
   retry: KeeperRetry = START_KEEPER_RETRY,
-  log: EventLog,
 ) {
-  const runs = failureRun(log, {
+  const runs = failureRun({
     failed: 'credential_removal_retrying',
     recovered: 'credential_removal_recovered',
   })
@@ -168,10 +167,10 @@ export async function finishAtStart(
         runs.succeeded()
       }
       if (outcome === 'in_use') {
-        log.write('credential_removal_in_use')
+        log.warn({ event: 'credential_removal_in_use' })
       }
       if (outcome === 'given_up') {
-        log.write('credential_removal_given_up')
+        log.warn({ event: 'credential_removal_given_up' })
       }
       return
     } catch (error) {

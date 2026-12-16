@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { discardLog } from '#/events/log.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -26,7 +25,6 @@ import type {
   SessionHistoryDto,
   AgentSessionListDto,
 } from '@invimport/contracts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -516,7 +514,6 @@ describe('session-failures', () => {
       const { owner } = await lockAgentSupervisor(fixture.runner.pool, fixture.config)
       try {
         const outcomes = await recoverHeldCapacity(owner, fixture.config, {
-          log: discardLog(),
           confirmVmReaped: async () => true,
         })
         assert.deepEqual(

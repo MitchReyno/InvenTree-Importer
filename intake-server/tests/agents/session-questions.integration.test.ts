@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { discardLog } from '#/events/log.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
@@ -23,7 +22,6 @@ import type { LockCapture } from '#/processing/capture.ts'
 import { MAX_PROCESSING_SNAPSHOT_BYTES } from '#/processing/limits.ts'
 import { openingText, STATUS_GUIDANCE } from '#/agents/session/session-runner.service.ts'
 import { ASK_GUIDANCE } from '#/agents/tools/ask-guidance.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -73,7 +71,6 @@ describe('session-questions', () => {
   ) {
     const fixture = await processingFixture()
     const server = await startSessionToolServer({
-      log: discardLog(),
       pool: fixture.runner.pool,
       config: fixture.config,
       statusIntervalMs: 60_000,
@@ -385,7 +382,6 @@ describe('session-questions', () => {
   test('the lead session cannot ask for a number about the whole batch', async () => {
     const fixture = await processingFixture()
     const server = await startSessionToolServer({
-      log: discardLog(),
       pool: fixture.runner.pool,
       config: fixture.config,
       statusIntervalMs: 60_000,

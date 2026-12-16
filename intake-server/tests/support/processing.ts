@@ -1,5 +1,3 @@
-import { withLegacyClock } from './clocks.ts'
-import type { EventLog } from '#/events/log.ts'
 import { WEB_CONNECTION_LIMIT } from '#/dev/connection-limit.ts'
 import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.service.ts'
 import { systemClock } from '#/time/clock.ts'
@@ -31,7 +29,6 @@ import { PROCESSING_CONNECTION_LIMIT } from '#/agents/raw-output-storage.service
 import { isolatedDatabase, seedAuthority } from './database.ts'
 import { requestProcessingFixtureJson } from './processing-http.ts'
 import { clientLevel } from './client-level.ts'
-import { discardLog } from '#/events/log.ts'
 
 export interface ProcessingFixtureAllocation {
   readonly databaseName: string
@@ -49,7 +46,7 @@ export interface ProcessingFixtureOptions {
 export interface ProcessingWebOptions {
   live?: boolean
   /** Runs Match's sweep as `main.ts` does, with this InvenTree reader (none: unavailable). */
-  matchSweep?: { reader: MatchReader | undefined; log: EventLog }
+  matchSweep?: { reader: MatchReader | undefined }
   port?: number
   assets?: string
   mediaStore?: BlobStore
@@ -195,12 +192,10 @@ export async function processingFixture(options: ProcessingFixtureOptions = {}) 
       }
       // Read as the web role, as `main.ts` does.
       historyId = await readHistoryId(api.pool)
-      app = withLegacyClock(
-        createServer,
-        config,
-        { mediaEnabled: web.mediaStore !== undefined, historyId },
-        withLegacyClock(discardLog),
-      )
+      app = createServer(config, {
+        mediaEnabled: web.mediaStore !== undefined,
+        historyId,
+      })
       if (options.bootstrapFault === 'close_socket') {
         app.addHook('onSend', async (request, reply, payload) => {
           if (request.url === '/api/v1/bootstrap') {
@@ -209,43 +204,20 @@ export async function processingFixture(options: ProcessingFixtureOptions = {}) 
           return payload
         })
       }
-      withLegacyClock(
-        registerCapture,
-        app,
-        api.pool,
-        config,
-        undefined,
-        undefined,
-        matchCaptureHooks(config),
-      )
-      withLegacyClock(registerProcessing, app, api.pool, config, lockCaptureForEdit)
+      registerCapture(app, api.pool, config, undefined, undefined, matchCaptureHooks(config))
+      registerProcessing(app, api.pool, config, lockCaptureForEdit)
       if (web.matchSweep) {
-        registerMatchSweep(
-          app,
-          api.url,
-          config,
-          web.matchSweep.reader,
-          web.matchSweep.log,
-          systemClock,
-        )
+        registerMatchSweep(app, api.url, config, web.matchSweep.reader, systemClock)
       }
       registerAgents(app, api.pool, config)
       if (web.live) {
-        withLegacyClock(registerLive, app, api.pool, config, historyId, withLegacyClock(discardLog))
+        registerLive(app, api.pool, config, historyId)
       }
       if (web.mediaStore) {
         registerMediaRoutes(app, api.pool, config, web.mediaStore)
       }
       if (web.readOnlyInventoryActivity) {
-        const inventory = withLegacyClock(
-          manualService,
-          db.pool,
-          config,
-          undefined,
-          undefined,
-          undefined,
-          withLegacyClock(discardLog),
-        )
+        const inventory = manualService(db.pool, config, undefined, undefined, undefined)
         app.get('/api/v1/activity', { schema: { response: { 200: schemas.ManualActivity } } }, () =>
           inventory.activity(),
         )
@@ -298,7 +270,7 @@ export async function processingFixture(options: ProcessingFixtureOptions = {}) 
       // A command that queued `/7` lots leaves them unclaimed; the session worker's claim, which
       // runs every pass, groups them before the test looks.
       if (body !== undefined) {
-        await claimLotGroups(writer.pool, config, lotClaimRuns(withLegacyClock(discardLog)))
+        await claimLotGroups(writer.pool, config, lotClaimRuns())
       }
       return response
     }

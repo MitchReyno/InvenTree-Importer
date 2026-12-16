@@ -1,4 +1,4 @@
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { Type } from '@sinclair/typebox'
 import { LIVE_PROTOCOL, schemas, validate } from '../../../src/index.ts'

@@ -2,8 +2,8 @@ import { systemClock } from '#/time/clock.ts'
 import { useClock, useSystemClock } from '#test/support/clocks.ts'
 // A VM turn's raw output record at each hop: the trailing frame's checks, the bounded reader that
 // owns the connection after the terminal frame, and each endpoint's send and receipt of it.
-import { discardLog } from '#/events/log.ts'
-import { test, type TestContext } from 'node:test'
+import { test, describe } from 'vitest'
+import { testCleanup, type TestHooks } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
 import { rawOutputEvents } from '#/agents/raw-output-events.ts'
 import { once } from 'node:events'
@@ -46,8 +46,7 @@ import {
   toolWorkerListening,
   wire,
 } from '#test/support/vm-hops.ts'
-import { describe } from 'node:test'
-import { recordingLog } from '#/events/log.ts'
+import { startLogCapture } from '#test/support/logs.ts'
 
 useSystemClock()
 
@@ -98,7 +97,8 @@ describe('shared-vm-raw-output', () => {
       return (write as (...args: unknown[]) => boolean)(chunk, ...rest)
     }) as typeof process.stderr.write
     // Raw output events go through their sink; here it writes them where this helper reads.
-    const restoreLog = rawOutputEvents.attach(recordingLog({ level: 'debug' }))
+    const capture = startLogCapture({ level: 'debug' })
+    const disable = rawOutputEvents.enable()
     const restoreWriter = rawOutputEvents.useWriter((line, done) => {
       process.stderr.write(line)
       done(true)
@@ -107,20 +107,21 @@ describe('shared-vm-raw-output', () => {
       await run()
     } finally {
       restoreWriter()
-      restoreLog()
+      disable()
+      capture.stop()
       process.stderr.write = write
     }
     return events
   }
 
-  function handshake(t: TestContext, value: '1' | undefined) {
+  function handshake(t: TestHooks, value: '1' | undefined) {
     const before = process.env.INTAKE_VM_RAW_OUTPUT_HANDSHAKE
     if (value === undefined) {
       delete process.env.INTAKE_VM_RAW_OUTPUT_HANDSHAKE
     } else {
       process.env.INTAKE_VM_RAW_OUTPUT_HANDSHAKE = value
     }
-    t.after(() => {
+    testCleanup(t).after(() => {
       if (before === undefined) {
         delete process.env.INTAKE_VM_RAW_OUTPUT_HANDSHAKE
       } else {
@@ -130,17 +131,17 @@ describe('shared-vm-raw-output', () => {
   }
 
   /** A connected pair: the reader's `Frames` and the sender's raw socket. */
-  async function pair(t: TestContext) {
+  async function pair(t: TestHooks) {
     const root = await mkdtemp(join(tmpdir(), 'trailer-'))
-    t.after(() => rm(root, { recursive: true, force: true }))
+    testCleanup(t).after(() => rm(root, { recursive: true, force: true }))
     const path = join(root, 's.sock')
     const server = createNetServer()
     server.listen(path)
     await once(server, 'listening')
-    t.after(() => server.close())
+    testCleanup(t).after(() => server.close())
     const accepted = once(server, 'connection') as Promise<[Socket]>
     const reader = createConnection(path)
-    t.after(() => reader.destroy())
+    testCleanup(t).after(() => reader.destroy())
     await once(reader, 'connect')
     const [sender] = await accepted
     // The receiver closes with bytes unread on purpose, which the sender may see as a reset; any
@@ -149,8 +150,8 @@ describe('shared-vm-raw-output', () => {
     sender.on('error', (error: NodeJS.ErrnoException) => {
       if (error.code !== 'ECONNRESET' && error.code !== 'EPIPE') unexpected.push(error)
     })
-    t.after(() => assert.deepEqual(unexpected, []))
-    t.after(() => sender.destroy())
+    testCleanup(t).after(() => assert.deepEqual(unexpected, []))
+    testCleanup(t).after(() => sender.destroy())
     return { reader, frames: new Frames(reader), sender }
   }
 
@@ -434,7 +435,7 @@ describe('shared-vm-raw-output', () => {
         'claude',
       )
       const supervisor = createConnection(worker.socketPath)
-      t.after(() => supervisor.destroy())
+      testCleanup(t).after(() => supervisor.destroy())
       await once(supervisor, 'connect')
       const peer = wire(supervisor)
       peer.send({
@@ -467,7 +468,7 @@ describe('shared-vm-raw-output', () => {
         workerSends,
       )
       const sink = new RawOutputSink(performance.now() + 10_000)
-      const ended = await isolatedToolTurnAt(worker.socketPath, worker.credential, discardLog())(
+      const ended = await isolatedToolTurnAt(worker.socketPath, worker.credential)(
         {
           manifest: guestManifest('shared-vm-agent/3', 'claude'),
           identity: { attemptId: randomUUID(), turn: '1', lineage: randomUUID() },
@@ -659,7 +660,7 @@ describe('shared-vm-raw-output', () => {
     )
     const atGuest = new RawOutputSink(performance.now() + 10_000)
     const guestEvents = await dropEvents(async () => {
-      const ended = await isolatedToolTurnAt(worker.socketPath, worker.credential, discardLog())(
+      const ended = await isolatedToolTurnAt(worker.socketPath, worker.credential)(
         {
           manifest: guestManifest('shared-vm-agent/3', 'codex'),
           identity: { attemptId: randomUUID(), turn: '1', lineage: randomUUID() },
@@ -761,7 +762,7 @@ describe('shared-vm-raw-output', () => {
       true,
     )
     const atGuest = new RawOutputSink(performance.now() + 10_000)
-    const ended = await isolatedToolTurnAt(worker.socketPath, worker.credential, discardLog())(
+    const ended = await isolatedToolTurnAt(worker.socketPath, worker.credential)(
       {
         manifest: guestManifest('shared-vm-agent/3', 'claude'),
         identity: { attemptId: randomUUID(), turn: '1', lineage: randomUUID() },

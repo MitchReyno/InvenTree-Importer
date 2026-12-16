@@ -1,9 +1,8 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { manualFixture } from '#test/support/manual.ts'
 import { readHistoryId } from '#/operations/history-identity.service.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

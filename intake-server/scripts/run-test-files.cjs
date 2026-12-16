@@ -21,6 +21,8 @@ const PACKAGE = 'intake-server'
 const PACKAGE_ROOT = resolve(__dirname, '..')
 const LAUNCHER = 'scripts/run-test-files.cjs'
 const GUARD = resolve(__dirname, '../../tooling/test-placement/guard.mjs')
+// Leaves the logger with no stream, so a test that does not capture its logging writes nothing.
+const QUIET_LOGS = resolve(__dirname, '../tests/support/quiet-logs.ts')
 const RESULTS_REPORTER = resolve(
   __dirname,
   '../../tooling/test-placement/file-results-reporter.mjs',
@@ -34,8 +36,8 @@ const DEFAULT_CONCURRENCY = 2
 
 /** Set for a run with a name filter, where the intake guard gives no whole-file verdict. */
 const FILTERED_RUN = 'INTAKE_TEST_CASE_FILTER'
-/** Tells a Vitest project's global setup to leave the database sweep out. */
-const NO_SWEEP = 'INTAKE_TEST_NO_SWEEP'
+/** Tells a Vitest project to leave the database sweep out. */
+const { NO_SWEEP } = nodeProjects
 
 const RESULT_LINE =
   /^test-file (pass|fail) (\S+) runner=(\S+) passed=(\d+) failed=(\d+) skipped=(\d+)$/
@@ -115,6 +117,7 @@ function nodeTestStep(files, serial, sweep, options, tools) {
     args.push(`--test-timeout=${options.timeoutMs}`)
   }
   args.push('--import', GUARD)
+  args.push('--import', QUIET_LOGS)
   args.push('--test-reporter=spec', '--test-reporter-destination=stdout')
   args.push(`--test-reporter=${pathToFileURL(RESULTS_REPORTER).href}`)
   args.push('--test-reporter-destination={results}')

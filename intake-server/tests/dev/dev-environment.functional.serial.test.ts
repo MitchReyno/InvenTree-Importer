@@ -1,6 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import { createServer } from 'node:http'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { once } from 'node:events'
@@ -14,7 +14,6 @@ import { freePort, until } from '@invimport/test-kit/io'
 import { database } from '#/db/database.ts'
 import { processingCheckpoint } from '#test/support/processing-process.ts'
 import { clientLevel } from '#test/support/client-level.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

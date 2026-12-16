@@ -5,7 +5,7 @@
 - [Proposal](proposal.md) and [design assessment](design.md). No new dependency: Vitest 5.0.5 is already in the workspace.
 - No delta specs: the change declares `skip_specs: true`, because it changes the test runner and no product behaviour.
 - Change name: `node-tests-on-vitest`. Every branch and commit or PR subject includes it.
-- Linked item: BI-064 in [the functionality index](../../../docs/PLANNED_FUNCTIONALITY.md), which owns its status.
+- Linked item: BI-064 in [the functionality index](../../../../docs/PLANNED_FUNCTIONALITY.md), which owns its status.
 - Fixes no known issue.
 
 ## Completion and commit ordering
@@ -60,21 +60,21 @@ Complete and verify a checkbox action, then check it before committing the work,
 - Outcome: All 50 files, including the deep ones, run under Vitest with `--max-opt=1` kept if its timing still needs it.
 - Verification: `pnpm --filter @invimport/contracts test`, `test:deep`, `pnpm contracts:check`, lint and typecheck.
 
-- [ ] 2.1 Record the base case list, convert, and compare.
-- [ ] 2.2 Move the scripts, budgets and coverage, and record the timing.
+- [x] 2.1 Record the base case list, convert, and compare.
+- [x] 2.2 Move the scripts, budgets and coverage, and record the timing.
 
 ## 3. Intake unit and policy
 
 - PR delivery: PR-C.
-- Outcome: The 135 unit files and the policy files run under Vitest; the integration and functional files still run under the built-in runner.
+- Outcome: The unit files (143 when the work was done) and the policy files run under Vitest; the integration and functional files still run under the built-in runner.
 - Prerequisites: PR-A merged; BI-052 archived; BI-063's intake moves merged; BI-055's test changes merged.
 - Verification: `pnpm test:intake`, `pnpm lint`, `pnpm lint:tests`, `pnpm typecheck:intake`, `pnpm test:tooling`.
 
-- [ ] 3.1 Confirm the prerequisites and tell the three other changes' sessions the PR is opening.
-- [ ] 3.2 Record the base case lists, run the codemod, and convert the subtest files by hand, each with its reviewed mapping. Give `ui-events-channel.test.ts`'s cases their own deadline if its 5-second suite timeout was relied on.
-- [ ] 3.3 Add the `unit` and `policy` projects and the scripts, and extend the collection check so no intake file runs under both runners or neither at any CI entry point. Show through the launcher that a Vitest file a name filter leaves with no case still gets its result line.
-- [ ] 3.4 Move the Unit and Policy CI jobs, their budgets and coverage, keeping the check names. Run the aggregate `test` script with the fast baseline's report destinations and show both suites in the artifacts.
-- [ ] 3.5 Compare the case lists, run the two mutations, and record the CI timing.
+- [x] 3.1 Confirm the prerequisites and tell the three other changes' sessions the PR is opening.
+- [x] 3.2 Record the base case lists, run the codemod, and convert the subtest files by hand, each with its reviewed mapping. Give `ui-events-channel.test.ts`'s cases their own deadline if its 5-second suite timeout was relied on.
+- [x] 3.3 Add the `unit` and `policy` projects and the scripts, and extend the collection check so no intake file runs under both runners or neither at any CI entry point. Show through the launcher that a Vitest file a name filter leaves with no case still gets its result line.
+- [x] 3.4 Move the Unit and Policy CI jobs, their budgets and coverage, keeping the check names. Run the aggregate `test` script with the fast baseline's report destinations and show both suites in the artifacts.
+- [x] 3.5 Compare the case lists, run the two mutations, and record the CI timing.
 
 ## 4. Intake integration
 
@@ -82,11 +82,11 @@ Complete and verify a checkbox action, then check it before committing the work,
 - Outcome: The integration files run under Vitest in CI's four shards and through `pnpm db:intake test:files`.
 - Verification: the fast suite; `pnpm db:intake test:files` on the files converted by hand and a sample of the rest; the full tier in CI only.
 
-- [ ] 4.1 Fetch the base's tier reports with `pnpm tier:reports`.
-- [ ] 4.2 Convert the files, add the `integration` project with its `globalSetup`, which skips the sweep when `INTAKE_TEST_NO_SWEEP` is set, and move `test:pg` and `test:files`.
-- [ ] 4.3 Move the shard jobs, the inventory reporter, the shard summaries' budget input and `shard_report.py`, with their tests. Make the shard summary fail when the files in the shards' case lists differ from the tier's files in the collection list, for the integration and functional tiers, with fixtures for a shard run twice and a shard left out.
-- [ ] 4.5 Run mixed integration and functional selections through `test:files` and `run-media-pg.cjs`, and dispatch the deep workflow on the PR's head.
-- [ ] 4.4 Compare the tier's case lists from CI and record the timing.
+- [x] 4.1 Fetch the base's tier reports with `pnpm tier:reports`.
+- [x] 4.2 Convert the files, add the `integration` project with its `globalSetup`, which skips the sweep when `INTAKE_TEST_NO_SWEEP` is set, and move `test:pg` and `test:files`.
+- [x] 4.3 Move the shard jobs, the inventory reporter, the shard summaries' budget input and `shard_report.py`, with their tests. Make the shard summary fail when the files in the shards' case lists differ from the tier's files in the collection list, for the integration and functional tiers, with fixtures for a shard run twice and a shard left out.
+- [x] 4.5 Run mixed integration and functional selections through `test:files` and `run-media-pg.cjs`, and dispatch the deep workflow on the PR's head.
+- [x] 4.4 Compare the tier's case lists from CI and record the timing.
 
 ## 5. Intake functional
 
@@ -94,11 +94,11 @@ Complete and verify a checkbox action, then check it before committing the work,
 - Outcome: The functional and serial files run under Vitest; the nine mounted files run under the built-in runner from `test:process:mounted`.
 - Verification: as task 4, with the smoke scripts unchanged.
 
-- [ ] 5.1 Fetch the base's tier reports.
-- [ ] 5.2 Convert the files except the nine mounted ones, add the `functional` and `functional-serial` projects, both with the sweep as `globalSetup`, and move the scripts; `test:process:serial` sets `INTAKE_TEST_NO_SWEEP`, which the script parser shared by the collection check and the static placement check learns to read, with a fixture in each check for a converted serial file. Show through the launcher that a serial-only selection is swept once. Make the runner give the functional rule's verdict, with its three fixtures.
-- [ ] 5.3 Add `test:process:mounted`, called only from `test:process:serial`, with the merge and its test, and list the nine files in the collection check. Teach the static placement check (`check.cjs`) the new owner: add the script to its owner list, expect it for the nine files in place of the suffix's script, and take the kept files out of the Vitest globs it reads, with an exactly-once fixture.
-- [ ] 5.5 Dispatch the deep workflow on the PR's head, run the contention check with one checkout on each runner, and replay a pre-conversion commit and the head through the baseline workflow.
-- [ ] 5.4 Move the functional shard jobs, compare the case lists from CI and record the timing.
+- [x] 5.1 Fetch the base's tier reports.
+- [x] 5.2 Convert the files except the nine mounted ones, add the `functional` and `functional-serial` projects, both with the sweep as `globalSetup`, and move the scripts; `test:process:serial` sets `INTAKE_TEST_NO_SWEEP`, which the script parser shared by the collection check and the static placement check learns to read, with a fixture in each check for a converted serial file. Show through the launcher that a serial-only selection is swept once. Make the runner give the functional rule's verdict, with its three fixtures.
+- [x] 5.3 Add `test:process:mounted`, called only from `test:process:serial`, with the merge and its test, and list the nine files in the collection check. Teach the static placement check (`check.cjs`) the new owner: add the script to its owner list, expect it for the nine files in place of the suffix's script, and take the kept files out of the Vitest globs it reads, with an exactly-once fixture.
+- [x] 5.5 Dispatch the deep workflow on the PR's head, run the contention check with one checkout on each runner, and replay a pre-conversion commit and the head through the baseline workflow.
+- [x] 5.4 Move the functional shard jobs, compare the case lists from CI and record the timing. Fetch the head's reports with `--workflow-ref <branch>`: until the PR merges, `main`'s workflow names the functional reports for the built-in runner only. `tier_baseline.py` decides whether a measured commit writes a case list by finding `INTAKE_TEST_INVENTORY` in `intake-server/package.json`. Once no script carries that name, make it recognise a commit whose tiers run on Vitest, with its test.
 
 ## 6. Clean up and guides
 
@@ -106,8 +106,8 @@ Complete and verify a checkbox action, then check it before committing the work,
 - Outcome: The built-in runner's reporters and flags remain only where the nine mounted files and `tooling` need them; the codemod is gone; the guides describe one runner.
 - Verification: `pnpm test:tooling`, `pnpm lint:markdown`, a search for `node:test` in the four packages.
 
-- [ ] 6.1 Remove what nothing uses, and the codemod.
-- [ ] 6.2 Update `TESTING.md`, the packages' testing guides and the code guidelines.
+- [x] 6.1 Remove what nothing uses, and the codemod.
+- [x] 6.2 Update `TESTING.md`, the packages' testing guides and the code guidelines.
 
 ## 7. Sync and archive
 
@@ -115,9 +115,9 @@ Complete and verify a checkbox action, then check it before committing the work,
 - Outcome: Every box is checked, the final open items are in `notes.md`, the change is archived and BI-064 points to the archive.
 - Verification: `pnpm openspec:overlap --change node-tests-on-vitest` and no unchecked box.
 
-- [ ] 7.1 Reconcile `tasks.md` so every box outside this task is checked. Do not check work that has not been done.
-- [ ] 7.2 Run `pnpm openspec:overlap --change node-tests-on-vitest`. There is nothing to sync.
-- [ ] 7.3 Record the final open items in `notes.md`, archive the change, and update BI-064's status and links. Post-merge cleanup follows `openspec/schemas/bench-intake/guides/archive.md`.
+- [x] 7.1 Reconcile `tasks.md` so every box outside this task is checked. Do not check work that has not been done.
+- [x] 7.2 Run `pnpm openspec:overlap --change node-tests-on-vitest`. There is nothing to sync.
+- [x] 7.3 Record the final open items in `notes.md`, archive the change, and update BI-064's status and links. Post-merge cleanup follows `openspec/schemas/bench-intake/guides/archive.md`.
 
 ## Delivery evidence and lifecycle follow-up
 

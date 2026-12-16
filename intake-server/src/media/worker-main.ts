@@ -6,7 +6,6 @@ import { id } from '#/execution/plan.ts'
 import { BlobStore } from './blobs/blob-store.service.ts'
 import { runMediaCommand, type MediaCommandOutcome } from './worker.service.ts'
 import { runEntrypoint } from '#/events/entrypoint.ts'
-import type { EventLog } from '#/events/log.ts'
 import { writeMarker } from '#/events/interface-lines.ts'
 
 const OUTCOME_MESSAGES: Record<MediaCommandOutcome, string> = {
@@ -18,7 +17,7 @@ const OUTCOME_MESSAGES: Record<MediaCommandOutcome, string> = {
 }
 
 /** Explicit one-command local worker. No inventory/provider credentials or .env discovery. */
-async function main(log: EventLog) {
+async function main() {
   const { databaseUrl, blobRoot } = mediaRuntimeConfig(process.env)
   const image = process.env.INTAKE_MEDIA_DECODER_IMAGE
   const actorId = process.env.INTAKE_ACTOR_ID
@@ -38,7 +37,7 @@ async function main(log: EventLog) {
       store,
       { actorId, targetId, targetContextId },
       image,
-      { log },
+      {},
     )
     writeMarker('stdout', OUTCOME_MESSAGES[outcome])
   } finally {

@@ -12,9 +12,7 @@
   "response": {
     "status": 400,
     "body": {
-      "name": [
-        "Parameter template name must be unique"
-      ]
+      "name": ["Parameter template name must be unique"]
     }
   }
 }

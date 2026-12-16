@@ -1,5 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe, vi } from 'vitest'
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
 import sharp from 'sharp'
@@ -23,7 +23,6 @@ import { transaction } from '#/db/database.ts'
 import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
 import { editMedia } from '#/media/edit.service.ts'
 import { grantMedia } from '#/media/grants.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -399,10 +398,9 @@ describe('image-tools', () => {
       )
       context.figurePreviewWaitMs = 3000
       const read = batch.store!.read.bind(batch.store!)
-      const readDuringDeparture = t.mock.method(
-        batch.store!,
-        'read',
-        async (digest: string) => {
+      const readDuringDeparture = vi
+        .spyOn(batch.store!, 'read')
+        .mockImplementationOnce(async (digest: string) => {
           const bytes = await read(digest)
           if (end === 'departure') {
             await transaction(fixture.writer.pool, (client) =>
@@ -431,11 +429,9 @@ describe('image-tools', () => {
             )
           }
           return bytes
-        },
-        { times: 1 },
-      )
+        })
       const withheld = await ask(a.lot.id)
-      assert.equal(readDuringDeparture.mock.callCount(), 1)
+      assert.equal(readDuringDeparture.mock.calls.length, 1)
       assert.equal(
         (withheld.result as Result).error,
         end === 'departure' ? 'capability_refused' : 'stale',

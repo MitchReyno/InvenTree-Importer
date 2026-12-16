@@ -1,5 +1,4 @@
 import { failureRun } from '#/events/failure-run.ts'
-import type { EventLog } from '#/events/log.ts'
 import type { Clock } from '#/time/clock.ts'
 
 /** The least time between the starts of two passes, and the poll interval without a listener. */
@@ -43,13 +42,8 @@ type Listening = 'pending' | 'up' | 'down'
  * request comes due, and at the fallback; every gap while it cannot listen. Passes start at least
  * a gap apart, and a notification during a pass runs another after it.
  */
-export function scheduleSweep(
-  pass: SweepPass,
-  subscribe: SubscribeToCommits,
-  log: EventLog,
-  clock: Clock,
-) {
-  const listen = failureRun(log, {
+export function scheduleSweep(pass: SweepPass, subscribe: SubscribeToCommits, clock: Clock) {
+  const listen = failureRun({
     failed: 'match_listen_failed',
     recovered: 'match_listen_recovered',
   })

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import { test } from 'vitest'
 import { agentsClient } from '../../../generated/client.ts'
 import { validate, validationIssues } from '../../../src/index.ts'
 import {

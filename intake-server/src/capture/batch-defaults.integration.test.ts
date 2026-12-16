@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { discardLog } from '#/events/log.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import type {
@@ -20,7 +19,6 @@ import { AUTO_TAGS_REQUESTED } from '#/capture/context-input.ts'
 import { inputManifest } from '#/processing/model.ts'
 import { materialize } from '#/review/model.ts'
 import { clientLevel } from '#test/support/client-level.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -110,7 +108,7 @@ describe('batch-defaults', () => {
         return record ? { status: 'found', record } : { status: 'not_found' }
       },
     }
-    const app = createServer(config, undefined, discardLog())
+    const app = createServer(config)
     await registerCapture(app, runtime.pool, config, undefined, catalogue)
     config.origin = await app.listen({ host: '127.0.0.1', port: 0 })
     const token = (await (await fetch(`${config.origin}/api/v1/bootstrap`)).json())

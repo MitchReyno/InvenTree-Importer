@@ -3,7 +3,8 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { saveAgentPage } from '#/agents/settings.service.ts'
 import { singleProvider } from '#test/support/agent-settings.ts'
-import { describe, test } from 'node:test'
+import { describe, test } from 'vitest'
+import { testCleanup } from '@invimport/test-kit'
 import { systemClock } from '#/time/clock.ts'
 import { useClock } from '#test/support/clocks.ts'
 import assert from 'node:assert/strict'
@@ -16,7 +17,7 @@ import { claudeVersionRunner } from '#/agents/shared-vm/credentials/credential-c
 describe('credential-cleanup', () => {
   test('a save while listing protects the adopted version and a deleted expired hold stays expired', async (t) => {
     const fixture = await processingFixture({ profileId: 'shared-vm-agent/1', autoStart: false })
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const { pool } = fixture.db
     const provider = 'claude'
     const authentication = 'api_key'
@@ -85,7 +86,7 @@ describe('credential-cleanup', () => {
 
   test('cleanup retries lost deletes, including absent records, and protects live choices', async (t) => {
     const fixture = await processingFixture({ profileId: 'shared-vm-agent/1', autoStart: false })
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const pool = fixture.db.pool
     const states = ['released', 'held', 'retired', 'retired', 'adopted', 'held', 'deleting']
     const id = (index: number) => String(index).repeat(32)
@@ -154,9 +155,9 @@ describe('credential-cleanup', () => {
 
   test('two isolated databases sharing one simulated guest isolate cleanup, lost checks, and shared defaults', async (t) => {
     const dbA = await processingFixture({ profileId: 'shared-vm-agent/1', autoStart: false })
-    t.after(() => dbA.dispose())
+    testCleanup(t).after(() => dbA.dispose())
     const dbB = await processingFixture({ profileId: 'shared-vm-agent/1', autoStart: false })
-    t.after(() => dbB.dispose())
+    testCleanup(t).after(() => dbB.dispose())
 
     const provider = 'claude' as const
     const authentication = 'api_key' as const
@@ -299,12 +300,12 @@ describe('credential-cleanup', () => {
 
   test('two databases against a real guest store cover refused deletes, retirement grace, lost replies and reset', async (t) => {
     const dbA = await processingFixture({ profileId: 'shared-vm-agent/1', autoStart: false })
-    t.after(() => dbA.dispose())
+    testCleanup(t).after(() => dbA.dispose())
     const dbB = await processingFixture({ profileId: 'shared-vm-agent/1', autoStart: false })
-    t.after(() => dbB.dispose())
+    testCleanup(t).after(() => dbB.dispose())
 
     const root = await mkdtemp(join(tmpdir(), 'two-db-cleanup-'))
-    t.after(() => rm(root, { recursive: true, force: true }))
+    testCleanup(t).after(() => rm(root, { recursive: true, force: true }))
     // The guest store and the cleanup share the process's wall clock; it starts at the real time.
     let nowMs = Date.now()
     useClock(t, { ...systemClock, wallNow: () => new Date(nowMs), epochMs: () => nowMs })

@@ -1,5 +1,3 @@
-import { discardLog } from '#/events/log.ts'
-import type { EventLog } from '#/events/log.ts'
 import { WEB_CONNECTION_LIMIT } from '#/dev/connection-limit.ts'
 import { registerLive } from '#/live/routes.ts'
 import { registerProcessing } from '#/processing/routes.ts'
@@ -117,8 +115,6 @@ export async function manualFixture(
     sessions?: boolean
     /** Wraps the Match reader preparation's validation uses, such as to act between its reads. */
     wrapMatchReader?: (reader: MatchReader) => MatchReader
-    /** The web server's logger, so a test can read its records. */
-    log?: EventLog
     retainedRoot?: string
     /**
      * The earlier deployment as one retained from before migration 0065: provisioned at
@@ -304,11 +300,8 @@ export async function manualFixture(
     kind: 'protected-read-only',
     credential: readerToken,
   })
-  const log = options.log ?? discardLog()
-  const read = captureRead(
-    (operation) =>
-      transport.read({ targetId: identity.target, contextId: identity.context }, operation),
-    log,
+  const read = captureRead((operation) =>
+    transport.read({ targetId: identity.target, contextId: identity.context }, operation),
   )
   const targetBinding = { targetId: identity.target, contextId: identity.context }
   const matchReads = matchReader({
@@ -322,8 +315,8 @@ export async function manualFixture(
   async function start() {
     // Read as the web role, as `main.ts` does.
     historyId = await readHistoryId(api.pool)
-    app = createServer(config, { mediaEnabled: Boolean(store), historyId }, log)
-    registerLive(app, api.pool, config, historyId, discardLog())
+    app = createServer(config, { mediaEnabled: Boolean(store), historyId })
+    registerLive(app, api.pool, config, historyId)
     registerCapture(
       app,
       api.pool,
@@ -351,7 +344,6 @@ export async function manualFixture(
       },
       options.match ? (config as never) : undefined,
       options.match ? { reader: (options.wrapMatchReader ?? ((value) => value))(matchReads) } : {},
-      log,
     )
     if (store) {
       registerMediaRoutes(app, api.pool, config, store)
@@ -376,11 +368,7 @@ export async function manualFixture(
     }
     if (options.processing) {
       registerProcessing(app, api.pool, config as never, lockCaptureForEdit)
-      registerAttention(
-        app,
-        config,
-        attentionReader(api.pool, config, readRecords.withProcessing, discardLog()),
-      )
+      registerAttention(app, config, attentionReader(api.pool, config, readRecords.withProcessing))
     }
     config.origin = await app.listen({ host: '127.0.0.1', port: 0 })
     await authenticate()

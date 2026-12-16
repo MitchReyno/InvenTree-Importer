@@ -1,5 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { readFile, writeFile, mkdtemp, realpath, rm } from 'node:fs/promises'
@@ -22,7 +22,6 @@ import { backupArchive, restoreArchive } from '#/operations/archive.service.ts'
 import { startApply } from '#/execution/supervisor.ts'
 import { ExternalGate } from '#/execution/ownership.service.ts'
 import { loadRun } from '#/execution/authority.service.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

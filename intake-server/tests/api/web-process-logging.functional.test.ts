@@ -1,15 +1,16 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, type TestContext } from 'node:test'
+import { test, describe } from 'vitest'
+import { testCleanup, type TestHooks } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { createServer } from 'node:net'
 import { fileURLToPath } from 'node:url'
-import { recordingLog } from '#/events/log.ts'
+import { log } from '#/events/log.ts'
+import { startLogCapture } from '#test/support/logs.ts'
 import type { ErrorRecord } from '#/events/error-record.ts'
 import { LogRedactor } from '#/redaction/log-redaction.ts'
 import { environmentSecrets } from '#/redaction/secrets.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -28,7 +29,7 @@ describe('web-process-logging', () => {
   }
 
   /** The real web entry point, with stdout and stderr kept apart, reaped however the test ends. */
-  function web(t: TestContext, env: Record<string, string>) {
+  function web(t: TestHooks, env: Record<string, string>) {
     const child = spawn(process.execPath, ['--import', 'tsx', MAIN], {
       env: {
         PATH: process.env.PATH,
@@ -38,7 +39,7 @@ describe('web-process-logging', () => {
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     })
-    t.after(async () => {
+    testCleanup(t).after(async () => {
       if (child.exitCode === null && child.signalCode === null) {
         const exited = once(child, 'exit')
         child.kill('SIGKILL')
@@ -79,33 +80,46 @@ describe('web-process-logging', () => {
     },
   )
 
+  /** Starts the web process at `level`, stops it with SIGTERM, and returns what it wrote. */
+  async function drained(t: TestHooks, level: string | undefined) {
+    const port = await freePort()
+    const { child, output } = web(t, {
+      ...(level === undefined ? {} : { INTAKE_LOG_LEVEL: level }),
+      // A short key that occurs inside the ready line's fixed text.
+      INTAKE_DEV_API_KEY: 'local',
+      INTAKE_ORIGIN: `http://127.0.0.1:${port}`,
+    })
+    const deadline = Date.now() + 30000
+    while (!output.stdout.includes('"web_ready"')) {
+      assert.equal(child.exitCode, null, `web exited before readiness: ${output.stderr}`)
+      assert(Date.now() < deadline, 'web readiness timeout')
+      await new Promise((resolve) => setTimeout(resolve, 25))
+    }
+    // The ready line is fixed text, unchanged even when a credential collides with it.
+    assert.equal(
+      output.stdout,
+      '{"event":"web_ready","mode":"restricted_local","web":"unavailable"}\n',
+    )
+    child.kill('SIGTERM')
+    const [code] = await once(child, 'close', { signal: AbortSignal.timeout(30000) })
+    assert.equal(code, 0)
+    return records(output.stderr).map((record) => record.event)
+  }
+
   test(
-    'the web process at level error still writes web_draining on SIGTERM and exits 0',
+    'the web process writes web_draining on SIGTERM at the default level and exits 0',
     { timeout: 60000 },
     async (t) => {
-      const port = await freePort()
-      const { child, output } = web(t, {
-        INTAKE_LOG_LEVEL: 'error',
-        // A short key that occurs inside the ready line's fixed text.
-        INTAKE_DEV_API_KEY: 'local',
-        INTAKE_ORIGIN: `http://127.0.0.1:${port}`,
-      })
-      const deadline = Date.now() + 30000
-      while (!output.stdout.includes('"web_ready"')) {
-        assert.equal(child.exitCode, null, `web exited before readiness: ${output.stderr}`)
-        assert(Date.now() < deadline, 'web readiness timeout')
-        await new Promise((resolve) => setTimeout(resolve, 25))
-      }
-      // The ready line is fixed text, unchanged even when a credential collides with it.
-      assert.equal(
-        output.stdout,
-        '{"event":"web_ready","mode":"restricted_local","web":"unavailable"}\n',
-      )
-      child.kill('SIGTERM')
-      const [code] = await once(child, 'close', { signal: AbortSignal.timeout(30000) })
-      assert.equal(code, 0)
-      const events = records(output.stderr).map((record) => record.event)
-      assert.deepEqual(events, ['web_draining'])
+      const events = await drained(t, undefined)
+      assert.equal(events.filter((event) => event === 'web_draining').length, 1)
+    },
+  )
+
+  test(
+    'the web process at level error writes no info record on SIGTERM and still exits 0',
+    { timeout: 60000 },
+    async (t) => {
+      assert.deepEqual(await drained(t, 'error'), [])
     },
   )
 
@@ -138,12 +152,14 @@ describe('web-process-logging', () => {
   test('an error quoting the database URL is written with the password redacted', () => {
     const databaseUrl = `postgresql://intake_web:${DATABASE_PASSWORD}@db.internal:5432/intake`
     const redactor = new LogRedactor(environmentSecrets({ INTAKE_DATABASE_URL: databaseUrl }))
-    const log = recordingLog({ role: 'web', redactor })
-    log.write('web_startup_refused', {
+    const captured = startLogCapture({ role: 'web', redactor })
+    log.error({
+      event: 'web_startup_refused',
       code: 'web_startup_refused',
       error: new Error(`could not connect to ${databaseUrl}`),
     })
-    const line = log.lines.join('\n')
+    captured.stop()
+    const line = captured.lines.join('\n')
     assert.equal(line.includes(DATABASE_PASSWORD), false)
     assert.match(line, /db\.internal/)
     assert.match(line, /\[redacted: /)

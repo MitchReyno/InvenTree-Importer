@@ -52,23 +52,23 @@ Tasks 3, 4 and 5 are independent of each other and can merge in any order. They 
   - `pnpm typecheck:intake`, `pnpm lint:readability` and `pnpm lint:tests`.
 - Risks and decisions: Pino resolving for the guest build, context across DBOS, and the cost of parsing each line. Each is measured here and recorded in `notes.md`.
 
-- [ ] 1.1 Baseline: run the verification files on the branch point and record the result.
-- [ ] 1.2 Proof of fit, recorded in `notes.md` before any other work:
-  - [ ] 1.2.1 Add the dependency and confirm `pino` resolves from the guest's output directory, which is where the built guest loads third-party packages. Build a temporary guest entry that imports it, since the normal build checks only the imports it meets and nothing imports Pino yet.
-  - [ ] 1.2.2 Write a record inside a DBOS workflow step started from a request wrapped in `AsyncLocalStorage.run`, and record whether the identifier is present.
-  - [ ] 1.2.3 Time 10,000 records through the parse, redact and write path, and record the cost per record.
-- [ ] 1.3 RED: write the contract test from the design ("The guarantees, and how they are proven") for the `log` rows of its matrix: every call shape, outside and inside a context. Assert on the raw line: exactly one line per enabled call, each envelope and identifier key once, G1 to G6, and the expected error record on error rows. Task 2 adds the `request.log` and `fastify.log` rows.
-- [ ] 1.4 RED: add failing unit tests for what the matrix does not cover:
-  - [ ] 1.4.1 the size cap's first stage, and the fallback's byte bound with five maximum-length identifiers, a `route` and an error;
-  - [ ] 1.4.2 a token redacted in a message, a field and an error's text;
-  - [ ] 1.4.3 the level policy: `trace`, `fatal` and `silent` refused from `INTAKE_LOG_LEVEL`; a `trace` call written as `debug` at a `debug` minimum; `configureLog` changing what `formatRecord` yields.
-- [ ] 1.5 GREEN: write the module (D1, D2), its output stream (D4) and the call hook (D2, D5). Make `errorRecord` record an aggregate entry that throws when read as a marker and keep the rest; if that closes #693, remove its `TODO` and say `Fixes #693` in the PR.
-- [ ] 1.6 Make the old names work on the module (D10): `processLog` and `EventLog` (`write`, `child`, `redirect`, `enabled`) write through it; `discardLog` writes nothing; `recordingLog` stays an independent recorder with its own options. Move the file-backed and closed-stream tests in `event-log.test.ts` to the exported stream factory on a real file descriptor, since `processLog` no longer honours `fd` or `redactor`. Replace the old fallback assertions with the new fallback's, and adapt the other logger tests only where they assert `dropped_fields` or an always-written record below the minimum.
-- [ ] 1.7 Have `runEntrypoint` call `configureLog` and keep handing `main` a logger, keeping the invalid-level refusal path and registering the environment's credentials before the level is read. The failure-run helpers accept `undefined` as their first argument, writing to the logger when given one and to `log` when given `undefined`, with a test for each. Their existing tests keep passing unchanged.
-- [ ] 1.8 Add `captureLogs` to `tests/support` and the quiet preload to the test scripts and to the file-selecting runner (`scripts/dev-services.cjs`), and document the preload for direct `tsx --test` runs in `intake-server/TESTING.md` (D8). Test that importing the module with no clock installed succeeds, that an uncaptured write with no clock installed neither writes nor throws, that a captured record does not reach stderr, and that its `time` comes from the installed test clock.
-- [ ] 1.9 Write the phase 1 codemod under `tooling/`, with tests for each call shape it converts, including the per-call level override and a logger passed to a failure-run helper.
-- [ ] 1.10 Update `docs/development.md`: a lifecycle record such as `vm_agent_drain_complete` needs the default level.
-- [ ] 1.11 Run the verification commands and the checks named above.
+- [x] 1.1 Baseline: run the verification files on the branch point and record the result.
+- [x] 1.2 Proof of fit, recorded in `notes.md` before any other work:
+  - [x] 1.2.1 Add the dependency and confirm `pino` resolves from the guest's output directory, which is where the built guest loads third-party packages. Build a temporary guest entry that imports it, since the normal build checks only the imports it meets and nothing imports Pino yet.
+  - [x] 1.2.2 Write a record inside a DBOS workflow step started from a request wrapped in `AsyncLocalStorage.run`, and record whether the identifier is present.
+  - [x] 1.2.3 Time 10,000 records through the parse, redact and write path, and record the cost per record.
+- [x] 1.3 RED: write the contract test from the design ("The guarantees, and how they are proven") for the `log` rows of its matrix: every call shape, outside and inside a context. Assert on the raw line: exactly one line per enabled call, each envelope and identifier key once, G1 to G6, and the expected error record on error rows. Task 2 adds the `request.log` and `fastify.log` rows.
+- [x] 1.4 RED: add failing unit tests for what the matrix does not cover:
+  - [x] 1.4.1 the size cap's first stage, and the fallback's byte bound with five maximum-length identifiers, a `route` and an error;
+  - [x] 1.4.2 a token redacted in a message, a field and an error's text;
+  - [x] 1.4.3 the level policy: `trace`, `fatal` and `silent` refused from `INTAKE_LOG_LEVEL`; a `trace` call written as `debug` at a `debug` minimum; `configureLog` changing what `formatRecord` yields.
+- [x] 1.5 GREEN: write the module (D1, D2), its output stream (D4) and the call hook (D2, D5). Make `errorRecord` record an aggregate entry that throws when read as a marker and keep the rest; if that closes #693, remove its `TODO` and say `Fixes #693` in the PR.
+- [x] 1.6 Make the old names work on the module (D10): `processLog` and `EventLog` (`write`, `child`, `redirect`, `enabled`) write through it; `discardLog` writes nothing; `recordingLog` stays an independent recorder with its own options. Move the file-backed and closed-stream tests in `event-log.test.ts` to the exported stream factory on a real file descriptor, since `processLog` no longer honours `fd` or `redactor`. Replace the old fallback assertions with the new fallback's, and adapt the other logger tests only where they assert `dropped_fields` or an always-written record below the minimum.
+- [x] 1.7 Have `runEntrypoint` call `configureLog` and keep handing `main` a logger, keeping the invalid-level refusal path and registering the environment's credentials before the level is read. The failure-run helpers accept `undefined` as their first argument, writing to the logger when given one and to `log` when given `undefined`, with a test for each. Their existing tests keep passing unchanged.
+- [x] 1.8 Add `captureLogs` to `tests/support` and the quiet preload to the test scripts and to the file-selecting runner (`scripts/run-test-files.cjs`), and document the preload for direct `tsx --test` runs in `intake-server/TESTING.md` (D8). Test that importing the module with no clock installed succeeds, that an uncaptured write with no clock installed neither writes nor throws, that a captured record does not reach stderr, and that its `time` comes from the installed test clock.
+- [x] 1.9 Write the phase 1 codemod under `tooling/`, with tests for each call shape it converts, including the per-call level override and a logger passed to a failure-run helper.
+- [x] 1.10 Update `docs/development.md`: a lifecycle record such as `vm_agent_drain_complete` needs the default level.
+- [x] 1.11 Run the verification commands and the checks named above.
 
 ## 2. Fastify, request context and the launcher
 
@@ -85,19 +85,19 @@ Tasks 3, 4 and 5 are independent of each other and can merge in any order. They 
   - the full PostgreSQL and process tiers in CI.
 - Risks and decisions: tests that assert `framework_*` events change to assert the message.
 
-- [ ] 2.1 Baseline: run the verification files and `pnpm test:dev`.
-- [ ] 2.2 RED, web API and tool server. Add the `request.log` and `fastify.log` rows to the contract test, built by the real server factories with `SilentLogController`, and these cases:
-  - [ ] 2.2.1 a service-level record carries the response's `correlation_id`, and two interleaved requests keep their own IDs;
-  - [ ] 2.2.2 a socket error logged through `request.log` after the response, and an aborted request, each carry the request's ID;
-  - [ ] 2.2.3 a timer started at process start carries none, and a database pool error raised after the request that opened the connection carries none;
-  - [ ] 2.2.4 a caller's own `request_id` field is replaced by the request's, once, from code below a route and through `request.log` in a late callback;
-  - [ ] 2.2.5 `request.log.info({ req })` leaks no header or query string.
-- [ ] 2.3 GREEN: pass `loggerInstance: log`, set `requestIdLogLabel` on `SilentLogController`, and add the `onRequest` context hook to both servers. Convert to `log` the request recorder, keeping its explicit IDs and levels, and the factories' own writes: `request_failed`, `tool_request_failed` and `session_tool_failed`. Keep both factory signatures.
-- [ ] 2.4 RED then GREEN, media: a record written during a claimed command's decode carries its `batch_id`, and an idle pass's record carries none. Open the context when the command is claimed.
-- [ ] 2.5 Have `tests/support/web-logging.ts` and the tool-server fixtures collect from both the recorder they still pass to unconverted routes and `captureLogs`, as one list (D10). Every existing assertion, such as the projection-fault test's `live_socket_closed` beside `request_completed`, keeps passing unchanged. Install a clock in these fixtures through `tests/support/clocks.ts`, since a capturing test now reads the process-wide clock, and keep the one the request-recorder sequence test already installs.
-- [ ] 2.6 Move every test that reads `request_failed`, `tool_request_failed` or `session_tool_failed` straight from a recorder to `captureLogs`, including `src/events/log.pg-cause.integration.test.ts`. Find them by search and record the matches in `notes.md`.
-- [ ] 2.7 RED then GREEN in `tooling/tests/dev-log-format.test.cjs`: a record with `message` and no `event` renders as a structured line, one with both shows both, and an event record with no `time` renders as it does today.
-- [ ] 2.8 Run the verification commands; attach a `pnpm dev` start and stop listing to the PR.
+- [x] 2.1 Baseline: run the verification files and `pnpm test:dev`.
+- [x] 2.2 RED, web API and tool server. Add the `request.log` and `fastify.log` rows to the contract test, built by the real server factories with `SilentLogController`, and these cases:
+  - [x] 2.2.1 a service-level record carries the response's `correlation_id`, and two interleaved requests keep their own IDs;
+  - [x] 2.2.2 a socket error logged through `request.log` after the response, and an aborted request, each carry the request's ID;
+  - [x] 2.2.3 a timer started at process start carries none, and a database pool error raised after the request that opened the connection carries none;
+  - [x] 2.2.4 a caller's own `request_id` field is replaced by the request's, once, from code below a route and through `request.log` in a late callback;
+  - [x] 2.2.5 `request.log.info({ req })` leaks no header or query string.
+- [x] 2.3 GREEN: pass `loggerInstance: log`, set `requestIdLogLabel` on `SilentLogController`, and add the `onRequest` context hook to both servers. Convert to `log` the request recorder, keeping its explicit IDs and levels, and the factories' own writes: `request_failed`, `tool_request_failed` and `session_tool_failed`. Keep both factory signatures.
+- [x] 2.4 RED then GREEN, media: a record written during a claimed command's decode carries its `batch_id`, and an idle pass's record carries none. Open the context when the command is claimed.
+- [x] 2.5 Have `tests/support/web-logging.ts` and the tool-server fixtures collect from both the recorder they still pass to unconverted routes and `captureLogs`, as one list (D10). Every existing assertion, such as the projection-fault test's `live_socket_closed` beside `request_completed`, keeps passing unchanged. Install a clock in these fixtures through `tests/support/clocks.ts`, since a capturing test now reads the process-wide clock, and keep the one the request-recorder sequence test already installs.
+- [x] 2.6 Move every test that reads `request_failed`, `tool_request_failed` or `session_tool_failed` straight from a recorder to `captureLogs`, including `src/events/log.pg-cause.integration.test.ts`. Find them by search and record the matches in `notes.md`.
+- [x] 2.7 RED then GREEN in `tooling/tests/dev-log-format.test.cjs`: a record with `message` and no `event` renders as a structured line, one with both shows both, and an event record with no `time` renders as it does today.
+- [x] 2.8 Run the verification commands; attach to the PR a start and stop listing of the real web process, rendered by the launcher's formatter. A full `pnpm dev` run was not made, since it also starts the agent VM; `notes.md` records the substitution.
 
 ## 3. Convert the web process and its services
 
@@ -107,15 +107,15 @@ Tasks 3, 4 and 5 are independent of each other and can merge in any order. They 
 - Prerequisites: task 2.
 - Acceptance: behaviour unchanged. Every record these modules wrote before is still written, with the same event code, level and fields. No exported signature changes.
 - TDD approach: a refactor on existing coverage. Before converting, capture each affected test file's asserted records; they must match afterwards.
-- Verification: the affected unit files with `npx tsx --test`, the affected integration and functional files with `pnpm db:intake test:files`, `pnpm typecheck:intake`, `pnpm lint:readability`, `pnpm lint:unused`; the full tiers in CI.
+- Verification: the affected unit files with `npx vitest run --project unit <file>` from `intake-server`, the affected integration and functional files with `pnpm db:intake test:files`, `pnpm typecheck:intake`, `pnpm lint:readability`, `pnpm lint:unused`; the full tiers in CI.
 - Risks and decisions:
   - A function whose caller passed `discardLog`, or left a defaulted logger off, now writes. List each one in the PR body, so a newly visible record is expected.
   - A parameter left unused must pass lint. Mark it the way the lint configuration accepts, and say so in `notes.md`.
 
-- [ ] 3.1 Run it over this task's paths, and replace each body's use of its passed logger with `log`, passing `undefined` where it passed a logger to the failure-run helpers. Leave every parameter and default in place.
-- [ ] 3.2 Move every test that reads these functions' records from a recorder to `captureLogs`, including tests outside this task's paths. Find them by running the affected files, and by CI's full tiers.
-- [ ] 3.3 Search this task's paths for `.write('` and for uses of a logger parameter, record the matches in `notes.md`, and resolve each.
-- [ ] 3.4 Run the verification commands.
+- [x] 3.1 Run it over this task's paths, and replace each body's use of its passed logger with `log`, passing `undefined` where it passed a logger to the failure-run helpers. Leave every parameter and default in place.
+- [x] 3.2 Move every test that reads these functions' records from a recorder to `captureLogs`, including tests outside this task's paths. Find them by running the affected files, and by CI's full tiers.
+- [x] 3.3 Search this task's paths for `.write('` and for uses of a logger parameter, record the matches in `notes.md`, and resolve each.
+- [x] 3.4 Run the verification commands.
 
 ## 4. Convert media and processing
 
@@ -124,13 +124,13 @@ Tasks 3, 4 and 5 are independent of each other and can merge in any order. They 
 - Scope and approach: as task 3.
 - Prerequisites: task 2.
 - Acceptance and TDD approach: as task 3.
-- Verification: the affected unit files with `npx tsx --test`, the affected integration and functional files with `pnpm db:intake test:files`, typecheck and lint; the full tiers in CI. Build the decoder image first if a PostgreSQL or process file needs it.
+- Verification: the affected unit files with `npx vitest run --project unit <file>` from `intake-server`, the affected integration and functional files with `pnpm db:intake test:files`, typecheck and lint; the full tiers in CI. Build the decoder image first if a PostgreSQL or process file needs it.
 - Risks and decisions: the media drain, dispatcher and render worker default to `discardLog` at five sites, so their records become visible to any caller that relied on the default.
 
-- [ ] 4.1 Run the codemod over `src/media` and `src/processing`, and replace each body's use of its passed logger with `log`, passing `undefined` where it passed a logger to the failure-run helpers. Leave every parameter and default in place.
-- [ ] 4.2 Move every test that reads these functions' records from a recorder to `captureLogs`, including tests outside these paths.
-- [ ] 4.3 Search these paths for `.write('` and for uses of a logger parameter, record and resolve each.
-- [ ] 4.4 Run the verification commands.
+- [x] 4.1 Run the codemod over `src/media` and `src/processing`, and replace each body's use of its passed logger with `log`, passing `undefined` where it passed a logger to the failure-run helpers. Leave every parameter and default in place.
+- [x] 4.2 Move every test that reads these functions' records from a recorder to `captureLogs`, including tests outside these paths.
+- [x] 4.3 Search these paths for `.write('` and for uses of a logger parameter, record and resolve each.
+- [x] 4.4 Run the verification commands.
 
 ## 5. Convert agents, the guest and raw-output events
 
@@ -141,21 +141,21 @@ Tasks 3, 4 and 5 are independent of each other and can merge in any order. They 
 - Acceptance: as task 3. The main spec's "Interface lines keep their text and stream" guest scenario holds, and raw-output events stay off in the web process.
 - TDD approach: a refactor on existing coverage, with RED first for `enable()`: an event emitted before it is dropped, and one after it is queued.
 - Verification:
-  - the affected unit files with `npx tsx --test`;
+  - the affected unit files with `npx vitest run --project unit <file>` from `intake-server`;
   - the affected integration and functional files with `pnpm db:intake test:files`, including `src/agents/shared-vm/guest-main.functional.test.ts`, `src/agents/shared-vm/turns/guest-turn.claim.functional.test.ts`, `tests/agents/build-guest.functional.test.ts` and `tests/agents/guest-bundle-imports.functional.test.ts`;
   - the guest's start-up in the runner image (5.4);
   - typecheck and lint; the full tiers in CI.
   - A real-VM turn is not part of this task.
 - Risks and decisions: this is the largest area (28 files). Session code whose behaviour depends on event order keeps its sequence tests unchanged.
 
-- [ ] 5.1 RED then GREEN: add `enable()` and `formatRecord` to raw-output events, make `attach` do nothing, and have the session worker, guest, credential and tool-worker entry points call `enable()`. Update the raw-output start-up rule in `intake-server/CODE_GUIDELINES.md` to name `enable()` in the same commit, so the guidelines never tell a new entry point to call `attach`.
-- [ ] 5.2 Search `src` and `tests` for `rawOutputEvents.attach`, record the matches in `notes.md`, and move each caller that needs the events on to `enable()`. The web process and `dev/setup.ts` need nothing.
-- [ ] 5.3 Run the codemod over `src/agents`, and replace each body's use of its passed logger with `log`, passing `undefined` where it passed a logger to the failure-run helpers. Leave every parameter and default in place.
-- [ ] 5.4 Move every test that reads these functions' records from a recorder to `captureLogs`, including tests outside `src/agents`.
-- [ ] 5.5 Guest start-up: build the runner image, start the built guest entry in it with no pairing material, and record in `notes.md` that it loads Pino from the image and writes its refusal as one JSON record on stderr.
-- [ ] 5.6 Guest marker, RED then GREEN: add `writeTurnClaimed` to `events/interface-lines.ts`, have the guest entry point pass it as `onClaimed`, and add a functional test that runs it in a child process beside a `log` call. Stderr holds one line exactly equal to `bench-turn-claimed` and one JSON record, and stdout is empty.
-- [ ] 5.7 Search `src/agents` for `.write('` and for uses of a logger parameter, record and resolve each.
-- [ ] 5.8 Run the verification commands.
+- [x] 5.1 RED then GREEN: add `enable()` and `formatRecord` to raw-output events, make `attach` do nothing, and have the session worker, guest, credential and tool-worker entry points call `enable()`. Update the raw-output start-up rule in `intake-server/CODE_GUIDELINES.md` to name `enable()` in the same commit, so the guidelines never tell a new entry point to call `attach`.
+- [x] 5.2 Search `src` and `tests` for `rawOutputEvents.attach`, record the matches in `notes.md`, and move each caller that needs the events on to `enable()`. The web process and `dev/setup.ts` need nothing.
+- [x] 5.3 Run the codemod over `src/agents`, and replace each body's use of its passed logger with `log`, passing `undefined` where it passed a logger to the failure-run helpers. Leave every parameter and default in place.
+- [x] 5.4 Move every test that reads these functions' records from a recorder to `captureLogs`, including tests outside `src/agents`.
+- [x] 5.5 Guest start-up: build the runner image, start the built guest entry in it with no pairing material, and record in `notes.md` that it loads Pino from the image and writes its refusal as one JSON record on stderr.
+- [x] 5.6 Guest marker, RED then GREEN: add `writeTurnClaimed` to `events/interface-lines.ts`, have the guest entry point pass it as `onClaimed`, and add a functional test that runs it in a child process beside a `log` call. Stderr holds one line exactly equal to `bench-turn-claimed` and one JSON record, and stdout is empty.
+- [x] 5.7 Search `src/agents` for `.write('` and for uses of a logger parameter, record and resolve each.
+- [x] 5.8 Run the verification commands.
 
 ## 6. Remove the passed-down loggers and update the documents
 
@@ -165,16 +165,16 @@ Tasks 3, 4 and 5 are independent of each other and can merge in any order. They 
 - Prerequisites: tasks 3, 4 and 5 merged.
 - Acceptance: a repository search finds no logger parameter, no import of a removed name and no `discardLog` argument. Behaviour is unchanged.
 - TDD approach: not test-first. The typecheck and `pnpm lint:unused` prove the removal; the existing suites prove behaviour.
-- Verification: `pnpm typecheck:intake`, `pnpm lint:unused`, `pnpm lint:readability`, `pnpm lint:tests`, `pnpm lint:markdown`; the events unit files with `npx tsx --test`; the events integration and functional files with `pnpm db:intake test:files`; the full tiers in CI.
+- Verification: `pnpm typecheck:intake`, `pnpm lint:unused`, `pnpm lint:readability`, `pnpm lint:tests`, `pnpm lint:markdown`; the events unit files with `npx vitest run --project unit <file>` from `intake-server`; the events integration and functional files with `pnpm db:intake test:files`; the full tiers in CI.
 - Risks and decisions: check each known issue the proposal lists as related (#693, #706, #829, #839, #845). For each one this change fixed, remove its `TODO` and say `Fixes #n` in this PR.
 
-- [ ] 6.1 Search `src` and `tests` for logger parameters, arguments and the names to be removed, and record the counts in `notes.md`.
-- [ ] 6.2 Remove every logger parameter, default and argument, including the server factories' and their callers under `src/operations`, `src/records` and `tests/support`. `runEntrypoint` stops handing `main` a logger.
-- [ ] 6.3 Remove the failure-run helpers' first parameter and every `undefined` passed to it. Move the remaining tests and fixtures that use `recordingLog` or `discardLog`, `tests/support/web-logging.ts` included, to `captureLogs` or to nothing, so the failure-run, request-recorder and logger coverage stays. Delete only tests of removed behaviour.
-- [ ] 6.4 Delete the old names, the catalogue, the adapter and the codemod.
-- [ ] 6.5 Update the documents, and check every logging claim in them against the code.
-- [ ] 6.6 Review the related known issues and close or update each.
-- [ ] 6.7 Run the verification commands.
+- [x] 6.1 Search `src` and `tests` for logger parameters, arguments and the names to be removed, and record the counts in `notes.md`.
+- [x] 6.2 Remove every logger parameter, default and argument, including the server factories' and their callers under `src/operations`, `src/records` and `tests/support`. `runEntrypoint` stops handing `main` a logger.
+- [x] 6.3 Remove the failure-run helpers' first parameter and every `undefined` passed to it. Move the remaining tests and fixtures that use `recordingLog` or `discardLog`, `tests/support/web-logging.ts` included, to `captureLogs` or to nothing, so the failure-run, request-recorder and logger coverage stays. Delete only tests of removed behaviour.
+- [x] 6.4 Delete the old names, the catalogue, the adapter and the codemod.
+- [x] 6.5 Update the documents, and check every logging claim in them against the code.
+- [x] 6.6 Review the related known issues and close or update each.
+- [x] 6.7 Run the verification commands.
 
 ## 7. Sync specs and archive
 

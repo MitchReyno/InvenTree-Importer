@@ -1,5 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, type TestContext } from 'node:test'
+import { test, type TestContext, describe } from 'vitest'
+import { testCleanup } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -25,7 +26,6 @@ import {
 } from './credentials/credential-commands.service.ts'
 import type { CredentialCommand } from './shared-vm/credentials/credential-command.ts'
 import type { BridgeProviderStatuses } from '#/agents/shared-vm/coordinator.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -45,7 +45,7 @@ describe('credential-commands', () => {
   async function fixtureFor(t: TestContext) {
     const fixture = await processingFixture({ profileId: 'shared-vm-agent/1', autoStart: false })
     const cleanups: (() => Promise<void>)[] = []
-    t.after(async () => {
+    testCleanup(t).after(async () => {
       try {
         for (const cleanup of cleanups.reverse()) {
           await cleanup()

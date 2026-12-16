@@ -1,13 +1,11 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { discardLog } from '#/events/log.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import type { ConnectionStatusDto } from '@invimport/contracts'
 import assert from 'node:assert/strict'
 import { createServer } from '#/api/server.ts'
 import { devConfig } from '#/config.ts'
 import { registerHeader } from '#/header/routes.ts'
 import { clientLevel } from '#test/support/client-level.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -23,7 +21,7 @@ describe('header-routes', () => {
     Object.assign(read, { check: read, reset: () => undefined })
 
   test('header reads use the existing host/origin gate and serialize only scoped contracts', async () => {
-    const app = createServer(config, undefined, discardLog())
+    const app = createServer(config)
     let calls = 0
     registerHeader(
       app,
@@ -86,7 +84,7 @@ describe('header-routes', () => {
   })
 
   test('header work serializes a session status line with its outbox sequence', async () => {
-    const app = createServer(config, undefined, discardLog())
+    const app = createServer(config)
     const latest = { text: 'Reading the label', at: '2026-11-03T00:00:00.000Z', seq: '42' }
     registerHeader(
       app,
@@ -137,7 +135,7 @@ describe('header-routes', () => {
   })
 
   test('header work leaves Match work and parked jobs out for a build that reads level 1', async () => {
-    const app = createServer(config, undefined, discardLog())
+    const app = createServer(config)
     const batch = '00000000-0000-4000-8000-000000000012'
     const step = {
       jobs: 0,
@@ -230,7 +228,7 @@ describe('header-routes', () => {
       { ...config, apiKey: '   ' },
       { ...config, apiKey: undefined },
     ]) {
-      const app = createServer(incomplete, undefined, discardLog())
+      const app = createServer(incomplete)
       let probes = 0
       registerHeader(
         app,
@@ -278,7 +276,7 @@ describe('header-routes', () => {
   })
 
   test('Check connection now forces the reader through a CSRF-protected command', async () => {
-    const app = createServer(config, undefined, discardLog())
+    const app = createServer(config)
     const counts = { read: 0, check: 0 }
     const observation = {
       actor_id: config.actorId,
@@ -336,7 +334,7 @@ describe('header-routes', () => {
   })
 
   test('root reachability is negotiated for clients with closed schemas', async () => {
-    const app = createServer(config, undefined, discardLog())
+    const app = createServer(config)
     const target: ConnectionStatusDto['target'] = {
       state: 'unavailable',
       freshness: 'fresh',

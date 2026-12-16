@@ -1,4 +1,5 @@
-import { describe, test } from 'node:test'
+import { describe, test } from 'vitest'
+import { testCleanup } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
@@ -10,7 +11,7 @@ import { TURN_CLAIMED_MARKER } from './turns/turn-claimed.ts'
 describe('guest-main', () => {
   test('a guest that cannot start writes one refusal record that keeps its cause', async (t) => {
     const home = await mkdtemp(join(tmpdir(), 'guest-main-'))
-    t.after(() => rm(home, { recursive: true, force: true }))
+    testCleanup(t).after(() => rm(home, { recursive: true, force: true }))
     // Outside a VM the pairing files at /run/bench-pair are missing, so the guest refuses.
     const guest = spawn(
       process.execPath,

@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { discardLog } from '#/events/log.ts'
 import { barrier } from '#test/support/test-barrier.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
@@ -16,7 +15,6 @@ import { processMediaCommand } from '#/media/worker.service.ts'
 import { createDecoderDispatcher } from '#/media/decoder-dispatcher.ts'
 import { launchDecoder } from '#/media/docker-decoder.ts'
 import { mediaWorld } from '#test/support/media-world.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -60,8 +58,7 @@ describe('media-admission', () => {
         for (let i = 1; i <= 3; i++) {
           await repo.upload(batch.id, randomUUID(), String(i), `Photo ${i}`, photo)
         }
-        const run = () =>
-          processMediaCommand(db.pool, store, binding, image!, { log: discardLog() })
+        const run = () => processMediaCommand(db.pool, store, binding, image!, {})
         const first = run()
         pending.push(first)
         await Promise.race([

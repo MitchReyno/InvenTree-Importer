@@ -1,4 +1,4 @@
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { validate } from '../../../src/index.ts'
 import { attentionClient } from '../../../src/client.ts'

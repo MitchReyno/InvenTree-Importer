@@ -1,5 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, type TestContext } from 'node:test'
+import { test, type TestContext, describe } from 'vitest'
+import { testCleanup } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -9,7 +10,6 @@ import { VersionStore } from './credential-versions.ts'
 import { importLegacyClaude, importLegacyCodex, moveFile } from './credential-import.ts'
 import { convertForRollback } from './credential-rollback.ts'
 import type { RetireClient } from './credential-command.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -19,7 +19,7 @@ describe('shared-vm-credential-import', () => {
 
   async function guest(t: TestContext) {
     const root = await mkdtemp(join(tmpdir(), 'import-'))
-    t.after(() => rm(root, { recursive: true, force: true }))
+    testCleanup(t).after(() => rm(root, { recursive: true, force: true }))
     const claudeStore = join(root, 'claude-store')
     const codexState = join(root, 'codex-state')
     const threads = join(root, 'codex-threads', 'subscription')

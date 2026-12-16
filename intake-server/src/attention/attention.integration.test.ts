@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { discardLog } from '#/events/log.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import type {
@@ -19,7 +18,6 @@ import { issueSessionCapability } from '#/agents/tools/capability.service.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
 import { acceptEnvelope, claimProcessingCommand } from '#/processing/runner.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -99,7 +97,6 @@ describe('attention', () => {
     const runnerPool = fixture.processingRunner!.pool
     const config = fixture.config as unknown as ProcessingConfig
     const server = await startSessionToolServer({
-      log: discardLog(),
       pool: runnerPool,
       config,
       statusIntervalMs: 0,

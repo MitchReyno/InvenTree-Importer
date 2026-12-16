@@ -1,6 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 // Identity, lot and Part changes, and what relied on the earlier ones.
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
@@ -21,7 +21,6 @@ import {
   tools,
   type StaleCase,
 } from '#test/support/stage-outputs.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

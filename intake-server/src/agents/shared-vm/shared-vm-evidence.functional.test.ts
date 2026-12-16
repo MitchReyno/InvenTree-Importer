@@ -1,6 +1,7 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
+import { testCleanup } from '@invimport/test-kit'
 import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -10,7 +11,6 @@ import { Frames, evidenceReplyLimit } from '#/agents/shared-vm/frames.ts'
 import { evidenceRequest } from './evidence/evidence-request.ts'
 import { AgentChild } from '#/agents/child.ts'
 import { stageEvidence, evidenceDelivery } from './evidence/stage-evidence.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -55,7 +55,7 @@ describe('shared-vm-evidence', () => {
       frames.send({ body }, evidenceReplyLimit),
     ])
     const dir = await mkdtemp(join(tmpdir(), 'bench-evidence-test-'))
-    t.after(() => rm(dir, { recursive: true, force: true }))
+    testCleanup(t).after(() => rm(dir, { recursive: true, force: true }))
     const staged = JSON.parse(
       await stageEvidence(1, String(message.body), async () => dir, 'inline', 'current'),
     ).result
@@ -109,7 +109,7 @@ describe('shared-vm-evidence', () => {
       /invalid_evidence_file/,
     )
     const dir = await mkdtemp(join(tmpdir(), 'bench-crop-test-'))
-    t.after(() => rm(dir, { recursive: true, force: true }))
+    testCleanup(t).after(() => rm(dir, { recursive: true, force: true }))
     const staged = JSON.parse(
       await stageEvidence(2, reply({ delivered }), async () => dir, undefined, 'current'),
     ).result.structuredContent
@@ -135,7 +135,7 @@ describe('shared-vm-evidence', () => {
         },
       })
     const dir = await mkdtemp(join(tmpdir(), 'bench-legacy-evidence-'))
-    t.after(() => rm(dir, { recursive: true, force: true }))
+    testCleanup(t).after(() => rm(dir, { recursive: true, force: true }))
     const at = async () => dir
     // The original upload, checked against its source digest.
     const whole = JSON.parse(
@@ -169,7 +169,7 @@ describe('shared-vm-evidence', () => {
 
   test('file delivery keeps repeated large images out of the bounded provider transport', async (t) => {
     const dir = await mkdtemp(join(tmpdir(), 'bench-file-evidence-'))
-    t.after(() => rm(dir, { recursive: true, force: true }))
+    testCleanup(t).after(() => rm(dir, { recursive: true, force: true }))
     const bytes = Buffer.alloc(396095, 19)
     const sha256 = createHash('sha256').update(bytes).digest('hex')
     const source = { kind: 'media_version', evidence_id: 'e1', version_id: 'v1', sha256 }

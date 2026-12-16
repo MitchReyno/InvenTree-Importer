@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { discardLog } from '#/events/log.ts'
-import { describe, test } from 'node:test'
+import { describe, test } from 'vitest'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { setTimeout } from 'node:timers/promises'
@@ -62,7 +61,7 @@ describe('worker', () => {
             store,
             fixture.config,
             `sha256:${'0'.repeat(64)}`,
-            { log: discardLog() },
+            {},
           ),
           false,
         )
@@ -74,7 +73,7 @@ describe('worker', () => {
           store,
           fixture.config,
           `sha256:${'0'.repeat(64)}`,
-          { log: discardLog() },
+          {},
         )
         void processing.catch(() => undefined)
         const deadline = Date.now() + 3000

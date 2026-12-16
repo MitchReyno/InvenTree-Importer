@@ -1,6 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import assert from 'node:assert/strict'
-import { test, type TestContext } from 'node:test'
+import { test, describe } from 'vitest'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
 import { mkdtemp, readFile, readdir, rm, stat } from 'node:fs/promises'
@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pairedCertificates } from '#test/support/vm-pairing.ts'
 import { offerGuest } from '#test/support/vm-lanes.ts'
-import { sha256Hex } from '@invimport/test-kit'
+import { sha256Hex, testCleanup, type TestHooks } from '@invimport/test-kit'
 import { freePort } from '@invimport/test-kit/io'
 import { evidenceRequest } from './evidence/evidence-request.ts'
 import { evidenceFormatHeader } from './evidence/evidence-release.ts'
@@ -18,7 +18,6 @@ import { evidenceReplyLimit, guestEvidenceReplyLimit, protocol } from '#/agents/
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
 import type { SessionTurn } from '#/agents/session/session-adapters.ts'
 import type { SessionDriverContext } from '#/agents/session/session-runner.service.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -77,9 +76,9 @@ describe('shared-vm-tool-images', () => {
   const logoSheet = { bytes: Buffer.from('logo-sheet-jpeg-bytes'), mediaType: 'image/jpeg' }
   const logoFields = { candidates: [{ manufacturer: 'Example', score: 0.91 }] }
 
-  async function stagingDir(t: TestContext) {
+  async function stagingDir(t: TestHooks) {
     const dir = await mkdtemp(join(tmpdir(), 'bench-tool-image-test-'))
-    t.after(() => rm(dir, { recursive: true, force: true }))
+    testCleanup(t).after(() => rm(dir, { recursive: true, force: true }))
     return dir
   }
 
@@ -314,12 +313,12 @@ describe('shared-vm-tool-images', () => {
    * `fetchBody` and any other tool with `otherBody`, and the test drives the paired guest's side.
    */
   async function bridgeTurn(
-    t: TestContext,
+    t: TestHooks,
     replies: { fetchBody: string; otherBody?: string },
     options: { evidenceImage?: 'original' | 'preview'; greeting?: Record<string, unknown> } = {},
   ) {
     const root = await mkdtemp(join(tmpdir(), 'bench-tool-image-bridge-'))
-    t.after(() => rm(root, { recursive: true, force: true }))
+    testCleanup(t).after(() => rm(root, { recursive: true, force: true }))
     await pairedCertificates(root)
 
     const tools = createServer((req, res) => {
@@ -336,7 +335,7 @@ describe('shared-vm-tool-images', () => {
     })
     tools.listen(0, '127.0.0.1')
     await once(tools, 'listening')
-    t.after(() => tools.close())
+    testCleanup(t).after(() => tools.close())
     const address = tools.address()
     assert.ok(address && typeof address === 'object')
 
@@ -347,7 +346,7 @@ describe('shared-vm-tool-images', () => {
       protectedHosts: [],
       confirmEvidence: (_job, version) => confirmed.push(version),
     })
-    t.after(() => bridge.close())
+    testCleanup(t).after(() => bridge.close())
     // Greets once the turn starts it.
     const { greeted } = await offerGuest(
       t,

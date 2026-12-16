@@ -1,6 +1,6 @@
 import { useClock, useSystemClock } from '#test/support/clocks.ts'
 import { systemClock } from '#/time/clock.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { homedir } from 'node:os'
 import { performance } from 'node:perf_hooks'
@@ -33,7 +33,6 @@ import {
   stderr,
   transcriptLine,
 } from '#test/fixtures/raw-output-frames.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

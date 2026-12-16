@@ -1,4 +1,4 @@
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { validate, type ManualPreviewDto, type InventoryPartSpecDto } from '@invimport/contracts'
 import { accountsForPlan, preparationTree } from '#/review/preparation-tree.ts'
@@ -14,7 +14,6 @@ import {
   type GapsFill,
   type PartImageBinding,
 } from '#/execution/effects/stage-effects-scope.ts'
-import { describe } from 'node:test'
 
 describe('preparation-tree', () => {
   const context = '0c6f9a52-4e1d-4c1a-9f65-1a2b3c4d5e03'

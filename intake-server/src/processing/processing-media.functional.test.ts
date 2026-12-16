@@ -1,5 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { after, before, test } from 'node:test'
+import { afterAll, beforeAll, test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import type { ProcessingEnvelopeV2Dto } from '@invimport/contracts'
@@ -11,18 +11,17 @@ import { decodeMediaInputs } from '#/media/inputs.service.ts'
 import { readCommandMediaInputs } from '#/media/command-inputs.service.ts'
 import { transaction } from '#/db/database.ts'
 import { installHostDecoder } from '#test/support/host-decoder.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
 describe('processing-media', () => {
   let hostDecoder: Awaited<ReturnType<typeof installHostDecoder>>
 
-  before(async () => {
+  beforeAll(async () => {
     hostDecoder = await installHostDecoder()
   })
 
-  after(async () => {
+  afterAll(async () => {
     await hostDecoder.restore()
   })
 

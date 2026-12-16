@@ -46,12 +46,12 @@ jobs:
       - name: Run intake unit tests
         run: node tooling/test-budgets/time-runs.cjs "$RUNNER_TEMP/test-reports/elapsed.json" "intake-server test:unit=pnpm --filter @invimport/intake-server test:unit"
         env:
-          INTAKE_TEST_JUNIT: ${{ runner.temp }}/test-reports/intake-unit.xml
+          TEST_VITEST_JSON: ${{ runner.temp }}/test-reports/intake-unit.json
       - name: Test speed report
         if: ${{ !cancelled() }}
         run: >-
           node tooling/test-budgets/report.cjs
-          --junit "intake-server=$RUNNER_TEMP/test-reports/intake-unit.xml"
+          --vitest "intake-server=$RUNNER_TEMP/test-reports/intake-unit.json"
           --elapsed-file "$RUNNER_TEMP/test-reports/elapsed.json"
           --json "$RUNNER_TEMP/test-reports/speed.json"
           >> "$GITHUB_STEP_SUMMARY"
@@ -87,12 +87,12 @@ jobs:
       - name: Run intake policy tests
         run: pnpm --filter @invimport/intake-server test:policy
         env:
-          INTAKE_TEST_JUNIT: ${{ runner.temp }}/test-reports/intake-policy.xml
+          TEST_VITEST_JSON: ${{ runner.temp }}/test-reports/intake-policy.json
       - name: Test speed report
         if: ${{ !cancelled() }}
         run: >-
           node tooling/test-budgets/report.cjs
-          --junit "intake-server=$RUNNER_TEMP/test-reports/intake-policy.xml"
+          --vitest "intake-server=$RUNNER_TEMP/test-reports/intake-policy.json"
           --json "$RUNNER_TEMP/test-reports/speed.json"
           >> "$GITHUB_STEP_SUMMARY"
       - name: Keep the test speed data
@@ -170,6 +170,14 @@ jobs:
           mkdir -p "$REPORT_DIR"
           TESTED_SHA=$(git rev-parse HEAD)
           export TESTED_SHA
+          # The measured commit's own list of test files, which the rollup holds the shards to.
+          # A tier baseline may measure a commit from before the list existed, and says so.
+          if grep -q -- "'--list'" tooling/test-placement/node-collection.cjs 2>/dev/null; then
+            node tooling/test-placement/node-collection.cjs --list "$REPORT_DIR/collection.json"
+            export COLLECTION_LIST=uploaded
+          else
+            export COLLECTION_LIST=unsupported
+          fi
           python3 - <<'PY'
           import json
           import os
@@ -183,6 +191,7 @@ jobs:
                       "script": os.environ["TIER_SCRIPT"],
                       "shard": os.environ["SHARD_KEY"],
                       "sha": os.environ["TESTED_SHA"],
+                      "collection": os.environ["COLLECTION_LIST"],
                   },
                   indent=2,
               )
@@ -196,10 +205,24 @@ jobs:
           INTAKE_TEST_PG_CONTAINER: ${{ job.services.postgres.id }}
           INTAKE_TEST_SHARD: ${{ matrix.tier.shard }}
           # Every run lists its cases, so tier_reports.py can reuse a run instead of repeating it.
+          # Each report is named for both runners: a tier reads the pair of the runner it is on.
           INTAKE_TEST_INVENTORY: ${{ github.workspace }}/.temp/ci-shard-reports/inventory.jsonl
           INTAKE_TEST_JUNIT: ${{ github.workspace }}/.temp/ci-shard-reports/junit.xml
+          TEST_INVENTORY: ${{ github.workspace }}/.temp/ci-shard-reports/inventory.jsonl
+          TEST_VITEST_JUNIT: ${{ github.workspace }}/.temp/ci-shard-reports/junit.xml
+          TEST_VITEST_JSON: ${{ github.workspace }}/.temp/ci-shard-reports/vitest.json
           TIER_SCRIPT: ${{ matrix.tier.script }}
         run: pnpm --filter @invimport/intake-server run "$TIER_SCRIPT"
+      # The serial job also runs the files kept on the built-in runner, which report beside
+      # its own files. A measured commit from before that has neither the tool nor the files.
+      - name: Join the mounted files' report to the shard's
+        if: ${{ !cancelled() && steps.tests.outcome != 'skipped' }}
+        env:
+          REPORT_DIR: ${{ github.workspace }}/.temp/ci-shard-reports
+        run: |
+          if [ -f tooling/test-placement/merge-reports.cjs ]; then
+            node tooling/test-placement/merge-reports.cjs "$REPORT_DIR/inventory.jsonl" "$REPORT_DIR/junit.xml"
+          fi
       - name: Upload the shard report
         if: ${{ !cancelled() && steps.tests.outcome != 'skipped' }}
         uses: actions/upload-artifact@v6
@@ -209,7 +232,8 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  # Parallel functional files in four shards, plus the serial functional files.
+  # Parallel functional files in four shards, plus the serial job: the serial functional files
+  # and then the files kept on the built-in runner.
   functional:
     name: Functional (${{ matrix.tier.label }})
     if: ${{ inputs.intake && !inputs.draft }}
@@ -255,6 +279,8 @@ jobs:
           SHARD_RESULT: ${{ needs.integration.result }}
           REPORT_TITLE: Intake integration
           EXPECTED_SHARDS: 4
+          TIER_KINDS: integration
+          BASELINE: ${{ inputs.baseline }}
         run: python3 .github/scripts/shard_report.py
       - uses: actions/setup-node@v6
         if: ${{ !cancelled() }}
@@ -264,8 +290,13 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           args=()
-          for report in .temp/ci-shard-reports/*/junit.xml; do
-            args+=(--junit "intake-server=$report")
+          # A tier baseline may measure a commit whose integration tier wrote JUnit alone.
+          for shard in .temp/ci-shard-reports/*/; do
+            if [ -f "${shard}vitest.json" ]; then
+              args+=(--vitest "intake-server=${shard}vitest.json")
+            else
+              args+=(--junit "intake-server=${shard}junit.xml")
+            fi
           done
           node tooling/test-budgets/report.cjs "${args[@]}" --title "Intake integration speed" \
             --json "$RUNNER_TEMP/speed.json" >> "$GITHUB_STEP_SUMMARY"
@@ -301,6 +332,8 @@ jobs:
           SHARD_RESULT: ${{ needs.functional.result }}
           REPORT_TITLE: Intake functional
           EXPECTED_SHARDS: 5
+          TIER_KINDS: functional serial
+          BASELINE: ${{ inputs.baseline }}
         run: python3 .github/scripts/shard_report.py
       - uses: actions/setup-node@v6
         if: ${{ !cancelled() }}
@@ -310,8 +343,15 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           args=()
-          for report in .temp/ci-shard-reports/*/junit.xml; do
-            args+=(--junit "intake-server=$report")
+          # A shard's Vitest report times its Vitest files. Its JUnit times the files on the
+          # built-in runner: the mounted ones, or every file of a commit from before Vitest.
+          for shard in .temp/ci-shard-reports/*/; do
+            if [ -f "${shard}vitest.json" ]; then
+              args+=(--vitest "intake-server=${shard}vitest.json")
+            fi
+            if [ -f "${shard}junit.xml" ]; then
+              args+=(--junit "intake-server=${shard}junit.xml")
+            fi
           done
           node tooling/test-budgets/report.cjs "${args[@]}" --title "Intake functional speed" \
             --json "$RUNNER_TEMP/speed.json" >> "$GITHUB_STEP_SUMMARY"

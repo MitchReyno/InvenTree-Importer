@@ -1,6 +1,8 @@
+import { captureLogs } from '#test/support/logs.ts'
 import { systemClock } from '#/time/clock.ts'
 import { useClock, useSystemClock } from '#test/support/clocks.ts'
-import { test, type TestContext } from 'node:test'
+import { test, describe } from 'vitest'
+import { testCleanup, type TestHooks } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { readFileSync } from 'node:fs'
@@ -35,8 +37,6 @@ import {
   readCatalogRows,
 } from '#/agents/model-catalog/model-catalog.service.ts'
 import { nativeAgentHost } from '#/agents/environment.ts'
-import { describe } from 'node:test'
-import { recordingLog, type EventLog } from '#/events/log.ts'
 
 useSystemClock()
 
@@ -62,7 +62,7 @@ describe('model-catalog', () => {
   }
 
   /** Installs a wall clock the test moves by hand, for the rest of the test. */
-  function clock(t: TestContext, start = '2026-11-25T22:12:00.000Z') {
+  function clock(t: TestHooks, start = '2026-11-25T22:12:00.000Z') {
     let time = new Date(start).getTime()
     useClock(t, { ...systemClock, wallNow: () => new Date(time) })
     return {
@@ -150,13 +150,11 @@ describe('model-catalog', () => {
     fixture: Fixture,
     reader: (key: { provider: string; authentication: string }) => CatalogReader | undefined,
     providers?: CatalogProviderSetting[],
-    log?: EventLog,
   ) {
     return modelCatalogWorker({
       pool: fixture.runner.pool,
       scope: fixture.config,
       reader,
-      ...(log ? { log } : {}),
       providers: async () =>
         providers ?? [
           { provider: 'claude', authentication: 'subscription', enabled: true },
@@ -238,8 +236,8 @@ describe('model-catalog', () => {
     await claudeOnly(fixture)
     const time = clock(t)
     const { state, reader } = fakeReader('rev-a')
-    const log = recordingLog()
-    const catalog = worker(fixture, () => reader, undefined, log)
+    const log = captureLogs(t)
+    const catalog = worker(fixture, () => reader)
     own(() => closed(catalog))
     await round(catalog)
 
@@ -286,8 +284,8 @@ describe('model-catalog', () => {
     await claudeOnly(fixture)
     const time = clock(t)
     const { state, reader } = fakeReader('rev-a')
-    const log = recordingLog()
-    const catalog = worker(fixture, () => reader, undefined, log)
+    const log = captureLogs(t)
+    const catalog = worker(fixture, () => reader)
     own(() => closed(catalog))
     state.answers.push(new CatalogReadError('signed_out'))
     await round(catalog)
@@ -987,7 +985,7 @@ describe('model-catalog', () => {
 
   test('the routes answer each provider and accept a refresh through CSRF', async (t) => {
     const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     await claudeOnly(fixture)
     const read = await fixture.http('/agents/models')
     assert.equal(read.status, 200)
@@ -1431,7 +1429,7 @@ describe('model-catalog', () => {
 
   test('an observation waiting on the row lock compares with the generation committed ahead of it', async (t) => {
     const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     await claudeOnly(fixture)
     const time = clock(t)
     const key = { provider: 'claude', authentication: 'subscription' } as const

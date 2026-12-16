@@ -1,9 +1,8 @@
+import { captureLogs } from '#test/support/logs.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { checkClaudeToken } from './claude-token-check.ts'
-import { describe } from 'node:test'
-import { recordingLog } from '#/events/log.ts'
 
 useSystemClock()
 
@@ -72,8 +71,8 @@ describe('claude-token-check', () => {
     assert.equal(seen[1]!.url, 'https://api.anthropic.com/v1/models?limit=1000&after_id=b')
   })
 
-  test('a revoked, malformed or forbidden token is refused', async () => {
-    const log = recordingLog()
+  test('a revoked, malformed or forbidden token is refused', async (t) => {
+    const log = captureLogs(t)
     for (const answer of [
       json(401, refusal('OAuth access token has been revoked.')),
       json(401, refusal('Invalid bearer token')),
@@ -81,7 +80,7 @@ describe('claude-token-check', () => {
     ]) {
       const { fetcher } = scriptedFetch([answer])
       assert.deepEqual(
-        await checkClaudeToken(token, { fetcher, signal: AbortSignal.timeout(5000), log }),
+        await checkClaudeToken(token, { fetcher, signal: AbortSignal.timeout(5000) }),
         {
           outcome: 'refused',
         },
@@ -104,7 +103,7 @@ describe('claude-token-check', () => {
     )
   })
 
-  test('a provider that is unreachable, limiting or failing reads as unavailable', async () => {
+  test('a provider that is unreachable, limiting or failing reads as unavailable', async (t) => {
     const answers: Array<() => Response | Promise<Response>> = [
       () => Promise.reject(new TypeError('fetch failed')),
       json(429, { type: 'error', error: { type: 'rate_limit_error', message: 'slow down' } }),
@@ -112,11 +111,11 @@ describe('claude-token-check', () => {
       json(529, { type: 'error', error: { type: 'overloaded_error', message: 'busy' } }),
       () => new Response('not json', { status: 200 }),
     ]
-    const log = recordingLog()
+    const log = captureLogs(t)
     for (const answer of answers) {
       const { fetcher } = scriptedFetch([answer])
       assert.deepEqual(
-        await checkClaudeToken(token, { fetcher, signal: AbortSignal.timeout(5000), log }),
+        await checkClaudeToken(token, { fetcher, signal: AbortSignal.timeout(5000) }),
         {
           outcome: 'unavailable',
         },
@@ -134,7 +133,7 @@ describe('claude-token-check', () => {
     // A JSON page that isn't a models list is kept too.
     const { fetcher } = scriptedFetch([json(200, {})])
     assert.deepEqual(
-      await checkClaudeToken(token, { fetcher, signal: AbortSignal.timeout(5000), log }),
+      await checkClaudeToken(token, { fetcher, signal: AbortSignal.timeout(5000) }),
       { outcome: 'unavailable' },
     )
     assert.partialDeepStrictEqual(log.records[5], {

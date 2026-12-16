@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -13,6 +14,8 @@ const {
   compareWithVitest,
   workflows,
 } = require('../test-placement/node-collection.cjs')
+
+const { keptOnNodeTest } = require('../test-placement/node-projects.cjs')
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 
@@ -107,6 +110,14 @@ test('every other test script is held to once and to the owner, not to every fil
   ])
 })
 
+test('a flag that only lets an empty run pass is read, since it leaves the selection alone', () => {
+  const scripts = {
+    test: `vitest run && ${KEPT_RUN}`,
+    'test:unit': 'vitest run --project unit --passWithNoTests',
+  }
+  assert.deepEqual(problemsOf(scripts), [])
+})
+
 test('an argument that could narrow a run is refused, not read as the whole run', () => {
   const refused = (script, argument) =>
     assert.deepEqual(
@@ -120,16 +131,129 @@ test('an argument that could narrow a run is refused, not read as the whole run'
   refused('vitest run --project gone', '--project gone')
   refused('vitest run ${ONLY:+--testNamePattern=x}', '--testNamePattern=x')
   refused(`tsx --test --test-shard=1/2 '${KEPT}'`, '--test-shard=1/2')
+  refused(`tsx --test \${SHARD:+--test-shard=$SHARD} '${KEPT}'`, '--test-shard=$SHARD')
+  refused(`tsx --test --test-global-setup=setup.ts '${KEPT}'`, '--test-global-setup=setup.ts')
+  refused(
+    `tsx --test \${C:+--experimental-test-coverage} '${KEPT}'`,
+    '--experimental-test-coverage',
+  )
+  for (const side of ['include', 'exclude']) {
+    const flag = `'--test-coverage-${side}=src/**'`
+    refused(`tsx --test \${C:+${flag}} '${KEPT}'`, flag)
+  }
   refused('pnpm run test ${ONLY:+--bail}', '--bail')
   refused(`tsx --test --test-name-pattern=one '${KEPT}'`, '--test-name-pattern=one')
   refused(`tsx --test '${KEPT}' scripts/other.ts`, 'scripts/other.ts')
 })
 
-test('reporting, coverage and a shard set from the environment are read', () => {
+test('reporting and coverage set from the environment are read', () => {
   const builtIn =
-    "tsx --test --test-timeout=60000 --import ../guard.mjs --test-reporter=spec --test-reporter-destination=stdout ${JUNIT:+--test-reporter=junit --test-reporter-destination=$JUNIT} ${COVERAGE_DIR:+--experimental-test-coverage '--test-coverage-include=src/**'} --test-concurrency=${N:-4} ${SHARD:+--test-shard=$SHARD}"
+    'tsx --test --test-timeout=60000 --import ../guard.mjs --test-reporter=spec --test-reporter-destination=stdout ${JUNIT:+--test-reporter=junit --test-reporter-destination=$JUNIT} --test-concurrency=${N:-4}'
   const coverage = '${COVERAGE_DIR:+--coverage --coverage.reportsDirectory=$COVERAGE_DIR/x}'
   assert.deepEqual(problemsOf({ test: `vitest run ${coverage} && ${builtIn} '${KEPT}'` }), [])
+})
+
+/** The problems of a stand-in intake server holding these scripts and files. */
+function intakeProblems(scripts, files) {
+  const directory = mkdtempSync(join(tmpdir(), 'node-collection-intake-'))
+  try {
+    mkdirSync(join(directory, 'intake-server'))
+    writeFileSync(join(directory, 'package.json'), JSON.stringify({ scripts: {} }))
+    writeFileSync(join(directory, 'intake-server/package.json'), JSON.stringify({ scripts }))
+    for (const file of files) {
+      mkdirSync(dirname(join(directory, 'intake-server', file)), { recursive: true })
+      writeFileSync(join(directory, 'intake-server', file), '')
+    }
+    return checkCollection({
+      root: directory,
+      packages: [{ name: 'intake-server', complete: ['test:process'] }],
+    }).problems
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
+}
+
+const [MOUNTED] = keptOnNodeTest('intake-server')
+const SERIAL = 'src/a/x.functional.serial.test.ts'
+const FUNCTIONAL = 'tests/a/y.functional.test.ts'
+const INTAKE_SCRIPTS = {
+  'test:process': 'pnpm run test:process:parallel && pnpm run test:process:serial',
+  'test:process:parallel': 'vitest run --project functional --maxWorkers=${N:-2}',
+  'test:process:serial':
+    'INTAKE_TEST_NO_SWEEP=1 vitest run --project functional-serial --no-file-parallelism && pnpm run test:process:mounted',
+  'test:process:mounted': `tsx --test --test-concurrency=2 ${MOUNTED}`,
+}
+
+test('a serial script that leaves the sweep out and runs one file at a time is read', () => {
+  const files = [SERIAL, FUNCTIONAL, MOUNTED]
+  assert.deepEqual(intakeProblems(INTAKE_SCRIPTS, files), [])
+
+  // Any other assignment could change what runs, so the command is not followed.
+  for (const assignment of ['INTAKE_TEST_NO_SWEEP=0', 'INTAKE_TEST_SHARD=1/2', 'NO_SWEEP=1']) {
+    const scripts = {
+      ...INTAKE_SCRIPTS,
+      'test:process:serial': INTAKE_SCRIPTS['test:process:serial'].replace(
+        'INTAKE_TEST_NO_SWEEP=1',
+        assignment,
+      ),
+    }
+    const [first] = intakeProblems(scripts, files)
+    assert.match(first, /cannot follow/, assignment)
+    assert.ok(first.includes(assignment), first)
+  }
+  // The assignment is read only where it starts the command.
+  assert.match(
+    intakeProblems(
+      {
+        ...INTAKE_SCRIPTS,
+        'test:process:parallel': 'vitest run --project functional INTAKE_TEST_NO_SWEEP=1',
+      },
+      files,
+    )[0],
+    /argument this check cannot read: INTAKE_TEST_NO_SWEEP=1/,
+  )
+})
+
+test('a mounted file runs once: by the built-in runner, through the serial script', () => {
+  const files = [SERIAL, FUNCTIONAL, MOUNTED]
+  // Left out of the mounted script, no runner runs it: no project collects a kept file.
+  assert.deepEqual(
+    intakeProblems(
+      {
+        ...INTAKE_SCRIPTS,
+        'test:process:serial':
+          'INTAKE_TEST_NO_SWEEP=1 vitest run --project functional-serial --no-file-parallelism',
+      },
+      files,
+    ),
+    [`intake-server: none of test:process runs ${MOUNTED}`],
+  )
+  // Named in a second script of the tier, it runs twice.
+  const twice = intakeProblems(
+    {
+      ...INTAKE_SCRIPTS,
+      'test:process:parallel': `${INTAKE_SCRIPTS['test:process:parallel']} && tsx --test ${MOUNTED}`,
+    },
+    files,
+  )
+  assert.deepEqual(twice, [
+    `intake-server test:process runs a file more than once: intake-server/${MOUNTED}`,
+    `intake-server: more than one of test:process runs intake-server/${MOUNTED}`,
+  ])
+  // A converted file named to the built-in runner is run by the runner that does not own it.
+  const wrong = intakeProblems(
+    {
+      ...INTAKE_SCRIPTS,
+      'test:process:mounted': `${INTAKE_SCRIPTS['test:process:mounted']} ${FUNCTIONAL}`,
+    },
+    files,
+  )
+  assert.ok(
+    wrong.includes(
+      `intake-server test:process:mounted runs intake-server/${FUNCTIONAL} under node:test; vitest owns it`,
+    ),
+    wrong.join('\n'),
+  )
 })
 
 test('a command the check cannot follow, a missing script and a loop are named', () => {
@@ -275,6 +399,38 @@ test("a workflow call may be followed by the shell's words, not by arguments", (
   assert.deepEqual(problems(`run: ${call} -- tests/unit/local/a.test.ts\n`), [
     'ci.yml passes test-kit test an argument this check cannot read: -- tests/unit/local/a.test.ts',
   ])
+  // A quoted word after the call is an argument unless the call sits inside that quote.
+  for (const filter of ['"owned.test.ts"', "'owned.test.ts' 2>&1"]) {
+    assert.deepEqual(problems(`run: ${call} ${filter}\n`), [
+      `ci.yml passes test-kit test an argument this check cannot read: ${filter}`,
+    ])
+  }
+  assert.deepEqual(problems(`run: echo "$OUT" && ${call} "owned.test.ts"\n`), [
+    'ci.yml passes test-kit test an argument this check cannot read: "owned.test.ts"',
+  ])
+})
+
+test('a workflow may give one Vitest run a case deadline, and nothing else', () => {
+  const scripts = { test: `vitest run && ${KEPT_RUN}`, 'test:unit': 'vitest run --project unit' }
+  const unit = 'pnpm --filter @invimport/test-kit test:unit'
+  const problems = (line) => problemsOf(scripts, { workflows: [{ name: 'deep.yml', text: line }] })
+  assert.deepEqual(problems(`run: ${unit} --testTimeout=300000 2>&1 | tee -a "$LOG"\n`), [])
+  assert.deepEqual(problems(`run: ${unit} --testTimeout=300000\n`), [])
+  assert.deepEqual(problems(`run: ${unit} --testTimeout=300000 --project policy\n`), [
+    'deep.yml passes test-kit test:unit an argument this check cannot read: --testTimeout=300000 --project policy',
+  ])
+  for (const unread of ['--testTimeout 300000', '--testTimeout=none', '--testTimeout=5 -t name']) {
+    assert.deepEqual(problems(`run: ${unit} ${unread}\n`), [
+      `deep.yml passes test-kit test:unit an argument this check cannot read: ${unread}`,
+    ])
+  }
+  assert.deepEqual(problems(`run: ${unit} --testTimeout=300000 "cleanup.test.ts" 2>&1\n`), [
+    'deep.yml passes test-kit test:unit an argument this check cannot read: --testTimeout=300000 "cleanup.test.ts" 2>&1',
+  ])
+  // pnpm would hand the deadline to the kept file's run, which is not Vitest.
+  assert.deepEqual(problems('run: pnpm --filter @invimport/test-kit test --testTimeout=300000\n'), [
+    'deep.yml passes test-kit test an argument this check cannot read: --testTimeout=300000',
+  ])
 })
 
 test('a workflow that shards a script runs every shard', () => {
@@ -324,5 +480,27 @@ test('the repository passes with its own root scripts and workflows', () => {
       collection.some((entry) => entry.package === name),
       name,
     )
+  }
+})
+
+test('--list writes the list of every file with its owner, which a shard keeps for its rollup', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'node-collection-list-'))
+  try {
+    const list = join(directory, 'collection.json')
+    const output = execFileSync(
+      process.execPath,
+      [join(root, 'tooling/test-placement/node-collection.cjs'), '--list', list],
+      { encoding: 'utf8' },
+    )
+    assert.equal(output, '')
+    const collection = JSON.parse(readFileSync(list, 'utf8'))
+    assert.deepEqual(collection, checkCollection().collection)
+    const integration = collection.filter(
+      (entry) => entry.package === 'intake-server' && entry.project === 'integration',
+    )
+    assert.ok(integration.length > 100)
+    assert.ok(integration.every((entry) => entry.file.endsWith('.integration.test.ts')))
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
   }
 })

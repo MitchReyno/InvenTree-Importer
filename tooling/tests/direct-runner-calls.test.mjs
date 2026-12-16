@@ -25,6 +25,8 @@ const EXEMPT = {
   'tooling/test-placement/vitest-collection.cjs': 'collects the frontend projects only',
   'tooling/test-placement/node-collection.cjs': 'reads the package scripts to check them',
   '.github/scripts/test_ci_paths.py': 'a unit test that quotes a package script as data',
+  '.github/scripts/test_shard_rollups.py': 'a unit test that quotes a package script as data',
+  '.github/scripts/test_tier_baseline.py': 'a unit test that quotes a package script as data',
 }
 
 const COMMAND_LINES = [

@@ -1,8 +1,8 @@
+import { captureLogs } from '#test/support/logs.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { setTimeout as delay } from 'node:timers/promises'
-import { deferred } from '@invimport/test-kit'
-import { recordingLog } from '#/events/log.ts'
-import { test, type TestContext } from 'node:test'
+import { deferred, testCleanup, testStep, type TestHooks } from '@invimport/test-kit'
+import { test, describe, vi } from 'vitest'
 import assert from 'node:assert/strict'
 import { createServer as httpServer, setGlobalProxyFromEnv } from 'node:http'
 import { createServer as httpsServer } from 'node:https'
@@ -22,7 +22,6 @@ import { credentialStore, readClaudeToken } from './credentials/claude-credentia
 import { VersionStore } from './credentials/credential-versions.ts'
 import type { RetireClient } from './credentials/credential-command.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -35,10 +34,10 @@ describe('shared-vm-credential-process', () => {
     release: async () => {},
   }
 
-  async function scratch(t: TestContext) {
+  async function scratch(t: TestHooks) {
     // Short: a Unix socket path is limited to about 100 bytes.
     const root = await mkdtemp(join(tmpdir(), 'cp-'))
-    t.after(() => rm(root, { recursive: true, force: true }))
+    testCleanup(t).after(() => rm(root, { recursive: true, force: true }))
     return root
   }
 
@@ -58,16 +57,19 @@ describe('shared-vm-credential-process', () => {
   }
 
   /** Every address any server is asked to listen on while `start` runs, and the servers opened. */
-  async function listened(t: TestContext, start: () => Promise<Server[]>) {
+  async function listened(t: TestHooks, start: () => Promise<Server[]>) {
     const targets: unknown[] = []
     const listen = Server.prototype.listen
-    t.mock.method(Server.prototype, 'listen', function (this: Server, ...args: unknown[]) {
+    vi.spyOn(Server.prototype, 'listen').mockImplementation(function (
+      this: Server,
+      ...args: unknown[]
+    ) {
       targets.push(args[0])
       return listen.apply(this, args as Parameters<Server['listen']>)
     })
     const servers = await start()
-    t.mock.restoreAll()
-    t.after(() =>
+    vi.restoreAllMocks()
+    testCleanup(t).after(() =>
       Promise.all(
         servers.map((server) => new Promise<void>((resolve) => server.close(() => resolve()))),
       ),
@@ -76,7 +78,7 @@ describe('shared-vm-credential-process', () => {
   }
 
   /** The relay's byte pump from a guest service socket to the coordinator. */
-  async function relaySocket(t: TestContext, socketPath: string, port: number) {
+  async function relaySocket(t: TestHooks, socketPath: string, port: number) {
     const guest = connectNet(socketPath)
     await once(guest, 'connect')
     const host = connectNet(port, '127.0.0.1')
@@ -85,7 +87,7 @@ describe('shared-vm-credential-process', () => {
     for (const socket of [guest, host]) {
       socket.on('error', () => socket.destroy())
     }
-    t.after(() => {
+    testCleanup(t).after(() => {
       guest.destroy()
       host.destroy()
     })
@@ -166,16 +168,16 @@ describe('shared-vm-credential-process', () => {
     })
     gateway.listen(join(root, 'codex.sock'))
     await once(gateway, 'listening')
-    t.after(() => gateway.close())
+    testCleanup(t).after(() => gateway.close())
     const env = { NODE_USE_ENV_PROXY: '1', HTTPS_PROXY: 'http://127.0.0.1:' + (await freePort()) }
     const restore = setGlobalProxyFromEnv(env)
-    t.after(() => restore())
+    testCleanup(t).after(() => restore())
     const old = getCACertificates()
     setDefaultCACertificates([await readFile(join(root, 'ca.pem'), 'utf8')])
-    t.after(() => setDefaultCACertificates(old))
+    testCleanup(t).after(() => setDefaultCACertificates(old))
     const original = globalThis.fetch
     // Use the disposable guest certificate's own name and the real proxied fetch.
-    t.mock.method(globalThis, 'fetch', (input: unknown, options: RequestInit) => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation((input, options) => {
       assert.equal(input, 'https://api.openai.com/v1/models')
       return original('https://bench-guest/v1/models', options)
     })
@@ -192,10 +194,10 @@ describe('shared-vm-credential-process', () => {
         { mode: 0o700 },
       )
     await cliMode('answer')
-    const log = recordingLog()
+    const log = captureLogs(t)
 
     process.env.PATH = root + ':' + path
-    t.after(() => {
+    testCleanup(t).after(() => {
       process.env.PATH = path
     })
     const servers = await startCredentialProcess(
@@ -205,14 +207,13 @@ describe('shared-vm-credential-process', () => {
       idleKeeper,
       startedAt,
       undefined,
-      log,
     )
-    t.after(() => {
+    testCleanup(t).after(() => {
       for (const server of servers) server.close()
     })
     const port = await freePort()
     const bridge = await startSessionBridge(join(root, 'bench-coordinator'), port)
-    t.after(() => bridge.close())
+    testCleanup(t).after(() => bridge.close())
     await relaySocket(t, where.commandSocket, port)
     await relaySocket(t, where.catalogSocket, port)
     const owner_id = '11111111-1111-4111-8111-111111111111'
@@ -228,12 +229,12 @@ describe('shared-vm-credential-process', () => {
     assert.equal(list.generation, check.version_id)
     assert.equal(list.models.find((model) => model.id === 'gpt-6.2-sol')?.usable, true)
     assert.equal(list.models.find((model) => model.id === 'gpt-6.1-terra')?.usable, false)
-    await t.test('unused CLI descriptions do not overflow the paired frame', async () => {
+    await testStep(t, 'unused CLI descriptions do not overflow the paired frame', async () => {
       await cliMode('large-unused-fields')
       const large = await guestReader(bridge, 'codex', 'api_key').read(AbortSignal.timeout(10000))
       assert.deepEqual(large.models, list.models)
     })
-    await t.test('CLI error fragments never enter guest diagnostics', async () => {
+    await testStep(t, 'CLI error fragments never enter guest diagnostics', async () => {
       await cliMode('key-error')
       assert.deepEqual(await bridge.modelCatalog('codex', check.version_id, undefined, 'api_key'), {
         kind: 'failure',
@@ -246,7 +247,7 @@ describe('shared-vm-credential-process', () => {
       assert.ok(!output.includes('cli_error'))
       assert.ok(output.includes('key_catalogue_cli'))
     })
-    await t.test('deletion while the HTTP read is pending reports signed_out', async () => {
+    await testStep(t, 'deletion while the HTTP read is pending reports signed_out', async () => {
       await cliMode('answer')
       await new VersionStore(join(where.codexVersions, 'key')).setDefault(null)
       heldHttp = true
@@ -274,7 +275,7 @@ describe('shared-vm-credential-process', () => {
       assert.deepEqual(await reading, { kind: 'failure', failure: 'signed_out' })
     })
     for (const mode of ['answer', 'key-error']) {
-      await t.test('deletion during the CLI list reports signed_out: ' + mode, async () => {
+      await testStep(t, 'deletion during the CLI list reports signed_out: ' + mode, async () => {
         heldHttp = false
         const held = await bridge.credentialCommand(
           { provider: 'codex', kind: 'key', action: 'check', key, owner_id },
@@ -321,7 +322,7 @@ describe('shared-vm-credential-process', () => {
     await mkdir(join(root, 'store'))
     const port = await freePort()
     const bridge = await startSessionBridge(join(root, 'bench-coordinator'), port)
-    t.after(() => bridge.close())
+    testCleanup(t).after(() => bridge.close())
     const where = paths(root)
     await listened(t, () =>
       startCredentialProcess('claude', where, async () => undefined, idleKeeper, startedAt),

@@ -1,5 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { describe, test } from 'node:test'
+import { describe, test } from 'vitest'
+import { testCleanup } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -21,7 +22,7 @@ describe('Match sweep wake-ups', () => {
     ])
     const listener = new pg.Client({ connectionString: fixture.api.url })
     // The listener closes first: disposal drops a database it is connected to.
-    t.after(async () => {
+    testCleanup(t).after(async () => {
       await listener.end().catch(() => undefined)
       await fixture.dispose()
     })

@@ -23,7 +23,7 @@ import {
   captureRevisions,
   captureEditPublications,
 } from '#/capture/schema.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { getTableConfig } from 'drizzle-orm/pg-core'
 import { targets, streams } from '#/db/schema.ts'
@@ -55,7 +55,6 @@ import {
 import { isolatedDatabase } from '#test/support/database.ts'
 import { manualFixture } from '#test/support/manual.ts'
 import { stockDeployment } from '#/execution/source.service.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

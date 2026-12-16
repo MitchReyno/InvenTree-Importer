@@ -1,6 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 // What a Processing stage may publish, and the typed outputs it stores.
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { projectRecords, type SealedMatchDto } from '@invimport/contracts'
@@ -31,8 +31,6 @@ import {
   stageJob,
   tools,
 } from '#test/support/stage-outputs.ts'
-import { describe } from 'node:test'
-import { discardLog } from '#/events/log.ts'
 
 useSystemClock()
 
@@ -378,7 +376,6 @@ describe('stage-outputs-publication', () => {
     await photoWithNote(fixture, batchId, 'Bag', '10k resistor', batch.store)
     await photoWithNote(fixture, batchId, 'Box', '1N4148 diode', batch.store)
     await triggerExamine(fixture.writer.pool, fixture.config, {
-      log: discardLog(),
       quietMs: 0,
     })
     const versions = await fixture.db.pool.query<{

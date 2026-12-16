@@ -29,7 +29,6 @@ import {
 } from './sessions/session-attempts.service.ts'
 import { endUnclaimedLot, settleFailedGroup } from './lot-work.service.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
-import type { EventLog } from '#/events/log.ts'
 import { keyedFailureRun, type KeyedFailureRun } from '#/events/failure-run.ts'
 import {
   lockUnclaimedJobs,
@@ -57,15 +56,18 @@ export class FailedGroupSettleFailed extends IntakeError {
 /** The claim sweep's failure runs, kept by the session worker across passes. */
 export interface LotClaimRuns {
   /** Keyed by (batch, stage) pair, or `SCAN` for the read of waiting pairs. */
-  claim: KeyedFailureRun<'lot_claim_retrying', 'lot_claim_recovered'>
+  claim: KeyedFailureRun
   /** Keyed by attempt, or `SCAN` for the read of failed groups. */
-  settle: KeyedFailureRun<'failed_group_retrying', 'failed_group_recovered'>
+  settle: KeyedFailureRun
 }
 
-export function lotClaimRuns(log: EventLog): LotClaimRuns {
+export function lotClaimRuns(): LotClaimRuns {
   return {
-    claim: keyedFailureRun(log, { failed: 'lot_claim_retrying', recovered: 'lot_claim_recovered' }),
-    settle: keyedFailureRun(log, {
+    claim: keyedFailureRun({
+      failed: 'lot_claim_retrying',
+      recovered: 'lot_claim_recovered',
+    }),
+    settle: keyedFailureRun({
       failed: 'failed_group_retrying',
       recovered: 'failed_group_recovered',
     }),

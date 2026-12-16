@@ -15,13 +15,13 @@ import { DRAINED_PROFILE, drainFenceSet, drainFenced } from '#/agents/vm-drain.s
 import { configuredInputVersion } from './stage-policy.service.ts'
 import { isSessionProfile, type SessionProfileId } from './sessions/session-policy.ts'
 import { instructNewSession } from '#/agents/instructions.service.ts'
-import type { EventLog } from '#/events/log.ts'
 import { batchStream } from '#/capture/reads.service.ts'
 import { insertLeadJob, lockLeadJob } from './jobs/jobs.repository.ts'
 import {
   selectExamineCandidates,
   selectUncoveredVersions,
 } from './attempts/attempt-state.repository.ts'
+import { log } from '#/events/log.ts'
 
 /** Batches considered per sweep, oldest update first. */
 const CANDIDATES_PER_SWEEP = 50
@@ -79,12 +79,10 @@ export async function triggerExamine(
   pool: Pool,
   config: ProcessingConfig,
   {
-    log,
     quietMs = EXAMINE_QUIET_PERIOD_MS,
     skipped = new Map<string, string>(),
     retrying = new Set<string>(),
   }: {
-    log: EventLog
     quietMs?: number
     /** Batches that failed, by evidence signature; the worker keeps one map across sweeps. */
     skipped?: Map<string, string>
@@ -187,16 +185,16 @@ export async function triggerExamine(
         if (code && PERMANENT_CODES.has(code)) {
           skipped.set(candidate.batch_id, candidate.signature)
           retrying.delete(candidate.batch_id)
-          log.write('examine_trigger_skipped', { batch_id: candidate.batch_id, error })
+          log.warn({ event: 'examine_trigger_skipped', batch_id: candidate.batch_id, error })
         } else if (!retrying.has(candidate.batch_id)) {
           retrying.add(candidate.batch_id)
-          log.write('examine_trigger_retrying', { batch_id: candidate.batch_id, error })
+          log.warn({ event: 'examine_trigger_retrying', batch_id: candidate.batch_id, error })
         }
         return false
       },
     )
     if (swept && retrying.delete(candidate.batch_id)) {
-      log.write('examine_trigger_recovered', { batch_id: candidate.batch_id })
+      log.info({ event: 'examine_trigger_recovered', batch_id: candidate.batch_id })
     }
   }
   return { created, notified, failed }

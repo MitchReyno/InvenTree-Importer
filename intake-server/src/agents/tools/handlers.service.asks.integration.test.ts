@@ -1,6 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 // A stage's questions: repeats, replacements and earlier sessions' asks.
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
@@ -16,7 +16,6 @@ import {
   stageJob,
   tools,
 } from '#test/support/stage-outputs.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

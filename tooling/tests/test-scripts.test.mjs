@@ -5,10 +5,9 @@ import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve, sep } from 'node:path'
 import test from 'node:test'
-import { fileURLToPath, pathToFileURL } from 'node:url'
+import { fileURLToPath } from 'node:url'
 
 const require = createRequire(import.meta.url)
-const { scriptRunnerArguments } = require('../test-placement/check.cjs')
 const { checkCollection, scriptRuns } = require('../test-placement/node-collection.cjs')
 const { PROJECTS } = require('../test-placement/node-projects.cjs')
 
@@ -56,39 +55,6 @@ function tierFixture(named) {
   return directory
 }
 
-/** The quoted file globs of a package script, in order. */
-function scriptGlobs(script) {
-  return [...script.matchAll(/'((?:src|tests)\/[^']+)'/g)].map((match) => match[1])
-}
-
-/** The files a package script collects from the fixture tier, run with its own arguments. */
-function collected(pkg, name, override) {
-  const packageDirectory = join(root, pkg)
-  const script =
-    override ??
-    JSON.parse(readFileSync(join(packageDirectory, 'package.json'), 'utf8')).scripts[name]
-  const directory = tierFixture(scriptGlobs(script).some((g) => g.startsWith('src/')))
-  const tsxLoader = pathToFileURL(join(packageDirectory, 'node_modules/tsx/dist/loader.mjs')).href
-  const args = scriptRunnerArguments(script, packageDirectory, [
-    '--test-reporter=tap',
-    ...scriptGlobs(script),
-  ]).map((argument, index, all) =>
-    argument === 'tsx' && all[index - 1] === '--import' ? tsxLoader : argument,
-  )
-  const runner = script.startsWith('node ')
-    ? process.execPath
-    : join(packageDirectory, 'node_modules/.bin/tsx')
-  const env = { ...process.env }
-  // A nested node:test run skips its files while it sees the parent's context.
-  delete env.NODE_TEST_CONTEXT
-  const run = spawnSync(runner, args, { cwd: directory, env, encoding: 'utf8', timeout: 120_000 })
-  rmSync(directory, { recursive: true, force: true })
-  assert.equal(run.status, 0, `${pkg} ${name}\n${run.stdout}\n${run.stderr}`)
-  return [...run.stdout.matchAll(/^ok \d+ - ((?:src|tests)\/\S+)$/gm)]
-    .map((match) => match[1])
-    .sort()
-}
-
 const local = (...names) => TIER_FILES.filter((path) => names.some((name) => path.includes(name)))
 
 function expectedNames(name) {
@@ -97,23 +63,22 @@ function expectedNames(name) {
     .sort()
 }
 
-for (const [name, pattern] of Object.entries({
-  test: '!(*.integration|*.functional|*.functional.serial)',
-  'test:unit': '!(*.policy|*.integration|*.functional|*.functional.serial)',
-  'test:policy': '*.policy',
-  'test:pg': '*.integration',
-  'test:process:parallel': '*.functional',
-  'test:process:serial': '*.functional.serial',
-})) {
-  test('intake name patterns for ' + name, () => {
-    const script = "node --test 'src/**/" + pattern + ".test.ts' 'tests/**/" + pattern + ".test.ts'"
-    assert.deepEqual(collected('intake-server', name, script), expectedNames(name))
-  })
-}
+// Every intake script selects through Vitest projects. The serial script also calls the mounted
+// one, whose named files the fixture does not hold.
+const INTAKE_VITEST_SCRIPTS = [
+  'test',
+  'test:unit',
+  'test:policy',
+  'test:pg',
+  'test:process:parallel',
+  'test:process:serial',
+]
 
-const EXPECTED = {
+// Vitest packages: what each script's projects select from the same fixture tier. Intake's
+// projects select by suffix, so its fixture is the named one.
+const VITEST_EXPECTED = {
   'intake-server': Object.fromEntries(
-    Object.keys(namedExpected).map((name) => [name, expectedNames(name)]),
+    INTAKE_VITEST_SCRIPTS.map((name) => [name, expectedNames(name)]),
   ),
   contracts: {
     test: local('/local/').filter((path) => !path.endsWith('.deep.test.ts')),
@@ -123,10 +88,6 @@ const EXPECTED = {
     ),
     'test:policy': local('/policy/'),
   },
-}
-
-// Vitest packages: what each script's projects select from the same fixture tier.
-const VITEST_EXPECTED = {
   'media-decoder': {
     test: local('/unit/local/', '/policy/local/'),
     'test:unit': local('/unit/local/', '/policy/local/'),
@@ -141,7 +102,7 @@ const VITEST_EXPECTED = {
 for (const [pkg, scripts] of Object.entries(VITEST_EXPECTED)) {
   for (const [name, expected] of Object.entries(scripts)) {
     test(`${pkg} ${name} collects its projects' tests at any depth and nothing else`, () => {
-      const directory = tierFixture(false)
+      const directory = tierFixture(pkg === 'intake-server')
       const manifest = JSON.parse(readFileSync(join(root, pkg, 'package.json'), 'utf8'))
       const packages = new Map([
         [
@@ -160,15 +121,6 @@ for (const [pkg, scripts] of Object.entries(VITEST_EXPECTED)) {
 test('the collection check follows every package script the fixtures name', () => {
   assert.deepEqual(checkCollection().problems, [])
 })
-
-for (const [pkg, scripts] of Object.entries(EXPECTED)) {
-  for (const [name, expected] of Object.entries(scripts)) {
-    test(`${pkg} ${name} collects its tier's tests at any depth and nothing else`, () => {
-      const actual = collected(pkg, name)
-      assert.deepEqual(actual, [...expected].sort())
-    })
-  }
-}
 
 function intakeTier(tier) {
   const formerPg = new Set([

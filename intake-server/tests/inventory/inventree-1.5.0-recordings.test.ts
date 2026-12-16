@@ -1,4 +1,4 @@
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import {
@@ -13,7 +13,6 @@ import {
   sequences,
   type RecordedStep,
 } from '#test/support/inventree-recordings.ts'
-import { describe } from 'node:test'
 
 describe('inventree-1.5.0-recordings', () => {
   // Recorded replies from the local InvenTree 1.5.0 that the /4 executor and fake are built on.

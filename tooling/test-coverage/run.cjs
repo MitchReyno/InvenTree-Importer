@@ -212,7 +212,6 @@ function exitCode(results, { tolerateTestFailures }) {
 function runSuite(suite) {
   const { package: packageName, script } = SUITES[suite]
   rmSync(join(COVERAGE, suite), { recursive: true, force: true })
-  // Node's lcov reporter does not create its destination's directory.
   mkdirSync(join(COVERAGE, suite), { recursive: true })
   const run = spawnSync('pnpm', ['--filter', packageName, 'run', script], {
     cwd: ROOT,

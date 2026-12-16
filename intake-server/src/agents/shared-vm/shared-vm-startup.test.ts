@@ -1,5 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe, vi } from 'vitest'
 import assert from 'node:assert/strict'
 import { setTimeout as delay } from 'node:timers/promises'
 import { StartupGate } from '#/agents/shared-vm/startup-gate.ts'
@@ -8,7 +8,6 @@ import { memTotalBytes } from '#/agents/shared-vm/guest-memory.ts'
 import { EventEmitter } from 'node:events'
 import type { Socket } from 'node:net'
 import { LaneOffers, offerRoute, outdatedOfferRoute } from '#/agents/shared-vm/lane-offers.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -151,10 +150,10 @@ describe('shared-vm-startup', () => {
     offers.leave(codex)
   })
 
-  test('a relay closing before greeting counts as a failed start and holds all routes', (t) => {
+  test('a relay closing before greeting counts as a failed start and holds all routes', () => {
     const closedAt = 1_700_000_000_000
     let now = closedAt
-    t.mock.method(Date, 'now', () => now)
+    vi.spyOn(Date, 'now').mockImplementation(() => now)
     const offers = new LaneOffers(8, 30_000)
     const socket = fakeOffer(4)
     offers.add('claude:tools', socket)

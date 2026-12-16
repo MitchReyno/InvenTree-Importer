@@ -1,5 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm, readdir, chmod, writeFile, unlink, symlink } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -12,7 +12,6 @@ import {
   rememberAdmission,
   hasAdmission,
 } from '#/agents/session/session-admission.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

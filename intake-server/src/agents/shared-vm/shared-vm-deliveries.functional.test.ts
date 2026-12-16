@@ -1,6 +1,7 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import assert from 'node:assert/strict'
-import { test, type TestContext } from 'node:test'
+import { test, describe } from 'vitest'
+import { testCleanup, type TestHooks } from '@invimport/test-kit'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -13,7 +14,6 @@ import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
 import { AcceptedDeliveries } from './turns/native-turn.ts'
 import type { SessionTurn } from '#/agents/session/session-adapters.ts'
 import type { SessionDriverContext } from '#/agents/session/session-runner.service.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -29,13 +29,13 @@ describe('shared-vm-deliveries', () => {
   })
 
   /** The real coordinator with one paired guest connection, ready for a turn. */
-  async function pairedBridge(t: TestContext) {
+  async function pairedBridge(t: TestHooks) {
     const root = await mkdtemp(join(tmpdir(), 'bench-deliveries-'))
-    t.after(() => rm(root, { recursive: true, force: true }))
+    testCleanup(t).after(() => rm(root, { recursive: true, force: true }))
     await pairedCertificates(root)
     const port = await freePort()
     const bridge = await startSessionBridge(join(root, 'bench-coordinator'), port)
-    t.after(() => bridge.close())
+    testCleanup(t).after(() => bridge.close())
     // Greets once the turn starts it.
     const { greeted } = await offerGuest(t, { port, root }, 'claude-key', 'plain', {
       apiKeyProvider: 'claude',
@@ -64,7 +64,7 @@ describe('shared-vm-deliveries', () => {
   }
 
   /** A turn through the real coordinator, with the guest's frames scripted by `guest`. */
-  async function deliveryTurn(t: TestContext, guest: (frames: Frames) => Promise<void>) {
+  async function deliveryTurn(t: TestHooks, guest: (frames: Frames) => Promise<void>) {
     const { bridge, guest: greeted } = await pairedBridge(t)
     // Two lots' items, numbered 1 and 2 by the group's turn, then nothing more.
     const given = [1n, 2n]

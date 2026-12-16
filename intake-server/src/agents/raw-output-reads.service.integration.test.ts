@@ -1,5 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, type TestContext } from 'node:test'
+import { test, type TestContext, describe } from 'vitest'
+import { testCleanup } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -16,7 +17,6 @@ import { readRawOutputList, readRawOutputTurn } from '#/agents/raw-output-reads.
 import { RawOutputRecorder } from '#/agents/raw-output.ts'
 import { retainRawOutput } from '#/agents/raw-output-storage.service.ts'
 import { retainedSince } from '#/agents/raw-output.repository.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -25,7 +25,7 @@ describe('raw-output-reads', () => {
 
   async function fixtureFor(t: TestContext, options?: ProcessingFixtureOptions) {
     const fixture = await processingFixture(options)
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     return fixture
   }
 

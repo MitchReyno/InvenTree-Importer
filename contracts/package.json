@@ -14,10 +14,10 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "node --max-opt=1 --import tsx --import ../tooling/test-placement/guard.mjs --test-reporter=spec --test-reporter-destination=stdout ${TEST_JUNIT:+--test-reporter=junit --test-reporter-destination=$TEST_JUNIT} ${COVERAGE_DIR:+--experimental-test-coverage '--test-coverage-include=src/**' '--test-coverage-exclude=**/*.test.ts' --test-reporter=lcov --test-reporter-destination=$COVERAGE_DIR/contracts/lcov.info} --test 'tests/*/local/**/!(*.deep).test.ts'",
-    "test:deep": "node --max-opt=1 --import tsx --import ../tooling/test-placement/guard.mjs ${TEST_JUNIT:+--test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=$TEST_JUNIT} --test 'tests/*/local/**/*.deep.test.ts'",
-    "test:policy": "node --max-opt=1 --import tsx --import ../tooling/test-placement/guard.mjs --test 'tests/policy/**/*.test.ts'",
-    "test:unit": "node --max-opt=1 --import tsx --import ../tooling/test-placement/guard.mjs --test 'tests/unit/**/!(*.deep).test.ts' 'tests/policy/**/!(*.deep).test.ts' 'tests/contract/**/!(*.deep).test.ts'",
+    "test": "vitest run --project unit --project policy --project contract --project integration ${COVERAGE_DIR:+--coverage --coverage.reportsDirectory=$COVERAGE_DIR/contracts}",
+    "test:deep": "vitest run --project deep",
+    "test:policy": "vitest run --project policy --passWithNoTests",
+    "test:unit": "vitest run --project unit --project policy --project contract",
     "generate": "node scripts/generate.cjs",
     "check:generated": "node scripts/generate.cjs --check"
   },
@@ -29,7 +29,6 @@
   },
   "devDependencies": {
     "@types/node": "24.19.2",
-    "tsx": "4.23.15",
     "typescript": "6.0.3",
     "@invimport/openapi-generator": "workspace:*"
   }

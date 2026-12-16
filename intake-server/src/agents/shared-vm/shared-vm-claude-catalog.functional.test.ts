@@ -1,7 +1,7 @@
+import { captureLogs } from '#test/support/logs.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
-import { discardLog } from '#/events/log.ts'
-import { test, type TestContext } from 'node:test'
-import { recordingLog, type EventLog } from '#/events/log.ts'
+import { test, describe } from 'vitest'
+import { testCleanup, type TestHooks } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -21,7 +21,6 @@ import {
   serveModelCatalog,
   type GuestCatalogReader,
 } from '#/agents/shared-vm/model-catalog.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -82,9 +81,9 @@ describe('shared-vm-claude-catalog', () => {
 
   const json = (status: number, body: unknown) => () => Response.json(body, { status })
 
-  async function tokens(t: TestContext) {
+  async function tokens(t: TestHooks) {
     const root = await mkdtemp(join(tmpdir(), 'claude-catalog-'))
-    t.after(() => rm(root, { recursive: true, force: true }))
+    testCleanup(t).after(() => rm(root, { recursive: true, force: true }))
     return new VersionStore(join(root, 'claude-versions', 'token'))
   }
 
@@ -263,25 +262,23 @@ describe('shared-vm-claude-catalog', () => {
    * A catalogue endpoint serving `reader`, and the paired coordinator's side of one connection to
    * it, driven by the test. `close` ends the connection, which the endpoint's cleanup waits for.
    */
-  async function pairedCatalog(t: TestContext, reader: GuestCatalogReader, log?: EventLog) {
+  async function pairedCatalog(t: TestHooks, reader: GuestCatalogReader) {
     const root = await mkdtemp(join(tmpdir(), 'catalog-endpoint-'))
-    t.after(() => rm(root, { recursive: true, force: true }))
+    testCleanup(t).after(() => rm(root, { recursive: true, force: true }))
     await pairedCertificates(root)
     const socketPath = join(root, 'catalog.sock')
     const endpoint = await serveModelCatalog({
-      log: discardLog(),
       provider: 'claude',
       pairing: await pairing(join(root, 'bench-guest')),
       socketPath,
       reader,
-      ...(log ? { log } : {}),
     })
-    t.after(() => new Promise<void>((resolve) => endpoint.close(() => resolve())))
+    testCleanup(t).after(() => new Promise<void>((resolve) => endpoint.close(() => resolve())))
     const coordinator = createTlsServer({
       ...(await pairing(join(root, 'bench-coordinator'))),
       requestCert: true,
     })
-    t.after(() => coordinator.close())
+    testCleanup(t).after(() => coordinator.close())
     coordinator.listen(0, '127.0.0.1')
     await once(coordinator, 'listening')
     const accepted = once(coordinator, 'secureConnection') as Promise<[TLSSocket]>
@@ -330,14 +327,14 @@ describe('shared-vm-claude-catalog', () => {
         return { versionId, source: 'api', cliVersion: null, raw: [] }
       },
     }
-    const log = recordingLog()
+    const log = captureLogs(t)
     const request = {
       catalog: 'read',
       within_ms: 5000,
       method: 'subscription',
       version_id: versionId,
     }
-    const client = await pairedCatalog(t, reader, log)
+    const client = await pairedCatalog(t, reader)
     try {
       assert.deepEqual(await client.ask(request), { model_catalog_failure: 'unavailable' })
       // A provider's own answer is a code it already names; only the unexpected one is recorded.
@@ -373,14 +370,14 @@ describe('shared-vm-claude-catalog', () => {
         { status: 200 },
       )
     const { fetcher } = scriptedFetch([reset, json(401, refusal('Invalid bearer token'))])
-    const log = recordingLog()
+    const log = captureLogs(t)
     const request = {
       catalog: 'read',
       within_ms: 5000,
       method: 'subscription',
       version_id: versionId,
     }
-    const client = await pairedCatalog(t, claudeCatalogReader(store, fetcher), log)
+    const client = await pairedCatalog(t, claudeCatalogReader(store, fetcher))
     try {
       assert.deepEqual(await client.ask(request), { model_catalog_failure: 'unavailable' })
       assert.deepEqual(await client.ask(request), { model_catalog_failure: 'signed_out' })

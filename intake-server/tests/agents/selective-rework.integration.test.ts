@@ -1,12 +1,10 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { formedBatch, photoWithNote } from '#test/support/lot-pipeline.ts'
 import { transaction } from '#/db/database.ts'
 import { triggerExamine } from '#/processing/examine-trigger.service.ts'
 import { queueSessionResume, runSessionTurn } from '#/agents/session/session-runner.service.ts'
-import { discardLog } from '#/events/log.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -227,7 +225,6 @@ describe('selective-rework', () => {
 
     const back = await photoWithNote(formed.fixture, formed.batchId, 'Reel back', 'LED 0603 red')
     await triggerExamine(formed.fixture.writer.pool, formed.fixture.config, {
-      log: discardLog(),
       quietMs: 0,
     })
     await transaction(formed.fixture.runner.pool, (client) =>

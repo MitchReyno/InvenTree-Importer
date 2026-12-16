@@ -1,4 +1,4 @@
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import {
   jsonStringBytes,
@@ -6,7 +6,6 @@ import {
   storedSuffixStart,
   storedTextBytes,
 } from '@invimport/contracts'
-import { describe } from 'node:test'
 
 describe('raw-output-serialize', () => {
   /** A seeded generator, so a failure names the input that caused it. */

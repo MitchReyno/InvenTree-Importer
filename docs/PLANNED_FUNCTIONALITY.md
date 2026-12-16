@@ -646,7 +646,7 @@ Sweep the backend, frontend, contracts, scripts and skills for unused legacy cod
 - Change: `remove-unused-legacy-code`
 - Status: Proposed
 - Size: Unknown
-- Prerequisites: Unknown — not assessed. Running it after BI-008's styling uplift (PR-K), which retires the legacy UI primitives itself, would avoid overlapping that work. From BI-055: `withLegacyClock` and `legacyClockOption` in `intake-server/tests/support/clocks.ts`, and their uses in the files the VM smoke tests mount, go once no smoke-tested app image predates #919.
+- Prerequisites: Unknown — not assessed. Running it after BI-008's styling uplift (PR-K), which retires the legacy UI primitives itself, would avoid overlapping that work.
 - OpenSpec: [remove-unused-legacy-code](../openspec/changes/remove-unused-legacy-code/)
 
 #### BI-063 — Large source folders grouped into subfolders
@@ -661,13 +661,13 @@ Several source folders hold 50 to 125 files directly, which makes one feature's 
 
 #### BI-064 — Node packages' tests on Vitest
 
-The intake server, contracts, media decoder and test kit run their tests on Node's built-in runner, while the frontend uses Vitest, so mocking, fake timers, the placement guard and the CI reports exist twice. This change moves those four packages to Vitest with assertions unchanged. A trial on 2026-12-15 converted 153 files, all passing, and ran the intake unit files in 31–39 s against 48–65 s. The nine tests that run inside app images stay on the built-in runner.
+The intake server, contracts, media decoder and test kit ran their tests on Node's built-in runner, while the frontend used Vitest, so mocking, fake timers, the placement guard and the CI reports existed twice. This change moves those four packages to Vitest with assertions unchanged. A trial on 2026-12-15 converted 153 files, all passing, and ran the intake unit files in 31–39 s against 48–65 s. The nine tests that run inside app images stay on the built-in runner.
 
 - Change: `node-tests-on-vitest`
-- Status: Planned
+- Status: Done — the plan merged in #909. PR-A (#921) added the shared runner, guard, launcher and codemod and moved the test kit and the media decoder; PR-B (#936) moved contracts; PR-C (#944), PR-D (#950) and PR-E (#955) moved the intake server's unit and policy, integration and functional tests, each with its case list equal to the base's (compared locally for PR-C and from CI reports for PR-D and PR-E); PR-F (#959) removed the codemod and the leftover built-in-runner tooling. The nine tests that run inside app images and one test-kit file stay on the built-in runner.
 - Size: L — about 450 test files by codemod, 11 by hand, and the CI shard, report, budget and coverage tooling.
 - Prerequisites: None for the shared pieces and small packages. The intake-server work follows the archive of [BI-052](../openspec/changes/archive/2026-12-15-intake-services-and-repositories/), the intake moves of [BI-063](../openspec/changes/archive/2026-12-15-group-source-folders/) and the test changes of [BI-055](../openspec/changes/archive/2026-12-15-inject-the-clock/).
-- OpenSpec: [node-tests-on-vitest](../openspec/changes/node-tests-on-vitest/)
+- OpenSpec: [node-tests-on-vitest](../openspec/changes/archive/2026-12-16-node-tests-on-vitest/)
 
 ### Unassessed
 
@@ -703,12 +703,12 @@ Fifty-three intake-server files, 27 of them in `agents`, read the time directly 
 
 #### BI-062 — Monotonic deadlines and timers on the clock
 
-Fifty-five intake-server deadlines are measured on the wall clock, so a clock step can stretch or cut a wait; #481 is one of them. BI-055 injects every time read but leaves each on the clock it uses, and leaves timers on the real timer functions, so a manual clock controls readings and not when timers fire. This item moves deadlines to the monotonic reading and the timers that enforce them onto the injected clock, one budget at a time. Its README lists what BI-055's plan review found about the sites: readings with two consumers, wall expiries that are also gates, values that outlive the process, integer-only interfaces and timer reference behaviour.
+Fifty-five intake-server deadlines are measured on the wall clock, so a clock step can stretch or cut a wait; #481 is one of them. BI-055 injects every time read but leaves each on the clock it uses, and leaves timers on the real timer functions, so a manual clock controls readings and not when timers fire. This item extends `Clock.after` with `{ unref }` and `sleep`/`every`/`timeoutSignal` helpers, adds an ESLint timer rule with an independent shrinking `legacyTimers` list, moves deadlines to the monotonic reading and timers onto `clock` one budget at a time, and accelerates the five slowest timer-bound tests (three `allow.json` unit files plus `concurrent-relay-turns` and `stale-slots`).
 
 - Change: `monotonic-deadlines-and-clock-timers`
-- Status: Proposed — deferred from BI-055's plan review by Mitch on 2026-12-14; planned in full when picked up.
-- Size: Unknown — 55 wall-clock deadline reads and about twenty files with a timer set from a deadline on 2026-12-14.
-- Prerequisites: [BI-055](../openspec/changes/archive/2026-12-15-inject-the-clock/), satisfied.
+- Status: Planned — proposal, design and tasks ready on `docs/monotonic-deadlines-and-clock-timers-plan`.
+- Size: L — 58 `legacyTimers` files (65 global `setTimeout`, 26 `timers/promises` `delay`, 4 `setInterval`, 19 `AbortSignal.timeout`) plus 9 audited socket/server `.setTimeout` calls across 4 files (60 files total) and ~55 wall-clock deadline reads across `intake-server/src`, in seven delivery PRs (PR-A to PR-G) and an archive PR (PR-Z).
+- Prerequisites: [BI-055](../openspec/changes/archive/2026-12-15-inject-the-clock/), satisfied (archived in #935).
 - OpenSpec: [monotonic-deadlines-and-clock-timers](../openspec/changes/monotonic-deadlines-and-clock-timers/)
 
 #### BI-065 — Intake-server logging through Pino
@@ -716,7 +716,7 @@ Fifty-five intake-server deadlines are measured on the wall clock, so a clock st
 Writing a log line in the intake server means being handed a logger, which is a parameter in 68 source files, and declaring the event in a 115-entry catalogue first. About 15 functions default that parameter to a discard logger, so a forgotten argument loses the record silently. Any file instead imports one Pino logger and calls `log.warn({ …fields }, 'message')`, and each record written during a request carries its ID without anything being passed down. Redaction of auth tokens and keys by value, and bounded error records, stay. The custom logger, the catalogue and the Fastify adapter are removed.
 
 - Change: `log-through-pino`
-- Status: Planned — plan in review, with three decisions awaiting Mitch (timestamps, raw-output events in the web process, records with no event code).
+- Status: In progress — plan merged; PR-A (the logger module, Fastify, request context and the launcher), PR-B (the web process and its services), PR-C (media and processing) and PR-D (agents, the guest and raw-output events) are merged; PR-E (removing the passed-down loggers) is in review. Syncing the specs and archiving remain.
 - Size: L — one logger module, then a codemod over about 68 source files and the tests that build or pass a logger, in five PRs after the plan.
-- Prerequisites: The archive of [BI-055](../openspec/changes/archive/2026-12-15-inject-the-clock/) and the intake moves of [BI-063](../openspec/changes/archive/2026-12-15-group-source-folders/). Coordinates test wiring with [BI-064](../openspec/changes/node-tests-on-vitest/).
+- Prerequisites: The archive of [BI-055](../openspec/changes/archive/2026-12-15-inject-the-clock/) and the intake moves of [BI-063](../openspec/changes/archive/2026-12-15-group-source-folders/). Coordinates test wiring with [BI-064](../openspec/changes/archive/2026-12-16-node-tests-on-vitest/).
 - OpenSpec: [log-through-pino](../openspec/changes/log-through-pino/)
