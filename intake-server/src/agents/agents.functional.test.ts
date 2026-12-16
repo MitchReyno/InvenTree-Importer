@@ -169,7 +169,7 @@ describe('agents', () => {
   test('settings contracts and structured outcomes refuse credentials, missing models and ambiguous results', () => {
     validate('AgentSettings', unsavedAgentSettings())
     const { revision, ...fields } = unsavedAgentSettings()
-    const update = { ...fields, expected_revision: revision, save_id: randomUUID() }
+    const update = { ...fields, page_save: 1, expected_revision: revision, save_id: randomUUID() }
     validate('AgentSettingsUpdate', update)
     assert.throws(() =>
       validate('AgentSettingsUpdate', {
