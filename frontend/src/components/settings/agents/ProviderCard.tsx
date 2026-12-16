@@ -164,8 +164,14 @@ export function ProviderCard({
           <Button
             size="sm"
             variant="link"
-            disabled={checking}
-            onClick={onCheckAgain}
+            // Not `disabled`: a browser blurs a focused button it disables, and the focus is
+            // needed for the hand-off when the button goes.
+            aria-disabled={checking}
+            onClick={() => {
+              if (!checking) {
+                onCheckAgain()
+              }
+            }}
             onFocus={() => {
               checkHeld.current = true
             }}

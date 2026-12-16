@@ -610,9 +610,19 @@ describe('a provider card follows the sign-in method it shows', () => {
     const again = card.getByRole('button', { name: 'Check again' })
     again.focus()
 
-    api.providerStatus.mockResolvedValue(providerStatus({ credentials: versionsInUse('saved') }))
+    const fresh = deferred<ProviderStatusDto>()
+    api.providerStatus.mockReturnValue(fresh.promise)
     fireEvent.click(again)
 
+    // It stays focusable while its read runs, and a second press asks for nothing more.
+    await waitFor(() => expect(again).toHaveAttribute('aria-disabled', 'true'))
+    expect(again).toBeEnabled()
+    expect(again).toHaveFocus()
+    const asked = api.providerStatus.mock.calls.length
+    fireEvent.click(again)
+    expect(api.providerStatus).toHaveBeenCalledTimes(asked)
+
+    fresh.resolve(providerStatus({ credentials: versionsInUse('saved') }))
     await waitFor(() => expectCard('Claude', 'Key saved'))
     expect(card.getByRole('button', { name: 'About Claude’s sign-in' })).toHaveFocus()
   })

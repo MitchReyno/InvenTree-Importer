@@ -2145,3 +2145,12 @@ Impact check, before round 5: `keyPill` has one reader, `keyStatus`; the card's 
 
 Impact check, before round 6: the effect reads `failed` only and acts once per disappearance; a button that loses focus normally clears the mark on blur, so a later recovery moves no focus. `FieldProblem`'s anchor id is unchanged, so "Show first problem" still scrolls to it.
 
+**PR-D2b1 review round 6 (GPT-6.2-Sol, read-only, on `7b966cece`): changes requested.** One blocking finding and three minor ones.
+
+1. Pressing Enter on Check again disabled the focused button, which a browser blurs, so round 5's focus hand-off had nothing to move. Fixed: the button stays focusable with `aria-disabled` while its read runs and ignores a second press. The test now holds the read open and checks focus, the attribute and that a second press asks for nothing.
+2. (Minor, weak test) The model-list tests read the help button's `title`, not the opened panel. Not changed; `HelpButton.test.tsx` covers that the panel shows the same explanation.
+3. (Minor) The architecture overview described the card's old layout. Shortened to point at the four-row description.
+4. (Minor, pre-existing, out of scope) #402 again.
+
+Impact check, before round 7: `Button` styles `aria-disabled` as it does `disabled`; `checking` is true only while a Check again read is out, so the guard and the attribute cover the same span the `disabled` did.
+
