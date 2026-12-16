@@ -361,7 +361,7 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
 
 ## 8. Provider cards and credential dialogs
 
-- PR delivery: PR-D2, except "Off providers stay chosen until the operator changes them", delivered in PR-D1.
+- PR delivery: PR-D2b, except "Off providers stay chosen until the operator changes them", delivered in PR-D1. PR-D2 is delivered as three pull requests: PR-D2a makes `page_save` required (9.0); PR-D2b is this task, and turns credential changes on in a page save with their first caller; PR-D2c is the rest of task 9.
 
 - Outcome:
   - The cards follow S2/S3:
@@ -405,7 +405,7 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
 
 ## 9. Remove the immediate credential routes and update docs
 
-- PR delivery: PR-D2.
+- PR delivery: PR-D2c. PR-D2a delivers 9.0 first.
 
 - Outcome:
   - The intake's credential `save`, `remove` and `disconnect` routes are gone, along with the dialogs' own catalogue marking (`afterSignInChange`). A Codex status poll completes into a hold, never into place.
@@ -428,6 +428,7 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
 
 - Risks and decisions: None.
 
+- [x] 9.0 (PR-D2a) Make `page_save` required in `AgentSettingsUpdate`, so every save checks the exact revision and the whole page. `credential_changes_disabled` stays until PR-D2b. Update the intake tests that saved an unmarked or invalid page.
 - [ ] 9.1 List every caller of the routes and actions being removed.
 - [ ] 9.2 RED: add the removal tests.
 - [ ] 9.3 GREEN: remove the routes, commands and callers, and update docs.

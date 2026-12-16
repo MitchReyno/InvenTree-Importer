@@ -36,6 +36,7 @@ describe('agent-effort', () => {
     save_id: string = randomUUID(),
   ): AgentSettingsUpdateDto {
     return {
+      page_save: 1,
       expected_revision,
       save_id,
       providers: {
@@ -118,7 +119,7 @@ describe('agent-effort', () => {
     try {
       const first = withEfforts('0')
       const saved = await saveAgentSettings(fixture.api.pool, fixture.config, first)
-      const { expected_revision: _revision, save_id: _saveId, ...fields } = first
+      const { page_save: _page, expected_revision: _revision, save_id: _saveId, ...fields } = first
       assert.deepEqual(saved, { revision: '1', ...fields })
       assert.deepEqual(await readAgentSettings(fixture.api.pool, fixture.config), saved)
       const stored = await fixture.db.pool.query<{ provider: string; default_effort: string }>(
@@ -141,7 +142,12 @@ describe('agent-effort', () => {
       })
       // Default clears a saved effort.
       const cleared = await saveAgentSettings(fixture.api.pool, fixture.config, withoutEfforts('1'))
-      const { expected_revision: _next, save_id: _nextId, ...clearedFields } = withoutEfforts('1')
+      const {
+        page_save: _nextPage,
+        expected_revision: _next,
+        save_id: _nextId,
+        ...clearedFields
+      } = withoutEfforts('1')
       assert.deepEqual(cleared, { revision: '2', ...clearedFields })
       const nulls = await fixture.db.pool.query(
         'SELECT 1 FROM agent_provider_settings WHERE default_effort IS NOT NULL',

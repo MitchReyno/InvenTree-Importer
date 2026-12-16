@@ -20,7 +20,12 @@ const fields: Omit<AgentSettingsDto, 'revision'> = {
   auto_tags_default: false,
   web: { public_pages: true, prefer_datasheets: true },
 }
-const update: AgentSettingsUpdateDto = { ...fields, expected_revision: '4', save_id: saveId }
+const update: AgentSettingsUpdateDto = {
+  ...fields,
+  page_save: 1,
+  expected_revision: '4',
+  save_id: saveId,
+}
 
 function json(value: unknown, status = 200) {
   return new Response(JSON.stringify(value), {
@@ -122,6 +127,14 @@ test('a selection seals an effort or none, and an effort of the wrong shape is r
   }
 })
 
+test('a settings update is marked as a whole-page save, and any other marking is refused', () => {
+  validate('AgentSettingsUpdate', update)
+  const { page_save: _page, ...unmarked } = update
+  for (const body of [unmarked, { ...update, page_save: 2 }, { ...update, page_save: true }]) {
+    assert.throws(() => validate('AgentSettingsUpdate', body), { message: 'invalid_contract' })
+  }
+})
+
 test('settings with step and provider efforts round-trip, and a bad effort is refused before sending', async () => {
   const withEfforts: AgentSettingsUpdateDto = {
     ...update,
@@ -134,7 +147,7 @@ test('settings with step and provider efforts round-trip, and a bad effort is re
       images: { provider: 'claude', model: 'claude-sonnet-5' },
     },
   }
-  const { expected_revision: _revision, save_id: _saveId, ...saved } = withEfforts
+  const { page_save: _page, expected_revision: _revision, save_id: _saveId, ...saved } = withEfforts
   const { sent, client } = clientAnswering(() => json({ ...saved, revision: '5' }))
   assert.deepEqual(await client.saveSettings(withEfforts), { ...saved, revision: '5' })
   assert.deepEqual(sent, [withEfforts])

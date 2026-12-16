@@ -37385,7 +37385,7 @@ export interface components {
         };
         AgentSettingsUpdate: {
             /** @constant */
-            page_save?: 1;
+            page_save: 1;
             credentials?: {
                 claude?: {
                     subscription?: {

@@ -1,9 +1,9 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { test, describe } from 'vitest'
-import { randomUUID } from 'node:crypto'
 import { saveAgentSettings, unsavedAgentSettings } from '#/agents/settings.service.ts'
 import assert from 'node:assert/strict'
 import { processingFixture } from '#test/support/processing.ts'
+import { singleProvider } from '#test/support/agent-settings.ts'
 import { seedPhoto } from '#test/support/sessions.ts'
 import { triggerExamine } from '#/processing/examine-trigger.service.ts'
 
@@ -254,12 +254,15 @@ describe('examine-trigger', () => {
         [],
       )
       // A settings save, such as a shorter description style, makes the batch eligible again.
-      const { revision, ...fields } = unsavedAgentSettings()
-      await saveAgentSettings(fixture.api.pool, fixture.config, {
-        ...fields,
-        expected_revision: revision,
-        save_id: randomUUID(),
-      })
+      const { revision } = unsavedAgentSettings()
+      await saveAgentSettings(
+        fixture.api.pool,
+        fixture.config,
+        singleProvider({
+          expected_revision: revision,
+          selection: { provider: 'claude', authentication: 'api_key', model: 'claude-sonnet-5-5' },
+        }),
+      )
       assert.deepEqual(
         (
           await triggerExamine(fixture.writer.pool, fixture.config, {
