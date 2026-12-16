@@ -357,7 +357,7 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
 - [x] 7.2 RED: add the failing page-level tests.
 - [x] 7.3 GREEN: implement the page form, bar, refusal marks, rebase, outcome states and leave prompt, and remove the queue and autosave status.
 - [x] 7.4 Refactor the subsection components to read and write the page form through named fields.
-- [ ] 7.5 Run the checks above, and record results and limits in the PR description.
+- [x] 7.5 Run the checks above, and record results and limits in the PR description.
 
 ## 8. Provider cards and credential dialogs
 

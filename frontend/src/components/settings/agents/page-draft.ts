@@ -344,6 +344,7 @@ export function rebaseDraft(
   sent: SettingsFields = base,
 ) {
   const draft = draftFields(values)
+  // TODO(#964): a value the operator chose that equals `base` and `sent` is not kept as theirs.
   const edited = FIELD_KEYS.filter(
     (key) => !sameField(draft, base, key) || !sameField(draft, sent, key),
   )

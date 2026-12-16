@@ -97,6 +97,7 @@ function fieldsOf(settings: AgentSettingsDto): SettingsFields {
  * attempt had no answer, so only an answer that looked up its receipt settles it.
  */
 function refusal(caught: unknown, resend: boolean): Sent {
+  // TODO(#966): a save the write gate blocks before it is sent reads here as a lost answer.
   // Sent before a restore: its outcome on the earlier history can't be read from the new one.
   if (caught instanceof HistoryChanged) {
     return { kind: 'unprovable' }
@@ -218,6 +219,7 @@ export function useAgentsPage({
       ]
 
   function confirmLeave() {
+    // TODO(#968): a Back between subsections while the prompt is open drops this departure.
     return new Promise<boolean | 'stay'>((resolve) => {
       departure.current = resolve
       setLeaving({
@@ -245,6 +247,7 @@ export function useAgentsPage({
     }
 
     return {
+      // TODO(#965): a replay's receipt confirms the save before its read ends; this still says unknown.
       sent: appliedUnread ? 'applied' : 'unknown',
       count: changesSince(values, frozen.values).length,
       answer,
@@ -411,6 +414,7 @@ export function useAgentsPage({
     unrebased.current = null
     setConflictUnread(false)
     publish(settings)
+    // TODO(#967): on an unconfirmed Reload these are the attempted changes, not what was saved.
     onSaved(sent.changes)
     setAnnounced(confirmed)
     if (confirmed) {

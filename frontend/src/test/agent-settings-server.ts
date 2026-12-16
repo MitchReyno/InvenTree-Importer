@@ -42,6 +42,7 @@ const ALL_PRESENT: CredentialFacts = { presence: () => 'present', hold: () => 'h
  * revision is a conflict, and a page that fails the shared page check is refused with its problems
  * (`validatePage` in `agent-page.service.ts`), after the revision is checked.
  */
+// TODO(#969): payload comparison, pruning and credential saves differ from the server's.
 export function agentSettingsServer(initial: AgentSettingsDto) {
   let saved = initial
   let facts = ALL_PRESENT
