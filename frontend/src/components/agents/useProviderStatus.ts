@@ -8,12 +8,9 @@ import {
 } from '@tanstack/react-query'
 import type {
   AgentProviderId,
-  ProviderCheckDto,
-  ProviderCheckResultDto,
   ProviderSignInFailuresDto,
   ProviderStatusDto,
 } from '@invimport/contracts'
-import { IntakeRequestError } from '@invimport/contracts/client'
 import { useServerScope } from '#/context'
 import { serverQueryKey } from '#/queries/scope'
 import {
@@ -64,14 +61,7 @@ export type KeyCardStatus = {
   refusedAt: string | null
 }
 
-/** The sign-in a card shows, which Check again asks the agent VM about. */
-export type CheckTarget = { provider: AgentProviderId; authentication: Authentication }
-
-type Authentication = ProviderCheckDto['authentication']
-
 type KnownState = Exclude<ProviderState, 'unknown'>
-
-type CheckProvider = NonNullable<StatusSource['checkProvider']>
 
 /**
  * A sign-in change the card shows until the run of reads its own fresh read starts has an
@@ -98,11 +88,6 @@ type StatusSource = {
     refresh?: boolean
     credentials?: boolean
   }) => Promise<ProviderStatusDto>
-  /** Checks one credential version with its provider; absent where a caller only reads. */
-  checkProvider?: (
-    provider: AgentProviderId,
-    check: ProviderCheckDto,
-  ) => Promise<ProviderCheckResultDto>
   /** The last-session lines from stored state alone, so live updates can refresh them. */
   signInFailures?: () => Promise<ProviderSignInFailuresDto>
 }
@@ -154,7 +139,7 @@ async function readStatus(
 ): Promise<StatusRead> {
   const asked = { at: Date.now(), monotonic: performance.now(), freshAt }
   const refresh = freshAt !== undefined
-  // The credentials in use come with every read, so a card can name the version it shows.
+  // The credentials in use come with every read, so a card can show its API key's status.
   const options = refresh ? { refresh: true, credentials: true } : { credentials: true }
   const status = await client.providerStatus(options)
   return { status, requestedAt: asked.at, run: runFor(status, previous, asked) }
@@ -208,8 +193,6 @@ export function useProviderStatus(client: StatusSource) {
     retry: false,
   })
   const [checking, setChecking] = useState(false)
-  // The provider whose last Check again the server couldn't carry out.
-  const [checkRefused, setCheckRefused] = useState<AgentProviderId>()
 
   /** The newest fresh read asked for. */
   function latestFresh() {
@@ -394,43 +377,10 @@ export function useProviderStatus(client: StatusSource) {
     }
   }
 
-  /** The credential version in use for a sign-in, when the last read named one. */
-  function versionInUse({ provider, authentication }: CheckTarget) {
-    const inUse = query.data?.status.credentials?.[provider]
-    const version = authentication === 'api_key' ? inUse?.api_key.version_id : inUse?.subscription
-    return version ?? undefined
-  }
-
-  /**
-   * Asks the VM to check the version a card shows with its provider, then reads the status. A
-   * version another tab's save replaced since is not checked: the read shows the one in use now.
-   */
-  async function checkVersion(target: CheckTarget, version: string, check: CheckProvider) {
-    try {
-      await check(target.provider, { authentication: target.authentication, version_id: version })
-    } catch (error) {
-      const replaced = error instanceof IntakeRequestError && error.code === 'credential_changed'
-      if (!replaced) {
-        setCheckRefused(target.provider)
-      }
-    }
-    await query.refetch()
-  }
-
-  /**
-   * Check again, for the sign-in a card shows. Without a version in use to name, it is a fresh
-   * read, then the reads until the VM's check lands.
-   */
-  async function checkAgain(target?: CheckTarget) {
+  /** Check again: a fresh read, then the reads until the VM's check lands. */
+  async function checkAgain() {
     setChecking(true)
-    setCheckRefused(undefined)
     try {
-      const version = target && versionInUse(target)
-      if (target && version && client.checkProvider) {
-        await checkVersion(target, version, client.checkProvider)
-        return
-      }
-      // A sign-in with no version in use has nothing to name; the status read's refresh checks it.
       await readAfresh(nextFresh())
     } finally {
       setChecking(false)
@@ -567,9 +517,7 @@ export function useProviderStatus(client: StatusSource) {
     claude: cardStatus('claude'),
     codex: cardStatus('codex'),
     keys: { claude: keyStatus('claude'), codex: keyStatus('codex') },
-    checking,
-    /** The provider whose last Check again couldn't be carried out. */
-    checkRefused,
+    checking: checking && fetching,
     checkAgain,
     signInChanged,
   }

@@ -2044,13 +2044,13 @@ Open items: #972.
 
 **PR-D2b split (2026-12-17).** Task 8 is delivered as two pull requests, for the same reason PR-D2 was split: each is reviewable on its own.
 
-- PR-D2b1: the provider card. Four fixed rows (header with the pill and the On switch; sign-in method; credential; default model and effort), detail behind help buttons, the pill and the row's notes following the sign-in method the card shows, and Check again through `POST /api/v1/agents/providers/{provider}/check` with that method and its version in use.
-- PR-D2b2: the dialogs on holds, the API key dialogs, Sign out, the pending-change text, the server taking `credentials` in a page save, the browser's last calls to today's commands, and task 8.0a.
+- PR-D2b1: the provider card. Four fixed rows (header with the pill and the On switch; sign-in method; credential; default model and effort), detail behind help buttons, the pill and the row's notes following the sign-in method the card shows, and Check again shown only on a failed check. (Check again by method and version was built here first and moved to PR-D2b2 after review round 2; see that round.)
+- PR-D2b2: the dialogs on holds, Check again by method and version, the API key dialogs, Sign out, the pending-change text, the server taking `credentials` in a page save, the browser's last calls to today's commands, and task 8.0a.
 
 What PR-D2b1 leaves as it is, until PR-D2b2:
 
 - The credential button still opens today's subscription dialogs, which apply at once. It shows only while the card's method is Subscription. With API key chosen the row has no button; the sign-in help button says where the key is set.
-- A sign-in change made in those dialogs still asks for a fresh status read (`refresh=true`). Check again does too when no version is in use for the method it checks, which is every credential today's dialogs saved: they move the guest's default and write no in-use row, so the status names no version for them. Once PR-D2b2's page saves write those rows, Check again names the version.
+- A sign-in change made in those dialogs still asks for a fresh status read (`refresh=true`), and so does Check again, with its provider-only list refresh, as before.
 
 Departures from the S2 board in PR-D2b1, each because S3 replaced the rule or the contract cannot carry it:
 
@@ -2090,4 +2090,21 @@ Impact check of these fixes, before round 2:
 - The header change moves nothing between rows; the pill's id stays on its wrapper, which the card's `aria-describedby` names, so a cut pill is still read in full.
 - `failedAt` hidden on API key: the readiness strip and the session list read the failure elsewhere and are unchanged.
 - Tried to break the fixes: the failed read followed by a slow one with the dialog's change (tested); switching to API key and back with a failed sign-in (tested); the longest pill at the narrowest side-by-side width (measured).
+
+**PR-D2b1 review round 2 (GPT-6.2-Sol, read-only, on `8fecc401c`): changes requested.** The round 1 fixes were confirmed. Seven new findings and two minor ones.
+
+Findings 1, 2, 3 and 5 are one class, which round 1's finding 2 also belonged to: the new version-bound Check again running beside today's fresh-read machinery. The POST also sent a provider-only list refresh (1); its follow-up read could be dropped for a dialog's fresh read already out (2); its in-flight guard was component state, so leaving and returning could send it twice (3); and its failure was kept by provider alone, so it followed the operator across methods (5). Two rounds running found this class, so the cases were not patched one at a time. The cause was removed: **Check again by method and version moves to PR-D2b2.** Two facts make that the right place. No operator can reach the path before PR-D2b2, because no in-use row exists until a page save may carry credentials. And three of the four cases come from the immediate dialogs' fresh read, which PR-D2b2 removes. PR-D2b1's Check again is again the fresh read it was on main. The rules the path must hold are written into design.md PM-7 for PR-D2b2. This was decided in the change, not by Mitch; it is raised in the PR body.
+
+4. An unknown key took "Checking…" from a Codex subscription check and hid Check again. Fixed: a subscription check says nothing of the key, so it reads "Key not checked".
+6. The model heading's warning could wrap under the label on a narrow card. Fixed: the label and help button keep their width and the warning is cut short on one line. Measured with a stand-in warning at 1440, 900, 660, 430 and 360 px: heading 22 px and equal card heights.
+7. `SignInTimes` and `ListWarning` shared the card's file. Fixed: `SignInTimes.tsx`; the warning is a value in the card.
+8. (Minor) The no-key fixture is now the absent-row form the server projects, citing `credential-status.service.ts`.
+9. (Minor, pre-existing, out of scope) The `shared-vm-execution` overlap with `catch-version-skew-early`: for PR-Z's sync.
+
+Impact check of these changes, before round 3:
+
+- Readers of the removed names: `rg "checkRefused|checkProvider|CheckTarget|versionInUse" frontend/src` finds nothing. `checkAgain()` has its one caller back in the form main has; `checking` is again the state and a read in flight.
+- `keyPill` readers: `keyStatus` only. "Key not checked" is tone `warn`, so Check again shows and asks for the fresh read; Codex's check then runs and the key is read again with it.
+- `ModelHead` holds the label, the help button and the warning only; `ModelEffortRow` sits outside it.
+- Not covered: at 320 px wide, below the narrowest width measured elsewhere, an unsaved mark on the sign-in row wraps it and that card is 15 px taller.
 

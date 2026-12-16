@@ -6,7 +6,6 @@ import {
   EventTime,
   HelpButton,
   Pill,
-  RelativeTime,
   SegmentedControl,
   Switch,
   useMinute,
@@ -21,6 +20,7 @@ import { ModelEffortRow } from './ModelEffortRow'
 import { FieldMark, FieldProblem } from './FieldMark'
 import { PROVIDER_LABEL } from './provider-form'
 import { SignInHelp } from './SignInHelp'
+import { SignInTimes } from './SignInTimes'
 
 const AUTHENTICATION = [
   { id: 'subscription', label: 'Subscription' },
@@ -28,6 +28,12 @@ const AUTHENTICATION = [
 ]
 
 type Authentication = 'api_key' | 'subscription'
+
+/** Said in view when the model list may not be the current sign-in's; the rest is in its help. */
+const LIST_WARNING: Partial<Record<ProviderCatalogView['state'], string>> = {
+  stale_sign_in: 'List from an earlier sign-in',
+  failed: 'Couldn’t read the list just now',
+}
 
 type Props = {
   provider: AgentProviderId
@@ -37,10 +43,7 @@ type Props = {
   keyStatus: KeyCardStatus
   /** Check again is running. */
   checking: boolean
-  /** The last Check again of this provider couldn't be carried out. */
-  checkRefused: boolean
-  /** Checks the sign-in method the card shows. */
-  onCheckAgain: (authentication: Authentication) => void
+  onCheckAgain: () => void
   /** The button that opens its subscription sign-in dialog. */
   credential: ReactNode
   /** Each provider's model list; this card's picker lists its own. */
@@ -61,7 +64,6 @@ export function ProviderCard({
   status,
   keyStatus,
   checking,
-  checkRefused,
   onCheckAgain,
   credential,
   catalogs,
@@ -77,6 +79,7 @@ export function ProviderCard({
   const pill = byKey ? keyStatus.pill : status.pill
   const failed = checkFailed(pill)
   const list = catalogs[provider]
+  const listWarning = LIST_WARNING[list.state]
 
   return (
     <Card role="group" aria-label={label} aria-describedby={statusId}>
@@ -138,18 +141,12 @@ export function ProviderCard({
       <CredentialRow role="group" aria-label={`${label} credential`}>
         {!byKey && credential}
         {failed && (
-          <Button
-            size="sm"
-            variant="link"
-            disabled={checking}
-            onClick={() => onCheckAgain(settings.authentication)}
-          >
+          <Button size="sm" variant="link" disabled={checking} onClick={onCheckAgain}>
             Check again
           </Button>
         )}
         <Notes>
           {!byKey && status.refreshing && <Note>Checking…</Note>}
-          {failed && checkRefused && <Warning>Couldn’t check just now</Warning>}
           {byKey && keyStatus.refusedAt && (
             <Warning>
               Refused · <EventTime at={keyStatus.refusedAt} />
@@ -172,7 +169,7 @@ export function ProviderCard({
             label={`About ${label}’s model list`}
             explanation={catalogLine(list, clock)}
           />
-          <ListWarning list={list} />
+          {listWarning && <ListWarning title={listWarning}>{listWarning}</ListWarning>}
         </ModelHead>
         <ModelEffortRow
           label="Default model"
@@ -212,45 +209,6 @@ export function ProviderCard({
       </Model>
     </Card>
   )
-}
-
-/** When the credential the card shows was saved and last checked, where the VM said. */
-function SignInTimes({ savedAt, checkedAt }: { savedAt: string | null; checkedAt: string | null }) {
-  const clock = useMinute()
-  if (!savedAt && !checkedAt) {
-    return null
-  }
-
-  // The VM's clock, or a minute tick still due, can put a check after the page's clock; it
-  // reads as just now rather than in the future.
-  const checked = checkedAt ? Date.parse(checkedAt) : Number.NaN
-  const now = Number.isNaN(checked) ? clock : Math.max(clock, checked)
-
-  return (
-    <Times>
-      {savedAt && (
-        <span>
-          Saved <EventTime at={savedAt} />
-        </span>
-      )}
-      {checkedAt && (
-        <span>
-          Checked <RelativeTime at={checkedAt} now={now} />
-        </span>
-      )}
-    </Times>
-  )
-}
-
-/** Says in view that the model list may not be the current sign-in's; the rest is in its help. */
-function ListWarning({ list }: { list: ProviderCatalogView }) {
-  if (list.state === 'stale_sign_in') {
-    return <Warning>List from an earlier sign-in</Warning>
-  }
-  if (list.state === 'failed') {
-    return <Warning>Couldn’t read the list just now</Warning>
-  }
-  return null
 }
 
 const Card = styled.div`
@@ -333,11 +291,17 @@ const Model = styled.div`
   max-width: 440px;
 `
 
+// The label and its help button keep their width; a warning beside them takes what is left.
 const ModelHead = styled.div`
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: ${space[3]};
+  width: 100%;
+  > :not(:last-child),
+  > :only-child {
+    flex: none;
+    white-space: nowrap;
+  }
 `
 
 const Note = styled.span`
@@ -350,8 +314,10 @@ const Warning = styled.span`
   color: ${color.warn};
 `
 
-const Times = styled.p`
-  display: flex;
-  flex-direction: column;
-  margin: ${space[2]} 0 0;
+// One line beside the heading at every width, cut short on a narrow card.
+const ListWarning = styled(Warning)`
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 `

@@ -98,7 +98,9 @@ export function keyPill(
   if (key.version_id === null) {
     return KEY_PILL.not_saved
   }
-  return provider.state === 'unknown' ? providerPill(provider) : KEY_NOT_CHECKED
+  // A check of the subscription sign-in says nothing of the key.
+  const reason = provider.state === 'unknown' && provider.reason !== 'checking'
+  return reason ? providerPill(provider) : KEY_NOT_CHECKED
 }
 
 /** Whether a pill reports a check that failed, where the card offers Check again. */

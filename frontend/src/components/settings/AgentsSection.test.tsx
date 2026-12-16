@@ -8,9 +8,6 @@ import type {
   AgentSessionListDto,
   AgentSettingsDto,
   AgentSettingsUpdateDto,
-  AgentProviderId,
-  ProviderCheckDto,
-  ProviderCheckResultDto,
   ProviderStatusDto,
 } from '@invimport/contracts'
 import { IntakeRequestError, type agentsClient } from '@invimport/contracts/client'
@@ -104,16 +101,6 @@ function client() {
     deliverInstructions: vi.fn(),
     providerStatus: vi.fn<(options?: { refresh?: boolean }) => Promise<ProviderStatusDto>>(
       async () => providerStatus(),
-    ),
-    checkProvider: vi.fn(
-      async (
-        provider: AgentProviderId,
-        check: ProviderCheckDto,
-      ): Promise<ProviderCheckResultDto> => ({
-        provider,
-        ...check,
-        result: 'accepted',
-      }),
     ),
     // The server answers each provider's list for its saved sign-in method.
     modelCatalog: vi.fn(async () => {
@@ -528,9 +515,15 @@ describe('provider cards read their sign-in status from the agent VM', () => {
 const TOKEN_VERSION = '81000000000040008000000000000001'
 const KEY_VERSION = '82000000000040008000000000000002'
 
-/** The versions in use on a VM profile: a Claude token and key, and nothing chosen for Codex. */
-function versionsInUse(key: 'saved' | 'refused'): NonNullable<ProviderStatusDto['credentials']> {
-  const none = { state: 'not_saved', version_id: null, saved_at: null, checked_at: null } as const
+/**
+ * The versions in use on a VM profile: a Claude token and key, and nothing chosen for Codex. With
+ * no row for a method the server answers `unknown` and no version
+ * (`intake-server/src/agents/credentials/credential-status.service.ts`, `project`).
+ */
+function versionsInUse(
+  key: 'saved' | 'refused' | 'unknown',
+): NonNullable<ProviderStatusDto['credentials']> {
+  const none = { state: 'unknown', version_id: null, saved_at: null, checked_at: null } as const
   return {
     claude: {
       subscription: TOKEN_VERSION,
@@ -538,7 +531,7 @@ function versionsInUse(key: 'saved' | 'refused'): NonNullable<ProviderStatusDto[
         state: key,
         version_id: KEY_VERSION,
         saved_at: CHECKED_AT,
-        checked_at: CHECKED_AT,
+        checked_at: key === 'unknown' ? null : CHECKED_AT,
       },
     },
     codex: { api_key: none },
@@ -580,52 +573,20 @@ describe('a provider card follows the sign-in method it shows', () => {
     expect(card.queryByRole('button', { name: 'Check again' })).not.toBeInTheDocument()
   })
 
-  test('Check again asks the VM about the method and version the card shows', async () => {
+  test('Check again on a key the VM couldn’t check asks for a fresh status read', async () => {
     const api = client()
-    const lost: ProviderStatusDto['claude'] = {
-      state: 'unknown',
-      reason: 'vm_unreachable',
-      last_sign_in_failure: null,
-    }
-    api.providerStatus.mockResolvedValue(
-      providerStatus({ claude: lost, credentials: versionsInUse('saved') }),
-    )
+    api.providerStatus.mockResolvedValue(providerStatus({ credentials: versionsInUse('unknown') }))
     await renderAgents(api)
-    await waitFor(() => expectCard('Claude', 'Can’t reach the agent VM'))
     const card = within(screen.getByRole('group', { name: 'Claude' }))
+    fireEvent.click(card.getByRole('button', { name: 'API key' }))
+    await waitFor(() => expectCard('Claude', 'Key not checked'))
 
     api.providerStatus.mockResolvedValue(providerStatus({ credentials: versionsInUse('saved') }))
     fireEvent.click(card.getByRole('button', { name: 'Check again' }))
 
-    await waitFor(() => expectCard('Claude', 'Token saved'))
-    expect(api.checkProvider).toHaveBeenCalledExactlyOnceWith('claude', {
-      authentication: 'subscription',
-      version_id: TOKEN_VERSION,
-    })
-    expect(refreshes(api)).toEqual([false, false])
-  })
-
-  test('a check that couldn’t be carried out says so on the credential row', async () => {
-    const api = client()
-    const lost: ProviderStatusDto['claude'] = {
-      state: 'unknown',
-      reason: 'vm_unreachable',
-      last_sign_in_failure: null,
-    }
-    api.providerStatus.mockResolvedValue(
-      providerStatus({ claude: lost, credentials: versionsInUse('saved') }),
-    )
-    api.checkProvider.mockRejectedValue(new IntakeRequestError(503, 'credential_unavailable'))
-    await renderAgents(api)
-    await waitFor(() => expectCard('Claude', 'Can’t reach the agent VM'))
-    const claude = within(screen.getByRole('group', { name: 'Claude' }))
-
-    fireEvent.click(claude.getByRole('button', { name: 'Check again' }))
-
-    expect(await claude.findByText('Couldn’t check just now')).toBeVisible()
-    expect(
-      within(screen.getByRole('group', { name: 'Codex' })).queryByText('Couldn’t check just now'),
-    ).not.toBeInTheDocument()
+    await waitFor(() => expectCard('Claude', 'Key saved'))
+    expect(refreshes(api)).toContain(true)
+    expect(card.queryByRole('button', { name: 'Check again' })).not.toBeInTheDocument()
   })
 
   test.each([

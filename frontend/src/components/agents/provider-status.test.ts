@@ -38,7 +38,7 @@ test('with no key in use there was nothing to check, so it reads as no key, not 
 
 test('a key in use the VM couldn’t check takes the provider’s reason, or says it wasn’t checked', () => {
   expect(keyPill(key('unknown'), unknown('vm_unreachable')).word).toBe('Can’t reach the agent VM')
-  expect(keyPill(key('unknown'), unknown('checking')).word).toBe('Checking…')
+  expect(keyPill(key('unknown'), unknown('checking')).word).toBe('Key not checked')
   expect(keyPill(key('unknown'), signedIn).word).toBe('Key not checked')
 })
 
@@ -49,10 +49,10 @@ test('a profile with no agent VM claims no key: it says the host’s key isn’t
   expect(checkFailed(pill)).toBe(false)
 })
 
-test('Check again is offered for a check that failed, never for a known answer or one still running', () => {
+test('Check again is offered for a key that wasn’t checked, never for a known answer', () => {
   expect(checkFailed(keyPill(key('unknown'), signedIn))).toBe(true)
   expect(checkFailed(keyPill(key('unknown'), unknown('vm_unreachable')))).toBe(true)
-  expect(checkFailed(keyPill(key('unknown'), unknown('checking')))).toBe(false)
+  expect(checkFailed(keyPill(key('unknown'), unknown('checking')))).toBe(true)
   expect(checkFailed(keyPill(key('refused'), signedIn))).toBe(false)
   expect(checkFailed(keyPill(key('saved'), signedIn))).toBe(false)
 })
