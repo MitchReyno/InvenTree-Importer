@@ -12,6 +12,7 @@ import { IntakeRequestError, type agentsClient } from '@invimport/contracts/clie
 import { HistoryChanged } from '#/lifecycle/write-gate'
 import { useMountedRef } from '#/lifecycle/useMountedRef'
 import { newestRevision } from '#/components/settings/newest-revision'
+import { releaseHold } from '#/components/agents/credential-release'
 import {
   changesSince,
   credentialKey,
@@ -150,8 +151,11 @@ type Options = {
   publish: (settings: AgentSettingsDto) => void
   /** A save was confirmed, or may have applied; `changes` names what it changed. */
   onSaved: (changes: readonly ChangeKey[]) => void
-  /** A save met newer settings while the draft changes a credential, which may be newer too. */
-  onCredentialConflict: () => void
+  /**
+   * A save met newer settings while the draft changes a credential, which may be newer too.
+   * Reads what is in use again; Save waits for the read to end, however it ends.
+   */
+  onCredentialConflict: () => Promise<unknown>
   /** Reports unsaved changes to the navigation guard, with how leaving asks about them. */
   onDirtyChange: (dirty: boolean, beforeLeave?: () => Promise<boolean | 'stay'>) => void
 }
@@ -210,6 +214,8 @@ export function useAgentsPage({
   // The versions this visit's saves named for credentials, in the order sent. A save known not
   // to have applied is forgotten.
   const [sentVersions, setSentVersions] = useState<readonly SentVersion[]>([])
+  // Reads of what is in use that a conflict started and that haven't ended.
+  const [inUseReads, setInUseReads] = useState(0)
   const latest = useRef({ base, frozen, onDirtyChange })
   useEffect(() => {
     latest.current = { base, frozen, onDirtyChange }
@@ -349,10 +355,7 @@ export function useAgentsPage({
 
       return
     }
-    void client
-      .releaseCredential({ idempotency_key: crypto.randomUUID(), hold_id: holdId })
-      // A hold that isn't released runs out by itself within the hour.
-      .catch(() => undefined)
+    void releaseHold(client, holdId)
   }
 
   /**
@@ -443,9 +446,7 @@ export function useAgentsPage({
       return
     }
     for (const holdId of waiting) {
-      void client
-        .releaseCredential({ idempotency_key: crypto.randomUUID(), hold_id: holdId })
-        .catch(() => undefined)
+      void releaseHold(client, holdId)
     }
   }
 
@@ -513,7 +514,10 @@ export function useAgentsPage({
     setConflictUnread(false)
     publish(newer)
     if (credentialDrafts(form.getValues()).length > 0) {
-      onCredentialConflict()
+      setInUseReads((reads) => reads + 1)
+      void onCredentialConflict()
+        .catch(() => undefined)
+        .finally(() => setInUseReads((reads) => reads - 1))
     }
     // Edits the newer settings already hold leave nothing to check or save.
     const left = pageChanges(rebased.values, fieldsOf(newer)).length > 0
@@ -610,7 +614,7 @@ export function useAgentsPage({
 
   /** Checks the page, then sends it once. A refused check sends nothing. */
   function save(draft: PageValues = form.getValues()) {
-    if (pending.current) {
+    if (pending.current || inUseReads > 0) {
       return
     }
     if (pageChanges(draft, saved).length === 0 && unrebased.current === null) {
@@ -720,6 +724,8 @@ export function useAgentsPage({
     /** Whether a save's outcome is still unknown, so no other save can be sent. */
     unsettled: frozen !== null || conflictUnread,
     busy: status.kind === 'saving',
+    /** A conflict's read of what is in use is still out, so the cards may not show it yet. */
+    readingInUse: inUseReads > 0,
     /** How many saves this visit confirmed, so the page can say so and take focus back. */
     savedTimes,
     edited,

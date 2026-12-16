@@ -7,6 +7,7 @@ import {
   notSentReason,
   refusalReason,
 } from './credential-failure'
+import { releaseHold } from './credential-release'
 
 type AgentsClient = ReturnType<typeof agentsClient>
 
@@ -37,8 +38,9 @@ export const BUSY_RETRY_MS = 2000
 export const BUSY_RETRIES = 15
 
 /**
- * A login whose ending the worker refused as busy for the whole wait, so the guest still has it
- * pending. The next start ends it first, since the guest refuses a start while it is pending.
+ * A login whose ending isn't confirmed: its cancel was refused or got no answer, or the worker
+ * stayed busy for the whole wait. The guest may still have it pending and refuses a start while
+ * it does, so the next start ends it first.
  */
 let unended: string | null = null
 
@@ -142,10 +144,7 @@ export function useChatGPTSignIn({ client, inDraft }: Options) {
     if (holdId === latest.current.inDraft) {
       return
     }
-    void latest.current.client
-      .releaseCredential({ idempotency_key: crypto.randomUUID(), hold_id: holdId })
-      // A hold that isn't released runs out by itself within the hour.
-      .catch(() => undefined)
+    void releaseHold(latest.current.client, holdId)
   }
 
   function readStatus(loginId: string) {
@@ -155,10 +154,7 @@ export function useChatGPTSignIn({ client, inDraft }: Options) {
     })
   }
 
-  /**
-   * Cancels a login. A cancel with no answer is left: the guest ends the login when its code
-   * expires. One the worker stayed too busy to take is kept for the next start to end.
-   */
+  /** Cancels a login. One not confirmed as cancelled is kept for the next start to end first. */
   async function cancelLogin(loginId: string) {
     try {
       await whenFree(() =>
@@ -168,10 +164,8 @@ export function useChatGPTSignIn({ client, inDraft }: Options) {
           login_id: loginId,
         }),
       )
-    } catch (error) {
-      if (refusedBusy(error)) {
-        unended = loginId
-      }
+    } catch {
+      unended = loginId
     }
   }
 
@@ -275,6 +269,10 @@ export function useChatGPTSignIn({ client, inDraft }: Options) {
           const left = unended
           unended = null
           await end(left)
+          if (starting.current !== mine) {
+            // Closed while the earlier login was being ended.
+            return null
+          }
         }
         const answer = await sendStart()
         const unseen =

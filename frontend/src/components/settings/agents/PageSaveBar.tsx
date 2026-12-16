@@ -44,7 +44,14 @@ export function PageSaveBar() {
     </Button>
   )
   const save = (
-    <Button variant="primary" disabled={busy} onClick={page.save}>
+    <Button
+      variant="primary"
+      disabled={busy}
+      // After a conflict, the cards mark a credential changed elsewhere only once this read lands.
+      disabledReason={page.readingInUse ? 'Reading which credentials are in use.' : undefined}
+      reasonDisplay="quiet"
+      onClick={page.save}
+    >
       Save changes
     </Button>
   )

@@ -3,6 +3,7 @@ import type { CredentialHoldDto } from '@invimport/contracts'
 import type { agentsClient } from '@invimport/contracts/client'
 import { checkProblem, checkRequest, shapeProblem, type PastedKind } from './credential-check'
 import { classifyCredentialFailure, keepsRequestKey } from './credential-failure'
+import { releaseHold } from './credential-release'
 
 type AgentsClient = ReturnType<typeof agentsClient>
 
@@ -48,10 +49,7 @@ export function useCredentialCheck({ client, kind, inDraft }: Options) {
     if (holdId === latest.current.inDraft) {
       return
     }
-    void latest.current.client
-      .releaseCredential({ idempotency_key: crypto.randomUUID(), hold_id: holdId })
-      // A hold that isn't released runs out by itself within the hour.
-      .catch(() => undefined)
+    void releaseHold(latest.current.client, holdId)
   }
 
   function dropOffered() {

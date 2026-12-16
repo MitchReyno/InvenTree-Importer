@@ -2305,3 +2305,34 @@ Impact check of the fixes, before review 5:
 - State. `unended` is set when an ending gives up on a busy worker, cleared when a start's entry takes it, and reset with the queue in tests. `out` holds a text from its send to its answer; `unanswered` from a failure that says nothing final until that text is checked again or the dialog closes.
 - Tried to break, by a test: Cancel then Get a new code with the worker busy for both calls, and busy past the whole wait; the button pressed before the first status read; text edited and put back with its check out, and with its check lost meanwhile; a save changing both providers; the note order with a conflict and an unsaved key; both dialog sequence tests at CI and deep counts.
 - Tried to break, by reading the code only: closing the dialog while an ending is waiting on a busy worker (the wait is in the queue, which outlives the dialog); two dialogs' endings left at once (the guest has one login, so one `unended` is enough); a status read failing after one that answered (`noVm` keeps the last answer); a status read that never answers (the button keeps waiting, and the card's status says why).
+
+### PR-D2b2 review 5 (7845f54fd) and impact before review 6 (2026-12-17)
+
+**The bar was restated for this round**, because four rounds had found 7, 5, 6 and 5 blocking findings. A finding blocks when an operator reaches it on an ordinary path: one tab, or two tabs each doing an ordinary thing in turn, with each request answered, refused, or one answer lost. A finding that loses or misstates what is saved blocks at any likelihood. A finding that needs two uncommon events to coincide is recorded as a limit and not fixed in this PR. The bar for the test model from round 4 stands.
+
+GPT-6.2-Sol, read-only: changes requested, five blocking findings on ordinary paths, three non-blocking. All five fixed.
+
+- **1. One refused or lost cancel left the sign-in stuck.** Round 4's fix kept a login for the next start only when the worker stayed busy. Any cancel not confirmed now does (`unended`): the next start's queue entry polls it and cancels it before starting. The reviewer judged the clean-up class still open at round 4's design, and it was: the rule is "an ending not confirmed is still owed", not "a busy ending is".
+- **2. After a conflict, Save was enabled before the cards could show a credential changed elsewhere.** The conflict's status read now returns its promise, and Save changes waits for it, with the reason as a tooltip. A read that fails ends the wait: the card then shows the failed status, and no mark can be derived.
+- **3. After a confirmed key save, the card still showed the old key's status.** The key's status now says "Checking…" while a save's fresh read is out, as the subscription's already did.
+- **4. A release the API couldn't take stranded a known hold.** All four release sites (both dialogs, and the page's Discard and deferred releases) go through `releaseHold`, which sends the same request again up to three times after no answer or a server failure.
+- **5. A status read the worker didn't answer chose the agent VM's dialog on a host profile.** `noVm` is known only from a read the worker answered, and the last answer stands through reads that say nothing.
+
+Non-blocking, done: a start's queue entry checks again that its dialog still wants it after ending a left login. Not done, recorded as limits in the PR body: a long save refusal can still be cut on a narrow card, and the help doesn't repeat it; cancelling shows "The sign-in was cancelled" before the ending is confirmed. The model's differences stay for the one Testing issue at merge.
+
+Tests, each fix reverted once and restored from a copy. All five fail when reverted:
+
+- Finding 1: `ChatGPTSignInDialog.test.tsx`, "a cancel the API refused leaves its login for the next start to end first".
+- Finding 2: `AgentsSection.test.tsx`, "after a conflict, Save waits for the read of which credentials are in use".
+- Finding 3: `AgentsSection.test.tsx`, "after a save that replaces a refused key, the card says Checking, not the old refusal".
+- Finding 4: `credential-release.test.ts` (new).
+- Finding 5: `AgentsSection.test.tsx`, "a worker that gave no status answer says nothing of the profile, so the button waits".
+
+Impact check of the fixes, before review 6:
+
+- Readers. `onCredentialConflict` now returns a promise: `AgentsSection` passes `providerStatus.reread`, which returns the refetch; the page sequence test passes a resolved one. `readingInUse` is read by `PageSaveBar`. `noVm` keeps its type. `releaseHold` replaces four inline calls; searched `releaseCredential(` under `frontend/src`: no other production caller.
+- Siblings. Save the rest calls `save`, which the same guard holds. Discard is not held: it sends nothing a card's mark would change. The subscription status already showed a pending change; the key status now follows the same rule through `changeShown`.
+- Order. A start's entry ends a left login, checks its dialog still wants the start, then starts. The conflict path publishes the newer settings and rebases as before; only Save's availability waits on the read.
+- State. `unended`: set by any cancel not confirmed and by an ending's poll the worker stayed too busy for; cleared when a start's entry takes it. `inUseReads`: a count, raised when a conflict starts its read and lowered when that read ends, either way. `knownNoVm`: set during render from a read the worker answered; never cleared.
+- Tried to break, by a test: a refused cancel then a new code; Save pressed while the conflict's read is out, then after; a save replacing a refused key with the fresh read still out; a release refused as unavailable, then lost, then taken, and one never taken; a status read with no worker answer.
+- Tried to break, by reading the code only: the conflict's read cancelled by a fresh read (the refetch promise still settles, so the count returns to zero); the page unmounted while that read is out (the count is set on an unmounted hook, which React ignores); a release retried after its dialog closed (the helper holds the client and the request, nothing of the dialog); two conflicts in a row (a count, not a flag).

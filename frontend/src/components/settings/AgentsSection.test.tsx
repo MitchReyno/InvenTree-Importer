@@ -1022,6 +1022,92 @@ describe('a credential a dialog checks waits in the page’s draft', () => {
     expect(send).not.toHaveBeenCalled()
   })
 
+  test('a worker that gave no status answer says nothing of the profile, so the button waits', async () => {
+    const noAnswer = {
+      state: 'unknown',
+      reason: 'worker_unavailable',
+      last_sign_in_failure: null,
+    } as const
+    const api = client()
+    api.providerStatus.mockResolvedValue(providerStatus({ claude: noAnswer, codex: noAnswer }))
+    await renderAgents(api)
+    const row = credentialRow('Claude')
+    await waitFor(() => expectCard('Claude', 'Session worker not answering'))
+    const button = row.getByRole('button', { name: 'Add subscription token…' })
+
+    expect(button).toHaveAccessibleDescription('Waiting for the sign-in status.')
+    fireEvent.click(button)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  test('after a conflict, Save waits for the read of which credentials are in use', async () => {
+    const api = client()
+    const inUse = versionsInUse('saved')
+    api.providerStatus.mockResolvedValue(providerStatus({ credentials: inUse }))
+    await renderAgents(api)
+    fireEvent.click(
+      within(screen.getByRole('group', { name: 'Claude' })).getByRole('button', {
+        name: 'API key',
+      }),
+    )
+    const row = credentialRow('Claude')
+    checks.push(held(1))
+    fireEvent.click(await row.findByRole('button', { name: 'Replace API key…' }))
+    await useKey(API_KEY)
+
+    // Another tab saved a key of its own; the read that would show it is still out.
+    const replaced = {
+      ...inUse,
+      claude: { ...inUse.claude, api_key: { ...inUse.claude.api_key, version_id: holdId(8) } },
+    }
+    const statusRead = deferred<ProviderStatusDto>()
+    api.providerStatus.mockReturnValue(statusRead.promise)
+    api.settings.mockResolvedValue({ ...bothOn, revision: '8' })
+    api.saveSettings.mockRejectedValueOnce(new IntakeRequestError(412, 'revision_conflict'))
+    await saved(() => expect(api.saveSettings).toHaveBeenCalledTimes(1))
+    const save = await saveBar().findByRole('button', { name: 'Save changes' })
+    await waitFor(() =>
+      expect(save).toHaveAccessibleDescription('Reading which credentials are in use.'),
+    )
+    fireEvent.click(save)
+    expect(api.saveSettings).toHaveBeenCalledTimes(1)
+
+    await act(async () => statusRead.resolve(providerStatus({ credentials: replaced })))
+    expect(await row.findByText('Changed in both places')).toBeVisible()
+    await waitFor(() => expect(save).not.toHaveAttribute('aria-disabled', 'true'))
+    fireEvent.click(save)
+    await waitFor(() => expect(api.saveSettings).toHaveBeenCalledTimes(2))
+  })
+
+  test('after a save that replaces a refused key, the card says Checking, not the old refusal', async () => {
+    const api = client()
+    api.providerStatus.mockResolvedValue(providerStatus({ credentials: versionsInUse('refused') }))
+    await renderAgents(api)
+    fireEvent.click(
+      within(screen.getByRole('group', { name: 'Claude' })).getByRole('button', {
+        name: 'API key',
+      }),
+    )
+    const row = credentialRow('Claude')
+    await waitFor(() => expectCard('Claude', 'Key rejected'))
+    checks.push(held(1))
+    fireEvent.click(row.getByRole('button', { name: 'Replace API key…' }))
+    await useKey(API_KEY)
+
+    // The read that follows the save is still out.
+    const afterSave = deferred<ProviderStatusDto>()
+    api.providerStatus.mockReturnValue(afterSave.promise)
+    await saved(() => expect(api.saveSettings).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(row.queryByText('New key · unsaved')).not.toBeInTheDocument())
+
+    expectCard('Claude', 'Checking…')
+    expect(row.queryByText(/^Refused ·/)).not.toBeInTheDocument()
+    await act(async () =>
+      afterSave.resolve(providerStatus({ credentials: versionsInUse('saved') })),
+    )
+    await waitFor(() => expectCard('Claude', 'Key saved'))
+  })
+
   test('the credential button waits for the status to say what kind of profile this is', async () => {
     const api = client()
     const firstRead = deferred<ProviderStatusDto>()

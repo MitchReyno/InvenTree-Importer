@@ -201,7 +201,7 @@ async function run(seed: number, steps: number) {
           queueMicrotask(() => act(() => hook.rerender({ loaded: settings })))
         },
         onSaved: () => {},
-        onCredentialConflict: () => {},
+        onCredentialConflict: () => Promise.resolve(),
         onDirtyChange: (value, beforeLeave) => {
           dirty = value
           leave = beforeLeave

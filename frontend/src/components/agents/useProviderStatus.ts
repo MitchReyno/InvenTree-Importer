@@ -215,6 +215,7 @@ export function useProviderStatus(client: StatusSource) {
     retry: false,
   })
   const [checking, setChecking] = useState(false)
+  const [knownNoVm, setKnownNoVm] = useState<boolean>()
 
   /** The newest fresh read asked for. */
   function latestFresh() {
@@ -540,7 +541,11 @@ export function useProviderStatus(client: StatusSource) {
   function keyStatus(provider: AgentProviderId): KeyCardStatus {
     const answer = read?.status[provider]
     const quiet = { savedAt: null, checkedAt: null, refusedAt: null }
-    // The read's own state alone: a change a subscription dialog confirmed says nothing of a key.
+    const change = changeShown(provider)
+    if (change && change.state === undefined) {
+      // A save changed this provider's credentials: the last read describes the key before it.
+      return { ...quiet, pill: checkingPill() }
+    }
     if (query.isError || !answer) {
       return { ...quiet, pill: query.isError && !fetching ? READ_FAILED : checkingPill() }
     }
@@ -576,6 +581,17 @@ export function useProviderStatus(client: StatusSource) {
   }
 
   const claude = read?.status.claude
+  // A worker that gave no answer says nothing of the profile; any other answer is the worker's.
+  const answered =
+    claude !== undefined && !(claude.state === 'unknown' && claude.reason === 'worker_unavailable')
+  const noVmNow = answered
+    ? claude.state === 'unknown' && claude.reason === 'not_configured'
+    : undefined
+  // The profile doesn't change while the server runs, so the last answer stands through reads
+  // that say nothing of it.
+  if (noVmNow !== undefined && noVmNow !== knownNoVm) {
+    setKnownNoVm(noVmNow)
+  }
 
   return {
     claude: cardStatus('claude'),
@@ -583,16 +599,16 @@ export function useProviderStatus(client: StatusSource) {
     keys: { claude: keyStatus('claude'), codex: keyStatus('codex') },
     inPlace: { claude: inPlace('claude'), codex: inPlace('codex') },
     /**
-     * This profile has no agent VM: its agents run on the host. Unknown until a status read has
-     * answered, and then kept from the last one that did.
+     * This profile has no agent VM: its agents run on the host. Unknown until the worker has
+     * answered a status read, and then kept from the last answer.
      */
-    noVm: claude ? claude.state === 'unknown' && claude.reason === 'not_configured' : undefined,
+    noVm: noVmNow ?? knownNoVm,
     checking: checking && fetching,
     checkAgain,
     signInChanged,
     credentialsSaved,
     /** Reads the status again, as its polling would, without marking anything as changed. */
-    reread: () => void query.refetch(),
+    reread: () => query.refetch(),
   }
 }
 
