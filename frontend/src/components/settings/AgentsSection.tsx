@@ -236,6 +236,7 @@ export function AgentsSection({
       client={client}
       loaded={shown}
       presence={PRESENCE_UNKNOWN}
+      inPlace={(provider, method) => providerStatus.inPlace[provider][method]}
       publish={publish}
       onSaved={readAfterSave}
       onCredentialConflict={providerStatus.reread}

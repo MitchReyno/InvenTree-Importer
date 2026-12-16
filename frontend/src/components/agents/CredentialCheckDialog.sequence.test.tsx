@@ -3,23 +3,16 @@ import { executedTuples, runs } from '@invimport/test-kit'
 import { useState } from 'react'
 import { expect, test, vi } from 'vitest'
 import type { CredentialHoldDto } from '@invimport/contracts'
-import {
-  apiError,
-  apiJson,
-  credentialClient,
-  held,
-  holdId,
-  HOLDS,
-  RELEASE,
-  sentCalls,
-} from '#/test/credential-api'
+import { credentialClient, HOLDS, RELEASE, sentCalls } from '#/test/credential-api'
+import { credentialVm, holdRouteReply } from '#/test/credential-vm'
 import { deferred } from '#/test/deferred'
 import { render } from '#/test/render'
 import { CredentialCheckDialog } from './CredentialCheckDialog'
 
 /*
  * Four rules, checked over random sequences of typing, checking, answers (accepted, refused,
- * lost before or after the agent VM held the key), using and closing:
+ * lost before or after the agent VM held the key), using and closing. The server is the shared
+ * model in `#/test/credential-vm`, which cites the intake-server code each answer follows.
  *
  * 1. The hold the dialog hands over was made for the text in the field when Use was pressed.
  * 2. Once the dialog has closed and every answer has landed, each hold whose answer reached the
@@ -46,10 +39,11 @@ function generator(seed: number) {
   }
 }
 
-type Pending = { key: string; text: string; answer: ReturnType<typeof deferred<Response>> }
-
-/** What the server did with one check key (`checkCredential` in credential-holds.service.ts). */
-type Outcome = { text: string; hold?: number; reached: boolean }
+type Pending = {
+  body: Record<string, unknown>
+  text: string
+  answer: ReturnType<typeof deferred<Response>>
+}
 
 async function run(seed: number, steps: number) {
   const random = generator(seed)
@@ -59,10 +53,12 @@ async function run(seed: number, steps: number) {
   const log: string[] = []
   const broken: string[] = []
   const pending: Pending[] = []
-  const byKey = new Map<string, Outcome>()
+  const vm = credentialVm()
+  const textOfKey = new Map<string, string>()
+  // The text each hold was made for, and the holds whose answer reached the dialog.
   const textOf = new Map<string, string>()
+  const reached = new Set<string>()
   const released = new Set<string>()
-  let holds = 0
   let used: { hold: CredentialHoldDto; field: string } | undefined
 
   const send = vi.fn<typeof fetch>(async (...request) => {
@@ -70,28 +66,24 @@ async function run(seed: number, steps: number) {
     const body = call?.body ?? {}
     if (call?.path === RELEASE) {
       const id = String(body.hold_id)
-      // Only a live hold is released (`releaseLiveHold` in
-      // intake-server/src/agents/credentials/credential-holds.repository.ts).
-      if (!textOf.has(id) || released.has(id)) {
+      if (vm.holdState(id) !== 'held') {
         broken.push(`released hold ${id}, which the server doesn’t hold`)
-
-        return apiError('credential_hold_unavailable', 409)
       }
       released.add(id)
 
-      return apiJson({ hold_id: body.hold_id, released: true })
+      return holdRouteReply(vm, { path: RELEASE, body })
     }
     if (call?.path !== HOLDS) {
       throw new Error(`unexpected_request ${call?.path}`)
     }
     const key = String(body.idempotency_key)
     const text = String(body.key)
-    const before = byKey.get(key)
-    if (before && before.text !== text) {
+    if ((textOfKey.get(key) ?? text) !== text) {
       broken.push('one check key carried two texts')
     }
+    textOfKey.set(key, text)
     const answer = deferred<Response>()
-    pending.push({ key, text, answer })
+    pending.push({ body, text, answer })
 
     return answer.promise
   })
@@ -125,35 +117,47 @@ async function run(seed: number, steps: number) {
 
   const settle = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)))
 
-  /** The server answers the oldest check still out. */
-  function answer(how = pick(['held', 'held', 'refused', 'lost-before', 'lost-after'] as const)) {
+  const ANSWERS = ['held', 'held', 'refused', 'lost-before', 'lost-after', 'lost-unkept'] as const
+
+  /**
+   * The server answers the oldest check still out, or its answer is lost: before it reached the
+   * server, after the server kept it, or (`lost-unkept`) after the guest held the key and before
+   * the API kept a receipt, so the same check can never answer.
+   */
+  async function answer(how = pick(ANSWERS)) {
     const next = pending.shift()
     if (!next) {
       return
     }
     log.push(`answer ${how}`)
-    const before = byKey.get(next.key)
-    if (before?.hold !== undefined) {
-      // A resend of a check that held the key finds that hold.
-      before.reached = true
-      next.answer.resolve(held(before.hold))
+    if (how === 'lost-before') {
+      next.answer.reject(new TypeError('network_failed'))
 
       return
     }
-    if (how === 'refused') {
-      next.answer.resolve(apiError('credential_refused', 422))
-    } else if (how === 'lost-before') {
-      next.answer.reject(new TypeError('network_failed'))
-    } else {
-      holds += 1
-      textOf.set(holdId(holds), next.text)
-      byKey.set(next.key, { text: next.text, hold: holds, reached: how === 'held' })
-      if (how === 'held') {
-        next.answer.resolve(held(holds))
-      } else {
-        next.answer.reject(new TypeError('network_failed'))
-      }
+    const replay = vm.answered(String(next.body.idempotency_key))
+    const response = holdRouteReply(
+      vm,
+      { path: HOLDS, body: next.body },
+      { accepted: how !== 'refused', modelCount: 14 },
+    )
+    const body = response.ok ? ((await response.clone().json()) as CredentialHoldDto) : undefined
+    if (body && !textOf.has(body.hold_id)) {
+      textOf.set(body.hold_id, next.text)
     }
+    // A resend the server answers from its receipt keeps that receipt.
+    if (how === 'lost-unkept' && !replay) {
+      vm.dropReceipt(String(next.body.idempotency_key))
+    }
+    if (how === 'lost-after' || how === 'lost-unkept') {
+      next.answer.reject(new TypeError('network_failed'))
+
+      return
+    }
+    if (body) {
+      reached.add(body.hold_id)
+    }
+    next.answer.resolve(response)
   }
 
   function type() {
@@ -192,26 +196,25 @@ async function run(seed: number, steps: number) {
   }
 
   render(<Harness />)
-  let reached = 0
+  let stepsRun = 0
   try {
     for (let step = 0; step < steps && input(); step += 1) {
-      reached = step + 1
-      pick([type, type, submit, submit, submit, answer, answer, close])()
+      stepsRun = step + 1
+      await pick([type, type, submit, submit, submit, answer, answer, close])()
       await settle()
       check()
     }
     close()
     while (pending.length > 0) {
-      answer('held')
+      await answer('held')
       await settle()
     }
     await settle()
     check()
     const where = `seed ${seed}: ${log.join(' → ')}`
-    for (const outcome of byKey.values()) {
-      const id = outcome.hold === undefined ? undefined : holdId(outcome.hold)
-      if (id !== undefined && outcome.reached && id !== used?.hold.hold_id) {
-        expect(released.has(id), `left hold ${outcome.hold} held; ${where}`).toBe(true)
+    for (const id of reached) {
+      if (id !== used?.hold.hold_id) {
+        expect(released.has(id), `left hold ${id} held; ${where}`).toBe(true)
       }
     }
   } catch (caught) {
@@ -221,7 +224,7 @@ async function run(seed: number, steps: number) {
     await new Promise((resolve) => setTimeout(resolve, 0))
   }
 
-  return reached
+  return stepsRun
 }
 
 test('random sequences of typing, checks, answers, Use and closing keep the dialog’s rules', async () => {

@@ -385,6 +385,28 @@ test('reopened while a start is still out, a start that then gets no answer is s
   expect(keys[1]).toBe(keys[0])
 })
 
+test('a start the API says can never answer is not sent again: the next start is a new one', async () => {
+  // The worker passed the first start to the guest and its answer was never kept
+  // (`already_dispatched` in intake-server/src/agents/credentials/credential-commands.service.ts).
+  starts.push(
+    Promise.reject(new TypeError('network_failed')),
+    apiError('credential_command_dispatched', 409),
+    codexStarted(2),
+  )
+  await open()
+  press('Get a new code')
+  await tick()
+
+  expect(screen.getByText(/may still be waiting on a sign-in/)).toBeVisible()
+  press('Get a new code')
+  await tick()
+
+  const keys = startKeys()
+  expect(keys).toHaveLength(3)
+  expect(keys[1]).toBe(keys[0])
+  expect(keys[2]).not.toBe(keys[0])
+})
+
 test('a sign-in confirmed to a poll still out when the dialog closes is released once, by the final poll', async () => {
   starts.push(codexStarted(1))
   await open()

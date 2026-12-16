@@ -28,12 +28,31 @@ export type HeldCredential = Pick<
 >
 
 /**
- * What the draft does to one sign-in method's credential when the page saves. `over` is the
- * version in use when the change was made (null for none, absent when the agent VM hadn't said),
- * so a card can tell a credential since replaced elsewhere.
+ * What the draft does to one sign-in method's credential when the page saves. `seen` lists the
+ * versions in use the change accounts for (null for none): the one in use when it was made, and
+ * what a save of this page still unsettled then would put in use. Absent when the agent VM hadn't
+ * said what was in use.
  */
 export type CredentialDraft = ({ kind: 'hold'; hold: HeldCredential } | { kind: 'remove' }) & {
-  over?: string | null
+  seen?: readonly (string | null)[] | undefined
+}
+
+/** The version a draft change leaves in use once its save applies: null for none. */
+export function versionAfter(draft: CredentialDraft) {
+  return draft.kind === 'hold' ? draft.hold.hold_id : null
+}
+
+/**
+ * Whether saving a draft change would replace or remove a credential put in use elsewhere since
+ * the change was made. `inUse` is what the agent VM last said: undefined while it hasn't.
+ */
+export function changedElsewhere(draft: CredentialDraft | null, inUse: string | null | undefined) {
+  if (!draft?.seen || inUse === undefined) {
+    return false
+  }
+
+  // Its own hold in use is this page's save, applied before its answer was read.
+  return inUse !== versionAfter(draft) && !draft.seen.includes(inUse)
 }
 
 export type CredentialKey = `credentials.${AgentProviderId}.${AgentCredentialMethod}`
@@ -338,12 +357,14 @@ export function changesSince(values: PageValues, sent: PageValues): ChangeKey[] 
   return keys
 }
 
-/** The sign-in methods whose credential the draft replaces or removes. */
-export function changedCredentials(values: PageValues) {
+/** Each credential change the draft holds, which its next save carries. */
+export function credentialDrafts(values: PageValues) {
   return PROVIDERS.flatMap((provider) =>
-    METHODS.filter((method) => values.credentials[provider][method] !== null).map((method) =>
-      credentialKey(provider, method),
-    ),
+    METHODS.flatMap((method) => {
+      const draft = values.credentials[provider][method]
+
+      return draft ? [{ key: credentialKey(provider, method), draft }] : []
+    }),
   )
 }
 

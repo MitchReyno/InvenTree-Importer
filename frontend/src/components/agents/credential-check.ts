@@ -145,6 +145,10 @@ export function checkProblem(kind: PastedKind, error: unknown): CheckProblem {
       unanswered: true,
     }
   }
+  if (failure.kind === 'spent') {
+    // Not `unanswered`: the same check sent again could never answer, so the next is a new one.
+    return { text: `The check’s answer was lost. Check the ${noun} again.`, again: true }
+  }
   if (failure.code === 'credential_refused') {
     return {
       text: `${vendor} refused this ${noun}. Check it was copied whole, or make a new one.`,

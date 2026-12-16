@@ -1,21 +1,19 @@
 import { act, renderHook } from '@testing-library/react'
 import { executedTuples, runs } from '@invimport/test-kit'
 import { expect, test, vi } from 'vitest'
-import type {
-  AgentSettingsDto,
-  AgentSettingsUpdateDto,
-  CredentialFacts,
-} from '@invimport/contracts'
+import type { AgentSettingsDto, AgentSettingsUpdateDto } from '@invimport/contracts'
 import { IntakeRequestError } from '@invimport/contracts/client'
 import { agentSettings } from '#/test/agent-settings'
 import { agentSettingsServer } from '#/test/agent-settings-server'
+import { holdId } from '#/test/credential-api'
+import { credentialVm } from '#/test/credential-vm'
 import type { BeforeLeave } from '#/navigation/useNavigationGuard'
-import { draftFields, FIELD_KEYS, pageProblems } from './page-draft'
+import { changedElsewhere, draftFields, FIELD_KEYS, pageProblems } from './page-draft'
 import { fieldValue, sameField } from './settings-fields'
 import { useAgentsPage } from './useAgentsPage'
 
 /*
- * Two rules, checked after every step of random sequences of edits, saves, lost answers, refusals,
+ * Five rules, checked after every step of random sequences of edits, saves, lost answers, refusals,
  * other tabs' saves, pruned receipts, reloads, discards, leave prompts, and checked keys that are
  * used, replaced and run out:
  *
@@ -27,6 +25,10 @@ import { useAgentsPage } from './useAgentsPage'
  * 3. A held credential is the page's to release only once the draft has dropped it: the hold the
  *    draft names is never released, one dropped before any save named it always is, and "wasn't
  *    saved in time" is said only of a hold the draft still names.
+ * 4. Save the rest is offered only for a page the server takes without the credential that ran
+ *    out: the save it sends is never refused as an invalid page.
+ * 5. No other tab changes a credential here, so the draft's key is never one "changed in both
+ *    places": what this page's own saves put in use, settled or not, is accounted for.
  */
 
 const claude = { provider: 'claude', authentication: 'subscription', model: 'opus' } as const
@@ -42,12 +44,12 @@ const EDITS = {
   session_concurrency: [1, 2, 3, 4, 5],
   auto_tags_default: [true, false],
   new_batch_instructions: ['', 'Datasheets first.', 'Count twice.'],
-  // The agent VM holds no Claude API key, so a save that chooses it is refused.
+  // The agent VM has no Claude API key in use until a save adopts one, so a save that chooses
+  // the method before then is refused.
   'providers.claude.authentication': ['subscription', 'api_key'],
 } as const
 
-const PRESENCE: CredentialFacts['presence'] = (_provider, method) =>
-  method === 'api_key' ? 'missing' : 'present'
+const KEY = { provider: 'claude', authentication: 'api_key' } as const
 
 type Edited = keyof typeof EDITS
 
@@ -74,27 +76,15 @@ async function run(seed: number, steps: number) {
   const pick = <T>(items: readonly T[]) => items[Math.floor(random() * items.length)] as T
 
   const log: string[] = []
+  // The agent VM's credentials: the shared model, which cites the server code it follows.
+  const vm = credentialVm({ inUse: { claude: { subscription: holdId(900) } } })
   const server = agentSettingsServer(
     agentSettings('7', claude, { stage_selections: { research: STEPS[1] } }),
+    vm,
   )
-  // What the server held at each revision, to check what a save was built on.
-  // Checked Claude API keys the agent VM holds, and those whose hour ran out
-  // (`holdState` in intake-server/src/agents/agent-page.service.ts answers `expired` for them).
-  const ranOut = new Set<string>()
+  // The holds the operator used in the draft, and those whose hour the test ran out.
   const handed: string[] = []
-  // Each hold's state on the server. A released or adopted hold is no longer one a save can
-  // name (`hold` in `pageFacts`, intake-server/src/agents/agent-page.service.ts).
-  const holdState = new Map<string, 'held' | 'released' | 'adopted'>()
-  server.credentials({
-    presence: PRESENCE,
-    hold: (_provider, _method, id) => {
-      if (ranOut.has(id)) {
-        return 'expired'
-      }
-
-      return holdState.get(id) === 'held' ? 'held' : 'invalid'
-    },
-  })
+  const ranOut = new Set<string>()
   const history = new Map<string, AgentSettingsDto>([[server.saved.revision, server.saved]])
 
   const record = () => history.set(server.saved.revision, server.saved)
@@ -152,16 +142,16 @@ async function run(seed: number, steps: number) {
       if (caught instanceof DOMException) {
         late.push(request.save_id)
       }
+      const problems = caught instanceof IntakeRequestError ? (caught.problems ?? []) : []
+      // Rule 4: Save the rest dropped the hold that ran out, so the rest must stand without it.
+      if (fresh && lastAction === 'save the rest' && problems.length > 0) {
+        broken.push(`Save the rest was refused: ${problems.map(({ code }) => code).join(', ')}`)
+      }
       throw caught
     } finally {
       if (server.saved !== before) {
         applied.add(request.save_id)
         record()
-        const choice = request.credentials?.claude?.api_key
-        if (choice && 'hold_id' in choice) {
-          // `adoptHold`: the save puts the hold in use, and it is a hold no longer.
-          holdState.set(choice.hold_id, 'adopted')
-        }
       }
     }
   })
@@ -170,17 +160,12 @@ async function run(seed: number, steps: number) {
   let dirty = false
   const releaseCredential = vi.fn<(request: { hold_id: string }) => Promise<object>>(
     async ({ hold_id }) => {
-      // Only a live hold is released (`releaseLiveHold` in
-      // intake-server/src/agents/credentials/credential-holds.repository.ts).
-      if (holdState.get(hold_id) !== 'held' || ranOut.has(hold_id)) {
-        if (holdState.get(hold_id) !== 'held') {
-          broken.push(`released a hold the server ${holdState.get(hold_id) ?? 'never had'}`)
-        }
-        throw new IntakeRequestError(409, 'credential_hold_unavailable')
+      const state = vm.holdState(hold_id)
+      if (state !== 'held' && state !== 'expired') {
+        broken.push(`released a hold the server ${state ?? 'never had'}`)
       }
-      holdState.set(hold_id, 'released')
 
-      return { hold_id, released: true }
+      return vm.release(hold_id)
     },
   )
   const client = {
@@ -194,6 +179,7 @@ async function run(seed: number, steps: number) {
         loaded,
         // As the page has it before it reads the agent VM: the server's check decides.
         presence: () => 'unknown',
+        inPlace: (provider, method) => vm.inUse(provider, method) !== null,
         publish: (settings) => {
           queueMicrotask(() => act(() => hook.rerender({ loaded: settings })))
         },
@@ -230,7 +216,7 @@ async function run(seed: number, steps: number) {
     const unknown = last !== undefined && applied.has(last) && !learned.has(last)
     expect(broken, where).toEqual([])
     // Rule 2: every problem shown is a problem of the draft as it is now.
-    const real = pageProblems(values, PRESENCE, ranOut).map((problem) => problem.key)
+    const real = pageProblems(values, vm.facts.presence, ranOut).map((problem) => problem.key)
     expect(
       problems.filter((problem) => !real.includes(problem.key)),
       `stale problem; ${where}`,
@@ -303,6 +289,11 @@ async function run(seed: number, steps: number) {
         expect(released.has(id), `a dropped hold was left held; ${where}`).toBe(true)
       }
     }
+    // Rule 5.
+    expect(
+      changedElsewhere(values.credentials.claude.api_key, vm.inUse('claude', 'api_key')),
+      `its own save read as a change elsewhere; ${where}`,
+    ).toBe(false)
     if (status.kind === 'expired') {
       expect(status.key, `expired names another credential; ${where}`).toBe(
         'credentials.claude.api_key',
@@ -321,10 +312,16 @@ async function run(seed: number, steps: number) {
   }
 
   /** The operator checks a Claude API key in its dialog and uses it. */
-  function useKey() {
-    const id = (handed.length + 1).toString(16).padStart(32, '0')
-    handed.push(id)
-    holdState.set(id, 'held')
+  function takeKey() {
+    let checked
+    try {
+      checked = vm.check(KEY, `check-${handed.length}`, true, 3)
+    } catch {
+      // Four keys already wait unsaved (`MAX_HELD_PER_KIND`): the dialog offers nothing to use.
+      return
+    }
+    const { hold_id, checked_at, expires_at, model_count } = checked
+    handed.push(hold_id)
     log.push(`use key ${handed.length}`)
     lastAction = 'edit'
     clock += 1
@@ -332,14 +329,17 @@ async function run(seed: number, steps: number) {
     act(() =>
       page().setCredential('claude', 'api_key', {
         kind: 'hold',
-        hold: {
-          hold_id: id,
-          checked_at: '2026-12-17T01:00:00.000Z',
-          expires_at: '2026-12-17T02:00:00.000Z',
-          model_count: 3,
-        },
+        hold: { hold_id, checked_at, expires_at, model_count },
+        // As the card records it: the version in use when the key is used.
+        seen: [vm.inUse('claude', 'api_key')],
       }),
     )
+  }
+
+  /** A fresh key setup: Claude signs in by API key, with only the checked key behind it. */
+  function keyOnly() {
+    edit('providers.claude.authentication', 'api_key')
+    takeKey()
   }
 
   /** The hour of the hold the draft names runs out on the server. */
@@ -348,6 +348,7 @@ async function run(seed: number, steps: number) {
     if (named) {
       log.push('hold runs out')
       ranOut.add(named)
+      vm.expire(named)
     }
   }
 
@@ -561,7 +562,9 @@ async function run(seed: number, steps: number) {
         edit,
         otherTab,
         commitLate,
-        useKey,
+        takeKey,
+        keyOnly,
+        runOut,
         runOut,
       ]
       if (status.kind === 'unconfirmed') {
@@ -588,10 +591,8 @@ async function run(seed: number, steps: number) {
           () => press('discard'),
         )
         if (status.kind === 'expired' && status.canSaveRest) {
-          offered.push(
-            () => press('save the rest'),
-            () => press('save the rest'),
-          )
+          // The bar offers it rarely, so it is taken most times it is there.
+          offered.push(...Array.from({ length: 8 }, () => () => press('save the rest')))
         }
       }
       if (random() < 0.1) {

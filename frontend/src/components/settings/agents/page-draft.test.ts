@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest'
 import { validate } from '@invimport/contracts'
 import { agentSettings } from '#/test/agent-settings'
 import {
+  changedElsewhere,
   pageChanges,
   pageProblems,
   pageValues,
@@ -248,5 +249,38 @@ describe('withoutCredential', () => {
     expect(rest.credentials.codex.subscription).toEqual({ kind: 'remove' })
     expect(rest.session_concurrency).toBe(5)
     expect(values.credentials.claude.api_key).not.toBeNull()
+  })
+})
+
+describe('changedElsewhere', () => {
+  const OLD = 'b'.repeat(32)
+  const OTHER = 'c'.repeat(32)
+
+  test('a change is in both places once another version than it was made over is in use', () => {
+    const replace = { kind: 'hold', hold: HOLD, seen: [OLD] } as const
+    expect(changedElsewhere(replace, OLD)).toBe(false)
+    expect(changedElsewhere(replace, OTHER)).toBe(true)
+    expect(changedElsewhere(replace, null)).toBe(true)
+
+    const remove = { kind: 'remove', seen: [OLD] } as const
+    expect(changedElsewhere(remove, OLD)).toBe(false)
+    expect(changedElsewhere(remove, OTHER)).toBe(true)
+    // Removed elsewhere already: the page's own removal changes nothing more.
+    expect(changedElsewhere(remove, null)).toBe(false)
+
+    const added = { kind: 'hold', hold: HOLD, seen: [null] } as const
+    expect(changedElsewhere(added, null)).toBe(false)
+    expect(changedElsewhere(added, OTHER)).toBe(true)
+  })
+
+  test('the page’s own doing is not elsewhere: its hold in use, or an unsettled save’s', () => {
+    expect(changedElsewhere({ kind: 'hold', hold: HOLD, seen: [OLD] }, HOLD.hold_id)).toBe(false)
+    expect(changedElsewhere({ kind: 'hold', hold: HOLD, seen: [OLD, OTHER] }, OTHER)).toBe(false)
+  })
+
+  test('nothing is said while the agent VM hasn’t said what is in use, then or now', () => {
+    expect(changedElsewhere({ kind: 'hold', hold: HOLD }, OTHER)).toBe(false)
+    expect(changedElsewhere({ kind: 'hold', hold: HOLD, seen: [OLD] }, undefined)).toBe(false)
+    expect(changedElsewhere(null, OTHER)).toBe(false)
   })
 })

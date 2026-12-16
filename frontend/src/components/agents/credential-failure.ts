@@ -7,13 +7,17 @@ import { HistoryChanged, WritesBlocked, type WriteBlock } from '#/lifecycle/writ
  * - `boundary`: it was sent, then the page saw another database history, so its outcome belongs
  *   to the earlier one and is unknown;
  * - `refused`: the intake API answered that it holds nothing new;
- * - `unknown`: no usable answer, so a credential may be held, unsaved, until it runs out.
+ * - `unknown`: no usable answer, so a credential may be held, unsaved, until it runs out; the
+ *   same request sent again may still find its answer;
+ * - `spent`: the request was passed to the agent VM once and its answer was lost for good, so
+ *   sending it again can never answer. What it did is as unknown.
  */
 export type CredentialFailure =
   | { kind: 'not_sent'; block: WriteBlock }
   | { kind: 'boundary' }
   | { kind: 'refused'; code: string }
   | { kind: 'unknown' }
+  | { kind: 'spent' }
 
 /**
  * The intake API's answers that say the agent VM holds nothing new. Any other code, such as
@@ -42,6 +46,9 @@ export function classifyCredentialFailure(error: unknown): CredentialFailure {
   }
   if (error instanceof WritesBlocked) {
     return { kind: 'not_sent', block: error.reason }
+  }
+  if (error instanceof IntakeRequestError && error.code === 'credential_command_dispatched') {
+    return { kind: 'spent' }
   }
   if (error instanceof IntakeRequestError && NOTHING_HELD.has(error.code)) {
     return { kind: 'refused', code: error.code }

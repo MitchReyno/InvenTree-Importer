@@ -842,6 +842,31 @@ describe('a credential a dialog checks waits in the page’s draft', () => {
     expect(sentCalls(send).map(({ path }) => path)).toEqual([HOLDS])
   })
 
+  test('a change to the sign-in method the card isn’t showing is marked too, by name', async () => {
+    const api = client()
+    const inUse = versionsInUse('saved')
+    api.providerStatus.mockResolvedValue(providerStatus({ credentials: inUse }))
+    await renderAgents(api)
+    await waitFor(() => expectCard('Claude', 'Token saved'))
+    const card = within(screen.getByRole('group', { name: 'Claude' }))
+    const row = credentialRow('Claude')
+    fireEvent.click(row.getByRole('button', { name: 'Subscription token…' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Remove token' }))
+    // The removal stays in the draft, and Save would send it, with the card on the other method.
+    fireEvent.click(card.getByRole('button', { name: 'API key' }))
+    expect(row.queryByText(/changed in both places/i)).not.toBeInTheDocument()
+
+    // Another tab saved a token of its own.
+    const replaced = { ...inUse, claude: { ...inUse.claude, subscription: holdId(8) } }
+    api.providerStatus.mockResolvedValue(providerStatus({ credentials: replaced }))
+    api.settings.mockResolvedValue({ ...bothOn, revision: '8' })
+    api.saveSettings.mockRejectedValueOnce(new IntakeRequestError(412, 'revision_conflict'))
+    await saved(() => expect(api.saveSettings).toHaveBeenCalledTimes(1))
+
+    expect(await row.findByText('Token changed in both places')).toBeVisible()
+    expect(row.queryByText('Changed in both places')).not.toBeInTheDocument()
+  })
+
   test('Remove in the token dialog is a draft change, which Save refuses while the provider is on', async () => {
     const api = await renderAgents()
     await waitFor(() => expectCard('Claude', 'Token saved'))

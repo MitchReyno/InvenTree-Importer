@@ -367,6 +367,30 @@ test('a check with no answer is sent again as the same check, and another key as
   expect(keys[2]).not.toBe(keys[0])
 })
 
+test('a check the API says can never answer is checked again as a new one', async () => {
+  // The worker passed the first check to the guest and its answer was never kept
+  // (`already_dispatched` in intake-server/src/agents/credentials/credential-commands.service.ts).
+  checks.push(
+    new TypeError('network_failed'),
+    apiError('credential_command_dispatched', 409),
+    held(1),
+  )
+  open()
+  paste(KEY)
+  press('Check key')
+  await screen.findByRole('alert')
+  press('Check again')
+  expect(await screen.findByText('The check’s answer was lost. Check the key again.')).toBeVisible()
+  press('Check again')
+  await screen.findByRole('button', { name: 'Use this key' })
+
+  const keys = sentCalls(send)
+    .filter(({ path }) => path === HOLDS)
+    .map(({ body }) => body?.idempotency_key)
+  expect(keys[1]).toBe(keys[0])
+  expect(keys[2]).not.toBe(keys[0])
+})
+
 test('a refused check is not sent again as the same check', async () => {
   checks.push(apiError('credential_refused', 422), held(1))
   open()

@@ -2214,3 +2214,32 @@ Impact check of the fixes, before review 2:
 - Order. The ending runs after any poll still out, since both are queue entries, so a late poll's held sign-in is recorded before the ending reads it. The status read after a conflict is asked for after the newer settings are published.
 - State. `heldUnseen` lives for one dialog and is read only by that dialog's endings. `over` lives and dies with its draft credential. The page's own hold in use never reads as changed elsewhere (a save applied before its answer was read).
 - Tried to break: close and reopen at every point of a start; two reopenings with the first start still out; a poll and a release answered out of order; a save applied unknown to the page followed by a status read; the fixture's walkthrough (token, sign-in, Save, Sign out, Discard) run again in a browser against the stricter fixture, which completed as recorded.
+
+### PR-D2b2 review 2 (bddba50d3) and impact before review 3 (2026-12-17)
+
+GPT-6.2-Sol, read-only: changes requested, five blocking findings, one non-blocking. All fixed.
+
+- **1. A start that can never answer was sent for ever.** A start the worker passed to the guest, with its answer lost before the API kept a receipt, is refused as `credential_command_dispatched` on every resend, and the dialog kept that key as "no answer". The failure is now its own kind (`spent`): the key is dropped, and the dialog says a new sign-in can start once the lost one runs out. The guest ends it within 15 minutes, and a login whose ID the browser never learned cannot be cancelled (`performPending` cancels only the login a command names). The token and key dialogs drop a check's key the same way.
+- **2. The both-places mark missed one case and gave a false one.** It compared only the sign-in method the card shows, and it read the page's own save as someone else's. The mark is now derived for each method with a draft change, naming the credential when the card shows the other method. A draft credential's `seen` lists the versions it accounts for, and the page adds every version its own saves named, set when a save is sent.
+- **3. Save the rest could send a page the server refuses.** With presence unknown to the page, the page without the expired credential passed its check. Save the rest is now offered only when the agent VM has said another credential of that method is in use. If the status is stale and that credential has gone, the reduced save is refused as a page with no credential, which shows on the card; the edit dropped is a hold that had already run out.
+- **4 and 5. The simulations again accepted what the server refuses.** This is the same class as review 1's findings 6 and 7, so the cases were not patched one at a time.
+
+**The class, and the design change.** Four fakes each kept their own copy of the server's hold rules: the two dialog sequence tests, the page sequence test with `agentSettingsServer`, and the Settings fixture. A rule fixed in one was missed in another. They now share one model, `frontend/src/test/credential-vm.ts`: holds with their hour and their limit of four per kind, command receipts and the worker's send-once rule, the guest's one login with its expiry and its kept completions, the page check's facts, and adoption on a save. Each rule cites the server code it follows, and `credential-vm.test.ts` pins them. `agentSettingsServer` adopts in its one commit, which every delivery goes through, and presence is read from what is in use. The model lists what it leaves out.
+
+Sequence tests, each proved by reverting its fix once and restoring from a copy:
+
+- Sign-in dialog: a third kind of loss (the guest acted, no receipt kept) and rule 8, never resend a start the server said can never answer. Reverted: seed 31.
+- Page: Save the rest is never refused as an invalid page (rule 4), with a key-only setup event and Save the rest weighted up, since 300 seeds reached it once before. Reverted: seed 115.
+- Page: its own saves never read as a change elsewhere (rule 5). Reverted: seed 14.
+
+The deep profile then failed the sign-in test once (seed 490). The cause was the generator, not the dialog: the new loss also deleted the receipt of a resend the server had answered from that receipt, which the server never does. The loss now applies only to a key's first dispatch.
+
+Non-blocking, fixed: the architecture said a start answered after close gets a final poll (its queue entry cancels it), and an older paragraph still spoke of disconnect.
+
+Impact check of the fixes, before review 3:
+
+- Readers. `CredentialFailure` gained `spent`: searched `classifyCredentialFailure`, three callers, each handles it (`failureText`, `checkProblem`; `sendStart` keeps a key only for `unknown`). `useAgentsPage` gained `inPlace`: callers `AgentsPage` and the page sequence test. `canSaveRest` is read by `PageSaveBar` only. `agentSettingsServer` gained an optional model: `AgentsPageSave.test.tsx` passes none and keeps its own facts.
+- Siblings. Searched `setCredential(`: the card's Use and Remove (both set `seen`) and Save the rest's clear. Searched `kind: 'hold'` and `kind: 'remove'` outside tests: the card only. Searched `fakeVm`, `holdState`, `releaseCredential` mocks and hand-built hold replies under `frontend/src`: the four fakes above now use the model; scenario tests with scripted replies (`credential-api.ts`) stay scripted, as each states the one reply it tests.
+- Order. A save's versions are recorded before it is sent, so a change made while it is unsettled accounts for it. The page check runs before adoption in the fake, as `validatePage` runs before `applyCredentialChanges`.
+- State. `sentVersions` lives for the page visit and only widens `seen` with versions this page sent; `design.md`'s state table row is updated. A `spent` key is forgotten at once.
+- Tried to break: a start lost three ways, then reopened and retried; a key the server calls spent sent again; a removal drafted on the method the card isn't showing, then replaced elsewhere; a credential removed in both places (no mark: nothing is overwritten); a key used straight after the page's own save, before the status is read again; Save the rest with no word from the agent VM; a fifth held key in the page sequence (the check is refused, nothing to use); the fixture's walkthrough in a browser on the model, which completed as recorded.

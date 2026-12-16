@@ -55,18 +55,25 @@ export function CardCredential({ client, provider, inPlace, host }: Props) {
   const inDraft = draft?.kind === 'hold' ? draft.hold.hold_id : null
   const pasted = pastedKind(provider, method)
 
+  /** The version in use as this change is made, for the card to tell a later change elsewhere. */
+  function seenNow() {
+    const version = inPlace.version[method]
+
+    return version === undefined ? undefined : [version]
+  }
+
   function use(hold: CredentialHoldDto) {
     const { hold_id, checked_at, expires_at, model_count } = hold
     page.setCredential(provider, method, {
       kind: 'hold',
       hold: { hold_id, checked_at, expires_at, model_count },
-      over: inPlace.version[method],
+      seen: seenNow(),
     })
     setOpen(false)
   }
 
   function remove() {
-    page.setCredential(provider, method, { kind: 'remove', over: inPlace.version[method] })
+    page.setCredential(provider, method, { kind: 'remove', seen: seenNow() })
     setOpen(false)
   }
 

@@ -23,7 +23,7 @@ import type {
 import { catalogLine, type CatalogViews, type ProviderCatalogView } from '#/agents/model-catalog'
 import { ModelEffortRow } from './ModelEffortRow'
 import { FieldMark, FieldProblem } from './FieldMark'
-import { credentialNoun } from './page-draft'
+import { changedElsewhere, credentialNoun } from './page-draft'
 import { PROVIDER_LABEL } from './provider-form'
 import { SignInFacts } from './SignInFacts'
 
@@ -39,6 +39,10 @@ const LIST_WARNING: Partial<Record<ProviderCatalogView['state'], string>> = {
   stale_sign_in: 'List from an earlier sign-in',
   failed: 'Couldn’t read the list just now',
 }
+
+const METHODS = ['subscription', 'api_key'] as const
+
+const NOUN_TITLE = { token: 'Token', key: 'Key', 'sign-in': 'Sign-in' } as const
 
 type Props = {
   provider: AgentProviderId
@@ -81,15 +85,11 @@ export function ProviderCard({
   const { setValue } = form
   const settings = form.watch(`providers.${provider}`)
   const pending = values.credentials[provider][settings.authentication]
-  const nowInUse = inUse[settings.authentication]
-  const own = pending?.kind === 'hold' ? pending.hold.hold_id : undefined
-  // Saving would replace or remove a credential another save put in use since this change was
-  // made. The draft's own hold in use is this page's save, applied before its answer was read.
-  const replacedElsewhere =
-    pending?.over !== undefined &&
-    nowInUse !== undefined &&
-    nowInUse !== pending.over &&
-    nowInUse !== own
+  // Each draft change a save would carry over a credential put in use elsewhere since, the
+  // sign-in method the card isn't showing included: Save sends that change too.
+  const bothPlaces = METHODS.filter((method) =>
+    changedElsewhere(values.credentials[provider][method], inUse[method]),
+  )
   const noun = credentialNoun(provider, settings.authentication)
   const label = PROVIDER_LABEL[provider]
   const statusId = `${provider}-card-status`
@@ -222,7 +222,13 @@ export function ProviderCard({
             keys={[`credentials.${provider}.subscription`, `credentials.${provider}.api_key`]}
           />
           {pending?.kind === 'hold' && <Note>New {noun} · unsaved</Note>}
-          {replacedElsewhere && <Note>Changed in both places</Note>}
+          {bothPlaces.map((method) => (
+            <Note key={method}>
+              {method === settings.authentication
+                ? 'Changed in both places'
+                : `${NOUN_TITLE[credentialNoun(provider, method)]} changed in both places`}
+            </Note>
+          ))}
           {pending?.kind === 'remove' && (
             <Note>{noun === 'sign-in' ? 'Signs out on save' : 'Removed on save'}</Note>
           )}

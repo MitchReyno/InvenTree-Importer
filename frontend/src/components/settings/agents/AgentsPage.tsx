@@ -1,6 +1,11 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import styled from 'styled-components'
-import type { AgentProviderId, AgentSettingsDto, CredentialFacts } from '@invimport/contracts'
+import type {
+  AgentCredentialMethod,
+  AgentProviderId,
+  AgentSettingsDto,
+  CredentialFacts,
+} from '@invimport/contracts'
 import type { agentsClient } from '@invimport/contracts/client'
 import { PageStack, VisuallyHidden } from '#/components/ui'
 import { AgentsPageContext } from '#/context'
@@ -16,6 +21,7 @@ type Props = {
   /** The settings read this visit, which an untouched page follows. */
   loaded: AgentSettingsDto
   presence: CredentialFacts['presence']
+  inPlace: (provider: AgentProviderId, method: AgentCredentialMethod) => boolean | undefined
   publish: (settings: AgentSettingsDto) => void
   onSaved: (changes: readonly ChangeKey[]) => void
   onCredentialConflict: () => void

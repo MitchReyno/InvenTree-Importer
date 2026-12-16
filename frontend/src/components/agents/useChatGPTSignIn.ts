@@ -21,7 +21,8 @@ let codexQueue: Promise<unknown> = Promise.resolve()
 
 /**
  * The key of a start that got no answer. The next start sends it again, so a login the guest did
- * start is found instead of blocking every new one until its code expires.
+ * start is found instead of blocking every new one until its code expires. A key the API says
+ * can never answer is not kept: its login, if any, is the guest's to end when its code expires.
  */
 let unansweredStart: string | null = null
 
@@ -57,6 +58,9 @@ function failureText(error: unknown) {
   }
   if (failure.kind === 'unknown') {
     return 'The agent VM didn’t answer. Try again.'
+  }
+  if (failure.kind === 'spent') {
+    return 'The agent VM’s answer to an earlier start was lost, so it may still be waiting on a sign-in. A new one can start once that runs out, within 15 minutes.'
   }
   if (failure.code === 'credential_hold_limit') {
     return 'Too many sign-ins are waiting to be saved. Save or discard the page’s changes, or try again within the hour.'

@@ -18,8 +18,9 @@ import {
   credentialOf,
   describeProblems,
   draftFields,
-  changedCredentials,
+  credentialDrafts,
   heldCredentials,
+  versionAfter,
   pageChanges,
   pageChangesAfter,
   pageProblems,
@@ -140,6 +141,8 @@ type Options = {
   loaded: AgentSettingsDto
   /** Whether each sign-in method's credential is in place, as far as the agent VM has said. */
   presence: CredentialFacts['presence']
+  /** Whether a sign-in method has a credential in use; undefined until the agent VM has said. */
+  inPlace: (provider: AgentProviderId, method: AgentCredentialMethod) => boolean | undefined
   /** Publishes settings a save or read confirmed to the shared read. */
   publish: (settings: AgentSettingsDto) => void
   /** A save was confirmed, or may have applied; `changes` names what it changed. */
@@ -159,6 +162,7 @@ export function useAgentsPage({
   client,
   loaded,
   presence,
+  inPlace,
   publish,
   onSaved,
   onCredentialConflict,
@@ -200,6 +204,8 @@ export function useAgentsPage({
   // a second press sends nothing, and its holds aren't released from an older render.
   const pending = useRef<FrozenSave | null>(null)
   const sending = useRef(false)
+  // The versions this visit's saves named for each credential, applied or not.
+  const sentVersions = useRef(new Map<CredentialKey, (string | null)[]>())
   const latest = useRef({ base, frozen, onDirtyChange })
   useEffect(() => {
     latest.current = { base, frozen, onDirtyChange }
@@ -229,7 +235,18 @@ export function useAgentsPage({
     if (draft?.kind !== 'hold' || !expired.has(draft.hold.hold_id)) {
       return { kind: 'idle' }
     }
-    const rest = pageProblems(withoutCredential(values, key), presence, expired)
+
+    // Without the credential that ran out, its sign-in method has only what is in use. No word
+    // from the agent VM is not a credential: the save would drop the edit and could be refused.
+    const behind: CredentialFacts['presence'] = (other, otherMethod) => {
+      if (other !== provider || otherMethod !== method) {
+        return presence(other, otherMethod)
+      }
+
+      return inPlace(provider, method) ? 'present' : 'missing'
+    }
+
+    const rest = pageProblems(withoutCredential(values, key), behind, expired)
 
     return { kind: 'expired', key, canSaveRest: rest.length === 0 }
   }
@@ -347,8 +364,12 @@ export function useAgentsPage({
     ) {
       release(current.hold.hold_id)
     }
-    form.setValue(`credentials.${provider}.${method}`, next, { shouldDirty: true })
     const key = credentialKey(provider, method)
+    // What this page's own saves put in use is its doing, which a later change accounts for:
+    // the status the card read may predate a save just confirmed, or one still unsettled.
+    const own = sentVersions.current.get(key) ?? []
+    const accounted = next?.seen ? { ...next, seen: [...next.seen, ...own] } : next
+    form.setValue(`credentials.${provider}.${method}`, accounted, { shouldDirty: true })
     setServerProblems((shown) => shown.filter((problem) => problem.key !== key))
     edited()
   }
@@ -483,7 +504,7 @@ export function useAgentsPage({
     unrebased.current = null
     setConflictUnread(false)
     publish(newer)
-    if (changedCredentials(form.getValues()).length > 0) {
+    if (credentialDrafts(form.getValues()).length > 0) {
       onCredentialConflict()
     }
     // Edits the newer settings already hold leave nothing to check or save.
@@ -597,6 +618,12 @@ export function useAgentsPage({
       return
     }
     setBoth([])
+    for (const { key, draft: change } of credentialDrafts(draft)) {
+      sentVersions.current.set(key, [
+        ...(sentVersions.current.get(key) ?? []),
+        versionAfter(change),
+      ])
+    }
     void settle({
       request: saveRequest(draft, base.revision, crypto.randomUUID()),
       values: structuredClone(draft),
