@@ -169,3 +169,11 @@
   4. Important: dynamic `import('node:timers/promises')` rejected explicit `setImmediate` selection (`const { setImmediate } = await import('node:timers/promises')`). Allowed statically identifiable `setImmediate`-only destructuring and member access while continuing to reject timer selections and unrestricted imports, with fixtures.
   5. Minor: Clarified `manualClock()` wording in `intake-server/TESTING.md` (`advance`, `stepNow`, `stepWall`).
 - **Pre-review impact check (Round 6):** Verified `clock.test.ts`, `clocks.test.ts`, `clock-eslint.test.mjs`, `clock-timer-legacy.test.cjs`, `clock-rule-checks.test.cjs`, `timer-legacy-shrinks.cjs`, `eslint`, `lint:tooling`, `typecheck`, `lint:markdown`, and `format:check`.
+
+### 2026-12-16 — PR-A Review Round 6 (Codex `gpt-6.2-sol`, reviewed `f7151675b`)
+
+- **Findings (0 Critical, 3 Important, 0 Minor, 0 Nitpick):**
+  1. Important: `timeoutSignal` created `AbortSignal.any([parent, controller.signal])` after `clock.after()`, so a synchronous fire-then-parent-abort clock produced the parent's reason instead of `TimeoutError`. Moved `AbortSignal.any` before `clock.after()` and checked `parent?.aborted` in the timer callback, with synchronous regressions for both orders.
+  2. Important: dynamic `import('node:timers/promises')` rejected wrapped `setImmediate` (`(await import(...))!`) and `.then(({ setImmediate }) => ...)`. Added `climbTransparentParents` and `.then()` callback parameter checking while keeping timer/rest/unrestricted refusals, with fixtures.
+  3. Important: `import { scheduler } from 'node:timers/promises'` (`scheduler.wait()`) bypassed `clock/no-direct-timers`. Added `'scheduler'` to `TIMER_MODULE_EXPORTS` for imports and re-exports, with fixtures.
+- **Pre-review impact check (Round 7):** Verified clock tests, clock tooling tests, `timer-legacy-shrinks.cjs`, `eslint`, `lint:tooling`, `typecheck`, `lint:markdown`, and `format:check`.

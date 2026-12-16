@@ -205,6 +205,9 @@ export function timeoutSignal(ms: number, options?: TimeoutSignalOptions): Timeo
     }
   }
   const controller = new AbortController()
+  // Compose before scheduling so synchronous fire-then-abort or abort-then-fire preserves whichever
+  // happened first as the composite signal's abort reason.
+  const signal = parent ? AbortSignal.any([parent, controller.signal]) : controller.signal
   const unref = options?.unref ?? true
   let settled = false
   let abortSubscription: Disposable | undefined
@@ -220,6 +223,10 @@ export function timeoutSignal(ms: number, options?: TimeoutSignalOptions): Timeo
   const cancel = clock.after(
     ms,
     () => {
+      if (parent?.aborted) {
+        onParentAbort()
+        return
+      }
       settled = true
       abortSubscription?.[Symbol.dispose]()
       abortSubscription = undefined
@@ -235,7 +242,6 @@ export function timeoutSignal(ms: number, options?: TimeoutSignalOptions): Timeo
       abortSubscription = addAbortListener(parent, onParentAbort)
     }
   }
-  const signal = parent ? AbortSignal.any([parent, controller.signal]) : controller.signal
   return {
     signal,
     cancel: () => {

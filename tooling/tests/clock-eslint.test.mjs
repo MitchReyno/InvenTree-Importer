@@ -55,12 +55,16 @@ const TIMERS = [
   'export function defaultParamInit(x = globalThis.setTimeout(() => {}, 10)) { const globalThis = { setTimeout() {} }; return [x, globalThis] }',
   "import { default as timersDefault } from 'node:timers'",
   "export { default as timersReexport } from 'node:timers'",
+  "import { scheduler } from 'node:timers/promises'",
+  "export { scheduler as schedulerReexport } from 'node:timers/promises'",
   "export const dynTimer = async () => { const { setTimeout: s } = await import('node:timers/promises'); return s }",
   "export { setTimeout as reexportedTimeout } from 'node:timers'",
   "export * from 'node:timers/promises'",
   "import { setImmediate as immediate } from 'node:timers/promises'",
   "export { setImmediate as reexportedImmediate } from 'node:timers/promises'",
   "export const dynImmediate = async () => { const { setImmediate: imm } = await import('node:timers/promises'); return imm }",
+  "export const dynImmediateWrapped = async () => { const { setImmediate: imm } = (await import('node:timers/promises'))!; return imm }",
+  "export const dynImmediateThen = () => import('node:timers/promises').then(({ setImmediate }) => setImmediate())",
   "export const dynImmediateMember = async () => (await import('node:timers/promises')).setImmediate",
   "export type { setTimeout as TimeoutType } from 'node:timers'",
   'export const ok1 = setImmediate(() => {})',
@@ -68,10 +72,11 @@ const TIMERS = [
   'export type Handle = ReturnType<typeof setTimeout>',
   'export const ok3 = (setTimeout: () => void) => setTimeout()',
   'export const ok4 = (globalThis: { setTimeout(): void; AbortSignal: { timeout(): void } }, AbortSignal: { timeout(): void }) => { const { "setTimeout": s } = globalThis; const { "timeout": t } = AbortSignal; const { AbortSignal: { timeout: gt } } = globalThis; const fn = ({ setTimeout: d } = globalThis) => d; return [s, t, gt, fn, (AbortSignal!).timeout()] }',
-  'export const ok5 = [delay, repeat, timersNs, timersDefault, immediate]',
+  'export const ok5 = [delay, repeat, timersNs, timersDefault, scheduler, immediate]',
 ]
 const TIMER_LINES = [
-  1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26,
+  1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27,
+  28,
 ]
 const TEST_SUPPORT = "export const support = () => import('#test/support/clocks.ts')"
 
@@ -169,7 +174,7 @@ const REFUSED = {
   'agents/library.ts': [...READ_LINES, 10, 11, 13, 14, 15, 16, 17, 20, 21, 22, 23],
   'agents/timers.ts': TIMER_LINES,
   'agents/ambient-timer.ts': [3, 4],
-  'agents/legacy-timer.ts': [38],
+  'agents/legacy-timer.ts': [42],
   'agents/real-timer.ts': [3],
   'agents/cross-category.ts': [2, 4],
   'agents/library.test.ts': [11, 12, 13],

@@ -32,7 +32,35 @@ const TEST_INSTALL_MESSAGE =
   'A test installs a clock with useSystemClock() or useClock() from tests/support/clocks.ts.'
 
 const TIMER_GLOBALS = new Set(['setTimeout', 'setInterval'])
+const TIMER_MODULE_EXPORTS = new Set(['setTimeout', 'setInterval', 'scheduler', 'default'])
 const TIMER_MODULES = /^(?:node:)?timers(?:\/promises)?$/
+const TRANSPARENT_PARENTS = new Set([
+  'AwaitExpression',
+  'TSNonNullExpression',
+  'TSAsExpression',
+  'TSSatisfiesExpression',
+  'TSTypeAssertion',
+  'ChainExpression',
+  'ParenthesizedExpression',
+])
+
+function isSetImmediateOnlyPattern(pattern) {
+  return (
+    pattern?.type === 'ObjectPattern' &&
+    pattern.properties.length > 0 &&
+    pattern.properties.every(
+      (prop) => prop.type === 'Property' && staticPatternKey(prop) === 'setImmediate',
+    )
+  )
+}
+
+function climbTransparentParents(node) {
+  let current = node
+  while (current.parent && TRANSPARENT_PARENTS.has(current.parent.type)) {
+    current = current.parent
+  }
+  return current
+}
 
 /**
  * Local ESLint rule (`clock/no-direct-timers`) refusing direct `setTimeout`, `setInterval`,
@@ -122,7 +150,7 @@ export const noDirectTimersRule = {
             if (spec.importKind === 'type') continue
             const imported =
               spec.imported.type === 'Identifier' ? spec.imported.name : spec.imported.value
-            if (TIMER_GLOBALS.has(imported) || imported === 'default')
+            if (TIMER_MODULE_EXPORTS.has(imported))
               context.report({ node: spec, message: TIMER_MESSAGE })
           } else {
             context.report({ node: spec, message: TIMER_MESSAGE })
@@ -141,7 +169,7 @@ export const noDirectTimersRule = {
         for (const spec of node.specifiers) {
           if (spec.exportKind === 'type') continue
           const local = spec.local.type === 'Identifier' ? spec.local.name : spec.local.value
-          if (TIMER_GLOBALS.has(local) || local === 'default')
+          if (TIMER_MODULE_EXPORTS.has(local))
             context.report({ node: spec, message: TIMER_MESSAGE })
         }
       },
@@ -164,30 +192,34 @@ export const noDirectTimersRule = {
               ? (node.source.quasis[0]?.value?.cooked ?? '')
               : null
         if (specifier === null || !TIMER_MODULES.test(specifier)) return
-        const awaited = node.parent?.type === 'AwaitExpression' ? node.parent : node
-        const holder = awaited.parent
-        if (
-          holder?.type === 'MemberExpression' &&
-          holder.object === awaited &&
-          staticPropertyName(holder) === 'setImmediate'
-        ) {
-          return
+        const expr = climbTransparentParents(node)
+        const holder = expr.parent
+        if (holder?.type === 'MemberExpression' && holder.object === expr) {
+          const prop = staticPropertyName(holder)
+          if (prop === 'setImmediate') return
+          if (
+            prop === 'then' &&
+            holder.parent?.type === 'CallExpression' &&
+            holder.parent.callee === holder
+          ) {
+            const callback = holder.parent.arguments[0]
+            if (
+              (callback?.type === 'ArrowFunctionExpression' ||
+                callback?.type === 'FunctionExpression') &&
+              callback.params.length === 1 &&
+              isSetImmediateOnlyPattern(callback.params[0])
+            ) {
+              return
+            }
+          }
         }
         const pattern =
-          holder?.type === 'VariableDeclarator' && holder.init === awaited
+          holder?.type === 'VariableDeclarator' && holder.init === expr
             ? holder.id
-            : holder?.type === 'AssignmentExpression' && holder.right === awaited
+            : holder?.type === 'AssignmentExpression' && holder.right === expr
               ? holder.left
               : null
-        if (
-          pattern?.type === 'ObjectPattern' &&
-          pattern.properties.length > 0 &&
-          pattern.properties.every(
-            (prop) => prop.type === 'Property' && staticPatternKey(prop) === 'setImmediate',
-          )
-        ) {
-          return
-        }
+        if (isSetImmediateOnlyPattern(pattern)) return
         context.report({ node, message: TIMER_MESSAGE })
       },
     }

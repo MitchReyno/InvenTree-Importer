@@ -385,4 +385,51 @@ describe('clock timer helpers', () => {
     assert.equal(preComposed.signal.aborted, true)
     assert.equal(preComposed.signal.reason, preReason)
   })
+
+  it('timeoutSignal preserves first abort reason under synchronous fire-then-abort and abort-then-fire', (t) => {
+    const fireFirstParent = new AbortController()
+    let fireFirstCancelled = 0
+    const restoreFireFirst = installClock({
+      now: () => 0,
+      wallNow: () => new Date(0),
+      epochMs: () => 0,
+      after(_ms, fire) {
+        fire()
+        fireFirstParent.abort(new Error('late parent'))
+        return () => {
+          fireFirstCancelled += 1
+        }
+      },
+    })
+    try {
+      const result = timeoutSignal(10, { signal: fireFirstParent.signal })
+      assert.equal(result.signal.aborted, true)
+      assert.equal((result.signal.reason as DOMException).name, 'TimeoutError')
+      assert.equal(fireFirstCancelled, 1)
+    } finally {
+      restoreFireFirst()
+    }
+
+    const abortFirstParent = new AbortController()
+    const abortReason = new Error('early parent')
+    let abortFirstCancelled = 0
+    t.after(
+      installClock({
+        now: () => 0,
+        wallNow: () => new Date(0),
+        epochMs: () => 0,
+        after(_ms, fire) {
+          abortFirstParent.abort(abortReason)
+          fire()
+          return () => {
+            abortFirstCancelled += 1
+          }
+        },
+      }),
+    )
+    const result = timeoutSignal(10, { signal: abortFirstParent.signal })
+    assert.equal(result.signal.aborted, true)
+    assert.equal(result.signal.reason, abortReason)
+    assert.equal(abortFirstCancelled, 1)
+  })
 })
