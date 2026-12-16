@@ -2162,3 +2162,6 @@ Impact check, before round 7: `Button` styles `aria-disabled` as it does `disabl
 
 Impact check, before round 8: the row's `role="group"` and name are unchanged, so tests and the card's four-row structure find it as before; the buttons line is as tall with no button (API key) as with one, at the control height and at the touch height on a compact screen. Measured in a browser at 12 widths from 1440 to 360 px, and at 320, 280 and 240 px with a stand-in Check again and refusal: equal cards and a 62 px row in each compact case.
 
+**PR-D2b1 review round 8 (GPT-6.2-Sol, read-only, on `906a5831d`): clean, no blocking finding.** Two minor findings, both applied in the commit after it, which was not reviewed again and changes no shipped code: the API-key retry test also asserts that the fresh read asks for the credentials, and the architecture says when Check again goes after a failed status read. #402 was noted again as out of scope.
+
+Eight rounds ran. Three rules came out of the findings that repeated, each now held in one place: Check again by version waits for PR-D2b2 (round 2); the key's pill takes only a VM-wide reason from the provider's status (round 4); no row's height depends on its content, with the credential row's notes on their own line (rounds 3 and 7).

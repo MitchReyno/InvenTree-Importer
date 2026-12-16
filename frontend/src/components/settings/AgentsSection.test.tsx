@@ -640,6 +640,7 @@ describe('a provider card follows the sign-in method it shows', () => {
 
     await waitFor(() => expectCard('Claude', 'Key saved'))
     expect(refreshes(api)).toContain(true)
+    expect(api.providerStatus).toHaveBeenCalledWith({ refresh: true, credentials: true })
     expect(card.queryByRole('button', { name: 'Check again' })).not.toBeInTheDocument()
   })
 
