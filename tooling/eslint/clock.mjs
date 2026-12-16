@@ -37,6 +37,7 @@ const TIMER_GLOBALS = new Set(['setTimeout', 'setInterval'])
 const TIMER_MODULE_EXPORTS = new Set(['setTimeout', 'setInterval', 'scheduler', 'default'])
 const TIMER_MODULES = /^(?:node:)?timers(?:\/promises)?$/
 const MODULE_BUILTINS = /^(?:node:)?module$/
+const PROCESS_BUILTINS = /^(?:node:)?process$/
 const TRANSPARENT_PARENTS = new Set([
   'AwaitExpression',
   'TSNonNullExpression',
@@ -108,72 +109,185 @@ export const noDirectTimersRule = {
       if (!pattern || pattern.type !== 'ObjectPattern' || !source) return
       walkObjectPattern(pattern, classifyReceiver(refMap, source))
     }
-    const isCreateRequireFn = (node) => {
+    const isImportFrom = (def, pattern) =>
+      def.type === 'ImportBinding' &&
+      def.parent?.type === 'ImportDeclaration' &&
+      typeof def.parent.source.value === 'string' &&
+      pattern.test(def.parent.source.value)
+
+    const importedName = (spec) =>
+      spec.imported.type === 'Identifier' ? spec.imported.name : spec.imported.value
+
+    const isModuleNamespace = (node, visited = new Set()) => {
+      const unwrapped = unwrapExpression(node)
+      if (!unwrapped || unwrapped.type !== 'Identifier') return false
+      const variable = refMap.get(unwrapped)?.resolved
+      if (!variable || visited.has(variable) || variable.defs.length !== 1) return false
+      const def = variable.defs[0]
+      if (
+        isImportFrom(def, MODULE_BUILTINS) &&
+        (def.node?.type === 'ImportDefaultSpecifier' ||
+          def.node?.type === 'ImportNamespaceSpecifier')
+      ) {
+        return true
+      }
+      if (
+        def.node?.type === 'VariableDeclarator' &&
+        def.node.id === def.name &&
+        def.parent?.kind === 'const' &&
+        def.node.init
+      ) {
+        visited.add(variable)
+        try {
+          return isModuleNamespace(def.node.init, visited)
+        } finally {
+          visited.delete(variable)
+        }
+      }
+      return false
+    }
+
+    const destructuredPropertyName = (def) => {
+      if (def.node?.type !== 'VariableDeclarator' || def.parent?.kind !== 'const' || !def.node.init)
+        return null
+      const parent = def.name?.parent
+      if (
+        parent?.type === 'Property' &&
+        parent.value === def.name &&
+        parent.parent?.type === 'ObjectPattern' &&
+        parent.parent === def.node.id
+      ) {
+        return { key: staticPatternKey(parent, refMap), init: def.node.init }
+      }
+      return null
+    }
+
+    const isCreateRequireFn = (node, visited = new Set()) => {
       const unwrapped = unwrapExpression(node)
       if (!unwrapped) return false
       if (unwrapped.type === 'Identifier') {
         const variable = refMap.get(unwrapped)?.resolved
-        if (!variable || variable.defs.length !== 1) return false
+        if (!variable || visited.has(variable) || variable.defs.length !== 1) return false
         const def = variable.defs[0]
         if (
-          def.type === 'ImportBinding' &&
-          def.parent?.type === 'ImportDeclaration' &&
-          typeof def.parent.source.value === 'string' &&
-          MODULE_BUILTINS.test(def.parent.source.value) &&
+          isImportFrom(def, MODULE_BUILTINS) &&
           def.node?.type === 'ImportSpecifier' &&
-          (def.node.imported.type === 'Identifier'
-            ? def.node.imported.name
-            : def.node.imported.value) === 'createRequire'
+          importedName(def.node) === 'createRequire'
         ) {
           return true
         }
-        return (
+        const destructured = destructuredPropertyName(def)
+        if (destructured && destructured.key === 'createRequire') {
+          visited.add(variable)
+          try {
+            return isModuleNamespace(destructured.init, visited)
+          } finally {
+            visited.delete(variable)
+          }
+        }
+        if (
           def.node?.type === 'VariableDeclarator' &&
           def.node.id === def.name &&
           def.parent?.kind === 'const' &&
-          Boolean(def.node.init) &&
-          isCreateRequireFn(def.node.init)
-        )
+          def.node.init
+        ) {
+          visited.add(variable)
+          try {
+            return isCreateRequireFn(def.node.init, visited)
+          } finally {
+            visited.delete(variable)
+          }
+        }
+        return false
       }
       if (
         unwrapped.type === 'MemberExpression' &&
         staticPropertyName(unwrapped, refMap) === 'createRequire'
       ) {
-        const obj = unwrapExpression(unwrapped.object)
-        if (obj?.type !== 'Identifier') return false
-        const variable = refMap.get(obj)?.resolved
-        if (!variable || variable.defs.length !== 1) return false
-        const def = variable.defs[0]
+        return isModuleNamespace(unwrapped.object, visited)
+      }
+      return false
+    }
+
+    const isProcessObject = (node, visited = new Set()) => {
+      const unwrapped = unwrapExpression(node)
+      if (!unwrapped) return false
+      if (unwrapped.type === 'Identifier' && unwrapped.name === 'process') {
+        const ref = refMap.get(unwrapped)
+        if (!ref?.resolved || !hasRuntimeBinding(ref.resolved)) return true
+        if (visited.has(ref.resolved) || ref.resolved.defs.length !== 1) return false
+        const def = ref.resolved.defs[0]
         return (
-          def.type === 'ImportBinding' &&
-          def.parent?.type === 'ImportDeclaration' &&
-          typeof def.parent.source.value === 'string' &&
-          MODULE_BUILTINS.test(def.parent.source.value) &&
+          isImportFrom(def, PROCESS_BUILTINS) &&
           (def.node?.type === 'ImportDefaultSpecifier' ||
             def.node?.type === 'ImportNamespaceSpecifier')
         )
       }
+      if (unwrapped.type === 'MemberExpression') {
+        return (
+          staticPropertyName(unwrapped, refMap) === 'process' &&
+          classifyReceiver(refMap, unwrapped.object) === 'global'
+        )
+      }
       return false
     }
-    const isRequireLoader = (node) => {
+
+    const isRequireLoader = (node, visited = new Set()) => {
       const unwrapped = unwrapExpression(node)
       if (!unwrapped) return false
-      if (unwrapped.type === 'CallExpression' && isCreateRequireFn(unwrapped.callee)) {
+      if (unwrapped.type === 'CallExpression' && isCreateRequireFn(unwrapped.callee, visited)) {
+        return true
+      }
+      if (
+        unwrapped.type === 'MemberExpression' &&
+        staticPropertyName(unwrapped, refMap) === 'getBuiltinModule' &&
+        isProcessObject(unwrapped.object, visited)
+      ) {
         return true
       }
       if (unwrapped.type === 'Identifier') {
         const variable = refMap.get(unwrapped)?.resolved
-        if (!variable || variable.defs.length !== 1) return false
+        if (!variable || visited.has(variable) || variable.defs.length !== 1) return false
         const def = variable.defs[0]
-        return (
+        if (
+          isImportFrom(def, PROCESS_BUILTINS) &&
+          def.node?.type === 'ImportSpecifier' &&
+          importedName(def.node) === 'getBuiltinModule'
+        ) {
+          return true
+        }
+        const destructured = destructuredPropertyName(def)
+        if (destructured && destructured.key === 'getBuiltinModule') {
+          visited.add(variable)
+          try {
+            return isProcessObject(destructured.init, visited)
+          } finally {
+            visited.delete(variable)
+          }
+        }
+        if (
           def.node?.type === 'VariableDeclarator' &&
           def.node.id === def.name &&
           def.parent?.kind === 'const' &&
-          Boolean(def.node.init) &&
-          isRequireLoader(def.node.init)
-        )
+          def.node.init
+        ) {
+          visited.add(variable)
+          try {
+            return isRequireLoader(def.node.init, visited)
+          } finally {
+            visited.delete(variable)
+          }
+        }
       }
       return false
+    }
+
+    const isNamespaceOnlySetImmediate = (spec) => {
+      const [variable] = context.sourceCode.getDeclaredVariables(spec)
+      if (!variable) return false
+      const valueRefs = variable.references.filter((ref) => ref.isValueReference !== false)
+      if (valueRefs.length === 0) return false
+      return valueRefs.every((ref) => isSetImmediateOnlyAccess(ref.identifier))
     }
     const isSetImmediateOnlyAccess = (node) => {
       const expr = climbTransparentParents(node)
@@ -251,6 +365,9 @@ export const noDirectTimersRule = {
             const imported =
               spec.imported.type === 'Identifier' ? spec.imported.name : spec.imported.value
             if (TIMER_MODULE_EXPORTS.has(imported))
+              context.report({ node: spec, message: TIMER_MESSAGE })
+          } else if (spec.type === 'ImportNamespaceSpecifier') {
+            if (!isNamespaceOnlySetImmediate(spec))
               context.report({ node: spec, message: TIMER_MESSAGE })
           } else {
             context.report({ node: spec, message: TIMER_MESSAGE })

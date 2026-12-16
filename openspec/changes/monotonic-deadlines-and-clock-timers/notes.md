@@ -208,3 +208,11 @@
   2. Important: `resolveStaticString` resolved destructured declarators (`const { length: index } = 'setTimeout'`) to the whole initializer, falsely counting `handlers[index]()` as a socket timeout. Required `def.node.id === def.name`, with numeric-index control fixtures in both suites.
   3. Important: `createRequire(import.meta.url)('node:timers')` bypassed `clock/no-direct-timers`. Tracked `createRequire` imports/loaders from `node:module`/`module` and applied the shared `isSetImmediateOnlyAccess` check to loader calls, with `setImmediate` and local-loader controls.
 - **Pre-review impact check (Round 11):** Verified clock tooling tests, `timer-legacy-shrinks.cjs`, `lint:tooling`, `lint:markdown`, and `format:check`.
+
+### 2026-12-16 — PR-A Review Round 11 (Codex `gpt-6.2-sol`, reviewed `31b231201`)
+
+- **Findings (0 Critical, 3 Important, 0 Minor, 0 Nitpick):**
+  1. Important: destructured `const { createRequire } = Module` and `getBuiltinModule('node:timers/promises')` bypassed `clock/no-direct-timers`. Added provenance tracking for destructured `createRequire` and `process.getBuiltinModule` / `node:process` `getBuiltinModule` with `setImmediate` controls.
+  2. Important: cyclic `const load = load; load('node:timers')` caused stack overflow in `isRequireLoader`/`isCreateRequireFn`. Added `visited` cycle guards to all provenance helpers with self-cycle and mutual-cycle fixtures.
+  3. Important: `import * as timers from 'node:timers'` used exclusively for `timers.setImmediate(...)` was rejected. Allowed `ImportNamespaceSpecifier` when every runtime value reference selects `setImmediate`, with passing and failing controls.
+- **Pre-review impact check:** Verified clock tooling tests, `timer-legacy-shrinks.cjs`, `lint:tooling`, `lint:markdown`, and `format:check`.
