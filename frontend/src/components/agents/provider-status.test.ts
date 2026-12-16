@@ -11,11 +11,27 @@ const signedIn: CodexProviderStatusDto = {
   last_sign_in_failure: null,
 }
 
+const AT = '2026-11-24T05:00:00.000Z'
+
+/**
+ * A key's status as the server projects it. The guest's answer for a version carries both its
+ * times (`intake-server/src/agents/shared-vm/credentials/api-key.ts`, `status`); with no answer,
+ * or no version, the server gives neither
+ * (`intake-server/src/agents/credentials/credential-status.service.ts`, `project`).
+ */
 function key(state: KeyStatusDto['state'], version: string | null = VERSION): KeyStatusDto {
-  return { state, version_id: version, saved_at: null, checked_at: null }
+  const answered = version !== null && state !== 'unknown'
+  return {
+    state,
+    version_id: version,
+    saved_at: answered ? AT : null,
+    checked_at: answered ? AT : null,
+  }
 }
 
-function unknown(reason: 'vm_unreachable' | 'checking'): CodexProviderStatusDto {
+function unknown(
+  reason: 'vm_unreachable' | 'checking' | 'timeout' | 'busy' | 'service_unavailable',
+): CodexProviderStatusDto {
   return { state: 'unknown', reason, last_sign_in_failure: null }
 }
 
@@ -36,6 +52,14 @@ test('with no key chosen it says so, and offers no check: only a known absence r
   expect(checkFailed(pill)).toBe(false)
   expect(keyPill(key('unknown', null), unknown('checking')).word).toBe('No key chosen')
 })
+
+test.each(['timeout', 'busy', 'service_unavailable', 'checking'] as const)(
+  'a subscription sign-in’s own trouble (%s) is never shown as the key’s',
+  (reason) => {
+    expect(keyPill(key('unknown', null), unknown(reason)).word).toBe('No key chosen')
+    expect(keyPill(key('unknown'), unknown(reason)).word).toBe('Key not checked')
+  },
+)
 
 test('with no key chosen and the VM out of reach, it gives the reason, never an absence', () => {
   const pill = keyPill(key('unknown', null), unknown('vm_unreachable'))

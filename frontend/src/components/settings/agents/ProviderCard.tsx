@@ -271,9 +271,14 @@ const Row = styled.div`
   min-height: ${size.touch};
 `
 
-// Its notes wrap beside the button, within the row's own height for up to two lines.
+// Its notes wrap beside the buttons, within the row's own height for up to two lines. A button's
+// label never wraps, so neither the buttons nor the notes can make the row taller.
 const CredentialRow = styled(Row)`
   flex-wrap: nowrap;
+  button {
+    flex: none;
+    white-space: nowrap;
+  }
 `
 
 // Two lines at most, so the row keeps its height; the sign-in help says the rest in full.

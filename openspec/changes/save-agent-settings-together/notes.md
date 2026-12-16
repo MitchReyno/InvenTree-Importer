@@ -2125,3 +2125,13 @@ Impact check of these changes, before round 4:
 - The mark: `changeMark` finds it by attribute wherever it sits, so the Save bar's "Show it" still scrolls to it; "Changed in both places" is text beside the dot and now runs past the row's end on a narrow card instead of wrapping it.
 - Notes held to two lines: a third line is cut; the sign-in help has the refusal and failed sign-in, and the Save bar names a save's refusal.
 
+**PR-D2b1 review round 4 (GPT-6.2-Sol, read-only, on `a56a895ec`): changes requested.** Two blocking findings and three minor ones.
+
+1. A Codex subscription timeout showed on the API-key pill as "Status timed out" with Check again, though no key was chosen. This is the third case of the subscription's status reaching the key's pill (round 1: a dialog's confirmed token; round 2: a subscription check), so the rule is now one line of code, not a list of exceptions: **the key's pill takes the provider's reason only when that reason means the VM or its worker can't be asked at all** (`VM_WIDE`: unreachable, needs an update, worker not answering, no VM in the profile). Every other reason belongs to the subscription sign-in, and the key then reads "No key chosen" or "Key not checked". Tested for each subscription-only reason.
+2. At an effective width near 240 px the credential row's button labels could wrap inside the buttons and grow the row when Check again appeared. Fixed under the row-height rule: a button in that row never wraps its label or shrinks. Measured with a stand-in Check again at 320, 280 and 240 px: the row stays 44 px.
+3. (Minor) The unit helper's saved and refused keys had no times. Fixed: an answered version has both, an unanswered one neither, citing the guest and the projection.
+4. (Minor) The architecture now says the Codex announcement speaks only on Subscription.
+5. (Minor, pre-existing, out of scope) #402 again.
+
+Impact check, before round 5: `keyPill` has one reader, `keyStatus`; the card's Check again follows the pill's tone, so a subscription-only failure no longer offers it on API key. The row's button rule reaches the credential button and Check again only (`rg "<CredentialRow" frontend/src` finds one use).
+

@@ -73,6 +73,17 @@ const KEY_PILL: Record<Exclude<KeyStatusDto['state'], 'unknown'>, ProviderPill> 
 /** The agent VM holds a key in use but couldn't say whether its provider takes it. */
 export const KEY_NOT_CHECKED: ProviderPill = { word: 'Key not checked', tone: 'warn', glyph: '!' }
 
+/**
+ * The reasons that mean the VM or its worker can't be asked at all. The others (a busy or stalled
+ * sign-in service, a check still running) belong to the subscription sign-in alone.
+ */
+const VM_WIDE: ReadonlySet<ProviderStatusUnknownReason> = new Set([
+  'vm_unreachable',
+  'guest_outdated',
+  'worker_unavailable',
+  'not_configured',
+])
+
 /** No key was chosen for the method: the server has no version to ask the VM about. */
 export const KEY_NONE_CHOSEN: ProviderPill = { word: 'No key chosen', tone: 'outline', glyph: '–' }
 
@@ -84,8 +95,8 @@ export const KEY_ELSEWHERE: ProviderPill = {
 }
 
 /**
- * The pill for a provider's API key. `key` is absent where no agent VM holds keys. A key the VM
- * couldn't check takes the provider's own reason when its status has one.
+ * The pill for a provider's API key. `key` is absent where no agent VM holds keys. A key with no
+ * answer takes the provider's reason only when that reason is the VM's own.
  */
 export function keyPill(
   key: KeyStatusDto | undefined,
@@ -97,8 +108,8 @@ export function keyPill(
   if (key.state !== 'unknown') {
     return KEY_PILL[key.state]
   }
-  // A check of the subscription sign-in says nothing of the key.
-  if (provider.state === 'unknown' && provider.reason !== 'checking') {
+  // Only a reason that puts the whole VM out of reach says anything of the key.
+  if (provider.state === 'unknown' && VM_WIDE.has(provider.reason)) {
     return providerPill(provider)
   }
   // Nothing was chosen for this method through the app, so there was no version to check.
