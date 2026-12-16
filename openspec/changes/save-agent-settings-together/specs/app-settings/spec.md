@@ -209,6 +209,12 @@ Explanations, failure details and the model-list source SHALL sit behind help bu
 - **WHEN** the cards render side by side
 - **THEN** both cards and both headers have the same height, and the failure and the sign-out note sit in the credential rows
 
+#### Scenario: A narrow card
+
+- **GIVEN** a card too narrow for its status pill or for its credential row's notes
+- **WHEN** the card renders
+- **THEN** each row keeps its height by cutting short what does not fit, and the sign-in help repeats the status and those notes in full
+
 ### Requirement: Agent readiness strip on every page
 
 Every page SHALL show a strip under the masthead when no provider can run agents, or when the default provider is on but can't run, so Default steps will fail. A provider can't run when it is off, its credential is missing, signed out or refused by a check, or a turn using that same credential couldn't sign in. An unreadable status SHALL NOT count. The strip SHALL name the provider, link to Settings › Agents › Providers and clear with its reason.
@@ -374,7 +380,7 @@ Each provider card SHALL show the status of its selected sign-in method as a sta
 
 - Claude subscription: "Token saved" or "No token".
 - Codex subscription: "Signed in", "Signing in" or "Not signed in".
-- An API key: "Key saved", "No key", or "Key rejected" when the VM's last check of the key was refused by the provider.
+- An API key: "Key saved", "No key", or "Key rejected" when the VM's last check of the key was refused by the provider; "No key chosen" where no key was ever chosen for the method, so there is no version to ask the VM about.
 - Any method: "Checking…", or an unknown state naming its reason, such as "Can't reach the agent VM", "Agent VM needs an update", "Agent VM busy" or "Status timed out".
 
 A status read SHALL NOT turn a provider off or change the draft.

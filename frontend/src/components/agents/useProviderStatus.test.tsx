@@ -542,7 +542,7 @@ test('every read asks for the credentials in use, so a card can show its key’s
   await waitFor(() => expect(latest.current.keys.claude.pill.word).toBe('Key saved'))
   expect(providerStatus).toHaveBeenCalledWith({ credentials: true })
   expect(latest.current.keys.claude.savedAt).toBe(CHECKED_AT)
-  expect(latest.current.keys.codex.pill.word).toBe('No key')
+  expect(latest.current.keys.codex.pill.word).toBe('No key chosen')
 })
 
 test('a refused key says when the VM found it refused', async () => {

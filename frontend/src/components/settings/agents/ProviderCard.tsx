@@ -20,7 +20,7 @@ import { ModelEffortRow } from './ModelEffortRow'
 import { FieldMark, FieldProblem } from './FieldMark'
 import { PROVIDER_LABEL } from './provider-form'
 import { SignInHelp } from './SignInHelp'
-import { SignInTimes } from './SignInTimes'
+import { SignInFacts } from './SignInFacts'
 
 const AUTHENTICATION = [
   { id: 'subscription', label: 'Subscription' },
@@ -119,24 +119,31 @@ export function ProviderCard({
             edited()
           }}
         />
-        <HelpButton
-          label={`About ${label}’s sign-in`}
-          explanation={
-            byKey
-              ? `${label} sessions sign in with an API key.`
-              : `${label} sessions sign in with your subscription.`
-          }
-          detail={
-            <>
-              <SignInHelp provider={provider} authentication={settings.authentication} />
-              <SignInTimes
-                savedAt={byKey ? keyStatus.savedAt : status.savedAt}
-                checkedAt={byKey ? keyStatus.checkedAt : status.checkedAt}
-              />
-            </>
-          }
-        />
-        <FieldMark keys={[`providers.${provider}.authentication`]} />
+        <Marked>
+          <HelpButton
+            label={`About ${label}’s sign-in`}
+            explanation={
+              byKey
+                ? `${label} sessions sign in with an API key.`
+                : `${label} sessions sign in with your subscription.`
+            }
+            detail={
+              <>
+                <SignInHelp provider={provider} authentication={settings.authentication} />
+                <SignInFacts
+                  status={pill.word}
+                  savedAt={byKey ? keyStatus.savedAt : status.savedAt}
+                  checkedAt={byKey ? keyStatus.checkedAt : status.checkedAt}
+                  refusedAt={byKey ? keyStatus.refusedAt : null}
+                  failedAt={byKey ? null : status.failedAt}
+                />
+              </>
+            }
+          />
+          <MarkSlot>
+            <FieldMark keys={[`providers.${provider}.authentication`]} />
+          </MarkSlot>
+        </Marked>
       </Row>
       <CredentialRow role="group" aria-label={`${label} credential`}>
         {!byKey && credential}
@@ -269,13 +276,33 @@ const CredentialRow = styled(Row)`
   flex-wrap: nowrap;
 `
 
+// Two lines at most, so the row keeps its height; the sign-in help says the rest in full.
 const Notes = styled.div`
   display: flex;
   flex: 1;
   flex-wrap: wrap;
   column-gap: ${space[4]};
   min-width: 0;
+  max-height: calc(2 * 1.3em);
+  overflow: hidden;
+  font-size: ${typeVar.small.size};
   line-height: 1.3;
+`
+
+// The unsaved mark hangs beside the help button without taking a place in the row.
+const Marked = styled.span`
+  position: relative;
+  display: flex;
+  flex: none;
+`
+
+const MarkSlot = styled.span`
+  position: absolute;
+  top: 50%;
+  left: 100%;
+  margin-left: ${space[2]};
+  white-space: nowrap;
+  transform: translateY(-50%);
 `
 
 const RowLabel = styled.span`

@@ -73,6 +73,9 @@ const KEY_PILL: Record<Exclude<KeyStatusDto['state'], 'unknown'>, ProviderPill> 
 /** The agent VM holds a key in use but couldn't say whether its provider takes it. */
 export const KEY_NOT_CHECKED: ProviderPill = { word: 'Key not checked', tone: 'warn', glyph: '!' }
 
+/** No key was chosen for the method: the server has no version to ask the VM about. */
+export const KEY_NONE_CHOSEN: ProviderPill = { word: 'No key chosen', tone: 'outline', glyph: '–' }
+
 /** No agent VM holds this profile's keys, and the status can't say whether the host has one. */
 export const KEY_ELSEWHERE: ProviderPill = {
   word: 'Host key not checked',
@@ -94,13 +97,12 @@ export function keyPill(
   if (key.state !== 'unknown') {
     return KEY_PILL[key.state]
   }
-  // No key is in use for this method, so there was nothing to check.
-  if (key.version_id === null) {
-    return KEY_PILL.not_saved
-  }
   // A check of the subscription sign-in says nothing of the key.
-  const reason = provider.state === 'unknown' && provider.reason !== 'checking'
-  return reason ? providerPill(provider) : KEY_NOT_CHECKED
+  if (provider.state === 'unknown' && provider.reason !== 'checking') {
+    return providerPill(provider)
+  }
+  // Nothing was chosen for this method through the app, so there was no version to check.
+  return key.version_id === null ? KEY_NONE_CHOSEN : KEY_NOT_CHECKED
 }
 
 /** Whether a pill reports a check that failed, where the card offers Check again. */

@@ -29,11 +29,19 @@ test('a key the VM answered for reads as saved, missing or rejected, whatever th
   })
 })
 
-test('with no key in use there was nothing to check, so it reads as no key, not a failed check', () => {
+test('with no key chosen it says so, and offers no check: only a known absence reads as no key', () => {
+  const pill = keyPill(key('unknown', null), signedIn)
+
+  expect(pill.word).toBe('No key chosen')
+  expect(checkFailed(pill)).toBe(false)
+  expect(keyPill(key('unknown', null), unknown('checking')).word).toBe('No key chosen')
+})
+
+test('with no key chosen and the VM out of reach, it gives the reason, never an absence', () => {
   const pill = keyPill(key('unknown', null), unknown('vm_unreachable'))
 
-  expect(pill.word).toBe('No key')
-  expect(checkFailed(pill)).toBe(false)
+  expect(pill.word).toBe('Can’t reach the agent VM')
+  expect(checkFailed(pill)).toBe(true)
 })
 
 test('a key in use the VM couldn’t check takes the provider’s reason, or says it wasn’t checked', () => {

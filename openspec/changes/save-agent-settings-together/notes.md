@@ -2108,3 +2108,20 @@ Impact check of these changes, before round 3:
 - `ModelHead` holds the label, the help button and the warning only; `ModelEffortRow` sits outside it.
 - Not covered: at 320 px wide, below the narrowest width measured elsewhere, an unsaved mark on the sign-in row wraps it and that card is 15 px taller.
 
+**PR-D2b1 review round 3 (GPT-6.2-Sol, read-only, on `97663c1ec`): changes requested.** No ordering findings; three blocking findings about what the card displays, and two minor ones.
+
+1. With no row for the API-key method the server answers `unknown` with no version, and the card read that as "No key", also with the VM stopped. Fixed: the provider's reason comes first ("Can't reach the agent VM"); otherwise "No key chosen" (outline, no Check again). "No key" is kept for the server's `not_saved`. Spec wording added.
+2. A pill cut short on a narrow card could be read in full only by hover or a screen reader. Fixed: the sign-in help repeats the status in full, with the row's refusal or failed-sign-in note and the times (`SignInFacts`, was `SignInTimes`).
+3. At 320 px an unsaved mark wrapped the sign-in row (recorded in round 2 as not covered). Fixed: the mark hangs off the help button without a place in the row.
+4. (Minor) The unknown-key fixture had a save time and no check time, which neither real path gives. Fixed: both times, as the guest's `unavailable` gives, citing `api-key.ts`.
+5. (Minor, pre-existing, out of scope) `SignInHelp` gives host steps on a VM profile: #402, fixed in PR-D2b2.
+
+Card height came up in all three rounds (the header in round 1, the model heading in round 2, the sign-in row in round 3), so the rule the cases share is now written down and held by construction, not case by case: **no row's height depends on its content at any width.** The header, the sign-in row and the model heading are single lines whose parts cannot wrap; the credential row's notes are held to two lines; what a row cuts short is repeated in full in the sign-in help. Measured in a browser at 12 widths from 1440 to 360 px and at 320 px, before and after an edit: equal card heights in each. Left outside the rule: `ModelEffortRow`'s own picker and effort controls, shared with the step pickers and unchanged here, and a save's refusal text there.
+
+Impact check of these changes, before round 4:
+
+- `keyPill` readers: `keyStatus` only. "No key chosen" is tone `outline`, so no Check again; with the VM out of reach the reason pill is `warn` and Check again asks for the fresh read.
+- `SignInFacts` has one user, `ProviderCard`. The help panel mounts only while open, so the repeated notes are not found twice by the card's tests or by a screen reader until it is opened.
+- The mark: `changeMark` finds it by attribute wherever it sits, so the Save bar's "Show it" still scrolls to it; "Changed in both places" is text beside the dot and now runs past the row's end on a narrow card instead of wrapping it.
+- Notes held to two lines: a third line is cut; the sign-in help has the refusal and failed sign-in, and the Save bar names a save's refusal.
+

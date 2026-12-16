@@ -518,7 +518,9 @@ const KEY_VERSION = '82000000000040008000000000000002'
 /**
  * The versions in use on a VM profile: a Claude token and key, and nothing chosen for Codex. With
  * no row for a method the server answers `unknown` and no version
- * (`intake-server/src/agents/credentials/credential-status.service.ts`, `project`).
+ * (`intake-server/src/agents/credentials/credential-status.service.ts`, `project`). A key the
+ * guest couldn't check keeps both its times
+ * (`intake-server/src/agents/shared-vm/credentials/api-key.ts`, `status`).
  */
 function versionsInUse(
   key: 'saved' | 'refused' | 'unknown',
@@ -531,7 +533,7 @@ function versionsInUse(
         state: key,
         version_id: KEY_VERSION,
         saved_at: CHECKED_AT,
-        checked_at: key === 'unknown' ? null : CHECKED_AT,
+        checked_at: CHECKED_AT,
       },
     },
     codex: { api_key: none },
@@ -563,14 +565,39 @@ describe('a provider card follows the sign-in method it shows', () => {
     expect(api.saveSettings).not.toHaveBeenCalled()
   })
 
-  test('with nothing chosen for a method, the card says No key and offers no check', async () => {
+  test('with nothing chosen for a method, the card says so and offers no check', async () => {
     const api = client()
     api.providerStatus.mockResolvedValue(providerStatus({ credentials: versionsInUse('saved') }))
     await renderAgents(api)
     const card = within(screen.getByRole('group', { name: 'Codex' }))
     fireEvent.click(card.getByRole('button', { name: 'API key' }))
-    await waitFor(() => expectCard('Codex', 'No key'))
+    await waitFor(() => expectCard('Codex', 'No key chosen'))
     expect(card.queryByRole('button', { name: 'Check again' })).not.toBeInTheDocument()
+  })
+
+  test('with nothing chosen and the VM out of reach, the key reads as unreachable, not absent', async () => {
+    const api = client()
+    api.providerStatus.mockResolvedValue(
+      providerStatus({ codex: unreachable, credentials: versionsInUse('saved') }),
+    )
+    await renderAgents(api)
+    const card = within(screen.getByRole('group', { name: 'Codex' }))
+    fireEvent.click(card.getByRole('button', { name: 'API key' }))
+    await waitFor(() => expectCard('Codex', 'Can’t reach the agent VM'))
+    expect(card.getByRole('button', { name: 'Check again' })).toBeVisible()
+  })
+
+  test('the sign-in help repeats the status and the row’s notes in full', async () => {
+    const api = client()
+    api.providerStatus.mockResolvedValue(providerStatus({ credentials: versionsInUse('refused') }))
+    await renderAgents(api)
+    const card = within(screen.getByRole('group', { name: 'Claude' }))
+    fireEvent.click(card.getByRole('button', { name: 'API key' }))
+    await waitFor(() => expectCard('Claude', 'Key rejected'))
+
+    const help = signInHelp('Claude')
+    expect(help.getByText('Status: Key rejected')).toBeVisible()
+    expect(help.getByText(/^Refused/)).toBeVisible()
   })
 
   test('Check again on a key the VM couldn’t check asks for a fresh status read', async () => {
