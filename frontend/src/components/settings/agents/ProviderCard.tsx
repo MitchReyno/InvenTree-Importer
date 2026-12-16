@@ -5,6 +5,7 @@ import {
   Button,
   EventTime,
   HelpButton,
+  media,
   Pill,
   SegmentedControl,
   Switch,
@@ -159,31 +160,33 @@ export function ProviderCard({
         </Marked>
       </Row>
       <CredentialRow role="group" aria-label={`${label} credential`}>
-        {!byKey && credential}
-        {failed && (
-          <Button
-            size="sm"
-            variant="link"
-            // Not `disabled`: a browser blurs a focused button it disables, and the focus is
-            // needed for the hand-off when the button goes.
-            aria-disabled={checking}
-            onClick={() => {
-              if (!checking) {
-                onCheckAgain()
-              }
-            }}
-            onFocus={() => {
-              checkHeld.current = true
-            }}
-            onBlur={() => {
-              checkHeld.current = false
-            }}
-          >
-            Check again
-          </Button>
-        )}
+        <Actions>
+          {!byKey && credential}
+          {failed && (
+            <Button
+              size="sm"
+              variant="link"
+              // Not `disabled`: a browser blurs a focused button it disables, and the focus is
+              // needed for the hand-off when the button goes.
+              aria-disabled={checking}
+              onClick={() => {
+                if (!checking) {
+                  onCheckAgain()
+                }
+              }}
+              onFocus={() => {
+                checkHeld.current = true
+              }}
+              onBlur={() => {
+                checkHeld.current = false
+              }}
+            >
+              Check again
+            </Button>
+          )}
+        </Actions>
         <Notes>
-          {/* First, so a save's refusal is never the note a narrow row cuts. */}
+          {/* First, so a save's refusal is never the note a narrow card cuts. */}
           <FieldProblem
             keys={[`credentials.${provider}.subscription`, `credentials.${provider}.api_key`]}
           />
@@ -302,27 +305,42 @@ const Row = styled.div`
   min-height: ${size.touch};
 `
 
-// Its notes wrap beside the buttons, within the row's own height for up to two lines. A button's
-// label never wraps, so neither the buttons nor the notes can make the row taller.
-const CredentialRow = styled(Row)`
-  flex-wrap: nowrap;
+// Two lines of fixed height: the buttons, then the notes across the card's whole width, so no
+// button can crowd a note out.
+const CredentialRow = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: ${space[1]};
+  width: 100%;
+`
+
+// As tall with no button as with one. A button's label never wraps.
+const Actions = styled.div`
+  display: flex;
+  align-items: center;
+  gap: ${space[4]};
+  min-height: ${size.control};
   button {
     flex: none;
     white-space: nowrap;
   }
+  /* A button is touch-sized on a compact screen, and the line with it. */
+  ${media.compact} {
+    min-height: ${size.touch};
+  }
 `
 
-// Two lines at most, so the row keeps its height; the sign-in help says the rest in full.
+// One line, present in every state. A note past its end is cut; the sign-in help says it in full.
 const Notes = styled.div`
-  display: flex;
-  flex: 1;
-  flex-wrap: wrap;
-  column-gap: ${space[4]};
-  min-width: 0;
-  max-height: calc(2 * 1.3em);
+  height: 1.3em;
   overflow: hidden;
   font-size: ${typeVar.small.size};
   line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  > * + * {
+    margin-left: ${space[4]};
+  }
 `
 
 // The unsaved mark hangs beside the help button without taking a place in the row.

@@ -30,7 +30,8 @@ function key(state: KeyStatusDto['state'], version: string | null = VERSION): Ke
 }
 
 function unknown(
-  reason: 'vm_unreachable' | 'checking' | 'timeout' | 'busy' | 'service_unavailable',
+  reason:
+    'vm_unreachable' | 'checking' | 'timeout' | 'busy' | 'service_unavailable' | 'not_configured',
 ): CodexProviderStatusDto {
   return { state: 'unknown', reason, last_sign_in_failure: null }
 }
@@ -75,7 +76,9 @@ test('a key in use the VM couldn’t check takes the provider’s reason, or say
 })
 
 test('a profile with no agent VM claims no key: it says the host’s key isn’t checked', () => {
-  const pill = keyPill(undefined, signedIn)
+  // A host profile's worker answers `not_configured` for the subscription
+  // (`intake-server/src/agents/session/session-worker-main.ts`).
+  const pill = keyPill(undefined, unknown('not_configured'))
 
   expect(pill.word).toBe('Host key not checked')
   expect(checkFailed(pill)).toBe(false)

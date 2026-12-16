@@ -213,7 +213,7 @@ Explanations, failure details and the model-list source SHALL sit behind help bu
 
 - **GIVEN** a card too narrow for its status pill or for its credential row's notes
 - **WHEN** the card renders
-- **THEN** each row keeps its height by cutting short what does not fit, and the sign-in help repeats the status and those notes in full
+- **THEN** each row keeps its height by cutting short what does not fit, a save's refusal is the first note and shows whole, and the sign-in help repeats the status and the other notes in full
 
 ### Requirement: Agent readiness strip on every page
 

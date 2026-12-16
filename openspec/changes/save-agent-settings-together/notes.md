@@ -2154,3 +2154,11 @@ Impact check, before round 6: the effect reads `failed` only and acts once per d
 
 Impact check, before round 7: `Button` styles `aria-disabled` as it does `disabled`; `checking` is true only while a Check again read is out, so the guard and the attribute cover the same span the `disabled` did.
 
+**PR-D2b1 review round 7 (GPT-6.2-Sol, read-only, on `193154608`): changes requested.** Round 6's fix confirmed. One blocking finding and two minor ones.
+
+1. With Check again beside the credential button, a narrow card left about 22 px for a save's refusal. Round 5 found the same refusal cut another way, and measuring showed cards this narrow at about 660 to 720 px and 900 px as well as at 320 px, so the row's design changed instead of taking another patch: **the credential row is two lines of fixed height, the buttons and then the notes across the card's whole width.** No button can crowd a note, the refusal is first, and it fits whole at 320 px (119 px of 262). The row is 51 px on a wide screen where it was 44, and the same in every state. This departs from the boards, which draw a note beside its button at desktop width.
+2. (Minor) The host-key unit test now uses the host worker's own answer, `not_configured`.
+3. (Minor, pre-existing, out of scope) #402 again.
+
+Impact check, before round 8: the row's `role="group"` and name are unchanged, so tests and the card's four-row structure find it as before; the buttons line is as tall with no button (API key) as with one, at the control height and at the touch height on a compact screen. Measured in a browser at 12 widths from 1440 to 360 px, and at 320, 280 and 240 px with a stand-in Check again and refusal: equal cards and a 62 px row in each compact case.
+
