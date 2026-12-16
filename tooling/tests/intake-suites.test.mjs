@@ -24,7 +24,7 @@ for (const [label, source] of Object.entries({
   helper: imports + "import {register} from './helper.ts';register()",
   wrapped: imports + wrapped,
 })) {
-  // The mounted script is the one still on the built-in runner, which is the suite reporter's.
+  // The mounted script is the one on the built-in runner, which is the suite reporter's.
   test('suite reporter checks ' + label + ' through a real intake script', (t) => {
     const base = mkdtempSync(join(tmpdir(), 'intake-suites-'))
     t.after(() => rmSync(base, { recursive: true, force: true }))

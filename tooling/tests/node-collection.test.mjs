@@ -131,14 +131,24 @@ test('an argument that could narrow a run is refused, not read as the whole run'
   refused('vitest run --project gone', '--project gone')
   refused('vitest run ${ONLY:+--testNamePattern=x}', '--testNamePattern=x')
   refused(`tsx --test --test-shard=1/2 '${KEPT}'`, '--test-shard=1/2')
+  refused(`tsx --test \${SHARD:+--test-shard=$SHARD} '${KEPT}'`, '--test-shard=$SHARD')
+  refused(`tsx --test --test-global-setup=setup.ts '${KEPT}'`, '--test-global-setup=setup.ts')
+  refused(
+    `tsx --test \${C:+--experimental-test-coverage} '${KEPT}'`,
+    '--experimental-test-coverage',
+  )
+  for (const side of ['include', 'exclude']) {
+    const flag = `'--test-coverage-${side}=src/**'`
+    refused(`tsx --test \${C:+${flag}} '${KEPT}'`, flag)
+  }
   refused('pnpm run test ${ONLY:+--bail}', '--bail')
   refused(`tsx --test --test-name-pattern=one '${KEPT}'`, '--test-name-pattern=one')
   refused(`tsx --test '${KEPT}' scripts/other.ts`, 'scripts/other.ts')
 })
 
-test('reporting, coverage and a shard set from the environment are read', () => {
+test('reporting and coverage set from the environment are read', () => {
   const builtIn =
-    "tsx --test --test-timeout=60000 --import ../guard.mjs --test-reporter=spec --test-reporter-destination=stdout ${JUNIT:+--test-reporter=junit --test-reporter-destination=$JUNIT} ${COVERAGE_DIR:+--experimental-test-coverage '--test-coverage-include=src/**'} --test-concurrency=${N:-4} ${SHARD:+--test-shard=$SHARD}"
+    'tsx --test --test-timeout=60000 --import ../guard.mjs --test-reporter=spec --test-reporter-destination=stdout ${JUNIT:+--test-reporter=junit --test-reporter-destination=$JUNIT} --test-concurrency=${N:-4}'
   const coverage = '${COVERAGE_DIR:+--coverage --coverage.reportsDirectory=$COVERAGE_DIR/x}'
   assert.deepEqual(problemsOf({ test: `vitest run ${coverage} && ${builtIn} '${KEPT}'` }), [])
 })

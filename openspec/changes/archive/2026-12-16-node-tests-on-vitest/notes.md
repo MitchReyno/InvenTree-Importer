@@ -5,8 +5,11 @@
 - [#920](https://github.com/MitchReyno/InvenTree-Importer/issues/920) (Low, Testing): no test covers the tie case of the media decoder's half-even rounding. Found by PR-A's mutation run; it predates this change.
 - [#952](https://github.com/MitchReyno/InvenTree-Importer/issues/952) (Low, Testing): a functional media case failed once in CI with `write EPIPE`. Found by PR-D's baseline run, before the functional tier was converted.
 - [#957](https://github.com/MitchReyno/InvenTree-Importer/issues/957) (Low, Testing): the report join accepts a cut mounted JUnit report whose closing tag appears inside a comment. Found by PR-E's review round 3.
+- [#962](https://github.com/MitchReyno/InvenTree-Importer/issues/962) (Low, Testing): coverage leaves out source a test runs only in a child process, such as the media decoder's `decoder-main.ts`. Deferred in the design.
 - Open for Mitch, not blocking: whether app images should carry Vitest so the nine VM-mounted tests can move off the built-in runner.
-- The trial did not run sharded CI, the serial functional files, Docker decoder tests, coverage or `contracts`. Task 1.8 and each tier's PR cover them.
+- The trial did not run sharded CI, the serial functional files, Docker decoder tests, coverage or `contracts`. Task 1.8 and each tier's PR covered them.
+
+Final state, 2026-12-16T08:40:57+11:00: PR-A (#921), PR-B (#936), PR-C (#944), PR-D (#950), PR-E (#955) and PR-F (#959) are merged. The four packages run on Vitest. Ten files stay on the built-in runner: the nine `vm-mounted` intake tests and the test kit's `owned.test.ts`. The overlap check found no conflict, and the change has no delta specs to sync.
 
 ## Implementation
 
@@ -582,6 +585,32 @@ Impact check of the fixes, before round 3:
 2. Left open as [#957](https://github.com/MitchReyno/InvenTree-Importer/issues/957), Low. The join finds the mounted report's closing tag as text, so a cut report with that text inside a comment passes for whole. The rollup still refuses the result.
 
 The fix to 1 was made after the last round and is not read by one. Checked by the new regression, the sequence test under the deep profile (3,000 sequences) and the suites listed in the PR.
+
+### PR-F: clean up and guides
+
+2026-12-16T07:53:20+11:00, PR-F, task 6. A search of every file and export under `tooling/test-placement`, the intake support modules and scripts, the package scripts, the workflows and their Python, the coverage and budget tools, the lint rules and the guides found no whole module left without a user beyond the codemod. The reporters, the guard's built-in path and the launcher's built-in step still serve the nine mounted files, the test kit's kept file, an older checkout in the contention check, and replays of commits from before the conversion.
+
+Removed:
+
+- `tooling/vitest-codemod/` and its test.
+- From the collection check's allowed arguments of a built-in command: `--test-global-setup`, `--experimental-test-coverage`, `--test-coverage-include` and `-exclude`, and a `--test-shard` set from the environment. No script carries them, and a script that did would now be refused; the check's test says so for each.
+- Three exports of `node-projects.cjs` nothing imports: `KEPT_ON_NODE_TEST`, `projectConfig` and `projectsOf`.
+- The coverage test's acceptance of the built-in runner's lcov destination.
+- A placement test whose condition no package meets (a script naming `tests/policy/`).
+
+Reworded: comments that described the move as under way, and the guides' sentences that gave the built-in runner as a package's runner (fake timers, the guard's loading, coverage, cleanup order).
+
+Left, on purpose:
+
+- `case-list.cjs` and its tests. Nothing in the repository runs it, but it is the only tool that compares case lists across runners, and the nine mounted files may yet move.
+- The collection check's handling of a package with no projects and of unquoted recursive globs, and `test_ci_paths.py`'s reading of a built-in policy script: reached only by fixtures today, but each is a correct reading of a script shape, not a leftover of the move.
+- Three names in `guard.mjs` that nothing uses (`VITEST_GUARDED`, `isGuardedVitestFile`, the `CAPABILITIES` export). They predate this change.
+
+**Adversarial pass before round 1 (PR-F).** Tried: each removed export searched by whole word across the repository outside `openspec/`; each removed flag searched in every `package.json`; a script carrying each removed flag given to the collection check (refused); the mounted script and the test kit's script through the collection check and the static placement check (both pass); `git grep` for the codemod's path. Found nothing.
+
+**Round 1 (PR-F, commit `003e20398`).** 2026-12-16T08:06:11+11:00. gpt-6.2-sol, read-only. No blocking finding. Three that do not block, all fixed after the round: the two coverage-filter flags had no refusal case of their own; BI-064's description still gave the old runner split in the present tense; and the comment in `quiet-logs.ts` claimed every test file, where a deployment script starts a mounted test without it.
+
+**Round 1 (PR-Z, commit `ce52dcfbe`).** 2026-12-16T08:46:24+11:00. gpt-6.2-sol, read-only. One blocking finding, fixed: `log-through-pino`'s proposal linked to this change by a path relative to its own directory, which the search for the old path (`changes/node-tests-on-vitest`) did not match. The wider search, `node-tests-on-vitest/` outside the archive directory, finds no other. One wording point fixed: BI-064's entry said every case-list comparison came from CI, where PR-C's was local.
 
 ## Plan review
 

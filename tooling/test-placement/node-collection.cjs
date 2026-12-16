@@ -97,17 +97,9 @@ const NODE_TEST_FLAGS = [
   /^--test-timeout=\d+$/,
   /^--test-reporter=\S+$/,
   /^--test-reporter-destination=\S+$/,
-  /^--test-global-setup=\S+$/,
   /^--test-concurrency=\d+$/,
 ]
-const NODE_TEST_CONDITIONAL_FLAGS = [
-  /^--test-reporter=\S+$/,
-  /^--test-reporter-destination=\S+$/,
-  /^--experimental-test-coverage$/,
-  /^'--test-coverage-(?:include|exclude)=[^']+'$/,
-  // A shard set from the environment: CI's matrix runs every shard, which the workflow check holds.
-  /^--test-shard=\$[A-Z_]+$/,
-]
+const NODE_TEST_CONDITIONAL_FLAGS = [/^--test-reporter=\S+$/, /^--test-reporter-destination=\S+$/]
 // None changes which files a run finds: one is the exit code of a run that finds none, the
 // others how many files run at a time.
 const VITEST_FLAGS = [/^--passWithNoTests$/, /^--maxWorkers=\d+$/, /^--no-file-parallelism$/]

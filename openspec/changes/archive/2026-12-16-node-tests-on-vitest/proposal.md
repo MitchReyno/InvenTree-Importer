@@ -9,7 +9,7 @@ This change moves those four packages to Vitest. Assertions stay on `node:assert
 ## Change identity and linked items
 
 - Change: `node-tests-on-vitest`.
-- Linked item: BI-064 in [the functionality index](../../../docs/PLANNED_FUNCTIONALITY.md), which owns its status, priority and size.
+- Linked item: BI-064 in [the functionality index](../../../../docs/PLANNED_FUNCTIONALITY.md), which owns its status, priority and size.
 - Fixes no known issue.
 
 ## Current behavior and evidence
