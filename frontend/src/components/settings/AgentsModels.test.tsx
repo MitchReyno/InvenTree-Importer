@@ -115,7 +115,15 @@ async function renderAgents(api: Api) {
   await waitFor(() => expect(api.modelCatalog).toHaveBeenCalled())
 }
 
-const autosaved = (assertion: () => void) => waitFor(assertion, { timeout: 3000 })
+/** Presses the page's Save, then waits for what it sent. */
+async function saved(assertion: () => void) {
+  fireEvent.click(
+    within(screen.getByRole('region', { name: 'Unsaved changes' })).getByRole('button', {
+      name: 'Save changes',
+    }),
+  )
+  await waitFor(assertion)
+}
 
 function pick(picker: HTMLElement, option: string, search: string) {
   fireEvent.change(picker, { target: { value: search } })
@@ -154,7 +162,7 @@ test('Effort lists Default naming Codex’s own level, then the model’s levels
     'Ultra',
   ])
   fireEvent.change(effort, { target: { value: 'high' } })
-  await autosaved(() =>
+  await saved(() =>
     expect(api.saveSettings).toHaveBeenCalledWith(
       expect.objectContaining({
         stage_selections: {
@@ -164,6 +172,16 @@ test('Effort lists Default naming Codex’s own level, then the model’s levels
       }),
     ),
   )
+})
+
+test('Discard takes back the model pick and what was said about its effort', async () => {
+  await renderAgents(client())
+  pick(screen.getByRole('combobox', { name: 'Images' }), 'Haiku 5.5 claude-haiku-5-5', 'haiku 5')
+  expect(screen.getByText('Effort set to Default: Haiku 5.5 has no Max.')).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: 'Discard' }))
+
+  expect(screen.getByRole('combobox', { name: 'Images effort' })).toHaveValue('max')
+  expect(screen.queryByText(/Effort set to Default/)).not.toBeInTheDocument()
 })
 
 test('Claude’s Default reads plain Default, since Claude doesn’t name its level', async () => {
@@ -179,7 +197,7 @@ test('picking a model that lacks the level sets Default, says so, and saves both
   pick(screen.getByRole('combobox', { name: 'Images' }), 'Haiku 5.5 claude-haiku-5-5', 'haiku 5')
   expect(screen.getByRole('combobox', { name: 'Images effort' })).toHaveValue('')
   expect(screen.getByText('Effort set to Default: Haiku 5.5 has no Max.')).toBeVisible()
-  await autosaved(() => expect(api.saveSettings).toHaveBeenCalledTimes(1))
+  await saved(() => expect(api.saveSettings).toHaveBeenCalledTimes(1))
   expect(api.saveSettings.mock.calls[0][0].stage_selections.images).toEqual({
     provider: 'claude',
     model: 'claude-haiku-5-5',
@@ -207,7 +225,7 @@ test('a provider card saves its default model and effort as a pair', async () =>
   fireEvent.change(claude.getByRole('combobox', { name: 'Default effort' }), {
     target: { value: 'high' },
   })
-  await autosaved(() =>
+  await saved(() =>
     expect(api.saveSettings).toHaveBeenCalledWith(
       expect.objectContaining({
         providers: expect.objectContaining({
@@ -474,7 +492,7 @@ test('a list from an earlier sign-in never resets the effort of a model picked f
   await renderAgents(api)
   pick(screen.getByRole('combobox', { name: 'Images' }), 'Haiku 5.5 claude-haiku-5-5', 'haiku 5')
   expect(screen.queryByText(/Effort set to Default/)).not.toBeInTheDocument()
-  await autosaved(() => expect(api.saveSettings).toHaveBeenCalledTimes(1))
+  await saved(() => expect(api.saveSettings).toHaveBeenCalledTimes(1))
   expect(api.saveSettings.mock.calls[0][0].stage_selections.images).toEqual({
     provider: 'claude',
     model: 'claude-haiku-5-5',

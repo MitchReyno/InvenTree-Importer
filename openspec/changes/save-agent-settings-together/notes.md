@@ -1898,3 +1898,111 @@ Independent read-only review of `0d8c6dfb9` confirmed round 13's fix and returne
 - #926, Low: the projection gate's elapsed-time test bound. On main.
 - To file when PR-C merges, each Low: the two items above; the catalogue sequence test's fake reader and zero poll interval (Testing); readiness's missing runner tests for the requeue paths and its API-key organisation-refusal fixture (Testing).
 
+
+### PR-D split into PR-D1 and PR-D2, and PR-D1's build (2026-12-16)
+
+**Departure from the plan.** PR-D (tasks 7 to 9) is delivered as two pull requests. PR-D1 is task 7, the page form and its Save, with task 8's "Off providers stay chosen" requirement, because removing the switch's automatic resets is part of the form. PR-D2 is the cards, the dialogs and task 9. The reason is review size: PR-C took fourteen rounds, and the form's save states can be reviewed alone against the server PR-C merged. `tasks.md`'s delivery table and the three task headers say which PR delivers what; every other "PR-D" in the plan now reads PR-D2, the PR that switches credential authority.
+
+**What PR-D1 leaves for PR-D2.**
+
+- The server still accepts an unmarked save, and `page_save` is still optional in the contract. Making it required touches about forty intake test files that save settings unmarked, and belongs with the server switch in task 9.
+- Today's sign-in dialogs still apply at once, with their own catalogue marking (`afterSignInChange`). Between the two PRs the page holds no credential change: the draft's credential slots and the hold release rules exist in `useAgentsPage` and `page-draft.ts`, covered by unit tests, and nothing sets them yet.
+- The page doesn't read what the agent VM holds, so "On, but no key" comes from the server's refusal, not the page's own check. PR-D2 reads the status with `credentials=true` and passes it to `pageProblems`.
+- The cards keep today's layout and help text (`SignInHelp.tsx`).
+
+**Decisions made while building.**
+
+- The navigation guard's `beforeLeave` may answer `'stay'`: the operator chose Keep editing in the page's own prompt, so the guard shows no banner of its own.
+- A conflict whose rebase leaves no change (the other save made the same edits) shows no conflict message: the page shows the newer settings and there is nothing to check or save.
+- Reload after `save_outcome_unknown` shows what is saved, as the spec says, and keeps only edits made after that save was sent. The frozen save's own edits are not kept as changes, since the operator can't tell whether they applied until the page shows what is saved.
+- The page is `inert` while a save is sent ("Everything locks", S3). An edit that still lands is kept on top of what was saved, which the hook's tests cover.
+- After a confirmed save the bar leaves, so the page announces "Agent settings saved." and takes focus back if the bar held it.
+- `SaveBar.tsx` moved from `settings/agents/` to `settings/`: Batch defaults still uses it, with its `SaveState` type.
+
+**Tests replaced.** `AgentsAutosave.test.tsx`, `save-queue.test.ts` and `provider-form.test.ts` tested the debounce, the serial queue, the automatic resend and the switch's resets, none of which exists now. `AgentsPageSave.test.tsx` and `page-draft.test.ts` cover the acceptance scenarios of task 7. In `AgentsSection.test.tsx` and `AgentsStepInstructions.test.tsx`, the per-subsection Save, Reload and resend-focus tests were removed or rewritten to press the page's Save.
+
+**Open items.**
+
+- #937, #938 (Low, bugs) and #939, #940 (Low, testing) were filed when PR-C merged.
+- A Back between Agents subsections while the leave prompt is open drops the pending departure, so Discard and leave then discards without leaving. Low, and a limit of this change; PR-D2 reviews the prompt again with the dialogs.
+
+**PR-D1 pre-review pass (`7632956f3`).** Tried: pressing Save twice in one tick (two sends; fixed with a guard and a test); Discard and leave while a save is unconfirmed (the guard stayed held; leaving now abandons the frozen save); a 422 `invalid_agent_settings` with no problems (the bar read as a plain draft; now "Couldn’t save"); a failed Reload (its wording changed; it now keeps its state); an edit during a save in flight and after a lost answer; a conflict whose rebase leaves no change; a background read during a draft; an older read after a save; turning off the default or only provider.
+
+**PR-D1 review round 1 (`7632956f3`).** Independent read-only review: BLOCKING, three Important findings, all fixed.
+
+1. A step choice was compared as JSON text, so the key order PostgreSQL's `jsonb` answers made an untouched step look changed, and a conflict rebase could carry the stale choice over another tab's. `sameField` now compares by value whatever the key order.
+2. After a conflict, setting the field to the newer value left a Save that sent an empty draft, and its "Changed in both places" mark stayed. The marks are now derived from the fields still changed, a conflict with no change left is settled, and Save sends nothing when nothing is changed.
+3. Reload after `save_outcome_unknown` announced "Agent settings saved." Only a replayed save, which is known to have applied, is announced now.
+
+Also fixed from its follow-ups: `access_denied` is a refusal that proves nothing was saved, not a lost answer; a hold named by a save in flight is protected from the press that sends it (a ref, not the render's state), which matters once PR-D2's dialogs add holds; task 7's text no longer says this PR makes `page_save` required.
+
+**Impact check of the round 1 fixes.** Readers of `sameField`: `pageChanges` and `rebaseDraft` in `page-draft.ts`, both wanting value equality. Sibling comparisons, by `grep -rn "JSON.stringify" frontend/src/components/settings`: one more, the credential comparison in `afterSaved`, which compares two values the page built itself in one key order, so it stands. Readers of `status` and `both`: `PageSaveBar` and `FieldMark`, which now get the derived values; the hook's own handlers keep reading the stored status. `pending` is set in `settle` before the send and cleared on settlement, on Reload and when leaving abandons the save; a save that settles after being abandoned is ignored. Each fix has a test that fails without it (checked by reverting the fixes).
+
+**The fixture page's guard.** `SettingsProof.tsx` passed a no-op for `onDirtyChange`, so the fixture never asked before leaving. It now passes the guard's, as the app does.
+
+**PR-D1 review round 2 (`3f73845a3`).** Independent read-only review: BLOCKING, four Important findings. Three were more cases of two classes round 1 had already found, so the loop was not converging and the fix changed approach: the two rules below are written down, the state they cover is derived in `useAgentsPage`, and a seeded sequence test checks them after every step.
+
+- **Rule 1, outcomes.** Only evidence about one save changes what the page says of it. A refusal made before the save's receipt is looked up (`access_denied`, `invalid_contract`) proves only that this attempt wrote nothing, so on a resend it leaves the save unconfirmed with its request and `save_id`. "Agent settings saved." is said only straight after a confirmed save, and an edit, a new attempt, Discard or Reload takes it back. The leave prompt says whether a save was sent: "Leave before this save is confirmed?" when it may still apply, "Leave Agent settings?" when it applied and only its read failed, and "Discard N unsaved changes?" only when nothing was sent. It counts only the edits no sent save carries.
+- **Rule 2, display.** What the page shows describes the current draft. Conflict marks and the conflict message are derived from the fields still changed. A note a control keeps about its last pick ("Effort set to Default", the cut-paste message) shows only while the control still holds that pick. One mark can stand for two fields, and "Show it" finds it by either.
+
+Findings and fixes: (1) `access_denied` on Try again cleared a save that may have applied: fixed by rule 1. (2) Reload or Discard re-announced an earlier save: fixed by rule 1. (3) The leave prompt offered to discard a sent save: fixed by rule 1. (4) Discard left "Effort set to Default" under a row whose effort was back: fixed by rule 2. Non-blocking, fixed: "Show it" for a provider's default effort; the retry test used `credential_changed`, which this page can't receive yet, and now uses `access_denied`. The sequence test also found that a conflict whose settings read failed left the guard holding a draft with no change; fixed.
+
+`useAgentsPage.dom.test.ts` (harness `frontend/agents-page`, 300 seeds in CI) drives random sequences of edits, saves with lost, refused and late answers, other tabs' saves, pruned receipts, Reload, Discard and leave prompts, with an edit injected while a save is in flight. It was checked by reverting five fixes, one per class; each is caught.
+
+**Left for PR-D2 (a limit of behaviour not built yet).** Once dialogs can add holds, replacing a hold that ran out leaves the bar on its "wasn't saved in time" state, because that state is stored, not derived from the held credentials. Task 8 owns it.
+
+**PR-D1 review round 3 (`281bf2cb7`).** Independent read-only review: BLOCKING, two Important findings, both further cases of the two rules that the sequence test's generator could not reach. Fixed, and the generator extended so it reaches them.
+
+1. A save that succeeded while the leave prompt was open left the prompt saying "Discard 0 unsaved changes?". When a save leaves nothing unsaved, the prompt now closes and the navigation goes on.
+2. A resent save refused for a problem (such as "On, but no key") marked it on a draft the operator had fixed since. A refusal is of the draft as sent: when the draft has changed since, the bar says "Couldn’t save" and marks nothing, and the next Save checks the draft as it is.
+
+Non-blocking, fixed: a save known to have applied stays "applied" in the leave prompt while Reload reads; the sequence test now records what a request broke and asserts it outside the client the hook calls, requires a pending edit to be carried (not just the base value), generates late commits, a leave prompt held open across a save's answer, and a sign-in method change with a missing credential, and checks that every problem shown is a problem of the current draft. Reverting either round 3 fix is caught.
+
+Non-blocking, left as they are (test fidelity, Low): the fake settings server compares a resend's payload as text where the server hashes canonical fields, and its `prune()` moves the watermark even when no receipt was deleted. Neither affects a resend of the same request, which is all the page sends. The leave prompt naming a held credential a sent save already carries is PR-D2's, with task 8.0a.
+
+**PR-D1 review round 4 (`5ca7debdd`).** Independent read-only review: BLOCKING, two Important findings, both Rule 2. Fixed.
+
+1. The Save bar and its marks outlived the last edit: after a refused Save, undoing the edit left "Can’t save" and a Save with nothing to send. What an attempt left behind (refused, failed, conflict, ran out) is now over once the draft has no change and no save is out, for the bar and the marks alike. The sequence test asserts it.
+2. A step's effort-only edit was named "Research model". A step's change is now named for the part that changed: model, effort, or model and effort.
+
+Non-blocking, fixed: a step's instructions box opened, filled, saved, cleared and saved in one visit now gives its button back; `changesSince` counts a credential change that was cleared; the sequence test's model no longer drops a value set back to the saved one while a save is out.
+
+Non-blocking, left (Low): between a replayed save's receipt and the read that follows it, the leave prompt still says the save may apply. It lasts for that one read.
+
+**PR-D1 review round 5 (`e776e0daf`).** Independent read-only review, with the blocking bar stated as: lost edits, a false statement about whether a save applied, an unrequested or doubled save, or a page the operator cannot leave without reloading. BLOCKING, one finding (Rule 1). Fixed.
+
+1. After a replayed save was confirmed but its read failed, the bar said "Saved" while the saved fields still carried "Changed, not saved". The unsaved marks and count now compare against the request known to have applied, so only edits made since it was sent are marked. The sequence test asserts it.
+
+Non-blocking, fixed: a conflict banner no longer comes back on a new edit after the draft was undone to nothing; the Web research row keeps its mark when readiness disables it.
+
+Non-blocking, left for follow-up (to file as known issues when this merges): a save the app's write gate blocks before it is sent reads as a lost answer (Low; needs an app-wide lifecycle transition at the moment of the first Save); the sequence test's model accepts the base value for a field set back to the saved value while a save was out, so it could miss that edit being dropped (Low, Testing).
+
+**PR-D1 review round 6 (`e1f93abdf`).** Independent read-only review, same bar as round 5. BLOCKING, one finding (an edit lost). Fixed.
+
+1. A value set back to what was saved while a lost save was out was dropped when the retry met a conflict: the rebase compared the draft with the old settings only, so the field took the other tab's value. The rebase after a conflict now also keeps every field that differs from what the save carried, and marks it changed in both places when the newer value differs.
+
+Non-blocking, fixed: a "Changed in both places" mark no longer returns on a fresh edit after the draft was undone to nothing.
+
+Non-blocking, left (Low): when a replayed save is confirmed, its read fails and the operator has edited since, the bar says "Saved" with Reload and does not count the later edits, though their fields are marked; Reload keeps them. Confirmed credentials still counting as unsaved in that state is PR-D2's, with task 8.0a.
+
+**PR-D1 review round 7 (`2b7fd30c8`).** Independent read-only review, same bar. BLOCKING, one finding: the round 6 case again, reached when the read after the conflict fails and the operator retries. Rounds 5 to 7 share one cause, so it is written as a third rule and the sequence test now checks it directly.
+
+**Rule 3 (edits).** A value the operator set is theirs until a save of it is confirmed, Reload reads past it, or they discard it. Comparing the draft with the saved settings cannot tell a field set back to its saved value after a send from an untouched one, so the page keeps what a save carried for as long as that question is open: while the save is unsettled (`frozen`), and after a conflict until the newer settings are read (`unrebased`, new). While `unrebased` is set the page counts as unsettled for the navigation guard, the bar stays, Try again sends again so the conflict is read again, and the leave prompt counts the values set back. Reload, a confirmed save, a successful conflict read and Discard clear it.
+
+State added (in memory only, not persisted): `unrebased`: the values a conflicted save carried. Set when the read after a conflict fails; cleared by a successful conflict read, a save, Reload and Discard; read by the conflict rebase, the bar's and guard's unsettled state, Save's nothing-to-send check and the leave prompt.
+
+The sequence test now holds every operator edit in its model until one of those three endings and asserts after every step that the draft still has it. Its generator sets a carried field back while a save is unconfirmed and has another tab change the same field. Reverting the round 6 fix or the round 7 fix fails it. Extending it found one more case in the round 7 fix before review (the leave prompt reading "Discard 0 unsaved changes?" after a failed conflict read), fixed in the same commit. This closes the model gap recorded in round 5.
+
+Non-blocking, fixed: a conflict mark no longer returns when a field set to the newer value is changed again. Left (Low, PR-D2): the frontend's fake settings server accepts a save carrying credentials, which the public route refuses until task 9.
+
+**PR-D1 review round 8 (`066b7feb5`).** Independent read-only review, same bar. BLOCKING, one finding, not fixed: it is a question of what counts as the operator's edit, and is put to Mitch.
+
+1. Open. The operator sets Sessions at once to 4 and edits another field; another tab saves 4; the conflict rebase shows 4 with no mark, since the draft and the saved settings agree. The other tab then saves 5; the next Save conflicts and the draft takes 5. The page defines a change by value: a field equal to the saved value is not a change (the spec's "A change back to the saved value" scenario, and round 1's fix for a conflict resolved to the newer value). By that definition the operator's 4 stopped being a change when the server held 4, and the bar said so. The reviewer's reading of Rule 3 is that a field the operator touched stays theirs across rebases until they accept the newer value, which needs a per-field record of what was touched, and a way to tell accepting a value from choosing it.
+
+Non-blocking, fixed: a refusal of the next attempt while a conflict is unread no longer releases the navigation guard.
+
+Non-blocking, left (same open question, Medium): `unrebased` keeps the first conflicted request's values, so a set-back made against a second request whose answer was also lost is not kept. Left (Low): Reload after an unprovable save can mark a provider's model list as from an earlier sign-in until its next read.
+
+**Decision on round 8 (Mitch, 2026-12-17).** Keep the by-value definition of a change. Round 8's finding is recorded as #964 (Medium) and PR-D1 merges on green CI without a clean review round. Left in merged code and filed, each with a TODO at its site: #964 (a chosen value equal to the saved one is not kept across later conflicts; includes `unrebased` holding the first conflicted request only), #965 (after a confirmed replay whose read fails, the bar omits later edits and the leave prompt says unconfirmed), #966 (a save the write gate blocks before sending reads as a lost answer), #967 (Reload after an unprovable save can mark a current model list stale), #968 (browser Back between subsections while the leave prompt is open drops the departure), #969 (the frontend's fake settings server differs from the server; Testing). PR-D2 adds holds to the sequence test and owns the expired-hold and carried-hold limits (task 8.0a).
+
+**CI on PR-D1 (2026-12-17).** Three failures after marking ready, all fixed. The end-to-end settings journey waited for an automatic save: it now presses Save changes, after turning Claude on and choosing it as the default provider, since a new server has neither and Save refuses such a page. The sequence test ran 8.9 s against the 2.6 s unit file budget: listed in `tooling/test-budgets/allow.json` against #970. The Deep workflow's larger seed list failed the sequence test at seed 1428, a model error and not a page defect: a field set back to the value the unsettled save carries was modelled as a later edit, where by value it is that save's own edit again (#964's definition); the model now follows the page, and the test's timeout covers the deep profile's count (94 s locally).

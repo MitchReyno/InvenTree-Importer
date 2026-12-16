@@ -45,8 +45,9 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
 | PR-A2 | Lanes started for one credential version, the turn command's credential field, probes reading removal records. | Task 14 | It changes the coordinator's lane contract, separately reviewable from the guest stores. | PR-A merged. | Branch `feat/save-agent-settings-together-version-lanes`. Subject `feat(save-agent-settings-together): start each lane for one credential version`. | Intake unit and process tests for the coordinator, `pnpm lint:readability`, typecheck. Independent review, CI green, merge authorized. |
 | PR-B | API keys in the guest as versions: check, status and Check again by version, the API-key turn route from coordinator to worker, catalogue reads, Codex egress for OpenAI | Task 3 | It reverses a security rule, so it gets its own review with egress and isolation tests. | PR-A merged. | Branch `feat/save-agent-settings-together-guest-keys`. Subject `feat(save-agent-settings-together): keep API keys in the agent VM`. | Intake tests, `pnpm test:deployment` (egress), turn environment tests. Independent review, CI green, merge authorized. |
 | PR-C | Server: contracts, hold records, check and release routes, whole-page validation and the one-transaction save, both used only by requests marked `page_save: 1`; its credential writes are built and tested against a scripted guest but stay off, so a marked request with `credentials` is refused and writes no in-use row; dispatch naming the version in use, clean-up with its sequence test, and the readiness read. The old routes and today's autosave keep working. | Tasks 4, 5 and 6 | One server boundary, reviewable against a scripted guest before any UI depends on it | PR-A merged. PR-B is not needed: API-key holds are refused until it merges. | Branch `feat/save-agent-settings-together-page-save`. Subject `feat(save-agent-settings-together): save agent settings and credentials together`. | `pnpm contracts:check`, intake unit tests, the seeded sequence test with its seed search, the PG test files for the hold, in-use and receipt writes, typecheck, `pnpm lint:readability`. Independent review, CI green (full PG and process tiers), merge authorized. |
-| PR-D | Settings › Agents with one Save: the page form, cards, dialogs and sign-out. The page-save marker becomes required, and credential changes are turned on in the same commit that removes today's commands. The old intake routes and their guest commands are removed together, with docs. | Tasks 7, 8 and 9 | Saving and the dialogs must change together, or credentials would still apply before Save. Removing the old routes needs the new dialogs. | PR-B and PR-C merged. | Branch `feat/save-agent-settings-together-settings-page`. Subject `feat(save-agent-settings-together): save Settings › Agents with one Save`. | `pnpm typecheck`, `pnpm lint:frontend`, `pnpm test:frontend`, `pnpm build`, intake tests for the removed routes. Demo recording on the PR. Independent review, CI green, merge authorized. |
-| PR-E | App-wide readiness strip, and the real-VM qualification of the whole change | Tasks 10 and 11 | The strip is a small shell change, and the smoke needs every other part merged. | PR-C and PR-D merged. | Branch `feat/save-agent-settings-together-readiness`. Subject `feat(save-agent-settings-together): warn on every page when agents can't run`. | Frontend checks, the smoke record on the PR, demo recording. Independent review, CI green, merge authorized. |
+| PR-D1 | Settings › Agents as one draft with one Save: the page form, the Save bar, change and refusal marks, conflict rebase, the outcome states and the leave prompt. Requests carry `page_save: 1`. Off providers stay chosen with warnings. Today's sign-in dialogs keep applying at once, and the server is unchanged. | Task 7, and task 8's "Off providers stay chosen until the operator changes them" | The form and its save states are reviewable alone against the server PR-C merged; the cards, dialogs and route removal then change one smaller surface. | PR-C merged. | Branch `feat/save-agent-settings-together-page-form`. Subject `feat(save-agent-settings-together): save Settings › Agents with one Save`. | `pnpm typecheck`, `pnpm lint:frontend`, `pnpm test:frontend`, `pnpm build`, demo recording. Independent review, CI green, merge authorized. |
+| PR-D2 | Provider cards, credential dialogs and sign-out, with credential changes held in the draft. The page-save marker becomes required, and credential changes are turned on in the same commit that removes today's commands. The old intake routes and their guest commands are removed together, with docs. | The rest of task 8, and task 9 (including the server half of task 7's marker) | The dialogs and the credential authority must change together, or credentials would still apply before Save. Removing the old routes needs the new dialogs. | PR-B and PR-D1 merged. | Branch `feat/save-agent-settings-together-settings-page`. Subject `feat(save-agent-settings-together): hold credential changes until the page saves`. | `pnpm typecheck`, `pnpm lint:frontend`, `pnpm test:frontend`, `pnpm build`, intake tests, `pnpm contracts:check`, demo recording. Independent review, CI green, merge authorized. |
+| PR-E | App-wide readiness strip, and the real-VM qualification of the whole change | Tasks 10 and 11 | The strip is a small shell change, and the smoke needs every other part merged. | PR-C, PR-D1 and PR-D2 merged. | Branch `feat/save-agent-settings-together-readiness`. Subject `feat(save-agent-settings-together): warn on every page when agents can't run`. | Frontend checks, the smoke record on the PR, demo recording. Independent review, CI green, merge authorized. |
 | PR-Z | Sync the delta specs into the main specs and archive the change. After this pull request merges into `main`, remove its worktrees and local branches. The change is fully archived only then. | Task 12 | It closes the change once its delivered work has merged. | PR-A to PR-E merged. | Base: `main`. Branch `docs/save-agent-settings-together-archive`. Subject `docs(save-agent-settings-together): sync specs and archive`. | Overlap check, strict validation, no unchecked box in the archived `tasks.md`, after this pull request merges into `main`, its worktrees and local branches are removed and the change is fully archived, review, CI green. |
 
 ## 1. Confirm Anthropic's models endpoint for subscription tokens
@@ -233,7 +234,7 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
 
 - Outcome:
   - `PUT /api/v1/agent-settings` validates the page as it would be after the save, and refuses with every problem.
-  - A request marked `page_save: 1` (with credentials only from PR-D, design decision 10) makes no guest call: it writes the settings, receipt, in-use rows and hold states in one transaction under the scope lock and the VM credential lock, answers on commit, and runs its after-commit work in the background (design decision 4).
+  - A request marked `page_save: 1` (with credentials only from PR-D2, design decision 10) makes no guest call: it writes the settings, receipt, in-use rows and hold states in one transaction under the scope lock and the VM credential lock, answers on commit, and runs its after-commit work in the background (design decision 4).
   - Unmarked requests keep today's checks until task 7 makes the marker required.
   - Dispatch names the version in use, or `default`, in the lane start line. The turn command records the mounted version outside the sealed manifest.
   - Clean-up deletes versions nothing uses, after saves and releases and on reads at most every ten minutes.
@@ -273,9 +274,9 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
   - [x] 5.2.2 Each failure-table row. A save makes no guest call: it succeeds with the agent VM offline, and a chosen version the guest has since lost is saved, then read as missing at its first turn and status read.
   - [x] 5.2.3 The seeded sequence test and its generator.
   - [x] 5.2.4 PG tests: a committed save's retry answered from its receipt with the VM offline and with its version since deleted; prune, replay, watermark and revision in today's order; settings, receipt, in-use rows and hold states written together; two scopes changing one kind serialising, each validating against the row it reads; a lost `COMMIT` answer replayed from the receipt.
-  - [x] 5.2.5 An unmarked request keeps today's checks, and a marked one gets the page rules. In PR-C a marked request with `credentials` is refused and no in-use row is written; PR-D's tests turn credential changes on.
+  - [x] 5.2.5 An unmarked request keeps today's checks, and a marked one gets the page rules. In PR-C a marked request with `credentials` is refused and no in-use row is written; PR-D2's tests turn credential changes on.
   - [x] 5.2.10 Clean-up settles a `deleting` record whose delete answer was lost and whose version the guest no longer lists, and an expired hold whose version a reset removed: both end `deleted`. A version retired less than ten minutes ago is never chosen, whether or not the guest lists it. Its guest `list` holds no lock, so a save never waits on it.
-  - [x] 5.2.11 `POST /api/v1/agents/providers/{provider}/check` with method and version: 409 `credential_changed` when a save from another tab changed the version; otherwise `recheck` for that version, a Codex account check under today's interval rules, and a list read for that method and version. Keep the status GET’s `refresh` and the provider-only refresh request until PR-D switches the client and removes them together (PM-7).
+  - [x] 5.2.11 `POST /api/v1/agents/providers/{provider}/check` with method and version: 409 `credential_changed` when a save from another tab changed the version; otherwise `recheck` for that version, a Codex account check under today's interval rules, and a list read for that method and version. Keep the status GET’s `refresh` and the provider-only refresh request until PR-D2 switches the client and removes them together (PM-7).
   - [x] 5.2.9 The session worker runs clean-up on start, when the guest's command connection returns and every ten minutes, so a removal made offline is cleaned up without a page read.
   - [x] 5.2.6 An expired `held` record doesn't count toward the four-hold limit, a check succeeds after expiry, and clean-up deletes the expired version but keeps its record as `deleted`, so a save naming it is still refused as not saved in time; expiry racing a save's adoption is serialised by the VM credential lock. A removal-only save succeeds with the VM offline. Clean-up never chooses an in-use, unexpired `held` or `adopted` version, or one retired less than ten minutes ago; deletes an owned unknown version (lost check reply) only past an hour; keeps a refused or lost delete `deleting` and sends it again. With two isolated databases sharing one simulated guest: an old version active in B survives A's clean-up; A's lost check becomes reclaimable by A only after an hour; unknown, imported and shared default versions stay protected even after A moves off the default; guest `delete` refuses `is_default` and `not_owned`; Codex pending login, completion, crash recovery and repeat polls preserve `owner_id`.
   - [x] 5.2.7 The observed default is recorded from each guest `list`, status and legacy command answer, including `none`; VM list rows are keyed by version; the worker reads every version in use, and the observed default for kinds with no in-use row, always by concrete ID, worked out from the in-use rows rather than its configured scope, and never a held version; a read that fails before naming a version changes no row; a late list, `not_listed` or failure changes only its own version's row; a scope shows each projection state as design decision 6 lists, including `not_listed` showing the built-in list and a failed new read showing the earlier list, kept after its version is deleted. Dispatch names the version in use, or `default` with no row; an attempt queued before a save and dispatched after it keeps its sealed provider, method and model and uses the new version; settles `none` as waiting for login without a lane, and an attempt whose version was deleted before mount retries with the row read again.
@@ -311,7 +312,7 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
 
 ## 7. One page form and the Save bar
 
-- PR delivery: PR-D.
+- PR delivery: PR-D1. The server making `page_save` required moves to PR-D2 with task 9.
 
 - Outcome: Settings › Agents edits one draft and saves it with one Save, with:
   - the Save bar and its count;
@@ -328,7 +329,7 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
   - `frontend/src/components/settings/AgentsSection.tsx` and the `agents/` subsection components.
   - A new page form hook replaces `useSubsectionForm.ts`, `save-queue.ts`, the autosave half of `useSettingsSave.ts`, `AgentAutosaveStatus.tsx` and the per-subsection `SaveBar.tsx`.
   - The navigation guard through `useReportDirty`.
-  - Requests carry `page_save: 1`, and the server makes the marker required in the same PR.
+  - Requests carry `page_save: 1`. The server makes the marker required in PR-D2, with task 9.
   - Try again after a confirmed outcome sends a new save ID; only "Couldn't confirm" resends the same one. While a save is unconfirmed, its payload and ID stay frozen, later edits are kept apart, and Save is disabled until it is settled; a confirmed replay reads the settings, and a failed read shows saved with Reload. Tests cover an edit made after a lost answer.
   - Before confirming a save, the page cancels its catalogue queries for the changed sign-ins and marks them stale locally.
   - Design decisions 1, 8 and 10, and the frontend guidelines on Effects and form editing.
@@ -351,16 +352,16 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
 
 - Risks and decisions: Dirty reporting must come from input events, not an Effect watching `isDirty`.
 
-- [ ] 7.0 Resolve deferred limit PM-4 in design.md "Risks and open decisions".
-- [ ] 7.1 Confirm the current subsection forms, the guard and the tests against the design.
-- [ ] 7.2 RED: add the failing page-level tests.
-- [ ] 7.3 GREEN: implement the page form, bar, refusal marks, rebase, outcome states and leave prompt, and remove the queue and autosave status.
-- [ ] 7.4 Refactor the subsection components to read and write the page form through named fields.
-- [ ] 7.5 Run the checks above, and record results and limits in the PR description.
+- [x] 7.0 Resolve deferred limit PM-4 in design.md "Risks and open decisions" (the page's part; the dialogs' release is 8.0).
+- [x] 7.1 Confirm the current subsection forms, the guard and the tests against the design.
+- [x] 7.2 RED: add the failing page-level tests.
+- [x] 7.3 GREEN: implement the page form, bar, refusal marks, rebase, outcome states and leave prompt, and remove the queue and autosave status.
+- [x] 7.4 Refactor the subsection components to read and write the page form through named fields.
+- [x] 7.5 Run the checks above, and record results and limits in the PR description.
 
 ## 8. Provider cards and credential dialogs
 
-- PR delivery: PR-D.
+- PR delivery: PR-D2, except "Off providers stay chosen until the operator changes them", delivered in PR-D1.
 
 - Outcome:
   - The cards follow S2/S3:
@@ -390,26 +391,27 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
 
 - TDD approach: RED tests for each acceptance scenario, by role and label. For the card height, assert the four-row structure in every state; the visual check is in the demo recording. GREEN implements them.
 
-- Verification: frontend checks as in task 7, and a demo recording of the page made with `demo-record` and attached to PR-D.
+- Verification: frontend checks as in task 7, and a demo recording of the page made with `demo-record` and attached to PR-D2.
 
 - Risks and decisions: Fixes #402 (host steps on VM profiles), #496 (polls no longer promote a login) and #502 (Use is offered only for the checked text).
 
-- [ ] 8.0 Resolve deferred limits PM-4 (the dialogs' release) and PM-7 (PR-D's part) in design.md "Risks and open decisions".
+- [ ] 8.0 Resolve deferred limits PM-4 (the dialogs' release) and PM-7 (PR-D2's part) in design.md "Risks and open decisions".
+- [ ] 8.0a Derive the Save bar's "wasn't saved in time" state and its Save the rest from the credentials the draft holds now, so replacing a hold that ran out returns the bar to Save (found in PR-D1's review, where no dialog could add a hold yet). Add holds to the `frontend/agents-page` sequence test.
 - [ ] 8.1 Confirm the card, dialogs and status words against the S1–S3 boards.
 - [ ] 8.2 RED: add the failing card and dialog tests, including Check again sending the method and version the card shows, and re-reading on `credential_changed`, a newer token typed during a check, sign out then sign in as another account, closing after a check releasing the hold, and the default provider greyed but kept.
 - [ ] 8.3 GREEN: implement the cards, help buttons, dialogs and API key dialogs.
 - [ ] 8.4 Refactor shared dialog steps and help content.
-- [ ] 8.5 Run the checks above, record the demo and attach it to PR-D.
+- [ ] 8.5 Run the checks above, record the demo and attach it to PR-D2.
 
 ## 9. Remove the immediate credential routes and update docs
 
-- PR delivery: PR-D.
+- PR delivery: PR-D2.
 
 - Outcome:
   - The intake's credential `save`, `remove` and `disconnect` routes are gone, along with the dialogs' own catalogue marking (`afterSignInChange`). A Codex status poll completes into a hold, never into place.
   - The guest's old `save`, `remove`, `start`, `cancel`, `disconnect` and status promotion go in the same commit as their last caller, so the app and guest from one commit always agree (design decision 10). The hold-flow commands stay.
   - Docs say API keys on VM profiles live in the agent VM.
-  - #402, #495, #496 and #502 are closed by PR-D (#475 is closed earlier by PR-C). #519's text is updated.
+  - #402, #495, #496 and #502 are closed by PR-D2 (#475 is closed earlier by PR-C). #519's text is updated.
 
 - Scope and approach:
   - `credential-routes.ts`, `credential-commands.service.ts`, the intake contracts, `AgentsSection.tsx`'s sign-in change marking, and the guest's old command handlers.

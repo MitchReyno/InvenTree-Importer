@@ -100,6 +100,19 @@ test('reload and close keep the leave prompt while anything is unsaved', () => {
   expect(clean.defaultPrevented).toBe(false)
 })
 
+test('a page that asked and was told to stay keeps the route and shows no banner', async () => {
+  render(<Page />)
+  const start = location.hash
+  const beforeLeave = vi.fn(async () => 'stay' as const)
+  act(() => guard.onDirtyChange(true, beforeLeave))
+  fireEvent.click(screen.getByRole('link', { name: 'Batches' }))
+  await settle()
+
+  expect(beforeLeave).toHaveBeenCalledOnce()
+  expect(location.hash).toBe(start)
+  expect(screen.queryByRole('alert')).toBeNull()
+})
+
 test('two links while the save runs lead once, to the last one chosen', async () => {
   render(<Page />)
   const visited: string[] = []

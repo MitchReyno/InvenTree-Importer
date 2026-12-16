@@ -1,11 +1,13 @@
 import { vi } from 'vitest'
 import { sessionList } from './agent-sessions'
 import { builtinModelCatalog } from './model-catalog'
-import type {
-  AgentSessionListDto,
-  AgentSettingsDto,
-  AgentSettingsSaveResultDto,
-  AgentSettingsUpdateDto,
+import {
+  checkAgentSettingsPage,
+  type CredentialFacts,
+  type AgentSessionListDto,
+  type AgentSettingsDto,
+  type AgentSettingsSaveResultDto,
+  type AgentSettingsUpdateDto,
 } from '@invimport/contracts'
 import { IntakeRequestError, type agentsClient } from '@invimport/contracts/client'
 
@@ -30,13 +32,20 @@ function payloadOf({
   return JSON.stringify(fields)
 }
 
+/** The agent VM holds every credential and every hold stands, unless a test says otherwise. */
+const ALL_PRESENT: CredentialFacts = { presence: () => 'present', hold: () => 'held' }
+
 /**
- * An in-memory agent settings server with save receipts, as the intake server keeps them: a
- * resend of an applied save answers with its receipt, a resend over a pruned receipt can't be
- * told apart, and a stale revision is a conflict.
+ * An in-memory agent settings server with save receipts, as the intake server keeps them
+ * (`persistSettings` in `intake-server/src/agents/settings.service.ts`): a resend of an applied
+ * save answers with its receipt, a resend over a pruned receipt can't be told apart, a stale
+ * revision is a conflict, and a page that fails the shared page check is refused with its problems
+ * (`validatePage` in `agent-page.service.ts`), after the revision is checked.
  */
+// TODO(#969): payload comparison, pruning and credential saves differ from the server's.
 export function agentSettingsServer(initial: AgentSettingsDto) {
   let saved = initial
+  let facts = ALL_PRESENT
   let prunedThrough = 0n
   const receipts = new Map<string, Receipt>()
   const deliveries: SaveDelivery[] = []
@@ -57,7 +66,17 @@ export function agentSettingsServer(initial: AgentSettingsDto) {
     if (request.expected_revision !== saved.revision) {
       throw new IntakeRequestError(412, 'revision_conflict')
     }
-    const { expected_revision: base, save_id: saveId, ...fields } = request
+    const problems = checkAgentSettingsPage(request, facts)
+    if (problems.length > 0) {
+      throw new IntakeRequestError(422, 'invalid_agent_settings', undefined, undefined, problems)
+    }
+    const {
+      expected_revision: base,
+      save_id: saveId,
+      page_save: _page,
+      credentials: _credentials,
+      ...fields
+    } = request
     saved = { ...fields, revision: String(BigInt(base) + 1n) }
     receipts.set(saveId, { revision: saved.revision, base, payload: payloadOf(request) })
     return saved
@@ -128,6 +147,10 @@ export function agentSettingsServer(initial: AgentSettingsDto) {
     /** Another tab saves a change. */
     otherTab(change: Partial<Omit<AgentSettingsDto, 'revision'>>) {
       saved = { ...saved, ...change, revision: String(BigInt(saved.revision) + 1n) }
+    },
+    /** What the agent VM holds, as the page check reads it. */
+    credentials(next: Partial<CredentialFacts>) {
+      facts = { ...ALL_PRESENT, ...next }
     },
     /** Prunes every receipt, as age or count would. */
     prune() {

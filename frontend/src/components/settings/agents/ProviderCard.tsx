@@ -1,5 +1,4 @@
 import type { ReactNode } from 'react'
-import { useFormContext } from 'react-hook-form'
 import styled from 'styled-components'
 import type { AgentProviderId } from '@invimport/contracts'
 import {
@@ -13,11 +12,13 @@ import {
   useMinute,
   VisuallyHidden,
 } from '#/components/ui'
+import { useAgentsPageDraft } from '#/context'
 import { color, radius, space, typeVar } from '#/theme/generated/tokens'
 import type { ProviderCardStatus } from '#/components/agents/useProviderStatus'
 import { catalogLine, type CatalogViews } from '#/agents/model-catalog'
 import { ModelEffortRow } from './ModelEffortRow'
-import { PROVIDER_LABEL, type ProviderFormValues } from './provider-form'
+import { FieldMark, FieldProblem } from './FieldMark'
+import { PROVIDER_LABEL } from './provider-form'
 import { SignInHelp } from './SignInHelp'
 
 const AUTHENTICATION = [
@@ -32,11 +33,6 @@ type Props = {
   /** Check again is reading the status. */
   checking: boolean
   onCheckAgain: () => void
-  /** Why its switch was refused: the last provider on, or no model ID to turn on with. */
-  refused?: 'last' | 'model'
-  onEnabledChange: (enabled: boolean) => void
-  /** Reports an edit to the sign-in choice or the default model, which save as they change. */
-  onAutoEdit: () => void
   /** The button that opens its sign-in dialog. */
   credential: ReactNode
   /** Each provider's model list; this card's picker lists its own. */
@@ -46,27 +42,24 @@ type Props = {
 }
 
 /**
- * One provider, set up on its own: on or off, sign-in and default model and effort, which save as
- * they change; its sign-in status from the agent VM, the button for its sign-in dialog, and where
- * its model list was read.
+ * One provider, set up on its own: on or off, sign-in and default model and effort, all part of
+ * the page's draft; its sign-in status from the agent VM, the button for its sign-in dialog, and
+ * where its model list was read. Its switch changes nothing else.
  */
 export function ProviderCard({
   provider,
   status,
   checking,
   onCheckAgain,
-  refused,
-  onEnabledChange,
-  onAutoEdit,
   credential,
   catalogs,
   onRetry,
 }: Props) {
-  const { watch, setValue } = useFormContext<ProviderFormValues>()
-  const settings = watch(`providers.${provider}`)
+  const { form, edited } = useAgentsPageDraft()
+  const { setValue } = form
+  const settings = form.watch(`providers.${provider}`)
   const label = PROVIDER_LABEL[provider]
   const statusId = `${provider}-card-status`
-  const refusedId = `${provider}-refused`
   const clock = useMinute()
 
   return (
@@ -98,19 +91,20 @@ export function ProviderCard({
           Check again
         </Button>
       </Row>
-      <Switch
-        label="On"
-        checked={settings.enabled}
-        aria-describedby={refused ? refusedId : undefined}
-        onChange={onEnabledChange}
+      <Row>
+        <Switch
+          label="On"
+          checked={settings.enabled}
+          onChange={(enabled) => {
+            setValue(`providers.${provider}.enabled`, enabled, { shouldDirty: true })
+            edited()
+          }}
+        />
+        <FieldMark keys={[`providers.${provider}.enabled`]} />
+      </Row>
+      <FieldProblem
+        keys={[`credentials.${provider}.subscription`, `credentials.${provider}.api_key`]}
       />
-      {refused && (
-        <Invalid id={refusedId} role="alert">
-          {refused === 'last'
-            ? 'At least one provider stays on.'
-            : `Choose a default model before turning ${label} on.`}
-        </Invalid>
-      )}
       <SegmentedControl
         label={`${label} sign-in`}
         options={AUTHENTICATION}
@@ -119,9 +113,10 @@ export function ProviderCard({
           setValue(`providers.${provider}.authentication`, id as 'api_key' | 'subscription', {
             shouldDirty: true,
           })
-          onAutoEdit()
+          edited()
         }}
       />
+      <FieldMark keys={[`providers.${provider}.authentication`]} />
       <Small>
         <SignInHelp provider={provider} authentication={settings.authentication} />
       </Small>
@@ -146,11 +141,21 @@ export function ProviderCard({
             if (!next) {
               return
             }
-            // The model and its effort change together, in one save.
             setValue(`providers.${provider}.default_model`, next.model, { shouldDirty: true })
             setValue(`providers.${provider}.default_effort`, next.effort, { shouldDirty: true })
-            onAutoEdit()
+            edited()
           }}
+          note={
+            <>
+              <FieldMark
+                keys={[
+                  `providers.${provider}.default_model`,
+                  `providers.${provider}.default_effort`,
+                ]}
+              />
+              <FieldProblem keys={[`providers.${provider}.default_model`]} />
+            </>
+          }
         />
         <Small>{catalogLine(catalogs[provider], clock)}</Small>
       </Model>
@@ -234,9 +239,4 @@ const ModelLabel = styled.span`
 const Failure = styled.span`
   font-size: ${typeVar.small.size};
   color: ${color.warn};
-`
-
-const Invalid = styled.span`
-  font-size: ${typeVar.small.size};
-  color: ${color.bad};
 `

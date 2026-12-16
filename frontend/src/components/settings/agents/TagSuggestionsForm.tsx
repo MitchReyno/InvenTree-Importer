@@ -1,55 +1,32 @@
-import type { AgentSettingsDto } from '@invimport/contracts'
 import { SettingRow, Switch } from '#/components/ui'
+import { useAgentsPageDraft } from '#/context'
 import { SettingsCard } from '#/components/settings/SettingsCard'
-import { AgentAutosaveStatus } from './AgentAutosaveStatus'
 import { AgentSubsection } from './AgentSubsection'
-import type { FieldKey } from './settings-fields'
-import { useSubsectionForm, type SubsectionFormProps } from './useSubsectionForm'
-
-type Values = { auto: boolean }
-
-const KEYS: readonly FieldKey[] = ['auto_tags_default']
-
-const read = (settings: AgentSettingsDto): Values => ({ auto: settings.auto_tags_default })
-
-const write = ({ auto }: Values) => ({ auto_tags_default: auto })
+import { FieldMark } from './FieldMark'
+import { Stack } from './Stack'
 
 /** Settings › Agents › Tag suggestions: whether new batches start with Auto tags on. */
-export function TagSuggestionsForm(props: SubsectionFormProps) {
-  const { form, markEdited, autosave } = useSubsectionForm({
-    ...props,
-    id: 'tags',
-    read,
-    write,
-    keys: KEYS,
-  })
+export function TagSuggestionsForm() {
+  const { form, edited } = useAgentsPageDraft()
 
   return (
-    <AgentSubsection
-      id="tags"
-      status={
-        <AgentAutosaveStatus
-          label="Tag suggestions"
-          state={autosave.state}
-          revision={autosave.revision}
-          onRetry={autosave.retry}
-          onReload={autosave.reload}
-        />
-      }
-    >
+    <AgentSubsection id="tags">
       <SettingsCard aria-label="Tag suggestions">
         <SettingRow
           label="Suggest tags automatically"
           help="New batches start with Auto tags on. Each batch can turn it off in Capture › Batch settings."
         >
-          <Switch
-            label="Suggest tags for new batches"
-            checked={form.watch('auto')}
-            onChange={(checked) => {
-              form.setValue('auto', checked, { shouldDirty: true })
-              markEdited('auto')
-            }}
-          />
+          <Stack>
+            <Switch
+              label="Suggest tags for new batches"
+              checked={form.watch('auto_tags_default')}
+              onChange={(checked) => {
+                form.setValue('auto_tags_default', checked, { shouldDirty: true })
+                edited()
+              }}
+            />
+            <FieldMark keys={['auto_tags_default']} />
+          </Stack>
         </SettingRow>
       </SettingsCard>
     </AgentSubsection>
