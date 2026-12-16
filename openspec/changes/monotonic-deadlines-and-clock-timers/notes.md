@@ -177,3 +177,12 @@
   2. Important: dynamic `import('node:timers/promises')` rejected wrapped `setImmediate` (`(await import(...))!`) and `.then(({ setImmediate }) => ...)`. Added `climbTransparentParents` and `.then()` callback parameter checking while keeping timer/rest/unrestricted refusals, with fixtures.
   3. Important: `import { scheduler } from 'node:timers/promises'` (`scheduler.wait()`) bypassed `clock/no-direct-timers`. Added `'scheduler'` to `TIMER_MODULE_EXPORTS` for imports and re-exports, with fixtures.
 - **Pre-review impact check (Round 7):** Verified clock tests, clock tooling tests, `timer-legacy-shrinks.cjs`, `eslint`, `lint:tooling`, `typecheck`, `lint:markdown`, and `format:check`.
+
+### 2026-12-16 — PR-A Review Round 7 (Codex `gpt-6.2-sol`, reviewed `db24f4211`)
+
+- **Findings (0 Critical, 3 Important, 1 Minor, 0 Nitpick):**
+  1. Important: `every()` overwrote the successor's cancel handle when `clock.after()` fired the first tick inline. Added a per-arm `generation` counter so an older `after()` return cannot overwrite a newer active timer, with an inline-tick regression.
+  2. Important: `sleep()` and `timeoutSignal()` left timers pending until a microtask when `after()` aborted the parent without firing, and `timeoutSignal.cancel()` could double-invoke the underlying cancel. Checked `signal?.aborted` / `parent?.aborted` synchronously after `clock.after()` returns and routed all cancellation through an idempotent `cancelOnce()`, with regressions for both helpers.
+  3. Important: dynamic `.then()` exception allowed regular `function ({ setImmediate }) { arguments[0].scheduler.wait(1) }` and rejected wrapped arrows `(({ setImmediate }) => ...)!`. Unwrapped the callback with `unwrapExpression` and restricted it to `ArrowFunctionExpression` (no `arguments` binding), with both fixtures.
+  4. Minor: Wrapped `intake-server/src/time/clock.test.ts` under one outer `describe('clock', ...)` suite per `intake-server/TESTING.md`.
+- **Pre-review impact check (Round 8):** Verified clock tests, clock tooling tests, `timer-legacy-shrinks.cjs`, `eslint`, `lint:tooling`, `lint:tests`, `typecheck`, `lint:markdown`, and `format:check`.

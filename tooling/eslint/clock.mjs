@@ -11,6 +11,7 @@ const {
   hasRuntimeBinding,
   staticPatternKey,
   staticPropertyName,
+  unwrapExpression,
 } = astHelpers
 
 const RULE_FILE = 'intake-server/clock-rule.json'
@@ -202,10 +203,9 @@ export const noDirectTimersRule = {
             holder.parent?.type === 'CallExpression' &&
             holder.parent.callee === holder
           ) {
-            const callback = holder.parent.arguments[0]
+            const callback = unwrapExpression(holder.parent.arguments[0])
             if (
-              (callback?.type === 'ArrowFunctionExpression' ||
-                callback?.type === 'FunctionExpression') &&
+              callback?.type === 'ArrowFunctionExpression' &&
               callback.params.length === 1 &&
               isSetImmediateOnlyPattern(callback.params[0])
             ) {

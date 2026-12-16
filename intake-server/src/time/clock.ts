@@ -112,11 +112,17 @@ export function sleep(ms: number, options?: SleepOptions): Promise<void> {
       return true
     }
 
+    const cancelOnce = () => {
+      const cancel = cancelTimer
+      cancelTimer = undefined
+      cancel?.()
+    }
+
     const onAbort = () => {
       if (!finish()) {
         return
       }
-      cancelTimer?.()
+      cancelOnce()
       reject(abortError(signal?.reason))
     }
 
@@ -130,12 +136,16 @@ export function sleep(ms: number, options?: SleepOptions): Promise<void> {
         if (!finish()) {
           return
         }
+        cancelTimer = undefined
         resolve()
       },
       options?.unref === undefined ? undefined : { unref: options.unref },
     )
     if (settled) {
       cancel()
+    } else if (signal?.aborted) {
+      cancelTimer = cancel
+      onAbort()
     } else {
       cancelTimer = cancel
       if (signal) {
@@ -152,16 +162,25 @@ export function sleep(ms: number, options?: SleepOptions): Promise<void> {
 export function every(ms: number, fire: () => void, options?: AfterOptions): () => void {
   const period = Number.isFinite(ms) && ms >= 1 ? ms : 1
   let stopped = false
+  let generation = 0
   let cancelTimer: (() => void) | undefined
 
   const schedule = (delayMs: number) => {
-    cancelTimer = clock.after(delayMs, tick, options)
+    generation += 1
+    const id = generation
+    const cancel = clock.after(delayMs, tick, options)
+    if (stopped || generation !== id) {
+      cancel()
+    } else {
+      cancelTimer = cancel
+    }
   }
 
   const tick = () => {
     if (stopped) {
       return
     }
+    cancelTimer = undefined
     const started = clock.now()
     try {
       fire()
@@ -176,7 +195,9 @@ export function every(ms: number, fire: () => void, options?: AfterOptions): () 
   schedule(period)
   return () => {
     stopped = true
-    cancelTimer?.()
+    const cancel = cancelTimer
+    cancelTimer = undefined
+    cancel?.()
   }
 }
 
@@ -213,11 +234,17 @@ export function timeoutSignal(ms: number, options?: TimeoutSignalOptions): Timeo
   let abortSubscription: Disposable | undefined
   let cancelTimer: (() => void) | undefined
 
+  const cancelOnce = () => {
+    const cancel = cancelTimer
+    cancelTimer = undefined
+    cancel?.()
+  }
+
   const onParentAbort = () => {
     settled = true
     abortSubscription?.[Symbol.dispose]()
     abortSubscription = undefined
-    cancelTimer?.()
+    cancelOnce()
   }
 
   const cancel = clock.after(
@@ -228,6 +255,7 @@ export function timeoutSignal(ms: number, options?: TimeoutSignalOptions): Timeo
         return
       }
       settled = true
+      cancelTimer = undefined
       abortSubscription?.[Symbol.dispose]()
       abortSubscription = undefined
       controller.abort(new DOMException('The operation was aborted due to timeout', 'TimeoutError'))
@@ -236,6 +264,9 @@ export function timeoutSignal(ms: number, options?: TimeoutSignalOptions): Timeo
   )
   if (settled) {
     cancel()
+  } else if (parent?.aborted) {
+    cancelTimer = cancel
+    onParentAbort()
   } else {
     cancelTimer = cancel
     if (parent) {
@@ -248,7 +279,7 @@ export function timeoutSignal(ms: number, options?: TimeoutSignalOptions): Timeo
       settled = true
       abortSubscription?.[Symbol.dispose]()
       abortSubscription = undefined
-      cancelTimer?.()
+      cancelOnce()
     },
   }
 }
