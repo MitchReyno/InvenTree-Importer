@@ -2039,3 +2039,5 @@ PR-D2a notes:
 Both rounds' blocking findings were statements in docs and the plan, not behaviour. If round 3 finds only more of the same, the wording is fixed in one batch and the PR goes ahead.
 
 Open items: #972.
+
+**PR-D2a review round 3 (gpt-6.2-sol, `5ac1e12db`).** No regression found. One plan finding, fixed: decision 10, tasks 2 and 9 and the proposal still said the old commands go "with their last caller", which did not say that the browser's calls go in PR-D2b and the routes and guest commands in PR-D2c. One wording finding, fixed: the schema refuses step instructions over 2,000 UTF-16 units before the page check counts 1,000 characters. Three rounds found no behaviour defect and one test defect; every blocking finding was a statement in docs or the plan. The loop stops here on wording: these fixes are not sent for a fourth round.

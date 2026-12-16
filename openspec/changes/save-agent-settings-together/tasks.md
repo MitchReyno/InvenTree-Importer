@@ -89,7 +89,7 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
   - On first start, the image imports Claude's stored token and Codex's `account` home as versions and makes them the defaults.
   - Each turn mounts the guest default, resolved and held by the turn keeper (task 13) until Docker reports the turn's containers gone. The keeper journals the version it mounted; task 14's lane greeting reports it at turn start, and lets a lane name a version.
   - The command, catalogue and status protocols move to version 2, and a worker admits no version 1 connection for them (design decision 10). Status and catalogue requests name a version.
-  - Today's `save`, `remove`, `start`, `cancel`, `disconnect` and status promotion keep working, creating versions and moving the default, until task 9 removes them with their last caller. The new dialogs use the hold flow instead: `start_sign_in_hold`, `poll_sign_in_hold` and `cancel_sign_in_hold`.
+  - Today's `save`, `remove`, `start`, `cancel`, `disconnect` and status promotion keep working, creating versions and moving the default, until task 9 (PR-D2c) removes them with the intake routes that call them. Task 8 (PR-D2b) removes the browser's calls to those routes first. The new dialogs use the hold flow instead: `start_sign_in_hold`, `poll_sign_in_hold` and `cancel_sign_in_hold`.
   - A Claude subscription token is checked against Anthropic's models endpoint through the Anthropic-only egress socket, falling back to a shape-only hold only on the OAuth refusal.
   - Claude's subscription list in the guest is read from the models endpoint with the token version in use, falling back to the CLI `initialize` read on the OAuth refusal.
 
@@ -409,7 +409,7 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
 
 - Outcome:
   - The intake's credential `save`, `remove` and `disconnect` routes are gone, along with the dialogs' own catalogue marking (`afterSignInChange`). A Codex status poll completes into a hold, never into place.
-  - The guest's old `save`, `remove`, `start`, `cancel`, `disconnect` and status promotion go in the same commit as their last caller, so the app and guest from one commit always agree (design decision 10). The hold-flow commands stay.
+  - The guest's old `save`, `remove`, `start`, `cancel`, `disconnect` and status promotion go in the same commit as the intake routes that call them, so the intake and guest from one commit always agree (design decision 10). The browser's calls to those routes went earlier, in PR-D2b. The hold-flow commands stay.
   - Docs say API keys on VM profiles live in the agent VM.
   - #402, #495, #496 and #502 are closed by PR-D2 (#475 is closed earlier by PR-C). #519's text is updated.
 
