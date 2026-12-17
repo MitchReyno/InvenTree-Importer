@@ -1,5 +1,4 @@
-import { assert } from '@invimport/test-kit/assert'
-import { test, describe } from 'vitest'
+import { assert, test, describe } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { routeIdContext } from '#/errors/foreign.ts'
 

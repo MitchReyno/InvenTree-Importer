@@ -1,7 +1,6 @@
 import { useSystemClock, withClock } from '#test/support/clocks.ts'
 import { systemClock } from '#/time/clock.ts'
-import { assert } from '@invimport/test-kit/assert'
-import { expect, afterAll, beforeAll, test, describe } from 'vitest'
+import { assert, expect, afterAll, beforeAll, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { chmod, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'

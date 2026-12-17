@@ -1,7 +1,6 @@
 import { systemClock } from '#/time/clock.ts'
 import { useClock, useSystemClock } from '#test/support/clocks.ts'
-import { assert } from '@invimport/test-kit/assert'
-import { test, describe, vi } from 'vitest'
+import { assert, test, describe, vi } from 'vitest'
 import { connectionStatus, observationFreshness } from '#/header/connection.ts'
 import { statusBinding } from '#/header/binding.service.ts'
 

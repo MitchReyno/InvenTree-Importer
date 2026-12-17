@@ -1,5 +1,4 @@
-import { assert } from '@invimport/test-kit/assert'
-import { expect, afterAll, beforeAll, test, describe } from 'vitest'
+import { assert, expect, afterAll, beforeAll, test, describe } from 'vitest'
 import { createServer } from 'node:http'
 import { inventoryTransport, type TargetProfile } from '#/inventory/transport.ts'
 

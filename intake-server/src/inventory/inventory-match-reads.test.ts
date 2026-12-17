@@ -1,5 +1,4 @@
-import { assert } from '@invimport/test-kit/assert'
-import { expect, test, describe } from 'vitest'
+import { assert, expect, test, describe } from 'vitest'
 import { readFileSync } from 'node:fs'
 import {
   CATEGORY_PARAMETERS_MAX,
@@ -8,7 +7,7 @@ import {
   type MatchListOperation,
   type ReadOperation,
 } from '#/inventory/transport.ts'
-import { decimalText, matchReader } from '#/inventory/match-reads.ts'
+import { decimalText, matchReader, type MatchUnavailableReason } from '#/inventory/match-reads.ts'
 
 describe('inventory-match-reads', () => {
   const CONTEXT = '7d2e5b3f-0c4a-4f6e-9b8c-1d2e3f4a5b6c'
@@ -547,7 +546,7 @@ describe('inventory-match-reads', () => {
 
   test('reader reports status, redirect, transport and oversized answers as unavailable', async () => {
     const operation = { kind: 'search_parts', search: 'R', limit: 5, offset: 0 } as const
-    const outcomes: [() => Promise<Response>, string][] = [
+    const outcomes: [() => Promise<Response>, MatchUnavailableReason][] = [
       [async () => json({}, 503), 'status'],
       [async () => json(page([]), 201), 'status'],
       [async () => json({ detail: 'Not found.' }, 404), 'status'],

@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { assert } from '@invimport/test-kit/assert'
-import { expect, test, describe } from 'vitest'
+import { assert, expect, test, describe } from 'vitest'
 import { EventEmitter } from 'node:events'
 import type { Pool, PoolClient } from 'pg'
 import { deferred } from '@invimport/test-kit'

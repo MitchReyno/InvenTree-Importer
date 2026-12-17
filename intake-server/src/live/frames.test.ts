@@ -1,5 +1,4 @@
-import { assert } from '@invimport/test-kit/assert'
-import { test, describe } from 'vitest'
+import { assert, test, describe } from 'vitest'
 import { LIVE_PROTOCOL } from '@invimport/contracts'
 import { sendLiveFrame } from '#/live/frames.ts'
 

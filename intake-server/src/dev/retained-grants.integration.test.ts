@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { randomUUID } from 'node:crypto'
-import { assert } from '@invimport/test-kit/assert'
-import { test, describe } from 'vitest'
+import { assert, test, describe } from 'vitest'
 import { migrate } from '#/operations/migrate.service.ts'
 import { grantManual } from '#/review/grants.ts'
 import { grantRetainedRunner } from '#/dev/retained-grants.ts'

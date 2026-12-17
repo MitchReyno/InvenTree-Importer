@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { randomUUID } from 'node:crypto'
-import { assert } from '@invimport/test-kit/assert'
-import { expect, describe, test } from 'vitest'
+import { assert, expect, describe, test } from 'vitest'
 import { mkdtemp, mkdir, chmod, readFile, writeFile, symlink, rm, realpath } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'

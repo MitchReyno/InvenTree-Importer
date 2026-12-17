@@ -1,5 +1,4 @@
-import { assert } from '@invimport/test-kit/assert'
-import { test, describe } from 'vitest'
+import { assert, test, describe } from 'vitest'
 import { tagKey } from '@invimport/contracts'
 import { approvedTagNamesValid } from '#/inventory/tags.ts'
 

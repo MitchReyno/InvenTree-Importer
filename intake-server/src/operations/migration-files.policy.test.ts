@@ -1,5 +1,4 @@
-import { assert } from '@invimport/test-kit/assert'
-import { test, describe } from 'vitest'
+import { assert, test, describe } from 'vitest'
 import { readdir } from 'node:fs/promises'
 import { MIGRATION_FILE_NAME } from '#/operations/migration-files.ts'
 

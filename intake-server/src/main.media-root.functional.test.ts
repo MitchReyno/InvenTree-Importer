@@ -3,8 +3,7 @@ import { once } from 'node:events'
 import { access, mkdtemp, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { assert } from '@invimport/test-kit/assert'
-import { expect, test, describe } from 'vitest'
+import { assert, expect, test, describe } from 'vitest'
 import { fileURLToPath } from 'node:url'
 
 describe('media-startup', () => {

@@ -1,5 +1,4 @@
-import { assert } from '@invimport/test-kit/assert'
-import { expect, test, describe } from 'vitest'
+import { assert, expect, test, describe } from 'vitest'
 import { EventEmitter } from 'node:events'
 import type { Pool } from 'pg'
 import { prewarm, relax, restoreIdleExpiry } from '#/db/database.ts'

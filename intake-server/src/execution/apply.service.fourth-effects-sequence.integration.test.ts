@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { assert } from '@invimport/test-kit/assert'
-import { chai, expect, test, describe } from 'vitest'
+import { assert, chai, expect, test, describe } from 'vitest'
 import { transaction } from '#/db/database.ts'
 import { cancelRun } from '#/execution/authority.service.ts'
 import { linkEffectKey } from '#/execution/effects/fourth-effects-scope.ts'

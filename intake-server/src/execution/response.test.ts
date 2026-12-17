@@ -1,5 +1,4 @@
-import { assert } from '@invimport/test-kit/assert'
-import { test, describe } from 'vitest'
+import { assert, test, describe } from 'vitest'
 import { recordGone } from '#/execution/response.ts'
 import { caseNamed } from '#test/support/inventree-recordings.ts'
 

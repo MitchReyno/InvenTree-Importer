@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { assert } from '@invimport/test-kit/assert'
-import { test, describe } from 'vitest'
+import { assert, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import {
@@ -545,6 +544,7 @@ describe('effects-activation', () => {
           'the fence stays, so no earlier approval races it',
         )
         assert.strictEqual(fenced.deployments.length, before.deployments.length + 1)
+        assert(atFence)
         assert.deepEqual(
           atFence,
           {

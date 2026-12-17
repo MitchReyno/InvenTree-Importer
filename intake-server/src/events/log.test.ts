@@ -1,5 +1,4 @@
-import { assert } from '@invimport/test-kit/assert'
-import { describe, test } from 'vitest'
+import { assert, describe, test } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
 import { MANUAL_WALL_START, manualClock, useClock } from '#test/support/clocks.ts'
 import type { ErrorRecord } from '#/events/error-record.ts'
