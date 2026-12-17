@@ -6,7 +6,6 @@
 // See TESTING.md, "Placement".
 
 const { existsSync, readdirSync, readFileSync, statSync } = require('node:fs')
-const { intakeKind } = require('./intake-kind.cjs')
 const { dirname, extname, join, matchesGlob, relative, resolve, sep } = require('node:path')
 const ts = require('typescript')
 
@@ -15,6 +14,7 @@ const { COVERAGE } = require('./coverage.cjs')
 const { subjectPlacement } = require('./intake-rules.cjs')
 const { isVitestRun, vitestCommand, words } = require('./node-collection.cjs')
 const { PROJECTS, keptOnNodeTest } = require('./node-projects.cjs')
+const { RETIRED_DIRECTORIES, testKind } = require('./test-kind.cjs')
 
 const ROOT = resolve(__dirname, '../..')
 
@@ -50,49 +50,49 @@ const APP_SERVER = 'src/api/server.ts'
 const ROUTE_MODULE = /^src\/(?:.+\/)?(?:[a-z-]+-)?routes\.ts$/
 const REGISTER_NAME = /^register/
 
-// Why a test may sit under the intake server's `tests/`, as `tests/placement.json` records it.
+// Why a test may sit under a package's `tests/`, as its `tests/placement.json` records it.
 const PLACEMENT_REGISTER = 'tests/placement.json'
 const SMOKE_SCRIPTS = 'tooling/deployment/tests/dispatch'
 
 // Capabilities a unit or policy file must not reach through support code.
 const UNIT_FORBIDDEN = ['db', 'process', 'network', 'fs-write']
 
-// Kinds that exist only in the local tier.
-const LOCAL_ONLY_KINDS = new Set(['unit', 'policy', 'contract'])
-
 const SOURCE_EXTENSIONS = ['.ts', '.tsx', '.mts', '.cts', '.mjs', '.cjs', '.js']
 
-// Packages whose tests are placed by path. `legacyLayout` lets the unmoved tree pass until the
-// package's move PR turns it off.
+// The tier a kind runs in, where it is not the local one: what the test needs to run.
+const INTAKE_TIERS = { integration: 'pg', functional: 'process', serial: 'serial' }
+
+// Every Node package names a test's kind in its suffix and places it by its subject. `tierOf`
+// gives the kinds that need more than the local tier; `subjectPlacement` keeps the register of
+// tests under `tests/`.
 const PACKAGES = [
   {
     name: 'intake-server',
     directory: join(ROOT, 'intake-server'),
-    kinds: ['unit', 'integration', 'functional', 'system', 'policy'],
-    tiers: ['local', 'pg', 'process', 'serial'],
-    legacyLayout: false,
+    kinds: ['unit', 'policy', 'integration', 'functional', 'serial'],
+    tierOf: INTAKE_TIERS,
     subjectPlacement,
   },
   {
     name: 'contracts',
     directory: join(ROOT, 'contracts'),
-    kinds: ['contract', 'unit', 'policy', 'integration'],
-    tiers: ['local'],
-    legacyLayout: false,
+    kinds: ['unit', 'policy', 'contract', 'integration'],
+    tierOf: {},
+    subjectPlacement: true,
   },
   {
     name: 'media-decoder',
     directory: join(ROOT, 'media-decoder'),
-    kinds: ['unit', 'integration', 'functional', 'policy'],
-    tiers: ['local'],
-    legacyLayout: false,
+    kinds: ['unit', 'policy', 'integration', 'functional'],
+    tierOf: {},
+    subjectPlacement: true,
   },
   {
     name: 'test-kit',
     directory: join(ROOT, 'test-kit'),
     kinds: ['unit', 'integration'],
-    tiers: ['local'],
-    legacyLayout: false,
+    tierOf: {},
+    subjectPlacement: true,
   },
 ]
 
@@ -515,8 +515,9 @@ function isSupportModule(file) {
   if (tests >= 0 && (parts[tests + 1] === 'support' || parts[tests + 1] === 'fixtures')) {
     return true
   }
+  // The kit's source is support for every other package's tests. A test beside it is a test.
   if (file.startsWith(join(TEST_KIT_DIRECTORY, 'src') + sep)) {
-    return true
+    return !TEST_LIKE.test(file)
   }
   const root = packageRoot(file)
   return root !== null && file.startsWith(join(root, 'src', 'test') + sep)
@@ -669,74 +670,41 @@ function checkPackage(pkg, capabilitiesOf, report) {
       report.add('unknown-test-name', path)
     }
   }
-  const files = (
-    pkg.name === 'intake-server'
-      ? candidates.filter(isNodeTestFile)
-      : walk(testsDirectory, isNodeTestFile)
-  ).filter((file) => !isSupportModule(file))
+  const intake = pkg.name === 'intake-server'
+  const files = candidates.filter((file) => isNodeTestFile(file) && !isSupportModule(file))
   for (const file of files) {
     const relativeFile = relative(pkg.directory, file).split(sep).join('/')
     const segments = relativeFile.split('/').slice(1)
-    const named = pkg.name === 'intake-server'
-    const first = named ? intakeKind(relativeFile) : segments[0]
-    const tier = named
-      ? {
-          unit: 'local',
-          policy: 'local',
-          integration: 'pg',
-          functional: 'process',
-          serial: 'serial',
-        }[first]
-      : segments[1]
+    const first = testKind(pkg.name, relativeFile)
+    const tier = pkg.tierOf[first] ?? 'local'
     const { capabilities, scanned, supportImports } = capabilitiesOf(file)
-    recordAllowances(report, scanned.source, relativeFile, pkg.name === 'intake-server')
+    recordAllowances(report, scanned.source, relativeFile, intake)
 
-    if (named) {
-      if (relativeFile.startsWith('tests/')) {
-        if (
-          segments.length !== 2 ||
-          pkg.kinds.includes(segments[0]) ||
-          pkg.tiers.includes(segments[0])
-        ) {
-          report.add('legacy-location', relativeFile)
-        }
-      } else if (
-        !relativeFile.startsWith('src/') ||
-        !walk(dirname(file), (f) => f.endsWith('.ts') && !isNodeTestFile(f)).length
-      ) {
-        report.add('missing-source', relativeFile)
+    if (!pkg.kinds.includes(first)) {
+      report.add('unknown-kind', relativeFile)
+      continue
+    }
+    if (relativeFile.startsWith('tests/')) {
+      // Directly in an area: `tests/<area>/<file>`.
+      if (segments.length !== 2 || RETIRED_DIRECTORIES.has(segments[0])) {
+        report.add('legacy-location', relativeFile)
       }
-    } else {
-      if (first === 'qualification') {
-        continue
-      }
-      if (!pkg.kinds.includes(first)) {
-        const looksLikeKind =
-          segments.length > 2 && !pkg.tiers.includes(first) && first !== 'process'
-        if (pkg.legacyLayout && !looksLikeKind) {
-          continue
-        }
-        report.add(looksLikeKind ? 'unknown-kind' : 'legacy-location', relativeFile)
-        continue
-      }
-      if (segments.length < 3 || !pkg.tiers.includes(tier)) {
-        report.add('unknown-tier', relativeFile)
-        continue
-      }
-      if (LOCAL_ONLY_KINDS.has(first) && tier !== 'local') {
-        report.add('unit-outside-local', relativeFile)
-        continue
-      }
+    } else if (
+      !relativeFile.startsWith('src/') ||
+      !walk(dirname(file), (f) => f.endsWith('.ts') && !isNodeTestFile(f)).length
+    ) {
+      report.add('missing-source', relativeFile)
     }
     // A placed file runs in its tier's CI job and no other.
     const runBy = patterns ? collectors(patterns, relativeFile) : []
-    // An intake file kept on the built-in runner is run by the script the serial job calls.
+    // An intake file kept on the built-in runner is run by the script the serial job calls. The
+    // intake server has a script for each local kind; another package's `test` runs them all.
     const collector =
-      named && keptOnNodeTest(pkg.name).includes(relativeFile)
+      intake && keptOnNodeTest(pkg.name).includes(relativeFile)
         ? TIER_SCRIPTS.serial
-        : named && tier === 'local'
+        : intake && tier === 'local'
           ? 'test:' + first
-          : !named && DEEP_TEST.test(relativeFile)
+          : !intake && DEEP_TEST.test(relativeFile)
             ? 'test:deep'
             : TIER_SCRIPTS[tier]
     if (runBy.length > 0 && !(runBy.length === 1 && runBy[0] === collector)) {
@@ -754,11 +722,11 @@ function checkPackage(pkg, capabilitiesOf, report) {
     if (tier === 'pg' && !capabilities.has('db') && !assembled) {
       report.add('pg-without-db', relativeFile)
     }
-    if (named && tier === 'pg' && capabilities.has('process')) {
+    if (intake && tier === 'pg' && capabilities.has('process')) {
       report.add('integration-reaches-process', relativeFile)
     }
     if (first === 'unit' || first === 'policy') {
-      const forbidden = named ? ['process'] : UNIT_FORBIDDEN
+      const forbidden = intake ? ['process'] : UNIT_FORBIDDEN
       const effectful = supportImports.some((support) =>
         forbidden.some((capability) => capabilitiesOf(support).capabilities.has(capability)),
       )
@@ -824,7 +792,7 @@ function readPlacementRegister(registerFile) {
   }
 }
 
-/** The intake server's register: every test under `tests/` is listed once, with a valid reason. */
+/** A package's register: every test under its `tests/` is listed once, with a valid reason. */
 function checkPlacementRegister(packageDirectory, testFiles, report) {
   const registerFile = join(packageDirectory, PLACEMENT_REGISTER)
   const entries = readPlacementRegister(registerFile)
@@ -975,6 +943,7 @@ module.exports = {
   PACKAGES,
   capabilityMap,
   checkPackages,
+  isSupportModule,
   validPlacementEntry,
   scriptRunnerArguments,
   scanModule,

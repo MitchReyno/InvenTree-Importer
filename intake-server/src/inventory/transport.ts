@@ -11,6 +11,7 @@ import {
   type GatedCapability,
 } from '#/execution/effects/effects-capability.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
+import { timeoutSignal } from '#/time/clock.ts'
 
 export class InventoryTransportError extends IntakeError {
   readonly code = 'target_redirect_refused'
@@ -466,6 +467,24 @@ export class TokenEchoError extends IntakeError {
   }
 }
 
+/** Stateful chunk scanner that reports whether a stream echoes the request's token. */
+function tokenEchoScanner(token: string) {
+  const forms = [...new Set([token, JSON.stringify(token).slice(1, -1)])].map((form) =>
+    Buffer.from(form, 'utf8'),
+  )
+  const overlap = Math.max(...forms.map((form) => form.length)) - 1
+  let tail = Buffer.alloc(0)
+  return (chunk: Uint8Array): boolean => {
+    // The previous chunk's end is kept, so a token split across chunks is still found.
+    const joined = Buffer.concat([tail, chunk])
+    if (forms.some((form) => joined.includes(form))) {
+      return true
+    }
+    tail = joined.subarray(Math.max(0, joined.length - overlap))
+    return false
+  }
+}
+
 /**
  * Ends a response body with an error if it contains the token the request sent, raw or as a
  * JSON string, so nothing read from the target can carry the token on to a caller.
@@ -474,25 +493,89 @@ export function withoutEcho(response: Response, token: string): Response {
   if (!response.body || token === '') {
     return response
   }
-  const forms = [...new Set([token, JSON.stringify(token).slice(1, -1)])].map((form) =>
-    Buffer.from(form, 'utf8'),
-  )
-  const overlap = Math.max(...forms.map((form) => form.length)) - 1
-  let tail = Buffer.alloc(0)
+  const hasEcho = tokenEchoScanner(token)
   const scan = new TransformStream<Uint8Array, Uint8Array>({
     transform(chunk, controller) {
-      // The previous chunk's end is kept, so a token split across chunks is still found.
-      const joined = Buffer.concat([tail, chunk])
-      if (forms.some((form) => joined.includes(form))) {
+      if (hasEcho(chunk)) {
         controller.error(new TokenEchoError())
         return
       }
       controller.enqueue(chunk)
-      tail = joined.subarray(Math.max(0, joined.length - overlap))
     },
   })
   return new Response(response.body.pipeThrough(scan), {
     status: response.status,
+    headers: response.headers,
+  })
+}
+
+/**
+ * Ties a transport timeout cancellation to full body completion, error, or cancellation on the
+ * original upstream reader, optionally scanning each chunk for an echoed request token.
+ */
+function cancelOnBodyEnd(response: Response, cancel: () => void, echoToken?: string): Response {
+  if (!response.body) {
+    cancel()
+    return response
+  }
+  const hasEcho = echoToken ? tokenEchoScanner(echoToken) : undefined
+  const reader = response.body.getReader()
+  let streamController: ReadableStreamDefaultController<Uint8Array> | undefined
+  let finished = false
+
+  const finish = () => {
+    if (finished) {
+      return
+    }
+    finished = true
+    cancel()
+  }
+
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      streamController = controller
+      void reader.closed.then(
+        () => {
+          finish()
+        },
+        (error: unknown) => {
+          finish()
+          streamController?.error(error)
+        },
+      )
+    },
+    async pull(controller) {
+      try {
+        const { done, value } = await reader.read()
+        if (done) {
+          finish()
+          controller.close()
+          return
+        }
+        if (hasEcho?.(value)) {
+          finish()
+          const error = new TokenEchoError()
+          controller.error(error)
+          void reader.cancel(error).catch(() => undefined)
+          return
+        }
+        controller.enqueue(value)
+      } catch (error) {
+        finish()
+        controller.error(error)
+      }
+    },
+    async cancel(reason) {
+      try {
+        await reader.cancel(reason)
+      } finally {
+        finish()
+      }
+    },
+  })
+  return new Response(stream, {
+    status: response.status,
+    statusText: response.statusText,
     headers: response.headers,
   })
 }
@@ -527,24 +610,38 @@ export function inventoryTransport(
     signal?: AbortSignal,
   ): Promise<Response> {
     const token = currentCredential()
-    const response = await send(new URL(path, destination), {
-      method,
-      body,
-      redirect: 'manual',
-      signal: signal
-        ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)])
-        : AbortSignal.timeout(timeoutMs),
-      headers: {
-        authorization: `Token ${token}`,
-        'content-type': 'application/json',
-        ...headers,
-      },
-    })
+    const timeout = timeoutSignal(timeoutMs, signal ? { signal } : undefined)
+    let response: Response
+    try {
+      response = await send(new URL(path, destination), {
+        method,
+        body,
+        redirect: 'manual',
+        signal: timeout.signal,
+        headers: {
+          authorization: `Token ${token}`,
+          'content-type': 'application/json',
+          ...headers,
+        },
+      })
+    } catch (error) {
+      timeout.cancel()
+      throw error
+    }
     if (response.status >= 300 && response.status < 400) {
-      await response.body?.cancel().catch(() => undefined)
+      try {
+        await response.body?.cancel().catch(() => undefined)
+      } finally {
+        timeout.cancel()
+      }
       throw new InventoryTransportError()
     }
-    return options.refuseEcho ? withoutEcho(response, token) : response
+    try {
+      return cancelOnBodyEnd(response, timeout.cancel, options.refuseEcho ? token : undefined)
+    } catch (error) {
+      timeout.cancel()
+      throw error
+    }
   }
 
   function ownedTargetWritable() {

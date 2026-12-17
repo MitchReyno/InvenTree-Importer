@@ -216,3 +216,141 @@
   2. Important: cyclic `const load = load; load('node:timers')` caused stack overflow in `isRequireLoader`/`isCreateRequireFn`. Added `visited` cycle guards to all provenance helpers with self-cycle and mutual-cycle fixtures.
   3. Important: `import * as timers from 'node:timers'` used exclusively for `timers.setImmediate(...)` was rejected. Allowed `ImportNamespaceSpecifier` when every runtime value reference selects `setImmediate`, with passing and failing controls.
 - **Pre-review impact check:** Verified clock tooling tests, `timer-legacy-shrinks.cjs`, `lint:tooling`, `lint:markdown`, and `format:check`.
+
+## PR-B implementation notes
+
+### Departures and additional fixes found during implementation
+
+- **Additional test files requiring `useSystemClock()` or monotonic deadline migration:** Converting `db/database.ts`, `inventory/transport.ts`, `review/match-gate.service.ts`, and `processing/match/search.service.ts` exposed additional tests that lacked a clock or passed wall-clock `Date.now() + ...` deadlines:
+  - Installed `useSystemClock()` in `src/db/database.cancel-statement.test.ts` and `src/db/database.db-prewarm.test.ts`, and imported `time/install.ts` in the three synthetic transport fixtures in `tooling/tests/test-placement.test.mjs`.
+  - Updated direct `runValidations`, `validationSearch`, and `journalledReader` calls in `src/review/match-gate.service.identity-work.integration.test.ts` (1 call) and `tests/processing/match-validation.integration.test.ts` (8 calls) from `Date.now()` to `clock.now()`.
+- **Fixed `#926`:** Rewriting `src/live/projection-gate.service.test.ts` to use `manualClock()` removed the real elapsed-time upper-bound assertions and both `#926` tracking comments (`Fixes #926`).
+- **Exported `parameterRows` in `src/review/match-gate.service.ts`:** Exported for direct unit testing of fractional and sub-1-ms monotonic remaining budgets alongside `journalledReader`.
+
+### PR-B pre-review impact check & adversarial pass
+
+- **Impact check:** Grepped all callers of `exitAfterDrainDeadline`, `runValidations`, `journalledReader`, `remoteCandidates`, `validationSearch`, `observePartTransfers`, and `parameterRows` across `intake-server/` and verified every caller agrees on monotonic `clock.now()` deadlines and cancel-function return types.
+- **Adversarial pass:**
+  1. Verified `inventory/transport.ts` `cancelOnBodyEnd` handles null-body responses, normal completion, stalled streaming bodies (default and `refuseEcho: true`), `TokenEchoError` propagation, and caller `body.cancel()`; verified premature cancellation in `request()` fails the loopback body-stall test (`TRANSPORT_MUTATION_EXIT=1`).
+  2. Verified `journalledReader.list` caps `timeoutMs ?? LIST_MAX_TIMEOUT_MS` at `remainingMs` (preventing `> 5000 ms` `matchListPath` refusal when `timeoutMs` is omitted) and writes an unavailable budget receipt with zero transport calls when the clock advances during intent commit leaving `< 1 ms`.
+  3. Verified `observePartTransfers` floors remaining monotonic budget before `inventoryBody` and cancels `response.body` when `< 1 ms` remains.
+  4. Verified `db/database.ts` `restoreIdleExpiry` keeps a native `Timeout` handle under `realTimeTimers` (`timers: 1`) that `pg-pool` clears via `clearTimeout` on checkout, and verified reintroducing a direct `setTimeout` in a delisted file (`src/drain-deadline.ts`) fails `clock/no-direct-timers`.
+
+### 2026-12-17 — PR-B Review Round 1 (Codex `gpt-6.2-sol`, reviewed `0b69b91f6`)
+
+- **Findings (0 Critical, 2 Important, 1 Minor, 0 Nitpick):**
+  1. Important: `inventory/transport.ts` `cancelOnBodyEnd` only cancelled the timeout inside `pull()`, leaving the timer armed if an upstream stream errored while the consumer was paused between reads. Observed `reader.closed` in `start()` to cancel the timer and propagate upstream errors immediately, with a `manualClock` regression for both default and `refuseEcho` paths.
+  2. Important: `records/existing.ts` `readWithin` cancelled its timer after `await Promise.race([read, expired])` without `try/finally`, leaking a referenced timer on rejected reads. Moved `cancelTimer?.()` into `finally` and added `src/records/existing.test.ts` asserting zero pending timers on rejected reads.
+  3. Minor: `header/connection-status.test.ts` only used `manual.advance()` and backward `stepWall()`, which would still pass if cache expiry reverted to wall time. Added a forward `stepWall(25_000)` across the 30 s boundary while monotonic elapsed time stays at 10 s, keeping the exact 29,999 ms / 30,000 ms and `-1` backward-step assertions.
+- **Pre-review impact check (Round 2):** Checked all `Promise.race` timer sites in PR-B (`header/connection.ts`, `processing/match/search.service.ts`, `review/match-gate.service.ts`, `review/part-attachments.service.ts`, `review/prepare-selection.service.ts`, `records/existing.ts`) — every single one now cancels its timer inside `finally`. Verified `transport.test.ts`, `existing.test.ts`, `connection-status.test.ts`, `typecheck:intake`, `lint:readability`, `lint:tests`, and `format:check`.
+
+### 2026-12-17 — PR-B Review Round 2 (Codex `gpt-6.2-sol`, reviewed `1bdc8ebd2`)
+
+- **Findings (0 Critical, 1 Important, 1 Minor, 0 Nitpick):**
+  1. Important: `inventory/transport.ts` `cancelOnBodyEnd` wrapped `withoutEcho`'s `TransformStream` output, so under multi-chunk backpressure an upstream error left the output's `reader.closed` pending and the timer armed. Extracted shared `tokenEchoScanner` and made `cancelOnBodyEnd` read directly from the original `response.body.getReader()` while scanning chunks inline when `refuseEcho` is enabled; extended `transport.test.ts` to enqueue 4 chunks for backpressure on both default and `refuseEcho` paths.
+  2. Minor: `src/records/existing.test.ts` cast an incomplete object to `BatchRecordDto`. Replaced with a contract-checked mapped Part from `batchRecords(captureSnapshot(...))`.
+- **Pre-review impact check (Round 3):** Verified `withoutEcho` retains its exported signature and behavior, and ran `transport.test.ts`, `existing.test.ts`, `typecheck:intake`, `lint:readability`, and `lint:tests`.
+
+## PR-C implementation notes
+
+### Departures from the plan
+
+- **BI-063 folder move:** `figure-render-consumer.ts` now lives at `intake-server/src/media/figure-renders/figure-render-consumer.ts` (already reflected in `intake-server/clock-rule.json`).
+- **Missing test clock install:** `intake-server/src/research/research-source.test.ts` had no clock installed; added `useSystemClock()` because `sourceFetcher` now schedules `timeoutSignal` via `clock.after`.
+- **Early-wake timer cleanup in `figure-render-consumer.ts`:** When `woken` resolves before `pollMs` elapses, a local `AbortController` now aborts the `sleep(pollMs)` signal in `finally` so no dangling timer stays registered on `manualClock` or Node's timer queue.
+
+### PR-C pre-review impact check & adversarial pass
+
+- **Impact check:**
+  - Verified all 13 converted files leave `legacyTimers` in `intake-server/clock-rule.json` (47 remaining) and `src/media/decoder-dispatcher.ts`'s 1 server `.setTimeout` stays accounted for in `socketTimeouts`.
+  - Verified `src/media/blobs/blob-store.service.ts` GC age and `src/media/figure-renders/figure-renders.service.ts` retention cutoffs remain untouched on wall time.
+  - Preserved `TODO(#508)` in `src/media/decoder-admission.ts` and integer-only guards (`!Number.isSafeInteger(timeout) || timeout < 1 || timeout > MAX_RESEARCH_SESSION_MS`) in `src/research/adapter.ts` and `src/research/child-transport.ts`.
+  - Searched all test files importing the 13 converted files for missing clock installs (`research-source.test.ts` fixed) and timer mocks (`decoder-admission.functional.test.ts` keeps `useSystemClock()` and passes).
+- **Adversarial pass:**
+  1. Checked `dispatcher-client.ts` `requestDecodeOnce`, `/reserve`, and `/activate` for leaked `timeoutSignal` timers on success, 503 busy, non-200 refusal, body-size limit, and stalled-response timeout: all three wrap their full response-body completion in `try/finally` calling `cancel()`, verified with `time.nextAt() === undefined` and a stalled-response timeout test in `dispatcher-client.test.ts` (49 ms total).
+  2. Checked `dispatcher-client.ts` `requestDecode` against forward and backward wall-clock jumps (`stepWall(+60_000)` and `stepWall(-60_000)`) in `dispatcher-client.test.ts`.
+  3. Checked `drain.ts` and `figure-render-consumer.ts` initial `nextSweep`: used `let nextSweep: number | undefined` so the first iteration always runs the sweep even if a test clock starts at `0` or a negative reading, then schedules `clock.now() + interval`.
+  4. Checked `research/child-transport.ts` timer cancellation order: `cancelLifetime` is declared before `child.once('close')` and `reap()`, cleared on both `close` and `reap()`, and `reap()` cancels both `cancelEscalation` and `cancelDeadline` in `finally`.
+  5. Checked `research/broker.ts` and `research/source-fetch.ts`: `timeoutSignal.cancel()` runs in `finally` covering early validation refusals as well as normal completion and errors.
+  6. Ran mutation check by reintroducing `setTimeout` in `src/media/dispatcher-client.ts`: `pnpm lint:readability` failed with `clock/no-direct-timers`, then restored exact bytes from backup (verified SHA-256).
+
+### 2026-12-17 — PR-C Review Round 1 (Codex `gpt-6.2-sol`, reviewed `ee244af1a`)
+
+- **Findings (0 Critical, 1 Important, 1 Minor, 0 Nitpick; zero production-code regressions):**
+  1. Important (`dispatcher-client.test.ts:198`): the stalled-body test resolved its barrier immediately after `res.write('partial')` without proving the client had received headers and entered the body loop, so cancelling `timeoutSignal` on header receipt could still pass. Fixed by writing a 1 MiB chunk (exceeding the Unix socket send buffer) and waiting for `drain` before asserting `time.nextAt() === timeoutAt` and advancing `manualClock`; proved via temporary premature-cancellation mutation in `requestDecodeOnce`'s response callback (`AssertionError: undefined !== 40000`), then restored exact bytes (verified SHA-256).
+  2. Minor (`dispatcher-client.test.ts:62`): test fixtures used `'decoder'` instead of a pinned `sha256:...` image and skipped `/reserve` -> `/activate` token validation. Switched `singleSlotDispatcher` to the real `createDecoderDispatcher(image, 1, ...)` and aligned the remaining fixtures with `decoder-dispatcher.ts:83-164` using a valid `sha256:` digest and token/state checks (citing `decoder-dispatcher.ts`).
+- **Pre-review impact check (Round 2):** Checked `dispatcher-client.test.ts` (4/4 in 40 ms), premature-cancellation mutation, `pnpm typecheck:intake`, `pnpm lint:readability`, `pnpm lint:tests`, `pnpm lint:markdown`, and `pnpm format:check`.
+
+### 2026-12-17 — PR-C Review Round 2 (Codex `gpt-6.2-sol`, reviewed `e615c72a1`)
+
+- **Findings (0 Critical, 1 Important, 1 Minor, 0 Nitpick; zero production-code regressions):**
+  1. Important (`dispatcher-client.test.ts:104`, `:246`): `finally`-based teardown would be skipped on a Vitest timeout if a regression stranded `pending` or `bodyConsumed.promise`, and a wall-clock rollback regression would hang waiting for the second retry instead of failing promptly. Fixed by registering all server/tempdir/offer teardowns with `onTestFinished` immediately on acquisition, adding `waitForRejectionWithoutRetry` to fail immediately on an unexpected retry timer, and racing `waitForRetryAt` and `bodyConsumed.promise` against early `pending` settlement.
+  2. Minor (`dispatcher-client.test.ts:190`): stalled-body fixture held `leaseState` globally instead of per `req.socket`. Changed to a `Map<Socket, { token; state }>` cleared on socket `close`, matching `decoder-dispatcher.ts:51,93,121-126`.
+- **Pre-review impact check (Round 3):** Checked `dispatcher-client.test.ts`, `pnpm typecheck:intake`, `pnpm lint:tests`, `pnpm lint:markdown`, and pre-commit hooks.
+
+### 2026-12-17 — PR-C Review Round 3 (Codex `gpt-6.2-sol`, reviewed `30b8e066b`)
+
+- **Findings (0 Critical, 1 Important, 1 Minor, 0 Nitpick; zero production-code regressions):**
+  1. Important (`dispatcher-client.test.ts:209`, `:215`, `:221`): `waitForSlotTaken()` did not observe its corresponding request promise, so an early rejection could go unhandled while the barrier waited, and after `time.advance(500)` an unexpected retry would stall. Fixed `waitForSlotTaken(pending, time?, unexpectedRetryAt?)` to observe `pending` immediately, fail on early resolution/rejection, and fail if an unexpected retry timer is scheduled.
+  2. Minor (`dispatcher-client.test.ts:275`): stalled-body fixture left `lease.state` as `'active'` on `/decode` instead of transitioning to `'running'` like `decoder-dispatcher.ts:151,161`. Updated `lease.state` to `'running'` before writing the partial response.
+- **Pre-review impact check (Round 4):** Audited every `await` in `dispatcher-client.test.ts` to verify all request promises are observed alongside their barriers; ran `dispatcher-client.test.ts`, `pnpm typecheck:intake`, `pnpm lint:tests`, and pre-commit hooks.
+
+### 2026-12-17 — PR-C Review Round 4 (Codex `gpt-6.2-sol`, reviewed `5cd462948`)
+
+- **Findings (0 Critical, 1 Important, 0 Minor, 1 Nitpick; zero production-code regressions):**
+  1. Important (`dispatcher-client.test.ts:260`): the one-shot `render 2` (`busyWaitMs = 0`) rejection used bare `assert.rejects(...)` while `manualClock` was paused, so a `<` -> `<=` regression scheduling a retry would stall until Vitest's 60 s timeout. Switched to `waitForRejectionWithoutRetry(time, time.clock.now() + 500, busyRender)` asserting `DecoderDispatcherBusyError`.
+  2. Nitpick (`dispatcher-client.test.ts:10`): switched sibling imports to relative `./decoder-dispatcher.ts` and `./dispatcher-client.ts` per `CODE_GUIDELINES.md`.
+- **Pre-review impact check (Round 5):** Verified zero bare `assert.rejects` remain on paused-clock `requestDecode` calls in `dispatcher-client.test.ts`; ran `dispatcher-client.test.ts`, `pnpm typecheck:intake`, `pnpm lint:tests`, and pre-commit hooks.
+
+### 2026-12-17 — PR-C Review Round 5 (Codex `gpt-6.2-sol`, reviewed `5de85f6f3`)
+
+- **Findings (0 Critical, 1 Important, 1 Minor, 0 Nitpick; zero production-code regressions):**
+  1. Important (`dispatcher-client.test.ts:145`): the successful-retry test awaited `pending` directly after advancing to the third attempt, which could hang if a regression scheduled another retry while `manualClock` was paused. Unified every paused-clock settlement across all four tests through a single `settleWithoutRetry(time, pending)` helper (and unified `waitForSlotTaken(pending, time)` to fail on any unexpected non-unref timer) so the paused-clock hang class cannot recur anywhere in the file.
+  2. Minor (`dispatcher-client.test.ts:318`): stalled-body fixture used chunked framing instead of `content-length` like `decoder-dispatcher.ts:32`. Updated both `dispatcher()` and the stalled-body fixture to send explicit `content-length` headers (withholding the final byte in the stalled-body test).
+- **Pre-review impact check (Round 6):** Verified every single `requestDecode` / `offer.run` await in `dispatcher-client.test.ts` routes through `settleWithoutRetry`, `waitForRetryAt`, or `waitForSlotTaken`; ran `dispatcher-client.test.ts`, `pnpm typecheck:intake`, `pnpm lint:tests`, and pre-commit hooks.
+
+### 2026-12-17 — PR-C Review Round 6 (Codex `gpt-6.2-sol`, reviewed `31987e1fc`)
+
+- **Findings (0 Critical, 0 production-code findings; 2 test-only items on `dispatcher-client.test.ts`):**
+  1. Added `withWatchdog` real-time timeout around `reserveDispatcher` and the stalled-body drain barrier so paused-clock I/O stalls fail promptly instead of waiting 60 s.
+  2. Verified `/reserve` and `/activate` carry zero-length bodies in the stalled-body mock server.
+- **Merged `origin/main` (`ea88474fc`, including PR-B `#981` and `#987`)** and verified `dispatcher-client.test.ts`, `timer-legacy-shrinks.cjs`, `typecheck:intake`, and `lint:tests`.
+
+## PR-D implementation notes
+
+### Departures from the plan
+
+- **17 `legacyTimers` files delisted (15 planned + 2 BI-063 split files):** `src/agents/credentials/credential-cleanup.service.ts` and `src/agents/credentials/credential-receipt.service.ts` (split out during BI-063) were converted alongside the 15 planned files. `src/agents/credentials/credential-routes.ts` remains tracked in `socketTimeouts` (`calls: 2`).
+- **Partial fix for `#931` (`Related: #931`, not `Fixes #931`):** Updated `src/agents/credential-command-channel.test.ts`'s wall-rollback replay-fence test to use `dispatch_key: null` and removed its tracking comment; `src/agents/raw-output/raw-output.test.ts:1162` still carries the other half of `#931`.
+- **`notifyBefore` signature:** Updated to `(pool, channel, payload, localDeadline, expiresAt?, proceed?)` and updated all 4 callers (`provider-status-channel.ts`, `credential-command-channel.ts` ×2, `credential-cleanup.service.ts`).
+
+### PR-D pre-review impact check & adversarial pass
+
+- **Impact check:** Grepped all `notifyBefore` callers across `intake-server/` (4 sites, all updated to monotonic `localDeadline` with optional wall `expiresAt`), verified `credential-routes.ts` stays in `socketTimeouts`, verified `raw-output/raw-output.ts` keeps `setImmediate` and its 2 `realTime` slicer reads, verified `tools/handlers.service.ts` keeps `status()`'s PostgreSQL outbox rate-limit comparison on `clock.epochMs()`, and verified `session-runner.service.ts` leaves the cross-file `RawOutputSink` cutoff untouched for PR-E.
+- **Adversarial pass:**
+  1. Verified `rawOutputConnectionAvailable` `stepNow()` late-reply guard by temporarily removing `clock.now() < until`: `storage.service.startup-check.test.ts` failed (`true !== false`) and passed in 5 ms after restore.
+  2. Verified `notifyBefore` pre-send monotonic guard under `stepNow()` + compensating backward `stepWall()` by temporarily removing `withinLocal`: `provider-status-channel.test.ts` failed (`true !== false`) and passed after restore.
+  3. Verified `nondecreasingClock` rollback replay-fence by temporarily replacing it with raw `clock.epochMs()`: `credential-command-channel.test.ts` failed on both the `dispatch_key: null` replay-fence test (`3 !== 2`) and the post-rollback `REPLY_MARGIN_MS` test (`2 !== 1`), and passed after restore.
+  4. Verified `armDeadline` rounds up with `Math.ceil` and rearms on early-firing clocks, `serveProviderStatusRequests` coalescer bounds each waiter by its own `workDeadline` without cancelling shared reads or leaking unhandled rejections, and post-send `pg_notify` expiry governs connection cleanup only (never returning `false`/`not_sent`).
+  5. Verified `model-catalog/worker.service.ts` `lastPoll` cadence ignores both forward and backward `stepWall()` jumps in `model-catalog.functional.test.ts`.
+
+### 2026-12-17 — PR-D Review Round 1 (Codex `gpt-6.2-sol`, reviewed `5bd54cb2e`)
+
+- **Findings (0 Critical, 2 Important, 1 Minor, 0 Nitpick):**
+  1. Important (`provider-status-channel.ts:419`): `within(sending)` raced `pg_notify` against `ended` (which also resolved on a timely reply), dropping a reply delivered before `ReadyForQuery`. Separated `stopped` (deadline or lost connection) from `answered`, preserved `received` on `within(sending)` failure or error, and added a two-case regression (timely settle and stalled send after timely reply).
+  2. Important (`provider-status-channel.ts:438`): `settlesWithin` computed a relative deadline after issuing `UNLISTEN` and did not recheck monotonic time on settlement. Changed `settlesWithin` to take an absolute `cleanupDeadline = Math.min(localDeadline, now + CLEANUP_MS)` computed before issuing `UNLISTEN` and recheck `clock.now() < deadline` before returning `true`, with a `stepNow()` regression asserting the timely reply is preserved and `release(true)`.
+  3. Minor (`provider-status-channel.test.ts:348`): recorded requested `after(ms, ...)` delays in the early-fire test and asserted `[101, 1]` for `Math.ceil` rounding on initial arm and rearm.
+- **Pre-review impact check (Round 2):** Checked all callers of `settlesWithin` (local to `provider-status-channel.ts`) and `within` (local to `exchange`), verified `credential-command-channel.ts` already keeps `received` independent of `notifyBefore`, and ran `provider-status-channel.test.ts`, `credential-command-channel.test.ts`, `typecheck:intake`, `lint:readability`, `lint:tests`, and `format:check`.
+
+### 2026-12-17 — PR-D Review Round 2 (Codex `gpt-6.2-sol`, reviewed `e1d311691`)
+
+- **Findings (0 Critical, 1 Important, 0 Minor, 0 Nitpick):**
+  1. Important (`provider-status-channel.ts:510`): `notifyBefore` marked `healthy &&= sent === true` without rechecking `clock.now() < localDeadline`, so a `pg_notify` settling after `stepNow()` crossed `localDeadline` (before the timer fired) returned the connection to the pool instead of discarding it. Fixed to `healthy &&= sent === true && clock.now() < localDeadline` and extended the deferred-`pg_notify` test in `credential-command-channel.test.ts` to assert `release(true)` on late acknowledgement alongside a timely-acknowledgement `release(undefined)` control.
+- **Pre-review impact check (Round 3):** Audited every `Promise.race` against a monotonic deadline in `provider-status-channel.ts` (`settlesWithin`, `exchange` checkout/`LISTEN`/`pg_notify`, `notifyBefore` checkout/`pg_notify`, `serveProviderStatusRequests` `answer`) and `credential-command-channel.ts` (`send` readiness/reply/`receive`) to confirm every post-settle path enforces the same `clock.now() < deadline` invariant; ran `provider-status-channel.test.ts` (19/19) and `credential-command-channel.test.ts` (14/14).
+
+### 2026-12-17 — PR-D Review Round 3 (Codex `gpt-6.2-sol`, reviewed `c522d05b8`)
+
+- **Findings (0 Critical, 1 Important, 1 Minor, 0 Nitpick):**
+  1. Important (`provider-status-channel.ts:415`): `exchange()` checked `clock.now() >= localDeadline` before `sign(binding, 'request', request)` instead of immediately before `client.query('SELECT pg_notify(...)')`. Moved `sign(...)` before the monotonic check so no synchronous work sits between the pre-send guard and `client.query()`.
+  2. Minor (`credential-command-channel.test.ts:476,517`): fractional-budget and wall-rollback tests stubbed Codex `status` responses with Claude-only `outcome: 'stale'`. Switched both to valid Codex bridge `outcome: 'service_unavailable'`.
+- **Convergence note:** Rounds 1–3 each found one micro-deadline-ordering case in `provider-status-channel.ts` (0 findings in the other 16 files); all 3 are fixed and escalated to Mitch per the non-convergence rule.

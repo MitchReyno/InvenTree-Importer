@@ -19,9 +19,9 @@ const { keptOnNodeTest } = require('../test-placement/node-projects.cjs')
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 
-const VITEST_UNIT = 'tests/unit/local/a.test.ts'
-const VITEST_INTEGRATION = 'tests/integration/local/b.test.ts'
-const KEPT = 'tests/unit/local/owned.test.ts'
+const VITEST_UNIT = 'src/b.test.ts'
+const VITEST_INTEGRATION = 'src/a.integration.test.ts'
+const KEPT = 'src/owned.test.ts'
 const KEPT_RUN = `tsx --test '${KEPT}'`
 
 /** A stand-in checkout holding a `test-kit` package with the given scripts and files. */
@@ -73,9 +73,9 @@ test('a file no complete script runs is named', () => {
   assert.deepEqual(
     problemsOf(
       { test: `vitest run && ${KEPT_RUN}` },
-      { files: [VITEST_UNIT, KEPT, 'tests/x.test.ts'] },
+      { files: [VITEST_UNIT, KEPT, 'tests/x.policy.test.ts'] },
     ),
-    ['test-kit: none of test runs tests/x.test.ts'],
+    ['test-kit: none of test runs tests/x.policy.test.ts'],
   )
 })
 
@@ -94,7 +94,7 @@ test('an aggregate that calls a script twice runs its files twice', () => {
 
 test('a file run by the runner that does not own it is named', () => {
   const problems = problemsOf({
-    test: `vitest run --project integration && tsx --test 'tests/unit/local/**/*.test.ts'`,
+    test: `vitest run --project integration && tsx --test 'src/!(*.integration).test.ts'`,
   })
   assert.deepEqual(problems, [
     `test-kit test runs test-kit/${VITEST_UNIT} under node:test; vitest owns it`,
@@ -396,8 +396,8 @@ test("a workflow call may be followed by the shell's words, not by arguments", (
   assert.deepEqual(problems(`run: ${call} --project unit\n`), [
     'ci.yml passes test-kit test an argument this check cannot read: --project unit',
   ])
-  assert.deepEqual(problems(`run: ${call} -- tests/unit/local/a.test.ts\n`), [
-    'ci.yml passes test-kit test an argument this check cannot read: -- tests/unit/local/a.test.ts',
+  assert.deepEqual(problems(`run: ${call} -- src/b.test.ts\n`), [
+    'ci.yml passes test-kit test an argument this check cannot read: -- src/b.test.ts',
   ])
   // A quoted word after the call is an argument unless the call sits inside that quote.
   for (const filter of ['"owned.test.ts"', "'owned.test.ts' 2>&1"]) {

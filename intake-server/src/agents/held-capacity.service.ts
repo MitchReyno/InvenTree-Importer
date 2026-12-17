@@ -8,6 +8,7 @@ import { writeResult } from '#/events/interface-lines.ts'
 import { heldLaneAttempts } from '#/processing/reads.service.ts'
 import { selectHeldSlots, updateConfirmedSlotReleased } from './session/slots.repository.ts'
 import { selectAttemptStream, selectHeldSession } from './session/session-reads.repository.ts'
+import { timeoutSignal } from '#/time/clock.ts'
 
 /**
  * How long a starting worker waits for the guest's removal proof for one held VM turn. Relays
@@ -133,12 +134,15 @@ async function vmReapProof(held: HeldCapacity, checks: HeldCapacityChecks): Prom
   if (!checks.confirmVmReaped) {
     return 'unavailable'
   }
-  const bound = AbortSignal.timeout(checks.reapCheckMs ?? STARTUP_REAP_CHECK_MS)
-  const signal = checks.signal ? AbortSignal.any([bound, checks.signal]) : bound
+  const bound = timeoutSignal(checks.reapCheckMs ?? STARTUP_REAP_CHECK_MS, {
+    signal: checks.signal,
+  })
   try {
-    return (await checks.confirmVmReaped(held.vmCommand, signal)) ? 'removed' : 'unconfirmed'
+    return (await checks.confirmVmReaped(held.vmCommand, bound.signal)) ? 'removed' : 'unconfirmed'
   } catch {
     return 'unconfirmed'
+  } finally {
+    bound.cancel()
   }
 }
 

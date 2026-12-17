@@ -180,8 +180,8 @@ async function settledOrStuck<T>(
   const stuck = new Promise<Settled<T>>((resolve) => {
     const expire = () => {
       const remaining = Math.max(0, settleBy() - clock.now())
-      const timer = setTimeout(() => resolve({ kind: 'stuck' }), remaining)
-      stop.signal.addEventListener('abort', () => clearTimeout(timer), { once: true })
+      const cancelTimer = clock.after(remaining, () => resolve({ kind: 'stuck' }))
+      stop.signal.addEventListener('abort', cancelTimer, { once: true })
     }
 
     if (signal.aborted) {
