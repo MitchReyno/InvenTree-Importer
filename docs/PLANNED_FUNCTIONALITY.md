@@ -109,15 +109,23 @@ Build the backend for the design-refresh controls that BI-014 shipped disabled, 
 Give each processing agent its own job, the context earlier stages found, and an output something actually uses.
 
 - Examine, Research and Images each get a sealed brief that weighs the operator's corrections, answers and notes first.
+
 - Each stage publishes a typed output that the server keeps within the stage's scope, and Images proposes crop recipes the app renders.
+
 - The Inventory agent is replaced by an app-side Match step. Match searches InvenTree after Examine, after Research identifies an item, and before approval, and asks the operator before spending research or photo work on a Part that may already exist.
+
 - The repository's skills become per-stage instruction packs and intake MCP tools.
+
 - Research and Images sessions each handle several lots, up to separate configurable caps per stage.
 
 - Change: `agent-stage-inputs-outputs`
+
 - Status: Done. The plan (#245), sealed briefs (#275), decoder ports (#274), brief view (#292), stage packs (#294), typed outputs (#299), Images review (#304), Match (#305), identity handling (#306), Records and approval effects (#316), the multi-lot session core and its settings (#320), the effects cutover (#328), the lot group views (#338), the VM stage profile (PR-G2a, #510) and Match within Examine and Research in the activity popover (PR-G2b, #600) have merged. Effects activation (#669) and the drain fence (#755) have merged. Fresh-batch routing (#793) has merged. Activation merged in #799. Mitch accepted the Claude and Codex live evidence on 2026-12-13. All-candidate Match pagination remains open.
+
 - Size: XL — a new input version and typed outputs, an app Match step with its own questions, identity amendments, media decoder ports that extend BI-019's shared view renderer, records and approval effects, multi-lot sessions with their caps, and a new profile with a drain, fresh-batch switch-on and live requalification.
+
 - Prerequisites: [BI-019](#bi-019--agent-interaction-improvements) (`improve-agent-interaction`) PR-B (#251), PR-D1 (#257), PR-E (#263), PR-F (#258), PR-G (#266, for multi-lot session rows) and PR-K (#272, the shared view recipe and decoder operation, before PR-E1), all satisfied. BI-017's web policy and instructions are shipped (satisfied). [BI-023](#bi-023--exact-agent-models-effort-and-step-instructions) PR-F (step instructions in multi-lot groups, #331), which PR-G2a (#510) waited for, is satisfied. The live requalification needs Mitch's go-ahead.
+
 - OpenSpec: [agent-stage-inputs-outputs](../openspec/changes/archive/2026-12-13-agent-stage-inputs-outputs/)
 
 #### BI-023 — Exact agent models, effort and step instructions
@@ -669,6 +677,26 @@ The intake server, contracts, media decoder and test kit ran their tests on Node
 - Prerequisites: None for the shared pieces and small packages. The intake-server work follows the archive of [BI-052](../openspec/changes/archive/2026-12-15-intake-services-and-repositories/), the intake moves of [BI-063](../openspec/changes/archive/2026-12-15-group-source-folders/) and the test changes of [BI-055](../openspec/changes/archive/2026-12-15-inject-the-clock/).
 - OpenSpec: [node-tests-on-vitest](../openspec/changes/archive/2026-12-16-node-tests-on-vitest/)
 
+#### BI-066 — Test and coverage obligations
+
+The testing guides say where a test goes, but nothing says which tests a change must ship, and the measured coverage decides nothing. Each source file with logic gets a unit test beside it and a coverage floor, files that run SQL, serve routes or start processes also owe an integration or functional test, and a register lists each core flow with the tests that prove it. A checker holds the rules for the five TypeScript packages, with today's gaps on a debt list that can only shrink, and plans name the core flows they touch. `contracts`, `test-kit` and `media-decoder` move their tests beside the source. Writing the missing tests for existing files is BI-067.
+
+- Change: `test-coverage-obligations`
+- Status: Planned
+- Size: L — a checker about the size of the placement check, about 67 test files moved, a flow register mapped to the existing tests, planning-guide changes, and a staged move to a required check, in six PRs after the plan.
+- Prerequisites: None to start. Its last delivery task needs task 4 of [add-test-coverage](../openspec/changes/add-test-coverage/), which is not done.
+- OpenSpec: [test-coverage-obligations](../openspec/changes/test-coverage-obligations/)
+
+#### BI-067 — Cover existing source files
+
+BI-066 records the source files and core flows that lack a required test on a debt list, and writes none of the missing tests. This item works that list down: functional tests for core flows that have none, integration tests for data-layer files, and unit tests by area. Its scope is the list as BI-066 leaves it, which is expected to hold several hundred entries, most of them in the intake server.
+
+- Change: `cover-existing-source-files`
+- Status: Proposed
+- Size: XL — several hundred files across five packages, to be split by area and kind of debt when planned.
+- Prerequisites: [BI-066](../openspec/changes/test-coverage-obligations/) through its PR-D, so that the debt list and flow register exist. Not satisfied.
+- OpenSpec: [cover-existing-source-files](../openspec/changes/cover-existing-source-files/)
+
 ### Unassessed
 
 #### BI-053 — Module public surfaces
@@ -707,7 +735,7 @@ Fifty-five intake-server deadlines are measured on the wall clock, so a clock st
 
 - Change: `monotonic-deadlines-and-clock-timers`
 - Status: Planned — proposal, design and tasks ready on `docs/monotonic-deadlines-and-clock-timers-plan`.
-- Size: L — 58 `legacyTimers` files (65 global `setTimeout`, 26 `timers/promises` `delay`, 4 `setInterval`, 19 `AbortSignal.timeout`) plus 9 audited socket/server `.setTimeout` calls across 4 files (60 files total) and ~55 wall-clock deadline reads across `intake-server/src`, in seven delivery PRs (PR-A to PR-G) and an archive PR (PR-Z).
+- Size: L — 58 `legacyTimers` files (65 global `setTimeout`, 26 `timers/promises` `delay`, 4 `setInterval`, 19 `AbortSignal.timeout`) plus 9 audited socket/server `.setTimeout` calls across 4 files (60 files total) and \~55 wall-clock deadline reads across `intake-server/src`, in seven delivery PRs (PR-A to PR-G) and an archive PR (PR-Z).
 - Prerequisites: [BI-055](../openspec/changes/archive/2026-12-15-inject-the-clock/), satisfied (archived in #935).
 - OpenSpec: [monotonic-deadlines-and-clock-timers](../openspec/changes/monotonic-deadlines-and-clock-timers/)
 
