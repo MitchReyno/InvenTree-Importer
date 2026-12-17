@@ -211,7 +211,7 @@ Every implementation bundle requires exact-head independent review, selected gre
 
 - [x] 6.5 Build the guest bundle (`node intake-server/scripts/build-guest.cjs`), delist all 12 `legacyTimers` files (`keeper-retire.ts` is tracked in `socketTimeouts`), and run conversion checks, mutation check, and affected child/shared-VM tests.
 
-- [ ] 6.6 Ask Mitch whether to run a real-VM smoke test and record the result (or that it was not run) in the PR body.
+- [x] 6.6 Ask Mitch whether to run a real-VM smoke test and record the result (or that it was not run) in the PR body.
 
 ## 7. Functional test speedups (`concurrent-relay-turns` and `stale-slots`)
 

@@ -635,6 +635,7 @@ export async function startSessionBridge(
       return { provider, outcome: 'busy' }
     }
     const deadlineAt = workDeadline ?? clock.now() + Math.max(0, budgetMs)
+    // TODO(#1002): nothing has been sent yet, so this should answer `service_unavailable`.
     if (closing.signal.aborted || cancel?.aborted) {
       return { provider, outcome: 'timeout' }
     }

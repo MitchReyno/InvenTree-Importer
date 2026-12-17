@@ -514,3 +514,11 @@ Codex confirmed the round 3 fix: the fake guest makes its close promise before e
 - **Minor (fixed) — the bridge and the channel each had their own `armDeadline`.** It now lives once in `time/clock.ts`, with `unref` a required argument. Every caller already passed it explicitly: true in the coordinator, false in both channels. `clock.test.ts` covers rounding up, rearming on an early fire, cancelling and an already-passed deadline. The guest bundle builds.
 - **Minor (fixed) — the catalogue fixture answered with `raw: []`.** The guest always sends at least one page. The fixture now sends one valid models page and cites `answerRequest`.
 - **Verification:** the clock, provider-status channel and credential channel unit files pass (54 of 54). So do `coordinator.deadlines`, `shared-vm-provider-status`, `shared-vm-credential-command`, `model-catalog`, `provider-status.service` and `credential-commands.service`.
+
+### 2026-12-17 — PR-E Review Round 4 (Codex `gpt-6.2-sol`, reviewed `9ef3ef5ee`)
+
+- **No blocking finding.** The round checked how production entry points, test helpers and spawned fixtures install the clock, and found no other gap.
+- **Three minors, filed as Low known issues:**
+  - **#1002** (Bug, Effort S): a credential command cancelled by shutdown before any guest write answers `timeout`, which reads as an unknown outcome. The order of these checks predates PR-E. `TODO(#1002)` marks the site.
+  - **#1003** (Testing, Effort S): two of PR-E's tests would miss the defect they cover. The fractional reap test would pass with a floored deadline, and the exhausted-budget test covers only the status sender, not a late catalogue frame. Neither gap hides a present defect, so under the weak-test rule they do not block.
+- **Task 6.6:** I asked Mitch on 2026-12-17 whether to run the real-VM smoke test through bench-agent-m1-local's turn keeper. There was no answer before merge, so it was not run. The PR body records this.
