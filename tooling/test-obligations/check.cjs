@@ -20,7 +20,7 @@ const { PACKAGES, isInventoryFile, packageOf } = require('./inventory.cjs')
 const { carriedFiles } = require('./moved.cjs')
 const { KINDS, NOUNS, packageObligations, testName } = require('./obligations.cjs')
 const { REGISTER, readRegister } = require('./register.cjs')
-const { writtenCodeLines, writtenLines } = require('./written.cjs')
+const { codeView, writtenLines } = require('./written.cjs')
 
 const ROOT = join(__dirname, '../..')
 const GAP_LIST = 'tooling/test-obligations/gaps.txt'
@@ -88,10 +88,7 @@ function readList(text) {
 
 /** A file's lines of code, in order, without imports, re-exports of names and comments. */
 function codeOf(text, fileName) {
-  const lines = text.split('\n')
-  return [...writtenCodeLines(text, fileName)]
-    .sort((left, right) => left - right)
-    .map((line) => lines[line])
+  return codeView(text, fileName).filter((line) => line !== '')
 }
 
 /**
@@ -104,11 +101,9 @@ function removalOf(root, commit, file, runs) {
     const whole = codeOf(old, file)
     return { runs: [whole], whole }
   }
-  const code = writtenCodeLines(old, file)
-  return {
-    runs: runs.map((run) => run.filter(({ line }) => code.has(line)).map(({ text }) => text)),
-    whole: null,
-  }
+  const code = codeView(old, file)
+  const codeOfRun = (run) => run.map(({ line }) => code[line]).filter((line) => line !== '')
+  return { runs: runs.map(codeOfRun), whole: null }
 }
 
 /**

@@ -435,6 +435,20 @@ None yet.
   - Tried: a comment at the end of each of twelve statements in a listed file; a comment on an uncovered line; uncommenting in place and across a rename; a renamed file with two edited lines; a test file renamed into a source file; the three module-reference forms as an entry point's only mention. Each is a test.
   - Checks on the working tree: `pnpm test:tooling` 56 of 56 files, 0 failed; the checker's tests 91 pass, 0 fail; `pnpm test:obligations` exit 0; `pnpm lint:tooling`, `pnpm lint:unused`, `pnpm lint:markdown` and `pnpm format:check` passed.
 
+- **2026-12-17T23:43+11:00, review round 3 (GPT-6.2 Sol, `4f2086369`), the last full round.** The round 2 cases were confirmed fixed. The reviewer parsed 2,248 tracked TypeScript files through the code view and checked the line mapping, the status parsing and the diff of empty and unterminated texts. Two blocking findings, each one more case of the same two classes:
+  1. Only code counts: a comment between two tokens, as in `load(/* optional */ null)`, changed the line's view, and a `{/* comment */}` among JSX children left its braces as a line of code.
+  2. Rename identity: a support file that Git pairs with a new source file kept its identity, so the promoted code was neither new nor written.
+  - Minor: a blank row inside a template and a U+2028 between tokens vanished from the view; a tracked link in place of a source file would be read; rule 3 still matched raw text; the headline spoke of one allowance for the change and for each new file.
+
+- **2026-12-17T23:50+11:00, fixes to round 3 (by the author), each at the rule and not the case.**
+  - A line's view is its tokens joined by one space, so nothing between tokens can change it; a JSX expression with no expression is skipped; a blank row inside a template is kept. Rule 3 now reads the same view, so it no longer matches raw text.
+  - Identity is membership of the source inventory on both sides. Only a source file is read, only a source file's removed code can be the source of a move, and a file paired with anything else is new and written in full.
+  - A path that is not a regular file is read as deleted. The headline says each new file is held to the rule for its own lines.
+  - Left as an accepted limit in the design: a U+2028 or U+2029 between tokens.
+  - Impact check. `codeView` has three readers: `writtenLines`, `writtenCodeLines` and rule 3's `codeOf` and `removalOf`; rule 3's tests pass unchanged and the real gap list is unchanged. `writtenLines` keeps its two callers; both pass package directories, and both already ignored files outside the inventory. The fixtures that sat outside any package moved under `frontend/src`.
+  - Tried: a comment between tokens and a comment-only JSX child, added and removed; the seeded test with an inline comment among its edits; a test file and a `tests/support` file each renamed into `src`; a renamed source file with edits.
+  - Checks on the working tree: `pnpm test:tooling` 56 of 56 files, 0 failed; the checker's tests 92 pass, 0 fail; `pnpm test:obligations` exit 0; `pnpm lint:tooling`, `pnpm lint:unused`, `pnpm lint:markdown` and `pnpm format:check` passed.
+
 ## Open items
 
 - The drafted core-flow list in the design is for the owner to edit before task 5.

@@ -216,7 +216,7 @@ function headline(result) {
   if (result.lines === 0) {
     return 'this change writes no line that a measured unit level has a record for'
   }
-  return `unit tests run ${result.covered} of the ${result.lines} lines this change writes (${percent(result.covered, result.lines)}); ${ruleFor(result.lines)}, over the change and over each new file`
+  return `unit tests run ${result.covered} of the ${result.lines} lines this change writes (${percent(result.covered, result.lines)}); ${ruleFor(result.lines)} over the change, and each new file is held to the rule for its own lines`
 }
 
 /** What a run says besides its headline, one line each. */

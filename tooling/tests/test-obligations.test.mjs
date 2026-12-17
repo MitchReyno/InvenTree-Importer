@@ -1453,72 +1453,96 @@ test('lines moved into a listed file are not written, and a kind’s first list 
 
 test('written lines are the added ones that are not moved, numbered as the new file has them', (t) => {
   const directory = repository(t, {
-    'a/one.ts': 'const a = 1\nconst b = 2\nconst c = 3\n',
-    'a/source.ts': `export function many() {\n${numbered(4, 'spare')}}\n`,
+    'frontend/src/one.ts': 'const a = 1\nconst b = 2\nconst c = 3\n',
+    'frontend/src/source.ts': `export function many() {\n${numbered(4, 'spare')}}\n`,
   })
   write(directory, {
-    'a/one.ts': 'const a = 1\nconst inserted = 0\nconst b = 2\nconst c = 4\n',
-    'a/fresh.ts': `function wrapped() {\n  if (true) {\n  ${numbered(4, 'spare').replaceAll('\n  ', '\n    ').trimEnd()}\n  }\n}\n`,
-    'a/source.ts': 'export function many() {\n}\n',
-    'a/copy.ts': 'const a = 1\nconst b = 2\nconst c = 3\n',
+    'frontend/src/one.ts': 'const a = 1\nconst inserted = 0\nconst b = 2\nconst c = 4\n',
+    'frontend/src/fresh.ts': `function wrapped() {\n  if (true) {\n  ${numbered(4, 'spare').replaceAll('\n  ', '\n    ').trimEnd()}\n  }\n}\n`,
+    'frontend/src/source.ts': 'export function many() {\n}\n',
+    'frontend/src/copy.ts': 'const a = 1\nconst b = 2\nconst c = 3\n',
   })
   git(directory, 'add', '--all')
-  const written = writtenLines(directory, 'HEAD', ['a'])
-  assert.deepEqual(written.get('a/one.ts'), { lines: [2, 4], isNew: false })
+  const written = writtenLines(directory, 'HEAD', ['frontend'])
+  assert.deepEqual(written.get('frontend/src/one.ts'), { lines: [2, 4], isNew: false })
   // The four moved lines went into a deeper scope; the three around them are written.
-  assert.deepEqual(written.get('a/fresh.ts'), { lines: [1, 2, 7, 8], isNew: true })
+  assert.deepEqual(written.get('frontend/src/fresh.ts'), { lines: [1, 2, 7, 8], isNew: true })
   // Copied code is written code.
-  assert.deepEqual(written.get('a/copy.ts'), { lines: [1, 2, 3], isNew: true })
-  assert.equal(written.has('a/source.ts'), false)
+  assert.deepEqual(written.get('frontend/src/copy.ts'), { lines: [1, 2, 3], isNew: true })
+  assert.equal(written.has('frontend/src/source.ts'), false)
 })
 
 test('a rename with no edit writes nothing, and one removed line exempts no added line', (t) => {
   const directory = repository(t, {
-    'a/old.ts': `export function many() {\n${numbered(4, 'spare')}}\n`,
-    'a/one.ts': 'export function one() {\n  return 1\n}\n',
-    'a/two.ts': 'export function two() {\n  return null\n}\n',
+    'frontend/src/old.ts': `export function many() {\n${numbered(4, 'spare')}}\n`,
+    'frontend/src/one.ts': 'export function one() {\n  return 1\n}\n',
+    'frontend/src/two.ts': 'export function two() {\n  return null\n}\n',
   })
-  renameSync(join(directory, 'a/old.ts'), join(directory, 'a/new.ts'))
+  renameSync(join(directory, 'frontend/src/old.ts'), join(directory, 'frontend/src/new.ts'))
   write(directory, {
-    'a/one.ts': `export function one() {\n${'  return null\n'.repeat(10)}  return 1\n}\n`,
-    'a/two.ts': 'export function two() {\n}\n',
+    'frontend/src/one.ts': `export function one() {\n${'  return null\n'.repeat(10)}  return 1\n}\n`,
+    'frontend/src/two.ts': 'export function two() {\n}\n',
   })
   git(directory, 'add', '--all')
-  const written = writtenLines(directory, 'HEAD', ['a'])
-  assert.equal(written.has('a/new.ts'), false)
-  assert.equal(written.get('a/one.ts').lines.length, 10)
+  const written = writtenLines(directory, 'HEAD', ['frontend'])
+  assert.equal(written.has('frontend/src/new.ts'), false)
+  assert.equal(written.get('frontend/src/one.ts').lines.length, 10)
 })
 
 test('a renamed file of one line writes nothing, and a copy that sorts before it counts in full', (t) => {
   const directory = repository(t, {
-    'a/short.ts': "export const NAME = 'short'\n",
-    'a/old.ts': steps('renamed', 4),
+    'frontend/src/short.ts': "export const NAME = 'short'\n",
+    'frontend/src/old.ts': steps('renamed', 4),
   })
-  renameSync(join(directory, 'a/short.ts'), join(directory, 'a/moved-short.ts'))
-  renameSync(join(directory, 'a/old.ts'), join(directory, 'a/renamed.ts'))
-  write(directory, { 'a/copy.ts': steps('renamed', 4) })
+  renameSync(
+    join(directory, 'frontend/src/short.ts'),
+    join(directory, 'frontend/src/moved-short.ts'),
+  )
+  renameSync(join(directory, 'frontend/src/old.ts'), join(directory, 'frontend/src/renamed.ts'))
+  write(directory, { 'frontend/src/copy.ts': steps('renamed', 4) })
   git(directory, 'add', '--all')
-  const written = writtenLines(directory, 'HEAD', ['a'])
+  const written = writtenLines(directory, 'HEAD', ['frontend'])
   const counts = Object.fromEntries([...written].map(([file, { lines }]) => [file, lines.length]))
   // Git pairs the deleted file with one of the two identical new ones; the other is all written.
-  assert.equal(counts['a/moved-short.ts'], undefined)
+  assert.equal(counts['frontend/src/moved-short.ts'], undefined)
   assert.deepEqual(Object.values(counts), [6])
 })
 
-test('a renamed file with edits is not new, and a test file made into a source file is', (t) => {
+test('a renamed source file keeps its identity, and code from a test or support file is new', (t) => {
   const directory = repository(t, {
-    'a/old.ts': steps('kept', 8),
-    'a/case.test.ts': steps('checked', 8),
+    'frontend/src/old.ts': steps('kept', 8),
+    'frontend/src/case.test.ts': steps('checked', 8),
+    'intake-server/tests/support/owned.ts': steps('owned', 8),
   })
-  renameSync(join(directory, 'a/old.ts'), join(directory, 'a/renamed.ts'))
-  renameSync(join(directory, 'a/case.test.ts'), join(directory, 'a/case.ts'))
-  const edited = (name) =>
-    steps(name, 8).replace(`  ${name}(3)\n`, `  ${name}(30)\n  ${name}(31)\n`)
-  write(directory, { 'a/renamed.ts': edited('kept'), 'a/case.ts': edited('checked') })
+  mkdirSync(join(directory, 'test-kit/src'), { recursive: true })
+  renameSync(join(directory, 'frontend/src/old.ts'), join(directory, 'frontend/src/renamed.ts'))
+  renameSync(join(directory, 'frontend/src/case.test.ts'), join(directory, 'frontend/src/case.ts'))
+  renameSync(
+    join(directory, 'intake-server/tests/support/owned.ts'),
+    join(directory, 'test-kit/src/owned.ts'),
+  )
+  const edited = steps('kept', 8).replace('  kept(3)\n', '  kept(30)\n  kept(31)\n')
+  write(directory, { 'frontend/src/renamed.ts': edited })
   git(directory, 'add', '--all')
-  const written = writtenLines(directory, 'HEAD', ['a'])
-  assert.deepEqual(written.get('a/renamed.ts'), { lines: [5, 6], isNew: false })
-  assert.deepEqual(written.get('a/case.ts'), { lines: [5, 6], isNew: true })
+  const written = writtenLines(directory, 'HEAD', ['frontend', 'intake-server', 'test-kit'])
+  assert.deepEqual(written.get('frontend/src/renamed.ts'), { lines: [5, 6], isNew: false })
+  const whole = Array.from({ length: 10 }, (_, index) => index + 1)
+  assert.deepEqual(written.get('frontend/src/case.ts'), { lines: whole, isNew: true })
+  assert.deepEqual(written.get('test-kit/src/owned.ts'), { lines: whole, isNew: true })
+})
+
+test('a comment between tokens, or alone among JSX children, writes nothing', (t) => {
+  const view = (argument, child) =>
+    `export function View() {\n  load(${argument})\n  return (\n    <div>\n${child}      <p>text</p>\n    </div>\n  )\n}\n`
+  const directory = repository(t, {
+    'frontend/src/a.tsx': view('null', ''),
+    'frontend/src/b.tsx': view('/* optional */ null', '      {/* why */}\n'),
+  })
+  write(directory, {
+    'frontend/src/a.tsx': view('/* optional */ null', '      {/* why */}\n'),
+    'frontend/src/b.tsx': view('null', ''),
+  })
+  assert.deepEqual([...writtenLines(directory, 'HEAD', ['frontend'])], [])
 })
 
 // The rule the cases above share: only a change to code is written. Comments, blank lines and
@@ -1536,6 +1560,7 @@ test('seeded: edits to comments, blank lines and imports write nothing, renamed 
     (line) => `  // above ${random(100)}\n${line}`,
     (line) => `  /* block\n     ${random(100)} */\n${line}`,
     (line) => `/** doc ${random(100)} */\n${line}`,
+    (line) => line.replace('(', '(/* inline */ '),
     (line) => line,
   ]
   const noisy = (text) =>
@@ -1546,28 +1571,32 @@ test('seeded: edits to comments, blank lines and imports write nothing, renamed 
       .join('\n')}\n`
   const names = Array.from({ length: 12 }, (_, index) => `file${index}`)
   const base = Object.fromEntries(
-    names.map((name) => [`a/${name}.ts`, noisy(steps(name, 3 + random(6)))]),
+    names.map((name) => [`frontend/src/${name}.ts`, noisy(steps(name, 3 + random(6)))]),
   )
   const directory = repository(t, base)
   const changed = {}
   for (const name of names) {
     const isRenamed = random(2) === 0
     if (isRenamed) {
-      rmSync(join(directory, `a/${name}.ts`))
+      rmSync(join(directory, `frontend/src/${name}.ts`))
     }
-    changed[`a/${name}${isRenamed ? '-renamed' : ''}.ts`] = noisy(steps(name, 0).replace('}\n', ''))
+    changed[`frontend/src/${name}${isRenamed ? '-renamed' : ''}.ts`] = noisy(
+      steps(name, 0).replace('}\n', ''),
+    )
   }
   // Each file keeps its own code: the same function, with fresh comments around it.
   for (const [path, text] of Object.entries(changed)) {
     const name = /file\d+/.exec(path)[0]
-    const code = base[`a/${name}.ts`].split('\n').filter((line) => line.startsWith(`  ${name}(`))
+    const code = base[`frontend/src/${name}.ts`]
+      .split('\n')
+      .filter((line) => line.startsWith(`  ${name}(`))
     changed[path] = noisy(
       `export function ${name}() {\n${code.map((line) => line.replace(/ \/\/.*$/, '')).join('\n')}\n}\n`,
     )
   }
   write(directory, changed)
   git(directory, 'add', '--all')
-  const written = [...writtenLines(directory, 'HEAD', ['a'])].filter(
+  const written = [...writtenLines(directory, 'HEAD', ['frontend'])].filter(
     ([, { lines }]) => lines.length > 0,
   )
   assert.deepEqual(written, [], `seed ${SEED}: ${JSON.stringify(written)}`)
@@ -1577,14 +1606,17 @@ test('code uncommented in place is written, with or without a rename', (t) => {
   const body = numbered(12, 'draft')
   const commented = `export const READY = 1\n/*\nexport function draft() {\n${body}}\n*/\n`
   const live = `export const READY = 1\nexport function draft() {\n${body}}\n`
-  const directory = repository(t, { 'a/one.ts': commented, 'a/two.ts': commented })
-  renameSync(join(directory, 'a/two.ts'), join(directory, 'a/three.ts'))
-  write(directory, { 'a/one.ts': live, 'a/three.ts': live })
+  const directory = repository(t, {
+    'frontend/src/one.ts': commented,
+    'frontend/src/two.ts': commented,
+  })
+  renameSync(join(directory, 'frontend/src/two.ts'), join(directory, 'frontend/src/three.ts'))
+  write(directory, { 'frontend/src/one.ts': live, 'frontend/src/three.ts': live })
   git(directory, 'add', '--all')
-  const written = writtenLines(directory, 'HEAD', ['a'])
-  assert.equal(written.get('a/one.ts').lines.length, 14)
-  assert.deepEqual(written.get('a/three.ts'), {
-    lines: written.get('a/one.ts').lines,
+  const written = writtenLines(directory, 'HEAD', ['frontend'])
+  assert.equal(written.get('frontend/src/one.ts').lines.length, 14)
+  assert.deepEqual(written.get('frontend/src/three.ts'), {
+    lines: written.get('frontend/src/one.ts').lines,
     isNew: false,
   })
 })
@@ -1592,17 +1624,17 @@ test('code uncommented in place is written, with or without a rename', (t) => {
 test('code taken out of a comment is written, and a comment is neither written nor moved', (t) => {
   const body = numbered(4, 'step')
   const directory = repository(t, {
-    'a/one.ts': 'export function one() {\n  return 1\n}\n',
-    'a/drafts.ts': `/*\n${body}*/\nexport const DRAFTS = 1\n`,
+    'frontend/src/one.ts': 'export function one() {\n  return 1\n}\n',
+    'frontend/src/drafts.ts': `/*\n${body}*/\nexport const DRAFTS = 1\n`,
   })
   write(directory, {
-    'a/one.ts': `export function one() {\n${body}  return 1\n}\n`,
-    'a/drafts.ts': 'export const DRAFTS = 1\n',
-    'a/notes.ts': `// a note\n/*\n${body}*/\nexport const NOTES = 1\n`,
+    'frontend/src/one.ts': `export function one() {\n${body}  return 1\n}\n`,
+    'frontend/src/drafts.ts': 'export const DRAFTS = 1\n',
+    'frontend/src/notes.ts': `// a note\n/*\n${body}*/\nexport const NOTES = 1\n`,
   })
-  const written = writtenLines(directory, 'HEAD', ['a'])
-  assert.deepEqual(written.get('a/one.ts'), { lines: [2, 3, 4, 5], isNew: false })
-  assert.deepEqual(written.get('a/notes.ts'), { lines: [8], isNew: true })
+  const written = writtenLines(directory, 'HEAD', ['frontend'])
+  assert.deepEqual(written.get('frontend/src/one.ts'), { lines: [2, 3, 4, 5], isNew: false })
+  assert.deepEqual(written.get('frontend/src/notes.ts'), { lines: [8], isNew: true })
 })
 
 // ----- the written-lines rule -----
@@ -1875,7 +1907,7 @@ test('the written-lines command exits 1 on a violation, 0 when only reporting, a
   assert.equal(failed.status, 1)
   assert.match(
     failed.stdout,
-    /^written lines: unit tests run 7 of the 10 lines this change writes \(70\.0%\); the rule is 80%, over the change and over each new file\n/,
+    /^written lines: unit tests run 7 of the 10 lines this change writes \(70\.0%\); the rule is 80% over the change, and each new file is held to the rule for its own lines\n/,
   )
   assert.match(
     failed.stdout,
@@ -1899,7 +1931,7 @@ test('the written-lines command exits 1 on a violation, 0 when only reporting, a
     [
       '### Written lines',
       '',
-      'Unit tests run 7 of the 10 lines this change writes (70.0%); the rule is 80%, over the change and over each new file.',
+      'Unit tests run 7 of the 10 lines this change writes (70.0%); the rule is 80% over the change, and each new file is held to the rule for its own lines.',
       '',
       '1 under the rule. This is a report; nothing fails on it yet.',
       '',

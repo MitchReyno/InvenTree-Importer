@@ -3,21 +3,20 @@
 // The lines of code a change wrote: added since the comparison commit, and not moved. See
 // TESTING.md, "What a change ships".
 
-const { readFileSync } = require('node:fs')
+const { lstatSync, readFileSync } = require('node:fs')
 const { join } = require('node:path')
 
 const ts = require('typescript')
 
 const { parse } = require('./classify.cjs')
 const { changedFiles, fileAt, textRuns } = require('./comparison.cjs')
+const { isInventoryFile, packageOf } = require('./inventory.cjs')
 const { moveMatcher } = require('./moved.cjs')
 
-const SOURCE = /\.tsx?$/
-
 /**
- * A file's code, line by line: each line's tokens with one space wherever something separated
- * them, after the line's indentation. A line with no code is empty. Comments, imports and
- * re-exports of names are not code, so an edit to a comment changes nothing here.
+ * A file's code, line by line: each line's tokens with one space between them, after the line's
+ * indentation. A line with no code is empty. Comments, imports and re-exports of names are not
+ * code, and neither is spacing between tokens, so an edit to a comment changes nothing here.
  */
 function codeView(text, fileName) {
   const source = parse(text, fileName)
@@ -46,7 +45,9 @@ function codeView(text, fileName) {
   // Tokens come from the parsed tree, so text inside a regular expression or a template is never
   // read as a comment.
   function visit(node) {
-    if (ts.isJSDoc(node)) {
+    // `{/* a comment */}` among JSX children holds no code.
+    const isCommentHolder = ts.isJsxExpression(node) && node.expression === undefined
+    if (ts.isJSDoc(node) || isCommentHolder) {
       return
     }
     if (node.getChildCount(source) > 0) {
@@ -74,14 +75,12 @@ function codeView(text, fileName) {
     if (pieces[index].length === 0) {
       return ''
     }
-    const ordered = pieces[index].sort((left, right) => left.from - right.from)
-    let view = /^\s*/.exec(line)[0]
-    ordered.forEach(({ from, to }, position) => {
-      const touches = position > 0 && ordered[position - 1].to === from
-      const separator = position === 0 || touches ? '' : ' '
-      view += `${separator}${text.slice(from, to).trimStart()}`
-    })
-    return view
+    const tokens = pieces[index]
+      .sort((left, right) => left.from - right.from)
+      .map(({ from, to }) => text.slice(from, to).trim())
+      .filter((token) => token !== '')
+    // A blank row inside a template is part of its value.
+    return tokens.length === 0 ? ' ' : `${/^\s*/.exec(line)[0]}${tokens.join(' ')}`
   })
 }
 
@@ -109,30 +108,35 @@ function compactCode(text, fileName) {
   return { text: kept.map((line) => `${line}\n`).join(''), numbers }
 }
 
-const isTest = (file) => /\.test\.tsx?$/.test(file)
+/** Whether a repository-relative path is a source file of a package, as the checker lists them. */
+function isSource(path) {
+  const owner = packageOf(path)
+  return owner !== null && isInventoryFile(owner.name, owner.file)
+}
 
 /**
- * The lines of code a change wrote in the TypeScript files under the given paths, by file: the
- * 1-based `lines` of the working tree that were added and are not part of a move, and whether the
- * file `isNew`.
+ * The lines of code a change wrote in the packages' source files under the given paths, by file:
+ * the 1-based `lines` of the working tree that were added and are not part of a move, and whether
+ * the file `isNew`.
  *
  * The code is compared, not the text: each file's lines of code at the commit against its lines
  * of code now. So imports, re-exports of names, comments and blank lines are neither written nor
  * moved, an edit to a comment writes nothing, and code taken out of a comment is written.
  *
- * A run of added lines is a move when the change also removed the same run of code, anywhere in
- * those paths, compared with indentation stripped and with at least three lines. A removed line
- * is matched once, so copied code is written code. Files are read in path order, so which copy of
- * a moved run counts as the move does not depend on the diff's order.
+ * A run of added lines is a move when the change also removed the same run of code from a source
+ * file under those paths, compared with indentation stripped and with at least three lines. A
+ * removed line is matched once, so copied code is written code. Files are read in path order, so
+ * which copy of a moved run counts as the move does not depend on the diff's order.
  *
- * A file Git pairs with a deleted one is that file renamed: it is compared with it, so a rename
- * with no edit writes nothing, and it is not new unless what it replaces was a test file.
+ * A file Git pairs with a deleted source file is that file renamed: it is compared with it, so a
+ * rename with no edit writes nothing. Code that comes out of a test or a support file is written,
+ * and a file made from one is new.
  */
 function writtenLines(root, commit, paths) {
   const changes = changedFiles(root, commit, paths)
     .map(({ file, old }) => ({
-      file: file !== null && SOURCE.test(file) ? file : null,
-      old: old !== null && SOURCE.test(old) ? old : null,
+      file: file !== null && isSource(file) && isRegularFile(root, file) ? file : null,
+      old: old !== null && isSource(old) ? old : null,
     }))
     .filter(({ file, old }) => file !== null || old !== null)
     .sort((left, right) => ((left.file ?? left.old) < (right.file ?? right.old) ? -1 : 1))
@@ -144,8 +148,7 @@ function writtenLines(root, commit, paths) {
     const runs = textRuns(before?.text ?? '', now?.text ?? '')
     removed.push(...runs.removed.map((run) => run.map(({ text }) => text)))
     if (file !== null) {
-      const isNew = old === null || (isTest(old) && !isTest(file))
-      added.push({ file, isNew, runs: runs.added, numbers: now.numbers })
+      added.push({ file, isNew: old === null, runs: runs.added, numbers: now.numbers })
     }
   }
   const matcher = moveMatcher(removed)
@@ -164,4 +167,6 @@ function writtenLines(root, commit, paths) {
   return written
 }
 
-module.exports = { writtenCodeLines, writtenLines }
+const isRegularFile = (root, file) => lstatSync(join(root, file)).isFile()
+
+module.exports = { codeView, writtenCodeLines, writtenLines }
