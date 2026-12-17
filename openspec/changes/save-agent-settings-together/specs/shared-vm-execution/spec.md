@@ -216,7 +216,7 @@ Only an authorized Settings save choosing a checked version SHALL be able to set
 
 ### Requirement: ChatGPT sign-in for the runner
 
-Agent Settings SHALL support a runner-owned Codex device-code sign-in through the intake API. The operator SHALL see the verification URL and temporary user code, polling or receiving status until completion, expiry, cancellation or the sign-in dialog closing. A completed sign-in SHALL be held, not put in use, until a page save chooses it. A sign-in MAY be held while another account is signed in. Closing the dialog SHALL first make one final poll through the intake API, which completes a login already approved into a hold, then cancel a login still pending, so none is left for the read-only status to report as signing in indefinitely. Sign out SHALL be a held change made by a page save. Browser and application storage SHALL receive no provider access or refresh token.
+Agent Settings SHALL support a runner-owned Codex device-code sign-in through the intake API. The operator SHALL see the verification URL and temporary user code, polling or receiving status until completion, expiry, cancellation or the sign-in dialog closing. A completed sign-in SHALL be held, not put in use, until a page save chooses it. A sign-in MAY be held while another account is signed in. Closing the dialog SHALL ask the guest once, through the intake API, to cancel a login still pending. Starting a sign-in while a login this database started is still pending SHALL end that login at the provider and start the new one, so a cancel that never arrived leaves nothing that blocks the next sign-in or that the read-only status reports as signing in indefinitely. A start SHALL NOT end a login another database started. Sign out SHALL be a held change made by a page save. Browser and application storage SHALL receive no provider access or refresh token.
 
 #### Scenario: Approve from a different device
 
@@ -232,7 +232,19 @@ Agent Settings SHALL support a runner-owned Codex device-code sign-in through th
 
 - **GIVEN** a Codex device sign-in in progress in its dialog
 - **WHEN** the operator closes the dialog
-- **THEN** one final poll runs through the intake API, an approved login is held and then released because it wasn't added to the draft, a login still pending is cancelled, and the card then reads the status
+- **THEN** one cancel is sent through the intake API, a login still pending is abandoned with its staging home, and the card then reads the status
+
+#### Scenario: Signing in again after a cancel was lost
+
+- **GIVEN** a device login this database started is still pending, because its dialog's cancel never reached the guest
+- **WHEN** the operator starts a sign-in
+- **THEN** the guest cancels the pending login at the provider, abandons its staging home and answers with a new code, and a later poll for the old login reads as expired
+
+#### Scenario: Another database's pending login
+
+- **GIVEN** a device login another database started on the same agent VM is pending
+- **WHEN** this database starts a sign-in
+- **THEN** the start is refused and the other database's login is unchanged
 
 #### Scenario: Sign out on save
 

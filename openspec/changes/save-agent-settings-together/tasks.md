@@ -32,6 +32,10 @@ Complete and verify a checkbox action, then mark it checked before committing it
 | 9 | Removal and docs | Old immediate credential routes, their guest commands and dialog-owned catalogue marking removed; docs and help text updated | Task 8 |
 | 10 | Frontend behaviour | App-wide readiness strip | Task 6 |
 | 11 | Qualification | Real-VM smoke of every credential route and the save failure paths | Tasks 3, 9 and 10 |
+| 15 | Server and frontend behaviour | The live socket carries the agent settings revision (`bench-intake-live/4`), and the browser refreshes its settings read on the hint | Task 7 |
+| 16 | Guest behaviour | A new ChatGPT sign-in replaces this database's own pending login | Task 2 |
+| 17 | Frontend behaviour | Settings changed elsewhere ask for a reload; the conflict merge and its marks are removed | Tasks 8 and 15 |
+| 18 | Frontend behaviour | One view of each credential for the whole page, with its sequence test; the dialog's clean-up after closing is removed | Tasks 16 and 17 |
 | 12 | Sync and archive | Specs synced and change archived | Every other PR merged |
 
 Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 can also run in parallel.
@@ -47,6 +51,9 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
 | PR-C | Server: contracts, hold records, check and release routes, whole-page validation and the one-transaction save, both used only by requests marked `page_save: 1`; its credential writes are built and tested against a scripted guest but stay off, so a marked request with `credentials` is refused and writes no in-use row; dispatch naming the version in use, clean-up with its sequence test, and the readiness read. The old routes and today's autosave keep working. | Tasks 4, 5 and 6 | One server boundary, reviewable against a scripted guest before any UI depends on it | PR-A merged. PR-B is not needed: API-key holds are refused until it merges. | Branch `feat/save-agent-settings-together-page-save`. Subject `feat(save-agent-settings-together): save agent settings and credentials together`. | `pnpm contracts:check`, intake unit tests, the seeded sequence test with its seed search, the PG test files for the hold, in-use and receipt writes, typecheck, `pnpm lint:readability`. Independent review, CI green (full PG and process tiers), merge authorized. |
 | PR-D1 | Settings › Agents as one draft with one Save: the page form, the Save bar, change and refusal marks, conflict rebase, the outcome states and the leave prompt. Requests carry `page_save: 1`. Off providers stay chosen with warnings. Today's sign-in dialogs keep applying at once, and the server is unchanged. | Task 7, and task 8's "Off providers stay chosen until the operator changes them" | The form and its save states are reviewable alone against the server PR-C merged; the cards, dialogs and route removal then change one smaller surface. | PR-C merged. | Branch `feat/save-agent-settings-together-page-form`. Subject `feat(save-agent-settings-together): save Settings › Agents with one Save`. | `pnpm typecheck`, `pnpm lint:frontend`, `pnpm test:frontend`, `pnpm build`, demo recording. Independent review, CI green, merge authorized. |
 | PR-D2 | Provider cards, credential dialogs and sign-out, with credential changes held in the draft. Delivered as three pull requests: PR-D2a makes the page-save marker required (task 9.0); PR-D2b delivers the cards and dialogs, turns credential changes on in a page save and stops the app calling today's commands (task 8), itself in two parts: PR-D2b1 the cards with their status, PR-D2b2 the dialogs on holds, Check again by version and the credential change-over; PR-D2c removes the old intake routes and their guest commands together, with docs (the rest of task 9). | The rest of task 8, and task 9 (including the server half of task 7's marker) | The dialogs and the credential authority must change together, or credentials would still apply before Save. Removing the old routes needs the new dialogs. | PR-B and PR-D1 merged. | Branch `feat/save-agent-settings-together-settings-page`. Subject `feat(save-agent-settings-together): hold credential changes until the page saves`. | `pnpm typecheck`, `pnpm lint:frontend`, `pnpm test:frontend`, `pnpm build`, intake tests, `pnpm contracts:check`, demo recording. Independent review, CI green, merge authorized. |
+| PR-D2b3 | The live socket says when the agent settings change: `bench-intake-live/4`, the revision in `ready`, the `agent_settings` frame, and `LiveUpdates` refreshing the settings read. Carries the plan revision of 2026-12-17 (design decisions 8 and 11 to 13). | Task 15 | A contract and server change with its own PG-tier test, useful on its own and small enough to review alone. | PR-D2b1 merged. Base `main`. Merges before PR-D2b2. | Branch `feat/save-agent-settings-together-settings-notice`. Subject `feat(save-agent-settings-together): say on the live socket when agent settings change`. | Contracts check, live route unit and PG-tier files, frontend checks; full PG and process tiers in CI. |
+| PR-D2b4 | A new ChatGPT sign-in replaces this database's own pending login in the guest. | Task 16 | A guest change with its own tests, which the dialogs then rely on. | PR-D2b3 merged, so the plan is on `main`. Base `main`. Merges before PR-D2b2. | Branch `feat/save-agent-settings-together-replace-pending-sign-in`. Subject `feat(save-agent-settings-together): let a new ChatGPT sign-in replace a pending one`. | Guest unit tests, intake fast suite; full PG and process tiers in CI. The real VM gets it at task 11.1's refresh. |
+| PR-D2b2 (revised) | As in the PR-D2 row, and after merging `main` with PR-D2b3 and PR-D2b4: settings changed elsewhere ask for a reload, one view of each credential, and the dialog's clean-up after closing removed. | Task 8 (done in this PR), tasks 17 and 18 | The dialogs were reviewed thirteen times without a clean round; these two tasks remove the two classes of finding in the frontend, in the pull request that introduced them. | PR-D2b3 and PR-D2b4 merged. | Branch `feat/save-agent-settings-together-dialogs-on-holds` (#975). | Frontend checks, the three sequence tests at `ci` and `deep`, the demo re-recorded. |
 | PR-E | App-wide readiness strip, and the real-VM qualification of the whole change | Tasks 10 and 11 | The strip is a small shell change, and the smoke needs every other part merged. | PR-C, PR-D1 and PR-D2 merged. | Branch `feat/save-agent-settings-together-readiness`. Subject `feat(save-agent-settings-together): warn on every page when agents can't run`. | Frontend checks, the smoke record on the PR, demo recording. Independent review, CI green, merge authorized. |
 | PR-Z | Sync the delta specs into the main specs and archive the change. After this pull request merges into `main`, remove its worktrees and local branches. The change is fully archived only then. | Task 12 | It closes the change once its delivered work has merged. | PR-A to PR-E merged. | Base: `main`. Branch `docs/save-agent-settings-together-archive`. Subject `docs(save-agent-settings-together): sync specs and archive`. | Overlap check, strict validation, no unchecked box in the archived `tasks.md`, after this pull request merges into `main`, its worktrees and local branches are removed and the change is fully archived, review, CI green. |
 
@@ -559,6 +566,92 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
   - [x] 14.2.6 The guest's greeting reports the version its turn mounted (moved from task 2 by PR-A review round 1; the keeper already journals it).
 - [x] 14.3 GREEN: implement selectors, greetings, the command's credential field and probe lanes.
 
+## 15. The live socket says when the agent settings change
+
+- PR delivery: PR-D2b3.
+
+- Outcome: A page on Settings › Agents learns within about a second that the settings were saved elsewhere (design decision 11). The frame is a hint to read; it carries only the revision.
+
+- Prerequisites: Task 7 (the page reads the settings through one retained read).
+
+- TDD approach:
+  - Contract: `LiveFrame` accepts `ready` with `agent_settings_revision` and the `agent_settings` frame, and refuses either with any other field; `LIVE_PROTOCOL` is `bench-intake-live/4`.
+  - Server, PG tier (`live.integration.test.ts`): `ready` carries the committed revision; a committed save sends one frame to each socket; a pass with the revision unchanged sends none; an uncommitted save sends none; a `/3` subscription is closed as `version_mismatch`.
+  - Frontend (`LiveUpdates.test.tsx`): the frame refreshes the retained agent settings read and no other read; a `ready` whose revision differs from the retained read refreshes it, and one that matches does not; a frame for an unmounted settings read starts no request; an unknown field closes the socket as an invalid frame.
+
+- Verification: `pnpm contracts:check`, `pnpm test:intake`, `pnpm db:intake test:files src/live/live.integration.test.ts`, the frontend checks, and `openspec validate save-agent-settings-together --strict`.
+
+- [ ] 15.1 Confirm against the code: where a pass reads the heads, how the agent settings revision is scoped and read, what `LiveUpdates` does on `ready`, and how the last protocol change reached old tabs.
+- [ ] 15.2 RED: add the failing contract, server and frontend tests.
+- [ ] 15.3 GREEN: implement the contract, the pass's revision read and frame, and the browser's refresh.
+- [ ] 15.4 Update `intake-server/ARCHITECTURE.md` and `frontend/ARCHITECTURE.md`, run the checks above, and record results in the PR description.
+
+## 16. A new ChatGPT sign-in replaces a pending one
+
+- PR delivery: PR-D2b4.
+
+- Outcome: No pending device login can block this database's next sign-in (design decision 13).
+
+- Prerequisites: Task 2.
+
+- TDD approach, guest tests beside `shared-vm/credentials/codex-login.ts`:
+  - `start_sign_in_hold` with this owner's hold login pending cancels it at the provider, removes its staging home and answers a new device code; a poll for the old login then answers expired;
+  - the same with the old login already approved but not yet polled: it is abandoned, and no version is made from it;
+  - a pending login of another owner, and one of today's dialog, still refuse the start and are unchanged;
+  - a cancel at the provider that fails still abandons the old login and starts the new one;
+  - the server's start route: a second start under a new key reaches the guest while it remembers an earlier start (confirmed in 16.1, with a route test if anything refuses it).
+
+- Verification: the guest and credential route unit tests, `pnpm test:intake`, the credential integration files that cover a Codex hold start, `pnpm lint:readability`.
+
+- [ ] 16.1 Confirm `CodexAccount.perform` and `performPending`, the expiry timer, and whether the server's start route or receipts refuse a second start.
+- [ ] 16.2 RED: add the failing tests.
+- [ ] 16.3 GREEN: implement the replacement, with the timer and staging home of the old login cleared.
+- [ ] 16.4 Update the state table's "Pending device login" row if the code differs, `intake-server/ARCHITECTURE.md`, run the checks above, and record results in the PR description.
+
+## 17. Settings changed elsewhere ask for a reload
+
+- PR delivery: PR-D2b2 (#975), after `main` with PR-D2b3 is merged into it.
+
+- Outcome: Design decision 8. The conflict merge delivered in task 7, the "changed in both places" marks, and the draft's per-credential baselines (`seen`, `unread`, the page's sent versions) are removed.
+
+- Prerequisites: Tasks 8 and 15.
+
+- TDD approach, by role and label:
+  - nothing unsaved and a newer settings read: the page shows it, with no message;
+  - unsaved changes and a newer read: the message, Save disabled with the reason, values kept; Reload releases each held credential once and opens the form on the newer settings;
+  - a save refused as a conflict reaches the same state;
+  - a lost answer settled as saved by Try again shows no message, and one settled as not applied with a newer revision shows it;
+  - the page's own confirmed save followed by its own notice shows no message;
+  - leaving and returning while the message shows opens the form on the newer settings.
+
+- Verification: the frontend checks, `useAgentsPage` and `AgentsSection` tests, and the page's sequence tests at `ci` and `deep`.
+
+- [ ] 17.1 Search for every reader of the merge, the both-places mark and the credential baselines, and record the search and each match in `notes.md`.
+- [ ] 17.2 RED: add the failing tests, and remove the tests of the merge.
+- [ ] 17.3 GREEN: implement `changedElsewhere`, the message, Reload, and remove the merge, the marks and the baselines with their state-table rows.
+- [ ] 17.4 Update `frontend/ARCHITECTURE.md`, run the checks above, and record results in the PR description.
+
+## 18. One view of each credential
+
+- PR delivery: PR-D2b2 (#975), after `main` with PR-D2b4 is merged into it.
+
+- Outcome: Design decision 12, and the browser's side of decision 13: the dialog sends one cancel when it closes and keeps nothing afterwards.
+
+- Prerequisites: Tasks 16 and 17.
+
+- TDD approach:
+  - unit tests of `credentialView` over its inputs, one table per answer;
+  - the seeded sequence test of decision 12, with its four rules, a hand-written regression for each of rounds 5, 8, 10 and 13's findings, and the seed and sequence printed on failure;
+  - dialog tests: closing sends one cancel and no poll; a lost start is offered again under a new key; reopening starts at once, with no request for the old login;
+  - the ChatGPT dialog's sequence test, with its rule now "nothing is sent for a login after its dialog closes, apart from one cancel".
+
+- Verification: the frontend checks, the three sequence tests at `ci` and `deep` with a seed search, each rule mutated once, and the demo re-recorded and attached to PR-D2b2.
+
+- [ ] 18.1 Search for every place that reads whether a credential is in place, pending or being read, and record the search and each match in `notes.md`.
+- [ ] 18.2 RED: add the failing unit and sequence tests.
+- [ ] 18.3 GREEN: implement `credentialView`, move every reader onto it, and remove the dialog's clean-up after closing (`unansweredStart`, `unended`, `startsQueued`, the cancel retries and the final poll).
+- [ ] 18.4 Update `frontend/ARCHITECTURE.md`, run the checks above, record the demo and results in the PR description.
+
 ## 12. Sync specs and archive
 
 - PR delivery: PR-Z, the change's final PR.
@@ -570,7 +663,7 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
 - Verification: `pnpm openspec:overlap --change save-agent-settings-together`, strict validation of the change and the main specs, and no unchecked box left in `tasks.md`. After this pull request has merged into `main`, the change's worktrees and local branches are removed, and only then is the change fully archived.
 
 - [ ] 12.1 Reconcile `tasks.md` so every box outside this task is checked. Check each unchecked line whose action has already been done, in this PR. Do not check work that has not been done: finish it first, or stop and ask the user how to handle it.
-- [ ] 12.2 If `catch-version-skew-early` or `load-inventory-details-on-demand` is still active, check that their app-settings and shared-vm-execution deltas don't conflict with the synced requirements. Record any edit in their `notes.md`.
+- [ ] 12.2 If `push-agent-activity-live` is still active, reconcile its delta of live-updates "Live authorized channel" with this change's `bench-intake-live/4` text, and record the edit in its `notes.md`. If `catch-version-skew-early` or `load-inventory-details-on-demand` is still active, check that their app-settings and shared-vm-execution deltas don't conflict with the synced requirements. Record any edit in their `notes.md`.
 - [ ] 12.3 Run `pnpm openspec:overlap --change save-agent-settings-together`, then sync the delta specs into the main specs.
 - [ ] 12.4 Record the final open items in `notes.md`, archive the change and update the BI-040 link to the archived path. The PR body says `Fixes #404`, now that the reworded "Models listed from each provider" is in the main spec.
 

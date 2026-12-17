@@ -2165,3 +2165,36 @@ Impact check, before round 8: the row's `role="group"` and name are unchanged, s
 **PR-D2b1 review round 8 (GPT-6.2-Sol, read-only, on `906a5831d`): clean, no blocking finding.** Two minor findings, both applied in the commit after it, which was not reviewed again and changes no shipped code: the API-key retry test also asserts that the fresh read asks for the credentials, and the architecture says when Check again goes after a failed status read. #402 was noted again as out of scope.
 
 Eight rounds ran. Three rules came out of the findings that repeated, each now held in one place: Check again by version waits for PR-D2b2 (round 2); the key's pill takes only a VM-wide reason from the provider's status (round 4); no row's height depends on its content, with the credential row's notes on their own line (rounds 3 and 7).
+
+## 2026-12-17 — Plan revised after thirteen review rounds of PR-D2b2
+
+**What happened.** PR-D2b2 ([#975](https://github.com/MitchReyno/InvenTree-Importer/pull/975)) had thirteen review rounds without a clean one: 7, 5, 6, 5, 5, 3, 3, 1, 2, 2, 2, 2 and 2 blocking findings. From round 8 on, each round found one or two new cases of the same three classes. The loop was not converging, so it was stopped at `c3316c080`, which is unreviewed, and Mitch was asked.
+
+| Class | Rounds | Shared cause |
+| --- | --- | --- |
+| A draft merged over another tab's save | 5, 6, 7 | The page kept, for each drafted credential, what the agent VM's status showed when it was drafted, and compared it with a later status |
+| A pending ChatGPT login nobody can end | 4, 5, 6, 7, 11, 12 | Only the dialog that started a login knew its ID, so every way its cancel could be lost needed recovery code in the browser |
+| Parts of the page disagreeing after a save | 5, 8, 10, 13 | The pill, notes, button, Save bar and leave prompt each combined the draft, the sent save and the status read themselves |
+
+**Decisions, all by Mitch on 2026-12-17, in the session's conversation.**
+
+1. Prioritise quality: stop patching one case at a time and change the designs.
+2. When another tab has saved, this tab may not save until it reloads with those changes (design decision 8). He proposed this; the merge is removed.
+3. A WebSocket notice tells the page the agent settings changed (decision 11). He proposed this too.
+4. He asked whether a tab should subscribe only while Settings is open. Decision 11 records why the scoping is done in the browser instead; this is my default, and he can overrule it.
+5. A new sign-in may end one another tab is still waiting on (decision 13).
+
+**Departures from the earlier plan.**
+
+- Decision 8 is replaced. Task 7's conflict rebase, delivered in PR-D1, is removed by task 17.
+- "Closing a sign-in dialog drops its work" no longer asks for a final poll. The poll completed an approved login into a hold only so the dialog could release it; a cancel abandons it directly.
+- `live-updates` joins the change's capabilities, with a protocol change to `bench-intake-live/4`.
+- Tasks 15 to 18 and pull requests PR-D2b3 and PR-D2b4 are added. PR-D2b2 stays open and takes tasks 17 and 18.
+
+**Sizing of the guest change (decision 13).** `CodexAccount.performPending` refuses every action but a poll or cancel of the pending login. The change is one more case there, for `start_sign_in_hold` from the login's own owner, plus tests. It needs no migration and no protocol change. The real VM gets it with the image refresh task 11.1 already needs.
+
+**Open items.**
+
+- PR-D2b2's limits and its planned Testing known issue, listed in its PR body, are reviewed again once tasks 17 and 18 land: several describe code those tasks remove.
+- The redesign canvas has no board for the "changed in another tab or window" message or for the dialogs' "Remove the unsaved sign-in" button. Both follow the canvas's existing banner and button styles.
+- `pnpm openspec:overlap` now reports live-updates "Live authorized channel" as also changed by the active change `push-agent-activity-live`, beside the existing shared-vm-execution report against `catch-version-skew-early`. Task 12.2 reconciles both before the sync.
