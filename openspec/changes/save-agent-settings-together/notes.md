@@ -3039,6 +3039,16 @@ One blocking finding and three that do not block.
 - Order: after a taken request, the cancel runs before the invalidation and before `asked` clears.
 - Mutants, each caught and restored from copies: acted-on record cleared but objects kept; objects replaced but record kept; the in-flight read not dropped; the empty toggle enabled; the empty toggle's wording; toggle not kept with none left; read row not kept in a search.
 
+## 2026-12-18 — PR-D2b5: review round 5 (GPT-6.2 Sol, 0b98538e7) and the pass before round 6
+
+One blocking finding, one pre-existing, one about a fixture.
+
+1. **Blocking, fixed. The class once more, by pointer.** With the pointer at rest on Read again and the arrow keys moved to another row, a click acted on the row but react-select's place stayed where the keys left it (it ignores hover until the pointer moves), and the next Enter could choose that row. The shared picker now makes an in-menu action the keyboard's place when it acts, whatever acted on it (`placeOn` in `SearchablePicker`, through react-select's own hover handler). This is the last part of the rule: same object while the search stands, listed once used, and the keyboard's place when it acts.
+2. **Pre-existing, recorded as #1018 (Medium).** With the older models open, a search that matches only older models puts the place on Hide older models, ahead of the matches. It is the same on `main`. The spec scenario added in round 4 claimed more than that ("the first match is chosen") and is reworded.
+3. Not blocking, fixed. The fixture's refresh receipt now says the stale mark its list keeps, as the server's does.
+
+**Pass before round 6.** `SearchablePicker` has five callers; only `ModelPicker` passes `keepsMenuOpen`, and `placeOn` runs only for such a pick, so the others are untouched (their tests in `src/forms` and the capture and settings pickers pass). The mutant without `placeOn` fails the new test; restored from a copy. If a later round finds another case of this class that needs an unusual input sequence, it is recorded as a known issue and not fixed in this loop.
+
 ## Open items
 
 - \#1008 — a status stamped above the settings on screen is shown beside them (two tabs). Medium.
@@ -3046,3 +3056,4 @@ One blocking finding and three that do not block.
 - \#1011 — weak tests: two sequence-test mutants, the integration test's read order, the missing route test for a replaced sign-in, one fixture. Low.
 - \#1013 — after an unsaved switch of sign-in method a card's model row says Reading…, though nothing is read until Save; Read again inherits it. Medium.
 - \#1015 — a refused request to read the model list again is not said. Low.
+- \#1018 — a search matching only older models puts Enter on the open older-models toggle; as on `main`. Medium.

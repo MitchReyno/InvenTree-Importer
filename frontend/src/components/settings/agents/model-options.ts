@@ -275,6 +275,7 @@ function providerGroup({ view, query, chosen, olderOpen, actions, acted, now }: 
     ...savedOption,
   ]
   if (older.length > 0 || acted.older) {
+    // TODO(#1018): a search matching only older models puts the place on the open toggle.
     options.push(toggle)
     if (olderOpen) {
       options.push(...older.map((model) => modelOption(provider, model)))

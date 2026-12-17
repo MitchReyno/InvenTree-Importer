@@ -643,3 +643,23 @@ test('typing after opening the older models puts the place on the first match', 
   await user.keyboard('{Enter}')
   expect(onChange).toHaveBeenCalledExactlyOnceWith({ provider: 'claude', model: 'claude-opus-5-5' })
 })
+
+test('a click on Read again with the pointer at rest, after the arrow keys moved on, leaves Enter on it', async () => {
+  const user = userEvent.setup()
+  const onChange = vi.fn()
+  const onRead = vi.fn()
+  render(<AskingPicker onChange={onChange} onRead={onRead} />)
+  const input = screen.getByRole('combobox', { name: 'Research model' })
+  await user.click(input)
+  const footer = screen.getByRole('option', { name: /Read again$/ })
+  await user.hover(footer)
+  await user.keyboard('{ArrowUp}{ArrowUp}')
+  expect(activeOption(input)).not.toMatch(/Read again$/)
+  // No pointer movement: only the press and release.
+  fireEvent.click(footer)
+  expect(onRead).toHaveBeenCalledOnce()
+  expect(activeOption(input)).toMatch(/Reading…$/)
+  await user.keyboard('{Enter}')
+  expect(onRead).toHaveBeenCalledOnce()
+  expect(onChange).not.toHaveBeenCalled()
+})

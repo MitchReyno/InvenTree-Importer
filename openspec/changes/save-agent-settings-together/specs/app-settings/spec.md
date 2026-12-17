@@ -363,8 +363,14 @@ The operator SHALL be able to start a read of a provider's model list from the i
 #### Scenario: The operator types after using an action
 
 - **GIVEN** the keyboard's place on an action's row the operator has just used
-- **WHEN** the operator types a search and presses Enter
-- **THEN** the first match is chosen, as in any search
+- **WHEN** the operator types a search
+- **THEN** the keyboard's place is where any search of that list puts it, not held on the action
+
+#### Scenario: An action clicked after the arrow keys moved on
+
+- **GIVEN** the pointer at rest on an action's row and the keyboard's place moved to another row
+- **WHEN** the operator clicks the action and then presses Enter
+- **THEN** the place is on the action, and nothing is chosen
 
 #### Scenario: The list is opened again
 
