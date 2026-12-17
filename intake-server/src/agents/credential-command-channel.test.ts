@@ -475,7 +475,7 @@ describe('credential-command-channel', () => {
     const budgets: number[] = []
     const commands = credentialCommandServer(pool, binding, async (command, budgetMs) => {
       budgets.push(budgetMs)
-      return { provider: command.provider, outcome: 'stale' }
+      return { provider: command.provider, outcome: 'service_unavailable' }
     })
     // Fractional work budget: 13 - 0.3 = 12.7 ms left after REPLY_MARGIN_MS -> floors to 12.
     readings = [0, 0.3]
@@ -516,7 +516,7 @@ describe('credential-command-channel', () => {
     const budgets: number[] = []
     const commands = credentialCommandServer(pool, binding, async (command, budgetMs) => {
       budgets.push(budgetMs)
-      return { provider: command.provider, outcome: 'stale' }
+      return { provider: command.provider, outcome: 'service_unavailable' }
     })
     // First command advances and latches nondecreasingNow at T0 + 2000.
     manual.advance(2000)

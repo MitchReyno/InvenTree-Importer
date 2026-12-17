@@ -347,3 +347,10 @@
 - **Findings (0 Critical, 1 Important, 0 Minor, 0 Nitpick):**
   1. Important (`provider-status-channel.ts:510`): `notifyBefore` marked `healthy &&= sent === true` without rechecking `clock.now() < localDeadline`, so a `pg_notify` settling after `stepNow()` crossed `localDeadline` (before the timer fired) returned the connection to the pool instead of discarding it. Fixed to `healthy &&= sent === true && clock.now() < localDeadline` and extended the deferred-`pg_notify` test in `credential-command-channel.test.ts` to assert `release(true)` on late acknowledgement alongside a timely-acknowledgement `release(undefined)` control.
 - **Pre-review impact check (Round 3):** Audited every `Promise.race` against a monotonic deadline in `provider-status-channel.ts` (`settlesWithin`, `exchange` checkout/`LISTEN`/`pg_notify`, `notifyBefore` checkout/`pg_notify`, `serveProviderStatusRequests` `answer`) and `credential-command-channel.ts` (`send` readiness/reply/`receive`) to confirm every post-settle path enforces the same `clock.now() < deadline` invariant; ran `provider-status-channel.test.ts` (19/19) and `credential-command-channel.test.ts` (14/14).
+
+### 2026-12-17 — PR-D Review Round 3 (Codex `gpt-6.2-sol`, reviewed `c522d05b8`)
+
+- **Findings (0 Critical, 1 Important, 1 Minor, 0 Nitpick):**
+  1. Important (`provider-status-channel.ts:415`): `exchange()` checked `clock.now() >= localDeadline` before `sign(binding, 'request', request)` instead of immediately before `client.query('SELECT pg_notify(...)')`. Moved `sign(...)` before the monotonic check so no synchronous work sits between the pre-send guard and `client.query()`.
+  2. Minor (`credential-command-channel.test.ts:476,517`): fractional-budget and wall-rollback tests stubbed Codex `status` responses with Claude-only `outcome: 'stale'`. Switched both to valid Codex bridge `outcome: 'service_unavailable'`.
+- **Convergence note:** Rounds 1–3 each found one micro-deadline-ordering case in `provider-status-channel.ts` (0 findings in the other 16 files); all 3 are fixed and escalated to Mitch per the non-convergence rule.

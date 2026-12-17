@@ -412,9 +412,6 @@ async function exchange(
     if (!(await within(client.query(`LISTEN ${STATUS_REPLY_CHANNEL}`)))) {
       return undefined
     }
-    if (clock.now() >= localDeadline) {
-      return undefined
-    }
     const request: StatusRequest = {
       id,
       actor_id: binding.actorId,
@@ -423,10 +420,11 @@ async function exchange(
       expires_at: expiresAt,
       refresh,
     }
-    const sending = client.query('SELECT pg_notify($1, $2)', [
-      STATUS_REQUEST_CHANNEL,
-      sign(binding, 'request', request),
-    ])
+    const payload = sign(binding, 'request', request)
+    if (clock.now() >= localDeadline) {
+      return undefined
+    }
+    const sending = client.query('SELECT pg_notify($1, $2)', [STATUS_REQUEST_CHANNEL, payload])
     if (!(await within(sending))) {
       return received
     }
