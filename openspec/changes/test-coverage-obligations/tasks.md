@@ -80,7 +80,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Prerequisites: Task 1.
 
-- Acceptance: on the branch, the check passes with the generated list. Each of these makes it report a violation: a new logic file with no test; a test beside a file that does not import it; a stale entry; a hand-added entry for a new file that holds no moved code; a new file beside an untouched listed one, claiming its kind; a split that also adds a function; a policy audit as the only test beside a logic file; a beside test that imports only types; a kind the checker does not know; an unreadable comparison commit on a pull request. These pass after `--update`: a renamed listed file, and a listed file split in two where everything in the new file but its imports and exports moved out of it. A file shaped like `contracts/src/capture-stock.ts` is declarations. `frontend/src/test-setup.ts` is not in the inventory. The intake server's `log.contract.test.ts` counts as a unit test. With the inventory as it is today, each suite's Coveralls totals are the same before and after the level split. The shared inventory then changes the four Node packages' totals once, and the pull request body gives the totals on each side of that step. The job runs on a pull request that changes only a spec, and on a draft.
+- Acceptance: on the branch, the check passes with the generated list. Each of these makes it report a violation: a new logic file with no test; a test beside a file that does not import it; a stale entry; a hand-added entry for a new file that holds no moved code; a new file beside an untouched listed one, claiming its kind; a split that also adds a function; a policy audit as the only test beside a logic file; a beside test that imports only types; a kind the checker does not know; an unreadable comparison commit on a pull request. On a push to `main` the same rules run against the pushed commit's first parent. These pass after `--update`: a renamed listed file, and a listed file split in two where everything in the new file but its imports and exports moved out of it. A file shaped like `contracts/src/capture-stock.ts` is declarations. `frontend/src/test-setup.ts` is not in the inventory. The intake server's `log.contract.test.ts` counts as a unit test. With the inventory as it is today, each suite's Coveralls totals are the same before and after the level split. The shared inventory then changes the four Node packages' totals once, and the pull request body gives the totals on each side of that step. The job runs on a pull request that changes only a spec, and on a draft.
 
 - TDD approach: RED on fixture trees for each class, the name matching, the reach rule and each gap-list rule, each refusal beside a passing control; then GREEN.
 
@@ -148,7 +148,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Prerequisites: Task 3, in the same pull request: the rule leaves out the files task 3 marks with a SQL, route or workflow trigger, and entry points.
 
-- Acceptance: a diff that writes ten lines of which seven run reports 70 percent and names the three. A pull request with 7 of 10 written lines covered in the frontend and 10 of 10 in the intake server passes at 17 of 20. A new file under 80 percent is reported even when the pull request as a whole passes. A new helper run only by a feature test is reported. A pull request that writes six measured lines with two uncovered passes. Lines in test files, trigger files and entry points are left out. A rename with no edit counts no lines. A function of three or more lines moved between files, or into a deeper scope, counts none. One removed line that matches ten added lines exempts none of them. Copied code counts in full. A suite that was not measured is named and left out.
+- Acceptance: a diff that writes ten lines of which seven run reports 70 percent and names the three. A pull request with 7 of 10 written lines covered in the frontend and 10 of 10 in the intake server passes at 17 of 20. A new file under 80 percent is reported even when the pull request as a whole passes. A new helper run only by a feature test is reported. A pull request that writes six measured lines with two uncovered passes. Lines in test files, in SQL, route and workflow trigger files and in entry points are left out; lines in a process-trigger file and in `contracts`' transport files count. A rename with no edit counts no lines. A function of three or more lines moved between files, or into a deeper scope, counts none. One removed line that matches ten added lines exempts none of them. Copied code counts in full. A suite that was not measured is named and left out.
 
 - TDD approach: RED with a hand-written diff and lcov files for each case; then GREEN.
 
@@ -208,7 +208,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Verification: the workflow tests; `pnpm test:tooling`; the scratch commit on the pull request; the required checks read back.
 
-- Risks and decisions: the required checks do not ask for an up-to-date branch, so a pull request can merge on a result from before a rule existed. Steps 6.1 and 6.5 find those ahead of time; if one lands, `main` fails the job on its next push and the fix is the missing test or a revert.
+- Risks and decisions: the required checks do not ask for an up-to-date branch, so a pull request can merge on a result from before a rule existed. Steps 6.1 and 6.5 find those ahead of time; if one lands, the job fails on that merge's push to `main`, where it compares with the commit's first parent, and the fix is the missing test or a revert.
 
 - [ ] 6.1 For each open pull request, drafts included, merge its head with `main` in a scratch worktree and run `pnpm test:obligations`. List those with a violation, check each violation is a true one, and tell each owning session the date and what to add.
 
@@ -230,7 +230,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Prerequisites: Task 4 merged.
 
-- Acceptance: a pull request that changes no measured path, and a draft, get a passing rollup that says why. A scratch commit with an uncovered function fails it. Each of these passes it with a note at the top of the summary: a suite whose tests fail twice under coverage; a suite that left no report; an attempt stopped at its deadline; a coverage job that failed before the checker ran; a missing results file. The coverage jobs' own results still show those failures.
+- Acceptance: a pull request that changes no measured path, and a draft, get a passing rollup that says why. A scratch commit with an uncovered function fails it. Each of these leaves a suite unmeasured, and the rollup passes with a note at the top of the summary when no measured suite shows a violation: a suite whose tests fail twice under coverage; a suite that left no report; an attempt stopped at its deadline; a coverage job that failed before it published; a missing results file. With the frontend unmeasured and a violation in the intake server's written lines, the rollup fails on the intake server and names the frontend as unmeasured. The coverage jobs' own results still show those failures.
 
 - TDD approach: RED in the runner's tests for the results file, the retry and the deadline, in the checker's tests for measured and unmeasured suites, and in the workflow tests for the rollup's outcomes; then GREEN.
 
@@ -266,7 +266,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 8.1 List the rollup's runs on pull requests since PR-F merged in which a suite was measured, and read each reported violation.
 
-- [ ] 8.2 List the open pull requests with each one's latest rollup run. Ask the owning session of each non-draft one with no run since PR-F to merge `main`, tell the owners of failing ones what to add, and wait until none is missing or the owner accepts it by number.
+- [ ] 8.2 List the open pull requests with each one's latest rollup run. Ask the owning session of each non-draft one with no run since PR-F on its current head to merge `main`, tell the owners of failing ones what to add, and wait until none is missing or the owner accepts it by number.
 
 - [ ] 8.3 Update the guide's CI text to say the rollup is required.
 

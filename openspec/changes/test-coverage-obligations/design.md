@@ -84,7 +84,7 @@ The coverage jobs only measure. Each publishes its suites' lcov files and outcom
 - **Written** means added or changed, and not moved. A run of three or more consecutive added lines is a move when the same pull request removes the same run, compared with indentation stripped. Each removed run is matched once. So one removed `return null` exempts nothing, copied code is written code, and a function moved into another file or scope is not.
 - Only lines that lcov has a record for count, in both halves of the fraction. Where fewer than ten such lines are written, in the pull request or in one new file, up to two of them may be uncovered.
 - A file with a SQL, route or workflow trigger (below) is left out. Its lines are mostly statements that only a real database runs, and the integration level is not measured yet. Entry points are left out too.
-- A suite that was not measured is left out of both halves of the fraction, and the summary names it.
+- A suite that was not measured is left out of both halves of the fraction, and the summary names it. The rule still applies to the suites that were measured: an unmeasured suite never fails the check and never hides a violation in another.
 
 So new code arrives tested at the unit level, in new files and old ones. Code that only a feature test runs does not pass, which is the measured half of "a unit test beside it".
 
@@ -99,7 +99,7 @@ Rejected: measuring the base commit in the same job to compare line by line. It 
 
 ### The gap list
 
-Files that owe a test and do not have it today are on a checked-in gap list: a path and what it owes (`unit-test`, and later `integration-test` and `functional-test`), one line per file, sorted. It holds no figures. Its header names the kinds it holds.
+Files that owe a test and do not have it today are on a checked-in gap list: a path and what it owes (`unit-test`, and later `integration-test` and `functional-test`), one line per file and kind, sorted. A file that owes two kinds has two lines. It holds no figures. Its header names the kinds it holds.
 
 The rules:
 
@@ -107,13 +107,13 @@ The rules:
 2. An entry for a file that is gone, or that no longer owes what the entry says, is stale and fails the check.
 3. Against the comparison commit (below), an entry may be new only when:
    - its kind is one the comparison's header does not name. Only a change to the checker adds a kind, and that pull request writes the kind's first entries; a kind the checker does not know fails the check; or
-   - its file is new, and every line in it other than imports and exports is moved, by the definition above, out of files the comparison's list held for the same kind. A rename is the whole-file case. A split that also adds code does not qualify: the new file gets its test, or the split and the addition go in separate pull requests.
-4. A pull request that writes ten or more lines in a file listed for `integration-test` or `functional-test` removes the entry: it adds the test. Those files are outside the written-lines rule, so without this a listed repository could keep growing untested. Files listed for `unit-test` need no such rule, because the written-lines rule already measures what is added to them.
+   - its file is new, and every line in it is moved, by the definition above, other than imports and re-exports of names (`export { … }`, `export … from`). An `export` that holds an expression or a declaration is code and must be moved like any other line. The source is files the comparison's list held for the same kind. A rename is the whole-file case. A split that also adds code does not qualify: the new file gets its test, or the split and the addition go in separate pull requests.
+4. A pull request that writes ten or more lines in a file listed for `integration-test` or `functional-test` removes the entry: it adds the test. This holds for every file listed for those two kinds, whether or not the written-lines rule also measures it. The SQL, route and workflow files among them are outside that rule, so without this a listed repository could keep growing untested. A file listed only for `unit-test` needs no such rule, because the written-lines rule already measures what is added to it.
 5. `pnpm test:obligations --update` removes stale entries and adds the entries rule 3 allows.
 
 So a rename or a pure split of an untested file carries its gap, because the code only moves. A new file cannot borrow a gap from a file it took nothing from, and cannot bring new code in under one. An existing file that comes to owe a test, because it gains its first function or its first SQL call, gets the test.
 
-What the list does not bound: fewer than ten written lines at a time in a listed SQL, route, workflow or process file. That is the allowance for a small fix, and it is in the risks below.
+What the list does not bound: fewer than ten written lines at a time in a file listed for an integration or functional test. That is the allowance for a small fix, and it is in the risks below.
 
 The list only changes on lines for files a pull request touches, so two branches rarely conflict.
 
@@ -123,7 +123,7 @@ Rules 3 and 4, the written-lines rule and the flow register's rule compare the t
 
 - In CI on a pull request, the job tests the merge commit, and the comparison is its first parent: the base branch's tip. The jobs fetch two commits deep so that parent is present.
 - Locally, it is the merge base with `origin/main`.
-- On a push to `main` there is no comparison, and those rules do not run. The summary says so.
+- On a push to `main`, the static part compares with the pushed commit's first parent, which is the tip before the merge, so the same rules run on what each merge brought in. The written-lines rule does not run there: the coverage run on `main` only measures and reports.
 
 In the static part on a pull request, a comparison commit that cannot be read fails the check: that job has no slow step to excuse it.
 
@@ -258,7 +258,7 @@ The check runs in two parts:
 
 **What "measured" means.** The coverage runner writes a results file beside the lcov files: for each suite and level, whether it ran, whether its tests passed, whether its report is present and complete, and how many attempts it took. A suite whose tests fail, or which leaves no report, is run once more. Each attempt has its own deadline, set so that two attempts and the checker fit inside the job's 20 minutes; an attempt that passes its deadline is stopped and recorded. The checker applies the written-lines rule only to a suite whose final attempt passed with a complete report. Any other suite is unmeasured.
 
-**The result people merge on.** A rollup job, `Coverage / Obligations`, runs on every pull request event the coverage workflow does. From task 4 it reports and always passes. From task 7 it fails in exactly one case: the checker ran and reported a violation. In every other case it passes and says why at the top of its summary: the coverage jobs were skipped by path or because the pull request is a draft, a suite was unmeasured, or a coverage job failed or timed out before the checker ran. It is the only coverage job that becomes required. The coverage jobs' own results still show a failure, and a coverage run on `main` that leaves a suite unmeasured is logged as a known issue, as other speed failures are.
+**The result people merge on.** A rollup job, `Coverage / Obligations`, runs on every pull request event the coverage workflow does. From task 4 it reports and always passes. From task 7 it fails in exactly one case: the checker ran and reported a violation. Nothing else fails it. When the coverage jobs were skipped by path or because the pull request is a draft, or no suite was measured because a job failed or timed out, it passes and says why at the top of its summary. When some suites were measured and others were not, it judges the measured ones and names the rest. It is the only coverage job that becomes required. The coverage jobs' own results still show a failure, and a coverage run on `main` that leaves a suite unmeasured is logged as a known issue, as other speed failures are.
 
 **The order.** Each step is its own task:
 
@@ -272,7 +272,7 @@ The check runs in two parts:
    - A draft needs nothing: marking it ready reruns CI on the merge with `main` as it then stands, which gives it a rollup run under the current rules.
    - Then, with the owner's approval, the rollup is added to the required checks.
 
-The required checks do not ask for a branch to be up to date, so a pull request can merge on a result from before a rule existed. Steps 3 and 5 find those ahead of time. If one lands anyway, `main` fails the static job on its next push, and the fix is the missing test or a revert.
+The required checks do not ask for a branch to be up to date, so a pull request can merge on a result from before a rule existed. Steps 3 and 5 find those ahead of time. If one lands anyway, the static job fails on that merge's push to `main`, and the fix is the missing test or a revert. A written-lines violation merged that way is not flagged on `main`; the Coveralls report shows the drop.
 
 A rule added later reports first and is qualified the same way before it binds. Task 9's two measures stay reports in this change; making them bind belongs to BI-067.
 
@@ -329,7 +329,7 @@ To back out, remove the job from the required checks. The lists and guides are i
 - **A written line that only looks covered.** Coverage shows a line ran, not that anything was asserted. Review, and the guide's rule that a regression test is shown to fail, stay the guard.
 - **A class that fits badly.** The class rule is syntactic. A `const` initialized by an effectful call is declarations and owes no test file; its lines are still under the written-lines rule.
 - **A listed file that grows a little.** Fewer than ten written lines at a time in a file listed for an integration or functional test are not gated. BI-067 removes the entries.
-- **A merge on a result from before a rule.** The required checks do not ask for an up-to-date branch. The pre-activation runs in tasks 6 and 8 are the guard, and a red `main` is the signal.
+- **A merge on a result from before a rule.** The required checks do not ask for an up-to-date branch. The pre-activation runs in tasks 6 and 8 are the guard. The static job's run on the merge's push to `main` is the signal for the static rules; nothing flags a written-lines violation merged that way.
 - **A trigger that misses a file.** A file that runs SQL through a helper the register does not list is not marked. Task 3 lists every exported function of `src/db/` and every `*.repository.ts` file and checks each is caught.
 - **A rollup that passes without a measurement.** By design it passes when the jobs were skipped. If a push and a mark-ready together skip the jobs on a pull request that should have run them, as [#913](https://github.com/MitchReyno/InvenTree-Importer/issues/913) describes for the test jobs, the rollup passes too. This change does not fix that; the next push measures the pull request.
 - **Open pull requests when a check starts failing.** Steps 2 and 5 of the order are the mitigation.

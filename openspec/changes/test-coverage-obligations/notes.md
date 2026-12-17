@@ -100,6 +100,13 @@ None yet.
 
 - **2026-12-17T19:40+11:00, the round cap.** Three rounds were the cap. Round 3 still found blocking items, so the plan was not marked ready on it. Decision: one confirmation pass limited to the seven fixes above, not an open review. If it confirms them, the plan goes ready; anything new it raises outside those fixes is recorded for the implementing task and does not hold the plan.
 
+- **2026-12-17T20:15+11:00, confirmation pass (GPT-6.2 Sol, `fadce3d4a`):** fixes 2, 4, 5, 6 and 7 confirmed. Three fixes disagreed with another part of the plan, and each was corrected:
+  - Rule 3 exempted every export, so `export default pool.query(...)` could ride a split. Only imports and re-exports of names are exempt now. Rule 4's reason said every listed file was outside the written-lines rule; it now says which are, and applies to all files listed for the two kinds.
+  - An unmeasured suite both "passed the rollup" and was "left out while the rest are judged". The second is the rule: measured suites are judged, unmeasured ones are named.
+  - Task 8.2 asked for a refresh only when no run existed, not when the run was on an older head. And `main` skipped the comparison rules, so a stale merge would not have turned it red. The static part now compares a push to `main` with its first parent.
+  - Note taken: the gap list has one line per file and kind.
+  - Checked for what these change: the static job on `main` now needs the two-commit fetch that the pull-request jobs already have (task 2's scope covers the job); nothing else reads the changed sentences.
+
 ## Open items
 
 - The drafted core-flow list in the design is for the owner to edit before task 5.
