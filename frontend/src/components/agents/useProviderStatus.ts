@@ -71,10 +71,6 @@ export type VersionInUse = string | null | undefined
 export type CredentialsInPlace = {
   subscription: boolean | undefined
   api_key: boolean | undefined
-  /** A save changed the provider's credential and its fresh read is still out: the rest is old. */
-  reading: boolean
-  /** No status read since that save has answered: its read is out, or the last read failed. */
-  unread: boolean
   version: { subscription: VersionInUse; api_key: VersionInUse }
 }
 
@@ -92,16 +88,9 @@ type KnownState = Exclude<ProviderState, 'unknown'>
 /**
  * A sign-in change the card shows until the run of reads its own fresh read starts has an
  * answer, or a read fails. `freshAt` identifies that run; once `settled`, the entry stays only as
- * history for late dialog answers. `unread`: a failed read ended the wait, and none has answered
- * since.
+ * history for late dialog answers.
  */
-type Settling = {
-  at: number
-  state?: KnownState
-  freshAt: number
-  settled: boolean
-  unread?: boolean
-}
+type Settling = { at: number; state?: KnownState; freshAt: number; settled: boolean }
 
 type SettlingState = {
   changes: Partial<Record<AgentProviderId, Settling>>
@@ -261,20 +250,6 @@ export function useProviderStatus(client: StatusSource) {
     })
   }
 
-  /** A read that was not overtaken answered: a change whose own read failed is read now. */
-  function settleUnread() {
-    updateSettling((current) => {
-      const changes = { ...current.changes }
-      for (const provider of ['claude', 'codex'] as const) {
-        const change = changes[provider]
-        if (change?.unread) {
-          changes[provider] = { ...change, unread: false }
-        }
-      }
-      return { ...current, changes }
-    })
-  }
-
   /**
    * A failed read ends the wait for every change asked for up to `generation`, the newest fresh
    * read asked for when it was sent, and the run it was in.
@@ -285,7 +260,7 @@ export function useProviderStatus(client: StatusSource) {
       for (const provider of ['claude', 'codex'] as const) {
         const change = changes[provider]
         if (change && !change.settled && change.freshAt <= generation) {
-          changes[provider] = { ...change, settled: true, unread: true }
+          changes[provider] = { ...change, settled: true }
         }
       }
       return { ...current, changes }
@@ -335,7 +310,6 @@ export function useProviderStatus(client: StatusSource) {
         return freshAt === undefined ? asStanding({ read }) : read
       }
       settleBy(read)
-      settleUnread()
       return read
     } catch (error) {
       if (overtakenRead()) {
@@ -424,6 +398,14 @@ export function useProviderStatus(client: StatusSource) {
         return
       }
     }
+  }
+
+  /**
+   * Reads the status again without asking Codex for a new check: the credentials in use and
+   * their settings revision come from the server's own records on every read.
+   */
+  function readAgain() {
+    void query.refetch()
   }
 
   /** Check again: a fresh read, then the reads until the VM's check lands. */
@@ -586,15 +568,10 @@ export function useProviderStatus(client: StatusSource) {
 
   /** What is in place for a provider, by the credentials the server has in use, else its status. */
   function inPlace(provider: AgentProviderId): CredentialsInPlace {
-    const change = changeShown(provider)
-    const reading = change !== undefined && change.state === undefined
-    const unread = reading || settling.changes[provider]?.unread === true
     if (query.isError || !read) {
       return {
         subscription: undefined,
         api_key: undefined,
-        reading,
-        unread,
         version: { subscription: undefined, api_key: undefined },
       }
     }
@@ -607,8 +584,6 @@ export function useProviderStatus(client: StatusSource) {
     return {
       subscription,
       api_key: inUse ? inUse.api_key.version_id !== null : undefined,
-      reading,
-      unread,
       version: { subscription: inUse?.subscription, api_key: inUse?.api_key.version_id },
     }
   }
@@ -634,6 +609,14 @@ export function useProviderStatus(client: StatusSource) {
     codex: cardStatus('codex'),
     keys: { claude: keyStatus('claude'), codex: keyStatus('codex') },
     inPlace: { claude: inPlace('claude'), codex: inPlace('codex') },
+    /** What the credentials in use were read under, for the page to judge how new they are. */
+    credentials: {
+      /** The agent-settings revision they are at least as new as; none from a host profile. */
+      revision: query.isError ? undefined : read?.status.credentials?.settings_revision,
+      failed: query.isError,
+      /** A fresh read is out: it started after whatever asked for it. */
+      reading: settling.freshOut > 0,
+    },
     /**
      * This profile has no agent VM: its agents run on the host. Unknown until the worker has
      * answered a status read, and then kept from the last answer.
@@ -641,6 +624,7 @@ export function useProviderStatus(client: StatusSource) {
     noVm: noVmNow ?? knownNoVm,
     checking: checking && fetching,
     checkAgain,
+    readAgain,
     signInChanged,
     credentialsSaved,
   }

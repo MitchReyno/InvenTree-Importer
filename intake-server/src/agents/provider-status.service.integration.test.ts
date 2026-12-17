@@ -89,13 +89,18 @@ describe('provider-status', () => {
       checked_at: checkedAt,
       saved_at: checkedAt,
     })
+    // The first save made revision 1: the answer says which settings its credentials describe.
+    assert.equal(status.credentials?.settings_revision, '1')
     rotate = true
-    assert.deepEqual((await read()).credentials?.claude.api_key, {
+    const rotated = await read()
+    assert.deepEqual(rotated.credentials?.claude.api_key, {
       version_id: replacement,
       state: 'unknown',
       checked_at: null,
       saved_at: null,
     })
+    // The save that landed during the read is in both: its credential and its revision.
+    assert.equal(rotated.credentials?.settings_revision, '2')
     // shared-vm/credentials/api-key.ts returns missing when a reset has lost the selected version.
     const missing = await readReadiness(
       fixture.api.pool,

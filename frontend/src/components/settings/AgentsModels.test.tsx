@@ -48,6 +48,8 @@ const receipt: AgentModelCatalogRefreshReceiptDto = {
   stale_sign_in: false,
 }
 
+const NO_KEY = { state: 'not_saved', version_id: null, saved_at: null, checked_at: null } as const
+
 /** The credential dialogs' replies, through a real agents client that checks each against the contract. */
 let send = vi.fn<typeof fetch>()
 
@@ -71,6 +73,13 @@ function client(saved = settings(), catalog = modelCatalog()) {
     })),
     pauseAll: vi.fn(),
     providerStatus: vi.fn(async (): Promise<ProviderStatusDto> => ({
+      // A VM profile's status carries the server's credential records, stamped with the settings
+      // revision (`intake-server/src/agents/credentials/credential-status.service.ts`).
+      credentials: {
+        settings_revision: saved.revision,
+        claude: { api_key: NO_KEY },
+        codex: { api_key: NO_KEY },
+      },
       claude: { state: 'saved', saved_at: null, checked_at: READ_0912, last_sign_in_failure: null },
       codex: {
         state: 'signed_in',

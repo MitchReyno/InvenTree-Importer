@@ -27,35 +27,27 @@ function view(inputs: Partial<CredentialInputs>) {
     draft: null,
     applied: undefined,
     sent: null,
-    confirmed: undefined,
     status: undefined,
-    reading: false,
+    failed: false,
     ...inputs,
-    unread: inputs.unread ?? inputs.reading ?? false,
   })
 }
 
 describe('whether one is in place', () => {
   test.each([
-    { status: true, reading: false, applied: undefined, inPlace: 'yes' },
-    { status: false, reading: false, applied: undefined, inPlace: 'no' },
-    { status: undefined, reading: false, applied: undefined, inPlace: 'unknown' },
-    // A save's read is out: the status is from before it.
-    { status: true, reading: true, applied: undefined, inPlace: 'unknown' },
-    { status: false, reading: true, applied: undefined, inPlace: 'unknown' },
-    // Only what the save is known to have done says more.
-    { status: false, reading: true, applied: held('a'), inPlace: 'yes' },
-    { status: true, reading: true, applied: REMOVE, inPlace: 'no' },
-    { status: true, reading: true, applied: null, inPlace: 'unknown' },
-    // Once a newer read has landed, it is the answer.
-    { status: false, reading: false, applied: held('a'), inPlace: 'no' },
-    { status: true, reading: false, applied: REMOVE, inPlace: 'yes' },
-  ] as const)(
-    'status $status, reading $reading, applied $applied.kind: $inPlace',
-    ({ status, reading, applied, inPlace }) => {
-      expect(view({ status, reading, applied }).inPlace).toBe(inPlace)
-    },
-  )
+    { status: true, inPlace: 'yes' },
+    { status: false, inPlace: 'no' },
+    // No status new enough for the settings the page knows of: older, failed or not read yet.
+    { status: undefined, inPlace: 'unknown' },
+  ] as const)('status $status: $inPlace', ({ status, inPlace }) => {
+    expect(view({ status }).inPlace).toBe(inPlace)
+  })
+
+  test('what a save carried never stands in for a status', () => {
+    expect(view({ applied: held('a') }).inPlace).toBe('unknown')
+    expect(view({ applied: REMOVE }).inPlace).toBe('unknown')
+    expect(view({ applied: held('a'), status: false }).inPlace).toBe('no')
+  })
 })
 
 describe('what saving would do', () => {
@@ -70,22 +62,21 @@ describe('what saving would do', () => {
   })
 
   test('a change a save known to have applied carried is no longer pending', () => {
-    expect(view({ draft: held('a'), applied: held('a'), reading: true })).toMatchObject({
+    expect(view({ draft: held('a'), applied: held('a') })).toMatchObject({
       pending: 'none',
       hold: null,
       drafted: 'a',
-      inPlace: 'yes',
     })
-    expect(view({ draft: REMOVE, applied: REMOVE, reading: true }).pending).toBe('none')
+    expect(view({ draft: REMOVE, applied: REMOVE }).pending).toBe('none')
   })
 
-  test('a change made since that save is pending, over what it left in place', () => {
-    expect(view({ draft: held('b'), applied: held('a'), reading: true })).toMatchObject({
+  test('a change made since that save is pending, over what the status says is in place', () => {
+    expect(view({ draft: held('b'), applied: held('a'), status: true })).toMatchObject({
       pending: 'replace',
       drafted: 'b',
     })
-    expect(view({ draft: REMOVE, applied: held('a'), reading: true }).pending).toBe('remove')
-    expect(view({ draft: held('b'), applied: REMOVE, reading: true }).pending).toBe('add')
+    expect(view({ draft: REMOVE, applied: held('a'), status: true }).pending).toBe('remove')
+    expect(view({ draft: held('b'), applied: REMOVE, status: false }).pending).toBe('add')
     expect(view({ draft: held('b'), applied: null, status: true }).pending).toBe('replace')
   })
 
@@ -110,17 +101,26 @@ describe('the card’s button', () => {
     })
   })
 
-  test('waits while a save’s status read is out, whatever the old status said', () => {
-    for (const status of [true, false, undefined]) {
-      expect(credentialButton(view({ status, reading: true }), chatGPT)).toEqual({
-        does: 'wait',
-        reason: 'Reading the sign-in status after the save.',
-      })
+  test('offers nothing while what is in place is unknown, with or without a change drafted', () => {
+    for (const draft of [null, held('a'), REMOVE]) {
+      for (const subject of [chatGPT, claudeKey]) {
+        expect(credentialButton(view({ draft }), subject)).toEqual({
+          does: 'wait',
+          reason: 'Reading the sign-in status.',
+        })
+        expect(credentialButton(view({ draft, failed: true }), subject)).toEqual({
+          does: 'wait',
+          reason: 'The sign-in status couldn’t be read. Check again.',
+        })
+      }
     }
   })
 
-  test('on a host profile says where the credential lives', () => {
+  test('on a host profile says where the credential lives, known or not', () => {
     expect(credentialButton(view({}), { ...claudeKey, host: true })).toEqual({ does: 'host' })
+    expect(credentialButton(view({ failed: true }), { ...claudeKey, host: true })).toEqual({
+      does: 'host',
+    })
   })
 
   test('signs ChatGPT out only when a sign-in is in place and no change is drafted', () => {
@@ -174,36 +174,15 @@ test.each([
   },
 )
 
-describe('a status read that failed after a save', () => {
-  test.each([
-    { confirmed: 'hold', inPlace: 'yes' },
-    { confirmed: 'remove', inPlace: 'no' },
-    { confirmed: undefined, inPlace: 'unknown' },
-  ] as const)(
-    'what the save did still stands: $confirmed is $inPlace',
-    ({ confirmed, inPlace }) => {
-      // The failed read left no status, or an old one: neither is used.
-      for (const status of [undefined, true, false]) {
-        expect(view({ confirmed, status, unread: true }).inPlace).toBe(inPlace)
-      }
-    },
-  )
-
-  test('a sign-in the save put in place is offered for sign-out, not for a second sign-in', () => {
-    const saved = view({ confirmed: 'hold', unread: true })
-    expect(
-      credentialButton(saved, { provider: 'codex', method: 'subscription', host: false }),
-    ).toEqual({ does: 'sign_out' })
-  })
-
-  test('a status read that answers is used again', () => {
-    expect(view({ confirmed: 'hold', status: false }).inPlace).toBe('no')
-  })
+test('with what is in place unknown, a dialog offers no removal, even of a drafted one', () => {
+  expect(removable(view({ draft: held('a') }))).toBe(false)
+  expect(removable(view({ draft: held('a'), failed: true }))).toBe(false)
+  expect(removable(view({ draft: held('a'), status: false }))).toBe(true)
 })
 
 describe('a change a save of unknown outcome carries', () => {
   test('can’t be taken back, on the card or in its dialog', () => {
-    const carried = view({ draft: held('a'), sent: held('a') })
+    const carried = view({ draft: held('a'), sent: held('a'), status: false })
     expect(carried.pending).toBe('add')
     expect(carried.undoable).toBe(false)
     expect(removable(carried)).toBe(false)

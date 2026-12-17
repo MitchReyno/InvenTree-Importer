@@ -12,7 +12,6 @@ import { IntakeRequestError, type agentsClient } from '@invimport/contracts/clie
 import { HistoryChanged } from '#/lifecycle/write-gate'
 import { useMountedRef } from '#/lifecycle/useMountedRef'
 import { newestRevision } from '#/components/settings/newest-revision'
-import { PROVIDERS } from './provider-form'
 import { releaseHold } from '#/components/agents/credential-release'
 import { credentialView, sameCredential, type CredentialView } from './credential-view'
 import {
@@ -33,7 +32,6 @@ import {
   type ChangeKey,
   type CredentialDraft,
   type CredentialKey,
-  METHODS,
   type PageProblem,
   type PageValues,
 } from './page-draft'
@@ -68,30 +66,6 @@ type FrozenSave = {
   values: PageValues
   /** What it changes against the settings it was sent over. */
   changes: readonly ChangeKey[]
-}
-
-/** What this page's confirmed saves last did to each credential, and the revision they left. */
-type OwnCredentials = {
-  at: string
-  did: Partial<Record<CredentialKey, CredentialDraft['kind']>>
-}
-
-/**
- * The record after `sent` was saved as `revision`. Earlier entries stand only when it was sent
- * over the revision they were recorded at: otherwise a save elsewhere came between.
- */
-function ownAfter(before: OwnCredentials | null, sent: FrozenSave, revision: string) {
-  const did = before?.at === sent.request.expected_revision ? { ...before.did } : {}
-  for (const provider of PROVIDERS) {
-    for (const method of METHODS) {
-      const carried = sent.values.credentials[provider][method]
-      if (carried) {
-        did[credentialKey(provider, method)] = carried.kind
-      }
-    }
-  }
-
-  return { at: revision, did }
 }
 
 /** What one send of a save established. */
@@ -166,14 +140,16 @@ function refusal(caught: unknown, resend: boolean): Sent {
   return !resend && ATTEMPT_REFUSED.has(caught.code) ? { kind: 'refused' } : { kind: 'unconfirmed' }
 }
 
-/** A credential as the last status read has it. */
+/** The agent VM's credential status, as its last read has it. */
 export type CredentialStatus = {
-  /** Whether one is in use; undefined until the agent VM has said. */
-  inPlace: boolean | undefined
-  /** A save changed the provider's credentials and its status read is still out. */
+  /** The agent-settings revision the read's credentials are at least as new as, if it gave one. */
+  revision: string | undefined
+  /** The last read failed. */
+  failed: boolean
+  /** A read that will answer for the newest settings is already out. */
   reading: boolean
-  /** No status read since such a save has answered: one is out, or the last one failed. */
-  unread: boolean
+  /** Whether a sign-in method's credential is in use; undefined until the agent VM has said. */
+  inPlace: (provider: AgentProviderId, method: AgentCredentialMethod) => boolean | undefined
 }
 
 type Options = {
@@ -182,15 +158,14 @@ type Options = {
   loaded: AgentSettingsDto
   /** Whether each sign-in method's credential is in place, as far as the agent VM has said. */
   presence: CredentialFacts['presence']
-  /** What the agent VM's status says of a sign-in method's credential. */
-  credentialStatus: (provider: AgentProviderId, method: AgentCredentialMethod) => CredentialStatus
+  /** What the agent VM's status says of the credentials in use. */
+  credentialStatus: CredentialStatus
+  /** The status is older than the settings the page knows of: it is read again. */
+  onStatusBehind: () => void
   /** Publishes settings a save or read confirmed to the shared read. */
   publish: (settings: AgentSettingsDto) => void
-  /**
-   * A save was confirmed, or may have applied; `changes` names what it changed and `revision` the
-   * settings it is known to have produced.
-   */
-  onSaved: (changes: readonly ChangeKey[], revision: string | null) => void
+  /** A save was confirmed, or may have applied; `changes` names what it changed. */
+  onSaved: (changes: readonly ChangeKey[]) => void
   /** A save applied after the page was left: the settings any page now shows are read again. */
   onSavedAfterLeaving: () => void
   /** Reports unsaved changes to the navigation guard, with how leaving asks about them. */
@@ -207,6 +182,7 @@ export function useAgentsPage({
   loaded,
   presence,
   credentialStatus,
+  onStatusBehind,
   publish,
   onSaved,
   onSavedAfterLeaving,
@@ -239,9 +215,6 @@ export function useAgentsPage({
   // left is missing.
   const [appliedAt, setAppliedAt] = useState<string | null>(null)
   const appliedUnread = appliedAt !== null
-  // What this page's confirmed saves last did to each credential, as of the revision they left.
-  // It stands only while that is the newest revision known: a save elsewhere may have undone it.
-  const [ownCredentials, setOwnCredentials] = useState<OwnCredentials | null>(null)
   // The navigation waiting on the leave prompt, so a save that settles everything can let it go.
   const departure = useRef<((answer: true | 'stay') => void) | null>(null)
   // Holds a later edit dropped while an unsettled save still names them.
@@ -263,22 +236,41 @@ export function useAgentsPage({
   const changes =
     appliedUnread && frozen ? pageChangesAfter(values, frozen.values) : pageChanges(values, saved)
 
+  // The newest settings revision the page knows of: the one it shows, or the one a save known
+  // to have applied produced. A status stamped below it says nothing of what is in use now.
+  const shownRevision = newestRevision(base, loaded).revision
+  const neededRevision =
+    appliedAt !== null && BigInt(appliedAt) > BigInt(shownRevision) ? appliedAt : shownRevision
+  const statusRevision = credentialStatus.revision
+  const statusBehind =
+    statusRevision !== undefined && BigInt(statusRevision) < BigInt(neededRevision)
+  const statusReading = credentialStatus.reading
+  const askedFor = useRef<string | null>(null)
+  const latestStatus = useRef(onStatusBehind)
+  useEffect(() => {
+    latestStatus.current = onStatusBehind
+  })
+  // Syncs the agent VM's status read with the server's settings: a status older than the settings
+  // is read again, once for each revision, unless a read that will answer for it is already out.
+  useEffect(() => {
+    if (!statusBehind || statusReading || askedFor.current === neededRevision) {
+      return
+    }
+    askedFor.current = neededRevision
+    latestStatus.current()
+  }, [statusBehind, statusReading, neededRevision])
+
   /** The one view of a credential that the card, its dialogs and the leave prompt all show. */
   function credential(provider: AgentProviderId, method: AgentCredentialMethod): CredentialView {
-    const { inPlace, reading, unread } = credentialStatus(provider, method)
     const unsettled = frozen ? frozen.values.credentials[provider][method] : null
-    const newest = newestRevision(base, loaded).revision
-    const own = ownCredentials?.at === newest ? ownCredentials.did : undefined
+    const fresh = statusRevision !== undefined && !statusBehind
 
     return credentialView({
       draft: values.credentials[provider][method],
       applied: appliedUnread ? unsettled : undefined,
       sent: appliedUnread ? null : unsettled,
-      confirmed: own?.[credentialKey(provider, method)],
-      status: inPlace,
-      reading,
-      // A save known to have applied is unread until its settings are, whatever the status says.
-      unread: unread || appliedUnread,
+      status: fresh ? credentialStatus.inPlace(provider, method) : undefined,
+      failed: credentialStatus.failed,
     })
   }
 
@@ -538,11 +530,8 @@ export function useAgentsPage({
     }
     const kept = { ...current, credentials }
     publish(settings)
-    // Only a save whose own revision is the one read says what is in place now.
-    const proven = revision !== null && settings.revision === revision
-    setOwnCredentials((before) => (proven ? ownAfter(before, sent, revision) : null))
     // TODO(#967): on an unconfirmed Reload these are the attempted changes, not what was saved.
-    onSaved(sent.changes, proven ? revision : null)
+    onSaved(sent.changes)
     setAnnounced(confirmed)
     if (confirmed) {
       setSavedTimes((times) => times + 1)
@@ -635,7 +624,7 @@ export function useAgentsPage({
         // The page may be open again, over reads made before the save applied. Its settings are
         // read again, not written: only a read that page saw start opens its forms.
         onSavedAfterLeaving()
-        onSaved(sent.changes, outcome.revision)
+        onSaved(sent.changes)
       }
       if (NOTHING_APPLIED.has(outcome.kind)) {
         // Nothing will use the holds it named.
@@ -658,7 +647,7 @@ export function useAgentsPage({
       setStatus({ kind: outcome.kind })
       if (outcome.kind === 'savedUnread') {
         // The save is known to have applied: what it changed is read now, not at Reload.
-        onSaved(sent.changes, outcome.revision)
+        onSaved(sent.changes)
       }
 
       return

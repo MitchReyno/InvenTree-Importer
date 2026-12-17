@@ -95,6 +95,7 @@ function announceRestore(read: CaptureSnapshotDto) {
 }
 
 const checkedAt = '2026-11-24T05:00:00.000Z'
+const NO_KEY = { state: 'not_saved', version_id: null, saved_at: null, checked_at: null } as const
 
 /** What the agent panes read: saved settings with their models, sign-in status and sessions. */
 function agentRoutes(server: AppServer) {
@@ -103,21 +104,34 @@ function agentRoutes(server: AppServer) {
     authentication: 'subscription',
     model: 'sonnet',
   })
-  return server
-    .on('GET /api/v1/agent-settings', () => settings)
-    .on('GET /api/v1/agents/models', () => builtinModelCatalog(settings))
-    .on('GET /api/v1/agents/provider-status', () => ({
-      claude: { state: 'not_saved', checked_at: checkedAt, last_sign_in_failure: null },
-      codex: {
-        state: 'signed_out',
-        checked_at: checkedAt,
-        refreshing: false,
-        last_sign_in_failure: null,
-      },
-      read_at: checkedAt,
-    }))
-    .on('GET /api/v1/agents/sign-in-failures', () => ({ claude: null, codex: null }))
-    .on('GET /api/v1/agent-sessions', () => sessionList())
+  return (
+    server
+      .on('GET /api/v1/agent-settings', () => settings)
+      .on('GET /api/v1/agents/models', () => builtinModelCatalog(settings))
+      // Asked for them, a VM profile adds its credential records under the settings revision
+      // (`credentialStatus` in intake-server/src/agents/credentials/credential-status.service.ts).
+      .on('GET /api/v1/agents/provider-status', ({ query }) => ({
+        ...(query.get('credentials') === 'true'
+          ? {
+              credentials: {
+                settings_revision: settings.revision,
+                claude: { api_key: NO_KEY },
+                codex: { api_key: NO_KEY },
+              },
+            }
+          : {}),
+        claude: { state: 'not_saved', checked_at: checkedAt, last_sign_in_failure: null },
+        codex: {
+          state: 'signed_out',
+          checked_at: checkedAt,
+          refreshing: false,
+          last_sign_in_failure: null,
+        },
+        read_at: checkedAt,
+      }))
+      .on('GET /api/v1/agents/sign-in-failures', () => ({ claude: null, codex: null }))
+      .on('GET /api/v1/agent-sessions', () => sessionList())
+  )
 }
 
 const sessionPage = `#${batchId}/processing/research/sessions/${H.job}`

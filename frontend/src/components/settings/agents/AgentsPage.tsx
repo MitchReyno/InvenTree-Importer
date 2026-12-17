@@ -1,11 +1,6 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import styled from 'styled-components'
-import type {
-  AgentCredentialMethod,
-  AgentProviderId,
-  AgentSettingsDto,
-  CredentialFacts,
-} from '@invimport/contracts'
+import type { AgentSettingsDto, CredentialFacts } from '@invimport/contracts'
 import type { agentsClient } from '@invimport/contracts/client'
 import { PageStack, VisuallyHidden } from '#/components/ui'
 import { AgentsPageContext } from '#/context'
@@ -25,9 +20,10 @@ type Props = {
   /** The settings read this visit, which an untouched page follows. */
   loaded: AgentSettingsDto
   presence: CredentialFacts['presence']
-  credentialStatus: (provider: AgentProviderId, method: AgentCredentialMethod) => CredentialStatus
+  credentialStatus: CredentialStatus
+  onStatusBehind: () => void
   publish: (settings: AgentSettingsDto) => void
-  onSaved: (changes: readonly ChangeKey[], revision: string | null) => void
+  onSaved: (changes: readonly ChangeKey[]) => void
   onSavedAfterLeaving: () => void
   onDirtyChange: (dirty: boolean, beforeLeave?: BeforeLeave) => void
   /** The page's subsections, which read and write the draft through its context. */

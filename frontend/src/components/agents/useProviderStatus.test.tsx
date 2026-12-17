@@ -516,11 +516,15 @@ const KEY_VERSION = '82000000000040008000000000000002'
  * has no row for either method, which the server answers as `unknown` with no version
  * (`intake-server/src/agents/credentials/credential-status.service.ts`, `project`).
  */
-function statusWithVersions(key: 'saved' | 'refused' | 'unknown' = 'saved'): ProviderStatusDto {
+function statusWithVersions(
+  key: 'saved' | 'refused' | 'unknown' = 'saved',
+  settingsRevision = '7',
+): ProviderStatusDto {
   const none = { state: 'unknown', version_id: null, saved_at: null, checked_at: null } as const
   return {
     ...status('saved'),
     credentials: {
+      settings_revision: settingsRevision,
       claude: {
         subscription: TOKEN_VERSION,
         api_key: {
@@ -552,31 +556,52 @@ test('a refused key says when the VM found it refused', async () => {
   expect(latest.current.keys.claude.refusedAt).toBe(CHECKED_AT)
 })
 
-test('a saved credential stays unread through its failed read, until a read answers', async () => {
-  const failing = deferred<ProviderStatusDto>()
+test('the credentials in use come with the settings revision they were read under', async () => {
   const next = deferred<ProviderStatusDto>()
   const providerStatus = vi
     .fn<(options?: { refresh?: boolean }) => Promise<ProviderStatusDto>>()
-    .mockResolvedValueOnce(statusWithVersions('refused'))
-    .mockReturnValueOnce(failing.promise)
+    .mockResolvedValueOnce(statusWithVersions('saved', '7'))
     .mockReturnValue(next.promise)
   const { latest } = renderStatus(providerStatus)
-  await waitFor(() => expect(latest.current.inPlace.claude.api_key).toBe(true))
-  expect(latest.current.inPlace.claude.unread).toBe(false)
+  await waitFor(() => expect(latest.current.credentials.revision).toBe('7'))
+  expect(latest.current.credentials).toEqual({ revision: '7', failed: false, reading: false })
+
+  // Reading again asks for no new provider check: the server's own records hold the answer.
+  act(() => latest.current.readAgain())
+  await waitFor(() => expect(providerStatus).toHaveBeenCalledTimes(2))
+  expect(providerStatus).toHaveBeenLastCalledWith({ credentials: true })
+  next.resolve(statusWithVersions('saved', '8'))
+  await waitFor(() => expect(latest.current.credentials.revision).toBe('8'))
+})
+
+test('a failed read gives no revision, so nothing old is taken for current', async () => {
+  const providerStatus = vi
+    .fn<(options?: { refresh?: boolean }) => Promise<ProviderStatusDto>>()
+    .mockResolvedValueOnce(statusWithVersions('saved', '7'))
+    .mockRejectedValue(new Error('offline'))
+  const { latest } = renderStatus(providerStatus)
+  await waitFor(() => expect(latest.current.credentials.revision).toBe('7'))
+
+  act(() => latest.current.readAgain())
+  await waitFor(() => expect(latest.current.credentials.failed).toBe(true))
+  expect(latest.current.credentials.revision).toBeUndefined()
+  expect(latest.current.inPlace.claude.api_key).toBeUndefined()
+})
+
+test('a fresh read that is out is reported, so no second read is asked for it', async () => {
+  const fresh = deferred<ProviderStatusDto>()
+  const providerStatus = vi
+    .fn<(options?: { refresh?: boolean }) => Promise<ProviderStatusDto>>()
+    .mockResolvedValueOnce(statusWithVersions('saved', '7'))
+    .mockReturnValue(fresh.promise)
+  const { latest } = renderStatus(providerStatus)
+  await waitFor(() => expect(latest.current.credentials.revision).toBe('7'))
 
   act(() => latest.current.credentialsSaved(['claude']))
-  await waitFor(() => expect(latest.current.inPlace.claude.reading).toBe(true))
-  expect(latest.current.inPlace.claude.unread).toBe(true)
-  failing.reject(new Error('offline'))
-
-  // The failed read ends the wait, and leaves what the status says older than the save.
-  await waitFor(() => expect(latest.current.inPlace.claude.reading).toBe(false))
-  expect(latest.current.inPlace.claude.unread).toBe(true)
-  expect(latest.current.inPlace.codex.unread).toBe(false)
-
-  act(() => void latest.current.checkAgain())
-  next.resolve(statusWithVersions('refused'))
-  await waitFor(() => expect(latest.current.inPlace.claude.unread).toBe(false))
+  await waitFor(() => expect(latest.current.credentials.reading).toBe(true))
+  fresh.resolve(statusWithVersions('saved', '8'))
+  await waitFor(() => expect(latest.current.credentials.reading).toBe(false))
+  expect(latest.current.credentials.revision).toBe('8')
 })
 
 test('a token a dialog just saved says nothing of the key: after a failed read the key waits for the next', async () => {

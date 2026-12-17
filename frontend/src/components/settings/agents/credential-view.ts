@@ -9,14 +9,13 @@ export type CredentialInputs = {
   applied: CredentialDraft | null | undefined
   /** What a save whose outcome is still unknown carries for it, if anything. */
   sent: CredentialDraft | null
-  /** What this page's confirmed saves last did to it, with no change elsewhere known since. */
-  confirmed: CredentialDraft['kind'] | undefined
-  /** Whether the agent VM's status says one is in use; undefined while unread or failed. */
+  /**
+   * Whether the agent VM's status says one is in use. Undefined unless that status is at least as
+   * new as the settings the page knows of: an older one, a failed read and none are all unknown.
+   */
   status: boolean | undefined
-  /** A save changed the provider's credentials and its status read is still out. */
-  reading: boolean
-  /** No status read since such a save has answered: one is out, or the last one failed. */
-  unread: boolean
+  /** The last status read failed. */
+  failed: boolean
 }
 
 /** The one answer every part of the page shows for a credential. */
@@ -24,7 +23,8 @@ export type CredentialView = {
   inPlace: 'yes' | 'no' | 'unknown'
   /** What saving the page would do to it. */
   pending: 'add' | 'replace' | 'remove' | 'none'
-  reading: boolean
+  /** The last status read failed, so nothing is reading what is unknown. */
+  failed: boolean
   /** The checked credential a pending add or replace would put in use. */
   hold: HeldCredential | null
   /** The hold the draft names, pending or already applied: a dialog never releases it. */
@@ -44,20 +44,7 @@ export function sameCredential(one: CredentialDraft | null, other: CredentialDra
   return one.hold.hold_id === other.hold.hold_id
 }
 
-/**
- * Until a status read since the save has answered, the last status is from before it: only what
- * the page's saves are known to have done to this credential says what is in place.
- */
-function inPlace(inputs: CredentialInputs): CredentialView['inPlace'] {
-  const { applied, confirmed, status, unread } = inputs
-  if (unread) {
-    const known = applied?.kind ?? confirmed
-    if (known === 'hold') {
-      return 'yes'
-    }
-
-    return known === 'remove' ? 'no' : 'unknown'
-  }
+function inPlace({ status }: CredentialInputs): CredentialView['inPlace'] {
   if (status === undefined) {
     return 'unknown'
   }
@@ -70,7 +57,7 @@ function inPlace(inputs: CredentialInputs): CredentialView['inPlace'] {
  * the agent VM's status. A change that save carried is no longer pending.
  */
 export function credentialView(inputs: CredentialInputs): CredentialView {
-  const { draft, applied, sent, reading } = inputs
+  const { draft, applied, sent, failed } = inputs
   const carried = applied !== undefined && sameCredential(draft, applied)
   const change = carried ? null : draft
   const now = inPlace(inputs)
@@ -85,7 +72,7 @@ export function credentialView(inputs: CredentialInputs): CredentialView {
   return {
     inPlace: now,
     pending,
-    reading,
+    failed,
     hold,
     drafted: draft?.kind === 'hold' ? draft.hold.hold_id : null,
     undoable: pending !== 'none' && !(sent !== null && sameCredential(draft, sent)),
@@ -122,11 +109,16 @@ export function credentialButton(view: CredentialView, subject: Subject): Creden
   if (subject.host === undefined) {
     return { does: 'wait', reason: 'Waiting for the sign-in status.' }
   }
-  if (view.reading) {
-    return { does: 'wait', reason: 'Reading the sign-in status after the save.' }
-  }
   if (subject.host) {
     return { does: 'host' }
+  }
+  // Unknown is never treated as absent: nothing is offered until a status new enough says.
+  if (view.inPlace === 'unknown') {
+    const reason = view.failed
+      ? 'The sign-in status couldn’t be read. Check again.'
+      : 'Reading the sign-in status.'
+
+    return { does: 'wait', reason }
   }
   // A ChatGPT sign-in in place is signed out before another account signs in.
   const chatGPT = subject.provider === 'codex' && subject.method === 'subscription'
@@ -139,10 +131,14 @@ export function credentialButton(view: CredentialView, subject: Subject): Creden
 
 /**
  * Whether a dialog offers to remove the credential: one in place with no change drafted, or the
- * drafted one while it can still be taken back. A removal already drafted is taken back on the
- * card.
+ * drafted one while it can still be taken back, and neither while what is in place is unknown. A
+ * removal already drafted is taken back on the card.
  */
 export function removable(view: CredentialView) {
+  // An open dialog whose status went stale offers no removal: which one it would be is unknown.
+  if (view.inPlace === 'unknown') {
+    return false
+  }
   if (view.hold !== null) {
     return view.undoable
   }

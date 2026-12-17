@@ -57,7 +57,9 @@ export function CardCredential({ client, provider, host }: Props) {
   const offer = credentialButton(view, { provider, method, host })
   const keeps = offer.does === 'open' && offer.keeps
   const label = LABEL[`${provider}.${method}`][keeps ? 'replace' : 'add']
-  const hostLabel = method === 'api_key' ? 'API key…' : 'Sign-in…'
+  // Says only which credential it is: on a host profile, and while what is in place is unknown.
+  const plainLabel = method === 'api_key' ? 'API key…' : 'Sign-in…'
+  const plain = host === true || offer.does === 'wait'
 
   function press() {
     if (offer.does === 'wait' || host === undefined) {
@@ -108,8 +110,8 @@ export function CardCredential({ client, provider, host }: Props) {
         reasonDisplay="quiet"
         onClick={press}
       >
-        {host === true && hostLabel}
-        {host !== true && (offer.does === 'sign_out' ? 'Sign out' : label)}
+        {plain && plainLabel}
+        {!plain && (offer.does === 'sign_out' ? 'Sign out' : label)}
       </Button>
       {view.undoable && (
         <Button

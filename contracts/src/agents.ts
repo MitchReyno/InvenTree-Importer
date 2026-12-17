@@ -427,7 +427,14 @@ const providerCredentials = object({
   api_key: keyStatus,
 })
 export const ProviderStatus = object({
-  credentials: Type.Optional(object({ claude: providerCredentials, codex: providerCredentials })),
+  credentials: Type.Optional(
+    object({
+      /** The agent-settings revision these credentials are at least as new as. */
+      settings_revision: CursorSequence,
+      claude: providerCredentials,
+      codex: providerCredentials,
+    }),
+  ),
   claude: ClaudeProviderStatus,
   codex: CodexProviderStatus,
   /** When the guest was read; the server reuses a read for a few seconds. */

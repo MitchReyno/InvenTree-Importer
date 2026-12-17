@@ -87,7 +87,8 @@ function codexStatus(now: number) {
 }
 
 /** The read-only status the intake API reports, from the fake VM's state. */
-export function fakeProviderStatus() {
+/** `settingsRevision`: the fixture's saved settings, which the credentials in use belong to. */
+export function fakeProviderStatus(settingsRevision: string) {
   const now = Date.now()
   if (fakeVm.codexCheckEndsAt && now >= fakeVm.codexCheckEndsAt) {
     fakeVm.codexCheckedAt = fakeVm.codexCheckEndsAt
@@ -100,6 +101,7 @@ export function fakeProviderStatus() {
 
   return {
     credentials: {
+      settings_revision: settingsRevision,
       claude: {
         ...subscriptionRecord('claude'),
         api_key: keyStatus(claude.api_key, checkedAt),

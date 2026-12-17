@@ -90,7 +90,7 @@ const agents = {
       fakeCodexCheck()
     }
     await new Promise((resolve) => setTimeout(resolve, 150))
-    return fakeProviderStatus()
+    return fakeProviderStatus(saved.revision)
   },
   ...fakeCredentialCommands,
   ...models,

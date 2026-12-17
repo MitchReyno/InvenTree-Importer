@@ -734,7 +734,11 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
 
 - [x] 18.9 Review round 15, findings 1 and 4: Undo over an unsettled save restores the change that save carries; the start gate waits for the earlier start with no bound of its own.
 
-- [ ] 18.10 Review round 15, findings 2 and 3: tie the credential status to a settings revision (design decision pending with Mitch).
+- [ ] 18.10 Review round 15, findings 2 and 3, by design (Mitch, 2026-12-17; decision 12):
+  - [x] 18.10.1 Contract and server: `credentials.settings_revision` on the provider status, read with the credentials in use in one transaction, revision first. Unit or integration test that a save's credentials never appear under an older revision.
+  - [x] 18.10.2 Browser: gate the status on the revision the page needs; unknown presence waits and is never treated as absent, on the card and in open dialogs; one fresh read per revision. Remove `ownCredentials`, `ownRevisions`, `confirmed` and `unread`.
+  - [x] 18.10.3 Tests: the view table, the page sequence test (its status model stamps a revision and may answer late or fail), page tests for the open-time race and the failed read after returning; fixtures stamp what their settings server holds.
+  - [ ] 18.10.4 Docs, checks, PR body, then review round 16.
 
 ## 19. Read the model list again by hand
 
