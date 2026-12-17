@@ -8,7 +8,7 @@ None.
 
 ## Unexpected challenges
 
-- **2026-12-17T15:40+11:00, planning:** The intake server's unit and policy coverage is 34.5 percent of lines, against 89 to 94 percent in the other four suites. The cause is what is measured, not what is tested: its SQL and route code is run by integration and functional tests, which no coverage run sees yet. A unit floor on that code would have put about 200 data-layer files in debt and pushed later work toward unit tests that fake the database. The design measures those files on unit and integration coverage together, and gives them no floor until the integration tier is measured (task 8).
+- **2026-12-17T15:40+11:00, planning:** The intake server's unit and policy coverage is 34.5 percent of lines, against 89 to 94 percent in the other four suites. The cause is what is measured, not what is tested: its SQL and route code is run by integration and functional tests, which no coverage run sees yet. A unit floor on that code would have put about 200 data-layer files in debt and pushed later work toward unit tests that fake the database. The design leaves those files out of the coverage rule, holds them by their integration tests, and only reports their figures once the integration tier is measured (task 9).
 
 ## Decisions made during implementation
 
@@ -50,9 +50,35 @@ None yet.
   - The rollup passes when the coverage jobs are skipped, so the skipped-jobs fault in #913 would pass it too. Recorded as a risk; not fixed here.
   - Checked and left: a moved function of fewer than three lines counts as new code; a pull request that edits the debt list selects every suite, so a recorded figure meets a measurement before merge.
 
+- **2026-12-17T17:40+11:00, round 2 (GPT-6.2 Sol, `636f0a583`):** ten blocking findings and two minor ones. Round 1's findings 2, 8, 9 and 11 were closed. Six of the ten were further cases of two classes round 1 had already found:
+  - **The debt ratchet (findings 1 and 2).** One listed file could excuse any number of new gaps through `from`, and a file at 8 of 10 lines fell under the floor by deleting a covered line. Shared rule: gaps may move with code and may not be created. The checker cannot tell the two apart from a checked-in figure; it would need the base commit's measurement.
+  - **The rollout (findings 3, 4, 5 and 10).** The static check did not run on a spec-only pull request, the evidence window ran on `main` where the pull-request rules never run, a timeout could leave no result and fail the rollup, and task 7 held steps that could only be done after its own pull request merged. Shared rule: a binding check runs wherever its rule applies, has fresh evidence for that rule, and fails only on a violation it reported.
+  - The other four: class rules that disagreed with real files (6), triggers that refused a worker started by path and missed `contracts`' hand-written transport (7), a unit obligation that pooled coverage could meet with no unit test reaching the file (8), and two missing actions in the flow draft (9).
+
+- **2026-12-17T17:45+11:00, the loop was not converging, and the design changed.** Two rounds found new cases in the same two classes, so the cases were not patched again. Both classes are removed by design:
+  - The checked-in coverage figures, the per-file floor as a gate, the package totals and `from` are gone. Coverage now decides one thing: the lines a pull request writes are run by unit-level tests, over the pull request and over each new file. The gap list holds paths only, and a new file may join it only when most of its code moved out of listed files, which the diff shows. Old code's coverage is not gated; a report lists it for BI-067, and Coveralls and review see a drop.
+  - The static part is its own job on every pull request. The rollup fails only on a reported violation and passes with a note in every other case. Qualifying the rollup happens on pull-request runs and is its own task with its own pull request.
+  - Coverage is measured per level, so "a unit test covers it" is a measurement and not a pooled figure.
+  - Rejected alternative: keep the figures and measure the base commit in the same job. It would double the slowest step of a job that is already close to its deadline under load.
+
+- **2026-12-17T18:05+11:00, impact check of the redesign:**
+  - Readers: `tasks.md` was rewritten (tasks 2, 4, 6, 7, 8 and 9 changed outcome; PR-G is now the qualification, PR-H the integration level; ten tasks). The proposal's scope, reuse reasoning, impact and assumptions, the follow-up's README and both index entries were rewritten to match. Search used: `grep -n "debt\|floor\|task [0-9]"` over the change, the follow-up and the index; every match was read, and the remaining uses of "debt" are the rejected alternative and the index's unrelated entry.
+  - Siblings: the moved-lines definition is now used by two rules (written lines and gap rule 3) and is stated once, in "Written lines are covered".
+  - Order: the static job is required at PR-E, before the rollup exists; the rollup's qualification no longer gates it.
+  - What moved to BI-067: holding old code's coverage, and making the integration-level measures bind. Both are in its README.
+
+- **2026-12-17T18:10+11:00, adversarial pass before round 3:** tried the new rules as someone adding code the cheap way.
+  - A new helper run only by a feature test: fails the written-lines rule, because only the unit level counts.
+  - An empty test beside a new file: the test must import the file, and the file's lines must run at the unit level.
+  - A new file that claims a gap: needs half its lines moved out of listed files of the same kind. A file split off a listed one passes; a new repository beside an untouched listed one does not.
+  - A three-line new file with one uncovered line failed at 67 percent while the same lines in an old file passed the small-change allowance. The allowance now applies to a new file too.
+  - A required check with no run on a stale pull request: the static job has run on every pull request event since PR-B, and task 6 checks each open pull request has a result before the job is required.
+  - Left as stated limits: an effectful `const` is declarations; a deleted test is not gated; the rollup passes when jobs are skipped.
+
 ## Open items
 
 - The drafted core-flow list in the design is for the owner to edit before task 5.
-- Whether `add-test-coverage` task 4 merges while this change is active decides whether task 8 is delivered here or moves to BI-067.
+- Whether `add-test-coverage` task 4 merges while this change is active decides whether task 9 is delivered here or moves to BI-067.
+- Holding old code's coverage, and making the integration-level measures bind, are BI-067's.
 - [#962](https://github.com/MitchReyno/InvenTree-Importer/issues/962): coverage leaves out source a test runs only in a child process, which is why functional tests are held by the flow register and not measured.
 - [#913](https://github.com/MitchReyno/InvenTree-Importer/issues/913): a push and a mark-ready together can skip jobs on a mergeable pull request. The coverage rollup would pass in that case, as the design's risks record.
