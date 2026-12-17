@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import { sessionsSupported } from '#/agents/session/sessions.service.ts'
 import { mediaProfileId } from '#/processing/model.ts'
 import { isSessionProfile } from '#/processing/sessions/session-policy.ts'
@@ -9,10 +8,10 @@ useSystemClock()
 
 describe('agent-sessions-supported', () => {
   test('the session list says whether the configured profile runs agent sessions', () => {
-    assert.equal(sessionsSupported({ profileId: mediaProfileId } as never), false)
-    assert.equal(sessionsSupported({} as never), isSessionProfile(mediaProfileId))
-    assert.equal(sessionsSupported({ profileId: 'synthetic-session/1' } as never), true)
-    assert.equal(sessionsSupported({ profileId: 'native-agent/2' } as never), true)
-    assert.equal(sessionsSupported({ profileId: 'shared-vm-agent/1' } as never), true)
+    assert.strictEqual(sessionsSupported({ profileId: mediaProfileId } as never), false)
+    assert.strictEqual(sessionsSupported({} as never), isSessionProfile(mediaProfileId))
+    assert.strictEqual(sessionsSupported({ profileId: 'synthetic-session/1' } as never), true)
+    assert.strictEqual(sessionsSupported({ profileId: 'native-agent/2' } as never), true)
+    assert.strictEqual(sessionsSupported({ profileId: 'shared-vm-agent/1' } as never), true)
   })
 })

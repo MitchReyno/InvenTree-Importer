@@ -4,8 +4,7 @@ import { useSystemClock } from '#test/support/clocks.ts'
 // what is kept on receipt. The hops' wire behaviour is characterized in shared-vm-turn-end.functional.test.ts.
 // Rows marked `produced` cite the code that sends that error or frame today; `injected` rows are
 // input no current sender produces (a newer or forged peer, or a mutated error).
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import { NativeSessionError } from '#/agents/failures/failure-model.ts'
 import { SessionResumeUnavailable } from '#/agents/session/session-adapters.ts'
 import {
@@ -434,19 +433,19 @@ describe('shared-vm-turn-end-codec', () => {
     const report = (drop: FieldDrop) => drops.push(drop)
 
     // produced: the worker's relayed request (worker-turn.ts)
-    assert.equal(readWorkerFrame({ request: { mcp: '{}' } }, 'claude', report), undefined)
+    assert.strictEqual(readWorkerFrame({ request: { mcp: '{}' } }, 'claude', report), undefined)
     // injected: a newer peer's outcome
-    assert.equal(
+    assert.strictEqual(
       readWorkerFrame({ outcome: 'agent_timeout', cause: 'x' }, 'claude', report),
       undefined,
     )
     // produced: the progress request (native-turn.ts:104), as the guest relays it
-    assert.equal(readFinalFrame({ progress: true }, 'claude', report), undefined)
+    assert.strictEqual(readFinalFrame({ progress: true }, 'claude', report), undefined)
     // injected: `done` as a failure
-    assert.equal(readFinalFrame({ failure: 'done', cause: 'x' }, 'claude', report), undefined)
+    assert.strictEqual(readFinalFrame({ failure: 'done', cause: 'x' }, 'claude', report), undefined)
     // produced: the removal receipt (guest-turn.ts:151); an empty answer is injected
-    assert.equal(readProbeAnswer({ terminalOutcome: 'worker_removed' }, report), undefined)
-    assert.equal(readProbeAnswer({}, report), undefined)
+    assert.strictEqual(readProbeAnswer({ terminalOutcome: 'worker_removed' }, report), undefined)
+    assert.strictEqual(readProbeAnswer({}, report), undefined)
     assert.deepEqual(drops, [])
   })
 
@@ -491,20 +490,20 @@ describe('shared-vm-turn-end-codec', () => {
       dropReporter(),
     )
     assert.deepEqual(end, { outcome: 'agent_turn_failed' })
-    assert.equal(log.lines.length, 1)
-    assert.partialDeepStrictEqual(JSON.parse(log.lines[0]), {
+    assert.strictEqual(log.lines.length, 1)
+    assert.containSubset(JSON.parse(log.lines[0]), {
       level: 'warn',
       event: 'turn_end_field_dropped',
       hop: 'final',
       field: 'cause',
       reason: 'unregistered',
     })
-    assert.equal(log.lines[0].includes('secret-value'), false)
+    assert.strictEqual(log.lines[0].includes('secret-value'), false)
   })
 
   // The refusal with both fields is injected; the others are what the readers return today.
   test('turnEndError rebuilds the error each end stands for', () => {
-    assert.equal(turnEndError({ outcome: 'done' }), undefined)
+    assert.strictEqual(turnEndError({ outcome: 'done' }), undefined)
     assert.ok(turnEndError({ outcome: 'resume_unavailable' }) instanceof SessionResumeUnavailable)
     const failed = turnEndError({
       outcome: 'agent_tool_refused',
@@ -512,13 +511,13 @@ describe('shared-vm-turn-end-codec', () => {
       cause: 'agent_timeout',
     })
     assert.ok(failed instanceof NativeSessionError)
-    assert.equal(failed.code, 'agent_tool_refused')
+    assert.strictEqual(failed.code, 'agent_tool_refused')
     assert.deepEqual(failed.providerError, listed)
     assert.ok(failed.cause instanceof NativeSessionError)
-    assert.equal(failed.cause.code, 'agent_timeout')
+    assert.strictEqual(failed.cause.code, 'agent_timeout')
     const bare = turnEndError({ outcome: 'agent_turn_failed' })
     assert.ok(bare instanceof NativeSessionError)
-    assert.equal(bare.providerError, undefined)
-    assert.equal(bare.cause, undefined)
+    assert.strictEqual(bare.providerError, undefined)
+    assert.strictEqual(bare.cause, undefined)
   })
 })

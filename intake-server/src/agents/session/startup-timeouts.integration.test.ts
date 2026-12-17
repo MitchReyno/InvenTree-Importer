@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
+import { assert, test, describe } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
-import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -99,24 +98,24 @@ describe('startup-timeouts', () => {
     }
 
     for (const expectedTurns of ['1', '2']) {
-      assert.equal(await runWith(fixture, attempt, timesOut), 'queued')
+      assert.strictEqual(await runWith(fixture, attempt, timesOut), 'queued')
       // The guest journalled the turn, so it stays counted and the next one is a new turn.
       assert.deepEqual(await sessionRow(fixture, attempt), {
         session_state: 'queued',
         turn_count: expectedTurns,
         capability: false,
       })
-      assert.equal(await heldSlots(fixture, attempt), 0)
+      assert.strictEqual(await heldSlots(fixture, attempt), 0)
       assert.deepEqual(await failures(fixture, attempt), [])
     }
 
-    assert.equal(await runWith(fixture, attempt, timesOut), 'failed')
+    assert.strictEqual(await runWith(fixture, attempt, timesOut), 'failed')
     assert.deepEqual(turns, ['1', '2', '3'])
     const [failure] = await failures(fixture, attempt)
-    assert.equal(failure.code, 'agent_admission_timeout')
-    assert.equal(failure.category, 'timeout')
+    assert.strictEqual(failure.code, 'agent_admission_timeout')
+    assert.strictEqual(failure.category, 'timeout')
     assert.match(failure.summary, /didn't start in time/)
-    assert.equal(await heldSlots(fixture, attempt), 0)
+    assert.strictEqual(await heldSlots(fixture, attempt), 0)
   })
 
   test('a turn that runs resets the startup timeouts', async (t) => {
@@ -131,16 +130,16 @@ describe('startup-timeouts', () => {
 
     const finishes: SessionDriver = async () => {}
 
-    assert.equal(await runWith(fixture, attempt, timesOut), 'queued')
-    assert.equal(await runWith(fixture, attempt, timesOut), 'queued')
-    assert.equal(await runWith(fixture, attempt, finishes), 'finished')
+    assert.strictEqual(await runWith(fixture, attempt, timesOut), 'queued')
+    assert.strictEqual(await runWith(fixture, attempt, timesOut), 'queued')
+    assert.strictEqual(await runWith(fixture, attempt, finishes), 'finished')
     // Woken again with a new item, it gets two more retries.
     await fixture.db.pool.query(
       "UPDATE agent_session SET session_state='queued' WHERE attempt_id=$1",
       [attempt],
     )
-    assert.equal(await runWith(fixture, attempt, timesOut), 'queued')
-    assert.equal(await runWith(fixture, attempt, timesOut), 'queued')
+    assert.strictEqual(await runWith(fixture, attempt, timesOut), 'queued')
+    assert.strictEqual(await runWith(fixture, attempt, timesOut), 'queued')
     assert.deepEqual(await failures(fixture, attempt), [])
   })
 
@@ -165,10 +164,10 @@ describe('startup-timeouts', () => {
         claimSessionSlot(client, fixture.config, attemptId, () => capacity),
       )
 
-    assert.equal(await claim(first.attempt, 1), true)
+    assert.strictEqual(await claim(first.attempt, 1), true)
     // Sessions at once allows three, but the VM holds one.
-    assert.equal(await claim(second.attempt, 1), false)
-    assert.equal(await claim(second.attempt, 2), true)
+    assert.strictEqual(await claim(second.attempt, 1), false)
+    assert.strictEqual(await claim(second.attempt, 2), true)
   })
 
   test('a turn that started and was interrupted resets the startup timeouts', async (t) => {
@@ -181,8 +180,8 @@ describe('startup-timeouts', () => {
       throw guestAdmissionTimeout()
     }
 
-    assert.equal(await runWith(fixture, session.attempt, timesOut), 'queued')
-    assert.equal(await runWith(fixture, session.attempt, timesOut), 'queued')
+    assert.strictEqual(await runWith(fixture, session.attempt, timesOut), 'queued')
+    assert.strictEqual(await runWith(fixture, session.attempt, timesOut), 'queued')
     // The next turn starts, and a restart confirms it gone and interrupts it.
     await fixture.db.pool.query(
       "UPDATE agent_session SET session_state='running' WHERE attempt_id=$1",
@@ -200,7 +199,7 @@ describe('startup-timeouts', () => {
       "UPDATE agent_session SET session_state='queued' WHERE attempt_id=$1",
       [session.attempt],
     )
-    assert.equal(await runWith(fixture, session.attempt, timesOut), 'queued')
+    assert.strictEqual(await runWith(fixture, session.attempt, timesOut), 'queued')
   })
 
   test('a first turn requeued after a startup timeout still runs when its inbox was withdrawn', async (t) => {
@@ -210,7 +209,7 @@ describe('startup-timeouts', () => {
     const session = await lotSession(fixture, capture, capture.packetA, { state: 'queued' })
     let opened = 0
 
-    assert.equal(
+    assert.strictEqual(
       await runWith(fixture, session.attempt, async () => {
         throw guestAdmissionTimeout()
       }),
@@ -230,8 +229,8 @@ describe('startup-timeouts', () => {
       opened++
     })
     // The provider never had the opening, so the retry delivers it.
-    assert.equal(opened, 1)
-    assert.equal(state, 'finished')
+    assert.strictEqual(opened, 1)
+    assert.strictEqual(state, 'finished')
   })
 
   test('a claim waiting for the slot lock reads the VM capacity once it has the lock', async (t) => {
@@ -250,7 +249,7 @@ describe('startup-timeouts', () => {
     const first = await lotSession(fixture, capture, capture.packetA, { state: 'queued' })
     const second = await lotSession(fixture, capture, capture.packetB, { state: 'queued' })
     let capacity = 3
-    assert.equal(
+    assert.strictEqual(
       await transaction(fixture.runner.pool, (client) =>
         claimSessionSlot(client, fixture.config, first.attempt, () => capacity),
       ),
@@ -271,7 +270,7 @@ describe('startup-timeouts', () => {
     await holder.query('COMMIT')
     // Released before the fixture is disposed, which waits for its checked-out connections.
     holder.release()
-    assert.equal(await waiting, false)
+    assert.strictEqual(await waiting, false)
   })
 
   test('an established session whose retry lost its only wake item goes back to idle', async (t) => {
@@ -281,7 +280,7 @@ describe('startup-timeouts', () => {
     const session = await lotSession(fixture, capture, capture.packetA, { state: 'queued' })
     let opened = 0
 
-    assert.equal(
+    assert.strictEqual(
       await runWith(fixture, session.attempt, async () => {
         throw guestAdmissionTimeout()
       }),
@@ -308,13 +307,13 @@ describe('startup-timeouts', () => {
     const state = await runWith(fixture, session.attempt, async () => {
       opened++
     })
-    assert.equal(opened, 0)
-    assert.equal(state, 'finished')
+    assert.strictEqual(opened, 0)
+    assert.strictEqual(state, 'finished')
     const row = await fixture.db.pool.query<{ startup_timeouts: number }>(
       'SELECT startup_timeouts FROM agent_session WHERE attempt_id=$1',
       [session.attempt],
     )
-    assert.equal(row.rows[0].startup_timeouts, 0)
+    assert.strictEqual(row.rows[0].startup_timeouts, 0)
   })
 
   test('a session cancelled after its CLI timed out settles as cancelled, without a timeout', async (t) => {
@@ -331,8 +330,8 @@ describe('startup-timeouts', () => {
       throw guestAdmissionTimeout()
     })
 
-    assert.equal(state, 'cancelled')
+    assert.strictEqual(state, 'cancelled')
     assert.deepEqual(await failures(fixture, session.attempt), [])
-    assert.equal(await heldSlots(fixture, session.attempt), 0)
+    assert.strictEqual(await heldSlots(fixture, session.attempt), 0)
   })
 })

@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import { NativeSessionError } from '#/agents/failures/failure-model.ts'
 import { ClaudeEndedBeforeAdmission } from '#/agents/session/claude-session-admission.ts'
 import { cliEndedBeforeInit } from '#/agents/session/session-adapters.ts'
@@ -10,9 +9,9 @@ useSystemClock()
 describe('session-resume-ended', () => {
   test('every form a CLI ending before init can take is recognised', () => {
     // The result frame read in admission, the exit seen first, and a write the exit beat.
-    assert.equal(cliEndedBeforeInit(new ClaudeEndedBeforeAdmission()), true)
-    assert.equal(cliEndedBeforeInit(new NativeSessionError('agent_process_failed')), true)
-    assert.equal(cliEndedBeforeInit(new NativeSessionError('agent_input_closed')), true)
+    assert.strictEqual(cliEndedBeforeInit(new ClaudeEndedBeforeAdmission()), true)
+    assert.strictEqual(cliEndedBeforeInit(new NativeSessionError('agent_process_failed')), true)
+    assert.strictEqual(cliEndedBeforeInit(new NativeSessionError('agent_input_closed')), true)
   })
 
   test('a refusal or a memory kill before init is not taken for an ended CLI', () => {
@@ -23,8 +22,8 @@ describe('session-resume-ended', () => {
       'agent_memory_exhausted',
       'agent_admission_timeout',
     ]) {
-      assert.equal(cliEndedBeforeInit(new NativeSessionError(code)), false, code)
+      assert.strictEqual(cliEndedBeforeInit(new NativeSessionError(code)), false, code)
     }
-    assert.equal(cliEndedBeforeInit(new Error('agent_process_failed')), false)
+    assert.strictEqual(cliEndedBeforeInit(new Error('agent_process_failed')), false)
   })
 })

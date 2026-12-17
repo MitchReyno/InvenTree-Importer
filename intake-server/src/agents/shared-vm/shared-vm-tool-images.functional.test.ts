@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import assert from 'node:assert/strict'
-import { test, describe } from 'vitest'
+import { assert, expect, test, describe } from 'vitest'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
 import { mkdtemp, readFile, readdir, rm, stat } from 'node:fs/promises'
@@ -88,14 +87,18 @@ describe('shared-vm-tool-images', () => {
     }
     assert.deepEqual(evidenceRequest(toolCall(2, 'fetch_evidence')), { id: 2, kind: 'fetch' })
     for (const name of ['read_guide', 'propose_images', 'read_batch']) {
-      assert.equal(evidenceRequest(toolCall(3, name)), undefined, name)
+      assert.strictEqual(evidenceRequest(toolCall(3, name)), undefined, name)
     }
     const notification = JSON.stringify({
       jsonrpc: '2.0',
       method: 'tools/call',
       params: { name: 'inspect_region' },
     })
-    assert.equal(evidenceRequest(notification), undefined, 'a call without an id is not a request')
+    assert.strictEqual(
+      evidenceRequest(notification),
+      undefined,
+      'a call without an id is not a request',
+    )
   })
 
   test('a grid and a logo sheet are staged as files in file delivery', async (t) => {
@@ -109,21 +112,21 @@ describe('shared-vm-tool-images', () => {
         await stageToolImage(id, toolImageReply(id, fields, image), directory, 'file'),
       ).result
       const [file] = staged.structuredContent.local_files
-      assert.equal(staged.structuredContent.local_files.length, 1)
-      assert.equal(file.sha256, sha256Hex(image.bytes))
-      assert.equal(file.media_type, image.mediaType)
-      assert.equal(file.byte_length, image.bytes.length)
+      assert.strictEqual(staged.structuredContent.local_files.length, 1)
+      assert.strictEqual(file.sha256, sha256Hex(image.bytes))
+      assert.strictEqual(file.media_type, image.mediaType)
+      assert.strictEqual(file.byte_length, image.bytes.length)
       assert.deepEqual(await readFile(file.path), image.bytes)
-      assert.equal((await stat(file.path)).mode & 0o777, 0o600)
+      assert.strictEqual((await stat(file.path)).mode & 0o777, 0o600)
       // The tool's own fields and the image description reach the agent unchanged.
       for (const [key, value] of Object.entries(fields)) {
         assert.deepEqual(staged.structuredContent[key], value)
       }
-      assert.equal(staged.structuredContent.images[0].sha256, sha256Hex(image.bytes))
-      assert.equal(staged.structuredContent.source, undefined)
+      assert.strictEqual(staged.structuredContent.images[0].sha256, sha256Hex(image.bytes))
+      assert.strictEqual(staged.structuredContent.source, undefined)
       assert.deepEqual(JSON.parse(staged.content[0].text), staged.structuredContent)
-      assert.equal(staged.content.length, 2)
-      assert.equal(staged.content[1].type, 'text')
+      assert.strictEqual(staged.content.length, 2)
+      assert.strictEqual(staged.content[1].type, 'text')
       assert.match(staged.content[1].text, /local_files/)
       assert.match(staged.content[1].text, /no citation/)
       assert.match(staged.content[1].text, /don't load it into a script/)
@@ -176,10 +179,8 @@ describe('shared-vm-tool-images', () => {
       ['another call', toolImageReply(6, gridFields, grid)],
     ]
     for (const [name, body] of refusals) {
-      await assert.rejects(
-        stageToolImage(5, body, directory, 'inline'),
+      await expect(stageToolImage(5, body, directory, 'inline'), name).rejects.toThrow(
         /invalid_tool_image_file/,
-        name,
       )
     }
     assert.deepEqual(await readdir(dir), [], 'a refusal stages no file')
@@ -198,7 +199,7 @@ describe('shared-vm-tool-images', () => {
         isError: true,
       },
     })
-    assert.equal(await stageToolImage(7, refusal, unused, 'file'), refusal)
+    assert.strictEqual(await stageToolImage(7, refusal, unused, 'file'), refusal)
   })
 
   /** One guest-proxy request for `mcp`, answered by `reply`; returns the response and every relay request. */
@@ -230,11 +231,11 @@ describe('shared-vm-tool-images', () => {
       status: 200,
       body: toolImageReply(8, gridFields, grid),
     })
-    assert.equal(status, 200)
+    assert.strictEqual(status, 200)
     const result = JSON.parse(text).result
-    assert.equal(result.structuredContent.local_files[0].sha256, sha256Hex(grid.bytes))
+    assert.strictEqual(result.structuredContent.local_files[0].sha256, sha256Hex(grid.bytes))
     assert.ok(!text.includes(grid.bytes.toString('base64')))
-    assert.equal(requests.length, 1, 'no release acknowledgement follows a tool image')
+    assert.strictEqual(requests.length, 1, 'no release acknowledgement follows a tool image')
   })
 
   test('the guest proxy refuses a tool image reply that carries a release receipt', async () => {
@@ -243,8 +244,8 @@ describe('shared-vm-tool-images', () => {
       body: toolImageReply(9, logoFields, logoSheet),
       releaseId: 'not-for-tool-images',
     })
-    assert.equal(status, 502)
-    assert.equal(requests.length, 1)
+    assert.strictEqual(status, 502)
+    assert.strictEqual(requests.length, 1)
   })
 
   test("the guest proxy leaves an unrelated tool's reply untouched", async () => {
@@ -253,9 +254,9 @@ describe('shared-vm-tool-images', () => {
       status: 200,
       body,
     })
-    assert.equal(status, 200)
-    assert.equal(text, body)
-    assert.equal(requests.length, 1)
+    assert.strictEqual(status, 200)
+    assert.strictEqual(text, body)
+    assert.strictEqual(requests.length, 1)
   })
 
   /** A tool-capable Claude guest's greeting, as the paired supervisor sends it. */
@@ -398,14 +399,14 @@ describe('shared-vm-tool-images', () => {
 
     await frames.send({ mcp: toolCall(11, 'preview_images') })
     const montageReply = await frames.read(guestEvidenceReplyLimit)
-    assert.equal(montageReply.status, 200)
-    assert.equal(montageReply.body, montageBody)
-    assert.equal(montageReply.releaseId, undefined)
-    assert.equal(montageReply.evidenceFormat, undefined)
+    assert.strictEqual(montageReply.status, 200)
+    assert.strictEqual(montageReply.body, montageBody)
+    assert.strictEqual(montageReply.releaseId, undefined)
+    assert.strictEqual(montageReply.evidenceFormat, undefined)
     // A fetched image in the same turn still gets its release envelope.
     await frames.send({ mcp: toolCall(12, 'fetch_evidence', { evidence_id: 'e1' }) })
     const fetchedReply = await frames.read(guestEvidenceReplyLimit)
-    assert.equal(typeof fetchedReply.releaseId, 'string')
+    assert.strictEqual(typeof fetchedReply.releaseId, 'string')
     await frames.send({ done: true })
     await running
     assert.deepEqual(confirmed, [])
@@ -421,9 +422,9 @@ describe('shared-vm-tool-images', () => {
 
     await frames.send({ mcp: toolCall(13, 'fetch_evidence', { evidence_id: 'e1' }) })
     const reply = await frames.read(guestEvidenceReplyLimit)
-    assert.equal(reply.status, 200)
-    assert.equal(reply.body, fetchBody)
-    assert.equal(typeof reply.releaseId, 'string')
+    assert.strictEqual(reply.status, 200)
+    assert.strictEqual(reply.body, fetchBody)
+    assert.strictEqual(typeof reply.releaseId, 'string')
     await frames.send({ done: true })
     await running
   })
@@ -439,14 +440,17 @@ describe('shared-vm-tool-images', () => {
     )
 
     // TODO(#441): the turn should fail with the frame limit as its code, not an unconfirmed reap.
-    const refused = assert.rejects(running, (error: Error) => {
-      assert.match(error.message, /research_reap_unconfirmed/)
-      assert.match(String(error.cause), /frame/i)
-      return true
-    })
+    const refused = expect(running).rejects.toSatisfy(
+      (value) =>
+        ((error: Error) => {
+          assert.match(error.message, /research_reap_unconfirmed/)
+          assert.match(String(error.cause), /frame/i)
+          return true
+        })(value) === true,
+    )
 
     await frames.send({ mcp: toolCall(14, 'fetch_evidence', { evidence_id: 'e1' }) })
-    await assert.rejects(frames.read(guestEvidenceReplyLimit), /runner_disconnected/)
+    await expect(frames.read(guestEvidenceReplyLimit)).rejects.toThrow(/runner_disconnected/)
     await refused
   })
 })

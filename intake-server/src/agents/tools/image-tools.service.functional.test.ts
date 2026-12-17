@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe, vi } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe, vi } from 'vitest'
 import { createHash, randomUUID } from 'node:crypto'
 import sharp from 'sharp'
 import type { MediaLitViewRecipeDto } from '@invimport/contracts'
@@ -109,7 +108,7 @@ describe('image-tools', () => {
         version_id: source.id,
       }),
     )
-    assert.equal(shown.ok, true, JSON.stringify(shown))
+    assert.strictEqual(shown.ok, true, JSON.stringify(shown))
     await recordPhotoRelease(batch.fixture.runner.pool, attempt, String(shown.view_seq))
     return shown.source!
   }
@@ -163,14 +162,14 @@ describe('image-tools', () => {
       preview_width: 600,
       boxes: [{ name: 'part', box: { x: 150, y: 80, width: 120, height: 120 } }],
     })
-    assert.equal(grid.result.ok, true, JSON.stringify(grid.result))
+    assert.strictEqual(grid.result.ok, true, JSON.stringify(grid.result))
     const gridResult = grid.result as Result
     assert.deepEqual(gridResult.grid!.region, { x: 100, y: 50, width: 300, height: 200 })
-    assert.equal(gridResult.grid!.boxes[0].name, 'part')
-    assert.equal(grid.images?.length, 1)
+    assert.strictEqual(gridResult.grid!.boxes[0].name, 'part')
+    assert.strictEqual(grid.images?.length, 1)
     const gridBytes = Buffer.from(grid.images![0].base64, 'base64')
-    assert.equal(gridResult.images![0].sha256, sha256Hex(gridBytes))
-    assert.equal((await sharp(gridBytes).metadata()).width, gridResult.images![0].width)
+    assert.strictEqual(gridResult.images![0].sha256, sha256Hex(gridBytes))
+    assert.strictEqual((await sharp(gridBytes).metadata()).width, gridResult.images![0].width)
 
     const preview = await session.preview_images(imager, {
       crops: [
@@ -185,7 +184,7 @@ describe('image-tools', () => {
         },
       ],
     })
-    assert.equal(preview.result.ok, true, JSON.stringify(preview.result))
+    assert.strictEqual(preview.result.ok, true, JSON.stringify(preview.result))
     const crops = (preview.result as Result).crops!
     assert.deepEqual(
       crops.map((crop) => [crop.label, crop.state]),
@@ -194,7 +193,7 @@ describe('image-tools', () => {
         ['bag', 'rendered'],
       ],
     )
-    assert.equal(preview.images?.length, 1)
+    assert.strictEqual(preview.images?.length, 1)
 
     // Research matches logos but has no grid, preview or proposal of images.
     const researcher = await running(batch.fixture, research.attemptId)
@@ -207,13 +206,13 @@ describe('image-tools', () => {
       },
       top: 3,
     })
-    assert.equal(logo.result.ok, true, JSON.stringify(logo.result))
+    assert.strictEqual(logo.result.ok, true, JSON.stringify(logo.result))
     assert.ok(Array.isArray((logo.result as Result).candidates))
-    assert.equal(logo.images?.length, 1)
+    assert.strictEqual(logo.images?.length, 1)
     const refused = await result(
       session.preview_images(researcher, { crops: [{ label: 'x', recipe: recipe(source) }] }),
     )
-    assert.equal(refused.error, 'tool_not_allowed')
+    assert.strictEqual(refused.error, 'tool_not_allowed')
     assert.deepEqual(calls, ['grid', 'preview', 'logo'])
 
     // A run whose image budget is spent gets no image, and the decoder isn't asked again for it.
@@ -224,7 +223,7 @@ describe('image-tools', () => {
       'inline',
     )
     const over = await result(spent.inspect_region(imager, { evidence_id: source.evidence_id }))
-    assert.equal(over.error, 'capacity_reached')
+    assert.strictEqual(over.error, 'capacity_reached')
   })
 
   test('image tools refuse what the session was not given, or a recipe that does not fit', async (t) => {
@@ -238,27 +237,27 @@ describe('image-tools', () => {
     const unknown = await result(
       session.inspect_region(imager, { evidence_id: '00000000-0000-4000-8000-0000000000aa' }),
     )
-    assert.equal(unknown.error, 'source_not_delivered')
+    assert.strictEqual(unknown.error, 'source_not_delivered')
     const outside = await result(
       session.inspect_region(imager, {
         evidence_id: source.evidence_id,
         region: { x: 700, y: 0, width: 100, height: 100 },
       }),
     )
-    assert.equal(outside.error, 'validation_failed')
+    assert.strictEqual(outside.error, 'validation_failed')
     const wrongDigest = await result(
       session.preview_images(imager, {
         crops: [{ label: 'x', recipe: { ...recipe(source), source_digest: 'a'.repeat(64) } }],
       }),
     )
-    assert.equal(wrongDigest.error, 'validation_failed')
-    assert.equal(wrongDigest.issues?.[0].path, '/crops/0/recipe/source_digest')
+    assert.strictEqual(wrongDigest.error, 'validation_failed')
+    assert.strictEqual(wrongDigest.issues?.[0].path, '/crops/0/recipe/source_digest')
     const wrongSize = await result(
       session.preview_images(imager, {
         crops: [{ label: 'x', recipe: { ...recipe(source), page_width: 769 } }],
       }),
     )
-    assert.equal(wrongSize.error, 'validation_failed')
+    assert.strictEqual(wrongSize.error, 'validation_failed')
     const offPage = await result(
       session.preview_images(imager, {
         crops: [
@@ -273,14 +272,14 @@ describe('image-tools', () => {
         ],
       }),
     )
-    assert.equal(offPage.error, 'validation_failed')
+    assert.strictEqual(offPage.error, 'validation_failed')
     assert.deepEqual(calls, [])
 
     // Without the decoder operations the tools are unavailable, not silently empty.
     const without = await result(
       tools(batch).inspect_region(imager, { evidence_id: source.evidence_id }),
     )
-    assert.equal(without.error, 'tool_unavailable')
+    assert.strictEqual(without.error, 'tool_unavailable')
   })
 
   test('a peer may cite a released shared page after its owner leaves, within its own scope', async (t) => {
@@ -292,7 +291,7 @@ describe('image-tools', () => {
     const { fixture, batchId } = batch
     const a = await stageJob(batch, '16 mhz crystal', 'images')
     const b = await stageJob(batch, 'led 0603 red', 'images')
-    assert.equal(a.attemptId, b.attemptId)
+    assert.strictEqual(a.attemptId, b.attemptId)
     const token = await running(fixture, a.attemptId)
     const shared = await photo(batch)
     const session = tools(batch, childImageOperations())
@@ -315,8 +314,8 @@ describe('image-tools', () => {
     const onlyB = await privatePhoto(b.jobId, 'Bag B')
     const source = { evidence_id: shared.evidence_id, version_id: shared.id }
     const invalid = await result(session.fetch_evidence(token, { ...source, page: 0 }))
-    assert.equal(invalid.issues?.[0]?.path, '/page')
-    assert.equal(
+    assert.strictEqual(invalid.issues?.[0]?.path, '/page')
+    assert.strictEqual(
       (await result(session.fetch_evidence(token, { ...onlyA, lot_id: b.lot.id }))).error,
       'source_not_delivered',
     )
@@ -328,7 +327,7 @@ describe('image-tools', () => {
         })),
       }),
     )
-    assert.equal(split.error, 'source_not_delivered')
+    assert.strictEqual(split.error, 'source_not_delivered')
     const privateView = await result(session.fetch_evidence(token, onlyA))
     const sharedView = await result(session.fetch_evidence(token, { ...source, lot_id: a.lot.id }))
     for (const view of [privateView, sharedView]) {
@@ -350,7 +349,7 @@ describe('image-tools', () => {
         }),
       )
     const rejected = await publish(privateView.source)
-    assert.equal(rejected.error, 'source_not_delivered', JSON.stringify(rejected))
+    assert.strictEqual(rejected.error, 'source_not_delivered', JSON.stringify(rejected))
     const published = await publish()
     assert.ok(published.ok, JSON.stringify(published))
   })
@@ -365,7 +364,7 @@ describe('image-tools', () => {
       const { fixture } = batch
       const a = await stageJob(batch, '16 mhz crystal', 'images')
       const b = await stageJob(batch, 'led 0603 red', 'images')
-      assert.equal(a.attemptId, b.attemptId)
+      assert.strictEqual(a.attemptId, b.attemptId)
       const token = await running(fixture, a.attemptId)
       const photoSource = await photo(batch)
       const context = {
@@ -391,8 +390,8 @@ describe('image-tools', () => {
         },
       ]
       const ask = (id: string) => session.ask(token, figureQuestion(id, figures, true))
-      assert.equal((await result(ask(a.lot.id))).error, 'preview_not_ready')
-      assert.equal(
+      assert.strictEqual((await result(ask(a.lot.id))).error, 'preview_not_ready')
+      assert.strictEqual(
         await renderFigureStep(fixture.db.pool, batch.store!, fixture.config, fakeRenderer()),
         'rendered',
       )
@@ -431,15 +430,15 @@ describe('image-tools', () => {
           return bytes
         })
       const withheld = await ask(a.lot.id)
-      assert.equal(readDuringDeparture.mock.calls.length, 1)
-      assert.equal(
+      assert.strictEqual(readDuringDeparture.mock.calls.length, 1)
+      assert.strictEqual(
         (withheld.result as Result).error,
         end === 'departure' ? 'capability_refused' : 'stale',
       )
-      assert.equal(withheld.images?.length ?? 0, 0)
+      assert.strictEqual(withheld.images?.length ?? 0, 0)
       const peer = await ask(b.lot.id)
       assert.ok(peer.result.ok, JSON.stringify(peer.result))
-      assert.equal(peer.images?.length, 1)
+      assert.strictEqual(peer.images?.length, 1)
     })
   }
 
@@ -451,7 +450,7 @@ describe('image-tools', () => {
     })
     const a = await stageJob(batch, '16 mhz crystal', 'images')
     const b = await stageJob(batch, 'led 0603 red', 'images')
-    assert.equal(a.attemptId, b.attemptId)
+    assert.strictEqual(a.attemptId, b.attemptId)
     const token = await running(batch.fixture, a.attemptId)
     const shared = await photo(batch)
     const session = tools(batch, childImageOperations())
@@ -482,7 +481,7 @@ describe('image-tools', () => {
         }),
       )
     const stale = await publish(a.lot.id)
-    assert.equal(stale.error, 'stale', JSON.stringify(stale))
+    assert.strictEqual(stale.error, 'stale', JSON.stringify(stale))
     const peer = await publish(b.lot.id)
     assert.ok(peer.ok, JSON.stringify(peer))
   })
@@ -529,20 +528,20 @@ describe('image-tools', () => {
         },
       }),
     )
-    assert.equal(marked.error, 'validation_failed')
+    assert.strictEqual(marked.error, 'validation_failed')
     const byResearch = await result(
       session.propose_images(await running(fixture, research.attemptId), { proposal }),
     )
-    assert.equal(byResearch.error, 'tool_not_allowed')
+    assert.strictEqual(byResearch.error, 'tool_not_allowed')
     const otherLot = await result(
       session.propose_images(imager, {
         proposal: { ...proposal, subject_id: (await batch.lot('led 0603 red')).id },
       }),
     )
-    assert.equal(otherLot.ok, false)
+    assert.strictEqual(otherLot.ok, false)
 
     const published = await result(session.propose_images(imager, { proposal }))
-    assert.equal(published.ok, true, JSON.stringify(published))
+    assert.strictEqual(published.ok, true, JSON.stringify(published))
     const stored = await fixture.db.pool.query<{
       image_index: number
       purpose: string
@@ -565,9 +564,9 @@ describe('image-tools', () => {
     )
 
     const before = await readImagesReview(fixture.api.pool, fixture.config, batch.batchId)
-    assert.equal(before.proposals.length, 1)
-    assert.equal(before.proposals[0].lot_id, images.lot.id)
-    assert.equal(before.proposals[0].stale, false)
+    assert.strictEqual(before.proposals.length, 1)
+    assert.strictEqual(before.proposals[0].lot_id, images.lot.id)
+    assert.strictEqual(before.proposals[0].stale, false)
     assert.deepEqual(
       before.proposals[0].crops.map((crop) => [crop.index, crop.role, crop.state, crop.flags]),
       [
@@ -603,7 +602,7 @@ describe('image-tools', () => {
       targetContextId: fixture.config.targetContextId,
     }
     for (let step = 0; step < 3; step += 1) {
-      assert.equal(
+      assert.strictEqual(
         await renderFigureStep(fixture.db.pool, batch.store!, binding, render),
         'rendered',
       )
@@ -634,7 +633,7 @@ describe('image-tools', () => {
       batch.batchId,
     )
     const mine = review.proposals.filter((item) => item.lot_id === images.lot.id)
-    assert.equal(mine.length, 1)
+    assert.strictEqual(mine.length, 1)
     assert.deepEqual(
       mine[0].crops.map((crop) => crop.role),
       ['stock_image'],
@@ -683,8 +682,8 @@ describe('image-tools', () => {
     await removePhoto(batch)
     release()
     const output = await call
-    assert.equal((output.result as Result).error, 'media_evidence_removed')
-    assert.equal(output.images, undefined)
+    assert.strictEqual((output.result as Result).error, 'media_evidence_removed')
+    assert.strictEqual(output.images, undefined)
   })
 
   test('propose_images refuses a photo outside the lot now, and a recipe given twice', async (t) => {
@@ -713,8 +712,8 @@ describe('image-tools', () => {
         },
       }),
     )
-    assert.equal(twice.error, 'validation_failed')
-    assert.equal(twice.issues?.[0].path, '/proposal/images/1/recipe')
+    assert.strictEqual(twice.error, 'validation_failed')
+    assert.strictEqual(twice.issues?.[0].path, '/proposal/images/1/recipe')
 
     // A second recipe on the same page is checked too, not only the first to name it.
     const second = await result(
@@ -731,8 +730,8 @@ describe('image-tools', () => {
         },
       }),
     )
-    assert.equal(second.error, 'validation_failed')
-    assert.equal(second.issues?.[0].path, '/proposal/images/1/recipe/page_width')
+    assert.strictEqual(second.error, 'validation_failed')
+    assert.strictEqual(second.issues?.[0].path, '/proposal/images/1/recipe/page_width')
 
     // The photo leaves the lot: its observations move out, so it is no longer in the lot's scope.
     await fixture.db.pool
@@ -753,8 +752,8 @@ describe('image-tools', () => {
         proposal: { ...base, images: [{ role: 'stock_image', recipe: recipe(source) }] },
       }),
     )
-    assert.equal(moved.error, 'source_not_delivered')
-    assert.equal(moved.issues?.[0].rule, 'lot_scope')
+    assert.strictEqual(moved.error, 'source_not_delivered')
+    assert.strictEqual(moved.issues?.[0].rule, 'lot_scope')
   })
 
   test('a spent image budget refuses before the decoder runs', async (t) => {
@@ -771,7 +770,7 @@ describe('image-tools', () => {
     const over = await result(
       spent.inspect_region(imager, { evidence_id: (await photo(batch)).evidence_id }),
     )
-    assert.equal(over.error, 'capacity_reached')
+    assert.strictEqual(over.error, 'capacity_reached')
     assert.deepEqual(calls, [])
 
     const fileCalls: string[] = []
@@ -779,8 +778,8 @@ describe('image-tools', () => {
     const filed = tools(batch, childImageOperations(fileCalls), fileBudget, 'file')
     const evidenceId = (await photo(batch)).evidence_id
     const opened = await result(filed.inspect_region(imager, { evidence_id: evidenceId }))
-    assert.equal(opened.ok, true, JSON.stringify(opened))
-    assert.equal(fileBudget.get(sha256Hex(imager)), 8 * 1024 * 1024)
+    assert.strictEqual(opened.ok, true, JSON.stringify(opened))
+    assert.strictEqual(fileBudget.get(sha256Hex(imager)), 8 * 1024 * 1024)
     assert.deepEqual(fileCalls, ['grid'])
   })
 
@@ -814,20 +813,20 @@ describe('image-tools', () => {
     const uncited = await result(
       session.propose_images(imager, { proposal: proposal([noteSource]) }),
     )
-    assert.equal(uncited.error, 'validation_failed')
-    assert.equal(uncited.issues?.[0].path, '/proposal/images/0/recipe/source_version_id')
+    assert.strictEqual(uncited.error, 'validation_failed')
+    assert.strictEqual(uncited.issues?.[0].path, '/proposal/images/0/recipe/source_version_id')
 
     const published = await result(session.propose_images(imager, { proposal: proposal([cited]) }))
-    assert.equal(published.ok, true, JSON.stringify(published))
+    assert.strictEqual(published.ok, true, JSON.stringify(published))
     await removePhoto(batch)
     const stale = await fixture.db.pool.query<{ reason: string }>(
       'SELECT reason FROM processing_proposal_stale WHERE proposal_id=$1',
       [published.id],
     )
-    assert.equal(stale.rows[0]?.reason, 'evidence_removed')
+    assert.strictEqual(stale.rows[0]?.reason, 'evidence_removed')
     const review = await readImagesReview(fixture.api.pool, fixture.config, batch.batchId)
     const shown = review.proposals.find((item) => item.proposal_id === published.id)!
-    assert.equal(shown.stale, true)
+    assert.strictEqual(shown.stale, true)
     assert.deepEqual(
       shown.crops.map((crop) => crop.state),
       ['removed'],
@@ -848,12 +847,12 @@ describe('image-tools', () => {
         boxes: [{ name: label, box: { x: 0, y: 0, width: 10, height: 10 } }],
       }),
     )
-    assert.equal(grid.error, 'validation_failed')
-    assert.equal(grid.issues?.[0].path, '/boxes/0/name')
+    assert.strictEqual(grid.error, 'validation_failed')
+    assert.strictEqual(grid.issues?.[0].path, '/boxes/0/name')
     const preview = await result(
       session.preview_images(imager, { crops: [{ label, recipe: recipe(source) }] }),
     )
-    assert.equal(preview.error, 'validation_failed')
+    assert.strictEqual(preview.error, 'validation_failed')
     assert.deepEqual(calls, [])
   })
 
@@ -899,14 +898,14 @@ describe('image-tools', () => {
     for (let tries = 0; entered < 2 && tries < 200; tries += 1) {
       await new Promise((resolve) => setTimeout(resolve, 25))
     }
-    assert.equal(entered, 2)
+    assert.strictEqual(entered, 2)
     const readsBefore = reads.length
     const third = await result(session.inspect_region(imager, { evidence_id: source.evidence_id }))
-    assert.equal(third.error, 'capacity_reached')
-    assert.equal(reads.length, readsBefore, 'the refused call read no page')
+    assert.strictEqual(third.error, 'capacity_reached')
+    assert.strictEqual(reads.length, readsBefore, 'the refused call read no page')
     release()
-    assert.equal((await first).result.ok, true)
-    assert.equal((await second).result.ok, true)
+    assert.strictEqual((await first).result.ok, true)
+    assert.strictEqual((await second).result.ok, true)
   })
 
   test('a lot’s newer images/1 reads first, ordered by publication, not by clock', async (t) => {

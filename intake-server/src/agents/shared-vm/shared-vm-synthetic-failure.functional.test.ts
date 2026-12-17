@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import { guestTurn } from '#test/support/guest-turn.ts'
 
 useSystemClock()
@@ -17,19 +16,19 @@ describe('shared-vm-synthetic-failure', () => {
           throw new Error('synthetic_batch_read_failed')
         },
       })
-      assert.equal(ran, 1)
-      assert.equal(
+      assert.strictEqual(ran, 1)
+      assert.strictEqual(
         run.served.status,
         'fulfilled',
         String((run.served as PromiseRejectedResult).reason),
       )
       // The coordinator settles the turn from the guest's final frame instead of waiting on it.
-      assert.equal(
+      assert.strictEqual(
         run.outcome.status,
         'fulfilled',
         String((run.outcome as PromiseRejectedResult).reason),
       )
-      assert.equal((run.outcome as PromiseFulfilledResult<unknown>).value, 'failed')
+      assert.strictEqual((run.outcome as PromiseFulfilledResult<unknown>).value, 'failed')
       assert.match(run.journal, /\nagent_turn_failed\n$/)
     },
   )

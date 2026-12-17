@@ -1,7 +1,6 @@
 import { captureLogs } from '#test/support/logs.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import { checkClaudeToken } from './claude-token-check.ts'
 
 useSystemClock()
@@ -53,8 +52,8 @@ describe('claude-token-check', () => {
     const { fetcher, seen } = scriptedFetch([json(200, modelsPage(ids))])
     const result = await checkClaudeToken(token, { fetcher, signal: AbortSignal.timeout(5000) })
     assert.deepEqual(result, { outcome: 'accepted', modelCount: 14 })
-    assert.equal(seen.length, 1)
-    assert.equal(seen[0]!.url, 'https://api.anthropic.com/v1/models?limit=1000')
+    assert.strictEqual(seen.length, 1)
+    assert.strictEqual(seen[0]!.url, 'https://api.anthropic.com/v1/models?limit=1000')
     assert.deepEqual(seen[0]!.headers, {
       authorization: `Bearer ${token}`,
       'anthropic-version': '2023-06-01',
@@ -68,7 +67,7 @@ describe('claude-token-check', () => {
     ])
     const result = await checkClaudeToken(token, { fetcher, signal: AbortSignal.timeout(5000) })
     assert.deepEqual(result, { outcome: 'accepted', modelCount: 3 })
-    assert.equal(seen[1]!.url, 'https://api.anthropic.com/v1/models?limit=1000&after_id=b')
+    assert.strictEqual(seen[1]!.url, 'https://api.anthropic.com/v1/models?limit=1000&after_id=b')
   })
 
   test('a revoked, malformed or forbidden token is refused', async (t) => {
@@ -87,7 +86,7 @@ describe('claude-token-check', () => {
       )
     }
     // A refusal is the answer, not a failure.
-    assert.equal(log.records.length, 0)
+    assert.strictEqual(log.records.length, 0)
   })
 
   test('with no OAuth refusal recorded, an OAuth-shaped 401 is a refusal too, never a shape-only hold', async () => {
@@ -122,21 +121,21 @@ describe('claude-token-check', () => {
       )
     }
     // Each failure is kept with what caused it.
-    assert.partialDeepStrictEqual(log.records, [
+    assert.containSubset(log.records, [
       { event: 'claude_token_check_unavailable', error: { cause: { message: 'fetch failed' } } },
       { event: 'claude_token_check_unavailable', error: { context: { http_status: 429 } } },
       { event: 'claude_token_check_unavailable', error: { context: { http_status: 500 } } },
       { event: 'claude_token_check_unavailable', error: { context: { http_status: 529 } } },
       { event: 'claude_token_check_unavailable', error: { code: 'malformed' } },
     ])
-    assert.equal(log.records.length, 5)
+    assert.strictEqual(log.records.length, 5)
     // A JSON page that isn't a models list is kept too.
     const { fetcher } = scriptedFetch([json(200, {})])
     assert.deepEqual(
       await checkClaudeToken(token, { fetcher, signal: AbortSignal.timeout(5000) }),
       { outcome: 'unavailable' },
     )
-    assert.partialDeepStrictEqual(log.records[5], {
+    assert.containSubset(log.records[5], {
       event: 'claude_token_check_unavailable',
       error: { code: 'malformed', context: { models_page: 'no_data_list' } },
     })
@@ -162,6 +161,6 @@ describe('claude-token-check', () => {
         },
       )
     }
-    assert.equal(seen.length, 0)
+    assert.strictEqual(seen.length, 0)
   })
 })

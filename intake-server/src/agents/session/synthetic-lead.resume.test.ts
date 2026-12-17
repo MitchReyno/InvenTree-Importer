@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import { mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { createRequire, syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
@@ -110,8 +109,12 @@ describe('synthetic-lead.resume', () => {
         const [lot, , cited] = key.split('@')
         for (const id of cited.split(',')) {
           const observation = observations.find((each) => each?.id === id)
-          assert.equal(observation?.lotId, lot, `cited ${id} is placed in ${lot}`)
-          assert.equal(observation?.published, true, `cited ${id} is settled with its identity`)
+          assert.strictEqual(observation?.lotId, lot, `cited ${id} is placed in ${lot}`)
+          assert.strictEqual(
+            observation?.published,
+            true,
+            `cited ${id} is settled with its identity`,
+          )
         }
         const owned = Object.values(saved.proposalLots ?? {}).includes(lot)
         assert.ok(owned, `the identity of ${lot} is owned`)
@@ -132,8 +135,12 @@ describe('synthetic-lead.resume', () => {
     )
     assert.ok(placed.length, `${at}: readings recorded`)
     for (const observation of placed) {
-      assert.equal(typeof observation.lotId, 'string', `${at}: ${String(observation.id)} placed`)
-      assert.equal(observation.published, true, `${at}: ${String(observation.id)} settled`)
+      assert.strictEqual(
+        typeof observation.lotId,
+        'string',
+        `${at}: ${String(observation.id)} placed`,
+      )
+      assert.strictEqual(observation.published, true, `${at}: ${String(observation.id)} settled`)
     }
     for (const lot of new Set(placed.map((observation) => String(observation.lotId)))) {
       const keys = saved.identityPublished as string[]
@@ -366,7 +373,7 @@ describe('synthetic-lead.resume', () => {
       'identity L1',
       'estimate L1 5',
     ])
-    assert.equal(calls.filter((name) => name === 'propose_lot').length, 2)
+    assert.strictEqual(calls.filter((name) => name === 'propose_lot').length, 2)
     assert.deepEqual(batch.lotCalls, [
       { base: 3, stale: true },
       { base: 4, stale: false },
@@ -566,7 +573,7 @@ describe('synthetic-lead.resume', () => {
         'before save 14 after call 15 propose: +identity L1 with 5',
       ],
     })
-    assert.equal(clean.saves.length, 15)
+    assert.strictEqual(clean.saves.length, 15)
   })
 
   test('a /6 lot states its identity and estimate again from what removal leaves, and its identity after Undo', async () => {
@@ -582,7 +589,7 @@ describe('synthetic-lead.resume', () => {
     // Both relied on the removed reading, so both are stated again from the other one.
     assert.deepEqual(citedBy(waiting), [second])
     assert.deepEqual(estimateFrom(waiting), [second])
-    assert.equal((waiting.pending as string[]).length, 1)
+    assert.strictEqual((waiting.pending as string[]).length, 1)
     // Undo: the identity cites both again; the estimate's reading never changed.
     assertSettled(restored, 'restored')
     assert.deepEqual(citedBy(restored), [`${first},${second}`])
@@ -647,7 +654,7 @@ describe('synthetic-lead.resume', () => {
         'before save 17 after call 29 propose: +identity L1',
       ],
     })
-    assert.equal(clean.saves.length, 19)
+    assert.strictEqual(clean.saves.length, 19)
   })
 
   /** A `/6` estimate proposal, as against an identity. */
@@ -770,7 +777,7 @@ describe('synthetic-lead.resume', () => {
     // Stopped after the refusal, the resumed turn finds the earlier estimate still current, since
     // it relies only on the photo left, so it sends one estimate fewer.
     // The save after call 33 is `forgetRemoved`: the identity and the estimate go together.
-    assert.equal(clean.saves.length, 25)
+    assert.strictEqual(clean.saves.length, 25)
   })
 
   test('items are saved when first read, before any of them is recorded', async () => {
@@ -831,9 +838,9 @@ describe('synthetic-lead.resume', () => {
         { after: async (_save, path) => void saved.push(JSON.parse(await readFile(path, 'utf8'))) },
         () => leadTurn(batch, input, cwd, syntheticLeadTurn),
       )
-      assert.equal(await readFile(checkpointPath(cwd), 'utf8'), settled)
+      assert.strictEqual(await readFile(checkpointPath(cwd), 'utf8'), settled)
       // Once when its photos are examined, and once when its notices are applied.
-      assert.equal(saved.length, 2)
+      assert.strictEqual(saved.length, 2)
     })
   })
 
@@ -866,7 +873,7 @@ describe('synthetic-lead.resume', () => {
       final.examined,
       REFERENCE.map((each) => each.versionId),
     )
-    assert.equal(Object.keys(final.items as object).length, 2)
+    assert.strictEqual(Object.keys(final.items as object).length, 2)
   })
 
   /** Drops `examined`, as a checkpoint from before it was kept. */
@@ -938,7 +945,7 @@ describe('synthetic-lead.resume', () => {
       steps: ['turn', { rewrite: withoutExamined }, 'turn'],
       lead: eager,
     }
-    await assert.rejects(sweep(scenario, WITHOUT_EXAMINED), /the uninterrupted saves/)
+    await expect(sweep(scenario, WITHOUT_EXAMINED)).rejects.toThrow(/the uninterrupted saves/)
   })
 
   test('a checkpoint from before the newer maps gets them empty and keeps its observations', async () => {
@@ -992,7 +999,7 @@ describe('synthetic-lead.resume', () => {
       assert.deepEqual(saved[field], {}, field)
     }
     assert.deepEqual(saved.estimateSent, {})
-    assert.equal(Object.keys(saved.observations as object).length, 3)
+    assert.strictEqual(Object.keys(saved.observations as object).length, 3)
   })
 
   test('readings without their source text are taken as read from it and kept so', async () => {
@@ -1043,7 +1050,7 @@ describe('synthetic-lead.resume', () => {
     )
     assert.deepEqual(writes, [])
     for (const observation of Object.values(saved.observations as Record<string, Reply | null>)) {
-      assert.equal(observation === null || !('readFrom' in observation), true)
+      assert.strictEqual(observation === null || !('readFrom' in observation), true)
     }
   })
 
@@ -1098,9 +1105,9 @@ describe('synthetic-lead.resume', () => {
     assert.deepEqual(writes, [])
     const [, sent] = Object.entries(saved.estimateSent as Record<string, unknown>)[0]
     assert.deepEqual(Object.keys(sent as object).sort(), ['from', 'key'])
-    assert.equal((sent as { key: string }).key, '')
+    assert.strictEqual((sent as { key: string }).key, '')
     for (const field of ['estimateFrom', 'estimateDue', 'estimatePending']) {
-      assert.equal(field in saved, false, field)
+      assert.strictEqual(field in saved, false, field)
     }
   })
 
@@ -1210,7 +1217,7 @@ describe('synthetic-lead.resume', () => {
       ],
     )
     assert.deepEqual(writes, ['identity L1'])
-    assert.equal((saved.identityPublished as string[])[0].split('@').length, 4)
+    assert.strictEqual((saved.identityPublished as string[])[0].split('@').length, 4)
   })
 
   /** Two `/6` identity keys for one lot, as 4c0ca4e3's lead left them; see the fixture's `about`. */
@@ -1227,7 +1234,7 @@ describe('synthetic-lead.resume', () => {
   test("an earlier release's two identity keys for a lot are read by the last, and only its estimate is sent", async () => {
     const scenario = await twoKeysScenario()
     const { checkpoint, batch: captured } = scenario.from!
-    assert.equal((checkpoint.identityPublished as string[]).length, 2)
+    assert.strictEqual((checkpoint.identityPublished as string[]).length, 2)
     const { batch, final } = await runScenario(scenario)
     assert.deepEqual(batch.writes.slice(captured.writes.length), ['estimate L1 5'])
     assertSettled(final, 'upgraded', false)
@@ -1235,7 +1242,7 @@ describe('synthetic-lead.resume', () => {
     // the earlier key stays until the lot's identity is stated again.
     const [, last] = checkpoint.identityPublished as string[]
     assert.deepEqual(final.identityPublished, checkpoint.identityPublished)
-    assert.equal(
+    assert.strictEqual(
       (final.estimateSent as Record<string, { key: string }>)[last.split('@')[0]].key,
       last,
     )

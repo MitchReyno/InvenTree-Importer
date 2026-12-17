@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 // The synthetic lead's sealed and fallback notes, and which readings they let it cite.
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import { createHash, randomUUID } from 'node:crypto'
 import { sha256Hex } from '@invimport/test-kit'
 import { syntheticLeadTurn } from '#/agents/session/synthetic-lead.ts'
@@ -36,15 +35,14 @@ describe('synthetic-lead.notes', () => {
         [EMPTY_BATCH],
         [TOOL_FAILED],
       )
-      await assert.rejects(
-        syntheticLeadTurn(call, leadInput(), cwd, []),
+      await expect(syntheticLeadTurn(call, leadInput(), cwd, [])).rejects.toThrow(
         /synthetic_identity_refused/,
       )
 
       // The replacement attempt seals the corrected note.
       await syntheticLeadTurn(call, leadInput([{ ...PHOTO, note: 'LED 0603 green ×5' }]), cwd, [])
 
-      assert.equal(proposals.length, 0)
+      assert.strictEqual(proposals.length, 0)
       assert.deepEqual((await saved(cwd)).pending, [])
     })
   })
@@ -102,7 +100,7 @@ describe('synthetic-lead.notes', () => {
 
       await syntheticLeadTurn(call, leadInput([padded]), cwd, [])
 
-      assert.equal(proposals.length, 1)
+      assert.strictEqual(proposals.length, 1)
     })
   })
 
@@ -111,10 +109,9 @@ describe('synthetic-lead.notes', () => {
       // The fetched photo still reads as the default label.
       const { call } = scripted([EMPTY_BATCH])
 
-      await assert.rejects(
+      await expect(
         syntheticLeadTurn(call, leadInput([{ ...PHOTO, note: '' }]), cwd, []),
-        /synthetic_lot_version_unread/,
-      )
+      ).rejects.toThrow(/synthetic_lot_version_unread/)
     })
   })
 
@@ -127,16 +124,15 @@ describe('synthetic-lead.notes', () => {
           [],
           { fetchReplies: [FETCHED, FETCHED, { ok: false, error }] },
         )
-        await assert.rejects(
-          syntheticLeadTurn(call, leadInput([PHOTO], 6), cwd, []),
+        await expect(syntheticLeadTurn(call, leadInput([PHOTO], 6), cwd, [])).rejects.toThrow(
           /synthetic_note_unread/,
         )
         assert.deepEqual((await saved(cwd)).pending, [lotId])
 
         await syntheticLeadTurn(call, leadInput([PHOTO], 6), cwd, [])
 
-        assert.equal(proposals.length, 2)
-        assert.equal('quantity' in proposals[1], true)
+        assert.strictEqual(proposals.length, 2)
+        assert.strictEqual('quantity' in proposals[1], true)
       })
     })
   }

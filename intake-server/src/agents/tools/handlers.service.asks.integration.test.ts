@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 // A stage's questions: repeats, replacements and earlier sessions' asks.
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
 import { requeueLot, running } from '#test/support/stage-sessions.ts'
@@ -56,7 +55,7 @@ describe('stage-outputs-asks', () => {
         },
       }),
     )
-    assert.equal(leadCount.ok, true, JSON.stringify(leadCount))
+    assert.strictEqual(leadCount.ok, true, JSON.stringify(leadCount))
     const quantityBefore = (await snapshotOf(fixture, batchId)).lots.find(
       (lot) => lot.id === research.lot.id,
     )!.quantity
@@ -64,7 +63,7 @@ describe('stage-outputs-asks', () => {
     // Research asks about the crystal's quantity, and the operator answers.
     const question = syntheticQuestion(research.lot.id)
     const first = await result(session.ask(researcher, question))
-    assert.equal(first.ok, true, JSON.stringify(first))
+    assert.strictEqual(first.ok, true, JSON.stringify(first))
     const { digest } = await inputOf(fixture, research.attemptId)
     const answered = await fixture.http(`/batches/${batchId}/questions/${first.id}/answers`, {
       schema_version: 'bench-intake-answer/2',
@@ -77,7 +76,7 @@ describe('stage-outputs-asks', () => {
         { step_id: 'packing', value: { kind: 'choice', option_id: 'bag' } },
       ],
     })
-    assert.equal(answered.status, 200, JSON.stringify(answered.value))
+    assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
     // The answer, and the quantity its number step set, from what Capture held to what it holds.
     const toLead = (await revisions(fixture, batch.leadJob)).at(-1)!
     assert.deepEqual(toLead.changes.slice(0, 2), [
@@ -105,13 +104,13 @@ describe('stage-outputs-asks', () => {
 
     // Images asks the same: it gets the answered question and its answer, and nothing is stored.
     const repeat = await result(session.ask(imager, question))
-    assert.equal(repeat.ok, true, JSON.stringify(repeat))
-    assert.equal(repeat.id, first.id)
+    assert.strictEqual(repeat.ok, true, JSON.stringify(repeat))
+    assert.strictEqual(repeat.id, first.id)
     const existing = repeat.existing_question as {
       question: { question_id: string; state: string }
       answer: { steps: { step_id: string; value: string }[] }
     }
-    assert.equal(existing.question.state, 'answered')
+    assert.strictEqual(existing.question.state, 'answered')
     assert.deepEqual(
       existing.answer.steps.map((step) => [step.step_id, step.value]),
       [
@@ -119,7 +118,7 @@ describe('stage-outputs-asks', () => {
         ['packing', 'Loose in a bag'],
       ],
     )
-    assert.equal(await questionCount(), asked)
+    assert.strictEqual(await questionCount(), asked)
 
     // Naming evidence the earlier question didn't cite, or a conflict it didn't name, asks again.
     const photo = (await inputOf(fixture, images.attemptId)).manifest
@@ -135,16 +134,16 @@ describe('stage-outputs-asks', () => {
     const withEvidence = await result(
       session.ask(imager, { ...question, new_evidence: newEvidence }),
     )
-    assert.equal(withEvidence.ok, true)
-    assert.notEqual(withEvidence.id, first.id)
-    assert.equal(withEvidence.existing_question, undefined)
+    assert.strictEqual(withEvidence.ok, true)
+    assert.notStrictEqual(withEvidence.id, first.id)
+    assert.strictEqual(withEvidence.existing_question, undefined)
     const again = await result(session.ask(imager, { ...question, new_evidence: newEvidence }))
-    assert.equal(again.id, withEvidence.id)
+    assert.strictEqual(again.id, withEvidence.id)
     const withConflict = await result(
       session.ask(imager, { ...question, conflict: 'Label count against the reel weight' }),
     )
-    assert.equal(withConflict.existing_question, undefined)
-    assert.equal(await questionCount(), asked + 2)
+    assert.strictEqual(withConflict.existing_question, undefined)
+    assert.strictEqual(await questionCount(), asked + 2)
     // The conflict that let it be asked again is shown to the operator with the question.
     const shownTo = await fixture.db.pool.query<{ spec: { reason: string } }>(
       "SELECT convert_from(spec_bytes,'UTF8')::jsonb AS spec FROM processing_question WHERE id=$1",
@@ -161,14 +160,14 @@ describe('stage-outputs-asks', () => {
         new_evidence: [{ evidence_id: randomUUID(), version_id: randomUUID() }],
       }),
     )
-    assert.equal(unknown.error, 'validation_failed')
+    assert.strictEqual(unknown.error, 'validation_failed')
 
     // A replacing ask with no new evidence is stored, and the open question it replaces closes.
     const ledResearch = await stageJob(batch, 'led 0603 red', 'research')
     const ledSession = await running(fixture, ledResearch.attemptId)
     const ledQuestion = syntheticQuestion(ledResearch.lot.id)
     const open = await result(session.ask(ledSession, ledQuestion))
-    assert.equal((await result(session.ask(ledSession, ledQuestion))).id, open.id)
+    assert.strictEqual((await result(session.ask(ledSession, ledQuestion))).id, open.id)
     // Another overlapping question, which would cover the replacing ask, doesn't swallow it. Its
     // figure of evidence the open question didn't show is new evidence, so it is stored.
     const ledImages = await stageJob(batch, 'led 0603 red', 'images')
@@ -200,17 +199,17 @@ describe('stage-outputs-asks', () => {
     const overlapping = await result(
       session.ask(ledImager, { ...ledQuestion, figures: reelFigure }),
     )
-    assert.equal(overlapping.ok, true, JSON.stringify(overlapping))
-    assert.equal(overlapping.existing_question, undefined)
-    assert.notEqual(overlapping.id, open.id)
+    assert.strictEqual(overlapping.ok, true, JSON.stringify(overlapping))
+    assert.strictEqual(overlapping.existing_question, undefined)
+    assert.notStrictEqual(overlapping.id, open.id)
     const replacing = await result(session.ask(ledSession, { ...ledQuestion, replaces: open.id }))
-    assert.equal(replacing.ok, true, JSON.stringify(replacing))
-    assert.notEqual(replacing.id, open.id)
+    assert.strictEqual(replacing.ok, true, JSON.stringify(replacing))
+    assert.notStrictEqual(replacing.id, open.id)
     const closed = await fixture.db.pool.query<{ state: string }>(
       'SELECT state FROM processing_question WHERE id=$1',
       [open.id],
     )
-    assert.equal(closed.rows[0].state, 'superseded')
+    assert.strictEqual(closed.rows[0].state, 'superseded')
 
     // A preview beside the open question follows the preview rules: it queues its renders and
     // stores nothing, rather than returning the open question.
@@ -238,20 +237,20 @@ describe('stage-outputs-asks', () => {
         ],
       }),
     )
-    assert.equal(preview.existing_question, undefined)
+    assert.strictEqual(preview.existing_question, undefined)
     // With no renderer in this test and no wait, the preview rules answer that it isn't ready.
-    assert.equal(preview.error, 'preview_not_ready')
+    assert.strictEqual(preview.error, 'preview_not_ready')
     const renders = await fixture.db.pool.query(
       "SELECT 1 FROM processing_figure_render WHERE batch_id=$1 AND purpose='preview'",
       [batchId],
     )
     assert.ok(renders.rowCount)
-    assert.equal(await questionCount(), before)
+    assert.strictEqual(await questionCount(), before)
     const published = await result(session.ask(ledImager, ledQuestion))
-    assert.equal(published.id, replacing.id)
+    assert.strictEqual(published.id, replacing.id)
     // A figure of evidence an earlier question already showed brings nothing new.
     const sameFigure = await result(session.ask(ledImager, { ...ledQuestion, figures: reelFigure }))
-    assert.equal(sameFigure.existing_question?.question.question_id, overlapping.id)
+    assert.strictEqual(sameFigure.existing_question?.question.question_id, overlapping.id)
   })
 
   test('an earlier session’s ask is never checked for repeats', async (t) => {
@@ -266,8 +265,8 @@ describe('stage-outputs-asks', () => {
     const second = await result(
       session.ask(await running(batch.fixture, images.attemptId), question),
     )
-    assert.equal(second.ok, true, JSON.stringify(second))
-    assert.notEqual(second.id, first.id)
+    assert.strictEqual(second.ok, true, JSON.stringify(second))
+    assert.notStrictEqual(second.id, first.id)
   })
 
   test('a /7 ask may replace only its own open question, and its conflict must be storable', async (t) => {
@@ -277,7 +276,7 @@ describe('stage-outputs-asks', () => {
     const research = await stageJob(batch, '16 mhz crystal', 'research')
     const question = syntheticQuestion(research.lot.id)
     const first = await result(session.ask(await running(fixture, research.attemptId), question))
-    assert.equal(first.ok, true, JSON.stringify(first))
+    assert.strictEqual(first.ok, true, JSON.stringify(first))
     // A Start fresh or restart's new attempt supersedes the open question; it can't be replaced.
     const { manifest } = await inputOf(fixture, research.attemptId)
     const next = await requeueLot(
@@ -290,17 +289,17 @@ describe('stage-outputs-asks', () => {
     )
     const fresh = await running(fixture, next)
     const replacing = await result(session.ask(fresh, { ...question, replaces: first.id }))
-    assert.equal(replacing.error, 'validation_failed')
+    assert.strictEqual(replacing.error, 'validation_failed')
     assert.deepEqual(
       (replacing.issues ?? []).map((issue) => issue.path),
       ['/replaces'],
     )
     const blank = await result(session.ask(fresh, { ...question, conflict: ' ' }))
-    assert.equal(blank.error, 'validation_failed')
+    assert.strictEqual(blank.error, 'validation_failed')
     const unstorable = await result(
       session.ask(fresh, { ...question, conflict: 'label\u0000weight' }),
     )
-    assert.equal(unstorable.error, 'validation_failed')
+    assert.strictEqual(unstorable.error, 'validation_failed')
     assert.deepEqual(
       (unstorable.issues ?? []).map((issue) => issue.path),
       ['/conflict'],
@@ -309,15 +308,15 @@ describe('stage-outputs-asks', () => {
     const lead = await running(fixture, batch.leadAttempt)
     const led = await batch.lot('led 0603 red')
     const aboutCrystal = await result(session.ask(lead, syntheticQuestion(research.lot.id)))
-    assert.equal(aboutCrystal.ok, true, JSON.stringify(aboutCrystal))
+    assert.strictEqual(aboutCrystal.ok, true, JSON.stringify(aboutCrystal))
     const acrossLots = await result(
       session.ask(lead, { ...syntheticQuestion(led.id), replaces: aboutCrystal.id }),
     )
-    assert.equal(acrossLots.error, 'validation_failed', JSON.stringify(acrossLots))
+    assert.strictEqual(acrossLots.error, 'validation_failed', JSON.stringify(acrossLots))
     assert.match(String(acrossLots.message), /another lot/)
     const sameLot = await result(
       session.ask(lead, { ...syntheticQuestion(research.lot.id), replaces: aboutCrystal.id }),
     )
-    assert.equal(sameLot.ok, true, JSON.stringify(sameLot))
+    assert.strictEqual(sameLot.ok, true, JSON.stringify(sameLot))
   })
 })

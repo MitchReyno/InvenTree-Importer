@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
+import { assert, expect, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
-import assert from 'node:assert/strict'
 import { HISTORY_HEADER, type AgentSettingsUpdateDto } from '@invimport/contracts'
 import { agentsClient, IntakeRequestError } from '@invimport/contracts/client'
 import { processingFixture } from '#test/support/processing.ts'
@@ -53,18 +52,22 @@ describe('settings', () => {
     try {
       const first = update('0', 2)
       const saved = await save(fixture, first)
-      assert.equal(saved.revision, '1')
+      assert.strictEqual(saved.revision, '1')
       const [receipt] = await receipts(fixture)
-      assert.equal(receipt.save_id, first.save_id)
-      assert.equal(receipt.base_revision, '0')
-      assert.equal(receipt.revision, '1')
-      assert.equal(receipt.payload_sha256.length, 32)
+      assert.strictEqual(receipt.save_id, first.save_id)
+      assert.strictEqual(receipt.base_revision, '0')
+      assert.strictEqual(receipt.revision, '1')
+      assert.strictEqual(receipt.payload_sha256.length, 32)
 
-      await assert.rejects(save(fixture, update('0', 4)), { message: 'revision_conflict' })
-      await assert.rejects(save(fixture, { ...update('1'), default_provider: null }), {
-        message: 'invalid_agent_settings',
+      await expect(save(fixture, update('0', 4))).rejects.toMatchObject({
+        message: 'revision_conflict',
       })
-      assert.equal((await receipts(fixture)).length, 1)
+      await expect(save(fixture, { ...update('1'), default_provider: null })).rejects.toMatchObject(
+        {
+          message: 'invalid_agent_settings',
+        },
+      )
+      assert.strictEqual((await receipts(fixture)).length, 1)
     } finally {
       await fixture.dispose()
     }
@@ -78,15 +81,15 @@ describe('settings', () => {
       await save(fixture, mine)
       const replay = { save_id: mine.save_id, revision: '2', replayed: true }
       assert.deepEqual(await save(fixture, mine), replay)
-      assert.equal((await readAgentSettings(fixture.api.pool, fixture.config)).revision, '2')
+      assert.strictEqual((await readAgentSettings(fixture.api.pool, fixture.config)).revision, '2')
 
       // The acknowledgement was lost, and another tab saved after it.
       await save(fixture, update('2', 7))
       assert.deepEqual(await save(fixture, mine), replay)
       const current = await readAgentSettings(fixture.api.pool, fixture.config)
-      assert.equal(current.revision, '3')
-      assert.equal(current.session_concurrency, 7)
-      assert.equal((await receipts(fixture)).length, 3)
+      assert.strictEqual(current.revision, '3')
+      assert.strictEqual(current.session_concurrency, 7)
+      assert.strictEqual((await receipts(fixture)).length, 3)
     } finally {
       await fixture.dispose()
     }
@@ -102,11 +105,13 @@ describe('settings', () => {
         { ...mine, session_concurrency: 6 },
         { ...mine, expected_revision: '2' },
       ]) {
-        await assert.rejects(save(fixture, changed), { message: 'save_receipt_mismatch' })
+        await expect(save(fixture, changed)).rejects.toMatchObject({
+          message: 'save_receipt_mismatch',
+        })
       }
       const current = await readAgentSettings(fixture.api.pool, fixture.config)
-      assert.equal(current.revision, '2')
-      assert.equal(current.session_concurrency, 5)
+      assert.strictEqual(current.revision, '2')
+      assert.strictEqual(current.session_concurrency, 5)
     } finally {
       await fixture.dispose()
     }
@@ -119,13 +124,13 @@ describe('settings', () => {
       const mine = update('1', 6)
       const answers = await Promise.all([save(fixture, mine), save(fixture, mine)])
       const replays = answers.filter((answer) => 'replayed' in answer)
-      assert.equal(replays.length, 1)
+      assert.strictEqual(replays.length, 1)
       assert.deepEqual(
         answers.map((answer) => answer.revision),
         ['2', '2'],
       )
-      assert.equal((await readAgentSettings(fixture.api.pool, fixture.config)).revision, '2')
-      assert.equal((await receipts(fixture)).length, 2)
+      assert.strictEqual((await readAgentSettings(fixture.api.pool, fixture.config)).revision, '2')
+      assert.strictEqual((await receipts(fixture)).length, 2)
     } finally {
       await fixture.dispose()
     }
@@ -136,12 +141,12 @@ describe('settings', () => {
     try {
       const first = update('0', 4)
       const answers = await Promise.all([save(fixture, first), save(fixture, first)])
-      assert.equal(answers.filter((answer) => 'replayed' in answer).length, 1)
+      assert.strictEqual(answers.filter((answer) => 'replayed' in answer).length, 1)
       assert.deepEqual(
         answers.map((answer) => answer.revision),
         ['1', '1'],
       )
-      assert.equal((await receipts(fixture)).length, 1)
+      assert.strictEqual((await receipts(fixture)).length, 1)
     } finally {
       await fixture.dispose()
     }
@@ -157,16 +162,23 @@ describe('settings', () => {
         await save(fixture, next)
       }
       const kept = await receipts(fixture)
-      assert.equal(kept.length, 200)
-      assert.equal(kept[0].revision, '2')
-      assert.equal(await prunedThrough(fixture), '1')
+      assert.strictEqual(kept.length, 200)
+      assert.strictEqual(kept[0].revision, '2')
+      assert.strictEqual(await prunedThrough(fixture), '1')
 
-      await assert.rejects(save(fixture, sent[0]), { message: 'save_outcome_unknown' })
+      await expect(save(fixture, sent[0])).rejects.toMatchObject({
+        message: 'save_outcome_unknown',
+      })
       // A kept receipt still answers, and a save that never applied at or above the watermark is a
       // definite conflict.
-      assert.equal((await save(fixture, sent[1])).revision, '2')
-      await assert.rejects(save(fixture, update('1', 8)), { message: 'revision_conflict' })
-      assert.equal((await readAgentSettings(fixture.api.pool, fixture.config)).revision, '201')
+      assert.strictEqual((await save(fixture, sent[1])).revision, '2')
+      await expect(save(fixture, update('1', 8))).rejects.toMatchObject({
+        message: 'revision_conflict',
+      })
+      assert.strictEqual(
+        (await readAgentSettings(fixture.api.pool, fixture.config)).revision,
+        '201',
+      )
     } finally {
       await fixture.dispose()
     }
@@ -185,9 +197,9 @@ describe('settings', () => {
         (await receipts(fixture)).map((receipt) => receipt.revision),
         ['2'],
       )
-      assert.equal(await prunedThrough(fixture), '1')
-      await assert.rejects(save(fixture, old), { message: 'save_outcome_unknown' })
-      assert.equal((await readAgentSettings(fixture.api.pool, fixture.config)).revision, '2')
+      assert.strictEqual(await prunedThrough(fixture), '1')
+      await expect(save(fixture, old)).rejects.toMatchObject({ message: 'save_outcome_unknown' })
+      assert.strictEqual((await readAgentSettings(fixture.api.pool, fixture.config)).revision, '2')
     } finally {
       await fixture.dispose()
     }
@@ -201,9 +213,9 @@ describe('settings', () => {
       await fixture.db.pool.query(
         `UPDATE agent_settings_save_receipt SET saved_at = now() - interval '8 days'`,
       )
-      await assert.rejects(save(fixture, old), { message: 'save_outcome_unknown' })
+      await expect(save(fixture, old)).rejects.toMatchObject({ message: 'save_outcome_unknown' })
       // The refusal rolls its pruning back; the next save that applies prunes for good.
-      assert.equal((await readAgentSettings(fixture.api.pool, fixture.config)).revision, '1')
+      assert.strictEqual((await readAgentSettings(fixture.api.pool, fixture.config)).revision, '1')
     } finally {
       await fixture.dispose()
     }
@@ -231,7 +243,7 @@ describe('settings', () => {
       )
       await new Promise((done) => setTimeout(done, 3000))
       await holder.query('COMMIT')
-      assert.equal(await outcome, 'save_outcome_unknown')
+      assert.strictEqual(await outcome, 'save_outcome_unknown')
     } finally {
       holder.release()
       await fixture.dispose()
@@ -254,14 +266,17 @@ describe('settings', () => {
         saveAgentSettings(fixture.api.pool, otherScope, shared),
       ])
       const refused = outcomes.filter((outcome) => outcome.status === 'rejected')
-      assert.equal(refused.length, 1)
-      assert.equal((refused[0] as PromiseRejectedResult).reason.message, 'save_receipt_mismatch')
+      assert.strictEqual(refused.length, 1)
+      assert.strictEqual(
+        (refused[0] as PromiseRejectedResult).reason.message,
+        'save_receipt_mismatch',
+      )
       const revisions = [
         (await readAgentSettings(fixture.api.pool, fixture.config)).revision,
         (await readAgentSettings(fixture.api.pool, otherScope)).revision,
       ].sort()
       assert.deepEqual(revisions, ['0', '1'])
-      assert.equal((await receipts(fixture)).length, 1)
+      assert.strictEqual((await receipts(fixture)).length, 1)
     } finally {
       await fixture.dispose()
     }
@@ -276,7 +291,7 @@ describe('settings', () => {
       BEGIN RAISE EXCEPTION 'injected_receipt_failure'; END $$;
       CREATE TRIGGER refuse_receipt BEFORE INSERT ON agent_settings_save_receipt
         FOR EACH ROW EXECUTE FUNCTION refuse_receipt();`)
-      await assert.rejects(
+      await expect(
         save(fixture, {
           ...update('1', 6),
           providers: {
@@ -284,14 +299,13 @@ describe('settings', () => {
             codex: { enabled: true, authentication: 'api_key', default_model: 'gpt-6.1-sol' },
           },
         }),
-        /injected_receipt_failure/,
-      )
+      ).rejects.toThrow(/injected_receipt_failure/)
       const current = await readAgentSettings(fixture.api.pool, fixture.config)
-      assert.equal(current.revision, '1')
-      assert.equal(current.session_concurrency, 2)
-      assert.equal(current.providers.codex.enabled, false)
-      assert.equal((await receipts(fixture)).length, 1)
-      assert.equal(await prunedThrough(fixture), '0')
+      assert.strictEqual(current.revision, '1')
+      assert.strictEqual(current.session_concurrency, 2)
+      assert.strictEqual(current.providers.codex.enabled, false)
+      assert.strictEqual((await receipts(fixture)).length, 1)
+      assert.strictEqual(await prunedThrough(fixture), '0')
     } finally {
       await fixture.dispose()
     }
@@ -316,7 +330,7 @@ describe('settings', () => {
       const first = update('0', 2)
       const saved = await client.saveSettings(first)
       assert.ok(!('replayed' in saved))
-      assert.equal(saved.session_concurrency, 2)
+      assert.strictEqual(saved.session_concurrency, 2)
       assert.deepEqual(await client.saveSettings(first), {
         save_id: first.save_id,
         revision: '1',
@@ -327,18 +341,24 @@ describe('settings', () => {
         `UPDATE agent_settings_save_receipt SET saved_at = now() - interval '8 days'`,
       )
       await client.saveSettings(update('1', 3))
-      await assert.rejects(client.saveSettings(first), (error: unknown) => {
-        assert.ok(error instanceof IntakeRequestError)
-        assert.equal(error.code, 'save_outcome_unknown')
-        assert.equal(error.status, 409)
-        return true
-      })
-      await assert.rejects(client.saveSettings(update('1', 4)), (error: unknown) => {
-        assert.ok(error instanceof IntakeRequestError)
-        assert.equal(error.code, 'revision_conflict')
-        assert.equal(error.status, 412)
-        return true
-      })
+      await expect(client.saveSettings(first)).rejects.toSatisfy(
+        (value) =>
+          ((error: unknown) => {
+            assert.ok(error instanceof IntakeRequestError)
+            assert.strictEqual(error.code, 'save_outcome_unknown')
+            assert.strictEqual(error.status, 409)
+            return true
+          })(value) === true,
+      )
+      await expect(client.saveSettings(update('1', 4))).rejects.toSatisfy(
+        (value) =>
+          ((error: unknown) => {
+            assert.ok(error instanceof IntakeRequestError)
+            assert.strictEqual(error.code, 'revision_conflict')
+            assert.strictEqual(error.status, 412)
+            return true
+          })(value) === true,
+      )
     } finally {
       await fixture.dispose()
     }
@@ -373,7 +393,7 @@ describe('settings', () => {
         `SELECT has_column_privilege($1, 'agent_settings', 'receipts_pruned_through', 'UPDATE') AS granted`,
         [fixture.api.name],
       )
-      assert.equal(watermark.rows[0].granted, true)
+      assert.strictEqual(watermark.rows[0].granted, true)
     } finally {
       await fixture.dispose()
     }

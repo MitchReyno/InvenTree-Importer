@@ -5,8 +5,7 @@ import { useSystemClock } from '#test/support/clocks.ts'
 // and the probe answer. Expected values are written out; none is computed by the code under test.
 // Each fixture row names its source: `produced` cites the code that sends it today, and
 // `injected` marks input no current sender produces (a newer or forged peer, or a mutated error).
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import { once } from 'node:events'
 import { randomUUID } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -542,7 +541,7 @@ describe('shared-vm-turn-end', () => {
     assert.deepEqual(await worker.peer.frame(), { request: { progress: true } })
 
     // Held at the request: the worker has sent nothing more, and its proxy still relays.
-    assert.equal(await viaProxy(worker.port), 'pong')
+    assert.strictEqual(await viaProxy(worker.port), 'pong')
     assert.deepEqual(worker.events, ['frame {"request":{"progress":true}}'])
 
     // The coordinator's reply to progress (coordinator.ts), relayed by the supervisor.
@@ -558,7 +557,7 @@ describe('shared-vm-turn-end', () => {
       'socket end',
       'proxy closed',
     ])
-    await assert.rejects(viaProxy(worker.port), { code: 'ECONNREFUSED' })
+    await expect(viaProxy(worker.port)).rejects.toMatchObject({ code: 'ECONNREFUSED' })
   })
 
   test('the tool worker takes one connection: its listener stops once it has accepted it', async (t) => {
@@ -569,7 +568,7 @@ describe('shared-vm-turn-end', () => {
       await release.promise
     })
     await started.promise
-    await assert.rejects(
+    await expect(
       new Promise((settle, fail) => {
         const second = createConnection(worker.socketPath)
         second.once('connect', () => {
@@ -578,7 +577,11 @@ describe('shared-vm-turn-end', () => {
         })
         second.once('error', fail)
       }),
-      (error: NodeJS.ErrnoException) => ['ENOENT', 'ECONNREFUSED'].includes(error.code ?? ''),
+    ).rejects.toSatisfy(
+      (value) =>
+        ((error: NodeJS.ErrnoException) => ['ENOENT', 'ECONNREFUSED'].includes(error.code ?? ''))(
+          value,
+        ) === true,
     )
     release.resolve()
     assert.deepEqual(await worker.peer.rawFrame(), frameBytes({ outcome: 'done' }))
@@ -641,7 +644,7 @@ describe('shared-vm-turn-end', () => {
       isolated: true,
       runNative: isolatedToolTurnAt(worker.socketPath, worker.credential),
     })
-    assert.equal((await turn.coordinator.frame()).ready, protocol)
+    assert.strictEqual((await turn.coordinator.frame()).ready, protocol)
     // A tool turn's command, as the coordinator sends it (coordinator.ts, `command`).
     turn.coordinator.send({
       protocol,
@@ -716,7 +719,7 @@ describe('shared-vm-turn-end', () => {
         return undefined as never
       },
     })
-    assert.equal((await turn.coordinator.frame()).ready, protocol)
+    assert.strictEqual((await turn.coordinator.frame()).ready, protocol)
     turn.coordinator.send(command)
     if (profile === 'synthetic-session/1') {
       assert.deepEqual(await turn.coordinator.frame(), { started: true })
@@ -729,7 +732,7 @@ describe('shared-vm-turn-end', () => {
 
     const probe = await pairedGuestSocket(t, root)
     const probing = serveGuestTurn(probe.socket, guestOptions(root, route))
-    assert.equal((await probe.coordinator.frame()).ready, protocol)
+    assert.strictEqual((await probe.coordinator.frame()).ready, protocol)
     probe.coordinator.send({ inspectTerminal: command })
     const answer = await probe.coordinator.frame()
     assert.deepEqual(await probe.coordinator.end(), Buffer.alloc(0), 'after the probe answer')
@@ -902,7 +905,7 @@ describe('shared-vm-turn-end', () => {
           })
         },
       })
-      assert.equal((await turn.coordinator.frame()).ready, protocol)
+      assert.strictEqual((await turn.coordinator.frame()).ready, protocol)
       turn.coordinator.send(command)
       const final = await turn.coordinator.frame()
       assert.deepEqual(await turn.coordinator.end(), Buffer.alloc(0), 'after the final frame')
@@ -916,7 +919,7 @@ describe('shared-vm-turn-end', () => {
       cause: 'agent_memory_exhausted',
     })
     assert.deepEqual(await serve(), { failure: 'agent_turn_failed' })
-    assert.equal(runs, 1)
+    assert.strictEqual(runs, 1)
   })
 
   test('both receiving hops keep a Codex provider error for a Codex turn', async (t) => {

@@ -1,9 +1,8 @@
 import { useClock, useSystemClock } from '#test/support/clocks.ts'
 import { systemClock } from '#/time/clock.ts'
 import type { KeyCommand, GuestCommandAnswer } from './credentials/credential-command.ts'
-import { test, describe, vi } from 'vitest'
+import { assert, test, describe, vi } from 'vitest'
 import { testCleanup, type TestHooks } from '@invimport/test-kit'
-import assert from 'node:assert/strict'
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -196,7 +195,7 @@ describe('shared-vm-credential-command', () => {
   }
 
   test('the guest accepts the token shape the contract accepts, and no other', () => {
-    assert.equal(CLAUDE_TOKEN_PATTERN.source, CONTRACT_TOKEN_PATTERN)
+    assert.strictEqual(CLAUDE_TOKEN_PATTERN.source, CONTRACT_TOKEN_PATTERN)
   })
 
   test('a paired token recheck names the held version without promoting or duplicating it', async (t) => {
@@ -241,25 +240,25 @@ describe('shared-vm-credential-command', () => {
 
     const read = await bridge.credentialCommand({ provider: 'claude', action: 'read' }, 2000)
     assert.ok(read.outcome === 'read')
-    assert.equal(read.saved, false)
+    assert.strictEqual(read.saved, false)
 
     const saved = await bridge.credentialCommand(
       { provider: 'claude', action: 'save', revision: read.revision, token },
       2000,
     )
     assert.ok(saved.outcome === 'saved')
-    assert.notEqual(saved.revision, read.revision)
-    assert.equal(saved.revision, await store.revision())
+    assert.notStrictEqual(saved.revision, read.revision)
+    assert.strictEqual(saved.revision, await store.revision())
     assert.ok(!JSON.stringify(saved).includes(token))
     // Later launches read the new token.
-    assert.equal(await store.token(), token)
+    assert.strictEqual(await store.token(), token)
 
     const removed = await bridge.credentialCommand(
       { provider: 'claude', action: 'remove', revision: saved.revision },
       2000,
     )
     assert.ok(removed.outcome === 'removed')
-    assert.equal(await store.token(), undefined)
+    assert.strictEqual(await store.token(), undefined)
   })
 
   test('a save at a stale revision writes nothing and is not success', async (t) => {
@@ -276,7 +275,7 @@ describe('shared-vm-credential-command', () => {
       2000,
     )
     assert.deepEqual(stale, { provider: 'claude', outcome: 'stale' })
-    assert.equal(await store.token(), token)
+    assert.strictEqual(await store.token(), token)
   })
 
   test('a remove the store fails is unavailable: the revision stays and no output names the error', async (t) => {
@@ -305,10 +304,10 @@ describe('shared-vm-credential-command', () => {
 
     assert.deepEqual(failed, { provider: 'claude', outcome: 'unavailable' })
     await chmod(directory, 0o700)
-    assert.equal(await store.revision(), revision)
-    assert.equal(await store.token(), token)
-    assert.equal(output.includes(token), false)
-    assert.equal([...log.lines, ...store.log.lines].join('').includes(token), false)
+    assert.strictEqual(await store.revision(), revision)
+    assert.strictEqual(await store.token(), token)
+    assert.strictEqual(output.includes(token), false)
+    assert.strictEqual([...log.lines, ...store.log.lines].join('').includes(token), false)
 
     // The failed write left nothing open: the same remove now succeeds.
     const removed = await bridge.credentialCommand(
@@ -316,7 +315,7 @@ describe('shared-vm-credential-command', () => {
       2000,
     )
     assert.ok(removed.outcome === 'removed')
-    assert.equal(await store.token(), undefined)
+    assert.strictEqual(await store.token(), undefined)
   })
 
   test('only the paired coordinator gets a command through, and nothing changes otherwise', async (t) => {
@@ -363,7 +362,7 @@ describe('shared-vm-credential-command', () => {
       await relayed.closed
       assert.deepEqual(received, [], 'the guest answered an impostor')
     }
-    assert.equal(await store.token(), undefined)
+    assert.strictEqual(await store.token(), undefined)
   })
 
   test('a current offer between outdated offers does not repeat the route warning', async (t) => {
@@ -379,7 +378,7 @@ describe('shared-vm-credential-command', () => {
     await laneOffer(t, port, 'claude')
     await outdatedOffer()
     const warnings = log.records.filter((record) => record.event === 'vm_lane_outdated')
-    assert.equal(warnings.length, 1)
+    assert.strictEqual(warnings.length, 1)
   })
 
   test('an older or missing guest refuses the change, which changes nothing', async (t) => {
@@ -416,7 +415,7 @@ describe('shared-vm-credential-command', () => {
     })
     // A turn relay's lane decides nothing, either way.
     await laneOffer(t, port, 'codex')
-    assert.equal((await bridge.credentialCommand(command, 2000)).outcome, 'guest_outdated')
+    assert.strictEqual((await bridge.credentialCommand(command, 2000)).outcome, 'guest_outdated')
     await laneOffer(t, port, 'claude')
     assert.deepEqual(await bridge.credentialCommand(claudeList, 2000), {
       provider: 'claude',
@@ -463,7 +462,7 @@ describe('shared-vm-credential-command', () => {
     )
     assert.deepEqual(second, { provider: 'claude', outcome: 'busy' })
     release()
-    assert.equal((await first).outcome, 'read')
+    assert.strictEqual((await first).outcome, 'read')
     await delay(100)
     assert.deepEqual(runs, ['read'])
   })
@@ -490,8 +489,8 @@ describe('shared-vm-credential-command', () => {
     assert.deepEqual(late, { provider: 'claude', outcome: 'timeout' })
     // The guest's work was not cancelled: it saves, and a following read shows the new revision.
     await waitFor(() => finished, 'the guest to finish')
-    assert.equal(await store.token(), token)
-    assert.notEqual(await store.revision(), revision)
+    assert.strictEqual(await store.token(), token)
+    assert.notStrictEqual(await store.revision(), revision)
   })
 
   test('paired Codex rechecks use the named account and respect the refresh interval', async (t) => {
@@ -542,7 +541,7 @@ describe('shared-vm-credential-command', () => {
     assert.deepEqual(homes, [store.path(version_id), store.path(version_id)])
     const missing = 'a'.repeat(32)
     assert.deepEqual(await check(missing), { ...expected, version_id: missing, result: 'missing' })
-    assert.equal((await store.list()).default, null)
+    assert.strictEqual((await store.list()).default, null)
   })
 
   test('a Codex start answers the device code, and a cancel ends that sign-in', async (t) => {
@@ -593,14 +592,14 @@ describe('shared-vm-credential-command', () => {
         codexCommandRunner({ account, store }),
       )
       await relay(t, socketPath, port)
-      assert.equal((await account.action('start'))?.state, 'pending')
+      assert.strictEqual((await account.action('start'))?.state, 'pending')
       const realNow = Date.now
       // Past the 15 minute expiry, before the cleanup timer runs.
       vi.spyOn(Date, 'now').mockImplementation(() => realNow() + 16 * 60_000)
 
       const answer = await bridge.credentialCommand({ provider: 'codex', action }, 5000)
       assert.deepEqual(answer, { provider: 'codex', outcome: 'expired' })
-      assert.equal(calls.filter((call) => call === 'account/login/start').length, 1)
+      assert.strictEqual(calls.filter((call) => call === 'account/login/start').length, 1)
       assert.ok(!calls.includes('account/logout'))
     })
   }
@@ -732,8 +731,8 @@ describe('shared-vm-credential-command', () => {
       assert.match(revision, id, `generation ${generation}`)
       seen.add(revision)
     }
-    assert.equal(seen.size, 4096)
+    assert.strictEqual(seen.size, 4096)
     const state = { epoch: 'a'.repeat(32), generation: 7, default: null }
-    assert.equal(legacyRevision(state), legacyRevision({ ...state }))
+    assert.strictEqual(legacyRevision(state), legacyRevision({ ...state }))
   })
 })

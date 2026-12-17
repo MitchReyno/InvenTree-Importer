@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import { createHash, randomUUID } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
 import { validate, type SessionHistoryDto, type SessionHistoryEntryDto } from '@invimport/contracts'
@@ -56,14 +55,14 @@ describe('session-history', () => {
   async function readHistory(fixture: Fixture, batchId: string, jobId: string, before?: string) {
     const query = before === undefined ? '' : `?before=${encodeURIComponent(before)}`
     const read = await fixture.http(`/batches/${batchId}/processing/${jobId}/history${query}`)
-    assert.equal(read.status, 200, JSON.stringify(read.value))
+    assert.strictEqual(read.status, 200, JSON.stringify(read.value))
     validate('SessionHistory', read.value)
     return read.value as SessionHistoryDto
   }
 
   function details<K extends Entry['details']['kind']>(entry: Entry | undefined, kind: K) {
     assert.ok(entry, `expected a ${kind} entry`)
-    assert.equal(entry.details.kind, kind)
+    assert.strictEqual(entry.details.kind, kind)
     return entry.details as Details<K>
   }
 
@@ -76,7 +75,7 @@ describe('session-history', () => {
     const handlers = sessionHandlers(fixture, deliveredMedia)
     return async (name: keyof typeof handlers, token: string, args: unknown) => {
       const output = await handlers[name](token, args)
-      assert.equal(output.result.ok, true, JSON.stringify(output.result))
+      assert.strictEqual(output.result.ok, true, JSON.stringify(output.result))
       return output.result as {
         ok: true
         id?: string
@@ -185,7 +184,7 @@ describe('session-history', () => {
         expected_revision: revision,
         change: { kind: 'lot', id: diodes, quantity: { mode: 'set', value: '23' } },
       })
-      assert.equal(edited.status, 200, JSON.stringify(edited.value))
+      assert.strictEqual(edited.status, 200, JSON.stringify(edited.value))
       revision = (edited.value as { revision: string }).revision
       // A mixed regroup: the LED moves; the diode, on an operator-edited lot, is only suggested.
       const regrouped = await call('regroup', token, {
@@ -213,7 +212,7 @@ describe('session-history', () => {
         WHERE lot_id=$1 AND evidence_observation_id=$2 AND status='suggested'`,
         [packetB, extra],
       )
-      assert.equal(extraSuggestions.rowCount, 1)
+      assert.strictEqual(extraSuggestions.rowCount, 1)
       await proposeLot({ lot_id: packetB, observation_ids: [front] })
       // A reason PostgreSQL can't store, with a NUL or an unpaired surrogate, is refused before
       // anything is written.
@@ -232,16 +231,16 @@ describe('session-history', () => {
           observation_ids: [front],
           separation_reason: reason,
         })
-        assert.equal(!unstorable.result.ok && unstorable.result.error, 'validation_failed')
+        assert.strictEqual(!unstorable.result.ok && unstorable.result.error, 'validation_failed')
         assert.deepEqual(
           !unstorable.result.ok && unstorable.result.issues?.map((issue) => issue.path),
           ['/separation_reason'],
         )
-        assert.equal(await outboxCount(), outboxBefore)
+        assert.strictEqual(await outboxCount(), outboxBefore)
         const unchangedBatch = (await fixture.http(`/batches/${batchId}`)).value as {
           revision: string
         }
-        assert.equal(unchangedBatch.revision, revision)
+        assert.strictEqual(unchangedBatch.revision, revision)
       }
       // The first call on the operator-edited diodes lot only suggests.
       await proposeLot({ lot_id: diodes, observation_ids: [back] })
@@ -253,13 +252,13 @@ describe('session-history', () => {
         observation_ids: [back],
       })
       revision = repeated.revision!
-      assert.equal((repeated as { suggested?: boolean }).suggested, true)
+      assert.strictEqual((repeated as { suggested?: boolean }).suggested, true)
       const backSuggestions = await fixture.db.pool.query(
         `SELECT 1 FROM capture_lot_evidence_observation
         WHERE lot_id=$1 AND evidence_observation_id=$2 AND status='suggested'`,
         [diodes, back],
       )
-      assert.equal(backSuggestions.rowCount, 1)
+      assert.strictEqual(backSuggestions.rowCount, 1)
       // A regroup of the same observation onto that suggestion is still only a suggestion.
       const onSuggestion = await call('regroup', token, {
         base_revision: revision,
@@ -315,21 +314,21 @@ describe('session-history', () => {
       })
 
       const history = await readHistory(fixture, batchId, lead.job)
-      assert.equal(history.before, undefined)
+      assert.strictEqual(history.before, undefined)
       const agent = history.entries.filter((entry) => entry.who === 'agent')
       assert.ok(agent.every((entry) => entry.who === 'agent' && entry.attempt === 1))
 
       const observations = entriesOf(history, 'observation')
-      assert.equal(observations.length, 6)
+      assert.strictEqual(observations.length, 6)
       // Both entries for the revised observation show its current values, labelled as such.
       const frontEntries = observations.filter(
         (entry) => details(entry, 'observation').current?.id === front,
       )
-      assert.equal(frontEntries.length, 2)
+      assert.strictEqual(frontEntries.length, 2)
       for (const entry of frontEntries) {
         const current = details(entry, 'observation').current!
         assert.deepEqual(current.readings.markings, ['RC0603 10k 2341'])
-        assert.equal(entry.summary, 'Recorded an observation in Bench bag spill')
+        assert.strictEqual(entry.summary, 'Recorded an observation in Bench bag spill')
         assert.deepEqual(entry.links, [
           {
             kind: 'capture_evidence',
@@ -365,11 +364,11 @@ describe('session-history', () => {
         ],
       )
       const formed = details(packetEntries[4], 'lot')
-      assert.equal(formed.current, true)
-      assert.equal(formed.separation_reason, 'Same MPN as packet A, date code 2407 vs 2341')
+      assert.strictEqual(formed.current, true)
+      assert.strictEqual(formed.separation_reason, 'Same MPN as packet A, date code 2407 vs 2341')
       assert.deepEqual(formed.not_retained, [])
       // A call that gave no reason says so rather than borrowing another call's.
-      assert.equal(details(packetEntries[3], 'lot').separation_reason, null)
+      assert.strictEqual(details(packetEntries[3], 'lot').separation_reason, null)
       assert.deepEqual(details(packetEntries[3], 'lot').not_retained, ['separation_reason'])
       assert.deepEqual(formed.lot!.estimate, {
         quantity: '380',
@@ -390,7 +389,7 @@ describe('session-history', () => {
       ).lot!
       assert.deepEqual(diodeLot.selected_quantity, { mode: 'set', value: '23' })
       assert.deepEqual(diodeLot.estimate, { quantity: '12', basis: 'Twelve visible' })
-      assert.equal(diodeLot.operator_edited, true)
+      assert.strictEqual(diodeLot.operator_edited, true)
 
       const [older, stillSuggested, inPlace, mixed] = entriesOf(history, 'regroup')
       assert.deepEqual(details(stillSuggested, 'regroup').moves, [
@@ -399,19 +398,19 @@ describe('session-history', () => {
       assert.deepEqual(details(inPlace, 'regroup').moves, [
         { observation_id: loose, from_lot_id: diodes, to_lot_id: diodes, outcome: 'unchanged' },
       ])
-      assert.equal(inPlace.summary, '1 already in place')
+      assert.strictEqual(inPlace.summary, '1 already in place')
       const sameLotSuggestions = await fixture.db.pool.query(
         `SELECT 1 FROM capture_lot_evidence_observation
         WHERE lot_id=$1 AND evidence_observation_id=$2 AND status='suggested'`,
         [diodes, loose],
       )
-      assert.equal(sameLotSuggestions.rowCount, 0)
+      assert.strictEqual(sameLotSuggestions.rowCount, 0)
       assert.deepEqual(details(mixed, 'regroup').moves, [
         { observation_id: spare, from_lot_id: leds, to_lot_id: packetB, outcome: 'applied' },
         { observation_id: loose, from_lot_id: diodes, to_lot_id: packetB, outcome: 'suggested' },
         { observation_id: back, from_lot_id: packetB, to_lot_id: packetB, outcome: 'unchanged' },
       ])
-      assert.equal(
+      assert.strictEqual(
         mixed.summary,
         'Moved 1 observation, suggested moving 1 observation, 1 already in place',
       )
@@ -420,24 +419,24 @@ describe('session-history', () => {
         [leds, diodes, packetB].sort(),
       )
       // An older regroup kept only its destinations, and lists those.
-      assert.equal(details(older, 'regroup').moves, undefined)
-      assert.equal(older.summary, 'Regrouped observations into Diodes')
+      assert.strictEqual(details(older, 'regroup').moves, undefined)
+      assert.strictEqual(older.summary, 'Regrouped observations into Diodes')
 
       const status = entriesOf(history, 'status')[0]
-      assert.equal(status.summary, 'Comparing date codes')
+      assert.strictEqual(status.summary, 'Comparing date codes')
       assert.deepEqual(status.links, [])
       const reply = entriesOf(history, 'reply')[0]
-      assert.equal(details(reply, 'reply').inbox_item_id, notice.item_id)
+      assert.strictEqual(details(reply, 'reply').inbox_item_id, notice.item_id)
       const question = entriesOf(history, 'question')[0]
-      assert.equal(question.summary, 'Asked: Is the second date code on the same reel?')
-      assert.equal(details(question, 'question').state, 'open')
+      assert.strictEqual(question.summary, 'Asked: Is the second date code on the same reel?')
+      assert.strictEqual(details(question, 'question').state, 'open')
       assert.deepEqual(question.links[0], {
         kind: 'question',
         question_id: asked.id,
         label: 'Is the second date code on the same reel?',
       })
       const view = entriesOf(history, 'photo_view')[0]
-      assert.equal(view.summary, 'Prepared part of Bench bag spill for the agent')
+      assert.strictEqual(view.summary, 'Prepared part of Bench bag spill for the agent')
       assert.deepEqual(details(view, 'photo_view').crop, {
         attempt_id: lead.attempt,
         seq: view.id.split(':')[2],
@@ -468,14 +467,14 @@ describe('session-history', () => {
         (entry) => details(entry, 'lot').lot?.id === leds,
       )!
       assert.deepEqual(ledEntry.links, [{ kind: 'gone', target: 'lot', label: 'Lot retired' }])
-      assert.equal(details(ledEntry, 'lot').lot!.retired, true)
+      assert.strictEqual(details(ledEntry, 'lot').lot!.retired, true)
       const removedView = entriesOf(later, 'photo_view')[0]
       assert.deepEqual(removedView.links, [
         { kind: 'gone', target: 'evidence', label: 'Photo removed' },
       ])
-      assert.equal(details(removedView, 'photo_view').crop, null)
+      assert.strictEqual(details(removedView, 'photo_view').crop, null)
       const removedObservation = entriesOf(later, 'observation')[0]
-      assert.equal(removedObservation.links[0].kind, 'gone')
+      assert.strictEqual(removedObservation.links[0].kind, 'gone')
       assert.ok(details(removedObservation, 'observation').current, 'what the agent did is kept')
     })
   })
@@ -515,12 +514,12 @@ describe('session-history', () => {
         input_sha256: sealed(session.manifest).digest.toString('hex'),
         steps: [{ step_id: 'answer', value: { kind: 'number', value: '380', basis: 'estimated' } }],
       })
-      assert.equal(answered.status, 200, JSON.stringify(answered.value))
+      assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
       const chat = await fixture.http(`/batches/${batchId}/processing/${session.job}/inbox`, {
         idempotency_key: randomUUID(),
         text: 'Check the Microchip PB datasheet first',
       })
-      assert.equal(chat.status, 200)
+      assert.strictEqual(chat.status, 200)
       const notices: Pick<InboxSubmission, 'kind' | 'payload'>[] = [
         { kind: 'evidence', payload: { evidence_id: randomUUID(), version_id: randomUUID() } },
         {
@@ -551,21 +550,21 @@ describe('session-history', () => {
       const before = await sessionChangedXmins(fixture, batchId)
       await call('read_inbox', token, { after_seq: answerSeq })
       const after = await sessionChangedXmins(fixture, batchId)
-      assert.equal(after.length, before.length + 1)
+      assert.strictEqual(after.length, before.length + 1)
       const cursor = await fixture.db.pool.query<{ xmin: string }>(
         'SELECT xmin::text FROM agent_session_cursor WHERE session_lineage_id=$1',
         [session.job],
       )
-      assert.equal(after.at(-1), cursor.rows[0].xmin, 'published in the same transaction')
+      assert.strictEqual(after.at(-1), cursor.rows[0].xmin, 'published in the same transaction')
       // A read that doesn't move the cursor publishes nothing.
       await call('read_inbox', token, { after_seq: answerSeq })
-      assert.equal((await sessionChangedXmins(fixture, batchId)).length, after.length)
+      assert.strictEqual((await sessionChangedXmins(fixture, batchId)).length, after.length)
 
       const history = await readHistory(fixture, batchId, session.job)
-      assert.equal(history.session.inbox_acked_seq, answerSeq)
+      assert.strictEqual(history.session.inbox_acked_seq, answerSeq)
       const answer = entriesOf(history, 'answer')[0]
       assert.deepEqual([answer.who, answer.summary], ['operator', 'You answered: 380 estimated'])
-      assert.equal(answer.who !== 'agent' && answer.read, true)
+      assert.strictEqual(answer.who !== 'agent' && answer.read, true)
       assert.deepEqual(details(answer, 'answer').effects, [
         { kind: 'quantity', lot_id: capture.packetA.id, value: '380', basis: 'estimated' },
       ])
@@ -579,7 +578,7 @@ describe('session-history', () => {
       const [revisionNotice] = entriesOf(history, 'revision')
       const [evidenceNotice] = entriesOf(history, 'evidence')
       assert.deepEqual([revisionNotice.who, evidenceNotice.who], ['app', 'app'])
-      assert.equal(
+      assert.strictEqual(
         revisionNotice.summary,
         "Revision: The lot's identity was revised: GE S2CN1 diode",
       )
@@ -605,21 +604,31 @@ describe('session-history', () => {
       })
       const restarted = await readHistory(fixture, batchId, session.job)
       const instructions = entriesOf(restarted, 'instruction')
-      assert.equal(instructions.length, 2)
+      assert.strictEqual(instructions.length, 2)
       const saved = await fixture.db.pool.query<{ created_at: Date }>(
         'SELECT created_at FROM capture_instruction WHERE id=$1',
         [instructionId],
       )
       const [relayed, first] = instructions
       for (const entry of instructions) {
-        assert.equal(entry.who, 'operator')
-        assert.equal(details(entry, 'instruction').saved_at, saved.rows[0].created_at.toISOString())
+        assert.strictEqual(entry.who, 'operator')
+        assert.strictEqual(
+          details(entry, 'instruction').saved_at,
+          saved.rows[0].created_at.toISOString(),
+        )
         assert.ok(Date.parse(entry.at) > saved.rows[0].created_at.getTime(), 'placed when sent')
       }
-      assert.equal(details(first, 'instruction').relayed, false)
-      assert.equal(details(relayed, 'instruction').relayed, true)
-      assert.equal(relayed.summary, 'Instruction relayed: Keep the two resistor packets apart.')
-      assert.equal(relayed.who !== 'agent' && relayed.read, false, 'past the cursor, not read yet')
+      assert.strictEqual(details(first, 'instruction').relayed, false)
+      assert.strictEqual(details(relayed, 'instruction').relayed, true)
+      assert.strictEqual(
+        relayed.summary,
+        'Instruction relayed: Keep the two resistor packets apart.',
+      )
+      assert.strictEqual(
+        relayed.who !== 'agent' && relayed.read,
+        false,
+        'past the cursor, not read yet',
+      )
     })
   })
 
@@ -710,12 +719,12 @@ describe('session-history', () => {
 
       const history = await readHistory(fixture, batchId, session.job)
       const proposals = entriesOf(history, 'proposal')
-      assert.equal(proposals.length, 3)
+      assert.strictEqual(proposals.length, 3)
       const [catalogued, newer, older] = proposals
-      assert.equal(details(catalogued, 'proposal').proposal_id, fieldOnly.id)
+      assert.strictEqual(details(catalogued, 'proposal').proposal_id, fieldOnly.id)
       const noteLinksOf = (entry: Entry) =>
         entry.links.filter((link) => link.kind === 'note' && link.note_id === source.note_id)
-      assert.equal(noteLinksOf(catalogued).length, 1, 'a field-only note source is linked')
+      assert.strictEqual(noteLinksOf(catalogued).length, 1, 'a field-only note source is linked')
       assert.deepEqual(
         catalogued.links.filter((link) => link.kind === 'capture_evidence'),
         [
@@ -729,14 +738,14 @@ describe('session-history', () => {
         ],
         'a field-only photo source is linked',
       )
-      assert.equal(noteLinksOf(newer).length, 1, 'a note cited twice is linked once')
+      assert.strictEqual(noteLinksOf(newer).length, 1, 'a note cited twice is linked once')
       const facts = details(older, 'proposal')
-      assert.equal(facts.proposal_id, first.id)
+      assert.strictEqual(facts.proposal_id, first.id)
       assert.deepEqual(facts.currentness, {
         state: 'provisional',
         question_ids: [own.id!, leads.id!].sort(),
       })
-      assert.equal(older.summary, 'Proposed ATmega328P-AU · provisional')
+      assert.strictEqual(older.summary, 'Proposed ATmega328P-AU · provisional')
       const questionLinks = older.links.filter((link) => link.kind === 'question')
       assert.deepEqual(questionLinks.map((link) => link.kind === 'question' && link.label).sort(), [
         'Is packet A one reel?',
@@ -766,9 +775,9 @@ describe('session-history', () => {
           [`${older.id}:web:1`, datasheet.url, 'Read ATmega328P datasheet'],
         ],
       )
-      assert.equal(details(reads[1], 'web_read').proposal_entry_id, older.id)
-      assert.equal(history.entries.indexOf(reads[1]), history.entries.indexOf(older) + 1)
-      assert.equal(second.ok, true)
+      assert.strictEqual(details(reads[1], 'web_read').proposal_entry_id, older.id)
+      assert.strictEqual(history.entries.indexOf(reads[1]), history.entries.indexOf(older) + 1)
+      assert.strictEqual(second.ok, true)
 
       // Answering one question leaves the other making it provisional.
       const revision = ((await fixture.http(`/batches/${batchId}`)).value as { revision: string })
@@ -781,7 +790,7 @@ describe('session-history', () => {
         input_sha256: sealed(session.manifest).digest.toString('hex'),
         steps: [{ step_id: 'answer', value: { kind: 'text', text: 'TQFP-32' } }],
       })
-      assert.equal(answered.status, 200, JSON.stringify(answered.value))
+      assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
       const later = await readHistory(fixture, batchId, session.job)
       const proposal = entriesOf(later, 'proposal').find(
         (entry) => details(entry, 'proposal').proposal_id === first.id,
@@ -793,11 +802,11 @@ describe('session-history', () => {
         JSON.stringify(currentness),
       )
       const answer = entriesOf(later, 'answer')[0]
-      assert.equal(answer.summary, 'You answered: TQFP-32')
+      assert.strictEqual(answer.summary, 'You answered: TQFP-32')
       assert.deepEqual(details(answer, 'answer').effects, [
         { kind: 'note', subject_id: capture.packetA.id },
       ])
-      assert.equal(details(entriesOf(later, 'question')[0], 'question').state, 'answered')
+      assert.strictEqual(details(entriesOf(later, 'question')[0], 'question').state, 'answered')
     })
   })
 
@@ -863,29 +872,29 @@ describe('session-history', () => {
       await setState(fixture, session.attempt, 'ready', 'finished')
       const finishedAt = await latestTransition(fixture, session.attempt)
       let history = await readHistory(fixture, batchId, session.job)
-      assert.equal(history.session.attempts.length, 1)
+      assert.strictEqual(history.session.attempts.length, 1)
       const [only] = history.session.attempts
       assert.deepEqual(only.ended, { at: finishedAt, source: 'transition' })
-      assert.equal(only.started_because, 'first')
+      assert.strictEqual(only.started_because, 'first')
       const queued = await fixture.db.pool.query<{ queued_at: Date }>(
         'SELECT queued_at FROM agent_session WHERE attempt_id=$1',
         [session.attempt],
       )
-      assert.equal(only.queued_at, queued.rows[0].queued_at.toISOString())
+      assert.strictEqual(only.queued_at, queued.rows[0].queued_at.toISOString())
 
       // Resumed, then cancelled: the end is the cancellation, not the earlier finish. No new
       // inbox or outbox item is written; the next read shows it.
       await setState(fixture, session.attempt, 'running', 'running')
       history = await readHistory(fixture, batchId, session.job)
-      assert.equal(history.session.attempts[0].ended, undefined)
+      assert.strictEqual(history.session.attempts[0].ended, undefined)
       await setState(fixture, session.attempt, 'cancelled', 'cancelled')
       history = await readHistory(fixture, batchId, session.job)
-      assert.equal(history.session.attempts[0].state, 'cancelled')
+      assert.strictEqual(history.session.attempts[0].state, 'cancelled')
       assert.deepEqual(history.session.attempts[0].ended, {
         at: await latestTransition(fixture, session.attempt),
         source: 'transition',
       })
-      assert.notEqual(history.session.attempts[0].ended!.at, finishedAt)
+      assert.notStrictEqual(history.session.attempts[0].ended!.at, finishedAt)
       // The latest transition is found by its retained order, not its time: a transaction that
       // started earlier can commit its transition later.
       await fixture.db.pool.query(
@@ -898,7 +907,7 @@ describe('session-history', () => {
         [session.attempt],
       )
       history = await readHistory(fixture, batchId, session.job)
-      assert.equal(
+      assert.strictEqual(
         history.session.attempts[0].ended!.at,
         reordered.rows[0].created_at.toISOString(),
       )
@@ -936,15 +945,15 @@ describe('session-history', () => {
           [1, 'cancelled', 'first'],
         ],
       )
-      assert.equal(history.session.current_attempt_id, fourth.attempt)
-      assert.equal(attempts[0].ended, undefined)
+      assert.strictEqual(history.session.current_attempt_id, fourth.attempt)
+      assert.strictEqual(attempts[0].ended, undefined)
       assert.deepEqual(attempts[1].ended, {
         at: await latestTransition(fixture, third.attempt),
         source: 'transition',
       })
       // Every attempt's failure resolves, not only the latest's.
-      assert.equal(attempts[2].failure?.category, 'tool_policy')
-      assert.equal(attempts[0].failure, undefined)
+      assert.strictEqual(attempts[2].failure?.category, 'tool_policy')
+      assert.strictEqual(attempts[0].failure, undefined)
       // Where each ran and its sealed web setting come from that attempt's input.
       assert.deepEqual(
         attempts.map((attempt) => [attempt.runs_on, attempt.web, attempt.selection?.model ?? null]),
@@ -989,19 +998,19 @@ describe('session-history', () => {
         const page = await readHistory(fixture, batchId, session.job, before)
         pages += 1
         // Every page carries the whole metadata.
-        assert.equal(page.session.attempts.length, 2)
+        assert.strictEqual(page.session.attempts.length, 2)
         seen.push(...page.entries.map((entry) => entry.id))
         times.push(...page.entries.map((entry) => entry.at))
         before = page.before
         assert.ok(page.entries.length <= 200)
       } while (before)
-      assert.equal(pages, 3)
-      assert.equal(seen.length, 420)
-      assert.equal(new Set(seen).size, 420)
+      assert.strictEqual(pages, 3)
+      assert.strictEqual(seen.length, 420)
+      assert.strictEqual(new Set(seen).size, 420)
       assert.deepEqual(times, [...times].sort().reverse())
       // The newest page again, with nothing new, still carries the metadata and cursor.
       const again = await readHistory(fixture, batchId, session.job)
-      assert.equal(again.session.inbox_acked_seq, '0')
+      assert.strictEqual(again.session.inbox_acked_seq, '0')
       assert.deepEqual(
         again.entries.map((entry) => entry.id),
         seen.slice(0, 200),
@@ -1024,7 +1033,7 @@ describe('session-history', () => {
         const refused = await fixture.http(
           `/batches/${batchId}/processing/${session.job}/history?before=${forged}`,
         )
-        assert.equal(refused.status, 400)
+        assert.strictEqual(refused.status, 400)
       }
     })
   })
@@ -1111,18 +1120,18 @@ describe('session-history', () => {
       const newest = await readHistory(fixture, batchId, session.job)
       const older = await readHistory(fixture, batchId, session.job, newest.before)
       for (const page of [newest, older]) {
-        assert.equal(page.session.attempts.length, 1001)
-        assert.equal(new Set(page.session.attempts.map((attempt) => attempt.id)).size, 1001)
-        assert.equal(page.session.attempts[0].number, 1001)
-        assert.equal(page.session.attempts.at(-1)!.number, 1)
+        assert.strictEqual(page.session.attempts.length, 1001)
+        assert.strictEqual(new Set(page.session.attempts.map((attempt) => attempt.id)).size, 1001)
+        assert.strictEqual(page.session.attempts[0].number, 1001)
+        assert.strictEqual(page.session.attempts.at(-1)!.number, 1)
       }
       // Paging continues past the newest page without gaps or duplicates.
-      assert.equal(newest.entries.length, 200)
+      assert.strictEqual(newest.entries.length, 200)
       const seen = [...newest.entries, ...older.entries].map((entry) => entry.id)
-      assert.equal(new Set(seen).size, seen.length)
+      assert.strictEqual(new Set(seen).size, seen.length)
       assert.ok(seen.includes(`outbox:${session.attempt}:201`))
       assert.ok(older.entries.some((entry) => entry.id === `outbox:${session.attempt}:1`))
-      assert.equal(older.before, undefined)
+      assert.strictEqual(older.before, undefined)
     })
   })
 
@@ -1140,13 +1149,13 @@ describe('session-history', () => {
       })
       const raced = await readSessionHistory(pool, fixture.config, capture.batch.id, session.job)
       assert.deepEqual(raced.entries, [])
-      assert.equal(raced.session.attempts[0].state, 'running')
+      assert.strictEqual(raced.session.attempts[0].state, 'running')
       const next = await readHistory(fixture, capture.batch.id, session.job)
       assert.deepEqual(
         next.entries.map((entry) => entry.summary),
         ['Written during the read'],
       )
-      assert.equal(next.session.attempts[0].state, 'ready')
+      assert.strictEqual(next.session.attempts[0].state, 'ready')
     })
   })
 
@@ -1177,22 +1186,21 @@ describe('session-history', () => {
         false,
       )
       const retained = await readHistory(fixture, capture.batch.id, session.job)
-      assert.notEqual(switched.attempt, session.attempt)
-      assert.equal(retained.session.current_attempt_id, session.attempt)
+      assert.notStrictEqual(switched.attempt, session.attempt)
+      assert.strictEqual(retained.session.current_attempt_id, session.attempt)
       assert.deepEqual(
         retained.session.attempts.map((attempt) => attempt.id),
         [session.attempt],
       )
       for (const field of ['actorId', 'targetId', 'targetContextId'] as const) {
-        await assert.rejects(
+        await expect(
           readSessionHistory(
             fixture.api.pool,
             { ...fixture.config, [field]: randomUUID() },
             capture.batch.id,
             session.job,
           ),
-          { code: 'session_not_found' },
-        )
+        ).rejects.toMatchObject({ code: 'session_not_found' })
       }
     })
   })
@@ -1279,7 +1287,7 @@ describe('session-history', () => {
       }
       const many = await statements()
       assert.ok(many.entries > few.entries * 4)
-      assert.equal(many.count, few.count)
+      assert.strictEqual(many.count, few.count)
     })
   })
 
@@ -1327,7 +1335,7 @@ describe('session-history', () => {
           [1, 'superseded', 'first'],
         ],
       )
-      assert.equal(attempts[0].ended, undefined)
+      assert.strictEqual(attempts[0].ended, undefined)
       assert.deepEqual(attempts[1].ended, {
         at: await latestTransition(fixture, replaced.attempt),
         source: 'transition',
@@ -1357,27 +1365,27 @@ describe('session-history', () => {
         attempt_id: old.attempt,
       })
       const fresh = (await readHistory(fixture, batchId, old.job)).session.current_attempt_id
-      assert.notEqual(fresh, old.attempt)
+      assert.notStrictEqual(fresh, old.attempt)
       const kept = await fixture.db.pool.query<{ ended_at: Date | null }>(
         'SELECT ended_at FROM processing_attempt_lot WHERE attempt_id=$1',
         [old.attempt],
       )
-      assert.equal(kept.rows[0]?.ended_at ?? null, null)
+      assert.strictEqual(kept.rows[0]?.ended_at ?? null, null)
 
       const sent = await fixture.http(`/batches/${batchId}/processing/${old.job}/inbox`, {
         idempotency_key: randomUUID(),
         text: 'Count the reel again.',
         attempt_id: fresh,
       })
-      assert.equal(sent.status, 200, JSON.stringify(sent.value))
+      assert.strictEqual(sent.status, 200, JSON.stringify(sent.value))
       const pinned = async (attemptId: string) => {
         const read = await fixture.http(
           `/batches/${batchId}/processing/${old.job}/history?attempt_id=${attemptId}`,
         )
-        assert.equal(read.status, 200, JSON.stringify(read.value))
+        assert.strictEqual(read.status, 200, JSON.stringify(read.value))
         return entriesOf(read.value as SessionHistoryDto, 'chat').map((entry) => entry.summary)
       }
-      assert.equal((await pinned(fresh)).length, 1)
+      assert.strictEqual((await pinned(fresh)).length, 1)
       assert.deepEqual(await pinned(old.attempt), [])
     })
   })
@@ -1396,17 +1404,20 @@ describe('session-history', () => {
       quietMs: 0,
     })
     await transaction(fixture.runner.pool, (client) => queueSessionResume(client, leadJob))
-    assert.equal(await runSessionTurn(deps, leadAttempt, new AbortController().signal), 'finished')
+    assert.strictEqual(
+      await runSessionTurn(deps, leadAttempt, new AbortController().signal),
+      'finished',
+    )
 
     const history = await readHistory(fixture, batchId, research.job_id)
     const [revision] = entriesOf(history, 'revision')
-    assert.equal(revision.who, 'app')
+    assert.strictEqual(revision.who, 'app')
     assert.ok(
       revision.summary.startsWith("Revision: The lot's identity was revised:"),
       revision.summary,
     )
     assert.deepEqual(details(revision, 'revision').fields, ['identity'])
-    assert.equal('read' in revision && revision.read, false)
+    assert.strictEqual('read' in revision && revision.read, false)
   })
 
   /**
@@ -1481,7 +1492,7 @@ describe('session-history', () => {
       await new Promise((resolve) => setTimeout(resolve, 200))
       await tools(fixture)('propose', token, proposal('Committed first'))
       release()
-      assert.equal((await started).result.ok, true)
+      assert.strictEqual((await started).result.ok, true)
 
       const history = await readHistory(fixture, capture.batch.id, session.job)
       const proposals = entriesOf(history, 'proposal')
@@ -1490,8 +1501,8 @@ describe('session-history', () => {
       const second = bySummary.get('Proposed Started first')!
       assert.ok(Date.parse(second.at) < Date.parse(first.at), 'created earlier, sequenced later')
       const [read] = entriesOf(history, 'web_read')
-      assert.equal(entriesOf(history, 'web_read').length, 1)
-      assert.equal(details(read, 'web_read').proposal_entry_id, first.id)
+      assert.strictEqual(entriesOf(history, 'web_read').length, 1)
+      assert.strictEqual(details(read, 'web_read').proposal_entry_id, first.id)
     })
   })
 })

@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
+import { assert, expect, test, describe } from 'vitest'
 import { testCleanup, type TestHooks } from '@invimport/test-kit'
-import assert from 'node:assert/strict'
 import { lstat, mkdir, mkdtemp, readFile, readlink, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -32,16 +31,16 @@ describe('claude-transcripts', () => {
     await mkdir(join(home, '.claude'))
     await keepClaudeTranscripts(stateRoot, home)
 
-    assert.equal(await readFile(written, 'utf8'), '{"type":"user"}\n')
+    assert.strictEqual(await readFile(written, 'utf8'), '{"type":"user"}\n')
     const kept = await lstat(join(stateRoot, 'claude-projects'))
-    assert.equal(kept.mode & 0o777, 0o700)
+    assert.strictEqual(kept.mode & 0o777, 0o700)
   })
 
   test('a projects folder already linked to the kept folder is left as it is', async (t) => {
     const { stateRoot, home } = await guest(t)
     await keepClaudeTranscripts(stateRoot, home)
     await keepClaudeTranscripts(stateRoot, home)
-    assert.equal(
+    assert.strictEqual(
       await readlink(join(home, '.claude', 'projects')),
       join(stateRoot, 'claude-projects'),
     )
@@ -50,10 +49,14 @@ describe('claude-transcripts', () => {
   test('a projects folder that is not the link is refused rather than used', async (t) => {
     const { root, stateRoot, home } = await guest(t)
     await mkdir(join(home, '.claude', 'projects'))
-    await assert.rejects(keepClaudeTranscripts(stateRoot, home), /claude_transcripts_unavailable/)
+    await expect(keepClaudeTranscripts(stateRoot, home)).rejects.toThrow(
+      /claude_transcripts_unavailable/,
+    )
 
     await rm(join(home, '.claude', 'projects'), { recursive: true })
     await symlink(join(root, 'elsewhere'), join(home, '.claude', 'projects'))
-    await assert.rejects(keepClaudeTranscripts(stateRoot, home), /claude_transcripts_unavailable/)
+    await expect(keepClaudeTranscripts(stateRoot, home)).rejects.toThrow(
+      /claude_transcripts_unavailable/,
+    )
   })
 })

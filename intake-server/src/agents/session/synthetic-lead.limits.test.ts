@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 // The synthetic lead's lots too large for one identity, within the envelope limit.
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { syntheticLeadTurn } from '#/agents/session/synthetic-lead.ts'
 import {
@@ -103,7 +102,7 @@ describe('synthetic-lead.limits', () => {
 
       await syntheticLeadTurn(call, leadInput(photos), cwd, [])
 
-      assert.equal(citedIn(proposals[0]).length, 99)
+      assert.strictEqual(citedIn(proposals[0]).length, 99)
     })
   })
 
@@ -153,13 +152,13 @@ describe('synthetic-lead.limits', () => {
       )
       await syntheticLeadTurn(call, leadInput([...photos, second], 6), cwd, [])
       const stated = proposals.length
-      assert.equal(stated, 1)
+      assert.strictEqual(stated, 1)
       assert.deepEqual((await saved(cwd)).pending, [lotId])
 
       fetchFails = true
       await syntheticLeadTurn(call, leadInput([...photos, second], 6), cwd, [])
 
-      assert.equal(proposals.length, stated)
+      assert.strictEqual(proposals.length, stated)
       assert.deepEqual((await saved(cwd)).pending, [lotId])
     })
   })
@@ -185,7 +184,7 @@ describe('synthetic-lead.limits', () => {
 
       const identity = proposals[0]
       assert.ok(citedIn(identity).length < 100)
-      assert.equal((identity.quantity as { value: string }).value, '9')
+      assert.strictEqual((identity.quantity as { value: string }).value, '9')
     })
   })
 
@@ -248,8 +247,8 @@ describe('synthetic-lead.limits', () => {
         second.versionId,
         () => removed,
       )
-      await assert.rejects(syntheticLeadTurn(call, leadInput(photos), cwd, []))
-      assert.equal(proposals.filter((proposal) => proposal.subject_id === lotId).length, 1)
+      await expect(syntheticLeadTurn(call, leadInput(photos), cwd, [])).rejects.toThrow()
+      assert.strictEqual(proposals.filter((proposal) => proposal.subject_id === lotId).length, 1)
 
       // The long readings extend the lot past the citation budget as the second photo is removed.
       unreadable = false
@@ -261,7 +260,7 @@ describe('synthetic-lead.limits', () => {
 
       await syntheticLeadTurn(call, leadInput(photos), cwd, [])
 
-      assert.equal(proposals.length, stated)
+      assert.strictEqual(proposals.length, stated)
       assert.deepEqual((await saved(cwd)).pending, [lotId])
     })
   })
@@ -360,7 +359,7 @@ describe('synthetic-lead.limits', () => {
 
       await syntheticLeadTurn(call, leadInput(photos, 6), cwd, [])
 
-      assert.equal(proposals.length, 1)
+      assert.strictEqual(proposals.length, 1)
       assert.deepEqual((await saved(cwd)).pending, [])
     })
   })
@@ -393,12 +392,11 @@ describe('synthetic-lead.limits', () => {
         () => batchView('1'),
       )
 
-      await assert.rejects(
-        syntheticLeadTurn(call, leadInput(photos, 6), cwd, []),
+      await expect(syntheticLeadTurn(call, leadInput(photos, 6), cwd, [])).rejects.toThrow(
         /synthetic_note_unread/,
       )
 
-      assert.equal(proposals.length, 0)
+      assert.strictEqual(proposals.length, 0)
       assert.deepEqual((await saved(cwd)).pending, [lotId])
     })
   })
