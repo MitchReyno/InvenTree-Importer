@@ -1005,6 +1005,58 @@ describe('a credential a dialog checks waits in the page’s draft', () => {
     expect(api.saveSettings.mock.calls[0]?.[0].auto_tags_default).toBe(true)
   })
 
+  test('after a saved sign-out, the button waits for the status read before it offers anything', async () => {
+    const api = client()
+    api.providerStatus.mockResolvedValue(providerStatus({ codex: codex('signed_in') }))
+    await renderAgents(api)
+    await waitFor(() => expectCard('Codex', 'Signed in'))
+    const row = credentialRow('Codex')
+    fireEvent.click(row.getByRole('button', { name: 'Sign out' }))
+    const fresh = deferred<ProviderStatusDto>()
+    api.providerStatus.mockReturnValue(fresh.promise)
+    await saved(() => expect(api.saveSettings).toHaveBeenCalledTimes(1))
+
+    // The read before the save still says signed in; the button doesn't act on it.
+    const button = await row.findByRole('button', { name: 'Sign out' })
+    await waitFor(() =>
+      expect(button).toHaveAccessibleDescription('Reading the sign-in status after the save.'),
+    )
+    fireEvent.click(button)
+    expect(row.queryByText('Signs out on save')).not.toBeInTheDocument()
+
+    await act(async () => fresh.resolve(providerStatus({ codex: codex('signed_out') })))
+    const signIn = await row.findByRole('button', { name: 'Sign in to ChatGPT…' })
+    await waitFor(() => expect(signIn).not.toHaveAttribute('aria-disabled', 'true'))
+  })
+
+  test('a first sign-in only drafted can be removed from the draft, keeping the page’s other edits', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const api = await renderAgents()
+    await waitFor(() => expectCard('Codex', 'Not signed in'))
+    const row = credentialRow('Codex')
+    fireEvent.click(screen.getByRole('switch', { name: 'Suggest tags for new batches' }))
+    fireEvent.click(row.getByRole('button', { name: 'Sign in to ChatGPT…' }))
+    const first = within(await screen.findByRole('dialog', { name: /Sign in to ChatGPT/ }))
+    fireEvent.click(await first.findByRole('button', { name: 'Use this sign-in' }))
+    expect(row.getByText('New sign-in · unsaved')).toBeVisible()
+
+    fireEvent.click(row.getByRole('button', { name: 'Sign in to ChatGPT…' }))
+    const again = within(await screen.findByRole('dialog', { name: /Sign in to ChatGPT/ }))
+    fireEvent.click(again.getByRole('button', { name: 'Remove the unsaved sign-in' }))
+
+    expect(row.queryByText('New sign-in · unsaved')).not.toBeInTheDocument()
+    expect(row.queryByText('Signs out on save')).not.toBeInTheDocument()
+    await waitFor(() =>
+      expect(sentCalls(send).map(({ path, body }) => [path, body?.hold_id])).toContainEqual([
+        RELEASE,
+        holdId(9),
+      ]),
+    )
+    await saved(() => expect(api.saveSettings).toHaveBeenCalledTimes(1))
+    expect(savedCredentials(api)).toBeUndefined()
+    expect(api.saveSettings.mock.calls[0]?.[0].auto_tags_default).toBe(true)
+  })
+
   test('a status read that finds a ChatGPT sign-in leaves the open sign-in dialog alone', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     const api = client()

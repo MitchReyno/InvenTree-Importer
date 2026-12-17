@@ -54,8 +54,16 @@ export function CardCredential({ client, provider, inPlace, host }: Props) {
     host === false && provider === 'codex' && method === 'subscription' && saved && draft === null
   const hostLabel = method === 'api_key' ? 'API key…' : 'Sign-in…'
 
+  // What the button does follows what is in place, which a save just changed and no read shows yet.
+  const waiting =
+    host === undefined
+      ? 'Waiting for the sign-in status.'
+      : inPlace.reading
+        ? 'Reading the sign-in status after the save.'
+        : undefined
+
   function press() {
-    if (host === undefined) {
+    if (host === undefined || waiting) {
       return
     }
     if (signsOut) {
@@ -88,8 +96,11 @@ export function CardCredential({ client, provider, inPlace, host }: Props) {
     setOpened(null)
   }
 
+  /** Removes what is in place, on save; with nothing in place, drops the drafted credential. */
   function remove(changed: AgentCredentialMethod) {
-    page.setCredential(provider, changed, { kind: 'remove', seen: seenNow(changed) })
+    const removal =
+      inPlace[changed] === true ? ({ kind: 'remove', seen: seenNow(changed) } as const) : null
+    page.setCredential(provider, changed, removal)
     setOpened(null)
   }
 
@@ -99,7 +110,7 @@ export function CardCredential({ client, provider, inPlace, host }: Props) {
       <Button
         variant={host === true || signsOut || kept ? 'secondary' : 'primary'}
         // Which dialog it opens isn't known until the status says what kind of profile this is.
-        disabledReason={host === undefined ? 'Waiting for the sign-in status.' : undefined}
+        disabledReason={waiting}
         reasonDisplay="quiet"
         onClick={press}
       >

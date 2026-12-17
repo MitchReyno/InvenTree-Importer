@@ -58,7 +58,8 @@ export function CardCredentialDialog({
         client={client}
         kind={pasted}
         saved={saved}
-        removable={saved && draft?.kind !== 'remove'}
+        // What is in place can be removed, and so can a credential only drafted.
+        removable={draft ? draft.kind === 'hold' : saved}
         inDraft={inDraft}
         onUse={onUse}
         onRemove={onRemove}
@@ -74,8 +75,8 @@ export function CardCredentialDialog({
       inDraft={inDraft}
       onUse={onUse}
       // The card's button signs out only while no change is drafted; over a drafted sign-in the
-      // dialog offers it.
-      onSignOut={saved && draft?.kind === 'hold' ? onRemove : undefined}
+      // dialog offers it, or with none in place offers to drop the drafted one.
+      onSignOut={draft?.kind === 'hold' ? onRemove : undefined}
       onClose={onClose}
     />
   )

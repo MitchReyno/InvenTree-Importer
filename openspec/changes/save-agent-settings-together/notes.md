@@ -2465,7 +2465,7 @@ Impact check, before review 12:
 
 GPT-6.2-Sol, read-only: changes requested, two blocking findings, one non-blocking (the proof fixture reports a removed key as unknown, for the Testing issue). Both fixed.
 
-- **1. Round 11's close-time clean-up stopped when the lost start was still running on the server.** The same key is answered `credential_command_in_progress` until the start's receipt is written. `endUnanswered` now asks again every two seconds, up to 45 times (the start's 90-second budget), then cancels the login the answer names. It still stops as soon as a reopened dialog queues a start.
+- **1. Round 11's close-time clean-up stopped when the lost start was still running on the server.** The same key is answered `credential_command_in_progress` until the start's receipt is written. `endUnanswered` now asks again every two seconds, up to 45 times (the start's 90-second budget), then cancels the login the answer names. It checks for a reopened dialog's queued start before each send, not while one is out: a replay already in flight that answers still has its login cancelled, and the reopened dialog then starts its own.
 - **2. With a ChatGPT sign-in in place and a replacement drafted, there was no way to sign out without discarding the page.** The card's one button signs out only while no change is drafted. The ChatGPT dialog now takes `onSignOut` and shows "Sign out instead" when a sign-in is in place and the draft holds a new one; it makes the same draft change as the card's button, which releases the drafted sign-in through `setCredential`. This button is not in the Bench Intake Redesign canvas: it is the least addition that keeps the card at one button.
 
 Tests, each fix reverted once and restored from a copy; both fail when reverted:
@@ -2480,3 +2480,24 @@ Impact check, before review 13:
 - Order. Sign out instead closes the dialog, whose closing ends the login it had just started, as any close does.
 - State. None added.
 - Tried to break, by a test: both scenarios, the second with another edit on the page that Save still carries. By reading only: the dialog opened with nothing in place (no Sign out instead); with a removal drafted (none: the button's label already says sign in); the clean-up's wait outliving the page (module state and the queue only).
+
+### PR-D2b2 review 13 (84367b7d0) and impact before review 14 (2026-12-17)
+
+GPT-6.2-Sol, read-only: changes requested, two blocking findings on ordinary paths, two non-blocking. Both fixed.
+
+- **1. After a confirmed save that changed a credential, the card's button still acted on the status read before the save**: Sign out again after a saved sign-out, or a second device sign-in after a first. The pill already said "Checking…" (round 5); the action did not wait. `inPlace` now says `reading` while a save's fresh read is out for the provider, and the button waits with "Reading the sign-in status after the save."
+- **2. A credential only drafted, with nothing in place, could be replaced or discarded with the whole page, but not removed on its own.** Round 12 covered the case with one in place. The dialogs now offer the removal whenever the draft holds a credential: with one in place it drafts the removal as before; with none it clears the draft change (`setCredential(…, null)`), which releases the hold. The ChatGPT dialog's button then reads "Remove the unsaved sign-in".
+
+Non-blocking: the note on round 12's clean-up overstated when it stops, corrected above. Model and fixture differences stay for the Testing issue.
+
+Tests, each fix reverted once and restored from a copy; all fail when reverted:
+
+- Finding 1: `AgentsSection.test.tsx`, "after a saved sign-out, the button waits for the status read before it offers anything".
+- Finding 2: `AgentsSection.test.tsx`, "a first sign-in only drafted can be removed from the draft, keeping the page's other edits" (fails without the offer, and when the removal drafts a sign-out with nothing in place).
+
+Impact check, before review 14:
+
+- Readers. `CredentialsInPlace.reading` is built in `inPlace` and read by `CardCredential`. `remove` in `CardCredential` is called by the card's Sign out (only with a sign-in in place) and by both dialogs.
+- Siblings. The key's pill and the subscription's pill already follow `changeShown`; the button now does too. The pasted dialog's `removable` follows the same rule as the ChatGPT dialog's offer.
+- Order and state. None changed or added.
+- Tried to break, by a test: both scenarios. By reading only: a removal drafted and the dialog reopened (no removal offered, as before); a status read that fails after the save (`changeShown` ends on a failed read, so the button stops waiting); Codex's longer check after a sign-in (the button waits for its run to end, as the pill does).
