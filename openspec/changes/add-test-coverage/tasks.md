@@ -10,23 +10,23 @@ Complete and verify a checkbox action, then check it before committing the work 
 
 ## Task map and dependencies
 
-| Task | Type | Prerequisites |
-| --- | --- | --- |
-| 1. Local coverage command | Tooling | None |
-| 2. CI coverage jobs and Coveralls upload | CI configuration | Task 1 |
-| 3. Documentation | Documentation | Tasks 1 and 2 |
-| 4. Integration and functional tier coverage | CI configuration | Task 6 merged and run on `main`; the repository enabled at Coveralls |
-| 5. Sync specs and archive | Lifecycle | Every other task merged |
-| 6. Coverage builds on `main` and review follow-ups | CI configuration | PR-A merged |
+| Task                                               | Type             | Prerequisites                                                        |
+| -------------------------------------------------- | ---------------- | -------------------------------------------------------------------- |
+| 1. Local coverage command                          | Tooling          | None                                                                 |
+| 2. CI coverage jobs and Coveralls upload           | CI configuration | Task 1                                                               |
+| 3. Documentation                                   | Documentation    | Tasks 1 and 2                                                        |
+| 4. Integration and functional tier coverage        | CI configuration | Task 6 merged and run on `main`; the repository enabled at Coveralls |
+| 5. Sync specs and archive                          | Lifecycle        | Every other task merged                                              |
+| 6. Coverage builds on `main` and review follow-ups | CI configuration | PR-A merged                                                          |
 
 ## PR delivery map
 
-| Bundle | Outcome and included work | Task/checklist coverage | Why this boundary is sensible | Prerequisites and merge order | Base, branch and subject | Verification and merge gates |
-| --- | --- | --- | --- | --- | --- | --- |
-| PR-A | `pnpm coverage` for the frontend and the Node packages' local suites; CI coverage jobs; Coveralls uploads; documentation; this plan | Tasks 1, 2 and 3 | The command, the jobs that call it and their documentation are one reviewable unit, and its real run answers the Coveralls unknowns cheaply | None | Base `main`; branch `ci/add-test-coverage`; subject `ci(add-test-coverage): measure coverage locally and in CI` | Tooling tests, lint and format checks, local `pnpm coverage`, a review round with no blocking finding, CI green |
-| PR-A2 | A coverage build for every push to `main`; review round 4's follow-ups | Task 6 | Task 4.1 needs builds on `main` to read a comparison, and the follow-ups change the same files | PR-A merged | Base `main`; branch `ci/add-test-coverage-base`; subject `ci(add-test-coverage): measure every push to main` | Tooling tests, CI script tests, lint, review, CI green |
-| PR-B | Coverage for the intake integration and functional tiers | Task 4 | The costly, load-sensitive tiers follow once the reporting path is proved | PR-A2 merged | Base `main`; branch `ci/add-test-coverage-tiers`; subject `ci(add-test-coverage): cover the integration and functional tiers` | Tooling tests, the changed scripts run on individual files, review, CI green |
-| PR-Z | Archive the change | Task 5 | It closes the change once its work has merged | PR-A, PR-A2 and PR-B merged | Base `main`; branch `docs/add-test-coverage-archive`; subject `docs(add-test-coverage): sync specs and archive` | Overlap check, strict validation, no unchecked box in the archived `tasks.md`, review, CI green |
+| Bundle | Outcome and included work                                                                                                           | Task/checklist coverage | Why this boundary is sensible                                                                                                               | Prerequisites and merge order | Base, branch and subject                                                                                                      | Verification and merge gates                                                                                    |
+| ------ | ----------------------------------------------------------------------------------------------------------------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| PR-A   | `pnpm coverage` for the frontend and the Node packages' local suites; CI coverage jobs; Coveralls uploads; documentation; this plan | Tasks 1, 2 and 3        | The command, the jobs that call it and their documentation are one reviewable unit, and its real run answers the Coveralls unknowns cheaply | None                          | Base `main`; branch `ci/add-test-coverage`; subject `ci(add-test-coverage): measure coverage locally and in CI`               | Tooling tests, lint and format checks, local `pnpm coverage`, a review round with no blocking finding, CI green |
+| PR-A2  | A coverage build for every push to `main`; review round 4's follow-ups                                                              | Task 6                  | Task 4.1 needs builds on `main` to read a comparison, and the follow-ups change the same files                                              | PR-A merged                   | Base `main`; branch `ci/add-test-coverage-base`; subject `ci(add-test-coverage): measure every push to main`                  | Tooling tests, CI script tests, lint, review, CI green                                                          |
+| PR-B   | Coverage for the intake integration and functional tiers                                                                            | Task 4                  | The costly, load-sensitive tiers follow once the reporting path is proved                                                                   | PR-A2 merged                  | Base `main`; branch `ci/add-test-coverage-tiers`; subject `ci(add-test-coverage): cover the integration and functional tiers` | Tooling tests, the changed scripts run on individual files, review, CI green                                    |
+| PR-Z   | Archive the change                                                                                                                  | Task 5                  | It closes the change once its work has merged                                                                                               | PR-A, PR-A2 and PR-B merged   | Base `main`; branch `docs/add-test-coverage-archive`; subject `docs(add-test-coverage): sync specs and archive`               | Overlap check, strict validation, no unchecked box in the archived `tasks.md`, review, CI green                 |
 
 ## 1. Local coverage command
 
@@ -114,7 +114,7 @@ Complete and verify a checkbox action, then check it before committing the work 
 
 - Outcome: the intake integration and functional tiers report coverage to Coveralls from shards that are not required checks.
 
-- Scope and approach: the `COVERAGE_DIR` clause in `test:pg`, `test:process:parallel` and `test:process:serial`; coverage shards with one flag each; the `carryforward` list and its test; `TESTING.md`. The design leaves the shard layout open; decide it here from PR-A's runs.
+- Scope and approach: the `COVERAGE_DIR` clause in `test:pg`, `test:process:parallel` and `test:process:serial`; coverage shards with one flag each; the `carryforward` list and its test; `TESTING.md`. The design leaves the shard layout open; decide it here from PR-A's runs. **Superseded in part, 2026-12-17:** [test-coverage-obligations](../test-coverage-obligations/design.md#coverage-in-the-test-jobs) task 11 replaced the `COVERAGE_DIR` clause with `TEST_COVERAGE_DIR`, which every Vitest config reads, removed the coverage jobs and `coverage-main.yml`, and has the test jobs measure as they run. So this task adds no coverage shards: the existing integration and functional shards set `TEST_COVERAGE_DIR`, each to its own part under a new level in `tooling/test-coverage/runs.cjs`, and the one Coverage job merges and uploads them. The files kept on the built-in runner need their own flags, as before.
 
 - Prerequisites: task 6.4 has confirmed a build for `main` at Coveralls; the repository claimed at Coveralls.
 

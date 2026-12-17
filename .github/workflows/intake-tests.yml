@@ -19,6 +19,14 @@ on:
         type: boolean
         required: false
         default: false
+    # The Coverage job reads how each job that measures coverage went.
+    outputs:
+      unit:
+        description: The Unit job's result
+        value: ${{ jobs.unit.result }}
+      policy:
+        description: The Policy job's result
+        value: ${{ jobs.policy.result }}
 
 # One job per kind of test. Checks read "Intake Tests / <kind>"; a kind too slow for one job
 # runs as shards named "<kind> (n/m)" under a rollup named for the kind.
@@ -45,8 +53,10 @@ jobs:
         run: mkdir -p "$RUNNER_TEMP/test-reports"
       - name: Run intake unit tests
         run: node tooling/test-budgets/time-runs.cjs "$RUNNER_TEMP/test-reports/elapsed.json" "intake-server test:unit=pnpm --filter @invimport/intake-server test:unit"
+        # The run also measures coverage into coverage/, which the Coverage job gathers.
         env:
           TEST_VITEST_JSON: ${{ runner.temp }}/test-reports/intake-unit.json
+          TEST_COVERAGE_DIR: ${{ github.workspace }}/coverage/intake-server/unit/tests
       - name: Test speed report
         if: ${{ !cancelled() }}
         run: >-
@@ -62,6 +72,15 @@ jobs:
           name: test-speed-intake-unit
           path: ${{ runner.temp }}/test-reports/
           if-no-files-found: warn
+          retention-days: 14
+      - name: Keep the coverage reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: coverage-part-intake-unit
+          path: coverage/
+          if-no-files-found: warn
+          overwrite: true
           retention-days: 14
 
   policy:
@@ -86,8 +105,10 @@ jobs:
         run: mkdir -p "$RUNNER_TEMP/test-reports"
       - name: Run intake policy tests
         run: pnpm --filter @invimport/intake-server test:policy
+        # The run also measures coverage into coverage/, which the Coverage job gathers.
         env:
           TEST_VITEST_JSON: ${{ runner.temp }}/test-reports/intake-policy.json
+          TEST_COVERAGE_DIR: ${{ github.workspace }}/coverage/intake-server/other/tests
       - name: Test speed report
         if: ${{ !cancelled() }}
         run: >-
@@ -102,6 +123,15 @@ jobs:
           name: test-speed-intake-policy
           path: ${{ runner.temp }}/test-reports/
           if-no-files-found: warn
+          retention-days: 14
+      - name: Keep the coverage reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: coverage-part-intake-policy
+          path: coverage/
+          if-no-files-found: warn
+          overwrite: true
           retention-days: 14
 
   # Integration files, four shards. Integration is the stable check for the group.

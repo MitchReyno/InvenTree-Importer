@@ -28,7 +28,7 @@ A feature file whose first test mounts the App pays for compiling the contract v
 Run from the repository root:
 
 - `pnpm test:frontend` runs every project.
-- `pnpm coverage frontend` runs every project with coverage on, the unit level and then the other level, and leaves an HTML report for each at `coverage/frontend/<level>/index.html` ([Coverage](../TESTING.md#coverage)).
+- `pnpm coverage frontend` runs each project on its own with coverage on and merges the reports into one for each level, `coverage/frontend/<level>/lcov.info`. CI's `Test / Frontend` job measures the same way as it runs ([Coverage](../TESTING.md#coverage)).
 - A source file with logic has a unit test beside it: a `unit`, `unit-dom` or `component` test named for it. A feature test or a policy audit alone does not count ([What a change ships](../TESTING.md#what-a-change-ships)).
 - `pnpm --filter @invimport/frontend test:unit` runs `unit`, `unit-dom` and `policy`, which finish in seconds.
 - `pnpm --filter @invimport/frontend exec vitest run --project component src/path/File.test.tsx` runs one file. Name the file's own project: `feature` for a `*.feature.test.tsx` file, `unit-dom` for a `*.dom.test.ts` file.

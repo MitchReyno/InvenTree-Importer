@@ -4,7 +4,12 @@ The plan is written and no implementation has started. Planning was asked for on
 
 ## Changes to the plan
 
-None.
+- **2026-12-17T19:30+11:00, after task 2 merged ([#991](https://github.com/MitchReyno/InvenTree-Importer/pull/991)): coverage moves into the test jobs.** The owner's requirement, in three messages: "The coverage should be collected as a part of the standard test CI jobs", "Not its own job which runs tests a second time", and "There should only be a single coverage job, which will collect the coverage from all the finished test jobs". The plan had the opposite: coverage jobs of their own, and a rollup beside them. What changed:
+  - New task 11 and bundle PR-I, placed before PR-C. The design gains "Coverage in the test jobs".
+  - Tasks 4 and 7: the rollup `Coverage / Obligations` is now the one `Coverage` job. The results file, the second attempt and the attempt deadline are dropped, because a level is measured when its test job succeeded and left its report, and nothing needs storing for that.
+  - Task 8 gains one decision: whether a succeeded test job with no report still fails the job once it is required.
+  - Task 9 and `add-test-coverage` task 4: the integration and functional shards will set the variable themselves; there are no coverage shards to add.
+  - Cost accepted: the required test jobs are slower by what measuring costs, and a test that fails only when measured now fails a required job.
 
 ## Unexpected challenges
 
@@ -245,10 +250,37 @@ None yet.
 - **2026-12-17T21:00+11:00, confirmation of that fix (GPT-6.2 Sol, `b54abc1ed`), and the end of the loop.** The fix was confirmed: the commented example is refused, a real move across hunks carries, deleted and missing comparison files are handled. Three follow-ons, all about the new line numbering or one sentence: Git can add context rows between hunks when `diff.interHunkContext` is set, which shifted the count; the parser breaks a line at U+2028 where Git does not; and the design said every listed limit ends in a test, which is not so for a re-indented template literal. Fixed: the diff is asked for no inter-hunk context and context rows are counted, code lines are numbered by line feeds as Git numbers them, and the sentence is corrected. A regression covers the separator case.
   - The loop stops here. It ran three rounds and three confirmations against a cap of three rounds; rounds 1 to 3 each found move-matching cases, which the two design changes above answered, and the last two confirmations found only consequences of the fix before. The job reports and fails nothing, and task 6 qualifies the rule on real pull requests before anything fails on it. These last three fixes were not reviewed again.
 
+### Task 11, PR-I: coverage in the test jobs
+
+- **2026-12-17T19:30+11:00, a note on the times above.** The review entries under task 2 stamped 19:05 to 21:00 run ahead of the clock: #991 merged at 18:58. They were written in order, and the order is right; the times are not.
+
+- **Task 2's two open steps, done before this task started.** 2.10: #991's CI run on `223c3e3a6` was read. `Lint / Test obligations` found the comparison commit as the first parent, rule 3 ran, and the summary showed 1277 logic files, 360 with a unit test and 917 gap entries with no violation. The ten Coveralls uploads were accepted and the build closed at the runner's merged total, 33043 of 60238 lines. One surprise: `Coverage / Intake packages` marked the intake server's unit level failed, from `raw-output.test.ts`, which also fails under coverage on `main`; filed as #994. 2.11: the four sessions with an active change were told that the check reports now and what task 6 will fail on.
+
+- **How often tests fail only when measured.** Read from the last 57 `coverage-main.yml` runs: the frontend failed in none. The intake packages failed in most, always in the same file, `raw-output.test.ts`, and in six of its cases: a long turn's gap marker and totals (24 runs), a line one byte over the head (14), a 70 KiB first line (12), an opening frame over the step limit (8), an opening image echo (6) and escaped tool output in the tail (1). No other test failed. So one fix makes the required unit job safe to measure.
+
+- **#994's cause and fix.** `RawOutputRecorder.finalize` stops inspecting frames 500 ms after it starts and leaves size markers. The six cases finalize hundreds to thousands of lines on the real clock, which passes 500 ms on a slow runner. They now hold the monotonic clock still, with the file's existing `useClock` pattern. Shown by making the clock in those cases run forty times fast: exactly the six fail, with the fix otherwise unchanged; restored from a copy.
+
+- **`test:unit` changed meaning in three packages.** It was "the fast tests": unit, contract and policy in `contracts`, unit and policy in `media-decoder`. It is now the unit level, and `test:other` holds the rest, so the packages job runs the two in place of `test`. The elapsed gate `<package> test:unit` keeps its name and is measured again.
+
+- **The frontend's component and feature projects no longer share a run.** Each project is its own run, which costs one more Vitest start and gives each level its own report without filtering.
+
+- **Figures before and after, measured locally.** `contracts`, `test-kit` and `media-decoder` are unchanged to the line: 3222 of 3617, 251 of 279 and 1094 of 1235 over both levels. The frontend's unit level merged from its three parts is 18075 of 20286 lines and 5214 of 5969 functions, the same as the level run whole. Branches are 15399 of 18028 merged against 15402 whole: the three are on line 125 of `RecordsStage.tsx`, which none of the three parts reports as hit, so a project measured alone reports them differently and the merge adds nothing wrong. The intake server's figures moved only with `main`.
+
+- **A report with summary records only merges to nothing.** The merge rebuilds each file from its `DA`, `FN` and `BRDA` records, which is what Vitest writes. A hand-written fixture with only `LF` and `LH` lines has no lines to merge; the collector's tests use line records.
+
+- **2026-12-17T19:35+11:00, adversarial pass before review round 1 (by the author).** What the change does: a switch in five configs; level scripts in three packages; one run per frontend project in CI; a table of runs, a merge, a collector and a local command; four measuring jobs and one gathering job; two workflows deleted; six tests given a still clock.
+  - The collector, run by hand on real reports: every job passed and every part present exits 0; a part moved away with its job passed exits 1, names the part and removes the level's stale merged report; a job failed or cancelled with its part missing exits 0 and marks the level; a skipped job's levels are listed as not run. A function name with a comma merges whole.
+  - The switch: unset and empty both leave a run unmeasured. The directory is never emptied, so two runs given the same directory would overwrite each other's report; the table gives each run its own part, and a test holds the parts distinct.
+  - The scripts: each level script's projects equal the level's, every project is in one level or named as not measured, and the collection check still finds every file run once. `test` in each package still runs what the two level scripts run together. `media-decoder`'s policy test left `test:unit`; its guide said `test:unit` ran it, now corrected.
+  - The workflows: the timer runs its commands through a shell, so the variables written before `pnpm` in the packages job reach the run. A failed unit step stops the job before the other-level steps, so that level has no part; the job's result is failure, so the Coverage job reports it and passes. A reusable workflow that is skipped gives an empty result, read as skipped. A frontend project declared empty would never write its part; a test now fails if one is declared.
+  - Not provable locally: that `hashFiles` sees an untracked report, that artifacts merge into one tree, and the Coveralls build. Task 11.7 reads them on the first CI run.
+  - Found and fixed in the pass: the stale `frontend component and feature` gate key, the media decoder guide's line, and the design's claim that a test holds merged parts equal to a whole run, which was measured, not tested.
+
 ## Open items
 
 - The drafted core-flow list in the design is for the owner to edit before task 5.
 - Whether `add-test-coverage` task 4 merges while this change is active decides whether task 9 is delivered here or moves to BI-067.
 - Holding old code's coverage, and making the integration-level measures bind, are BI-067's.
 - [#962](https://github.com/MitchReyno/InvenTree-Importer/issues/962): coverage leaves out source a test runs only in a child process, which is why functional tests are held by the flow register and not measured.
-- [#913](https://github.com/MitchReyno/InvenTree-Importer/issues/913): a push and a mark-ready together can skip jobs on a mergeable pull request. The coverage rollup would pass in that case, as the design's risks record.
+- [#913](https://github.com/MitchReyno/InvenTree-Importer/issues/913): a push and a mark-ready together can skip jobs on a mergeable pull request. The Coverage job would be skipped with them, as the design's risks record.
+- No Coveralls build for a push to `main` that selects neither suite group, or whose run a later push cancelled (design, "Risks and open decisions"). No owner planned.

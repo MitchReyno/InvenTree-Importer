@@ -312,6 +312,10 @@ test('a run names each of its projects', () => {
     '--project',
     'feature',
   ])
+  // A measured run gets the longer deadlines that instrumented tests need.
+  const plain = projectArguments(['feature'], 'r.json')
+  const measured = projectArguments(['feature'], 'r.json', { measured: true })
+  assert.deepEqual(measured, [...plain, '--testTimeout=120000', '--hookTimeout=120000'])
 })
 
 test('every Vitest project is in exactly one CI run', () => {
@@ -402,8 +406,8 @@ function timedFiles(pkg, count, seconds) {
 const SCALED_BUDGETS = {
   ...NO_BUDGETS,
   perFileSeconds: { component: 10 },
-  elapsedSeconds: { 'frontend component and feature': 100 },
-  enforced: ['file:frontend:component', 'elapsed:frontend component and feature'],
+  elapsedSeconds: { 'frontend component': 100 },
+  enforced: ['file:frontend:component', 'elapsed:frontend component'],
   runSpeed: { minimumFileSeconds: 0.05, minimumFiles: 20, referenceMedianSeconds: { frontend: 1 } },
 }
 
@@ -436,13 +440,13 @@ test('a fast run never tightens a budget, and a package with few timed files is 
 test('an elapsed gate is not scaled by the run speed', () => {
   const result = evaluate(
     timedFiles('frontend', 25, 2),
-    { 'frontend component and feature': 150 },
+    { 'frontend component': 150 },
     SCALED_BUDGETS,
     [],
   )
   assert.equal(result.runSpeed.frontend, 2)
   assert.deepEqual(result.violations, [
-    'frontend component and feature: 150.00 s elapsed over its gate of 100 s',
+    'frontend component: 150.00 s elapsed over its gate of 100 s',
   ])
 })
 

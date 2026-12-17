@@ -21,8 +21,7 @@
     "frontend unit": 19,
     "frontend unit-dom": 18,
     "frontend policy": 10,
-    "frontend scripts": 2,
-    "frontend component and feature": 552
+    "frontend scripts": 2
   },
   "enforced": [
     "file:intake-server:unit",

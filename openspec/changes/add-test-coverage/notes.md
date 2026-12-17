@@ -6,11 +6,14 @@ PR-A delivers the local `pnpm coverage` command, the CI coverage jobs and the Co
 
 - **2026-12-15T14:07+11:00, task 6 (PR-A2):** added task 6 and PR-A2 ahead of the tier work. After PR-A merged, `main` had no build at Coveralls: the CI run for the merge commit was cancelled by the next push to `main`, and that push's own changed paths selected no coverage job. Without a build on `main`, task 4.1 cannot read a comparison with the base. `coverage-main.yml` now measures every suite on every push to `main`, uncancelled, and `ci.yml` measures pull requests only. PR-A2 also fixes review round 4's four Low findings instead of leaving them for PR-B, since it changes the same files.
 
+- **2026-12-17T19:30+11:00:** the owner asked that coverage be collected in the standard test jobs, with no job running the tests a second time and one coverage job gathering the results. [test-coverage-obligations](../test-coverage-obligations/design.md#coverage-in-the-test-jobs) task 11 delivers that. It replaces this change's `COVERAGE_DIR` clause, `coverage.yml`'s two measuring jobs and `coverage-main.yml` (tasks 1, 2 and 6). Task 4 here is reworded to match: no coverage shards, only the variable set in the existing shards and their levels added to the table of runs.
+
 ## Unexpected challenges
 
 - **2026-12-15T12:47+11:00, task 1 (PR-A):** `.prettierignore` has `**/coverage/**`, meant for report output, which also skipped the runner's first directory, `tooling/coverage/`. A local `prettier --check` on it reported success because the file was ignored. The runner lives in `tooling/test-coverage/` instead.
 
 - **2026-12-15T12:16+11:00, task 1 (PR-A):** `tooling/tests/test-scripts.test.mjs` reads every quoted token that starts with `src/` or `tests/` in a test script as a test-file glob, so `--test-coverage-include='src/**'` made it import the `src` directory. The script clauses quote each glob flag whole instead, and the design says so.
+
 - **2026-12-15T12:24+11:00, task 1 (PR-A):** Vitest's `lcov` reporter also writes an HTML report, which duplicated the `html` reporter's. The config uses `lcovonly`.
 
 ## Decisions made during implementation
@@ -18,6 +21,7 @@ PR-A delivers the local `pnpm coverage` command, the CI coverage jobs and the Co
 - **2026-12-15T12:05+11:00, task 1 (PR-A):** A run that writes no report fails even with `--tolerate-test-failures`. Rejected: tolerating it too, which would leave a broken coverage setup green.
 
 - **2026-12-15T12:37+11:00, task 2 (PR-A):** The Report job closes the Coveralls build whenever a coverage job was selected, whatever its result. Rejected: closing only when a job succeeded, which left a build open when the only selected job failed after some uploads.
+
 - **2026-12-15T12:37+11:00, task 1 (PR-A):** The runner passes `COVERAGE_DIR` as `../coverage`, relative to each package directory. Rejected: the absolute path, which `sh` would split in a checkout whose path has a space.
 
 ## Review rounds
