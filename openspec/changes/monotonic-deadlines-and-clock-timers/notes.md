@@ -253,3 +253,10 @@
   1. Important (`dispatcher-client.test.ts:104`, `:246`): `finally`-based teardown would be skipped on a Vitest timeout if a regression stranded `pending` or `bodyConsumed.promise`, and a wall-clock rollback regression would hang waiting for the second retry instead of failing promptly. Fixed by registering all server/tempdir/offer teardowns with `onTestFinished` immediately on acquisition, adding `waitForRejectionWithoutRetry` to fail immediately on an unexpected retry timer, and racing `waitForRetryAt` and `bodyConsumed.promise` against early `pending` settlement.
   2. Minor (`dispatcher-client.test.ts:190`): stalled-body fixture held `leaseState` globally instead of per `req.socket`. Changed to a `Map<Socket, { token; state }>` cleared on socket `close`, matching `decoder-dispatcher.ts:51,93,121-126`.
 - **Pre-review impact check (Round 3):** Checked `dispatcher-client.test.ts`, `pnpm typecheck:intake`, `pnpm lint:tests`, `pnpm lint:markdown`, and pre-commit hooks.
+
+### 2026-12-17 — PR-C Review Round 3 (Codex `gpt-6.2-sol`, reviewed `30b8e066b`)
+
+- **Findings (0 Critical, 1 Important, 1 Minor, 0 Nitpick; zero production-code regressions):**
+  1. Important (`dispatcher-client.test.ts:209`, `:215`, `:221`): `waitForSlotTaken()` did not observe its corresponding request promise, so an early rejection could go unhandled while the barrier waited, and after `time.advance(500)` an unexpected retry would stall. Fixed `waitForSlotTaken(pending, time?, unexpectedRetryAt?)` to observe `pending` immediately, fail on early resolution/rejection, and fail if an unexpected retry timer is scheduled.
+  2. Minor (`dispatcher-client.test.ts:275`): stalled-body fixture left `lease.state` as `'active'` on `/decode` instead of transitioning to `'running'` like `decoder-dispatcher.ts:151,161`. Updated `lease.state` to `'running'` before writing the partial response.
+- **Pre-review impact check (Round 4):** Audited every `await` in `dispatcher-client.test.ts` to verify all request promises are observed alongside their barriers; ran `dispatcher-client.test.ts`, `pnpm typecheck:intake`, `pnpm lint:tests`, and pre-commit hooks.

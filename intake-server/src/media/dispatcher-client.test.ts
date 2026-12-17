@@ -190,7 +190,45 @@ describe('dispatcher-client', () => {
     return {
       socket,
       ran,
-      waitForSlotTaken: () => taken.promise,
+      waitForSlotTaken: async (
+        pending: Promise<unknown>,
+        time?: ReturnType<typeof manualClock>,
+        unexpectedRetryAt?: number,
+      ) => {
+        let takenYet = false
+        let outcome: { kind: 'resolved' } | { kind: 'rejected'; error: unknown } | undefined
+        void taken.promise.then(() => {
+          takenYet = true
+        })
+        void pending.then(
+          () => {
+            outcome = { kind: 'resolved' }
+          },
+          (error: unknown) => {
+            outcome = { kind: 'rejected', error }
+          },
+        )
+        for (let attempt = 0; attempt < 2_000; attempt += 1) {
+          if (takenYet) {
+            return
+          }
+          if (outcome) {
+            if (outcome.kind === 'rejected') {
+              throw outcome.error
+            }
+            throw new Error('request resolved before taking the dispatcher slot')
+          }
+          if (
+            time &&
+            unexpectedRetryAt !== undefined &&
+            time.pendingTimers().some((timer) => timer.at === unexpectedRetryAt && !timer.unref)
+          ) {
+            throw new Error(`unexpected retry timer scheduled at ${unexpectedRetryAt}`)
+          }
+          await new Promise<void>((resolve) => setImmediate(resolve))
+        }
+        throw new Error('dispatcher slot was not taken in time')
+      },
       releaseSlot: () => {
         const current = release
         taken = deferred<void>()
@@ -206,19 +244,19 @@ describe('dispatcher-client', () => {
     const dispatch = await singleSlotDispatcher()
     // A render holds the slot; the upload decode behind it waits and then runs.
     const render = requestDecode(dispatch.socket, image, Buffer.from('render'), 0)
-    await dispatch.waitForSlotTaken()
+    await dispatch.waitForSlotTaken(render)
     const upload = requestDecode(dispatch.socket, image, Buffer.from('upload'))
     await waitForRetryAt(time, 500, upload)
     dispatch.releaseSlot()
     assert.equal((await render).toString(), 'decoded')
     time.advance(500)
-    await dispatch.waitForSlotTaken()
+    await dispatch.waitForSlotTaken(upload, time, 1_000)
     dispatch.releaseSlot()
     assert.equal((await upload).toString(), 'decoded')
 
     // An upload decode holds the slot; a render asks once and is told it is busy.
     const holding = requestDecode(dispatch.socket, image, Buffer.from('upload 2'))
-    await dispatch.waitForSlotTaken()
+    await dispatch.waitForSlotTaken(holding)
     await assert.rejects(
       requestDecode(dispatch.socket, image, Buffer.from('render 2'), 0),
       DecoderDispatcherBusyError,
@@ -236,7 +274,7 @@ describe('dispatcher-client', () => {
     const socket = join(root, 'worker.sock')
     const token = '00000000-0000-4000-8000-000000000001'
     // Bind lease state per socket and clear on close, matching decoder-dispatcher.ts:51,93,121-126.
-    const leases = new Map<Socket, { token: string; state: 'reserved' | 'active' }>()
+    const leases = new Map<Socket, { token: string; state: 'reserved' | 'active' | 'running' }>()
     const bodyConsumed = deferred<void>()
     // Enforces image + per-socket /reserve -> /activate -> /decode token checks like
     // decoder-dispatcher.ts:83-164, then stalls mid-body after the client drains 1 MiB (exceeding
@@ -277,6 +315,7 @@ describe('dispatcher-client', () => {
           lease?.state === 'active' &&
           req.headers['x-decoder-reservation'] === lease.token
         ) {
+          lease.state = 'running'
           res.writeHead(200)
           const drained = res.write(Buffer.alloc(1024 * 1024))
           if (drained) {
