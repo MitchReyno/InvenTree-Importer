@@ -3243,6 +3243,10 @@ No blocking finding; six not blocking. The loop stops here. The fixes are tests,
 5. Fixed: `useModelCatalog.ts`'s comment, the architecture's sentence about dialogs naming a method, and `design.md`'s line about task 9 removing the scope row's write.
 6. Out of scope and from before this change, added to #726: the VM catalogue tests dispose of the fixture before closing the worker.
 
+## 2026-12-18 — PR-D2c3: the Coverage job's written-lines rule
+
+CI's Coverage job failed on `5c184db4d`: unit tests ran none of the six lines the change writes (five in `model-catalog/api.service.ts`, one in the fixture's `fake-model-catalog.ts`), and only the database tier ran them. Both files were on the gap list for a unit test. Added `api.service.test.ts`, which runs the refresh on a host profile over a fake pool and checks the stored function is called with the saved method and `false` for the mark, and `fake-model-catalog.test.ts` for the fixture's refresh. `pnpm test:obligations --update` removed the two gap entries. The VM branch's two lines stay run only by the database tier, which the rule's allowance of two covers.
+
 ## Open items
 
 - \#1008 — a status stamped above the settings on screen is shown beside them (two tabs). Medium.
