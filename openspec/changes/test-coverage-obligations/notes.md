@@ -541,6 +541,14 @@ None yet.
 
 - **2026-12-18T02:09+11:00, task 6.4: the failure proved on CI.** The scratch commit `4faf4111a` added `intake-server/src/scratch/untested.ts`, a function with no test. On the draft pull request, run 50083765290, `Lint / Test obligations` failed with `no-unit-test  intake-server/src/scratch/untested.ts  no unit test beside it. Add untested.test.ts beside it, importing it`, and exit code 1. `Lint / TypeScript` failed too, on the unused export, as a scratch file would. The next commit removes the file.
 
+- **2026-12-18T02:11+11:00, PR-E review round 1 (GPT-6.2 Sol, `14823b55d`).** The reviewer confirmed that drafts, spec-only pull requests and fork runs reach the job and that the depth-two checkout gives the merge commit's first parent. Three findings marked blocking, each about the rollout and not the step:
+  1. A green result from the reporting job satisfies the required check, which keeps its name. This is the plan's known risk ("a merge on a result from before a rule"). Decision: keep the name, and tighten task 6.5 so the survey, the required-checks change and the merge happen in one sitting. Not blocking: the window is minutes, and the survey is the guard the owner approved.
+  2. The CI workflow cancels a run on `main` when the next push arrives, so the signal on `main` after such a merge can be lost. True, and it takes two coincidences. Closing it means running every push to `main` to the end, heavy tiers included, which is the owner's call. Recorded in `design.md`'s risks and the pull request body, and put to the owner with the approval for 6.5.
+  3. A head with `[skip ci]`, or a cancelled run with no successor, would leave a pull request waiting on the check. Fixed in the plan: task 6.5 checks for a completed result on every pull request that can merge.
+  - Minor, fixed: `README.md` still said the job only reports; the workflow test did not hold the caller, and now holds that `ci.yml` calls `lint.yml` with no condition.
+
+- **2026-12-18T02:12+11:00, impact check on the round 1 fixes (by the author).** The fixes are text and one test. Readers of the README's list of required checks: by `git grep -l "Lint / TypeScript"`, the README, this change's notes and an archived change, which is left as it was. The new assertion reads `ci.yml`'s `lint` job, which has `needs: changes` and no `if`; a condition added there would now fail the tooling suite, which is the point. Tried: nothing new to break in the step itself.
+
 ## Open items
 
 - The drafted core-flow list in the design is for the owner to edit before task 5.

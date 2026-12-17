@@ -220,7 +220,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [x] 6.4 Prove the failure with a scratch commit, then remove it.
 
-- [ ] 6.5 Repeat 6.1 on the day, then, with the owner's approval, add `Lint / Test obligations` to the required checks before this pull request merges, read the setting back, and record it in `notes.md`.
+- [ ] 6.5 Repeat 6.1 on the day. Check that every open pull request that can merge has a completed result of the job on its current head, and get one where a run was skipped or cancelled. Then, with the owner's approval and in one sitting, add `Lint / Test obligations` to the required checks, merge this pull request, read the setting back, and record it in `notes.md`. Run 6.1 again for any pull request whose head moved in between.
 
 ## 7. The Coverage job fails on a violation
 

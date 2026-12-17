@@ -2140,6 +2140,11 @@ test('the job has no condition, reads the first parent and fails on a violation'
   assert.doesNotMatch(job, /--report-only|continue-on-error|\|\| true/)
   const manifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
   assert.equal(manifest.scripts['test:obligations'], 'node tooling/test-obligations/check.cjs')
+  // The caller must not gate it either: on drafts, on paths or on another job's result.
+  const caller = readFileSync(join(root, '.github/workflows/ci.yml'), 'utf8')
+  const called = caller.slice(caller.indexOf('\n  lint:\n') + 1).split(/\n {2}[a-z-]+:\n/)[0]
+  assert.match(called, /needs: changes\n\s+uses: \.\/\.github\/workflows\/lint\.yml\n/)
+  assert.doesNotMatch(called, /^\s*if:/m)
 })
 
 test('the Coverage job reports the written lines of a pull request, and fails nothing on them', () => {
