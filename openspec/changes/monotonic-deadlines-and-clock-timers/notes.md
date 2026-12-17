@@ -260,3 +260,10 @@
   1. Important (`dispatcher-client.test.ts:209`, `:215`, `:221`): `waitForSlotTaken()` did not observe its corresponding request promise, so an early rejection could go unhandled while the barrier waited, and after `time.advance(500)` an unexpected retry would stall. Fixed `waitForSlotTaken(pending, time?, unexpectedRetryAt?)` to observe `pending` immediately, fail on early resolution/rejection, and fail if an unexpected retry timer is scheduled.
   2. Minor (`dispatcher-client.test.ts:275`): stalled-body fixture left `lease.state` as `'active'` on `/decode` instead of transitioning to `'running'` like `decoder-dispatcher.ts:151,161`. Updated `lease.state` to `'running'` before writing the partial response.
 - **Pre-review impact check (Round 4):** Audited every `await` in `dispatcher-client.test.ts` to verify all request promises are observed alongside their barriers; ran `dispatcher-client.test.ts`, `pnpm typecheck:intake`, `pnpm lint:tests`, and pre-commit hooks.
+
+### 2026-12-17 — PR-C Review Round 4 (Codex `gpt-6.2-sol`, reviewed `5cd462948`)
+
+- **Findings (0 Critical, 1 Important, 0 Minor, 1 Nitpick; zero production-code regressions):**
+  1. Important (`dispatcher-client.test.ts:260`): the one-shot `render 2` (`busyWaitMs = 0`) rejection used bare `assert.rejects(...)` while `manualClock` was paused, so a `<` -> `<=` regression scheduling a retry would stall until Vitest's 60 s timeout. Switched to `waitForRejectionWithoutRetry(time, time.clock.now() + 500, busyRender)` asserting `DecoderDispatcherBusyError`.
+  2. Nitpick (`dispatcher-client.test.ts:10`): switched sibling imports to relative `./decoder-dispatcher.ts` and `./dispatcher-client.ts` per `CODE_GUIDELINES.md`.
+- **Pre-review impact check (Round 5):** Verified zero bare `assert.rejects` remain on paused-clock `requestDecode` calls in `dispatcher-client.test.ts`; ran `dispatcher-client.test.ts`, `pnpm typecheck:intake`, `pnpm lint:tests`, and pre-commit hooks.

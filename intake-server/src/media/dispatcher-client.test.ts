@@ -7,12 +7,12 @@ import type { Socket } from 'node:net'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { createDecoderDispatcher } from '#/media/decoder-dispatcher.ts'
+import { createDecoderDispatcher } from './decoder-dispatcher.ts'
 import {
   DecoderDispatcherBusyError,
   requestDecode,
   reserveDispatcher,
-} from '#/media/dispatcher-client.ts'
+} from './dispatcher-client.ts'
 import { MEDIA_LIMITS } from '@invimport/media-decoder/protocol'
 
 describe('dispatcher-client', () => {
@@ -257,10 +257,9 @@ describe('dispatcher-client', () => {
     // An upload decode holds the slot; a render asks once and is told it is busy.
     const holding = requestDecode(dispatch.socket, image, Buffer.from('upload 2'))
     await dispatch.waitForSlotTaken(holding)
-    await assert.rejects(
-      requestDecode(dispatch.socket, image, Buffer.from('render 2'), 0),
-      DecoderDispatcherBusyError,
-    )
+    const busyRender = requestDecode(dispatch.socket, image, Buffer.from('render 2'), 0)
+    const busyError = await waitForRejectionWithoutRetry(time, time.clock.now() + 500, busyRender)
+    assert.ok(busyError instanceof DecoderDispatcherBusyError)
     dispatch.releaseSlot()
     await holding
     assert.deepEqual(dispatch.ran, ['render', 'upload', 'upload 2'])
