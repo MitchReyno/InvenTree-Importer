@@ -348,9 +348,123 @@ None yet.
   - The budget is now 9.2 s: twice the 95th percentile of the feature tests' times in the slower of the two measured runs (4.61 s; the first run's was 3.48 s).
   - The unit and component file budgets still stand. In both runs every file over its scaled budget was already in `allow.json`.
 
+- **2026-12-17T21:53+11:00, task 11.7, the run on `main`.** PR-I's own push to `main` (run 50031813383, `c873e3407`) was cancelled by the next merge four minutes later, so its Coverage job never ran: the limit the design already records. The next run on `main` (50032622112, `13278a2dd`) passed. Its Coverage job ran on the push with the frontend not selected: three part artifacts downloaded, `Test / Packages and tooling`, `Intake Tests / Unit` and `Intake Tests / Policy` handed on `success`, the frontend's levels were listed as not run, the eight measured levels were uploaded and Coveralls build 83761827 closed.
+
+### Tasks 3 and 4, PR-C: triggers, the register and written lines
+
+- **2026-12-17T21:53+11:00, task 3.1, what each trigger marks on `main` (`c873e3407`).** The intake server has 655 source files.
+
+  | Trigger                 | Files | How they were checked                                                                                                                                                                                |
+  | ----------------------- | ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+  | SQL                     | 213   | 111 are `*.repository.ts`. Of the rest, 53 call `.query(` outside a repository; the sample read was all real statements (`GRANT`, `SET LOCAL`, `LISTEN` and `pg_notify`). The others import a helper |
+  | Route module            | 13    | `routes.ts` eleven times and `credential-routes.ts` twice. No other file name holds `routes`                                                                                                         |
+  | Workflow SDK            | 5     | Five more files import it for a type only, and are not marked                                                                                                                                        |
+  | Process or worker       | 12    | Eleven import `node:child_process`; `claude-token-reader.ts` imports `node:worker_threads`                                                                                                           |
+  | Transport (`contracts`) | 2     | The register's two files                                                                                                                                                                             |
+
+  For misses, every exported function of `src/db/` was listed with its run-time importers: 43 functions. Every `*.repository.ts` file is marked, `capture/observations.repository.ts` among them.
+
+- **The SQL rule chosen.** A file is marked when it is a repository by name, calls `.query(` as a member call, or binds a query helper by name in a static import from a file under `src/db/`. The helpers are `queryDatabase`, `executeDatabaseQuery` and `transaction`, plus the four the register lists because they run statements of their own around a caller's work: `appendEvent`, `idempotent`, `retainedResponse` and `applyGrantPlan`. They add seven files.
+  - The design's row also said "the query builder or `transaction`". No file calls `.transaction(` as a member, and the builder is made in one place, `src/db/database.ts`, and reached only through `queryDatabase`. So the helper import covers both, and the design's row now says so.
+  - Not helpers: `database`, `prewarm`, `relax`, `restoreIdleExpiry`, `closeClient`, `discardClient` and `cancelRunningStatement` open, close or cancel connections and run no statement. `storableText`, `inStreamOrder` and `requiredPrivileges` are pure.
+  - Not marked, by the rule: a service that takes a client and only calls functions of the `src/db/` repositories, such as `execution/authority.service.ts`. The repository holds the SQL and is marked.
+  - The workflow and process triggers read every run-time import, `import()` and `require()` of a literal included. The helper rule reads named static imports only; the limit is in the design.
+
+- **Entry points.** Fourteen main files are registered, each with a functional test that reaches it: thirteen in the intake server and the media decoder's `decoder-main.ts`. `session-worker-main.ts` is reached only by path, from `tests/agents/session-worker.functional.test.ts`. Nine main files that no integration or functional test reaches are not registered and stay on the gap list: `agents/shared-vm/catalog-main.ts`, `credential-main.ts` and `rollback-main.ts`, `dev/fake-main.ts`, `dev/processing-main.ts`, `media/dispatcher-main.ts`, `operations/main.ts`, `migrate-main.ts` and `retained-apply-main.ts`.
+
+- **The first entries of the new kinds.** `--update` wrote 209 `integration-test` and 8 `functional-test` entries, allowed because the comparison's header does not name those kinds. Seventeen integration and four functional obligations are already met by a test beside the file. The 14 entry points left the `unit-test` list, which is now 903. The list holds 1120 entries.
+  - `contracts`' two transport files are not on it: the register links both to `client.integration.test.ts`, the loopback test that reaches them through the generated client.
+
+- **Departures from the plan.**
+  - The tests of tasks 3 and 4 were written after the code they test, not before it. Each rule was then seen to fail: four of the first new tests failed and found one defect (rule 4 read only the listed files' diff, so lines moved in from another file counted as written), and the three mutation runs below fail the check.
+  - `tested-by` also meets a unit obligation, as the design's class section says; task 3's text names only the two new kinds.
+  - The Coverage job gains a frozen workspace install on pull requests, because the written-lines checker reads source with the TypeScript parser. It still runs no test. The three written-lines steps are `continue-on-error` until task 7 activates the rule.
+  - The diff reader now also reads files Git does not track yet, so a local run sees a new file before it is staged.
+  - A register entry that names a file of no package, a transport file that is not a source file, and a file or obligation listed twice are reported. The plan did not list these.
+
+- **Mutation runs (task 3.5), in a scratch clone with this change as its base.** A new `intake-server/src/mutation/routes.ts` with no test: `no-integration-test`, exit 1. A `tested-by` entry pointing `observations.repository.ts` at the unit test `capture/catalogue.test.ts`: `tested-by` ("is not an integration test") and `gap-and-tested-by`, exit 1. Eight `client.query` lines in a new ten-line function in `observations.repository.ts`: `listed-file-grew` ("writes 10 lines"), exit 1; with seven, nine lines and exit 0.
+
+- **2026-12-17T21:55+11:00, scope and bar for PR-C's review.**
+  - Scope: trigger detection and its controls; reach by import and by starting; the register and its rules (entry points, `tested-by`, query helpers, transport files); the two new gap kinds, their first entries and rule 4; the written-lines rule, its command and its steps in the Coverage job; the two guides.
+  - Non-goals: the core-flow register (task 5); failing a job on either part (tasks 6 and 7); measuring the integration and functional tiers (task 9); writing the tests the gap list names (BI-067).
+  - Bar: a finding blocks only when this repository, CI or a planned task hits it. A wrong verdict on a file or a diff shape this repository has, or that a pull request would ordinarily make, blocks. Wording, speed and weak-test findings do not.
+
+- **2026-12-17T21:55+11:00, pre-review impact check and adversarial pass (made by the author, on the working tree before the first commit).**
+  - What the change does: reads four triggers from each intake file and a list of transport files; walks import closures and path strings from tests; reads a hand-kept register; enrols two gap kinds; counts written code lines in listed files; joins a diff to unit-level `DA` records; adds three reporting steps and a deeper checkout to the Coverage job.
+  - Readers of what changed, by search (`pnpm impact report`, then `grep -rn "test-obligations" .github tooling package.json`): `check.cjs` is run by `package.json` and `lint.yml`; `comparison.cjs`'s `removedRuns` is read by `check.cjs` and now derives from `changedRuns`, with the same result for tracked files and no entry for an untracked one; `imports.cjs`'s `importGraph` gained `closure` and keeps `reaches`; `.github/scripts/test_ci_paths.py` now also asserts that `triggers.cjs`, `written-lines.cjs` and `register.json` select both test jobs; `coverage.test.cjs` asserted that the Coverage job names no event and no `pnpm`, and both assertions were narrowed to what still holds (three event conditions, and only the frozen install).
+  - Siblings: the three kinds go through one `packageObligations`, so a rule for one kind cannot miss another. The two commands parse `--comparison` against the same `MODES`.
+  - Tried, and found:
+    - Two `tested-by` entries for one obligation, or one entry point listed twice with different tests: the later silently replaced the earlier. Now reported.
+    - A register entry naming a file of no package (a typo, a backend path), and a transport file that does not exist: read by no package, so never checked. Now reported.
+    - `await import('node:child_process')` and `require('node:worker_threads')`: not seen by the first version, which read static imports only. The module triggers now read every run-time import. The same text inside a string, as `claude-token-reader.ts` holds, is not counted.
+    - An untracked link to a directory under a package: the new untracked-file read would have thrown. Only regular files are read.
+    - Lines moved into a listed file from another file: counted as written by rule 4's first version. It now reads the whole change.
+    - A test path holding `..`: refused.
+    - A copied function that sorts before a renamed file: the copy takes the removed run and the rename counts as written. Each removed run is matched once, in path order, as the design says; the fixture was wrong and was corrected.
+  - Tried, and held: a type-only import of the driver, the SDK or `node:child_process`; `query` as a free function or a property; a route-like name (`subroutes.ts`); a helper of the same name from outside `src/db/`; an integration test that only names a path; a unit test named as an integration `tested-by`; an unmeasured suite beside a failing measured one; a verdict of measured with no report (stops, and exits 0 only with `--report-only`); nine and ten lines either side of rule 4 and of the small-change allowance.
+  - Not fixed, recorded in the design's risks: a helper reached through a namespace import or `import()`; a register list that goes stale; a file missing from a measured report.
+  - Checks on the working tree: `pnpm test:tooling` 56 of 56 files, 0 failed (before the last trims of unused exports and the path test; the two changed test files were rerun after them: 117 pass, 0 fail); `.github/scripts/test_ci_paths.py` 71 OK (10 skipped); `pnpm test:obligations` exit 0; `pnpm lint:tooling`, `pnpm lint:tests`, `pnpm lint:unused`, `pnpm lint:markdown` and `pnpm format:check` passed.
+
+- **2026-12-17T22:04+11:00, review round 1 (GPT-6.2 Sol, `9a2c2b893`).** The reviewer confirmed the reports' package-relative `SF:` paths and the Coverage job's step id, output names and first-parent checkout by reading. Four blocking findings and two minor, all fixed:
+  1. A rename could count unchanged lines as written: a renamed file under three lines went through the move threshold, and a copy that sorts first could take a renamed file's removed lines. Fix: the written-lines diff lets Git pair renames, so only a pair's edits are read.
+  2. A test that no project of its package runs could prove an obligation, such as a `.functional.serial.test.ts` file in the media decoder. Fix: integration and functional proof asks which project runs the file, as unit proof already did.
+  3. An ordinary module could take the entry-point exemption, and a transport file could be listed outside `contracts`. Fix: an entry point is a `main.ts` or `*-main.ts` file whose functional test names its path in a string other than an import; a transport file is a source file of `contracts`. All fourteen registered entry points already meet this.
+  4. Code taken out of a comment counted as moved, so ten activated query lines escaped rule 4. Fix: only code is compared on both sides, in rule 4 and the written-lines rule alike, which is rule 3's source-side rule.
+  5. Minor: a local run reads a report left by a failed `pnpm coverage` as measured. The guide and the code now say so.
+  6. Minor: a violation under ten lines printed only the 80 percent rule. It now prints the allowance it was held to.
+
+- **2026-12-17T23:17+11:00, impact check and adversarial pass on the round 1 fixes (by the author).**
+  - Readers: `changedRuns` pairs renames only when asked; `removedRuns`, which rule 3 reads, still asks for none, and its tests pass unchanged. `writtenCodeLines` moved to `written.cjs` and `check.cjs` imports it. `stringLiterals` has one reader, reach by starting; the gap list is unchanged on the real tree (1120 entries), so no obligation was being met by an import specifier alone.
+  - Siblings, by `grep -n "writtenLines(" tooling/test-obligations`: rule 4 and the written-lines command are the two callers, and both get the rename and code-only rules from the one function.
+  - Tried: my first regressions for finding 4 uncommented code in place, by deleting only the delimiters. No rule sees that, because the diff adds no line. It is recorded as an accepted limit in the design, and the regressions take the code out of a comment in another place. An entry point whose functional test only imports it: refused, after import specifiers stopped counting as named paths. The main-file check ran after the exemption was granted in my first fix; it now runs before.
+  - Checks on the working tree: `pnpm test:tooling` 56 of 56 files, 0 failed; the checker's tests 85 pass, 0 fail; `pnpm test:obligations` exit 0; `pnpm lint:tooling`, `pnpm lint:unused`, `pnpm lint:markdown` and `pnpm format:check` passed.
+
+- **2026-12-17T23:22+11:00, review round 2 (GPT-6.2 Sol, `19abd771c`).** The four round 1 fixes were confirmed, with project ownership checked for all five packages and the main-file pattern against all fourteen entry points. Two blocking findings, each a further case of a round 1 class:
+  1. Renames: a renamed file with edits was still judged as a new file, so three uncovered edited lines could fail it alone.
+  2. Only code counts: a comment added to the end of an unchanged statement made the line written, in rule 4 and the written-lines rule.
+  - Minor: a rename that also uncomments a body hid the body (the same class as 2); `typeof import(…)`, `import x = require(…)` and a parenthesised `import()` argument still read as launch paths; the design's entry row and written-lines definition, and the headline under ten lines, were stale.
+
+- **2026-12-17T23:25+11:00, two rounds found the same two classes, so the design changed and the rules are tested directly.** Told to the owner in the session's report.
+  - Rule one, only a change to code is written. The checker no longer diffs file text and then asks which lines hold code. It builds each file's lines of code at the comparison commit and now, with comments, blank lines, imports and re-exports removed, and diffs those. A comment edit therefore changes nothing, and code uncommented in place is written, which removes the limit round 1 recorded. A seeded test adds, removes and changes comments, blank lines and imports across twelve files, half of them renamed, and asserts that nothing is written.
+  - Rule two, a rename keeps its file's identity. Git's pairing gives each changed file the path it had; the file is compared with that path's code and is new only when it had none, or when what it replaces was a test file.
+  - A module reference is not a launch path: type imports, `import = require` and parenthesised arguments are skipped with the other specifiers.
+
+- **2026-12-17T23:28+11:00, impact check and adversarial pass on the round 2 fixes (by the author).**
+  - Readers: `writtenLines` has the same two callers and the same result shape. `changedRuns` is back to tracked files with no rename pairing and has one reader, rule 3's `removedRuns`. `writtenCodeLines` now derives from the code view and keeps its two readers in `check.cjs`; rule 3's tests pass unchanged. The gap list on the real tree is unchanged.
+  - Moved: the diff now runs once per changed TypeScript file, over two temporary files that are removed in a `finally`.
+  - Tried: a comment at the end of each of twelve statements in a listed file; a comment on an uncovered line; uncommenting in place and across a rename; a renamed file with two edited lines; a test file renamed into a source file; the three module-reference forms as an entry point's only mention. Each is a test.
+  - Checks on the working tree: `pnpm test:tooling` 56 of 56 files, 0 failed; the checker's tests 91 pass, 0 fail; `pnpm test:obligations` exit 0; `pnpm lint:tooling`, `pnpm lint:unused`, `pnpm lint:markdown` and `pnpm format:check` passed.
+
+- **2026-12-17T23:43+11:00, review round 3 (GPT-6.2 Sol, `4f2086369`), the last full round.** The round 2 cases were confirmed fixed. The reviewer parsed 2,248 tracked TypeScript files through the code view and checked the line mapping, the status parsing and the diff of empty and unterminated texts. Two blocking findings, each one more case of the same two classes:
+  1. Only code counts: a comment between two tokens, as in `load(/* optional */ null)`, changed the line's view, and a `{/* comment */}` among JSX children left its braces as a line of code.
+  2. Rename identity: a support file that Git pairs with a new source file kept its identity, so the promoted code was neither new nor written.
+  - Minor: a blank row inside a template and a U+2028 between tokens vanished from the view; a tracked link in place of a source file would be read; rule 3 still matched raw text; the headline spoke of one allowance for the change and for each new file.
+
+- **2026-12-17T23:50+11:00, fixes to round 3 (by the author), each at the rule and not the case.**
+  - A line's view is its tokens joined by one space, so nothing between tokens can change it; a JSX expression with no expression is skipped; a blank row inside a template is kept. Rule 3 now reads the same view, so it no longer matches raw text.
+  - Identity is membership of the source inventory on both sides. Only a source file is read, only a source file's removed code can be the source of a move, and a file paired with anything else is new and written in full.
+  - A path that is not a regular file is read as deleted. The headline says each new file is held to the rule for its own lines.
+  - Left as an accepted limit in the design: a U+2028 or U+2029 between tokens.
+  - Impact check. `codeView` has three readers: `writtenLines`, `writtenCodeLines` and rule 3's `codeOf` and `removalOf`; rule 3's tests pass unchanged and the real gap list is unchanged. `writtenLines` keeps its two callers; both pass package directories, and both already ignored files outside the inventory. The fixtures that sat outside any package moved under `frontend/src`.
+  - Tried: a comment between tokens and a comment-only JSX child, added and removed; the seeded test with an inline comment among its edits; a test file and a `tests/support` file each renamed into `src`; a renamed source file with edits.
+  - Checks on the working tree: `pnpm test:tooling` 56 of 56 files, 0 failed; the checker's tests 92 pass, 0 fail; `pnpm test:obligations` exit 0; `pnpm lint:tooling`, `pnpm lint:unused`, `pnpm lint:markdown` and `pnpm format:check` passed.
+
+- **2026-12-17T23:52+11:00, confirmation pass on the round 3 fixes (GPT-6.2 Sol, `c3acb3658`), fix diff only.** The inventory rule, the non-regular file rule and the headline were confirmed. Two findings on the code view:
+  1. Trimming each token, added in the round 3 fix, hid a rendered space taken out between JSX children on one line.
+  2. Rule 3 still took its removed lines from the text diff, so a comment edit on three kept lines made them removed, and a copy of them could carry the gap. This predates the change; it is fixed here because rule 3 now shares the view.
+  - Minor, left as accepted limits in the design: a comment that splits one JSX text in two; a link at the comparison replaced by a regular file.
+
+- **2026-12-17T23:56+11:00, fixes to the confirmation pass (by the author).** A token keeps its own spaces, and space between JSX children on one line is a token. Rule 3 finds a listed file's removed code by comparing its code view at the comparison with its code view now, as the written lines are found. Readers: `removalOf` has one caller; `removedRuns` now only says which listed files changed. The comment regression was run against the previous `check.cjs` and failed there. Checks on the working tree: `pnpm test:tooling` 56 of 56 files, 0 failed; the checker's tests 94 pass, 0 fail; `pnpm test:obligations` exit 0 with the gap list unchanged; `pnpm lint:tooling`, `pnpm lint:unused` and `pnpm format:check` passed.
+
+- **2026-12-17T23:59+11:00, final confirmation (GPT-6.2 Sol, `c1d212072`), the two fixes only.** The rule 3 fix was confirmed. The JSX fix held for a space after text and not for a space between two elements, because the token's start skipped it. Fixed by reading JSX text from its full start, with that case added to the regression. Two Low remarks are accepted limits in the design: trailing space in multi-line JSX text, and a listed file replaced by a link to a directory. No further pass was run on this one-line fix; the loop is past its cap, the rule is report-only until task 7, and the checks below ran on it.
+  - Checks: `pnpm test:tooling` 56 of 56 files, 0 failed; the checker's tests 94 pass, 0 fail; `pnpm test:obligations` exit 0 with the gap list unchanged; `pnpm lint:tooling`, `pnpm lint:markdown` and `pnpm format:check` passed.
+
+- **2026-12-18T00:30+11:00, task 4.3, the written-lines report on CI.** Run 50059195362 on `919c48566` passed with every test job run, and the Coverage job reported that the change writes no line a measured unit level has a record for, with all five suites measured. Scratch commit `204563b18` appended one exported function that nothing calls to `test-kit/src/cleanup.ts`. In run 50061506184 the Coverage job reported 0 of its 8 recorded lines run, named lines 162-167, 169 and 172, and failed nothing. `Lint / TypeScript` failed on that commit, as an unused export should. The next commit restored the file. The output is in the pull request body.
+
 ## Open items
 
 - The drafted core-flow list in the design is for the owner to edit before task 5.
+- Rule 4 starts to apply to other branches once PR-C merges: a branch that writes ten or more lines in a file listed for an integration or functional test is reported by `Lint / Test obligations`, which fails nothing until task 6.
 - Whether `add-test-coverage` task 4 merges while this change is active decides whether task 9 is delivered here or moves to BI-067.
 - Holding old code's coverage, and making the integration-level measures bind, are BI-067's.
 - [#962](https://github.com/MitchReyno/InvenTree-Importer/issues/962): coverage leaves out source a test runs only in a child process, which is why functional tests are held by the flow register and not measured.

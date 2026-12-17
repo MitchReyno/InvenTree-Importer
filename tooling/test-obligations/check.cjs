@@ -1,7 +1,8 @@
 'use strict'
 
-// `pnpm test:obligations`: which source files owe a unit test, whether each has one, and whether
-// the gap list is what the rules allow. See TESTING.md, "What a change ships".
+// `pnpm test:obligations`: which source files owe a unit, integration or functional test, whether
+// each has it, and whether the gap list and the register are what the rules allow. See
+// TESTING.md, "What a change ships".
 //
 // Usage: node tooling/test-obligations/check.cjs [--update] [--report-only]
 //          [--comparison first-parent|merge-base] [--summary-file <path>] [--coverage <directory>]
@@ -12,111 +13,105 @@ const { dirname, join } = require('node:path')
 const ts = require('typescript')
 
 const { parse } = require('./classify.cjs')
-const { MODES, comparisonCommit, existedAt, fileAt, removedRuns } = require('./comparison.cjs')
+const {
+  MODES,
+  comparisonCommit,
+  existedAt,
+  fileAt,
+  removedRuns,
+  textRuns,
+} = require('./comparison.cjs')
 const { coverageReport } = require('./coverage-report.cjs')
 const { formatGapList, keyOf, parseGapList } = require('./gap-list.cjs')
-const { PACKAGES } = require('./inventory.cjs')
+const { PACKAGES, isInventoryFile, packageOf } = require('./inventory.cjs')
 const { carriedFiles } = require('./moved.cjs')
-const { stemOf, unitObligations } = require('./obligations.cjs')
+const { KINDS, NOUNS, packageObligations, testName } = require('./obligations.cjs')
+const { REGISTER, readRegister } = require('./register.cjs')
+const { codeView, writtenLines } = require('./written.cjs')
 
 const ROOT = join(__dirname, '../..')
 const GAP_LIST = 'tooling/test-obligations/gaps.txt'
 
-// The kinds of test a gap entry can owe. A list that names another fails the check.
-const KINDS = ['unit-test']
+// A change that writes this many lines in a file listed for an integration or a functional test
+// adds the test.
+const LISTED_FILE_LINES = 10
+const GROWTH_KINDS = ['integration-test', 'functional-test']
 
-/** Every obligation of the tree that is not met, by gap-list key. */
-function unmetObligations(root) {
+/** The register's entries that name a file of no package, which no package's reading reports. */
+function strayEntries(root, register) {
+  const problems = []
+  const isSource = (path) => {
+    const owner = packageOf(path)
+    const isContracts = owner !== null && owner.name === 'contracts'
+    return isContracts && isInventoryFile(owner.name, owner.file) && existsSync(join(root, path))
+  }
+  for (const [rule, list] of [
+    ['entry-point', register.entryPoints],
+    ['tested-by', register.testedBy],
+  ]) {
+    for (const { file } of list.filter((entry) => packageOf(entry.file) === null)) {
+      problems.push({ rule, file, message: 'is not a file of a package the checker reads' })
+    }
+  }
+  for (const file of register.transportFiles.filter((path) => !isSource(path))) {
+    problems.push({
+      rule: 'register-format',
+      file,
+      message: 'listed as a transport file, and is not a source file of contracts',
+    })
+  }
+  return problems
+}
+
+/**
+ * Every obligation of the tree that is not met, by gap-list key, with the register's entries that
+ * do not hold and the obligations a `tested-by` entry was read for.
+ */
+function unmetObligations(root, register) {
   const unmet = new Map()
+  const linked = new Set()
+  const problems = strayEntries(root, register)
   let logicFiles = 0
   for (const [name, { directory }] of Object.entries(PACKAGES)) {
-    for (const obligation of unitObligations(root, name)) {
-      logicFiles += 1
+    const found = packageObligations(root, name, register)
+    logicFiles += found.logicFiles
+    problems.push(...found.problems)
+    for (const obligation of found.owed) {
+      const entry = { file: `${directory}/${obligation.file}`, kind: obligation.kind }
+      if (obligation.linked) {
+        linked.add(keyOf(entry))
+      }
       if (!obligation.met) {
-        const entry = { file: `${directory}/${obligation.file}`, kind: 'unit-test' }
         unmet.set(keyOf(entry), { ...entry, why: obligation.why })
       }
     }
   }
-  return { unmet, logicFiles }
+  return { unmet, logicFiles, problems, linked }
 }
 
 function readList(text) {
   return text === null ? { kinds: [], entries: [], errors: [] } : parseGapList(text)
 }
 
-/** The 0-based lines of a file that hold code other than imports and re-exports of names. */
-function writtenCodeLines(text, fileName) {
-  const source = parse(text, fileName)
-  // Lines as Git counts them: the parser also breaks a line at U+2028 and U+2029.
-  const starts = [0]
-  for (let index = text.indexOf('\n'); index !== -1; index = text.indexOf('\n', index + 1)) {
-    starts.push(index + 1)
-  }
-  const lineOf = (position) => {
-    let low = 0
-    let high = starts.length - 1
-    while (low < high) {
-      const middle = Math.ceil((low + high) / 2)
-      if (starts[middle] <= position) {
-        low = middle
-      } else {
-        high = middle - 1
-      }
-    }
-    return low
-  }
-  const code = new Set()
-
-  // Tokens come from the parsed tree, so text inside a regular expression or a template is never
-  // read as a comment.
-  function visit(node) {
-    if (ts.isJSDoc(node)) {
-      return
-    }
-    if (node.getChildCount(source) > 0) {
-      node.getChildren(source).forEach(visit)
-      return
-    }
-    if (node.getText(source).trim() === '') {
-      return
-    }
-    for (let line = lineOf(node.getStart(source)); line <= lineOf(node.getEnd()); line += 1) {
-      code.add(line)
-    }
-  }
-
-  for (const statement of source.statements) {
-    if (!ts.isImportDeclaration(statement) && !ts.isExportDeclaration(statement)) {
-      visit(statement)
-    }
-  }
-  return code
-}
-
 /** A file's lines of code, in order, without imports, re-exports of names and comments. */
 function codeOf(text, fileName) {
-  const lines = text.split('\n')
-  return [...writtenCodeLines(text, fileName)]
-    .sort((left, right) => left - right)
-    .map((line) => lines[line])
+  return codeView(text, fileName).filter((line) => line !== '')
 }
 
 /**
- * What a change removed from one listed file, as `carriedFiles` reads it. The file's text at the
- * comparison says which removed lines were code, so a line inside a comment never counts.
+ * What a change removed from one listed file, as `carriedFiles` reads it: the runs of code the
+ * file held at the comparison and holds no longer. The code is compared, so a line whose comment
+ * alone changed is not removed.
  */
-function removalOf(root, commit, file, runs) {
-  const old = fileAt(root, commit, file) ?? ''
+function removalOf(root, commit, file) {
+  const old = codeOf(fileAt(root, commit, file) ?? '', file)
   if (!existsSync(join(root, file))) {
-    const whole = codeOf(old, file)
-    return { runs: [whole], whole }
+    return { runs: [old], whole: old }
   }
-  const code = writtenCodeLines(old, file)
-  return {
-    runs: runs.map((run) => run.filter(({ line }) => code.has(line)).map(({ text }) => text)),
-    whole: null,
-  }
+  const now = codeOf(readFileSync(join(root, file), 'utf8'), file)
+  const asText = (lines) => lines.map((line) => `${line}\n`).join('')
+  const { removed } = textRuns(asText(old), asText(now))
+  return { runs: removed.map((run) => run.map(({ text }) => text)), whole: null }
 }
 
 /**
@@ -131,9 +126,8 @@ function movedEntries(root, commit, base, candidates) {
     .sort((left, right) => (keyOf(left) < keyOf(right) ? -1 : 1))
   for (const kind of new Set(ordered.map((entry) => entry.kind))) {
     const listed = base.entries.filter((entry) => entry.kind === kind).map(({ file }) => file)
-    const removals = [...removedRuns(root, commit, listed)].map(([file, runs]) =>
-      removalOf(root, commit, file, runs),
-    )
+    const changed = [...removedRuns(root, commit, listed).keys()]
+    const removals = changed.map((file) => removalOf(root, commit, file))
     const files = ordered
       .filter((entry) => entry.kind === kind)
       .map((entry) => ({
@@ -149,7 +143,8 @@ function movedEntries(root, commit, base, candidates) {
 
 /** Reads the tree, its list and the comparison, and says which entries the rules allow. */
 function survey({ root = ROOT, comparison: mode = 'merge-base' }) {
-  const { unmet, logicFiles } = unmetObligations(root)
+  const register = readRegister(root)
+  const { unmet, logicFiles, problems, linked } = unmetObligations(root, register)
   const listPath = join(root, GAP_LIST)
   const hasList = existsSync(listPath)
   const list = readList(hasList ? readFileSync(listPath, 'utf8') : null)
@@ -174,15 +169,51 @@ function survey({ root = ROOT, comparison: mode = 'merge-base' }) {
     return new Set([...keptKeys, ...movedEntries(root, comparison.commit, base, candidates)])
   }
 
-  return { root, unmet, logicFiles, list, hasList, comparison, allowedAmong }
+  /**
+   * The entries a change may not keep: each was on the comparison's list for an integration or a
+   * functional test, and the change writes ten or more lines of code in its file.
+   */
+  function grownEntries(entries) {
+    const held = entries.filter(
+      (entry) => GROWTH_KINDS.includes(entry.kind) && baseKeys.has(keyOf(entry)),
+    )
+    if (base === null || held.length === 0) {
+      return []
+    }
+    const written = writtenCode(root, comparison.commit, [...new Set(held.map(({ file }) => file))])
+    return held
+      .map((entry) => ({ ...entry, lines: written.get(entry.file) }))
+      .filter(({ lines }) => lines >= LISTED_FILE_LINES)
+  }
+
+  return {
+    root,
+    register,
+    problems,
+    linked,
+    unmet,
+    logicFiles,
+    list,
+    hasList,
+    comparison,
+    allowedAmong,
+    grownEntries,
+  }
 }
 
-function unitTestName(file) {
-  return `${stemOf(file)}.test.${file.endsWith('.tsx') ? 'tsx' : 'ts'}`
+/**
+ * How many lines of code a change wrote in each of the given files. The whole change is read, so
+ * that a run moved in from another file is seen as a move.
+ */
+function writtenCode(root, commit, files) {
+  const everywhere = Object.values(PACKAGES).map(({ directory }) => directory)
+  const written = writtenLines(root, commit, everywhere)
+  return new Map(files.map((file) => [file, written.get(file)?.lines.length ?? 0]))
 }
 
 function check(options = {}) {
-  const { unmet, logicFiles, list, hasList, comparison, allowedAmong } = survey(options)
+  const found = survey(options)
+  const { unmet, logicFiles, list, hasList, comparison, allowedAmong } = found
   const violations = []
   const report = (rule, file, message) => violations.push({ rule, file, message })
 
@@ -192,6 +223,12 @@ function check(options = {}) {
       comparison.ref,
       'the commit to compare with cannot be read, so new gap entries were not checked',
     )
+  }
+  for (const error of found.register.errors) {
+    report('register-format', REGISTER, error)
+  }
+  for (const problem of found.problems) {
+    report(problem.rule, problem.file, problem.message)
   }
   for (const error of list.errors) {
     report('gap-list-format', GAP_LIST, error)
@@ -219,28 +256,50 @@ function check(options = {}) {
       )
     } else {
       listed.add(keyOf(entry))
+      if (found.linked.has(keyOf(entry))) {
+        report(
+          'gap-and-tested-by',
+          entry.file,
+          `on the gap list and in the register's tested-by list for ${entry.kind}. Keep one`,
+        )
+      }
       if (!allowed.has(keyOf(entry))) {
         report(
           'new-entry',
           entry.file,
-          `a new ${entry.kind} entry is only for a new file made of code moved out of listed files. Add ${unitTestName(entry.file)} beside it`,
+          `a new ${entry.kind} entry is only for a new file made of code moved out of listed files. Add ${testName(entry.file, entry.kind)} beside it`,
         )
       }
     }
   }
+  for (const entry of found.grownEntries(current)) {
+    report(
+      'listed-file-grew',
+      entry.file,
+      `this change writes ${entry.lines} lines in a file listed for ${entry.kind}. Add ${testName(entry.file, entry.kind)} beside it and remove the entry`,
+    )
+  }
   for (const [key, obligation] of unmet) {
     if (!listed.has(key)) {
-      report(
-        'no-unit-test',
-        obligation.file,
-        `${obligation.why}. Add ${unitTestName(obligation.file)} beside it, importing it`,
-      )
+      const fix =
+        obligation.kind === 'unit-test'
+          ? `Add ${testName(obligation.file, obligation.kind)} beside it, importing it`
+          : `Add ${testName(obligation.file, obligation.kind)} beside it, or a tested-by entry in ${REGISTER} naming the ${NOUNS[obligation.kind]} that reaches it`
+      report(`no-${obligation.kind}`, obligation.file, `${obligation.why}. ${fix}`)
     }
   }
   violations.sort((left, right) =>
     `${left.rule} ${left.file}` < `${right.rule} ${right.file}` ? -1 : 1,
   )
-  return { violations, comparison, logicFiles, unmet: unmet.size, listed: list.entries.length }
+  const withoutUnitTest = [...unmet.values()].filter(({ kind }) => kind === 'unit-test').length
+  return {
+    violations,
+    comparison,
+    logicFiles,
+    withoutUnitTest,
+    unmet: unmet.size,
+    listed: list.entries.length,
+  }
 }
 
 /** Rewrites the list: drops stale entries, and adds the entries the rules allow. */
@@ -298,7 +357,7 @@ function parseArguments(argv) {
 const plural = (count, noun, many = `${noun}s`) => `${count} ${count === 1 ? noun : many}`
 
 function countsLine(result) {
-  return `${plural(result.logicFiles, 'logic file')}, ${result.logicFiles - result.unmet} with a unit test, ${plural(result.listed, 'gap entry', 'gap entries')}`
+  return `${plural(result.logicFiles, 'logic file')}, ${result.logicFiles - result.withoutUnitTest} with a unit test, ${plural(result.listed, 'gap entry', 'gap entries')}`
 }
 
 function renderSummary(result) {

@@ -331,12 +331,19 @@ class SelectionTests(unittest.TestCase):
             "tooling/test-obligations/inventory.cjs",
             "tooling/test-obligations/levels.cjs",
             "tooling/test-obligations/check.cjs",
+            "tooling/test-obligations/triggers.cjs",
+            # The Coverage job runs this one over the test jobs' reports.
+            "tooling/test-obligations/written-lines.cjs",
             "tooling/tests/test-obligations.test.mjs",
         ):
             with self.subTest(path=path):
                 self.assert_checks([path], "frontend", "intake", "formatting")
         # A tooling test reads the gap list's format, so the list runs it.
         self.assert_checks(["tooling/test-obligations/gaps.txt"], "frontend", "intake")
+        # The checker's tests read the register too.
+        self.assert_checks(
+            ["tooling/test-obligations/register.json"], "frontend", "intake"
+        )
         self.assert_checks(["tooling/test-obligations/README.md"], "markdown")
 
     def test_the_test_kit_selects_both_test_jobs(self):

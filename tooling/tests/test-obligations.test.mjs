@@ -11,13 +11,16 @@ const root = resolve(import.meta.dirname, '../..')
 const tool = (name) => require(join(root, 'tooling/test-obligations', name))
 const ts = require('typescript')
 
-const { check, GAP_LIST, update } = tool('check.cjs')
+const { check, GAP_LIST, KINDS, update } = tool('check.cjs')
 const { classOf } = tool('classify.cjs')
 const { parseGapList, formatGapList } = tool('gap-list.cjs')
 const { inventory, isInventoryFile } = tool('inventory.cjs')
 const { isUnitLevelTest, projectOfTest } = tool('levels.cjs')
 const { carriedFiles, movedLines } = tool('moved.cjs')
-const { unitObligations } = tool('obligations.cjs')
+const { packageObligations, unitObligations } = tool('obligations.cjs')
+const { parseRegister } = tool('register.cjs')
+const { writtenLines } = tool('written.cjs')
+const { renderSummary, writtenLinesResult } = tool('written-lines.cjs')
 const { runtimeImports } = tool('imports.cjs')
 
 const LOGIC = 'export function add(a: number, b: number) {\n  return a + b\n}\n'
@@ -52,7 +55,7 @@ function repository(t, files) {
 /** The list as `--update` writes it. */
 const listOf = (...files) =>
   formatGapList(
-    ['unit-test'],
+    KINDS,
     files.map((file) => ({ file, kind: 'unit-test' })),
   )
 
@@ -408,7 +411,8 @@ const LISTED = {
   'intake-server/src/old.ts': LOGIC,
   'intake-server/src/tested.ts': LOGIC,
   'intake-server/src/tested.test.ts': TEST_OF('./tested.ts'),
-  [GAP_LIST]: '# kinds: unit-test\nintake-server/src/old.ts unit-test\n',
+  [GAP_LIST]:
+    '# kinds: unit-test, integration-test, functional-test\nintake-server/src/old.ts unit-test\n',
 }
 
 test('the check passes when every logic file has its test or is on the list', (t) => {
@@ -453,7 +457,7 @@ test('a hand-added entry for a new file that holds no moved code is reported', (
   write(directory, {
     'intake-server/src/fresh.ts': LOGIC,
     [GAP_LIST]:
-      '# kinds: unit-test\nintake-server/src/fresh.ts unit-test\nintake-server/src/old.ts unit-test\n',
+      '# kinds: unit-test, integration-test, functional-test\nintake-server/src/fresh.ts unit-test\nintake-server/src/old.ts unit-test\n',
   })
   assert.deepEqual(rules(check({ root: directory })), ['new-entry intake-server/src/fresh.ts'])
   // --update does not keep it, so the file is left owing its test.
@@ -469,7 +473,7 @@ test('an existing file that gains its first function gets the test, not an entry
   write(directory, {
     'intake-server/src/names.ts': `export const A = 1\n${LOGIC}`,
     [GAP_LIST]:
-      '# kinds: unit-test\nintake-server/src/names.ts unit-test\nintake-server/src/old.ts unit-test\n',
+      '# kinds: unit-test, integration-test, functional-test\nintake-server/src/names.ts unit-test\nintake-server/src/old.ts unit-test\n',
   })
   assert.deepEqual(rules(check({ root: directory })), ['new-entry intake-server/src/names.ts'])
 })
@@ -493,7 +497,8 @@ const SPLIT_LISTED = {
   'intake-server/src/helper.ts': 'export const helper = (value: number) => value\n',
   'intake-server/src/helper.test.ts': TEST_OF('./helper.ts', 'helper'),
   'intake-server/src/big.ts': BIG,
-  [GAP_LIST]: '# kinds: unit-test\nintake-server/src/big.ts unit-test\n',
+  [GAP_LIST]:
+    '# kinds: unit-test, integration-test, functional-test\nintake-server/src/big.ts unit-test\n',
 }
 
 const SECOND = [
@@ -636,6 +641,19 @@ test('a comment added to a moved function, JSDoc included, does not stop the mov
     update({ root: directory })
     assert.deepEqual(check({ root: directory }).violations, [], comment)
   }
+})
+
+test('code whose comments alone changed is not removed, so a copy of it carries no gap', (t) => {
+  const directory = repository(t, SPLIT_LISTED)
+  const lines = BIG.trimEnd().split('\n')
+  const start = lines.indexOf('export function second(value: number) {')
+  const commented = `${lines.map((line, index) => (index >= start ? `${line} // kept` : line)).join('\n')}\n`
+  write(directory, {
+    'intake-server/src/big.ts': commented,
+    'intake-server/src/second.ts': SECOND,
+  })
+  update({ root: directory })
+  assert.deepEqual(rules(check({ root: directory })), ['no-unit-test intake-server/src/second.ts'])
 })
 
 test('a comment added inside a moved function does not split the move', (t) => {
@@ -803,7 +821,7 @@ test('a new file beside an untouched listed one cannot claim its kind', (t) => {
     // The same lines as the listed file holds, which nothing removed.
     'intake-server/src/copy.ts': BIG,
     [GAP_LIST]:
-      '# kinds: unit-test\nintake-server/src/big.ts unit-test\nintake-server/src/copy.ts unit-test\n',
+      '# kinds: unit-test, integration-test, functional-test\nintake-server/src/big.ts unit-test\nintake-server/src/copy.ts unit-test\n',
   })
   assert.deepEqual(rules(check({ root: directory })), ['new-entry intake-server/src/copy.ts'])
 })
@@ -812,7 +830,7 @@ test('code moved out of a file that was not listed does not carry a gap', (t) =>
   const directory = repository(t, {
     ...SPLIT_LISTED,
     'intake-server/src/big.test.ts': TEST_OF('./big.ts', 'first'),
-    [GAP_LIST]: '# kinds: unit-test\n',
+    [GAP_LIST]: '# kinds: unit-test, integration-test, functional-test\n',
   })
   write(directory, {
     'intake-server/src/big.ts': BIG_WITHOUT_SECOND,
@@ -826,7 +844,7 @@ test('a kind the checker does not know is reported, in the header or on a line',
   const directory = repository(t, LISTED)
   write(directory, {
     [GAP_LIST]:
-      '# kinds: unit-test, smoke-test\nintake-server/src/old.ts smoke-test\nintake-server/src/old.ts unit-test\n',
+      '# kinds: unit-test, integration-test, functional-test, smoke-test\nintake-server/src/old.ts smoke-test\nintake-server/src/old.ts unit-test\n',
   })
   assert.deepEqual(rules(check({ root: directory })), [
     'unknown-kind intake-server/src/old.ts',
@@ -837,8 +855,15 @@ test('a kind the checker does not know is reported, in the header or on a line',
 test('a header that leaves out a kind the checker knows is reported', (t) => {
   const directory = repository(t, LISTED)
   write(directory, { [GAP_LIST]: '# kinds:\nintake-server/src/old.ts unit-test\n' })
-  assert.deepEqual(rules(check({ root: directory })), [`gap-list-format ${GAP_LIST}`])
-  assert.match(check({ root: directory }).violations[0].message, /does not name unit-test/)
+  const result = check({ root: directory })
+  assert.deepEqual(
+    rules(result),
+    KINDS.map(() => `gap-list-format ${GAP_LIST}`),
+  )
+  assert.deepEqual(
+    result.violations.map(({ message }) => message),
+    KINDS.map((kind) => `the header does not name ${kind}`),
+  )
 })
 
 test('the first list of a kind is written whole, because the comparison names no such kind', (t) => {
@@ -862,6 +887,1113 @@ test('a gap entry in the working tree counts whether or not it is committed', (t
   assert.deepEqual(check({ root: directory }).violations, [], 'committed, against origin/main')
 })
 
+// ----- triggers -----
+
+const NO_REGISTER = { queryHelpers: [], transportFiles: [], entryPoints: [], testedBy: [] }
+const DATABASE =
+  'export function queryDatabase() {}\nexport function transaction() {}\nexport function appendEvent() {}\nexport type Db = object\n'
+const QUERY =
+  "import type { Pool } from 'pg'\n\nexport function load(pool: Pool) {\n  return pool.query('select 1')\n}\n"
+const importing = (names, from) =>
+  `import { ${names} } from '${from}'\n\nexport function run() {\n  return ${names.replace(/^type /, '')}\n}\n`
+
+function triggers(t, files, register = NO_REGISTER, name = 'intake-server') {
+  const directory = repository(t, files)
+  const found = packageObligations(directory, name, { ...NO_REGISTER, ...register })
+  return Object.fromEntries(found.triggers)
+}
+
+test('a file that runs SQL is marked: a repository, a query on a client, or a query helper', (t) => {
+  const found = triggers(t, {
+    'intake-server/src/db/database.ts': DATABASE,
+    'intake-server/src/things.repository.ts': 'export const NAMES = ["a"]\n',
+    'intake-server/src/load.ts': QUERY,
+    'intake-server/src/helped.ts': importing('transaction', '#/db/database.ts'),
+    'intake-server/src/built.ts': importing('queryDatabase', './db/database.ts'),
+    'intake-server/src/listed.ts': importing('appendEvent', '#/db/database.ts'),
+  })
+  assert.deepEqual(found['src/things.repository.ts'], ['sql'])
+  assert.deepEqual(found['src/load.ts'], ['sql'])
+  assert.deepEqual(found['src/helped.ts'], ['sql'])
+  assert.deepEqual(found['src/built.ts'], ['sql'])
+  // A helper the register does not list is not one.
+  assert.deepEqual(found['src/listed.ts'], [])
+  assert.deepEqual(found['src/db/database.ts'], [])
+})
+
+test('a helper the register lists marks the files that import it', (t) => {
+  const found = triggers(
+    t,
+    {
+      'intake-server/src/db/database.ts': DATABASE,
+      'intake-server/src/listed.ts': importing('appendEvent', '#/db/database.ts'),
+      'intake-server/src/elsewhere.ts': 'export function appendEvent() {}\n',
+      'intake-server/src/other.ts': importing('appendEvent', './elsewhere.ts'),
+    },
+    { queryHelpers: ['appendEvent'] },
+  )
+  assert.deepEqual(found['src/listed.ts'], ['sql'])
+  // The same name from outside the database directory is another function.
+  assert.deepEqual(found['src/other.ts'], [])
+})
+
+test('a type-only import, and the word query that is not a call on a client, mark nothing', (t) => {
+  const found = triggers(t, {
+    'intake-server/src/db/database.ts': DATABASE,
+    'intake-server/src/driver.ts':
+      "import type { Pool } from 'pg'\n\nexport function size(pool: Pool) {\n  return pool.totalCount\n}\n",
+    'intake-server/src/typed.ts':
+      "import { type Db } from '#/db/database.ts'\n\nexport function same(db: Db) {\n  return db\n}\n",
+    'intake-server/src/named.ts':
+      'declare function query(text: string): string\n\nexport function build(text: string) {\n  const query2 = { query: text }\n  return query(query2.query)\n}\n',
+    'intake-server/src/flow-types.ts':
+      "import type { DBOS } from '@dbos-inc/dbos-sdk'\n\nexport function same(value: DBOS) {\n  return value\n}\n",
+    'intake-server/src/spawn-types.ts':
+      "import type { ChildProcess } from 'node:child_process'\n\nexport function same(value: ChildProcess) {\n  return value\n}\n",
+  })
+  for (const file of ['driver', 'typed', 'named', 'flow-types', 'spawn-types']) {
+    assert.deepEqual(found[`src/${file}.ts`], [], file)
+  }
+})
+
+test('route modules, workflow files and files that start a process are marked', (t) => {
+  const found = triggers(t, {
+    'intake-server/src/things/routes.ts': 'export const routes = []\n',
+    'intake-server/src/things/credential-routes.ts': 'export const routes = []\n',
+    'intake-server/src/things/subroutes.ts': 'export const routes = []\n',
+    'intake-server/src/flow.ts': importing('DBOS', '@dbos-inc/dbos-sdk'),
+    'intake-server/src/spawn.ts': importing('spawn', 'node:child_process'),
+    'intake-server/src/thread.ts': importing('Worker', 'worker_threads'),
+    'intake-server/src/both.ts': `import { spawn } from 'node:child_process'\n${QUERY}`,
+    'intake-server/src/late.ts':
+      "export async function run() {\n  const { spawn } = await import('node:child_process')\n  return spawn\n}\n",
+    'intake-server/src/quoted.ts': "export const SOURCE = `require('node:worker_threads')`\n",
+  })
+  assert.deepEqual(found['src/late.ts'], ['process'])
+  // A module named inside a string is not loaded.
+  assert.deepEqual(found['src/quoted.ts'], [])
+  assert.deepEqual(found['src/things/routes.ts'], ['route'])
+  assert.deepEqual(found['src/things/credential-routes.ts'], ['route'])
+  assert.deepEqual(found['src/things/subroutes.ts'], [])
+  assert.deepEqual(found['src/flow.ts'], ['workflow'])
+  assert.deepEqual(found['src/spawn.ts'], ['process'])
+  assert.deepEqual(found['src/thread.ts'], ['process'])
+  assert.deepEqual(found['src/both.ts'], ['sql', 'process'])
+})
+
+test('the triggers are the intake server’s; contracts’ transport files are the register’s', (t) => {
+  const files = {
+    'contracts/src/client-runtime.ts': QUERY,
+    'contracts/src/spawn.ts': importing('spawn', 'node:child_process'),
+  }
+  assert.deepEqual(triggers(t, files, NO_REGISTER, 'contracts'), {
+    'src/client-runtime.ts': [],
+    'src/spawn.ts': [],
+  })
+  const listed = { transportFiles: ['contracts/src/client-runtime.ts'] }
+  assert.deepEqual(triggers(t, files, listed, 'contracts')['src/client-runtime.ts'], ['transport'])
+})
+
+// ----- integration and functional obligations -----
+
+const NEW_KINDS = '# kinds: unit-test, integration-test, functional-test\n'
+const REGISTER_FILE = 'tooling/test-obligations/register.json'
+const registerOf = (register) => `${JSON.stringify({ ...NO_REGISTER, ...register }, null, 2)}\n`
+const TEST_STARTING = (path) =>
+  `import { test } from 'vitest'\n\ntest('starts it', () => {\n  return new URL('${path}', import.meta.url)\n})\n`
+const SPAWN = importing('spawn', 'node:child_process')
+
+function owed(t, files, register = NO_REGISTER, name = 'intake-server') {
+  const directory = repository(t, files)
+  const found = packageObligations(directory, name, { ...NO_REGISTER, ...register })
+  const byKey = Object.fromEntries(
+    found.owed.map((entry) => [`${entry.file} ${entry.kind}`, entry]),
+  )
+  return {
+    byKey,
+    problems: found.problems.map(({ rule, file, message }) => `${rule} ${file}: ${message}`),
+  }
+}
+
+test('an integration test beside the file that reaches it meets the obligation; a unit test does not', (t) => {
+  const { byKey } = owed(t, {
+    'intake-server/src/load.ts': QUERY,
+    'intake-server/src/load.integration.test.ts': TEST_OF('./load.ts', 'load'),
+    'intake-server/src/load.test.ts': TEST_OF('./load.ts', 'load'),
+    'intake-server/src/alone.repository.ts': QUERY,
+    'intake-server/src/alone.repository.test.ts': TEST_OF('./alone.repository.ts', 'load'),
+    'intake-server/src/shy.repository.ts': QUERY,
+    'intake-server/src/shy.repository.integration.test.ts': TEST_OF('./load.ts', 'load'),
+  })
+  assert.equal(byKey['src/load.ts integration-test'].met, true)
+  assert.equal(byKey['src/load.ts unit-test'].met, true)
+  assert.equal(
+    byKey['src/alone.repository.ts integration-test'].why,
+    'no integration test beside it',
+  )
+  assert.equal(
+    byKey['src/shy.repository.ts integration-test'].why,
+    'shy.repository.integration.test.ts does not reach it',
+  )
+})
+
+test('a functional test reaches a file it imports, or one whose path it or its support names', (t) => {
+  const { byKey } = owed(t, {
+    'intake-server/src/spawn.ts': SPAWN,
+    'intake-server/src/spawn.functional.test.ts': TEST_STARTING('./spawn.ts'),
+    'intake-server/src/far.ts': SPAWN,
+    'intake-server/src/far.functional.serial.test.ts':
+      "import { test } from 'vitest'\nimport { start } from '#test/support/start.ts'\n\ntest('starts it', () => start())\n",
+    'intake-server/tests/support/start.ts': "export function start() {\n  return 'src/far.ts'\n}\n",
+    'intake-server/src/unnamed.ts': SPAWN,
+    'intake-server/src/unnamed.functional.test.ts': TEST_STARTING('./other/unnamed.ts'),
+    // An integration test that only names a path does not start it.
+    'intake-server/src/load.ts': QUERY,
+    'intake-server/src/load.integration.test.ts': TEST_STARTING('./load.ts'),
+  })
+  assert.equal(byKey['src/spawn.ts functional-test'].met, true)
+  assert.equal(byKey['src/far.ts functional-test'].met, true)
+  assert.equal(
+    byKey['src/unnamed.ts functional-test'].why,
+    'unnamed.functional.test.ts does not reach it',
+  )
+  assert.equal(byKey['src/load.ts integration-test'].met, false)
+})
+
+test('a tested-by entry is accepted for a repository reached only through an assembled-app test', (t) => {
+  const files = {
+    'intake-server/src/things.repository.ts': QUERY,
+    'intake-server/src/app.ts':
+      "import { load } from './things.repository.ts'\n\nexport function app() {\n  return load\n}\n",
+    'intake-server/tests/app/app.integration.test.ts': TEST_OF('#/app.ts', 'app'),
+    'intake-server/src/money.test.ts': TEST_OF('./things.repository.ts', 'load'),
+    'intake-server/tests/app/elsewhere.integration.test.ts': TEST_STARTING('./nothing.ts'),
+  }
+  const link = (test, kind = 'integration-test') => ({
+    testedBy: [
+      { file: 'intake-server/src/things.repository.ts', kind, test: `intake-server/${test}` },
+    ],
+  })
+  const accepted = owed(t, files, link('tests/app/app.integration.test.ts'))
+  assert.equal(accepted.byKey['src/things.repository.ts integration-test'].met, true)
+  assert.deepEqual(accepted.problems, [])
+
+  const wrongKind = owed(t, files, link('src/money.test.ts'))
+  assert.equal(wrongKind.byKey['src/things.repository.ts integration-test'].met, false)
+  assert.deepEqual(wrongKind.problems, [
+    'tested-by intake-server/src/things.repository.ts: a tested-by entry for integration-test: intake-server/src/money.test.ts is not an integration test',
+  ])
+  assert.match(
+    owed(t, files, link('tests/app/elsewhere.integration.test.ts')).problems[0],
+    /elsewhere\.integration\.test\.ts does not reach it$/,
+  )
+  assert.match(
+    owed(t, files, link('tests/app/gone.integration.test.ts')).problems[0],
+    /gone\.integration\.test\.ts is not a test file that exists$/,
+  )
+  assert.match(
+    owed(t, files, link('tests/app/app.integration.test.ts', 'functional-test')).problems[0],
+    /a tested-by entry for a file that does not owe functional-test\. Remove it$/,
+  )
+  assert.match(
+    owed(t, files, link('tests/app/app.integration.test.ts', 'smoke-test')).problems[0],
+    /smoke-test is not a kind\. Remove it$/,
+  )
+})
+
+test('a unit tested-by entry meets a logic file tested from another unit test', (t) => {
+  const files = {
+    'intake-server/src/part.ts': LOGIC,
+    'intake-server/src/whole.ts':
+      "import { add } from './part.ts'\n\nexport function sum() {\n  return add(1, 2)\n}\n",
+    'intake-server/src/whole.test.ts': TEST_OF('./whole.ts', 'sum'),
+    'intake-server/src/whole.policy.test.ts': TEST_OF('./whole.ts', 'sum'),
+  }
+  const link = (test) => ({
+    testedBy: [
+      { file: 'intake-server/src/part.ts', kind: 'unit-test', test: `intake-server/${test}` },
+    ],
+  })
+  assert.equal(owed(t, files).byKey['src/part.ts unit-test'].met, false)
+  assert.equal(owed(t, files, link('src/whole.test.ts')).byKey['src/part.ts unit-test'].met, true)
+  assert.match(owed(t, files, link('src/whole.policy.test.ts')).problems[0], /is not a unit test$/)
+})
+
+test('contracts’ transport file is reached by a loopback test through the generated client', (t) => {
+  const files = {
+    'contracts/src/client-runtime.ts': LOGIC,
+    'contracts/src/client-runtime.test.ts': TEST_OF('./client-runtime.ts'),
+    'contracts/src/generated/client.ts': "export { add } from '../client-runtime.ts'\n",
+    'contracts/src/loopback.integration.test.ts': TEST_OF('./generated/client.ts'),
+  }
+  const listed = { transportFiles: ['contracts/src/client-runtime.ts'] }
+  const unmet = owed(t, files, listed, 'contracts')
+  assert.equal(unmet.byKey['src/client-runtime.ts integration-test'].met, false)
+  const linked = owed(
+    t,
+    files,
+    {
+      ...listed,
+      testedBy: [
+        {
+          file: 'contracts/src/client-runtime.ts',
+          kind: 'integration-test',
+          test: 'contracts/src/loopback.integration.test.ts',
+        },
+      ],
+    },
+    'contracts',
+  )
+  assert.equal(linked.byKey['src/client-runtime.ts integration-test'].met, true)
+  assert.deepEqual(linked.problems, [])
+})
+
+test('an entry point owes only the test its entry names, whatever else it imports', (t) => {
+  const files = {
+    'intake-server/src/worker-main.ts': `import { DBOS } from '@dbos-inc/dbos-sdk'\nimport { spawn } from 'node:child_process'\n${QUERY}\nexport const used = [DBOS, spawn]\n`,
+    'intake-server/tests/agents/worker.functional.test.ts': TEST_STARTING(
+      '../../src/worker-main.ts',
+    ),
+    'intake-server/src/worker-main.test.ts': TEST_OF('./worker-main.ts', 'load'),
+  }
+  const entry = (test, file = 'intake-server/src/worker-main.ts') => ({
+    entryPoints: [{ file, test: test.includes('/src/') ? test : `intake-server/${test}` }],
+  })
+  const plain = owed(t, files)
+  assert.deepEqual(Object.keys(plain.byKey).sort(), [
+    'src/worker-main.ts functional-test',
+    'src/worker-main.ts integration-test',
+    'src/worker-main.ts unit-test',
+  ])
+  const started = owed(t, files, entry('tests/agents/worker.functional.test.ts'))
+  assert.deepEqual(started.byKey, {})
+  assert.deepEqual(started.problems, [])
+
+  assert.deepEqual(owed(t, files, entry('src/worker-main.test.ts')).problems, [
+    'entry-point intake-server/src/worker-main.ts: an entry point names the functional test that starts it: intake-server/src/worker-main.test.ts is not a functional test',
+  ])
+  assert.deepEqual(
+    owed(
+      t,
+      files,
+      entry('tests/agents/worker.functional.test.ts', 'intake-server/src/gone-main.ts'),
+    ).problems,
+    [
+      'entry-point intake-server/src/gone-main.ts: listed as an entry point, and is not a source file',
+    ],
+  )
+  assert.match(
+    owed(t, files, entry('contracts/src/x.integration.test.ts')).problems[0],
+    /is not a test of intake-server$/,
+  )
+})
+
+test('only a main file that a functional test starts by path is an entry point', (t) => {
+  const files = {
+    'intake-server/src/worker-main.ts': SPAWN,
+    'intake-server/src/helper.ts': SPAWN,
+    'intake-server/src/importing.functional.test.ts': TEST_OF('./worker-main.ts', 'run'),
+    'intake-server/src/starting.functional.test.ts': TEST_STARTING('./helper.ts'),
+    'intake-server/src/assembled.integration.test.ts': TEST_STARTING('./worker-main.ts'),
+  }
+  const entry = (file, test) => ({
+    entryPoints: [{ file: `intake-server/src/${file}`, test: `intake-server/src/${test}` }],
+  })
+  // An ordinary module keeps its obligations, whatever test is named.
+  const ordinary = owed(t, files, entry('helper.ts', 'starting.functional.test.ts'))
+  assert.deepEqual(ordinary.problems, [
+    'entry-point intake-server/src/helper.ts: an entry point is a main.ts or *-main.ts file',
+  ])
+  assert.equal(ordinary.byKey['src/helper.ts functional-test'].met, false)
+  assert.match(
+    owed(t, files, entry('worker-main.ts', 'importing.functional.test.ts')).problems[0],
+    /importing\.functional\.test\.ts does not name its path$/,
+  )
+  assert.match(
+    owed(t, files, entry('worker-main.ts', 'assembled.integration.test.ts')).problems[0],
+    /assembled\.integration\.test\.ts is not a functional test$/,
+  )
+})
+
+test('a reference to a module is not a path that starts it', (t) => {
+  const reference = (line) => `import { test } from 'vitest'\n\n${line}\n\ntest('runs', () => {})\n`
+  const files = {
+    'intake-server/src/worker-main.ts': SPAWN,
+    'intake-server/src/typed.functional.test.ts': reference(
+      "type Main = typeof import('./worker-main.ts')",
+    ),
+    'intake-server/src/wrapped.functional.test.ts': reference(
+      "export const late = () => import(('./worker-main.ts'))",
+    ),
+    'intake-server/src/required.functional.test.ts': reference(
+      "import main = require('./worker-main.ts')",
+    ),
+  }
+  for (const test of ['typed', 'wrapped', 'required']) {
+    const entry = {
+      entryPoints: [
+        {
+          file: 'intake-server/src/worker-main.ts',
+          test: `intake-server/src/${test}.functional.test.ts`,
+        },
+      ],
+    }
+    assert.match(
+      owed(t, files, entry).problems[0] ?? '',
+      /does not (?:name its path|reach it)$/,
+      test,
+    )
+  }
+})
+
+test('a test that no project of its package runs proves nothing', (t) => {
+  const files = {
+    'media-decoder/src/decoder-main.ts': LOGIC,
+    'media-decoder/src/decoder-main.functional.serial.test.ts': TEST_STARTING('./decoder-main.ts'),
+    'media-decoder/src/decoder-main.functional.test.ts': TEST_STARTING('./decoder-main.ts'),
+  }
+  const entry = (test) => ({
+    entryPoints: [{ file: 'media-decoder/src/decoder-main.ts', test: `media-decoder/src/${test}` }],
+  })
+  // The media decoder has no serial project, so nothing collects the first file.
+  assert.match(
+    owed(t, files, entry('decoder-main.functional.serial.test.ts'), 'media-decoder').problems[0],
+    /decoder-main\.functional\.serial\.test\.ts is not a functional test$/,
+  )
+  assert.deepEqual(
+    owed(t, files, entry('decoder-main.functional.test.ts'), 'media-decoder').problems,
+    [],
+  )
+})
+
+// ----- the register -----
+
+test('a register that is malformed, unsorted or repeats an item says so', () => {
+  assert.deepEqual(parseRegister(registerOf({})).errors, [])
+  assert.match(parseRegister('{').errors[0], /^not JSON: /)
+  assert.deepEqual(parseRegister('[]').errors, ['not an object'])
+  const broken = parseRegister(
+    JSON.stringify({
+      queryHelpers: ['b', 'a', 'a', 3],
+      transportFiles: 'contracts/src/client-runtime.ts',
+      entryPoints: [{ file: 'a.ts' }, { file: 'a.ts', test: 'a.test.ts', why: 'no' }],
+      flows: [],
+    }),
+  )
+  assert.deepEqual(broken.errors, [
+    'flows is not a list the checker knows',
+    'queryHelpers[1] is not sorted',
+    'queryHelpers[2] repeats a',
+    'queryHelpers[3] is not a string',
+    'transportFiles is not a list',
+    'entryPoints[0] is not { file, test }',
+    'entryPoints[1] is not { file, test }',
+  ])
+  // A list with a fault is not read in part.
+  assert.deepEqual(broken.queryHelpers, [])
+})
+
+test('the check reports the register’s faults, a missing integration test and a missing functional one', (t) => {
+  const directory = repository(t, {
+    'intake-server/src/things/routes.ts': 'export const routes = ["a"]\n',
+    'intake-server/src/spawn.ts': SPAWN,
+    'intake-server/src/spawn.test.ts': TEST_OF('./spawn.ts', 'run'),
+    [GAP_LIST]: NEW_KINDS,
+    [REGISTER_FILE]: '{ "flows": [] }\n',
+  })
+  const result = check({ root: directory })
+  assert.deepEqual(rules(result), [
+    'no-functional-test intake-server/src/spawn.ts',
+    'no-integration-test intake-server/src/things/routes.ts',
+    `register-format ${REGISTER_FILE}`,
+  ])
+  assert.match(
+    result.violations[1].message,
+    /^no integration test beside it\. Add routes\.integration\.test\.ts beside it, or a tested-by entry in tooling\/test-obligations\/register\.json naming the integration test that reaches it$/,
+  )
+  assert.match(result.violations[0].message, /Add spawn\.functional\.test\.ts beside it/)
+})
+
+test('a register entry given twice, or naming a file of no package, is reported', (t) => {
+  const link = (test) => ({
+    file: 'intake-server/src/things.repository.ts',
+    kind: 'integration-test',
+    test: `intake-server/src/${test}`,
+  })
+  const entry = (test) => ({
+    file: 'intake-server/src/worker-main.ts',
+    test: `intake-server/src/${test}`,
+  })
+  const directory = repository(t, {
+    'intake-server/src/things.repository.ts': 'export const NAMES = ["a"]\n',
+    'intake-server/src/a.integration.test.ts': TEST_OF('./things.repository.ts', 'NAMES'),
+    'intake-server/src/b.integration.test.ts': TEST_OF('./things.repository.ts', 'NAMES'),
+    'intake-server/src/worker-main.ts': 'export const NAMES = ["a"]\n',
+    'intake-server/src/a.functional.test.ts': TEST_STARTING('./worker-main.ts'),
+    'intake-server/src/b.functional.test.ts': TEST_STARTING('./worker-main.ts'),
+    [GAP_LIST]: NEW_KINDS,
+    [REGISTER_FILE]: registerOf({
+      transportFiles: ['contracts/src/gone.ts', 'intake-server/src/things.repository.ts'],
+      entryPoints: [
+        { file: 'backend/main.py', test: 'backend/tests/test_main.py' },
+        entry('a.functional.test.ts'),
+        entry('b.functional.test.ts'),
+      ],
+      testedBy: [
+        { file: 'docs/guide.ts', kind: 'unit-test', test: 'docs/guide.test.ts' },
+        link('a.integration.test.ts'),
+        link('b.integration.test.ts'),
+      ],
+    }),
+  })
+  assert.deepEqual(rules(check({ root: directory })), [
+    'entry-point backend/main.py',
+    'entry-point intake-server/src/worker-main.ts',
+    'register-format contracts/src/gone.ts',
+    'register-format intake-server/src/things.repository.ts',
+    'tested-by docs/guide.ts',
+    'tested-by intake-server/src/things.repository.ts',
+  ])
+})
+
+test('an obligation on the gap list and in the tested-by list is reported', (t) => {
+  const directory = repository(t, {
+    'intake-server/src/things.repository.ts': QUERY,
+    'intake-server/src/things.repository.test.ts': TEST_OF('./things.repository.ts', 'load'),
+    'intake-server/tests/app/app.integration.test.ts': TEST_STARTING('./nothing.ts'),
+    [GAP_LIST]: `${NEW_KINDS}intake-server/src/things.repository.ts integration-test\n`,
+    [REGISTER_FILE]: registerOf({
+      testedBy: [
+        {
+          file: 'intake-server/src/things.repository.ts',
+          kind: 'integration-test',
+          test: 'intake-server/tests/app/app.integration.test.ts',
+        },
+      ],
+    }),
+  })
+  assert.deepEqual(rules(check({ root: directory })), [
+    'gap-and-tested-by intake-server/src/things.repository.ts',
+    'tested-by intake-server/src/things.repository.ts',
+  ])
+})
+
+// ----- a listed file that grows -----
+
+const LISTED_REPOSITORY = {
+  'intake-server/src/things.repository.ts': QUERY,
+  'intake-server/src/things.repository.test.ts': TEST_OF('./things.repository.ts', 'load'),
+  'intake-server/src/spare.ts': `${LOGIC}\nexport function many() {\n${numbered(12, 'spare')}}\n`,
+  'intake-server/src/spare.test.ts': TEST_OF('./spare.ts'),
+  [GAP_LIST]: `${NEW_KINDS}intake-server/src/things.repository.ts integration-test\n`,
+}
+
+function numbered(count, name) {
+  return Array.from({ length: count }, (_, index) => `  ${name}(${index})\n`).join('')
+}
+
+const grown = (body) => `${QUERY}\nexport function more(step: (n: number) => void) {\n${body}}\n`
+
+test('ten written lines in a file listed for an integration test are reported, and nine are not', (t) => {
+  const directory = repository(t, LISTED_REPOSITORY)
+  const file = 'intake-server/src/things.repository.ts'
+  // The function's first and last lines are written too.
+  write(directory, { [file]: grown(numbered(7, 'step')) })
+  assert.deepEqual(rules(check({ root: directory })), [])
+  write(directory, { [file]: grown(numbered(8, 'step')) })
+  const result = check({ root: directory })
+  assert.deepEqual(rules(result), [`listed-file-grew ${file}`])
+  assert.match(
+    result.violations[0].message,
+    /^this change writes 10 lines in a file listed for integration-test\. Add things\.repository\.integration\.test\.ts beside it and remove the entry$/,
+  )
+  // Comments and blank lines are not code.
+  write(directory, {
+    [file]: grown(`${numbered(7, 'step')}\n  // a note\n  /* and\n     another */\n`),
+  })
+  assert.deepEqual(rules(check({ root: directory })), [])
+  // With the test, the entry is stale and goes.
+  write(directory, {
+    [file]: grown(numbered(8, 'step')),
+    'intake-server/src/things.repository.integration.test.ts': TEST_OF(
+      './things.repository.ts',
+      'load',
+    ),
+  })
+  assert.deepEqual(rules(check({ root: directory })), [`stale-entry ${file}`])
+})
+
+test('comments added to the lines of a listed file write nothing', (t) => {
+  const file = 'intake-server/src/things.repository.ts'
+  const directory = repository(t, { ...LISTED_REPOSITORY, [file]: grown(numbered(12, 'step')) })
+  const commented = grown(numbered(12, 'step')).replaceAll(')\n', ') // checked\n')
+  write(directory, { [file]: commented })
+  assert.deepEqual(rules(check({ root: directory })), [])
+})
+
+test('ten lines taken out of a comment in a listed file are written', (t) => {
+  const file = 'intake-server/src/things.repository.ts'
+  const body = numbered(8, 'step')
+  const directory = repository(t, {
+    ...LISTED_REPOSITORY,
+    'intake-server/src/spare.ts': `${LOGIC}\n/*\nexport function more(step: (n: number) => void) {\n${body}}\n*/\n`,
+  })
+  write(directory, { [file]: grown(body), 'intake-server/src/spare.ts': LOGIC })
+  assert.deepEqual(rules(check({ root: directory })), [`listed-file-grew ${file}`])
+})
+
+test('lines moved into a listed file are not written, and a kind’s first list is not held to the rule', (t) => {
+  const directory = repository(t, LISTED_REPOSITORY)
+  const file = 'intake-server/src/things.repository.ts'
+  write(directory, {
+    [file]: `${QUERY}\nexport function many() {\n${numbered(12, 'spare')}}\n`,
+    'intake-server/src/spare.ts': LOGIC,
+  })
+  assert.deepEqual(rules(check({ root: directory })), [])
+
+  const first = repository(t, {
+    ...LISTED_REPOSITORY,
+    [GAP_LIST]: '# kinds: unit-test\n',
+  })
+  write(first, {
+    [file]: grown(numbered(20, 'step')),
+    [GAP_LIST]: `${NEW_KINDS}${file} integration-test\n`,
+  })
+  assert.deepEqual(rules(check({ root: first })), [])
+})
+
+// ----- written lines -----
+
+test('written lines are the added ones that are not moved, numbered as the new file has them', (t) => {
+  const directory = repository(t, {
+    'frontend/src/one.ts': 'const a = 1\nconst b = 2\nconst c = 3\n',
+    'frontend/src/source.ts': `export function many() {\n${numbered(4, 'spare')}}\n`,
+  })
+  write(directory, {
+    'frontend/src/one.ts': 'const a = 1\nconst inserted = 0\nconst b = 2\nconst c = 4\n',
+    'frontend/src/fresh.ts': `function wrapped() {\n  if (true) {\n  ${numbered(4, 'spare').replaceAll('\n  ', '\n    ').trimEnd()}\n  }\n}\n`,
+    'frontend/src/source.ts': 'export function many() {\n}\n',
+    'frontend/src/copy.ts': 'const a = 1\nconst b = 2\nconst c = 3\n',
+  })
+  git(directory, 'add', '--all')
+  const written = writtenLines(directory, 'HEAD', ['frontend'])
+  assert.deepEqual(written.get('frontend/src/one.ts'), { lines: [2, 4], isNew: false })
+  // The four moved lines went into a deeper scope; the three around them are written.
+  assert.deepEqual(written.get('frontend/src/fresh.ts'), { lines: [1, 2, 7, 8], isNew: true })
+  // Copied code is written code.
+  assert.deepEqual(written.get('frontend/src/copy.ts'), { lines: [1, 2, 3], isNew: true })
+  assert.equal(written.has('frontend/src/source.ts'), false)
+})
+
+test('a rename with no edit writes nothing, and one removed line exempts no added line', (t) => {
+  const directory = repository(t, {
+    'frontend/src/old.ts': `export function many() {\n${numbered(4, 'spare')}}\n`,
+    'frontend/src/one.ts': 'export function one() {\n  return 1\n}\n',
+    'frontend/src/two.ts': 'export function two() {\n  return null\n}\n',
+  })
+  renameSync(join(directory, 'frontend/src/old.ts'), join(directory, 'frontend/src/new.ts'))
+  write(directory, {
+    'frontend/src/one.ts': `export function one() {\n${'  return null\n'.repeat(10)}  return 1\n}\n`,
+    'frontend/src/two.ts': 'export function two() {\n}\n',
+  })
+  git(directory, 'add', '--all')
+  const written = writtenLines(directory, 'HEAD', ['frontend'])
+  assert.equal(written.has('frontend/src/new.ts'), false)
+  assert.equal(written.get('frontend/src/one.ts').lines.length, 10)
+})
+
+test('a renamed file of one line writes nothing, and a copy that sorts before it counts in full', (t) => {
+  const directory = repository(t, {
+    'frontend/src/short.ts': "export const NAME = 'short'\n",
+    'frontend/src/old.ts': steps('renamed', 4),
+  })
+  renameSync(
+    join(directory, 'frontend/src/short.ts'),
+    join(directory, 'frontend/src/moved-short.ts'),
+  )
+  renameSync(join(directory, 'frontend/src/old.ts'), join(directory, 'frontend/src/renamed.ts'))
+  write(directory, { 'frontend/src/copy.ts': steps('renamed', 4) })
+  git(directory, 'add', '--all')
+  const written = writtenLines(directory, 'HEAD', ['frontend'])
+  const counts = Object.fromEntries([...written].map(([file, { lines }]) => [file, lines.length]))
+  // Git pairs the deleted file with one of the two identical new ones; the other is all written.
+  assert.equal(counts['frontend/src/moved-short.ts'], undefined)
+  assert.deepEqual(Object.values(counts), [6])
+})
+
+test('a renamed source file keeps its identity, and code from a test or support file is new', (t) => {
+  const directory = repository(t, {
+    'frontend/src/old.ts': steps('kept', 8),
+    'frontend/src/case.test.ts': steps('checked', 8),
+    'intake-server/tests/support/owned.ts': steps('owned', 8),
+  })
+  mkdirSync(join(directory, 'test-kit/src'), { recursive: true })
+  renameSync(join(directory, 'frontend/src/old.ts'), join(directory, 'frontend/src/renamed.ts'))
+  renameSync(join(directory, 'frontend/src/case.test.ts'), join(directory, 'frontend/src/case.ts'))
+  renameSync(
+    join(directory, 'intake-server/tests/support/owned.ts'),
+    join(directory, 'test-kit/src/owned.ts'),
+  )
+  const edited = steps('kept', 8).replace('  kept(3)\n', '  kept(30)\n  kept(31)\n')
+  write(directory, { 'frontend/src/renamed.ts': edited })
+  git(directory, 'add', '--all')
+  const written = writtenLines(directory, 'HEAD', ['frontend', 'intake-server', 'test-kit'])
+  assert.deepEqual(written.get('frontend/src/renamed.ts'), { lines: [5, 6], isNew: false })
+  const whole = Array.from({ length: 10 }, (_, index) => index + 1)
+  assert.deepEqual(written.get('frontend/src/case.ts'), { lines: whole, isNew: true })
+  assert.deepEqual(written.get('test-kit/src/owned.ts'), { lines: whole, isNew: true })
+})
+
+test('a space taken out between JSX children on one line is a written line', (t) => {
+  const view = (after, between) =>
+    `export function View() {\n  return (\n    <p>Hello${after}<b>big</b>${between}<b>world</b></p>\n  )\n}\n`
+  for (const [before, now] of [
+    [view(' ', ''), view('', '')],
+    [view('', ' '), view('', '')],
+  ]) {
+    const directory = repository(t, { 'frontend/src/a.tsx': before })
+    write(directory, { 'frontend/src/a.tsx': now })
+    const written = writtenLines(directory, 'HEAD', ['frontend'])
+    assert.deepEqual(written.get('frontend/src/a.tsx'), { lines: [3], isNew: false })
+  }
+})
+
+test('a comment between tokens, or alone among JSX children, writes nothing', (t) => {
+  const view = (argument, child) =>
+    `export function View() {\n  load(${argument})\n  return (\n    <div>\n${child}      <p>text</p>\n    </div>\n  )\n}\n`
+  const directory = repository(t, {
+    'frontend/src/a.tsx': view('null', ''),
+    'frontend/src/b.tsx': view('/* optional */ null', '      {/* why */}\n'),
+  })
+  write(directory, {
+    'frontend/src/a.tsx': view('/* optional */ null', '      {/* why */}\n'),
+    'frontend/src/b.tsx': view('null', ''),
+  })
+  assert.deepEqual([...writtenLines(directory, 'HEAD', ['frontend'])], [])
+})
+
+// The rule the cases above share: only a change to code is written. Comments, blank lines and
+// imports may come, go and change anywhere, and a file may be renamed, and nothing is written.
+test('seeded: edits to comments, blank lines and imports write nothing, renamed or not', (t) => {
+  const SEED = 20261217
+  let state = SEED
+  const random = (below) => {
+    state = (state * 1103515245 + 12345) % 2147483648
+    return state % below
+  }
+  const NOISE = [
+    (line) => `${line} // note ${random(100)}`,
+    (line) => `${line}\n`,
+    (line) => `  // above ${random(100)}\n${line}`,
+    (line) => `  /* block\n     ${random(100)} */\n${line}`,
+    (line) => `/** doc ${random(100)} */\n${line}`,
+    (line) => line.replace('(', '(/* inline */ '),
+    (line) => line,
+  ]
+  const noisy = (text) =>
+    `import { a${random(9)} } from './dep.ts'\n${text
+      .trimEnd()
+      .split('\n')
+      .map((line) => NOISE[random(NOISE.length)](line))
+      .join('\n')}\n`
+  const names = Array.from({ length: 12 }, (_, index) => `file${index}`)
+  const base = Object.fromEntries(
+    names.map((name) => [`frontend/src/${name}.ts`, noisy(steps(name, 3 + random(6)))]),
+  )
+  const directory = repository(t, base)
+  const changed = {}
+  for (const name of names) {
+    const isRenamed = random(2) === 0
+    if (isRenamed) {
+      rmSync(join(directory, `frontend/src/${name}.ts`))
+    }
+    changed[`frontend/src/${name}${isRenamed ? '-renamed' : ''}.ts`] = noisy(
+      steps(name, 0).replace('}\n', ''),
+    )
+  }
+  // Each file keeps its own code: the same function, with fresh comments around it.
+  for (const [path, text] of Object.entries(changed)) {
+    const name = /file\d+/.exec(path)[0]
+    const code = base[`frontend/src/${name}.ts`]
+      .split('\n')
+      .filter((line) => line.startsWith(`  ${name}(`))
+    changed[path] = noisy(
+      `export function ${name}() {\n${code.map((line) => line.replace(/ \/\/.*$/, '')).join('\n')}\n}\n`,
+    )
+  }
+  write(directory, changed)
+  git(directory, 'add', '--all')
+  const written = [...writtenLines(directory, 'HEAD', ['frontend'])].filter(
+    ([, { lines }]) => lines.length > 0,
+  )
+  assert.deepEqual(written, [], `seed ${SEED}: ${JSON.stringify(written)}`)
+})
+
+test('code uncommented in place is written, with or without a rename', (t) => {
+  const body = numbered(12, 'draft')
+  const commented = `export const READY = 1\n/*\nexport function draft() {\n${body}}\n*/\n`
+  const live = `export const READY = 1\nexport function draft() {\n${body}}\n`
+  const directory = repository(t, {
+    'frontend/src/one.ts': commented,
+    'frontend/src/two.ts': commented,
+  })
+  renameSync(join(directory, 'frontend/src/two.ts'), join(directory, 'frontend/src/three.ts'))
+  write(directory, { 'frontend/src/one.ts': live, 'frontend/src/three.ts': live })
+  git(directory, 'add', '--all')
+  const written = writtenLines(directory, 'HEAD', ['frontend'])
+  assert.equal(written.get('frontend/src/one.ts').lines.length, 14)
+  assert.deepEqual(written.get('frontend/src/three.ts'), {
+    lines: written.get('frontend/src/one.ts').lines,
+    isNew: false,
+  })
+})
+
+test('code taken out of a comment is written, and a comment is neither written nor moved', (t) => {
+  const body = numbered(4, 'step')
+  const directory = repository(t, {
+    'frontend/src/one.ts': 'export function one() {\n  return 1\n}\n',
+    'frontend/src/drafts.ts': `/*\n${body}*/\nexport const DRAFTS = 1\n`,
+  })
+  write(directory, {
+    'frontend/src/one.ts': `export function one() {\n${body}  return 1\n}\n`,
+    'frontend/src/drafts.ts': 'export const DRAFTS = 1\n',
+    'frontend/src/notes.ts': `// a note\n/*\n${body}*/\nexport const NOTES = 1\n`,
+  })
+  const written = writtenLines(directory, 'HEAD', ['frontend'])
+  assert.deepEqual(written.get('frontend/src/one.ts'), { lines: [2, 3, 4, 5], isNew: false })
+  assert.deepEqual(written.get('frontend/src/notes.ts'), { lines: [8], isNew: true })
+})
+
+// ----- the written-lines rule -----
+
+const span = (from, to) => Array.from({ length: to - from + 1 }, (_, index) => from + index)
+// Each function's lines are its own, so one is never taken for a move of another.
+const steps = (name, count) => `export function ${name}() {\n${numbered(count, name)}}\n`
+
+/** An lcov report: for each file, the lines that ran and the lines that did not. */
+function lcovOf(files) {
+  return Object.entries(files)
+    .map(([file, { hit = [], missed = [] }]) =>
+      [
+        `SF:${file}`,
+        ...hit.map((line) => `DA:${line},1`),
+        ...missed.map((line) => `DA:${line},0`),
+        'end_of_record\n',
+      ].join('\n'),
+    )
+    .join('')
+}
+
+const unitReport = (suite, files) => ({ [`coverage/${suite}/unit/lcov.info`]: lcovOf(files) })
+
+function ruled(directory, options = {}) {
+  const result = writtenLinesResult({
+    root: directory,
+    coverage: join(directory, 'coverage'),
+    ...options,
+  })
+  return { ...result, rules: rules(result) }
+}
+
+// LOGIC is three lines, so the appended function starts on line 5 and its steps on line 6.
+const GROWN = (count) => `${LOGIC}\n${steps('more', count)}`
+
+test('ten written lines of which seven run are 70 percent, and the three are named', (t) => {
+  const directory = repository(t, { 'frontend/src/a.ts': LOGIC })
+  write(directory, {
+    'frontend/src/a.ts': GROWN(10),
+    // Line 2 is not written, so its record does not count.
+    ...unitReport('frontend', { 'src/a.ts': { hit: span(6, 12), missed: [2, ...span(13, 15)] } }),
+  })
+  const result = ruled(directory)
+  assert.deepEqual([result.lines, result.covered], [10, 7])
+  assert.deepEqual(result.rules, ['written-lines (pull request)'])
+  assert.equal(
+    result.violations[0].message,
+    'unit tests run 7 of the 10 lines this change writes (70.0%); the rule is 80%. Not run: frontend/src/a.ts 13-15',
+  )
+  assert.deepEqual(result.files, [
+    { file: 'frontend/src/a.ts', isNew: false, lines: 10, covered: 7, uncovered: [13, 14, 15] },
+  ])
+})
+
+test('a change over two packages is judged once: 7 of 10 and 10 of 10 pass at 17 of 20', (t) => {
+  const directory = repository(t, {
+    'frontend/src/a.ts': LOGIC,
+    'intake-server/src/b.ts': LOGIC,
+  })
+  write(directory, {
+    'frontend/src/a.ts': GROWN(10),
+    'intake-server/src/b.ts': GROWN(10),
+    ...unitReport('frontend', { 'src/a.ts': { hit: span(6, 12), missed: span(13, 15) } }),
+    ...unitReport('intake-server', { 'src/b.ts': { hit: span(6, 15) } }),
+  })
+  const result = ruled(directory)
+  assert.deepEqual([result.lines, result.covered, result.rules], [20, 17, []])
+})
+
+test('a new file under 80 percent is reported even when the change as a whole passes', (t) => {
+  const directory = repository(t, { 'frontend/src/a.ts': LOGIC })
+  write(directory, {
+    'frontend/src/a.ts': GROWN(20),
+    'frontend/src/fresh.ts': steps('fresh', 10),
+    ...unitReport('frontend', {
+      'src/a.ts': { hit: span(6, 25) },
+      'src/fresh.ts': { hit: span(2, 6), missed: span(7, 11) },
+    }),
+  })
+  const result = ruled(directory)
+  assert.deepEqual([result.lines, result.covered], [30, 25])
+  assert.deepEqual(result.rules, ['written-lines-new-file frontend/src/fresh.ts'])
+  assert.equal(
+    result.violations[0].message,
+    'unit tests run 5 of the 10 lines of this new file (50.0%); the rule is 80%. Not run: 7-11',
+  )
+})
+
+test('a new helper that only a feature test runs is reported', (t) => {
+  const directory = repository(t, { 'frontend/src/a.ts': LOGIC })
+  write(directory, {
+    'frontend/src/helper.ts': steps('helper', 10),
+    ...unitReport('frontend', { 'src/helper.ts': { missed: span(2, 11) } }),
+    'coverage/frontend/other/lcov.info': lcovOf({ 'src/helper.ts': { hit: span(2, 11) } }),
+  })
+  assert.deepEqual(ruled(directory).rules, [
+    'written-lines (pull request)',
+    'written-lines-new-file frontend/src/helper.ts',
+  ])
+})
+
+test('under ten written lines, two may be uncovered and three may not', (t) => {
+  const directory = repository(t, { 'frontend/src/a.ts': LOGIC })
+  write(directory, {
+    'frontend/src/fresh.ts': steps('fresh', 6),
+    ...unitReport('frontend', { 'src/fresh.ts': { hit: span(2, 5), missed: [6, 7] } }),
+  })
+  assert.deepEqual(ruled(directory).rules, [])
+  write(
+    directory,
+    unitReport('frontend', { 'src/fresh.ts': { hit: span(2, 4), missed: [5, 6, 7] } }),
+  )
+  assert.deepEqual(ruled(directory).rules, [
+    'written-lines (pull request)',
+    'written-lines-new-file frontend/src/fresh.ts',
+  ])
+  // At ten the percentage decides: two uncovered of ten is 80 percent.
+  write(directory, {
+    'frontend/src/fresh.ts': steps('fresh', 10),
+    ...unitReport('frontend', { 'src/fresh.ts': { hit: span(2, 9), missed: [10, 11] } }),
+  })
+  assert.deepEqual(ruled(directory).rules, [])
+})
+
+test('test files, SQL, route and workflow files and entry points are left out; process and transport files count', (t) => {
+  const directory = repository(t, {
+    'intake-server/src/a.ts': LOGIC,
+    [REGISTER_FILE]: registerOf({
+      transportFiles: ['contracts/src/client-runtime.ts'],
+      entryPoints: [
+        {
+          file: 'intake-server/src/worker-main.ts',
+          test: 'intake-server/src/worker-main.functional.test.ts',
+        },
+      ],
+    }),
+  })
+  const missed = { missed: span(1, 20) }
+  write(directory, {
+    'intake-server/src/a.test.ts': steps('a', 10),
+    'intake-server/src/things.repository.ts': steps('things', 10),
+    'intake-server/src/things/routes.ts': steps('routes', 10),
+    'intake-server/src/flow.ts': `import { DBOS } from '@dbos-inc/dbos-sdk'\n${steps('flow', 10)}export const used = DBOS\n`,
+    'intake-server/src/worker-main.ts': steps('main', 10),
+    'intake-server/src/both.ts': `import { spawn } from 'node:child_process'\n${QUERY}${steps('both', 10)}export const used = spawn\n`,
+    'intake-server/src/spawn.ts': `${SPAWN}${steps('more', 10)}`,
+    'contracts/src/client-runtime.ts': steps('send', 10),
+    ...unitReport('intake-server', {
+      'src/a.test.ts': missed,
+      'src/things.repository.ts': missed,
+      'src/things/routes.ts': missed,
+      'src/flow.ts': missed,
+      'src/worker-main.ts': missed,
+      'src/both.ts': missed,
+      'src/spawn.ts': missed,
+    }),
+    ...unitReport('contracts', { 'src/client-runtime.ts': missed }),
+  })
+  const result = ruled(directory)
+  assert.deepEqual(
+    result.files.map(({ file }) => file),
+    ['contracts/src/client-runtime.ts', 'intake-server/src/spawn.ts'],
+  )
+})
+
+test('a comment added to an uncovered line does not make it a written line', (t) => {
+  const directory = repository(t, { 'frontend/src/a.ts': GROWN(10) })
+  write(directory, {
+    'frontend/src/a.ts': GROWN(10).replaceAll(')\n', ') // why\n'),
+    ...unitReport('frontend', { 'src/a.ts': { missed: span(1, 16) } }),
+  })
+  const result = ruled(directory)
+  assert.deepEqual([result.lines, result.rules], [0, []])
+})
+
+test('a moved function and a renamed file write nothing, and copied code counts in full', (t) => {
+  const directory = repository(t, {
+    'frontend/src/a.ts': `${LOGIC}\n${steps('moved', 4)}`,
+    'frontend/src/old.ts': steps('renamed', 4),
+    'frontend/src/kept.ts': steps('kept', 4),
+  })
+  renameSync(join(directory, 'frontend/src/old.ts'), join(directory, 'frontend/src/new.ts'))
+  const everyLine = { missed: span(1, 30) }
+  write(directory, {
+    'frontend/src/a.ts': LOGIC,
+    'frontend/src/b.ts': steps('moved', 4),
+    'frontend/src/copy.ts': steps('kept', 4),
+    ...unitReport('frontend', {
+      'src/a.ts': everyLine,
+      'src/b.ts': everyLine,
+      'src/new.ts': everyLine,
+      'src/copy.ts': everyLine,
+    }),
+  })
+  const result = ruled(directory)
+  assert.deepEqual(
+    result.files.map(({ file, lines }) => [file, lines]),
+    [['frontend/src/copy.ts', 6]],
+  )
+})
+
+test('a suite that was not measured is named and left out, and hides no violation in another', (t) => {
+  const directory = repository(t, {
+    'frontend/src/a.ts': LOGIC,
+    'intake-server/src/b.ts': LOGIC,
+  })
+  write(directory, {
+    'frontend/src/a.ts': GROWN(10),
+    'intake-server/src/b.ts': GROWN(10),
+    ...unitReport('intake-server', { 'src/b.ts': { hit: span(6, 15) } }),
+  })
+  const passing = ruled(directory)
+  assert.deepEqual([passing.lines, passing.unmeasured, passing.rules], [10, ['frontend'], []])
+
+  // The collector's verdict decides, whatever reports are on disk.
+  write(directory, {
+    ...unitReport('frontend', { 'src/a.ts': { hit: span(6, 15) } }),
+    ...unitReport('intake-server', { 'src/b.ts': { hit: span(6, 10), missed: span(11, 15) } }),
+  })
+  const failing = ruled(directory, { measured: { frontend: false, 'intake-server': true } })
+  assert.deepEqual(failing.unmeasured, ['frontend'])
+  assert.deepEqual(failing.rules, ['written-lines (pull request)'])
+
+  const none = ruled(directory, { measured: {} })
+  assert.deepEqual([none.measured, none.rules], [[], []])
+  assert.match(
+    renderSummary(none, true),
+    /^### Written lines\n\nNo unit level was measured, so the rule was not applied\.\n/,
+  )
+})
+
+test('a written file its suite’s report does not hold is named, and a verdict with no report stops the run', (t) => {
+  const directory = repository(t, { 'frontend/src/a.ts': LOGIC })
+  write(directory, {
+    'frontend/src/a.ts': GROWN(10),
+    ...unitReport('frontend', { 'src/other.ts': { hit: [1] } }),
+  })
+  const result = ruled(directory)
+  assert.deepEqual([result.unrecorded, result.rules], [['frontend/src/a.ts'], []])
+  assert.throws(
+    () => ruled(directory, { measured: { contracts: true } }),
+    /contracts's unit level is said to be measured, and .*lcov\.info is missing/,
+  )
+})
+
+test('a comparison commit that cannot be read is a written-lines violation', (t) => {
+  const directory = repository(t, { 'frontend/src/a.ts': LOGIC })
+  const result = ruled(directory, { comparison: 'first-parent' })
+  assert.deepEqual(result.rules, ['comparison-unreadable HEAD^1'])
+})
+
+const WRITTEN_COMMAND = join(root, 'tooling/test-obligations/written-lines.cjs')
+
+function writtenCommand(directory, ...args) {
+  return spawnSync(
+    process.execPath,
+    [WRITTEN_COMMAND, '--root', directory, '--coverage', join(directory, 'coverage'), ...args],
+    { encoding: 'utf8' },
+  )
+}
+
+test('the written-lines command exits 1 on a violation, 0 when only reporting, and writes a summary', (t) => {
+  const directory = repository(t, { 'frontend/src/a.ts': LOGIC })
+  write(directory, {
+    'frontend/src/a.ts': GROWN(10),
+    ...unitReport('frontend', { 'src/a.ts': { hit: span(6, 12), missed: span(13, 15) } }),
+  })
+  const failed = writtenCommand(directory)
+  assert.equal(failed.status, 1)
+  assert.match(
+    failed.stdout,
+    /^written lines: unit tests run 7 of the 10 lines this change writes \(70\.0%\); the rule is 80% over the change, and each new file is held to the rule for its own lines\n/,
+  )
+  assert.match(
+    failed.stdout,
+    /\nwritten-lines {2}\(pull request\) {2}unit tests run 7 of the 10 lines/,
+  )
+
+  const summary = join(directory, 'summary.md')
+  const reported = writtenCommand(
+    directory,
+    '--report-only',
+    '--summary-file',
+    summary,
+    '--measured',
+    'frontend=true',
+    '--measured',
+    'contracts=',
+  )
+  assert.equal(reported.status, 0)
+  assert.equal(
+    readFileSync(summary, 'utf8'),
+    [
+      '### Written lines',
+      '',
+      'Unit tests run 7 of the 10 lines this change writes (70.0%); the rule is 80% over the change, and each new file is held to the rule for its own lines.',
+      '',
+      '1 under the rule. This is a report; nothing fails on it yet.',
+      '',
+      '| File | Written | Run | Not run |',
+      '| --- | --- | --- | --- |',
+      '| `frontend/src/a.ts` | 10 | 7 | 13-15 |',
+      '',
+      '',
+    ].join('\n'),
+  )
+
+  // A verdict with no report means the wiring is broken.
+  const broken = writtenCommand(directory, '--measured', 'contracts=true')
+  assert.equal(broken.status, 1)
+  assert.match(broken.stdout, /^written lines: could not finish: contracts's unit level/)
+  assert.equal(writtenCommand(directory, '--measured', 'contracts=true', '--report-only').status, 0)
+})
+
+test('the written-lines command refuses arguments it does not know', (t) => {
+  const directory = repository(t, { 'frontend/src/a.ts': LOGIC })
+  for (const args of [
+    ['--measured', 'backend=true'],
+    ['--measured', 'frontend=yes'],
+    ['--measured'],
+    ['--comparison', 'nearest'],
+    ['--fix'],
+  ]) {
+    const result = writtenCommand(directory, ...args)
+    assert.equal(result.status, 2, args.join(' '))
+    assert.match(result.stderr, /^written lines: .*\nusage: /)
+  }
+  const bare = spawnSync(process.execPath, [WRITTEN_COMMAND], { encoding: 'utf8' })
+  assert.match(bare.stderr, /^written lines: --coverage needs a directory\n/)
+})
+
 // ----- the comparison commit -----
 
 test('on a pull request and on a push to main the comparison is the first parent', (t) => {
@@ -870,7 +2002,7 @@ test('on a pull request and on a push to main the comparison is the first parent
   write(directory, {
     'intake-server/src/fresh.ts': LOGIC,
     [GAP_LIST]:
-      '# kinds: unit-test\nintake-server/src/fresh.ts unit-test\nintake-server/src/old.ts unit-test\n',
+      '# kinds: unit-test, integration-test, functional-test\nintake-server/src/fresh.ts unit-test\nintake-server/src/old.ts unit-test\n',
   })
   git(directory, 'add', '--all')
   git(directory, 'commit', '--quiet', '--message', 'change')
@@ -1004,6 +2136,37 @@ test('the reporting job has no condition, reads the first parent and fails nothi
   )
   const manifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
   assert.equal(manifest.scripts['test:obligations'], 'node tooling/test-obligations/check.cjs')
+})
+
+test('the Coverage job reports the written lines of a pull request, and fails nothing on them', () => {
+  const workflow = readFileSync(join(root, '.github/workflows/ci.yml'), 'utf8')
+  const start = workflow.indexOf('\n  coverage:\n')
+  assert.notEqual(start, -1)
+  const job = workflow.slice(start + 1).split(/\n {2}[a-z-]+:\n/)[0]
+  assert.match(job, /uses: actions\/checkout@v5\n {8}with:\n(?: {10}#.*\n)* {10}fetch-depth: 2\n/)
+
+  const gather = job.indexOf('name: Gather the reports\n')
+  const report = job.indexOf('name: Report the lines the pull request writes\n')
+  assert.ok(gather !== -1 && gather < report)
+  const step = job.slice(report).split(/\n {6}- /)[0]
+  // A push to main has no pull request to judge, and the rule is not active yet.
+  assert.match(
+    step,
+    /\n {8}if: \$\{\{ !cancelled\(\) && github\.event_name == 'pull_request' \}\}\n/,
+  )
+  assert.match(step, /\n {8}continue-on-error: true\n/)
+  const command = step.slice(step.indexOf('run: >-')).replace(/\s+/g, ' ')
+  assert.ok(
+    command.startsWith(
+      'run: >- node tooling/test-obligations/written-lines.cjs --coverage coverage --report-only --comparison first-parent --summary-file "$GITHUB_STEP_SUMMARY" ',
+    ),
+  )
+  // Each suite's verdict is the collector's for its unit level.
+  for (const suite of Object.keys(tool('inventory.cjs').PACKAGES)) {
+    const variable = `${suite.toUpperCase().replaceAll('-', '_')}_UNIT`
+    assert.ok(command.includes(` --measured "${suite}=$${variable}"`), suite)
+    assert.ok(step.includes(`${variable}: \${{ steps.gather.outputs.${suite}-unit }}\n`), suite)
+  }
 })
 
 // ----- on this repository -----

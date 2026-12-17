@@ -37,7 +37,7 @@ Each package file says how the kind shows in a path or a file name.
 
 ## What a change ships
 
-Status: the **Lint / Test obligations** job reports what follows and fails nothing yet: it runs `pnpm test:obligations --report-only`. Run locally without that flag, the command exits 1 on a violation. The rules for integration and functional tests, for the lines a pull request writes and for core flows are still to come.
+Status: the **Lint / Test obligations** job reports the test-file rules and fails nothing yet: it runs `pnpm test:obligations --report-only`. Run locally without that flag, the command exits 1 on a violation. The **Coverage** job reports [the written-lines rule](#written-lines-are-covered) on a pull request and fails nothing on it either. The rule for core flows is still to come.
 
 **Every source file with logic has a unit test beside it.** A source file is a `.ts` or `.tsx` file under a package's `src`, other than tests, declaration files, the frontend's `src/test/`, `src/test-setup.ts` and generated code. Coverage counts the same files: `tooling/test-obligations/inventory.cjs` is the one list. The four Node packages' coverage configs import it. The frontend's config repeats its globs, because the image that builds the UI holds no `tooling/`, and a tooling test fails when the two differ, so change both together.
 
@@ -65,14 +65,69 @@ A unit test is **beside** a source file when all of these hold:
 | `test-kit`      | `unit`                          | `integration`                  | `src/owned.test.ts`, on the built-in runner, which still counts as a unit test beside `owned.ts` |
 | `intake-server` | `unit`                          | `policy`                       | `integration` and `functional`                                                                   |
 
-**The gap list.** A logic file with no such test today is on `tooling/test-obligations/gaps.txt`: one line per file and the kind it owes, sorted, under a header that names every kind the checker knows. It holds no figures.
+**The gap list.** A file that owes a test it does not have today is on `tooling/test-obligations/gaps.txt`: one line per file and the kind it owes (`unit-test`, `integration-test` or `functional-test`), sorted, under a header that names every kind the checker knows. It holds no figures.
 
-1. A logic file that is not on the list has its test.
-2. An entry for a file that is gone, or that has its test, is stale and is a violation.
-3. An entry may be new only when its file is new and every line of code in it moved out of files the list already held. A run of three or more lines counts as moved when the change removes the same run, compared with indentation stripped, and each removed line is matched once among all the new files, so a second copy of moved code gets its test. Only code is compared on both sides, so imports, re-exports of names, comments and blank lines neither count nor break a run. A new file whose code is all of a deleted listed file's is that file renamed: it is paired with it first and carries its gap whatever its length, and whatever happened to its imports. Otherwise a piece shorter than three lines does not count as moved, so a file made only of such a piece gets its test. Imports, re-exports of names (`export { … }`, `export … from`), comments and blank lines need not have moved. So a rename or a pure split of an untested file carries its gap, and a new file, or a split that also adds code, gets its test.
-4. `pnpm test:obligations --update` removes stale entries and adds the entries rule 3 allows. Nothing else adds one.
+1. A file that owes a test and is not on the list has the test.
+2. An entry for a file that is gone, or that no longer owes what the entry says, is stale and is a violation.
+3. An entry may be new only when its file is new and every line of code in it moved out of files the list already held. A run of three or more lines counts as moved when the change removes the same run, compared with indentation stripped, and each removed line is matched once among all the new files, so a second copy of moved code gets its test. Only code is compared on both sides, token by token, so imports, re-exports of names, comments, blank lines and spacing neither count nor break a run. A new file whose code is all of a deleted listed file's is that file renamed: it is paired with it first and carries its gap whatever its length, and whatever happened to its imports. Otherwise a piece shorter than three lines does not count as moved, so a file made only of such a piece gets its test. Imports, re-exports of names (`export { … }`, `export … from`), comments and blank lines need not have moved. So a rename or a pure split of an untested file carries its gap, and a new file, or a split that also adds code, gets its test.
+4. A change that writes ten or more lines of code in a file listed for `integration-test` or `functional-test` adds the test and removes the entry. Nine lines are allowed, so a small fix does not have to bring the test. Lines are counted as [written lines](#written-lines-are-covered) are: moved lines, imports, comments and blank lines do not count.
+5. `pnpm test:obligations --update` removes stale entries and adds the entries rule 3 allows. Nothing else adds one. The change that teaches the checker a kind writes that kind's first entries.
 
-**The comparison commit.** Rule 3 compares the tree with one commit. Locally it is the merge base with `origin/main`. In CI it is the first parent of the commit under test (`--comparison first-parent`): the base branch's tip for a pull request, and the tip before the push on `main`. A comparison commit that cannot be read is a violation.
+**The comparison commit.** Rules 3 and 4 and the written-lines rule compare the tree with one commit. Locally it is the merge base with `origin/main`. In CI it is the first parent of the commit under test (`--comparison first-parent`): the base branch's tip for a pull request, and the tip before the push on `main`. A comparison commit that cannot be read is a violation.
+
+### Where an integration or functional test is required
+
+Some code cannot be shown to work by a unit test, because what it depends on is the other side of a seam. The checker reads these triggers from each file:
+
+| Trigger                                        | Detected by                                                                                                                                                                                                                                         | Owes                                                             |
+| ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| Runs SQL (intake server)                       | The file is named `*.repository.ts`; or it calls `.query(` on a client, a pool or a transaction; or it imports a query helper from `src/db/` at run time: `queryDatabase`, `executeDatabaseQuery`, `transaction`, and the others the register lists | An integration test                                              |
+| Is a route module (intake server)              | The file is named `routes.ts` or `*-routes.ts`                                                                                                                                                                                                      | An integration test, which assembles the app                     |
+| Defines durable workflow steps (intake server) | A run-time import of `@dbos-inc/dbos-sdk`                                                                                                                                                                                                           | An integration test                                              |
+| Starts a process or a worker (intake server)   | A run-time import of `node:child_process` or `node:worker_threads`                                                                                                                                                                                  | A functional test                                                |
+| Hand-written HTTP transport (`contracts`)      | The files the register lists: `client-runtime.ts` and `client-policy.ts`                                                                                                                                                                            | An integration test of that package, against a loopback listener |
+
+A type-only import is not a trigger, and neither is the word `query` that is not a call on something. The query builder is reached only through `queryDatabase`, so that import covers it. A file with a trigger and logic owes both tests.
+
+What falls under the SQL trigger, so you recognise it: row mapping for JSON columns, dates and 64-bit integers; idempotency keys; outbox and retry records; persisted queues and schedules; caches invalidated from the store; and permission checks written into a query. Migrations are not a per-file trigger: every integration test runs them when its database is made.
+
+**An obligation is met** in one of two ways:
+
+- A test of the right kind beside the file and named for it, by the rules for a unit test above: `things.repository.integration.test.ts`, `launcher.functional.test.ts`. A serial functional test counts as a functional test. The test must be one a project of its package runs: a `.functional.serial.test.ts` file in a package with no serial project proves nothing.
+- A `tested-by` entry in the register naming a test of the right kind that reaches the file. Use it when the test that proves the file sits elsewhere, such as a repository proved through an assembled-app test under `tests/`. A `tested-by` entry may also name the unit test that reaches a logic file.
+
+A test **reaches** a file when the file is among its run-time imports, followed through the package's own files, generated ones and test support included. A functional test also reaches a file that it, or a module it imports, names by path in a string other than an import, which is how a test starts a worker or a child: `new URL('./session-worker-main.ts', import.meta.url)`.
+
+**The register**, `tooling/test-obligations/register.json`, holds what the checker cannot read from the code. Its lists are sorted, and it is kept by hand:
+
+| List             | Holds                                                                                                                                                                                                                                    |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `entryPoints`    | A process's main file (`main.ts` or `*-main.ts`) and the functional test that starts it by naming its path. An entry point owes that test and nothing else: no unit test, and no test for its triggers. An ordinary module cannot be one |
+| `testedBy`       | A file, the kind it owes and the test that proves it                                                                                                                                                                                     |
+| `queryHelpers`   | Functions of the intake server's `src/db/` that run a statement, besides the three built in. Add a new one here, or the files that call it are not marked                                                                                |
+| `transportFiles` | `contracts`' hand-written transport files. Only a source file of `contracts` may be listed                                                                                                                                               |
+
+The check fails on a register entry that does not hold: an entry point or a `tested-by` entry whose test is missing, of the wrong kind or does not reach the file; a `tested-by` entry for a file that does not owe that kind; and an obligation that is both on the gap list and in `testedBy`.
+
+**Use the real seam in a unit test** for these. They are not triggers, because a unit test may use the real thing:
+
+- A protocol client: give the test its own loopback listener.
+- Filesystem behaviour such as atomic writes and renames: use temporary files.
+- A clock or a timer: use the installed test clock ([time in tests](intake-server/TESTING.md#time-in-tests)).
+
+Do not fake the seam in those tests. A fake of the filesystem or of a socket proves the fake.
+
+### Written lines are covered
+
+Of the lines a pull request writes in source files, at least 80 percent are run by the unit level of each file's package. The rule is applied twice: over the whole pull request, and over each file it adds. So a pull request with 7 of 10 written lines run in one package and 10 of 10 in another is judged on 17 of 20, and a new helper that only a feature test runs does not pass.
+
+- **Written** means code that is added or changed, and not moved. The checker compares each file's lines of code before and after, so imports, re-exports of names, comments and blank lines are neither written nor moved: an edit to a comment writes nothing, wherever the comment sits, and code taken out of a comment is written. A run of three or more added lines is a move when the same change removes the same run from a source file, compared with indentation stripped. Each removed line is matched once. A file Git pairs with a deleted source file is that file renamed: it is compared with it and is not a new file. Code that comes out of a test or a support file is written, and a source file made from one is new. So a rename with no edit writes nothing, a function moved to another file or into a deeper scope writes nothing, copied code is written code, and one removed `return null` exempts none of ten added ones.
+- Only lines the coverage report has a record for count, in both halves of the fraction. A line with no statement has none.
+- Where fewer than ten such lines are written, in the pull request or in one new file, up to two may be uncovered.
+- Left out: test files, entry points, and every file with a SQL, route or workflow trigger, whatever else it does. Only a database or an assembled app runs most of their lines, and that tier is not measured. A file whose only trigger is starting a process counts, and so do `contracts`' transport files.
+- A suite whose unit level was not measured is left out and named. The rule still applies to the others.
+
+The Coverage job runs it on a pull request, over the reports the test jobs published, and names the uncovered lines by file on its summary. It does not run on a push to `main`. To run it locally after `pnpm coverage`, with the change committed or not: `node tooling/test-obligations/written-lines.cjs --coverage coverage`. A local run takes a suite as measured when its report exists, and `pnpm coverage` leaves a report after a failed run too, so read the result only after a run that passed.
 
 **The report of under-covered files.** After `pnpm coverage`, or with a CI run's `coverage-report` artifact unpacked into `coverage/`, `pnpm test:obligations --coverage coverage` lists, for each suite and level, the files under 80 percent of lines or 70 percent of branches. Nothing fails on it.
 
@@ -176,7 +231,7 @@ Each run writes to its own part, `coverage/<suite>/<level>/<part>/lcov.info`, wh
 **In CI, the test jobs measure coverage as they run.** No job runs the tests a second time.
 
 - `Test / Frontend`, `Test / Packages and tooling`, `Intake Tests / Unit` and `Intake Tests / Policy` set `TEST_COVERAGE_DIR` on the runs in the table and keep what they wrote as a `coverage-part-…` artifact. That upload is best effort: when it fails, the test job keeps its own result and the Coverage job reports the level as missing.
-- One job, **Coverage** in `ci.yml`, runs after them. It runs no tests. It downloads the parts, merges each level (`tooling/test-coverage/collect.cjs`), puts the table on its summary and keeps the merged reports as the `coverage-report` artifact for 14 days.
+- One job, **Coverage** in `ci.yml`, runs after them. It runs no tests. It downloads the parts, merges each level (`tooling/test-coverage/collect.cjs`), puts the table on its summary and keeps the merged reports as the `coverage-report` artifact for 14 days. On a pull request it then reports [the written-lines rule](#written-lines-are-covered) over the measured unit levels.
 - It runs on a ready pull request and on a push to `main`, when the changed paths select the frontend's or the intake packages' tests. A level whose job the paths did not select is listed as not run.
 - It is not a required check. It runs whatever the test jobs' results were. A test job that failed has already failed the run; the table marks its levels, whose figures are incomplete: they count what ran, which can be lower or higher than a passing run's. The Coverage job itself fails only when the reports and the results disagree: a test job that passed left a level without a report, a job the changed paths selected has no result, or a job said not to have run left a report. It also fails when the parts could not all be downloaded: no level is uploaded to Coveralls and no merged report is written, though the `coverage-report` artifact may still hold the parts that arrived.
 - A level is measured when its tests passed and its report is whole. Each measured level is uploaded to [Coveralls](https://coveralls.io/github/MitchReyno/InvenTree-Importer) under its own flag, such as `contracts-unit` and `contracts-other`, and the job then closes the build. Coveralls then holds the project's coverage for that commit. It reports on the pull request, with the change against the base, only once an admin has signed in to Coveralls and claimed the repository, and only when it has a build for the pull request's base commit. A level that was not measured, because its paths did not change, its tests failed or its job left no report, uploads nothing and keeps its figures from an earlier build. A Coveralls step that fails, because Coveralls refuses the upload or the action cannot install its reporter, does not fail the job. A green Coverage job therefore does not prove that Coveralls has the build: before relying on a comparison, check that Coveralls shows a finished build for the base commit.
@@ -189,28 +244,28 @@ What the figures leave out:
 
 - Every package counts [its source files](#what-a-change-ships), loaded or not, so a file no test loads counts with no line run. Fixture modules under `src`, other than the frontend's `src/test/`, are counted. Only the package's Vitest runs are measured, not a file kept on the built-in runner such as the test kit's `src/owned.test.ts`, and not code a test runs in a child process, such as the media decoder's `src/decoder-main.ts`.
 - The intake server's integration and functional tests, contracts' `deep` test, the Python backend, the end-to-end journeys and the tooling tests are not measured.
-- There is no threshold: no figure fails a check.
+- No figure fails a check yet. [The written-lines rule](#written-lines-are-covered) is reported on pull requests.
 
 ## Commands
 
 Run from the repository root.
 
-| Command                        | Runs                                                                                                                                                            |
-| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pnpm test`                    | The frontend, the local intake checks and the backend's normal suite                                                                                            |
-| `pnpm test:frontend`           | Every frontend Vitest project                                                                                                                                   |
-| `pnpm test:intake`             | Contracts, the test kit, media decoder and the intake server's unit and policy tests                                                                            |
-| `pnpm test:intake:unit`        | Intake server unit files only                                                                                                                                   |
-| `pnpm test:intake:policy`      | Intake server source and configuration audits                                                                                                                   |
-| `pnpm test:intake:integration` | Intake tests of PostgreSQL or the assembled app (full run in CI only)                                                                                           |
-| `pnpm test:intake:functional`  | Intake process tests, parallel then serial (full run in CI only)                                                                                                |
-| `pnpm test:policy`             | Every package's policy tests, including the intake server's source audits                                                                                       |
-| `pnpm coverage`                | The frontend and the local intake checks with coverage on ([Coverage](#coverage))                                                                               |
-| `pnpm test:obligations`        | Which source files owe a unit test and whether the gap list is what the rules allow ([What a change ships](#what-a-change-ships))                               |
-| `pnpm test:tooling`            | Every tooling test except those CI runs in a step of its own. A file still running after five minutes is killed and named, and the run fails                    |
-| `pnpm lint:tests`              | The static placement check and its ESLint rule                                                                                                                  |
-| `pnpm test:formatting`         | The formatting and pre-commit hook tests; needs the backend environment (`uv sync --project backend --locked`)                                                  |
-| `pnpm test:deployment:smoke`   | Syntax of the manual VM smoke scripts                                                                                                                           |
-| `pnpm db:intake e2e`           | Builds the UI and runs the end-to-end journeys and their fixture's teardown test against `bench-intake-test-pg`; not part of `pnpm test` ([e2e](e2e/README.md)) |
+| Command                        | Runs                                                                                                                                                                           |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `pnpm test`                    | The frontend, the local intake checks and the backend's normal suite                                                                                                           |
+| `pnpm test:frontend`           | Every frontend Vitest project                                                                                                                                                  |
+| `pnpm test:intake`             | Contracts, the test kit, media decoder and the intake server's unit and policy tests                                                                                           |
+| `pnpm test:intake:unit`        | Intake server unit files only                                                                                                                                                  |
+| `pnpm test:intake:policy`      | Intake server source and configuration audits                                                                                                                                  |
+| `pnpm test:intake:integration` | Intake tests of PostgreSQL or the assembled app (full run in CI only)                                                                                                          |
+| `pnpm test:intake:functional`  | Intake process tests, parallel then serial (full run in CI only)                                                                                                               |
+| `pnpm test:policy`             | Every package's policy tests, including the intake server's source audits                                                                                                      |
+| `pnpm coverage`                | The frontend and the local intake checks with coverage on ([Coverage](#coverage))                                                                                              |
+| `pnpm test:obligations`        | Which source files owe a unit, integration or functional test and whether the gap list and the register are what the rules allow ([What a change ships](#what-a-change-ships)) |
+| `pnpm test:tooling`            | Every tooling test except those CI runs in a step of its own. A file still running after five minutes is killed and named, and the run fails                                   |
+| `pnpm lint:tests`              | The static placement check and its ESLint rule                                                                                                                                 |
+| `pnpm test:formatting`         | The formatting and pre-commit hook tests; needs the backend environment (`uv sync --project backend --locked`)                                                                 |
+| `pnpm test:deployment:smoke`   | Syntax of the manual VM smoke scripts                                                                                                                                          |
+| `pnpm db:intake e2e`           | Builds the UI and runs the end-to-end journeys and their fixture's teardown test against `bench-intake-test-pg`; not part of `pnpm test` ([e2e](e2e/README.md))                |
 
 The full intake PostgreSQL and process tiers run in CI, not locally ([AGENTS.md](AGENTS.md#testing)); locally, run only the individual files a change touches. A change that must show the tiers run the same tests before and after compares each shard's case list at two commits. `pnpm tier:reports <sha>` fetches those reports into `.temp/tier-reports/`. It reuses a CI run of the commit when one has every shard's report, including a run that failed a case, and waits for one still running. Only when there is none does it start `tier-baseline.yml`, which runs both tiers at that commit. A push to `main` tests the pushed commit, so a base on `main` is usually reused. A pull request's own run tests its merge with `main`, so a head commit is measured by a baseline run. `--workflow-ref <branch>` makes a run the command starts use that branch's `tier-baseline.yml`. It has no effect when reports are reused, so try a change to the workflow with a commit that has none.

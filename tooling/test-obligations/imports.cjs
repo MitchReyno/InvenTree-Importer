@@ -4,7 +4,7 @@
 // files of its package.
 
 const { existsSync, readFileSync, statSync } = require('node:fs')
-const { dirname, join, normalize } = require('node:path')
+const { basename, dirname, join, normalize } = require('node:path')
 
 const ts = require('typescript')
 
@@ -162,7 +162,77 @@ function importGraph(root, name) {
     return false
   }
 
-  return { importsOf, reaches }
+  /** Every file of the package that `from` loads at run time, directly or through others. */
+  function closure(from) {
+    const seen = new Set([from])
+    const queue = [from]
+    while (queue.length > 0) {
+      for (const next of importsOf(queue.pop())) {
+        if (!seen.has(next)) {
+          seen.add(next)
+          queue.push(next)
+        }
+      }
+    }
+    seen.delete(from)
+    return seen
+  }
+
+  return { closure, importsOf, reaches }
 }
 
-module.exports = { importGraph, resolveImport, runtimeImports }
+/**
+ * The text of every string literal and template without substitutions in a file, other than the
+ * module a statement or a call imports: an import loads a file, and does not start it.
+ */
+function stringLiterals(text, fileName) {
+  const kind = /\.[cm]?tsx$/.test(fileName) ? ts.ScriptKind.TSX : undefined
+  const source = ts.createSourceFile(fileName, text, ts.ScriptTarget.Latest, true, kind)
+  const found = []
+
+  function isModuleSpecifier(node) {
+    const parent = node.parent
+    if (ts.isImportDeclaration(parent) || ts.isExportDeclaration(parent)) {
+      return parent.moduleSpecifier === node
+    }
+    // `typeof import('./x.ts')` and `import x = require('./x.ts')`.
+    const isTypeImport = ts.isLiteralTypeNode(parent) && ts.isImportTypeNode(parent.parent)
+    if (isTypeImport || ts.isExternalModuleReference(parent)) {
+      return true
+    }
+    if (ts.isParenthesizedExpression(parent)) {
+      return isModuleSpecifier(parent)
+    }
+    if (!ts.isCallExpression(parent) || parent.arguments[0] !== node) {
+      return false
+    }
+    const callee = parent.expression
+    const isRequire = ts.isIdentifier(callee) && callee.text === 'require'
+    return callee.kind === ts.SyntaxKind.ImportKeyword || isRequire
+  }
+
+  function visit(node) {
+    if (ts.isStringLiteralLike(node) && !isModuleSpecifier(node)) {
+      found.push(node.text)
+    }
+    ts.forEachChild(node, visit)
+  }
+
+  visit(source)
+  return found
+}
+
+/**
+ * Whether a string in `fromFile` names the package-relative `target` as a path: relative to the
+ * file that holds the string, as `new URL('./worker-main.ts', import.meta.url)` does, or
+ * relative to the package.
+ */
+function namesPath(fromFile, literal, target) {
+  if (!literal.endsWith(basename(target))) {
+    return false
+  }
+  const slashed = (path) => normalize(path).split('\\').join('/')
+  return slashed(join(dirname(fromFile), literal)) === target || slashed(literal) === target
+}
+
+module.exports = { importGraph, namesPath, resolveImport, runtimeImports, stringLiterals }
