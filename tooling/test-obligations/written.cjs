@@ -54,11 +54,13 @@ function codeView(text, fileName) {
       node.getChildren(source).forEach(visit)
       return
     }
-    const start = node.getStart(source)
+    // JSX text has no trivia: its leading space is its own.
+    const isJsxText = node.kind === ts.SyntaxKind.JsxText
+    const start = isJsxText ? node.pos : node.getStart(source)
     const end = node.getEnd()
     // Space between JSX children on one line is rendered, so it is code.
     const token = text.slice(start, end)
-    const isRenderedSpace = node.kind === ts.SyntaxKind.JsxText && !token.includes('\n')
+    const isRenderedSpace = isJsxText && !token.includes('\n')
     if (token === '' || (token.trim() === '' && !isRenderedSpace)) {
       return
     }

@@ -355,6 +355,8 @@ To back out, remove the job from the required checks. The lists and guides are i
 - **Accepted limit: a query helper is seen only as a named static import.** A file that reaches `transaction` or another helper through a namespace import or an `import()` is not marked as running SQL. No file does today. The workflow and process triggers read every run-time import.
 - **Accepted limit: a comment that splits JSX text.** `Hello{/* note */}world` reads as two tokens and `Helloworld` as one, so adding or removing such a comment writes that line.
 - **Accepted limit: a link replaced by a file.** A path that was a link at the comparison and is a regular source file now is compared with the link's target path as its old text, and is not new.
+- **Accepted limit: trailing space in multi-line JSX text.** Removing it writes the line, although the rendered text is the same. The formatter removes such space, so a change seldom does.
+- **Accepted limit: a listed file replaced by a link to a directory.** Rule 3 reads the path and stops with an error. No package tracks a link.
 - **Accepted limit: a line break only the parser sees.** The code view splits lines as Git does, at a line feed. Code that differs only by a U+2028 or U+2029 between two tokens compares as the same. No source file holds one.
 - **Accepted limit: the register's lists are kept by hand.** A helper name that `src/db/` no longer exports stays listed and marks nothing, and a new helper marks nothing until it is listed. Review of a change to `src/db/` is the guard.
 - **Accepted limit: a file missing from a measured report is left out of the written-lines rule.** The summary names it. Every package's coverage counts its source files loaded or not, so this should not happen for a source file.

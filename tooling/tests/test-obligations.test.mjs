@@ -1545,12 +1545,17 @@ test('a renamed source file keeps its identity, and code from a test or support 
 })
 
 test('a space taken out between JSX children on one line is a written line', (t) => {
-  const view = (space) =>
-    `export function View() {\n  return (\n    <p>Hello${space}<b>world</b></p>\n  )\n}\n`
-  const directory = repository(t, { 'frontend/src/a.tsx': view(' ') })
-  write(directory, { 'frontend/src/a.tsx': view('') })
-  const written = writtenLines(directory, 'HEAD', ['frontend'])
-  assert.deepEqual(written.get('frontend/src/a.tsx'), { lines: [3], isNew: false })
+  const view = (after, between) =>
+    `export function View() {\n  return (\n    <p>Hello${after}<b>big</b>${between}<b>world</b></p>\n  )\n}\n`
+  for (const [before, now] of [
+    [view(' ', ''), view('', '')],
+    [view('', ' '), view('', '')],
+  ]) {
+    const directory = repository(t, { 'frontend/src/a.tsx': before })
+    write(directory, { 'frontend/src/a.tsx': now })
+    const written = writtenLines(directory, 'HEAD', ['frontend'])
+    assert.deepEqual(written.get('frontend/src/a.tsx'), { lines: [3], isNew: false })
+  }
 })
 
 test('a comment between tokens, or alone among JSX children, writes nothing', (t) => {

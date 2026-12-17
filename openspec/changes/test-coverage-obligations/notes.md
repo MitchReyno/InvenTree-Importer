@@ -456,6 +456,9 @@ None yet.
 
 - **2026-12-17T23:56+11:00, fixes to the confirmation pass (by the author).** A token keeps its own spaces, and space between JSX children on one line is a token. Rule 3 finds a listed file's removed code by comparing its code view at the comparison with its code view now, as the written lines are found. Readers: `removalOf` has one caller; `removedRuns` now only says which listed files changed. The comment regression was run against the previous `check.cjs` and failed there. Checks on the working tree: `pnpm test:tooling` 56 of 56 files, 0 failed; the checker's tests 94 pass, 0 fail; `pnpm test:obligations` exit 0 with the gap list unchanged; `pnpm lint:tooling`, `pnpm lint:unused` and `pnpm format:check` passed.
 
+- **2026-12-17T23:59+11:00, final confirmation (GPT-6.2 Sol, `c1d212072`), the two fixes only.** The rule 3 fix was confirmed. The JSX fix held for a space after text and not for a space between two elements, because the token's start skipped it. Fixed by reading JSX text from its full start, with that case added to the regression. Two Low remarks are accepted limits in the design: trailing space in multi-line JSX text, and a listed file replaced by a link to a directory. No further pass was run on this one-line fix; the loop is past its cap, the rule is report-only until task 7, and the checks below ran on it.
+  - Checks: `pnpm test:tooling` 56 of 56 files, 0 failed; the checker's tests 94 pass, 0 fail; `pnpm test:obligations` exit 0 with the gap list unchanged; `pnpm lint:tooling`, `pnpm lint:markdown` and `pnpm format:check` passed.
+
 ## Open items
 
 - The drafted core-flow list in the design is for the owner to edit before task 5.
