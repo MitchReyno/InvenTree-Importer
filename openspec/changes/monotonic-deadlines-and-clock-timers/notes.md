@@ -372,7 +372,8 @@
 
 ### PR-F verification
 
-- **Five consecutive runs:** `pnpm db:intake test:files src/agents/concurrent-relay-turns.functional.test.ts src/agents/stale-slots.functional.test.ts` passed five times in a row (65 of 65 cases, no timeout), each run taking 178–220 s with the two files running side by side.
+- **Five consecutive runs, final 3× code (`c851acc16`):** `pnpm db:intake test:files src/agents/concurrent-relay-turns.functional.test.ts src/agents/stale-slots.functional.test.ts` passed five times in a row (65 of 65 cases, no timeout), 198–201 s per run with the two files side by side.
+- **Five consecutive runs, first 10× draft (`0492f262d`):** 65 of 65, 178–220 s per run. Later rounds' runs are listed under each round.
 - **Single-file timings (local):** at the first 10× draft, `concurrent-relay-turns` took 61 s (CI baseline 288.8 s) and `stale-slots` 175 s (CI baseline 280.5 s). At the final 3× they take 71 s and 201 s (round 5). The CI `test-speed-intake-process` comparison is in the PR body.
 
 ### 2026-12-17 — PR-F Review Round 1 (Codex `gpt-6.2-sol`, reviewed `0492f262d`)
@@ -428,3 +429,9 @@ Codex confirmed the round 3 fix: the fake guest makes its close promise before e
 
   The 15 s recheck interval still drops to 5 s. The driving-turn case keeps its round 4 change: it does not answer its shutdown probe.
 - **Timings at 3×:** `concurrent-relay-turns` 71 s (CI baseline 288.8 s), `stale-slots` 201 s (CI baseline 280.5 s). The combined under-a-minute target stays with PR-E.
+
+### 2026-12-17 — PR-F Review Round 6 (Codex `gpt-6.2-sol`, reviewed `c851acc16`)
+
+- **No blocking finding.** Codex traced every fast-clock case: no scaled fixture exchange has under about 10 s of real time.
+- **Minor (fixed) — the verification entries did not name the commit each ran on.** Each now names its SHA, and five consecutive runs were made on `c851acc16`: 65 of 65, 198–201 s per run.
+- The loop stops here.
