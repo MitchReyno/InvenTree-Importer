@@ -25,6 +25,7 @@ import {
   codexHoldCommand,
   pollCodexHold,
 } from './credentials/credential-holds.service.ts'
+import { askKeyStatus } from './credentials/key-status-ask.ts'
 import type { CredentialCommand } from './shared-vm/credentials/credential-command.ts'
 import type { BridgeProviderStatuses } from '#/agents/shared-vm/coordinator.ts'
 
@@ -168,6 +169,54 @@ describe('credential-commands', () => {
     }
     return assert.fail('expected a refusal')
   }
+
+  test('a key status asked while the worker runs another command for the provider is asked again', async (t) => {
+    const fixture = await fixtureFor(t)
+    const version_id = 'a'.repeat(32)
+    let release!: () => void
+    const listed = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const { context, guestCalls } = await stack(fixture, async (command) => {
+      if ('kind' in command && command.kind === 'key' && command.action === 'status') {
+        return {
+          provider: command.provider,
+          kind: 'key',
+          outcome: 'checked',
+          version_id: command.version_id,
+          result: 'refused',
+          checked_at: '2026-12-18T00:00:00.000Z',
+          saved_at: '2026-12-17T00:00:00.000Z',
+        }
+      }
+      await listed
+      return { provider: command.provider, outcome: 'unavailable' }
+    })
+
+    const listing = context.worker.send(
+      { provider: 'claude', kind: 'key', action: 'list' },
+      null,
+      5000,
+    )
+    while (guestCalls.length === 0) {
+      await delay(20)
+    }
+    const asking = askKeyStatus(context.worker, 'claude', version_id)
+    // Long enough for the worker to answer busy more than once.
+    await delay(250)
+    assert.strictEqual(guestCalls.length, 1)
+    release()
+
+    const answer = await asking
+    assert.strictEqual(answer?.outcome, 'checked')
+    assert.deepStrictEqual(guestCalls.at(-1), {
+      provider: 'claude',
+      kind: 'key',
+      action: 'status',
+      version_id,
+    })
+    await listing
+  })
 
   test('a stalled receipt checkout cannot outlive the route or write a late receipt', async (t) => {
     const fixture = await fixtureFor(t)

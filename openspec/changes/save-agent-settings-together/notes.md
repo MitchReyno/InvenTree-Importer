@@ -3394,6 +3394,27 @@ One blocking finding and three not blocking.
 - Mutations, each restored from a backup copy: with the retry off, two unit tests fail; with `keyObservations` back on a single ask, the new readiness integration test fails.
 - Two keys in use: each provider's ask loops on its own, in parallel as before.
 
+## 2026-12-18 — PR-E: review round 6 (GPT-6.2 Sol, a41e3efc2) and the pass before round 7
+
+One blocking finding and two not blocking, all in round 5's new `askKeyStatus`. All three are fixed.
+
+- **Blocking — the ask could be dropped with no contention at all.** The budget passed to the worker was what was left on the monotonic clock, which reads fractions of a millisecond; the command's expiry then was not an integer and the worker refuses such a message. My tests missed it: the unit test's manual clock read whole numbers, and the integration test stood in for `send`. A defect I introduced in round 5, caught before merge. Budgets are now whole milliseconds.
+- **Not blocking — the last retry could leave the worker no time to answer.** The worker answers nothing once less than its reply margin (150 ms) is left. The loop now stops when a retry would be sent with no more than that.
+- **Not blocking — retries from several reads could fill the worker's table of live requests (64).** Reads of one key that overlap now share one ask, kept in a map for each worker object while it runs. That bounds the retries to one loop a key, and it also removes the collision this class began with: a status read and a readiness read of the same key, sent together by one page, are now one command.
+
+**Impact check of the fixes.**
+
+- The shared ask: its two callers reach it through `keyObservations`, and both read the same answer, which carries its version, so a caller still drops an answer for a version no longer in use. The map entry is removed when the ask settles, by success or failure, so a later read asks again. It is memory of work in flight in one process, not stored state: a restart has nothing to recover.
+- Other callers of the worker's `send`, by `rg -n "worker\.send\(" intake-server/src --glob '!*.test.ts'`: one in `provider-check.service.ts`, two in `credential-holds.service.ts` and one in `credential-commands.service.ts`. All four pass `budgetLeft(...)`, which floors. `askKeyStatus` was the only fractional one.
+- Order and time: unchanged bound, the 2 s status deadline.
+
+**Adversarial pass (mine).**
+
+- A clock reading fractions, with time passing inside `send`: budgets 2000, 1899, 1799.
+- The worker busy throughout: 19 asks, the last with 200 ms.
+- Three reads together, two of one key: three commands, not four, and a later read asks again.
+- The real client and worker over PostgreSQL, on the system clock, with another command for the provider held open: the status is answered busy, asked again and answered once the slot is free. With the floor removed this test fails, as do the unit tests for each of the three rules when that rule is removed. Each restored from a backup copy.
+
 ## Open items
 
 - \#1008 — a status stamped above the settings on screen is shown beside them (two tabs). Medium.

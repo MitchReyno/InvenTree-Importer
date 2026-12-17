@@ -1,6 +1,9 @@
 import { manualClock, useClock } from '#test/support/clocks.ts'
 import { assert, describe, test } from 'vitest'
-import { STATUS_REQUEST_TIMEOUT_MS } from '#/agents/providers/provider-status-channel.ts'
+import {
+  REPLY_MARGIN_MS,
+  STATUS_REQUEST_TIMEOUT_MS,
+} from '#/agents/providers/provider-status-channel.ts'
 import type { WorkerCommandAnswer } from './credential-command-channel.ts'
 import type { CredentialCommandContext } from './credential-commands.service.ts'
 import { askKeyStatus, BUSY_RETRY_MS } from './key-status-ask.ts'
@@ -79,9 +82,46 @@ describe('key-status-ask', () => {
     const answer = await settle(manual, askKeyStatus(worker, 'claude', VERSION))
 
     assert.deepStrictEqual(answer, busy)
-    assert.strictEqual(budgets.length, 20)
-    assert.strictEqual(budgets.at(-1), 100)
+    assert.strictEqual(budgets.length, 19)
+    // The last ask still leaves the worker more than its reply margin (150 ms).
+    assert.strictEqual(budgets.at(-1), 200)
+    assert.ok(budgets.every((budget) => budget > REPLY_MARGIN_MS))
     assert.ok(manual.clock.now() <= STATUS_REQUEST_TIMEOUT_MS + BUSY_RETRY_MS)
+  })
+
+  test('every budget is whole milliseconds on a clock that reads fractions', async (t) => {
+    // The channel refuses an expiry that is not an integer (`openMessage`).
+    const manual = manualClock(0.4)
+    useClock(t, manual.clock)
+    const { worker, budgets } = scriptedWorker([busy, busy, refused])
+    const slow: typeof worker = {
+      send: (...sent) => {
+        manual.stepNow(0.3)
+        return worker.send(...sent)
+      },
+    }
+
+    const answer = await settle(manual, askKeyStatus(slow, 'claude', VERSION))
+
+    assert.deepStrictEqual(answer, refused)
+    assert.deepStrictEqual(budgets, [2000, 1899, 1799])
+  })
+
+  test('reads of one key that overlap share one ask, and a later read asks again', async (t) => {
+    const manual = manualClock()
+    useClock(t, manual.clock)
+    const { worker, budgets } = scriptedWorker([busy, refused])
+
+    const first = askKeyStatus(worker, 'claude', VERSION)
+    const second = askKeyStatus(worker, 'claude', VERSION)
+    const otherKey = askKeyStatus(worker, 'codex', VERSION)
+    const answers = await settle(manual, Promise.all([first, second, otherKey]))
+
+    assert.deepStrictEqual(answers, [refused, refused, refused])
+    // Claude's busy ask and its retry, and Codex's one ask: the second Claude read sent nothing.
+    assert.strictEqual(budgets.length, 3)
+    await settle(manual, askKeyStatus(worker, 'claude', VERSION))
+    assert.strictEqual(budgets.length, 4)
   })
 
   test('no reply, or an answer other than busy, is not asked again', async (t) => {
