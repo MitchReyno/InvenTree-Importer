@@ -335,6 +335,86 @@ test('other suite rows are not compared: a suite of skipped cases passes in one 
   assert.deepEqual(emptied.extra, [`${FILE} > owner [skipped suite]`])
 })
 
+// A path map, for a change that moves test files: old path to new path.
+
+const MOVED_FILE = 'src/owned.test.ts'
+const MOVED = PLAIN.map((entry) => ({ ...entry, file: MOVED_FILE }))
+
+test('a moved file is one case missing and one extra for each case, without a path map', () => {
+  const result = compare(PLAIN, MOVED)
+  assert.equal(result.equal, false)
+  assert.equal(result.missing.length, 4)
+  assert.equal(result.extra.length, 4)
+})
+
+test('a moved file compares equal under a path map', () => {
+  const result = compare(PLAIN, MOVED, null, { [FILE]: MOVED_FILE })
+  assert.equal(result.equal, true, result.summary)
+  assert.equal(result.summary, 'case lists equal: 4 cases in 1 file, 1 path mapped')
+})
+
+test('a case dropped in the move, and one that now runs twice, are still reported', () => {
+  const dropped = MOVED.filter((entry) => entry.names.at(-1) !== 'first')
+  const lost = compare(PLAIN, dropped, null, { [FILE]: MOVED_FILE })
+  assert.deepEqual(lost.missing, [`${MOVED_FILE} > owner > first [pass]`])
+  assert.deepEqual(lost.extra, [])
+
+  const doubled = [...MOVED, row(['owner', 'first'], 'pass', 'case', MOVED_FILE)]
+  const twice = compare(PLAIN, doubled, null, { [FILE]: MOVED_FILE })
+  assert.deepEqual(twice.extra, [`${MOVED_FILE} > owner > first [pass]`])
+  assert.deepEqual(twice.missing, [])
+})
+
+test('a file left where it was beside a moved one still compares by its own path', () => {
+  const stays = row(['stays'], 'pass', 'case', 'tests/app/stays.test.ts')
+  const result = compare([...PLAIN, stays], [...MOVED, stays], null, { [FILE]: MOVED_FILE })
+  assert.equal(result.equal, true, result.summary)
+})
+
+test('a path map composes with a mapping, which names the old file', () => {
+  const after = MOVED.map((entry) =>
+    entry.names.at(-1) === 'first' ? { ...entry, names: ['owner', 'first, renamed'] } : entry,
+  )
+  const mapping = { [FILE]: [{ from: ['owner', 'first'], to: ['owner', 'first, renamed'] }] }
+  const result = compare(PLAIN, after, mapping, { [FILE]: MOVED_FILE })
+  assert.equal(result.equal, true, result.summary)
+})
+
+test('a mapping may declare a case added to a moved file, by the old path', () => {
+  const added = ['owner', 'new case']
+  const after = [...MOVED, row(added, 'pass', 'case', MOVED_FILE)]
+  const mapping = { [FILE]: [{ from: null, to: added, reason: 'covers the new branch' }] }
+  assert.equal(compare(PLAIN, after, null, { [FILE]: MOVED_FILE }).equal, false)
+  const result = compare(PLAIN, after, mapping, { [FILE]: MOVED_FILE })
+  assert.deepEqual(result.errors, [])
+  assert.equal(result.equal, true, result.summary)
+})
+
+test('a path map that names no file of the old list, or is not paths, is an error', () => {
+  const absent = compare(PLAIN, MOVED, null, { 'tests/unit/local/absent.test.ts': MOVED_FILE })
+  assert.equal(absent.equal, false)
+  assert.deepEqual(absent.errors, [
+    'tests/unit/local/absent.test.ts: the old list has no row in this file',
+  ])
+  assert.equal(absent.summary, 'case lists not compared: 1 path map error')
+
+  for (const paths of [[], 'x', { [FILE]: 7 }, { [FILE]: '' }]) {
+    const result = compare(PLAIN, MOVED, null, paths)
+    assert.equal(result.equal, false, JSON.stringify(paths))
+    assert.equal(result.errors.length, 1, JSON.stringify(paths))
+  }
+})
+
+test('two old files mapped onto one path keep every case of both', () => {
+  const other = 'tests/unit/local/other.test.ts'
+  const before = [...PLAIN, row(['other case'], 'pass', 'case', other)]
+  const after = [...MOVED, row(['other case'], 'pass', 'case', MOVED_FILE)]
+  const result = compare(before, after, null, { [FILE]: MOVED_FILE, [other]: MOVED_FILE })
+  assert.equal(result.equal, true, result.summary)
+  const lost = compare(before, MOVED, null, { [FILE]: MOVED_FILE, [other]: MOVED_FILE })
+  assert.deepEqual(lost.missing, [`${MOVED_FILE} > other case [pass]`])
+})
+
 test('a list line that is not a row is refused with its line number', () => {
   assert.deepEqual(parseCaseList(lines(PLAIN) + '\n', 'list.jsonl'), PLAIN)
   for (const bad of [
@@ -422,6 +502,34 @@ test('the command prints one line and exits 0 when equal, and lists every differ
     badMapping.stdout,
     /^case lists not compared: 1 mapping error\n\nMapping errors \(1\):\n/,
   )
+})
+
+test('the command takes a path map with --paths', (t) => {
+  const directory = temporaryDirectory(t, 'case-list-paths-')
+  const before = join(directory, 'before.jsonl')
+  const after = join(directory, 'after.jsonl')
+  const paths = join(directory, 'paths.json')
+  writeFileSync(before, lines(PLAIN))
+  writeFileSync(after, lines(MOVED))
+  writeFileSync(paths, JSON.stringify({ [FILE]: MOVED_FILE }))
+  const plain = spawnSync(process.execPath, [comparator, 'compare', before, after], {
+    encoding: 'utf8',
+  })
+  assert.equal(plain.status, 1, plain.stdout)
+  const mapped = spawnSync(
+    process.execPath,
+    [comparator, 'compare', before, after, '--paths', paths],
+    { encoding: 'utf8' },
+  )
+  assert.equal(mapped.status, 0, mapped.stdout + mapped.stderr)
+  assert.equal(mapped.stdout, 'case lists equal: 4 cases in 1 file, 1 path mapped\n')
+  writeFileSync(paths, '{')
+  const broken = spawnSync(
+    process.execPath,
+    [comparator, 'compare', before, after, '--paths', paths],
+    { encoding: 'utf8' },
+  )
+  assert.equal(broken.status, 2, broken.stdout)
 })
 
 test('the command exits 2 for a wrong call or a list it cannot read', (t) => {

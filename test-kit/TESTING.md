@@ -4,11 +4,11 @@ The [root testing guide](../TESTING.md) owns the kinds of test, where a test goe
 
 ## Layout and commands
 
-Unit tests are in `tests/unit/local/` and cover the pure exports. `tests/integration/local/` covers `freePort` and `until`, which open sockets and wait on time. The tests run on Vitest, in the `unit` and `integration` projects of [`node-projects.cjs`](../tooling/test-placement/node-projects.cjs). One file, `tests/unit/local/owned.test.ts`, stays on Node's built-in runner, because it tests `ownedResources` against that runner's own test context.
+A test sits beside its subject in `src`, named for it, and its suffix names its kind, as the [root guide](../TESTING.md#kinds-of-test) describes. Unit tests (`x.test.ts`) cover the pure exports. `io.integration.test.ts` covers `freePort` and `until`, which open sockets and wait on time, and `owned.integration.test.ts` the resources `ownedResources` really releases. The tests run on Vitest, in the `unit` and `integration` projects of [`node-projects.cjs`](../tooling/test-placement/node-projects.cjs). Every other file in `src` is support for other packages' tests, and the placement check treats it so. One file, `src/owned.test.ts`, stays on Node's built-in runner, because it tests `ownedResources` against that runner's own test context.
 
 - `pnpm --filter @invimport/test-kit test` runs every test: the Vitest projects, then the kept file. `pnpm test:intake` runs it with the other intake packages.
 - `pnpm --filter @invimport/test-kit test:unit` runs the unit tests alone.
-- `pnpm --filter @invimport/test-kit exec vitest run --project unit tests/unit/local/profile.test.ts` runs one file. Name the file's own project.
+- `pnpm --filter @invimport/test-kit exec vitest run --project unit src/profile.test.ts` runs one file. Name the file's own project.
 - `pnpm --filter @invimport/test-kit typecheck` type-checks the sources and tests. `scripts/executed-summary.cjs` is plain CommonJS: `pnpm lint:tooling` lints it, and nothing type-checks it.
 
 ## Rules

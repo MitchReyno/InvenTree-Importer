@@ -19,7 +19,7 @@ test('TypeScript parses when both ESLint configs are loaded', async () => {
     {
       cwd: root,
       config: join(root, 'eslint.config.mjs'),
-      file: 'contracts/tests/unit/local/testing-builders.test.ts',
+      file: 'contracts/src/testing/testing-builders.test.ts',
     },
     {
       cwd: join(root, 'frontend'),

@@ -58,17 +58,17 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: an app image or script that copies a package's `src` now carries its tests, as the intake server's already does. Step 1.1 checks each consumer.
 
-- [ ] 1.1 Record each package's case list on `main`, the deep and built-in cases included, and list everything that reads the three packages' test paths or copies their `src`: scripts, workflows, images, `ci_paths.py`, the speed budgets and the coverage excludes.
+- [x] 1.1 Record each package's case list on `main`, the deep and built-in cases included, and list everything that reads the three packages' test paths or copies their `src`: scripts, workflows, images, `ci_paths.py`, the speed budgets and the coverage excludes.
 
-- [ ] 1.2 RED: extend the placement tooling's tests so the three packages are held to suffix kinds and the three placement rules, with a fixture for a test beside source in `test-kit`, and see them fail on the present layout. Add comparator tests for a path map: a moved file compares equal, and a dropped case and a duplicated case under the map are reported.
+- [x] 1.2 RED: extend the placement tooling's tests so the three packages are held to suffix kinds and the three placement rules, with a fixture for a test beside source in `test-kit`, and see them fail on the present layout. Add comparator tests for a path map: a moved file compares equal, and a dropped case and a duplicated case under the map are reported.
 
-- [ ] 1.3 GREEN: share the suffix rules across Node packages, read each test for its subject, move it to its place with `git mv`, fix imports, and add the placement register entries for tests whose subject is outside `src`.
+- [x] 1.3 GREEN: share the suffix rules across Node packages, read each test for its subject, move it to its place with `git mv`, fix imports, and add the placement register entries for tests whose subject is outside `src`.
 
-- [ ] 1.4 Update the scripts, Vitest projects and coverage excludes, write the path map, and compare the case lists.
+- [x] 1.4 Update the scripts, Vitest projects and coverage excludes, write the path map, and compare the case lists.
 
-- [ ] 1.5 Update the three `TESTING.md` files and the root guide, and check each stated path and command against the code.
+- [x] 1.5 Update the three `TESTING.md` files and the root guide, and check each stated path and command against the code.
 
-- [ ] 1.6 Run the verification commands and record the counts in the pull request body.
+- [x] 1.6 Run the verification commands and record the counts in the pull request body.
 
 ## 2. The checker, the gap list and coverage by level
 

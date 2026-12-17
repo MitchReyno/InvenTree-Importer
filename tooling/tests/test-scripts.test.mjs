@@ -13,21 +13,14 @@ const { PROJECTS } = require('../test-placement/node-projects.cjs')
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 
-// One test file of each shape a script could select or miss: directly in a tier, deeper under an
-// area, a deep contracts test, and a file that is not a test.
-const TIER_FILES = [
-  'tests/unit/local/direct.test.ts',
-  'tests/unit/local/area/deeper/nested.test.ts',
-  'tests/policy/local/area/audit.test.ts',
-  'tests/integration/local/area/seam.test.ts',
-  'tests/contract/local/schema.test.ts',
-  'tests/contract/local/equivalence.deep.test.ts',
-  'tests/integration/pg/area/repository.test.ts',
-  'tests/functional/pg/routes.test.ts',
-  'tests/system/process/area/workers.test.ts',
-  'tests/system/serial/area/checkout.test.ts',
-]
-const NOT_TESTS = ['tests/unit/local/helper.ts', 'tests/support/global-setup.ts']
+// One test file of each suffix a script could select or miss, beside source at two depths and in
+// an area of `tests`, and files that are not tests.
+const SUFFIX_FILES = ['src', 'src/a/deeper', 'tests/b'].flatMap((root) =>
+  ['x', 'x.policy', 'x.contract', 'x.deep', 'x.integration', 'x.functional'].map(
+    (name) => root + '/' + name + '.test.ts',
+  ),
+)
+const NOT_TESTS = ['src/helper.ts', 'tests/support/global-setup.ts']
 
 const namedFiles = ['src/a', 'tests/b'].flatMap((root) =>
   ['x', 'x.policy', 'x.integration', 'x.functional', 'x.functional.serial'].map(
@@ -45,7 +38,7 @@ const namedExpected = {
 
 function tierFixture(named) {
   const directory = mkdtempSync(join(tmpdir(), 'test-scripts-'))
-  for (const path of [...(named ? namedFiles : TIER_FILES), ...NOT_TESTS]) {
+  for (const path of [...(named ? namedFiles : SUFFIX_FILES), ...NOT_TESTS]) {
     mkdirSync(dirname(join(directory, path)), { recursive: true })
     const source = path.endsWith('.test.ts')
       ? `import test from 'node:test'\ntest(${JSON.stringify(path)}, () => {})\n`
@@ -55,7 +48,9 @@ function tierFixture(named) {
   return directory
 }
 
-const local = (...names) => TIER_FILES.filter((path) => names.some((name) => path.includes(name)))
+/** The fixture's files with one of these stems, whatever their directory. */
+const suffixed = (...stems) =>
+  SUFFIX_FILES.filter((path) => stems.some((stem) => path.endsWith('/' + stem + '.test.ts')))
 
 function expectedNames(name) {
   return namedFiles
@@ -74,28 +69,26 @@ const INTAKE_VITEST_SCRIPTS = [
   'test:process:serial',
 ]
 
-// Vitest packages: what each script's projects select from the same fixture tier. Intake's
-// projects select by suffix, so its fixture is the named one.
+// What each script's projects select from the fixture. Every package selects by suffix; the
+// intake server has its own suffixes, so its fixture is the named one.
 const VITEST_EXPECTED = {
   'intake-server': Object.fromEntries(
     INTAKE_VITEST_SCRIPTS.map((name) => [name, expectedNames(name)]),
   ),
   contracts: {
-    test: local('/local/').filter((path) => !path.endsWith('.deep.test.ts')),
-    'test:deep': local('.deep.test.ts'),
-    'test:unit': local('/unit/', '/policy/', '/contract/').filter(
-      (path) => !path.endsWith('.deep.test.ts'),
-    ),
-    'test:policy': local('/policy/'),
+    test: suffixed('x', 'x.policy', 'x.contract', 'x.integration'),
+    'test:deep': suffixed('x.deep'),
+    'test:unit': suffixed('x', 'x.policy', 'x.contract'),
+    'test:policy': suffixed('x.policy'),
   },
   'media-decoder': {
-    test: local('/unit/local/', '/policy/local/'),
-    'test:unit': local('/unit/local/', '/policy/local/'),
-    'test:policy': local('/policy/local/'),
+    test: suffixed('x', 'x.policy', 'x.functional'),
+    'test:unit': suffixed('x', 'x.policy'),
+    'test:policy': suffixed('x.policy'),
   },
   'test-kit': {
-    test: local('/unit/local/', '/integration/local/'),
-    'test:unit': local('/unit/local/'),
+    test: suffixed('x', 'x.integration'),
+    'test:unit': suffixed('x'),
   },
 }
 

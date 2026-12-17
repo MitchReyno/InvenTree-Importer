@@ -109,6 +109,27 @@ None yet.
 
 - **2026-12-17T20:40+11:00, second confirmation (GPT-6.2 Sol, `6c0197a47`):** corrections 2 and 3 confirmed. Two sentences in `tasks.md` still disagreed with the design: task 2's passing split still exempted every export, and task 4 did not say which rule wins for a file with two triggers. Both now follow the design: only imports and re-exports of names are exempt, and a SQL, route or workflow trigger leaves a file out whatever else it does. These were the last open points; no further round was run on a two-sentence alignment.
 
+## Implementation
+
+### Task 1, PR-A: tests beside source in the small packages
+
+- **2026-12-17T15:40+11:00, what was built and where it departs from the plan.**
+  - The shared suffix rules are a new module, `tooling/test-placement/test-kind.cjs`. `intake-kind.cjs` and `intake-rules.cjs` are unchanged: the intake launcher, the intake guard and the speed report still read the intake kinds from them, so the intake server's behaviour does not change.
+  - Every Node package now goes through one path in `check.cjs`. The directory rules (`unknown-tier`, `unit-outside-local`, the `legacyLayout` switch) are removed with their tests. A test under a retired directory such as `tests/unit/local/` is `legacy-location`, and a suffix the package has no kind for is `unknown-kind`.
+  - A unit project takes every test file that names no kind (`policy`, `contract`, `deep`, `integration`, `functional`), in every package. So a file whose kind the package lacks is in no project: the placement check and the collection check both report it, and it does not run as a unit test.
+  - The comparator's path map is a second file, `--paths`, beside `--mapping`. Each old path must be a file of the old list, so a package's lists are compared whole: `contracts` with its deep list appended, `test-kit` with the built-in runner's list appended. A mapping still names files by their old paths.
+  - Five validator tests whose one subject is `validate` in `index.ts` were renamed for it (`index.validation-*.contract.test.ts`). The others kept their names where they cover several modules.
+  - Only `contracts` keeps a test under `tests/` (`tests/generate/client-policy-generation.contract.test.ts`, whose subject is `scripts/generate.cjs`), so only it has a `tests/placement.json`. `test-kit` no longer has a `tests/` directory.
+  - Consumers of the old paths found in step 1.1 and changed: the three `vitest.config.ts` coverage excludes, `test-kit`'s two scripts that name `owned.test.ts`, root `lint:tests`, the root ESLint config (the unit-file list, the tests left out of the source rules, and a parser for the moved tests), `tooling/test-budgets/report.cjs` and `allow.json`, the app image's ignore file (the three packages' tests stay out of the image, as the intake server's do), fixtures in `.github/scripts/test_ci_paths.py` and `test_shard_report.py`, and the tooling tests that modelled the directory layout. No workflow names the old directories. The unused-code check and `ci_paths.py` needed no change.
+
+- **2026-12-17T15:40+11:00, pre-review impact check and adversarial pass (made by the author, on the working tree before the first commit).**
+  - Readers of the changed rules: `check.cjs` (all four packages), `guard.mjs` (built-in runner file matching), `eslint.mjs` and the root ESLint config, `node-projects.cjs` (Vitest projects, the collection check, the speed report's project list), `report.cjs`. Each was read and its tests run.
+  - Siblings, by search: `grep -rln "tests/unit/local\|tests/policy/local\|tests/contract/local\|tests/integration/local\|tests/functional/local\|tests/{unit,policy}\|tests/\*/local"` over the repository outside `node_modules` and the archive. Every match in code, scripts, CI fixtures and the current guides was updated. Left as they are: other changes' plans and notes under `openspec/changes/`, `docs/tech-debt.md` (an intake path that predates the intake move), and fixtures that name a retired path on purpose (the `legacy-location` and `unclassified` cases, and the comparator's "old path" examples).
+  - Probes, each added to the tree, checked and removed: a unit test in `test-kit/src` importing `./io.ts` and `node:child_process` (reported as `unit-imports-effectful-support`, and ESLint flags the import through the `lint:tests` glob); a test under `contracts/tests/unit/local/` (`legacy-location` and `unlisted-tests-file`); `contracts/src/x.functional.test.ts` and `media-decoder/src/x.deep.test.ts` (`unknown-kind`, `uncollected-test`, and the collection check names both); an unlisted test in `test-kit/tests/app/` (`unlisted-tests-file`).
+  - Tried against the comparator: a moved file with no map (differs), a dropped case, a doubled case, two old files onto one path, a map naming a file the old list lacks, a map that is not paths, a mapping entry and an added case on a moved file. The added case on a moved file was found broken (the mapping was looked up under the old path after the rows had moved) and fixed, with a test.
+  - Found and fixed in the pass: the readability lint could not parse the moved tests (no parser reached them); a unit project would have run a file whose suffix named a kind the package lacks.
+  - Not changed, by decision: the intake server's own rules, scripts and projects.
+
 ## Open items
 
 - The drafted core-flow list in the design is for the owner to edit before task 5.

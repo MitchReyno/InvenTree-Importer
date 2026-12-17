@@ -29,7 +29,8 @@ const packageSources = [
   'test-kit/src/**/*.ts',
 ]
 
-const intakeTests = ['intake-server/src/**/*.test.ts']
+// Tests beside the source keep the test rules, not the source rules.
+const packageTests = ['{intake-server,media-decoder,contracts,test-kit}/src/**/*.test.ts']
 // The app image excludes test support and fixtures, so only the dev fake may import them.
 export const testSupportAllowed = ['intake-server/src/dev/fake-main.ts']
 export const testSupportImports = { patterns: [{ regex: '^#test/' }] }
@@ -75,18 +76,18 @@ export default [
   },
   {
     ...readability,
-    ignores: intakeTests,
+    ignores: packageTests,
     files: [...frontendSources, ...packageSources],
   },
   ...tseslint.configs.recommended.map((config) => ({
     ...config,
     files: [...frontendSources, ...packageSources],
     // Frontend lint applies these rules itself; here they would only repeat it.
-    ignores: config.rules ? [...frontendSources, ...intakeTests] : intakeTests,
+    ignores: config.rules ? [...frontendSources, ...packageTests] : packageTests,
   })),
   {
     files: ['intake-server/src/**/*.ts'],
-    ignores: [...intakeTests, ...testSupportAllowed],
+    ignores: [...packageTests, ...testSupportAllowed],
     rules: {
       'no-restricted-imports': ['error', testSupportImports],
       'no-restricted-syntax': ['error', ...testSupportSyntax],
@@ -101,7 +102,7 @@ export default [
   }),
   {
     files: packageSources,
-    ignores: intakeTests,
+    ignores: packageTests,
     languageOptions: {
       parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname },
     },
@@ -132,6 +133,11 @@ export default [
     files: ['intake-server/{src,tests}/**/*.test.ts'],
     plugins: { intake: { rules: { suites } } },
     rules: { 'intake/suites': 'error' },
+    languageOptions: { parser: tseslint.parser },
+  },
+  {
+    // Tests beside source take none of the source rules, so nothing else gives them a parser.
+    files: ['{contracts,media-decoder,test-kit}/{src,tests}/**/*.test.ts'],
     languageOptions: { parser: tseslint.parser },
   },
   {

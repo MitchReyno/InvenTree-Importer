@@ -4,11 +4,11 @@ The [root testing guide](../TESTING.md) owns the kinds of test, where a test goe
 
 ## Layout and commands
 
-The tests are in `tests/unit/local/` and `tests/functional/local/`, with no area folders. `functional/local/decoder-main.test.ts` drives the decoder's own entry point through its stdin and stdout protocol. A test of one real seam, such as the filesystem, goes in `tests/integration/local/`, which holds none yet. A policy test goes in `tests/policy/local/`; `test`, `test:unit` and `test:policy` all run it. The tests run on Vitest, in the `unit`, `policy` and `functional` projects of [`node-projects.cjs`](../tooling/test-placement/node-projects.cjs); a new `tests/integration/local/` needs a project added there.
+A test sits beside its subject in `src`, named for it, and its suffix names its kind, as the [root guide](../TESTING.md#kinds-of-test) describes: `grid.test.ts` is beside `grid.ts`, and `decode.renditions.test.ts` covers one behaviour of `decode.ts`. `decoder-main.functional.test.ts` drives the decoder's own entry point through its stdin and stdout protocol. `logo-match.policy.test.ts` is the policy test; `test`, `test:unit` and `test:policy` all run it. A test of one real seam, such as the filesystem, is `x.integration.test.ts`; the package has none yet. The tests run on Vitest, in the `unit`, `policy` and `functional` projects of [`node-projects.cjs`](../tooling/test-placement/node-projects.cjs); a first integration test needs a project added there. Fixtures and support modules stay under `tests/`.
 
 - `pnpm --filter @invimport/media-decoder test` runs every test. `pnpm test:intake` runs it with the contracts and the intake server's fast tier.
 - `pnpm --filter @invimport/media-decoder test:unit` runs the unit and policy tests alone.
-- `pnpm --filter @invimport/media-decoder exec vitest run --project unit tests/unit/local/grid.test.ts` runs one file. Name the file's own project.
+- `pnpm --filter @invimport/media-decoder exec vitest run --project unit src/grid.test.ts` runs one file. Name the file's own project.
 - `pnpm typecheck:intake` type-checks it with the contracts and the intake server.
 
 The decoder's container, its resource limits and its dispatch are tested in the intake server's PostgreSQL and process tiers, as [its testing guide](../intake-server/TESTING.md#which-decoder-a-test-uses) describes.

@@ -27,34 +27,50 @@ const NODE_TEST = 'node:test'
 /** Loaded before each intake-server test file: a test that captures no logging writes none. */
 const INTAKE_SETUP = ['tests/support/quiet-logs.ts']
 
+/** A project's files: those under `src` or `tests` whose name ends in one of the suffixes. */
+function suffixed(...suffixes) {
+  return ['src', 'tests'].flatMap((root) =>
+    suffixes.map((suffix) => `${root}/**/*.${suffix}.test.ts`),
+  )
+}
+
+// Every suffix that names a kind outside the intake server. A unit file names none of them, so a
+// file whose kind its package lacks is in no project, and the placement check reports it.
+const NAMED_SUFFIXES = ['policy', 'contract', 'deep', 'integration', 'functional']
+
+/** A unit project's files: the test files that name no kind. */
+function plain() {
+  const named = NAMED_SUFFIXES.map((suffix) => `*.${suffix}`).join('|')
+  return ['src', 'tests'].map((root) => `${root}/**/!(${named}).test.ts`)
+}
+
 /**
- * Each package's Vitest projects, as globs over package-relative paths. `guarded` projects load
- * the placement guard.
+ * Each package's Vitest projects, as globs over package-relative paths: a file names its kind in
+ * its suffix, in `src` and `tests` alike. `guarded` projects load the placement guard.
  */
 const PROJECTS = {
   'test-kit': [
-    { name: 'unit', include: ['tests/unit/local/**/*.test.ts'], guarded: true },
-    { name: 'integration', include: ['tests/integration/local/**/*.test.ts'] },
+    { name: 'unit', include: plain(), guarded: true },
+    { name: 'integration', include: suffixed('integration') },
   ],
   'media-decoder': [
-    { name: 'unit', include: ['tests/unit/local/**/*.test.ts'], guarded: true },
-    { name: 'policy', include: ['tests/policy/local/**/*.test.ts'], guarded: true },
-    { name: 'functional', include: ['tests/functional/local/**/*.test.ts'] },
+    { name: 'unit', include: plain(), guarded: true },
+    { name: 'policy', include: suffixed('policy'), guarded: true },
+    { name: 'functional', include: suffixed('functional') },
   ],
   contracts: [
-    { name: 'unit', include: ['tests/unit/local/**/*.test.ts'], guarded: true },
-    { name: 'policy', include: ['tests/policy/local/**/*.test.ts'], guarded: true },
-    { name: 'contract', include: ['tests/contract/local/**/!(*.deep).test.ts'] },
+    { name: 'unit', include: plain(), guarded: true },
+    { name: 'policy', include: suffixed('policy'), guarded: true },
+    { name: 'contract', include: suffixed('contract') },
     {
       name: 'deep',
-      include: ['tests/contract/local/**/*.deep.test.ts'],
+      include: suffixed('deep'),
       timeoutMs: DEEP_TIMEOUT_MS,
       // The top optimising tier costs this comparison more than it saves: half as long again.
       nodeFlags: ['--max-opt=1'],
     },
-    { name: 'integration', include: ['tests/integration/local/**/*.test.ts'] },
+    { name: 'integration', include: suffixed('integration') },
   ],
-  // By suffix, in `src` and `tests` alike.
   'intake-server': [
     {
       name: 'unit',
@@ -102,7 +118,7 @@ const PROJECTS = {
  * no Vitest. The test kit's is the test of `ownedResources` under that runner, which those use.
  */
 const KEPT_ON_NODE_TEST = {
-  'test-kit': ['tests/unit/local/owned.test.ts'],
+  'test-kit': ['src/owned.test.ts'],
   'intake-server': [
     'tests/agents/session-worker.functional.test.ts',
     'tests/agents/shared-vm-admission.functional.test.ts',
