@@ -55,7 +55,7 @@ test('a failure names the shrunk case and a replay that reruns only it', async (
       },
       { [REPLAY_VARIABLE]: replayOf(failed) },
     ),
-  ).rejects.toMatchObject({ message: /counterexample: \[500\]/ })
+  ).rejects.toMatchObject({ message: expect.stringMatching(/counterexample: \[500\]/) })
   assert.deepEqual(seen, [500])
 })
 
@@ -100,7 +100,9 @@ test('a replay whose path names no case fails instead of passing', async () => {
       { [REPLAY_VARIABLE]: JSON.stringify({ ...replay, path: `${replay.path}:99999999` }) },
     ),
   ).rejects.toMatchObject({
-    message: /^sequence_replay_unresolved: intake\/turn-error \(gone\) has no case at path /,
+    message: expect.stringMatching(
+      /^sequence_replay_unresolved: intake\/turn-error \(gone\) has no case at path /,
+    ),
   })
   assert.strictEqual(runs, 0)
 })
@@ -160,7 +162,9 @@ test('a shrink that runs out of time still reports a case its replay reproduces'
   assert.match(failed, /, stopped at the shrink time limit\n/)
   await expect(
     check('intake/turn-error', 'slow', tape, slow, { [REPLAY_VARIABLE]: replayOf(failed) }),
-  ).rejects.toMatchObject({ message: /^sequence_failed: intake\/turn-error \(slow\) after 1 runs/ })
+  ).rejects.toMatchObject({
+    message: expect.stringMatching(/^sequence_failed: intake\/turn-error \(slow\) after 1 runs/),
+  })
 })
 
 test('a shrink limit reached before the failure reproduces reports the original case and joins its attempt', async () => {
@@ -181,5 +185,7 @@ test('a shrink limit reached before the failure reproduces reports the original 
   assert.strictEqual((JSON.parse(replayOf(failed)) as { path: unknown }).path === null, false)
   await expect(
     check('intake/turn-error', 'late', INTEGER, slow, { [REPLAY_VARIABLE]: replayOf(failed) }),
-  ).rejects.toMatchObject({ message: /^sequence_failed: intake\/turn-error \(late\) after 1 runs/ })
+  ).rejects.toMatchObject({
+    message: expect.stringMatching(/^sequence_failed: intake\/turn-error \(late\) after 1 runs/),
+  })
 })
