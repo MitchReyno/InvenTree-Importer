@@ -70,5 +70,465 @@
       "kind": "integration-test",
       "test": "contracts/src/client.integration.test.ts"
     }
+  ],
+  "flows": [
+    {
+      "id": "access-bootstrap",
+      "name": "Bootstrap reports the configured development-key mode and its actor without returning the key, a request with the wrong Host or Origin is refused, and a server not set up refuses commands",
+      "specs": ["access-identity"],
+      "process": false,
+      "server": [
+        "intake-server/src/api/server.integration.test.ts",
+        "intake-server/tests/capture/capture-process.functional.test.ts"
+      ],
+      "ui": ["frontend/src/App.bootstrap.feature.test.tsx"]
+    },
+    {
+      "id": "agent-cancel-recover",
+      "name": "Cancel or pause a session; shutdown settles turns in flight; startup confirms held capacity",
+      "specs": ["processing-agent-sessions", "processing-coordination"],
+      "process": true,
+      "server": [
+        "intake-server/src/agents/session/sessions.service.functional.test.ts",
+        "intake-server/src/agents/stale-slots.functional.test.ts"
+      ],
+      "ui": []
+    },
+    {
+      "id": "agent-question-answer",
+      "name": "An agent asks, the operator answers step by step, and the session continues",
+      "specs": ["processing-agent-sessions", "processing-coordination", "processing-workspace"],
+      "process": true,
+      "server": [
+        "intake-server/src/agents/session/sessions.service.functional.test.ts",
+        "intake-server/tests/agents/session-worker.functional.test.ts",
+        "intake-server/tests/processing/processing-worker.functional.test.ts"
+      ],
+      "ui": []
+    },
+    {
+      "id": "agent-raw-output",
+      "name": "A turn's raw provider output is captured, redacted, stored and read",
+      "specs": ["processing-agent-sessions"],
+      "process": true,
+      "server": [
+        "intake-server/src/agents/raw-output/reads.service.integration.test.ts",
+        "intake-server/src/agents/shared-vm-raw-output.functional.test.ts"
+      ],
+      "ui": []
+    },
+    {
+      "id": "agent-turn",
+      "name": "One agent turn on the shared VM: admission, tools, streamed status and settlement",
+      "specs": ["processing-agent-sessions", "provider-runtime", "shared-vm-execution"],
+      "process": true,
+      "server": [
+        "intake-server/src/agents/concurrent-relay-turns.functional.test.ts",
+        "intake-server/tests/agents/shared-vm.functional.test.ts"
+      ]
+    },
+    {
+      "id": "agent-web-tools",
+      "name": "VM web tools run under the sealed web setting and the egress rules",
+      "specs": ["processing-agent-sessions", "shared-vm-execution"],
+      "process": true,
+      "server": [
+        "intake-server/src/agents/stage-profile-vm.functional.test.ts",
+        "intake-server/tests/agents/shared-vm-tools.functional.test.ts"
+      ]
+    },
+    {
+      "id": "agents-overview",
+      "name": "List sessions across batches and recover a failed one",
+      "specs": ["agents-overview"],
+      "process": false,
+      "server": [
+        "intake-server/src/agents/session-failures.integration.test.ts",
+        "intake-server/tests/agents/agent-session-rows.integration.test.ts"
+      ],
+      "ui": []
+    },
+    {
+      "id": "apply-attachments",
+      "name": "Images and attachments are written to the inventory and confirmed",
+      "specs": ["apply-execution", "approval-preparation"],
+      "process": true,
+      "server": [
+        "intake-server/src/review/manual-runner.functional.test.ts",
+        "intake-server/tests/processing/stage-preparation.functional.test.ts",
+        "intake-server/tests/records/record-effects.functional.test.ts"
+      ]
+    },
+    {
+      "id": "apply-cancel-recover",
+      "name": "Cancel a run, stop on an unknown outcome, and recover the original run",
+      "specs": ["apply-execution"],
+      "process": true,
+      "server": [
+        "intake-server/src/review/manual-runner.functional.test.ts",
+        "intake-server/src/review/manual.functional.test.ts"
+      ],
+      "ui": []
+    },
+    {
+      "id": "apply-run",
+      "name": "Approve the exact plan and apply it: one writer, one intent per request, honest results",
+      "specs": ["apply-execution", "changes-commit"],
+      "process": true,
+      "server": [
+        "e2e/journeys/review-apply.spec.ts",
+        "intake-server/src/review/manual-runner.functional.test.ts",
+        "intake-server/src/review/manual.functional.test.ts"
+      ],
+      "ui": ["e2e/journeys/review-apply.spec.ts"]
+    },
+    {
+      "id": "approval-prepare",
+      "name": "Prepare the selected lots: read the target, freeze the plan and report blocking issues",
+      "specs": ["approval-preparation", "processing-match"],
+      "process": false,
+      "server": [
+        "intake-server/src/review/manual.functional.test.ts",
+        "intake-server/src/review/routes.preparation-tree.integration.test.ts",
+        "intake-server/tests/processing/stage-preparation.functional.test.ts"
+      ],
+      "ui": ["e2e/journeys/review-apply.spec.ts"]
+    },
+    {
+      "id": "batch-navigation",
+      "name": "Move between a batch's tabs, with old links redirected",
+      "specs": ["batch-navigation"],
+      "process": false,
+      "ui": [
+        "e2e/journeys/routes.spec.ts",
+        "frontend/src/App.navigation.feature.test.tsx",
+        "frontend/src/ProcessingShell.feature.test.tsx"
+      ]
+    },
+    {
+      "id": "capture-add-evidence",
+      "name": "Add photos and notes, by picker, drop, paste or phone, into groups, and move evidence between groups or out of them in one atomic command",
+      "specs": ["capture-grouped-evidence", "capture-media"],
+      "process": false,
+      "server": [
+        "e2e/journeys/media.spec.ts",
+        "intake-server/src/capture/capture.integration.test.ts",
+        "intake-server/src/media/media.functional.test.ts"
+      ],
+      "ui": ["e2e/journeys/capture.spec.ts", "e2e/journeys/media.spec.ts"]
+    },
+    {
+      "id": "capture-archive-resume",
+      "name": "Archive a batch and resume it",
+      "specs": ["capture-records"],
+      "process": false,
+      "server": [
+        "intake-server/src/capture/capture.integration.test.ts",
+        "intake-server/src/inbox/inbox.functional.test.ts"
+      ],
+      "ui": ["frontend/src/App.capture-review.feature.test.tsx"]
+    },
+    {
+      "id": "capture-create-batch",
+      "name": "Create a batch that starts from the app's defaults, and change its settings",
+      "specs": ["capture-batch-settings", "capture-records"],
+      "process": false,
+      "server": [
+        "intake-server/src/capture/batch-defaults.integration.test.ts",
+        "intake-server/src/capture/capture-settings.integration.test.ts",
+        "intake-server/src/capture/capture.integration.test.ts"
+      ],
+      "ui": ["e2e/journeys/capture.spec.ts", "frontend/src/App.capture-review.feature.test.tsx"]
+    },
+    {
+      "id": "capture-edit-lots",
+      "name": "Add, split, merge, move and bulk-edit lots under revision checks and idempotency",
+      "specs": ["capture-records"],
+      "process": false,
+      "server": [
+        "intake-server/src/capture/capture.integration.test.ts",
+        "intake-server/src/operator-review/operator-review.integration.test.ts"
+      ],
+      "ui": ["frontend/src/App.capture-review.feature.test.tsx"]
+    },
+    {
+      "id": "capture-media-pipeline",
+      "name": "A retained original is decoded and its previews and crops are made, with a busy decoder waited for",
+      "specs": ["capture-media"],
+      "process": true,
+      "server": [
+        "e2e/journeys/media.spec.ts",
+        "intake-server/src/media/media-busy-decoder.functional.test.ts",
+        "intake-server/src/media/media-renditions.functional.test.ts"
+      ]
+    },
+    {
+      "id": "capture-proposed-values",
+      "name": "An agent proposes a quantity or tags from evidence, and the value stays a proposal until a person reviews it",
+      "specs": ["capture-inference-preferences", "review-records"],
+      "process": true,
+      "server": [
+        "intake-server/src/processing/processing-suggestions.functional.test.ts",
+        "intake-server/tests/media/batch-settings-journey.functional.test.ts"
+      ],
+      "ui": []
+    },
+    {
+      "id": "capture-references",
+      "name": "Pick a location or supplier, or propose a new one",
+      "specs": ["capture-reference-selection"],
+      "process": false,
+      "server": [
+        "intake-server/src/capture/batch-defaults.integration.test.ts",
+        "intake-server/src/capture/capture.integration.test.ts",
+        "intake-server/tests/media/batch-settings-journey.functional.test.ts"
+      ],
+      "ui": []
+    },
+    {
+      "id": "capture-remove-restore",
+      "name": "Delete evidence and restore it, with a refusal where history must stay",
+      "specs": ["capture-grouped-evidence", "capture-media"],
+      "process": false,
+      "server": [],
+      "ui": []
+    },
+    {
+      "id": "connection-status",
+      "name": "The header reports the inventory connection on its own schedule",
+      "specs": ["header-connection-status"],
+      "process": false,
+      "server": [
+        "intake-server/src/header/routes.integration.test.ts",
+        "intake-server/src/inventory/inventory-credential-process.functional.test.ts"
+      ],
+      "ui": []
+    },
+    {
+      "id": "dev-launcher",
+      "name": "`pnpm dev` brings up the stack and the agent VM, and stops what it started",
+      "specs": ["development-launcher"],
+      "process": true,
+      "server": ["intake-server/tests/dev/dev-stack.functional.serial.test.ts"]
+    },
+    {
+      "id": "live-updates",
+      "name": "A committed change reaches an open page, and a gap resets the page to a fresh read",
+      "specs": ["live-updates"],
+      "process": false,
+      "server": ["intake-server/src/live/live.integration.test.ts"],
+      "ui": []
+    },
+    {
+      "id": "operations-maintenance",
+      "name": "Migrate, refuse a mismatched schema, report readiness, drain the web process, back up and restore",
+      "specs": ["operations-backup-restore"],
+      "process": true,
+      "server": [
+        "intake-server/src/operations/operations.functional.test.ts",
+        "intake-server/tests/operations/operations-recovery.functional.test.ts"
+      ]
+    },
+    {
+      "id": "processing-examine",
+      "name": "The lead session forms draft lots from observations, and new evidence wakes it",
+      "specs": ["processing-lot-forming"],
+      "process": true,
+      "server": [
+        "intake-server/src/agents/session/examine-lead.integration.test.ts",
+        "intake-server/src/agents/session/session-worker-main.media-removal.functional.test.ts",
+        "intake-server/tests/processing/stage-briefs.functional.test.ts"
+      ],
+      "ui": []
+    },
+    {
+      "id": "processing-images",
+      "name": "The Images stage proposes crops through the app's image tools",
+      "specs": ["processing-agent-sessions", "processing-workspace"],
+      "process": true,
+      "server": [
+        "intake-server/src/agents/tools/image-tools.service.functional.test.ts",
+        "intake-server/tests/agents/image-tools.dispatcher.functional.test.ts"
+      ],
+      "ui": []
+    },
+    {
+      "id": "processing-match",
+      "name": "Search the inventory by strong keys, ask the match question and record the decision",
+      "specs": ["inventory-target-protection", "processing-match"],
+      "process": true,
+      "server": [
+        "intake-server/tests/processing/match.integration.test.ts",
+        "intake-server/tests/processing/stage-briefs.functional.test.ts"
+      ],
+      "ui": []
+    },
+    {
+      "id": "processing-research",
+      "name": "A research session reads sources through the broker within its budget, leaving receipts",
+      "specs": ["research-broker"],
+      "process": true,
+      "server": [
+        "intake-server/tests/research/research-processing.functional.test.ts",
+        "intake-server/tests/research/research.integration.test.ts"
+      ]
+    },
+    {
+      "id": "processing-rework",
+      "name": "An answer, an edit or removed evidence supersedes values and reworks only what relied on them",
+      "specs": ["processing-lot-forming", "processing-stage-pipeline"],
+      "process": true,
+      "server": [],
+      "ui": []
+    },
+    {
+      "id": "processing-stages",
+      "name": "Examine hands on to the later stages, which run in parallel on a stable identity",
+      "specs": ["processing-stage-pipeline"],
+      "process": true,
+      "server": ["intake-server/tests/processing/stage-briefs.functional.test.ts"],
+      "ui": []
+    },
+    {
+      "id": "processing-start",
+      "name": "Start processing: the job, its attempt and its lane, with the command dispatched durably",
+      "specs": ["processing-coordination"],
+      "process": true,
+      "server": [
+        "intake-server/tests/processing/processing-worker.functional.test.ts",
+        "intake-server/tests/processing/processing.integration.test.ts"
+      ],
+      "ui": []
+    },
+    {
+      "id": "request-logging",
+      "name": "Each request to the web process and to the tool server is recorded under that server's own request ID",
+      "specs": ["server-logging"],
+      "process": true,
+      "server": []
+    },
+    {
+      "id": "review-dismiss-warning",
+      "name": "Dismiss a warning with a reason so review can go on; the dismissal holds across a restart and lapses when the subject's facts change",
+      "specs": ["approval-preparation", "review-records"],
+      "process": false,
+      "server": ["intake-server/src/operator-review/operator-review.integration.test.ts"],
+      "ui": []
+    },
+    {
+      "id": "review-lots-records",
+      "name": "Review lots and records, edit a record, steer the proposing step and exclude a lot",
+      "specs": ["review-records", "review-workspace"],
+      "process": false,
+      "server": [
+        "e2e/journeys/review-apply.spec.ts",
+        "intake-server/src/operator-review/operator-review.integration.test.ts",
+        "intake-server/tests/records/record-edits.integration.test.ts"
+      ],
+      "ui": [
+        "e2e/journeys/review-apply.spec.ts",
+        "frontend/src/App.capture-review.feature.test.tsx"
+      ]
+    },
+    {
+      "id": "review-map",
+      "name": "Draw and edit regions on the review map",
+      "specs": ["review-workspace"],
+      "process": false,
+      "server": [
+        "intake-server/src/capture/evidence-observations.integration.test.ts",
+        "intake-server/tests/processing/stage-outputs-stale-edits.integration.test.ts"
+      ],
+      "ui": []
+    },
+    {
+      "id": "settings-agents",
+      "name": "Change agent settings, sign in to a provider, and pick a model from the provider's list",
+      "specs": ["app-settings", "shared-vm-execution"],
+      "process": true,
+      "server": [
+        "e2e/journeys/settings.spec.ts",
+        "intake-server/src/agents/credential-routes.integration.test.ts",
+        "intake-server/src/agents/model-catalog/model-catalog.functional.test.ts",
+        "intake-server/src/agents/provider-status.service.functional.test.ts",
+        "intake-server/src/agents/settings.service.save-receipts.integration.test.ts"
+      ],
+      "ui": ["e2e/journeys/settings.spec.ts"]
+    },
+    {
+      "id": "settings-inventory",
+      "name": "See the inventory server and its token's status in Settings, check the token, replace it with one checked before it is saved, and go back to the environment token",
+      "specs": ["app-settings", "header-connection-status"],
+      "process": false,
+      "server": [
+        "intake-server/src/inventory/inventory-credential-process.functional.test.ts",
+        "intake-server/src/inventory/inventory-credential.functional.test.ts"
+      ],
+      "ui": []
+    },
+    {
+      "id": "target-protection",
+      "name": "Writes go only to an owned loopback target, sent once, with reads on the allowlist",
+      "specs": ["inventory-target-protection"],
+      "process": false,
+      "server": [
+        "intake-server/src/capture/capture-catalogue.integration.test.ts",
+        "intake-server/src/review/manual.functional.test.ts"
+      ]
+    },
+    {
+      "id": "vm-setup",
+      "name": "`pnpm vm:setup` prepares the agent VM from a fresh clone, and running it again is safe",
+      "specs": ["development-launcher"],
+      "process": true,
+      "server": []
+    },
+    {
+      "id": "workflow-status",
+      "name": "The header summarises the batch's work and what needs attention",
+      "specs": ["header-workflow-status"],
+      "process": false,
+      "server": [],
+      "ui": ["frontend/src/ProcessingShell.feature.test.tsx"]
+    }
+  ],
+  "retiredFlows": [],
+  "specsWithoutFlow": [
+    {
+      "spec": "debug-mode",
+      "reason": "A rule of local preference, which component tests own."
+    },
+    {
+      "spec": "digikey-durable-import",
+      "reason": "The Python importer, which the checker does not read."
+    },
+    {
+      "spec": "durable-import-execution",
+      "reason": "The Python importer, which the checker does not read."
+    },
+    {
+      "spec": "frontend-api-access",
+      "reason": "A rule about where requests go, which a policy test and the feature tests' transport hold."
+    },
+    {
+      "spec": "import-demo",
+      "reason": "The Python importer, which the checker does not read."
+    },
+    {
+      "spec": "import-request-observation",
+      "reason": "The Python importer, which the checker does not read."
+    },
+    {
+      "spec": "importer-configuration",
+      "reason": "The Python importer, which the checker does not read."
+    },
+    {
+      "spec": "photo-framing",
+      "reason": "Rules of appearance, which component and screenshot tests own."
+    },
+    {
+      "spec": "ui-design-system",
+      "reason": "Rules of appearance, which component and screenshot tests own."
+    }
   ]
 }

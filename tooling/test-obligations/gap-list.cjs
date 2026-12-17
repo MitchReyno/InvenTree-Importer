@@ -1,13 +1,14 @@
 'use strict'
 
-// The gap list: source files that owe a test they do not have yet. One line per file and kind,
-// sorted, under a header that names every kind the checker knows. See TESTING.md, "What a change
+// The gap list: source files that owe a test they do not have yet, and core flows with a side no
+// test proves. One line per file or flow and kind, sorted, under a header that names every kind the checker knows. See TESTING.md, "What a change
 // ships".
 
 const KINDS_PREFIX = '# kinds:'
 
 const HEADER = [
-  '# Source files that owe a test they do not have yet. See TESTING.md, "What a change ships".',
+  '# Source files that owe a test they do not have yet, and flow sides no test proves. See',
+  '# TESTING.md, "What a change ships".',
   '# Written by `pnpm test:obligations --update`. Add the test to remove a line.',
 ]
 

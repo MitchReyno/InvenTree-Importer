@@ -22,6 +22,8 @@ Document applicable data flow, state ownership, revisions/identity, authorizatio
 
 Map outcomes and material risks to unit, contract, integration, process, UI or manual checks, naming the boundary each establishes and any synthetic or unavailable limits.
 
+Core flows touched: for each flow in `tooling/test-obligations/register.json` that the change touches, give its ID, what the change does to it, and the flow test that is the evidence for each side: an existing one that already exercises the changed behaviour, or the one the change adds or extends. State `None` with the reason when no flow is touched.
+
 ## Migration, rollout and recovery
 
 Describe applicable migration, deployment, observability, rollback and retained-effect handling, or state why they do not apply. Follow `AGENTS.md` (`Database contents`) for pre-change rows until real batches exist.

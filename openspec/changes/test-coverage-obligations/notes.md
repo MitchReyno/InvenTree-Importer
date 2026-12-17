@@ -461,6 +461,26 @@ None yet.
 
 - **2026-12-18T00:30+11:00, task 4.3, the written-lines report on CI.** Run 50059195362 on `919c48566` passed with every test job run, and the Coverage job reported that the change writes no line a measured unit level has a record for, with all five suites measured. Scratch commit `204563b18` appended one exported function that nothing calls to `test-kit/src/cleanup.ts`. In run 50061506184 the Coverage job reported 0 of its 8 recorded lines run, named lines 162-167, 169 and 172, and failed nothing. `Lint / TypeScript` failed on that commit, as an unused export should. The next commit restored the file. The output is in the pull request body.
 
+### PR-D: core flows (task 5)
+
+- **2026-12-18T00:55+11:00, how the register was built.** The forty flows are the design's draft, which the owner had not edited. Three read-only searches mapped each side to existing tests by reading them, and the pull request body lists every mapping with what each leaves unproved. The rule used: a test is named only when one of its cases drives the flow through a route, a command or the UI to its durable result. A test that assembles the app and then calls a service for the flow's own command was left out, which is why `capture-remove-restore` has no server test.
+  - Twenty-four sides name no test and went on the gap list: nineteen UI sides and five server sides (`capture-remove-restore`, `processing-rework`, `request-logging`, `vm-setup`, `workflow-status`).
+  - `processing-rework` and `request-logging` cross a process and have only integration tests, so their server sides are gaps, not passes.
+  - The draft said the Images stage proposes logos. It does not: `match_logo` belongs to Examine and Research. The register and the table say crops.
+
+- **2026-12-18T00:55+11:00, departures from the plan.**
+  - The lists are named `retiredFlows` and `specsWithoutFlow`, not `retired`: the register also holds entry points and `tested-by` links, where a bare `retired` would not say what is retired.
+  - A process mark is held against the comparison like a side. Without that, clearing the mark would let an integration test stand for a flow that crosses a process.
+  - A gap entry for a flow is `flows/<id>` with the kind `server-flow-test` or `ui-flow-test`, so the list, its header rule and stale entries work as they do for files.
+  - RED before GREEN held for the register's tests: all eighteen failed before `flows.cjs` existed.
+
+- **2026-12-18T00:59+11:00, PR-D scope, bar and the adversarial pass before review (by the author).**
+  - Scope: the register's three flow lists and their shape rules, `flows.cjs`, its place in the check and in `--update`, the gap list's two flow kinds, the first forty flows and their mapping, the guide's "Core flows" section, and the flow rule in the planning schema. Non-goals: writing the missing flow tests; failing a CI job (task 6); judging whether a named test exercises its flow.
+  - Bar: report-only tooling. A finding blocks when the check gives a wrong verdict on a register, tree or diff shape this repository has or a pull request would ordinarily make, when it lets a flow, a side or a test requirement be dropped with nothing for a reviewer to read, or when a mapping names a test that plainly does not touch its flow. A mapping that proves part of a flow does not block; it is listed.
+  - Tried, each a test unless marked: emptying a side's list (needs a gap entry, which is refused as new); removing a flow, a side and a process mark (refused unless retired); a retired entry for a flow still held, and one replaced by no flow; a gap entry for a side that has its test and for no flow (stale); a unit test, a component test, a feature test as a server test and an integration test as a UI test; a directory or a media-decoder test as a flow test (no kind, so refused; read, not tested); a process flow proved by an integration test alone and with a journey; a UI-only flow marked as crossing a process (found in this pass: the shape allowed it, and now does not); a spec in a flow and in `specsWithoutFlow`; a comparison with no register (nothing to compare, so nothing is refused; read).
+  - On the real tree: a scratch spec directory and a flow test renamed to a missing path each failed with exit 1, and the tree was restored from a copy. Removing a flow cannot be shown against `main` until this change is the comparison, so the fixtures carry that case.
+  - Known and left: a retired side may name its own flow as its replacement, and a functional test may be swapped for another kind in a flow that crosses no process. Both leave a line in the diff for the reviewer.
+
 ## Open items
 
 - The drafted core-flow list in the design is for the owner to edit before task 5.

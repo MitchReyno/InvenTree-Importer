@@ -22,15 +22,20 @@ const {
   textRuns,
 } = require('./comparison.cjs')
 const { coverageReport } = require('./coverage-report.cjs')
+const { FLOW_KINDS, flowFindings } = require('./flows.cjs')
 const { formatGapList, keyOf, parseGapList } = require('./gap-list.cjs')
 const { PACKAGES, isInventoryFile, packageOf } = require('./inventory.cjs')
 const { carriedFiles } = require('./moved.cjs')
-const { KINDS, NOUNS, packageObligations, testName } = require('./obligations.cjs')
-const { REGISTER, readRegister } = require('./register.cjs')
+const { KINDS: FILE_KINDS, NOUNS, packageObligations, testName } = require('./obligations.cjs')
+const { REGISTER, parseRegister, readRegister } = require('./register.cjs')
 const { codeView, writtenLines } = require('./written.cjs')
 
 const ROOT = join(__dirname, '../..')
 const GAP_LIST = 'tooling/test-obligations/gaps.txt'
+
+// Every kind the gap list holds: what a file owes, and a flow's side with no test.
+const SIDE_KINDS = Object.values(FLOW_KINDS)
+const KINDS = [...FILE_KINDS, ...SIDE_KINDS]
 
 // A change that writes this many lines in a file listed for an integration or a functional test
 // adds the test.
@@ -150,6 +155,14 @@ function survey({ root = ROOT, comparison: mode = 'merge-base' }) {
   const list = readList(hasList ? readFileSync(listPath, 'utf8') : null)
   const comparison = comparisonCommit(root, mode)
   const base = comparison.readable ? readList(fileAt(root, comparison.commit, GAP_LIST)) : null
+  const baseRegister = comparison.readable
+    ? parseRegister(fileAt(root, comparison.commit, REGISTER) ?? '{}')
+    : null
+  const flows = flowFindings(root, register, baseRegister)
+  problems.push(...flows.problems)
+  for (const side of flows.unmet) {
+    unmet.set(keyOf(side), side)
+  }
   const baseKeys = new Set((base?.entries ?? []).map(keyOf))
 
   /**
@@ -165,7 +178,10 @@ function survey({ root = ROOT, comparison: mode = 'merge-base' }) {
       (entry) => baseKeys.has(keyOf(entry)) || !base.kinds.includes(entry.kind),
     )
     const keptKeys = new Set(kept.map(keyOf))
-    const candidates = entries.filter((entry) => !keptKeys.has(keyOf(entry)))
+    // A flow's side is never carried by moved code: it arrives with its test.
+    const candidates = entries.filter(
+      (entry) => !keptKeys.has(keyOf(entry)) && FILE_KINDS.includes(entry.kind),
+    )
     return new Set([...keptKeys, ...movedEntries(root, comparison.commit, base, candidates)])
   }
 
@@ -209,6 +225,17 @@ function writtenCode(root, commit, files) {
   const everywhere = Object.values(PACKAGES).map(({ directory }) => directory)
   const written = writtenLines(root, commit, everywhere)
   return new Map(files.map((file) => [file, written.get(file)?.lines.length ?? 0]))
+}
+
+/** What to do about an obligation that is neither met nor listed. */
+function fixFor({ file, kind }) {
+  if (SIDE_KINDS.includes(kind)) {
+    return `Name the test that proves it in ${REGISTER}`
+  }
+  const beside = `Add ${testName(file, kind)} beside it`
+  return kind === 'unit-test'
+    ? `${beside}, importing it`
+    : `${beside}, or a tested-by entry in ${REGISTER} naming the ${NOUNS[kind]} that reaches it`
 }
 
 function check(options = {}) {
@@ -264,11 +291,10 @@ function check(options = {}) {
         )
       }
       if (!allowed.has(keyOf(entry))) {
-        report(
-          'new-entry',
-          entry.file,
-          `a new ${entry.kind} entry is only for a new file made of code moved out of listed files. Add ${testName(entry.file, entry.kind)} beside it`,
-        )
+        const rule = SIDE_KINDS.includes(entry.kind)
+          ? 'a flow side is not added to the gap list. A new flow, or a new side of one, arrives with its test'
+          : `a new ${entry.kind} entry is only for a new file made of code moved out of listed files. Add ${testName(entry.file, entry.kind)} beside it`
+        report('new-entry', entry.file, rule)
       }
     }
   }
@@ -281,10 +307,7 @@ function check(options = {}) {
   }
   for (const [key, obligation] of unmet) {
     if (!listed.has(key)) {
-      const fix =
-        obligation.kind === 'unit-test'
-          ? `Add ${testName(obligation.file, obligation.kind)} beside it, importing it`
-          : `Add ${testName(obligation.file, obligation.kind)} beside it, or a tested-by entry in ${REGISTER} naming the ${NOUNS[obligation.kind]} that reaches it`
+      const fix = fixFor(obligation)
       report(`no-${obligation.kind}`, obligation.file, `${obligation.why}. ${fix}`)
     }
   }
