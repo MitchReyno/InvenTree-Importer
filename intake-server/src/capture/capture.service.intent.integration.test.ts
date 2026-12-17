@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { assert } from '@invimport/test-kit/assert'
-import { expect, test, describe } from 'vitest'
+import { assert, expect, test, describe } from 'vitest'
 import { randomUUID, createHash } from 'node:crypto'
 import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
 import { database } from '#/db/database.ts'
@@ -683,9 +682,9 @@ describe('capture-intent', () => {
         )
       }
       const legacyContext = {
-        supplier: { mode: 'set', value: ref(supplier) },
-        purchase_date: { mode: 'set', value: '2024-02-29' },
-        tags: { mode: 'set', value: ['Ω resistor', 'incoming'] },
+        supplier: { mode: 'set' as const, value: ref(supplier) },
+        purchase_date: { mode: 'set' as const, value: '2024-02-29' },
+        tags: { mode: 'set' as const, value: ['Ω resistor', 'incoming'] },
       }
       await db.pool.query(
         'INSERT INTO capture_context(id,batch_id,subject_id,version,value,actor_id) VALUES($1,$2,NULL,1,$3,$4)',

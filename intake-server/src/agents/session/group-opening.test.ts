@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { randomUUID } from 'node:crypto'
-import { assert } from '@invimport/test-kit/assert'
-import { test, describe } from 'vitest'
+import { assert, test, describe } from 'vitest'
 import type { SessionBriefDto } from '@invimport/contracts'
 import { groupBrief } from '#/agents/session/group-opening.ts'
 import {

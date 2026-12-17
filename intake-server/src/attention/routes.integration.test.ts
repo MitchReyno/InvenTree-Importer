@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { assert } from '@invimport/test-kit/assert'
-import { test, describe } from 'vitest'
+import { assert, test, describe } from 'vitest'
 import type { BatchAttentionDto } from '@invimport/contracts'
 import { createServer } from '#/api/server.ts'
 import { devConfig } from '#/config.ts'

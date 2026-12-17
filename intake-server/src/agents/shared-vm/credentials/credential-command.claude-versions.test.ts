@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { assert } from '@invimport/test-kit/assert'
-import { test, type TestContext, describe } from 'vitest'
+import { assert, test, type TestContext, describe } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
 import { mkdtemp, readdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -98,7 +97,12 @@ describe('shared-vm-claude-versions-command', () => {
       const answer = await run(
         command({ provider: 'claude', action: 'check', kind: 'token', token, owner_id: owner }),
       )
-      assert.deepEqual(answer, { provider: 'claude', outcome })
+      assert.deepEqual(
+        answer,
+        outcome === 'refused'
+          ? { provider: 'claude', outcome: 'refused' }
+          : { provider: 'claude', outcome: 'unavailable' },
+      )
       assert.deepEqual((await versions.list()).versions, [])
     }
   })

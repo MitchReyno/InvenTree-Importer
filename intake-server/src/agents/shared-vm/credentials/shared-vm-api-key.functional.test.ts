@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
-import { assert } from '@invimport/test-kit/assert'
-import { expect, describe, test, vi } from 'vitest'
+import { assert, expect, describe, test, vi } from 'vitest'
 import fs from 'node:fs/promises'
 import { syncBuiltinESMExports } from 'node:module'
 import { once } from 'node:events'
@@ -68,7 +67,7 @@ describe('shared-vm-api-key', () => {
     assert.strictEqual(await reopened.readSecret(failedId), undefined)
     assert.deepEqual(await readdir(join(directory, 'checks')), [])
     const retry = await run(check)
-    assert.strictEqual(retry.outcome, 'held')
+    assert(retry.outcome === 'held')
     assert.deepEqual(
       (await reopened.list()).versions.map((version) => version.version_id),
       [retry.version_id],
@@ -94,7 +93,7 @@ describe('shared-vm-api-key', () => {
       key: 'sk-ant-api03-prune-fixture',
       owner_id,
     })
-    assert.strictEqual(held.outcome, 'held')
+    assert(held.outcome === 'held')
     refused = true
     const original = fs.rm
     const mock = vi
@@ -133,7 +132,7 @@ describe('shared-vm-api-key', () => {
     )
     const owner_id = '11111111-1111-4111-8111-111111111111'
     const held = await run({ ...base, action: 'check', key: 'sk-ant-api03-abcdefghijk', owner_id })
-    assert.strictEqual(held.outcome, 'held')
+    assert(held.outcome === 'held')
     const version_id = held.version_id
     const recheck = () => run({ ...base, action: 'recheck', version_id })
     refuse = true
@@ -206,8 +205,8 @@ describe('shared-vm-api-key', () => {
       key: 'sk-ant-api03-aaaaaaaaaaaa',
       owner_id,
     })
-    assert.strictEqual(held.outcome, 'held')
-    assert.strictEqual(held.provider, 'claude')
+    assert(held.outcome === 'held')
+    assert(held.provider === 'claude')
     assert.strictEqual(held.model_count, 201)
     const recheck = await run({ ...base, action: 'recheck', version_id: held.version_id })
     assert.ok(recheck.outcome === 'checked' && recheck.result === 'accepted')
@@ -240,7 +239,7 @@ describe('shared-vm-api-key', () => {
       key: 'sk-ant-api03-abcdefghijk',
       owner_id,
     })
-    assert.strictEqual(held.outcome, 'held')
+    assert(held.outcome === 'held')
     const deep = '['.repeat(50000) + '0' + ']'.repeat(50000)
     body = '{"data":[{"id":"model-one","capabilities":{"effort":' + deep + '}}]}'
     for (const action of ['recheck', 'status'] as const) {
@@ -270,7 +269,7 @@ describe('shared-vm-api-key', () => {
     const ids = new Set<string>()
     for (let index = 0; index < MAX_VERSIONS_PER_KIND; index++) {
       const held = await check()
-      assert.strictEqual(held.outcome, 'held')
+      assert(held.outcome === 'held')
       ids.add(held.version_id)
     }
     assert.strictEqual((await check()).outcome, 'version_limit')
@@ -285,7 +284,7 @@ describe('shared-vm-api-key', () => {
         await mkdir(path)
       }
       const list = await run({ ...base, action: 'list' })
-      assert.strictEqual(list.outcome, 'versions')
+      assert(list.outcome === 'versions')
       assert.deepEqual(new Set(list.versions.map((item) => item.version_id)), ids)
       for (const action of ['status', 'recheck'] as const) {
         const result = await run({ ...base, action, version_id: id })
@@ -337,7 +336,7 @@ describe('shared-vm-api-key', () => {
       key: 'sk-ant-api03-abcdefghijk',
       owner_id,
     })
-    assert.strictEqual(held.outcome, 'held')
+    assert(held.outcome === 'held')
     const id = held.version_id
     assert.strictEqual((await remove(id, otherOwner)).outcome, 'not_owned')
     assert.deepEqual(calls, [])
@@ -372,7 +371,7 @@ describe('shared-vm-api-key', () => {
       key: 'sk-ant-api03-abcdefghijk',
       owner_id,
     })
-    assert.strictEqual(partial.outcome, 'held')
+    assert(partial.outcome === 'held')
     // VersionStore.removeFiles stopped at its unrecord checkpoint.
     await rm(join(root, 'key', partial.version_id + '.json'))
     const reopened = new VersionStore(join(root, 'key'))
@@ -405,7 +404,7 @@ describe('shared-vm-api-key', () => {
         const owner_id = '11111111-1111-4111-8111-111111111111'
         const key = provider === 'claude' ? 'sk-ant-api03-abcdefg12345' : 'sk-proj-abcdefg12345'
         const held = await run({ ...base, action: 'check', key, owner_id })
-        assert.strictEqual(held.outcome, 'held')
+        assert(held.outcome === 'held')
         const status = () => run({ ...base, action: 'status', version_id: held.version_id })
         const before = await status()
         for (const reason of ['AbortError', 'TimeoutError']) {

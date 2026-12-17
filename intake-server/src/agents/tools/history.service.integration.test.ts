@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { assert } from '@invimport/test-kit/assert'
-import { expect, test, describe } from 'vitest'
+import { assert, expect, test, describe } from 'vitest'
 import { createHash, randomUUID } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
 import { validate, type SessionHistoryDto, type SessionHistoryEntryDto } from '@invimport/contracts'
@@ -291,6 +290,7 @@ describe('session-history', () => {
           assumption: 'Treating them as one reel.',
         }),
       )
+      assert(asked.id)
       await transaction(fixture.runner.pool, async (client) => {
         // A regroup recorded before moves were kept, and a photo view of a region.
         // Items recorded before outcomes and moves were kept.
@@ -505,6 +505,7 @@ describe('session-history', () => {
           assumption: 'About 20.',
         }),
       )
+      assert(asked.id)
       const revision = ((await fixture.http(`/batches/${batchId}`)).value as { revision: string })
         .revision
       const answered = await fixture.http(`/batches/${batchId}/questions/${asked.id}/answers`, {

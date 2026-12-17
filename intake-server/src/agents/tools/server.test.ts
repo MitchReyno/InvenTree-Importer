@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { assert } from '@invimport/test-kit/assert'
-import { describe, test, type TestContext } from 'vitest'
+import { assert, describe, test, type TestContext } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
 import { fakePool } from '@invimport/test-kit/fake-pool'
 import { startSessionToolServer } from '#/agents/tools/server.ts'

@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 // The synthetic lead's lots too large for one identity, within the envelope limit.
-import { assert } from '@invimport/test-kit/assert'
-import { expect, test, describe } from 'vitest'
+import { assert, expect, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { syntheticLeadTurn } from '#/agents/session/synthetic-lead.ts'
 import {

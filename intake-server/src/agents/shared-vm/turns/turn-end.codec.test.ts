@@ -4,9 +4,8 @@ import { useSystemClock } from '#test/support/clocks.ts'
 // what is kept on receipt. The hops' wire behaviour is characterized in shared-vm-turn-end.functional.test.ts.
 // Rows marked `produced` cite the code that sends that error or frame today; `injected` rows are
 // input no current sender produces (a newer or forged peer, or a mutated error).
-import { assert } from '@invimport/test-kit/assert'
-import { test, describe } from 'vitest'
-import { NativeSessionError } from '#/agents/failures/failure-model.ts'
+import { assert, test, describe } from 'vitest'
+import { NativeSessionError, type ProviderErrorDto } from '#/agents/failures/failure-model.ts'
 import { SessionResumeUnavailable } from '#/agents/session/session-adapters.ts'
 import {
   finalFrame,
@@ -27,11 +26,23 @@ useSystemClock()
 
 describe('shared-vm-turn-end-codec', () => {
   // Claude's failed result (session-adapters.ts:289–296).
-  const listed = { kind: 'invalid_request', result: 'error_during_execution', http_status: 400 }
+  const listed: ProviderErrorDto = {
+    kind: 'invalid_request',
+    result: 'error_during_execution',
+    http_status: 400,
+  }
   // Claude's sign-in failure (session-adapters.ts:255–262).
-  const login = { kind: 'authentication_failed', result: null, http_status: null }
+  const login: ProviderErrorDto = {
+    kind: 'authentication_failed',
+    result: null,
+    http_status: null,
+  }
   // A Codex turn error (session-adapters.ts:684–705), as codexTurnError normalizes it.
-  const codexRateLimit = { kind: 'rateLimitExceeded', result: null, http_status: 429 }
+  const codexRateLimit: ProviderErrorDto = {
+    kind: 'rateLimitExceeded',
+    result: null,
+    http_status: 429,
+  }
 
   function nse(code: string, options?: ConstructorParameters<typeof NativeSessionError>[1]) {
     return new NativeSessionError(code, options)
@@ -301,7 +312,7 @@ describe('shared-vm-turn-end-codec', () => {
       'agent_turn_failed' | 'agent_login_required',
       'claude' | 'codex',
       unknown,
-      unknown,
+      ProviderErrorDto,
     ][] = [
       // produced: session-adapters.ts:684–705
       ['a Codex failed turn', 'agent_turn_failed', 'codex', codexRateLimit, codexRateLimit],

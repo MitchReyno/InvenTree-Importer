@@ -1,5 +1,4 @@
-import { assert } from '@invimport/test-kit/assert'
-import { expect, test, describe } from 'vitest'
+import { assert, expect, test, describe } from 'vitest'
 import { PassThrough } from 'node:stream'
 import { Frames } from '#/agents/shared-vm/frames.ts'
 

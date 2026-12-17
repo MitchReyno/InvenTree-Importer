@@ -7,8 +7,7 @@ import { useSystemClock } from '#test/support/clocks.ts'
 // Invariants are checked after every attempt; a failure prints its seed and events.
 // `LANE_SEQUENCE_SEEDS` widens the search, `LANE_SEQUENCE_FIRST_SEED` starts it later and
 // `LANE_SEQUENCE_TRACE=1` prints each passing seed's events, to check what the search reaches.
-import { assert } from '@invimport/test-kit/assert'
-import { test, describe } from 'vitest'
+import { assert, test, describe } from 'vitest'
 import type { TestHooks } from '@invimport/test-kit'
 import { setTimeout as delay } from 'node:timers/promises'
 import { existsSync } from 'node:fs'

@@ -1,8 +1,7 @@
 import { systemClock } from '#/time/clock.ts'
 import { useClock, useSystemClock } from '#test/support/clocks.ts'
 import { processRedactor } from '#/redaction/secrets.ts'
-import { assert } from '@invimport/test-kit/assert'
-import { expect, test, type TestContext, describe, vi } from 'vitest'
+import { assert, expect, test, type TestContext, describe, vi } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
 import {
   open,

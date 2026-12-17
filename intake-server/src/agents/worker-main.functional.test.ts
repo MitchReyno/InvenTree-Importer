@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { processingMediaFixture } from '#test/support/processing-media.ts'
-import { assert } from '@invimport/test-kit/assert'
-import { afterAll, beforeAll, test, describe } from 'vitest'
+import { assert, afterAll, beforeAll, test, describe } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
 import { spawn } from 'node:child_process'
 import { mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises'

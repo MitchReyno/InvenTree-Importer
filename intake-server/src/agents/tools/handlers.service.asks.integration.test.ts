@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 // A stage's questions: repeats, replacements and earlier sessions' asks.
-import { assert } from '@invimport/test-kit/assert'
-import { test, describe } from 'vitest'
+import { assert, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
 import { requeueLot, running } from '#test/support/stage-sessions.ts'
@@ -64,7 +63,8 @@ describe('stage-outputs-asks', () => {
     // Research asks about the crystal's quantity, and the operator answers.
     const question = syntheticQuestion(research.lot.id)
     const first = await result(session.ask(researcher, question))
-    assert.strictEqual(first.ok, true, JSON.stringify(first))
+    assert(first.ok === true, JSON.stringify(first))
+    assert(first.id)
     const { digest } = await inputOf(fixture, research.attemptId)
     const answered = await fixture.http(`/batches/${batchId}/questions/${first.id}/answers`, {
       schema_version: 'bench-intake-answer/2',
@@ -277,7 +277,7 @@ describe('stage-outputs-asks', () => {
     const research = await stageJob(batch, '16 mhz crystal', 'research')
     const question = syntheticQuestion(research.lot.id)
     const first = await result(session.ask(await running(fixture, research.attemptId), question))
-    assert.strictEqual(first.ok, true, JSON.stringify(first))
+    assert(first.ok === true, JSON.stringify(first))
     // A Start fresh or restart's new attempt supersedes the open question; it can't be replaced.
     const { manifest } = await inputOf(fixture, research.attemptId)
     const next = await requeueLot(

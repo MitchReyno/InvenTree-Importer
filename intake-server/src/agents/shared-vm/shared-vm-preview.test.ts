@@ -1,5 +1,4 @@
-import { assert } from '@invimport/test-kit/assert'
-import { expect, test, describe, vi } from 'vitest'
+import { assert, expect, test, describe, vi } from 'vitest'
 import { syncBuiltinESMExports } from 'node:module'
 import fs, { mkdtemp, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'

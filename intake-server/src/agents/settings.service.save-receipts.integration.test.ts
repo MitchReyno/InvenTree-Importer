@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { assert } from '@invimport/test-kit/assert'
-import { expect, test, describe } from 'vitest'
+import { assert, expect, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { HISTORY_HEADER, type AgentSettingsUpdateDto } from '@invimport/contracts'
 import { agentsClient, IntakeRequestError } from '@invimport/contracts/client'
@@ -80,7 +79,7 @@ describe('settings', () => {
       await save(fixture, update('0'))
       const mine = update('1', 5)
       await save(fixture, mine)
-      const replay = { save_id: mine.save_id, revision: '2', replayed: true }
+      const replay = { save_id: mine.save_id, revision: '2', replayed: true as const }
       assert.deepEqual(await save(fixture, mine), replay)
       assert.strictEqual((await readAgentSettings(fixture.api.pool, fixture.config)).revision, '2')
 

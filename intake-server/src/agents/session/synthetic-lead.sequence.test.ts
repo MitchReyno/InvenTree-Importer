@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 // The synthetic lead's seeded sequences of Review events, and the sequences they found failing.
-import { assert } from '@invimport/test-kit/assert'
-import { expect, afterAll, test, describe } from 'vitest'
+import { assert, expect, afterAll, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { executedTuples, runs, sha256Hex } from '@invimport/test-kit'
 import { check, fc } from '@invimport/test-kit/sequence'

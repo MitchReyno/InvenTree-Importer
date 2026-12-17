@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { assert } from '@invimport/test-kit/assert'
-import { expect, test, describe, vi } from 'vitest'
+import { assert, expect, test, describe, vi } from 'vitest'
 import { setTimeout as delay } from 'node:timers/promises'
 import { StartupGate } from '#/agents/shared-vm/startup-gate.ts'
 import { vmTurnCapacity, reportedMemory } from './turns/turn-capacity.ts'

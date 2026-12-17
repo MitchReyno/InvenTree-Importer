@@ -1,8 +1,7 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 // Lanes started for one credential version (design decision 6): start lines, greetings bound to
 // their offer, the turn command's credential, and probes that read the keeper's removal records.
-import { assert } from '@invimport/test-kit/assert'
-import { expect, test, describe } from 'vitest'
+import { assert, expect, test, describe } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'

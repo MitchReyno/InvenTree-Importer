@@ -3,8 +3,7 @@ import { useSystemClock } from '#test/support/clocks.ts'
 // Every multi-step credential change records its intent first (design decision 3). Each change
 // here is stopped after its Nth step, for every N, then the management process "restarts": new
 // store and account objects run the same start-up the process runs, and the invariants are checked.
-import { assert } from '@invimport/test-kit/assert'
-import { expect, test, describe } from 'vitest'
+import { assert, expect, test, describe } from 'vitest'
 import { cleanupScope, testCleanup, type TestHooks } from '@invimport/test-kit'
 import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
@@ -505,7 +504,7 @@ describe('shared-vm-credential-intent', () => {
           assert.strictEqual(listed.default, earlier)
           const saved = listed.versions.find((version) => version.version_id === reserved)
           assert.strictEqual(saved?.owner_id, owner)
-          const expected = { state: 'held', versionId: reserved }
+          const expected = { state: 'held' as const, versionId: reserved }
           assert.deepEqual(await fresh.action('poll_sign_in_hold', loginId, owner), expected)
           assert.deepEqual(await fresh.action('poll_sign_in_hold', loginId, otherOwner), {
             state: 'expired',

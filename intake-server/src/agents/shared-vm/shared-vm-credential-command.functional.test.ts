@@ -1,8 +1,7 @@
 import { useClock, useSystemClock } from '#test/support/clocks.ts'
 import { systemClock } from '#/time/clock.ts'
 import type { KeyCommand, GuestCommandAnswer } from './credentials/credential-command.ts'
-import { assert } from '@invimport/test-kit/assert'
-import { test, describe, vi } from 'vitest'
+import { assert, test, describe, vi } from 'vitest'
 import { testCleanup, type TestHooks } from '@invimport/test-kit'
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -529,7 +528,12 @@ describe('shared-vm-credential-command', () => {
         { provider: 'codex', action: 'recheck', kind: 'signin', version_id: id },
         5000,
       )
-    const expected = { provider: 'codex', outcome: 'rechecked', version_id, result: 'checking' }
+    const expected = {
+      provider: 'codex' as const,
+      outcome: 'rechecked' as const,
+      version_id,
+      result: 'checking' as const,
+    }
     assert.deepEqual(await check(version_id), expected)
     await waitFor(
       async () => (await account.readStatus(false, undefined, version_id)).state === 'signed_out',

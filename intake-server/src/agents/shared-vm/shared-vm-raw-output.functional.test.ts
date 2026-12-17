@@ -2,8 +2,7 @@ import { systemClock } from '#/time/clock.ts'
 import { useClock, useSystemClock } from '#test/support/clocks.ts'
 // A VM turn's raw output record at each hop: the trailing frame's checks, the bounded reader that
 // owns the connection after the terminal frame, and each endpoint's send and receipt of it.
-import { assert } from '@invimport/test-kit/assert'
-import { expect, test, describe } from 'vitest'
+import { assert, expect, test, describe } from 'vitest'
 import { testCleanup, type TestHooks } from '@invimport/test-kit'
 import { rawOutputEvents } from '#/agents/raw-output-events.ts'
 import { once } from 'node:events'

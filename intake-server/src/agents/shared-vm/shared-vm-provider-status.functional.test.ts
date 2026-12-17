@@ -1,8 +1,7 @@
 import { captureLogs } from '#test/support/logs.ts'
 import { systemClock } from '#/time/clock.ts'
 import { useSystemClock, useClock } from '#test/support/clocks.ts'
-import { assert } from '@invimport/test-kit/assert'
-import { expect, test, describe, vi } from 'vitest'
+import { assert, expect, test, describe, vi } from 'vitest'
 import { testCleanup, type TestHooks } from '@invimport/test-kit'
 import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -379,7 +378,7 @@ describe('shared-vm-provider-status', () => {
       homes.push(home)
       return rpc
     })
-    const now = { state: 'signed_out', ageMs: 0, refreshing: false }
+    const now = { state: 'signed_out' as const, ageMs: 0, refreshing: false }
 
     // Signed out, before any sign-in or turn: no account to check, so no account process.
     assert.deepEqual(await account.readStatus(), now)
@@ -388,7 +387,7 @@ describe('shared-vm-provider-status', () => {
     // Signing in, before any turn: read from the pending login, with no RPC on it.
     await account.action('start')
     methods.length = 0
-    assert.deepEqual(await account.readStatus(true), { ...now, state: 'signing_in' })
+    assert.deepEqual(await account.readStatus(true), { ...now, state: 'signing_in' as const })
     assert.strictEqual(methods.length, 0)
 
     // Expired but not yet cancelled: still read as signing in, and left as it is.
@@ -443,7 +442,7 @@ describe('shared-vm-provider-status', () => {
     // Stale: still answered from the last check, with its age, while one new check runs.
     clock = 250
     const stale = await Promise.all([1, 2, 3].map(() => account.readStatus()))
-    const kept = { state: 'signed_in', ageMs: 250, refreshing: true }
+    const kept = { state: 'signed_in' as const, ageMs: 250, refreshing: true }
     assert.deepEqual(stale, [kept, kept, kept])
     await waitFor(() => held.releases.length === 1, 'the second check')
     assert.strictEqual(held.starts, 2)
@@ -534,7 +533,7 @@ describe('shared-vm-provider-status', () => {
     // After it, one forced check starts; the answer is still the last result, marked refreshing.
     clock = 320
     const forced = await Promise.all([account.readStatus(true), account.readStatus(true)])
-    const kept = { state: 'signed_in', ageMs: 320, refreshing: true }
+    const kept = { state: 'signed_in' as const, ageMs: 320, refreshing: true }
     assert.deepEqual(forced, [kept, kept])
     await waitFor(() => held.releases.length === 1, 'the forced check')
     assert.strictEqual(held.starts, 2)

@@ -1,5 +1,4 @@
-import { assert } from '@invimport/test-kit/assert'
-import { test, describe } from 'vitest'
+import { assert, test, describe } from 'vitest'
 import { readdir, readFile } from 'node:fs/promises'
 import ts from 'typescript'
 

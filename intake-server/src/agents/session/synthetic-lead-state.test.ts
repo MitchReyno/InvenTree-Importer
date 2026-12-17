@@ -1,5 +1,4 @@
-import { assert } from '@invimport/test-kit/assert'
-import { expect, test, describe } from 'vitest'
+import { assert, expect, test, describe } from 'vitest'
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -374,7 +373,7 @@ describe('synthetic-lead-state', () => {
       const saved = JSON.parse(await readFile(path, 'utf8')) as typeof TODAY
       assert.strictEqual(saved.revision, '12')
       assert.deepEqual(saved.identityPublished, [])
-      assert.deepEqual(saved.estimateSent, {})
+      assert.deepEqual<Record<string, { from: string; key: string }>>(saved.estimateSent, {})
       // Written beside and renamed over, so no partial file is left.
       assert.deepEqual(await readdir(cwd), ['synthetic-lead.json'])
     })

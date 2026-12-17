@@ -1,7 +1,6 @@
 import { captureLogs } from '#test/support/logs.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
-import { assert } from '@invimport/test-kit/assert'
-import { test, describe } from 'vitest'
+import { assert, test, describe } from 'vitest'
 import { checkClaudeToken } from './claude-token-check.ts'
 
 useSystemClock()
