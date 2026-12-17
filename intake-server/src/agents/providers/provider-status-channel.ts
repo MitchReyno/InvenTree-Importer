@@ -538,7 +538,11 @@ export type ChannelHandler = (payload: string | undefined) => void
 export function serveProviderStatusRequests(
   pool: Pool,
   binding: Binding,
-  read: (budgetMs: number, refresh: boolean) => Promise<BridgeProviderStatuses>,
+  read: (
+    budgetMs: number,
+    refresh: boolean,
+    workDeadline?: number,
+  ) => Promise<BridgeProviderStatuses>,
   channels: Readonly<Record<string, ChannelHandler>> = {},
 ) {
   // Channel names go into `LISTEN` as identifiers, so only plain names are accepted.
@@ -551,14 +555,14 @@ export function serveProviderStatusRequests(
   // Plain reads in flight, shared; a Check again is never shared.
   const current = new Map<false, Promise<BridgeProviderStatuses>>()
 
-  const shared = (budgetMs: number, refresh: boolean) => {
+  const shared = (budgetMs: number, refresh: boolean, workDeadline: number) => {
     // Check again never joins a read in flight, which may predate a sign-in change.
     if (refresh) {
-      return read(budgetMs, true)
+      return read(budgetMs, true, workDeadline)
     }
     let reading = current.get(false)
     if (!reading) {
-      reading = read(budgetMs, false).finally(() => current.delete(false))
+      reading = read(budgetMs, false, workDeadline).finally(() => current.delete(false))
       // A shorter waiter may stop awaiting before `reading` settles; prevent unhandled rejections.
       void reading.catch(() => {})
       current.set(false, reading)
@@ -575,7 +579,7 @@ export function serveProviderStatusRequests(
     if (budgetMs < 1) {
       return
     }
-    const reading = shared(budgetMs, request.refresh === true)
+    const reading = shared(budgetMs, request.refresh === true, workDeadline)
     const workExpired = new AbortController()
     const cancelWork = armDeadline(workDeadline, () => workExpired.abort(), false)
     let rawStatus: BridgeProviderStatuses | undefined

@@ -1,6 +1,7 @@
 // Finishing a recorded change (design decision 3). A change that takes more than one step records
 // its intent in `store.json` before its first effect; the steps here are each safe to repeat, so
 // the change that recorded it, the next command and the next start all finish it the same way.
+import { sleep } from '#/time/clock.ts'
 import type { RetireClient } from './credential-command.ts'
 import { signInContentHash } from './credential-import.ts'
 import { VersionLimitError, type PendingChange, type VersionStore } from './credential-versions.ts'
@@ -142,7 +143,7 @@ export interface KeeperRetry {
  */
 export const START_KEEPER_RETRY: KeeperRetry = {
   delaysMs: [1_000, 2_000, 4_000, 8_000, 16_000, 16_000, 16_000],
-  sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  sleep: (ms) => sleep(ms),
 }
 
 /**

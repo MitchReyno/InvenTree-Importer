@@ -1,5 +1,5 @@
-import { useSystemClock } from '#test/support/clocks.ts'
-import { assert, expect, test, describe, vi } from 'vitest'
+import { manualClock, useClock, useSystemClock } from '#test/support/clocks.ts'
+import { assert, expect, test, describe } from 'vitest'
 import { setTimeout as delay } from 'node:timers/promises'
 import { StartupGate } from '#/agents/shared-vm/startup-gate.ts'
 import { vmTurnCapacity, reportedMemory } from './turns/turn-capacity.ts'
@@ -149,10 +149,9 @@ describe('shared-vm-startup', () => {
     offers.leave(codex)
   })
 
-  test('a relay closing before greeting counts as a failed start and holds all routes', () => {
-    const closedAt = 1_700_000_000_000
-    let now = closedAt
-    vi.spyOn(Date, 'now').mockImplementation(() => now)
+  test('a relay closing before greeting counts as a failed start and holds all routes', (t) => {
+    const time = manualClock(1_000, 1_700_000_000_000)
+    useClock(t, time.clock)
     const offers = new LaneOffers(8, 30_000)
     const socket = fakeOffer(4)
     offers.add('claude:tools', socket)
@@ -164,12 +163,15 @@ describe('shared-vm-startup', () => {
     const other = offers.wait('codex:plain', 'default')
     const codex = fakeOffer(5)
     offers.add('codex:plain', codex)
-    now = closedAt + 15_000
+    // Wall-clock jumps do not cut short or stretch the monotonic hold.
+    time.stepWall(60_000)
+    time.advance(15_000)
     assert.strictEqual(offers.next(other), undefined)
     offers.leave(waiter)
-    now = closedAt + 29_999
+    time.stepWall(-120_000)
+    time.advance(14_999)
     assert.strictEqual(offers.next(other), undefined)
-    now = closedAt + 30_000
+    time.advance(1)
     assert.strictEqual(offers.next(other), codex)
     offers.leave(other)
   })

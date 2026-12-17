@@ -1,3 +1,4 @@
+import { timeoutSignal } from '#/time/clock.ts'
 import { keyRunner, keyCatalogReader, catalogByMethod, sweepIncompleteKeys } from './api-key.ts'
 import { isKeyCommand } from './credential-command.ts'
 import type { Server } from 'node:net'
@@ -96,7 +97,14 @@ export async function startCredentialProcess(
   )
   const claudeRunner = claudeVersionRunner({
     store: tokens,
-    check: (token) => checkClaudeToken(token, { signal: AbortSignal.timeout(TOKEN_CHECK_MS) }),
+    check: async (token) => {
+      const timeout = timeoutSignal(TOKEN_CHECK_MS)
+      try {
+        return await checkClaudeToken(token, { signal: timeout.signal })
+      } finally {
+        timeout.cancel()
+      }
+    },
     keeper,
   })
   const keys = new VersionStore(join(account ? paths.codexVersions : paths.claudeVersions, 'key'))

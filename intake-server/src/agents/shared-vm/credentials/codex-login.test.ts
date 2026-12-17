@@ -1,6 +1,6 @@
 import { systemClock } from '#/time/clock.ts'
-import { useSystemClock, useClock } from '#test/support/clocks.ts'
-import { assert, expect, test, type TestContext, describe, vi } from 'vitest'
+import { manualClock, useSystemClock, useClock } from '#test/support/clocks.ts'
+import { assert, expect, test, type TestContext, describe } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -146,13 +146,13 @@ describe('shared-vm-codex-login', () => {
 
   test('expiry cancels the native login and discards even a late successful completion', async (t) => {
     const store = await signins(t)
-    const when = Date.now()
-    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'], now: when })
+    const time = manualClock(1_000, 1_767_225_600_000)
+    useClock(t, time.clock)
     const codex = fakeCodex({ completion: { loginId: id, success: true } })
     const account = new CodexAccount(store, codex.factory)
     await account.action('start')
-    vi.setSystemTime(when + 16 * 60_000)
-    vi.advanceTimersByTime(10_000)
+    time.stepWall(16 * 60_000)
+    time.advance(10_000)
     // Until the background cancel has closed the login and removed its staging home.
     const staging = async () =>
       (await readdir(store.directory)).filter((name) => name.startsWith('.incoming-'))

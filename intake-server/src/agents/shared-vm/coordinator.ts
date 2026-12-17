@@ -1,10 +1,9 @@
 import type { DefaultFact } from './credentials/credential-versions.ts'
-import { clock } from '#/time/clock.ts'
+import { clock, sleep, timeoutSignal } from '#/time/clock.ts'
 import { evidenceFormatHeader, TurnEvidenceReleases } from './evidence/evidence-release.ts'
 import { evidenceRequest } from './evidence/evidence-request.ts'
 import { vmAgentProfile, vmToolProfile } from '#/processing/sessions/session-policy.ts'
 import { checkServerIdentity, createServer, type TLSSocket } from 'node:tls'
-import { setTimeout as delay } from 'node:timers/promises'
 import { createServer as createTcpServer, type Socket } from 'node:net'
 import { once } from 'node:events'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
@@ -509,13 +508,16 @@ export async function startSessionBridge(
 
   /** A guest started for a waiter that has since gone doesn't stay up holding its containers. */
   function closeIfUnclaimed(socket: TLSSocket) {
-    const timer = setTimeout(() => {
-      if (idle.has(socket)) {
-        socket.destroy()
-      }
-    }, turnTiming.startedIdleMs)
-    timer.unref()
-    socket.once('close', () => clearTimeout(timer))
+    const cancelTimer = clock.after(
+      turnTiming.startedIdleMs,
+      () => {
+        if (idle.has(socket)) {
+          socket.destroy()
+        }
+      },
+      { unref: true },
+    )
+    socket.once('close', cancelTimer)
   }
 
   /** A service greeting's provider: exactly `ready` and a known provider, or refused. */
@@ -597,49 +599,77 @@ export async function startSessionBridge(
   }
 
   /** An idle command connection, waited for briefly when there is none. */
-  async function commandPeer(provider: StatusProvider, signal: AbortSignal) {
-    const waitUntil = clock.epochMs() + COMMAND_PEER_WAIT_MS
+  async function commandPeer(provider: StatusProvider, signal: AbortSignal, deadlineAt: number) {
+    const waitUntil = Math.min(clock.now() + COMMAND_PEER_WAIT_MS, deadlineAt)
     for (;;) {
+      if (clock.now() >= deadlineAt || signal.aborted) {
+        return undefined
+      }
       const peer = commandPeers[provider].entries().next()
       if (!peer.done) {
         commandPeers[provider].delete(peer.value[0])
         return peer.value
       }
-      if (clock.epochMs() >= waitUntil || signal.aborted) {
+      if (clock.now() >= waitUntil) {
         return undefined
       }
-      await delay(25, undefined, { signal }).catch(() => {})
+      await sleep(Math.min(25, Math.ceil(waitUntil - clock.now())), { signal }).catch(() => {})
     }
   }
 
   /**
-   * Sends one credential command to the provider's guest and waits at most `budgetMs` for its
-   * answer. One runs at a time per provider; another is refused as busy and is not queued. A
-   * command that runs out closes its connection and is reported as `timeout`: the guest's work is
-   * not cancelled, and a change it commits stays.
+   * Sends one credential command to the provider's guest and waits at most `budgetMs` (or until
+   * `workDeadline` when the channel supplies its monotonic deadline) for its answer. One runs at a
+   * time per provider; another is refused as busy and is not queued. A command that expires before
+   * starting its socket write returns `service_unavailable`; once delivery is attempted, expiry or
+   * disconnect closes its connection and reports `timeout`/`lost` so the outcome stays unknown.
    */
   async function credentialCommand(
     command: CredentialCommand,
     budgetMs: number,
     cancel?: AbortSignal,
+    workDeadline?: number,
   ): Promise<BridgeCommandAnswer> {
     const provider = command.provider
     if (commandBorrowed[provider]) {
       return { provider, outcome: 'busy' }
     }
+    const deadlineAt = workDeadline ?? clock.now() + Math.max(0, budgetMs)
+    if (closing.signal.aborted || cancel?.aborted) {
+      return { provider, outcome: 'timeout' }
+    }
+    if (clock.now() >= deadlineAt) {
+      return { provider, outcome: 'service_unavailable' }
+    }
     commandBorrowed[provider] = true
+    const timerExpired = new AbortController()
+    const cancelDeadline = armDeadline(deadlineAt, () => timerExpired.abort(), true)
     const deadline = AbortSignal.any([
-      AbortSignal.timeout(Math.max(0, budgetMs)),
+      timerExpired.signal,
       closing.signal,
       ...(cancel ? [cancel] : []),
     ])
     try {
-      const peer = await commandPeer(provider, deadline)
+      const peer = await commandPeer(provider, deadline, deadlineAt)
       if (!peer) {
-        return deadline.aborted ? { provider, outcome: 'timeout' } : absentCommand(provider)
+        if (closing.signal.aborted || cancel?.aborted) {
+          return { provider, outcome: 'timeout' }
+        }
+        if (clock.now() >= deadlineAt || timerExpired.signal.aborted) {
+          return { provider, outcome: 'service_unavailable' }
+        }
+        return absentCommand(provider)
       }
-      return await exchangeCommand(provider, peer, command, deadline)
+      return await exchangeCommand(
+        provider,
+        peer,
+        command,
+        deadline,
+        timerExpired.signal,
+        deadlineAt,
+      )
     } finally {
+      cancelDeadline()
       commandBorrowed[provider] = false
     }
   }
@@ -649,39 +679,63 @@ export async function startSessionBridge(
     [socket, frames]: [TLSSocket, Frames],
     command: CredentialCommand,
     deadline: AbortSignal,
+    timerExpired: AbortSignal,
+    deadlineAt: number,
   ): Promise<BridgeCommandAnswer> {
+    if (clock.now() >= deadlineAt || timerExpired.aborted) {
+      commandPeers[provider].set(socket, frames)
+      return { provider, outcome: 'service_unavailable' }
+    }
+    if (deadline.aborted) {
+      commandPeers[provider].set(socket, frames)
+      return { provider, outcome: 'timeout' }
+    }
+
     // A late answer is dropped with its connection.
     const abandon = () => socket.destroy()
 
     deadline.addEventListener('abort', abandon, { once: true })
-    let sent = false
+    let attempted = false
     try {
-      deadline.throwIfAborted()
       const observe = options?.beginObservation?.(
         provider,
         'kind' in command && command.kind === 'key' ? 'api_key' : 'subscription',
       )
+      if (clock.now() >= deadlineAt || timerExpired.aborted) {
+        commandPeers[provider].set(socket, frames)
+        return { provider, outcome: 'service_unavailable' }
+      }
+      if (deadline.aborted) {
+        commandPeers[provider].set(socket, frames)
+        return { provider, outcome: 'timeout' }
+      }
+      // Mark attempted delivery before starting the socket write so pending-write expiry or
+      // disconnect reports `timeout`/`lost` rather than a proven zero-write `service_unavailable`.
+      attempted = true
       await frames.send({ credential_command: command }, COMMAND_FRAME_LIMIT)
-      sent = true
       const frame = await frames.read(COMMAND_FRAME_LIMIT)
-      deadline.throwIfAborted()
+      if (deadline.aborted || clock.now() >= deadlineAt) {
+        throw new Error('command_timeout')
+      }
       if (!('credential_answer' in frame) || Object.keys(frame).length !== 1) {
         throw new Error('invalid_credential_answer')
       }
       const answer = commandAnswer(command, frame.credential_answer)
       if ('default' in answer) {
         await observe?.(answer.default)
-        deadline.throwIfAborted()
+        if (deadline.aborted || clock.now() >= deadlineAt) {
+          throw new Error('command_timeout')
+        }
       }
       commandPeers[provider].set(socket, frames)
       return answer
     } catch {
       socket.destroy()
-      if (deadline.aborted) {
-        return { provider, outcome: 'timeout' }
+      if (deadline.aborted || clock.now() >= deadlineAt) {
+        return { provider, outcome: attempted ? 'timeout' : 'service_unavailable' }
       }
-      // Once sent, the guest may have committed the command before its answer was lost.
-      return { provider, outcome: sent ? 'lost' : 'service_unavailable' }
+      // Once attempted, the guest may have committed the command before its answer was lost.
+      return { provider, outcome: attempted ? 'lost' : 'service_unavailable' }
     } finally {
       deadline.removeEventListener('abort', abandon)
     }
@@ -703,19 +757,25 @@ export async function startSessionBridge(
 
   /** An idle catalogue connection, waited for as `statusPeer` waits for a status one. */
   async function catalogPeer(provider: StatusProvider, signal: AbortSignal, endsAt: number) {
-    const shortWaitUntil = clock.epochMs() + catalogTiming.peerWaitMs
+    const shortWaitUntil = clock.now() + catalogTiming.peerWaitMs
     for (;;) {
+      if (clock.now() >= endsAt || signal.aborted) {
+        return undefined
+      }
       const peer = catalogPeers[provider].entries().next()
       if (!peer.done) {
         catalogPeers[provider].delete(peer.value[0])
         catalogBorrowed[provider]++
         return peer.value
       }
-      const until = catalogBorrowed[provider] > 0 ? endsAt - GUEST_ANSWER_MARGIN_MS : shortWaitUntil
-      if (clock.epochMs() >= until || signal.aborted) {
+      const until = Math.min(
+        endsAt,
+        catalogBorrowed[provider] > 0 ? endsAt - GUEST_ANSWER_MARGIN_MS : shortWaitUntil,
+      )
+      if (clock.now() >= until) {
         return undefined
       }
-      await delay(25, undefined, { signal }).catch(() => {})
+      await sleep(Math.min(25, Math.ceil(until - clock.now())), { signal }).catch(() => {})
     }
   }
 
@@ -731,57 +791,73 @@ export async function startSessionBridge(
     method: 'subscription' | 'api_key' = 'subscription',
   ): Promise<BridgeCatalogAnswer> {
     const budgetMs = catalogTiming.readMs
-    const deadline = AbortSignal.timeout(budgetMs)
-    const stopped = AbortSignal.any([deadline, closing.signal, ...(signal ? [signal] : [])])
-    const endsAt = clock.epochMs() + budgetMs
-    if (stopped.aborted) {
-      return { kind: 'failure', failure: 'timeout' }
-    }
-    const peer = await catalogPeer(provider, stopped, endsAt)
-    if (!peer) {
-      return stopped.aborted ? { kind: 'failure', failure: 'timeout' } : absentCatalog(provider)
-    }
-    const [socket, frames] = peer
-    // A signal that ended while the peer was taken never fires its listener, so nothing is sent.
-    if (stopped.aborted) {
-      catalogPeers[provider].set(socket, frames)
-      catalogBorrowed[provider]--
-      return { kind: 'failure', failure: 'timeout' }
-    }
-
-    const abandon = () => socket.destroy()
-
-    stopped.addEventListener('abort', abandon, { once: true })
+    const endsAt = clock.now() + budgetMs
+    const timerExpired = new AbortController()
+    const cancelDeadline = armDeadline(endsAt, () => timerExpired.abort(), true)
+    const stopped = AbortSignal.any([
+      timerExpired.signal,
+      closing.signal,
+      ...(signal ? [signal] : []),
+    ])
     try {
-      const withinMs = Math.max(0, endsAt - clock.epochMs() - GUEST_ANSWER_MARGIN_MS)
-      const request = {
-        catalog: 'read',
-        within_ms: withinMs,
-        method,
-        version_id: versionId,
+      if (stopped.aborted || clock.now() >= endsAt) {
+        return { kind: 'failure', failure: 'timeout' }
       }
-      await frames.send(request, CATALOG_FRAME_BYTES)
-      const frame = await frames.read(CATALOG_FRAME_BYTES).catch((error: unknown) => {
-        // An oversized or unparsable frame; a lost connection is unavailable instead.
-        if (error instanceof SyntaxError || (error as Error).message === 'invalid_runner_frame') {
-          return undefined
+      const peer = await catalogPeer(provider, stopped, endsAt)
+      if (!peer) {
+        return stopped.aborted || clock.now() >= endsAt
+          ? { kind: 'failure', failure: 'timeout' }
+          : absentCatalog(provider)
+      }
+      const [socket, frames] = peer
+      // A signal that ended while the peer was taken never fires its listener, so nothing is sent.
+      if (stopped.aborted || clock.now() >= endsAt) {
+        catalogPeers[provider].set(socket, frames)
+        catalogBorrowed[provider]--
+        return { kind: 'failure', failure: 'timeout' }
+      }
+
+      const abandon = () => socket.destroy()
+
+      stopped.addEventListener('abort', abandon, { once: true })
+      try {
+        const withinMs = Math.max(0, Math.floor(endsAt - clock.now() - GUEST_ANSWER_MARGIN_MS))
+        const request = {
+          catalog: 'read',
+          within_ms: withinMs,
+          method,
+          version_id: versionId,
         }
-        throw error
-      })
-      stopped.throwIfAborted()
-      const answer = frame ? catalogAnswer(frame, versionId) : undefined
-      if (!answer) {
+        await frames.send(request, CATALOG_FRAME_BYTES)
+        const frame = await frames.read(CATALOG_FRAME_BYTES).catch((error: unknown) => {
+          // An oversized or unparsable frame; a lost connection is unavailable instead.
+          if (error instanceof SyntaxError || (error as Error).message === 'invalid_runner_frame') {
+            return undefined
+          }
+          throw error
+        })
+        if (stopped.aborted || clock.now() >= endsAt) {
+          throw new Error('catalog_timeout')
+        }
+        const answer = frame ? catalogAnswer(frame, versionId) : undefined
+        if (!answer) {
+          socket.destroy()
+          return { kind: 'failure', failure: 'malformed' }
+        }
+        catalogPeers[provider].set(socket, frames)
+        return answer
+      } catch {
         socket.destroy()
-        return { kind: 'failure', failure: 'malformed' }
+        return {
+          kind: 'failure',
+          failure: stopped.aborted || clock.now() >= endsAt ? 'timeout' : 'unavailable',
+        }
+      } finally {
+        stopped.removeEventListener('abort', abandon)
+        catalogBorrowed[provider]--
       }
-      catalogPeers[provider].set(socket, frames)
-      return answer
-    } catch {
-      socket.destroy()
-      return { kind: 'failure', failure: stopped.aborted ? 'timeout' : 'unavailable' }
     } finally {
-      stopped.removeEventListener('abort', abandon)
-      catalogBorrowed[provider]--
+      cancelDeadline()
     }
   }
 
@@ -805,91 +881,130 @@ export async function startSessionBridge(
    * still leaves the guest time to answer.
    */
   async function statusPeer(provider: StatusProvider, signal: AbortSignal, endsAt: number) {
-    const shortWaitUntil = clock.epochMs() + statusTiming.peerWaitMs
+    const shortWaitUntil = clock.now() + statusTiming.peerWaitMs
     const borrowedWaitUntil = endsAt - GUEST_ANSWER_MARGIN_MS - MIN_STATUS_WITHIN_MS
     for (;;) {
+      if (clock.now() >= endsAt || signal.aborted) {
+        return undefined
+      }
       const peer = statusPeers[provider].entries().next()
       if (!peer.done) {
         statusPeers[provider].delete(peer.value[0])
         borrowed[provider]++
         return peer.value
       }
-      const until = borrowed[provider] > 0 ? borrowedWaitUntil : shortWaitUntil
-      if (clock.epochMs() >= until || signal.aborted) {
+      const until = Math.min(endsAt, borrowed[provider] > 0 ? borrowedWaitUntil : shortWaitUntil)
+      if (clock.now() >= until) {
         return undefined
       }
-      await delay(25, undefined, { signal }).catch(() => {})
+      await sleep(Math.min(25, Math.ceil(until - clock.now())), { signal }).catch(() => {})
     }
   }
 
   async function readProvider(
     provider: StatusProvider,
-    deadlineMs: number,
+    endsAt: number,
     refresh: boolean,
     version?: string,
   ): Promise<ClaudeBridgeStatus | CodexBridgeStatus> {
-    const deadline = AbortSignal.timeout(deadlineMs)
-    const endsAt = clock.epochMs() + deadlineMs
-    const peer = await statusPeer(provider, deadline, endsAt)
-    if (!peer) {
-      return { state: 'unknown', reason: absentReason(provider) }
+    if (clock.now() >= endsAt) {
+      return { state: 'unknown', reason: 'timeout' }
     }
-    const [socket, frames] = peer
-
-    // Abandoning the read closes its connection, which stops the guest's work on it.
-    const abandon = () => socket.destroy()
-
-    deadline.addEventListener('abort', abandon, { once: true })
+    const deadline = new AbortController()
+    const cancelDeadline = armDeadline(endsAt, () => deadline.abort(), true)
     try {
-      // The guest finishes, its cleanup included, before this read gives up on it.
-      const withinMs = Math.max(0, endsAt - clock.epochMs() - GUEST_ANSWER_MARGIN_MS)
-      // Only Codex answers from an earlier check; Claude reads its store on every request.
-      const request = refresh && provider === 'codex' ? { refresh: true } : {}
-      const observe = options?.beginObservation?.(provider, 'subscription')
-      await frames.send(
-        { status: true, within_ms: withinMs, ...request, version_id: version },
-        STATUS_FRAME_LIMIT,
-      )
-      const answer = await frames.read(STATUS_FRAME_LIMIT)
-      if (!('provider_status' in answer) || Object.keys(answer).length !== 1) {
-        throw new Error('invalid_provider_status')
-      }
-      const status = guestProviderStatus(provider, answer.provider_status)
-      if ('default' in status) {
-        const expected = version ?? status.default.version_id
-        if (status.version_id !== null && status.version_id !== expected) {
-          throw new Error('unexpected_status_version')
+      const peer = await statusPeer(provider, deadline.signal, endsAt)
+      if (!peer) {
+        return {
+          state: 'unknown',
+          reason:
+            deadline.signal.aborted || clock.now() >= endsAt ? 'timeout' : absentReason(provider),
         }
-        await observe?.(status.default)
       }
-      deadline.throwIfAborted()
-      statusPeers[provider].set(socket, frames)
-      const view = bridgeStatus(status, clock.epochMs())
-      if (options?.selectVersion && 'default' in status && view.state !== 'unknown') {
-        return { ...view, version_id: version ?? status.default.version_id }
+      const [socket, frames] = peer
+      if (deadline.signal.aborted || clock.now() >= endsAt) {
+        statusPeers[provider].set(socket, frames)
+        borrowed[provider]--
+        return { state: 'unknown', reason: 'timeout' }
       }
-      return view
-    } catch {
-      socket.destroy()
-      return { state: 'unknown', reason: deadline.aborted ? 'timeout' : 'service_unavailable' }
+
+      // Abandoning the read closes its connection, which stops the guest's work on it.
+      const abandon = () => socket.destroy()
+
+      deadline.signal.addEventListener('abort', abandon, { once: true })
+      try {
+        // The guest finishes, its cleanup included, before this read gives up on it.
+        const withinMs = Math.max(0, Math.floor(endsAt - clock.now() - GUEST_ANSWER_MARGIN_MS))
+        // Only Codex answers from an earlier check; Claude reads its store on every request.
+        const request = refresh && provider === 'codex' ? { refresh: true } : {}
+        const observe = options?.beginObservation?.(provider, 'subscription')
+        if (deadline.signal.aborted || clock.now() >= endsAt) {
+          statusPeers[provider].set(socket, frames)
+          return { state: 'unknown', reason: 'timeout' }
+        }
+        await frames.send(
+          { status: true, within_ms: withinMs, ...request, version_id: version },
+          STATUS_FRAME_LIMIT,
+        )
+        const answer = await frames.read(STATUS_FRAME_LIMIT)
+        if (deadline.signal.aborted || clock.now() >= endsAt) {
+          throw new Error('status_timeout')
+        }
+        if (!('provider_status' in answer) || Object.keys(answer).length !== 1) {
+          throw new Error('invalid_provider_status')
+        }
+        const status = guestProviderStatus(provider, answer.provider_status)
+        if ('default' in status) {
+          const expected = version ?? status.default.version_id
+          if (status.version_id !== null && status.version_id !== expected) {
+            throw new Error('unexpected_status_version')
+          }
+          await observe?.(status.default)
+        }
+        if (deadline.signal.aborted || clock.now() >= endsAt) {
+          throw new Error('status_timeout')
+        }
+        statusPeers[provider].set(socket, frames)
+        const view = bridgeStatus(status, clock.epochMs())
+        if (options?.selectVersion && 'default' in status && view.state !== 'unknown') {
+          return { ...view, version_id: version ?? status.default.version_id }
+        }
+        return view
+      } catch {
+        socket.destroy()
+        return {
+          state: 'unknown',
+          reason:
+            deadline.signal.aborted || clock.now() >= endsAt ? 'timeout' : 'service_unavailable',
+        }
+      } finally {
+        deadline.signal.removeEventListener('abort', abandon)
+        borrowed[provider]--
+      }
     } finally {
-      deadline.removeEventListener('abort', abandon)
-      borrowed[provider]--
+      cancelDeadline()
     }
   }
 
   const reads = new Map<string, Promise<ClaudeBridgeStatus | CodexBridgeStatus>>()
 
   /**
-   * Concurrent plain callers share one read per provider. A Check again reads anew, waiting for
-   * the status connection a read in flight returns.
+   * Concurrent plain callers share one read per provider, each bounding its own wait by its own
+   * `endsAt` without cancelling the shared read. A Check again reads anew, waiting for the status
+   * connection a read in flight returns.
    */
   async function sharedRead(
     provider: StatusProvider,
-    deadlineMs: number,
+    endsAt: number,
     refresh: boolean,
   ): Promise<ClaudeBridgeStatus | CodexBridgeStatus> {
+    if (clock.now() >= endsAt) {
+      return { state: 'unknown', reason: 'timeout' }
+    }
     const version = await options?.selectVersion?.({ provider, authentication: 'subscription' })
+    if (clock.now() >= endsAt) {
+      return { state: 'unknown', reason: 'timeout' }
+    }
     if (version === null) {
       const checked_at = clock.wallNow().toISOString()
       return provider === 'claude'
@@ -898,29 +1013,46 @@ export async function startSessionBridge(
     }
     // Check again never joins a read in flight, which may predate a sign-in change.
     if (refresh) {
-      return readProvider(provider, deadlineMs, true, version)
+      return readProvider(provider, endsAt, true, version)
     }
     const key = provider + (version ?? 'default')
     let read = reads.get(key)
     if (!read) {
-      read = readProvider(provider, deadlineMs, refresh, version).finally(() => reads.delete(key))
+      read = readProvider(provider, endsAt, refresh, version).finally(() => reads.delete(key))
+      void read.catch(() => {})
       reads.set(key, read)
     }
-    return read
+    let cancelWait: (() => void) | undefined
+    const timedOut = new Promise<ClaudeBridgeStatus | CodexBridgeStatus>((resolve) => {
+      cancelWait = armDeadline(endsAt, () => resolve({ state: 'unknown', reason: 'timeout' }), true)
+    })
+    try {
+      const result = await Promise.race([read, timedOut])
+      return clock.now() >= endsAt ? { state: 'unknown', reason: 'timeout' } : result
+    } finally {
+      cancelWait?.()
+    }
   }
 
   /**
-   * Reads both providers at once, each within its own deadline, shortened to `budgetMs`.
-   * `refresh` asks Codex to start a fresh check; its answer still comes from the last one.
+   * Reads both providers at once, each within its own deadline, shortened to `budgetMs` or the
+   * caller's absolute monotonic `workDeadline`. `refresh` asks Codex to start a fresh check; its
+   * answer still comes from the last one.
    */
   async function providerStatus(
     budgetMs?: number,
     refresh = false,
+    workDeadline?: number,
   ): Promise<BridgeProviderStatuses> {
-    const deadlineMs = Math.max(0, Math.min(statusTiming.deadlineMs, budgetMs ?? Infinity))
+    const now = clock.now()
+    const maxEndsAt = now + statusTiming.deadlineMs
+    const endsAt =
+      workDeadline !== undefined
+        ? Math.min(maxEndsAt, workDeadline)
+        : now + Math.max(0, Math.min(statusTiming.deadlineMs, budgetMs ?? Infinity))
     const [claude, codex] = await Promise.all([
-      sharedRead('claude', deadlineMs, false),
-      sharedRead('codex', deadlineMs, refresh),
+      sharedRead('claude', endsAt, false),
+      sharedRead('codex', endsAt, refresh),
     ])
     // Each guest answer was checked against its own provider's shapes.
     return { claude: claude as ClaudeBridgeStatus, codex: codex as CodexBridgeStatus }
@@ -944,10 +1076,10 @@ export async function startSessionBridge(
       socket.destroy()
     }
 
-    const timer = setTimeout(refuse, OFFER_LINE_MS)
+    const cancelTimer = clock.after(OFFER_LINE_MS, refuse)
 
     const done = () => {
-      clearTimeout(timer)
+      cancelTimer()
       socket.off('data', read)
     }
 
@@ -1175,7 +1307,7 @@ export async function startSessionBridge(
           idle.delete(connection[0])
           return connection
         }
-        if (clock.epochMs() >= deadline) {
+        if (clock.now() >= deadline) {
           // So does one admitted or offered during the wait, even if it closed between samples.
           relaySeen ||= admissionsOf(route) !== admittedBefore
           // But a relay none of whose guests greeted during the whole wait, one failing or still
@@ -1188,7 +1320,7 @@ export async function startSessionBridge(
           throw noConnection(route, relaySeen && !unusable)
         }
         demand(waiter, { kind: 'turn', sampleId })
-        await delay(100, undefined, { signal: waiting }).catch((error: unknown) => {
+        await sleep(100, { signal: waiting }).catch((error: unknown) => {
           // Closed with nothing sent: the turn goes back to the queue, as a cancellation doesn't.
           if (!signal.aborted) {
             throw new SessionCapacityUnavailable()
@@ -1259,7 +1391,7 @@ export async function startSessionBridge(
   ) {
     const toolWorker = route.toolWorker
     const waitMs = toolWorker ? turnTiming.toolWorkerPeerWaitMs : turnTiming.peerWaitMs
-    const deadline = clock.epochMs() + waitMs
+    const deadline = clock.now() + waitMs
     const sampleId = newSampleId()
     const idleAtStart = new Set(idle.keys())
     timingEvent('vm_turn_acquiring', { sample_id: sampleId, route: routeKey(route) })
@@ -1492,10 +1624,18 @@ export async function startSessionBridge(
             // So a citation right after a fetch finds the view released, unless the commit is slow.
             const held = releaseCommit
             releaseCommit = undefined
-            await Promise.race([
-              held,
-              delay(options?.releaseHoldMs ?? RELEASE_HOLD_MS, undefined, { ref: false }),
-            ])
+            const holdStop = new AbortController()
+            try {
+              await Promise.race([
+                held,
+                sleep(options?.releaseHoldMs ?? RELEASE_HOLD_MS, {
+                  signal: holdStop.signal,
+                  unref: true,
+                }).catch(() => {}),
+              ])
+            } finally {
+              holdStop.abort()
+            }
           }
           const response = await fetch(turn.toolUrl, {
             method: 'POST',
@@ -1562,13 +1702,17 @@ export async function startSessionBridge(
           // operation.
           admitted()
           const probe = probeConnections(context.manifest, false)
+          const proofTimeout = timeoutSignal(45_000, { signal: closing.signal })
           const proof = await probeTerminal(
             probe.available,
             idle,
             command,
-            AbortSignal.any([AbortSignal.timeout(45_000), closing.signal]),
+            proofTimeout.signal,
             true,
-          ).finally(probe.leave)
+          ).finally(() => {
+            proofTimeout.cancel()
+            probe.leave()
+          })
           if (proof?.terminalOutcome === 'worker_removed') {
             throw new NativeSessionError('agent_process_failed')
           }
@@ -1579,16 +1723,18 @@ export async function startSessionBridge(
           // control.
           admitted()
           const probe = probeConnections(context.manifest, false)
+          const probeTimeout = timeoutSignal(turnTiming.journalProbeMs ?? JOURNAL_PROBE_MS, {
+            signal: AbortSignal.any([context.signal, closing.signal]),
+          })
           const answer = await probeTerminal(
             probe.available,
             idle,
             command,
-            AbortSignal.any([
-              context.signal,
-              closing.signal,
-              AbortSignal.timeout(turnTiming.journalProbeMs ?? JOURNAL_PROBE_MS),
-            ]),
-          ).finally(probe.leave)
+            probeTimeout.signal,
+          ).finally(() => {
+            probeTimeout.cancel()
+            probe.leave()
+          })
           if (answer?.terminalOutcome === 'worker_removed') {
             throw new NativeSessionError('agent_process_failed')
           }
@@ -1765,7 +1911,7 @@ async function probeTerminal(
     while (!deadline.aborted) {
       const candidate = available(true)
       if (!candidate) {
-        await delay(100, undefined, { signal: deadline })
+        await sleep(100, { signal: deadline })
         continue
       }
       const [socket, frames] = candidate
@@ -1791,12 +1937,47 @@ async function probeTerminal(
       claimed = undefined
       // A lost probe reply cannot decide the outcome. Ask again with the same recorded
       // command, without extending the original deadline or starting a provider.
-      await delay(PROBE_RETRY_PAUSE_MS, undefined, { signal: deadline })
+      await sleep(PROBE_RETRY_PAUSE_MS, { signal: deadline })
     }
   } catch {
     // Waiting for the next relay ended with the deadline. No outcome was confirmed.
   } finally {
     deadline.removeEventListener('abort', stop)
     claimed?.destroy()
+  }
+}
+
+/**
+ * Fires `onExpire` once `clock.now() >= deadline`, rounding waits up with `Math.ceil` and
+ * rearming if a timer fires early. Returns a cancel function.
+ */
+function armDeadline(deadline: number, onExpire: () => void, unref = true) {
+  let cancel: (() => void) | undefined
+  let cancelled = false
+
+  const schedule = () => {
+    if (cancelled) {
+      return
+    }
+    const remaining = deadline - clock.now()
+    if (remaining <= 0) {
+      onExpire()
+      return
+    }
+    cancel = clock.after(
+      Math.ceil(remaining),
+      () => {
+        cancel = undefined
+        schedule()
+      },
+      { unref },
+    )
+  }
+
+  schedule()
+  return () => {
+    cancelled = true
+    cancel?.()
+    cancel = undefined
   }
 }

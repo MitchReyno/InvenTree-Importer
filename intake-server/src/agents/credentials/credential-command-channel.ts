@@ -218,10 +218,11 @@ export function nondecreasingClock() {
   }
 }
 
-/** Runs one command on the guest within `budgetMs`; the session bridge, or a stand-in. */
+/** Runs one command on the guest within `budgetMs` (bounded by `workDeadline`); the session bridge, or a stand-in. */
 export type CommandRunner = (
   command: CredentialCommand,
   budgetMs: number,
+  workDeadline?: number,
 ) => Promise<WorkerCommandAnswer>
 
 /**
@@ -267,6 +268,7 @@ export function credentialCommandServer(pool: Pool, binding: Binding, run: Comma
     header: CommandHeader,
     command: CredentialCommand,
     budgetMs: number,
+    workDeadline: number,
   ): Promise<WorkerCommandAnswer> => {
     const provider = command.provider
     if (running.has(provider)) {
@@ -281,7 +283,7 @@ export function credentialCommandServer(pool: Pool, binding: Binding, run: Comma
       dispatched.add(guard)
     }
     try {
-      return await run(command, budgetMs)
+      return await run(command, budgetMs, workDeadline)
     } finally {
       running.delete(provider)
     }
@@ -297,7 +299,7 @@ export function credentialCommandServer(pool: Pool, binding: Binding, run: Comma
     if (budgetMs < 1) {
       return
     }
-    const result = await perform(header, command, budgetMs)
+    const result = await perform(header, command, budgetMs, workDeadline)
     if (clock.now() >= replyDeadline) {
       return
     }

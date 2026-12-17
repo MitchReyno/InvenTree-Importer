@@ -8,6 +8,7 @@ import { frameText, type WorkBudget } from './frames.ts'
 import {
   nextCaptureUnit,
   RAW_OUTPUT_LIMITS,
+  rawOutputCutoff,
   RawOutputRecorder,
   RawOutputSink,
   type RawOutputRecorderOptions,
@@ -65,7 +66,7 @@ describe('raw-output', () => {
   }
 
   async function finish(rec: RawOutputRecorder, cutoff = performance.now() + 60_000) {
-    const record = await rec.finalize(new AbortController().signal, cutoff)
+    const record = await rec.finalize(new AbortController().signal, rawOutputCutoff(cutoff))
     assert.ok(record, 'expected a record')
     return record
   }
@@ -1035,13 +1036,16 @@ describe('raw-output', () => {
       secrets: [],
     })
     assert.strictEqual(
-      await unstarted.finalize(new AbortController().signal, performance.now() + 1000),
+      await unstarted.finalize(
+        new AbortController().signal,
+        rawOutputCutoff(performance.now() + 1000),
+      ),
       undefined,
     )
     const late = recorder()
     line(late, claude.result)
     assert.strictEqual(
-      await late.finalize(new AbortController().signal, performance.now() - 1),
+      await late.finalize(new AbortController().signal, rawOutputCutoff(performance.now() - 1)),
       undefined,
     )
   })
@@ -1058,14 +1062,17 @@ describe('raw-output', () => {
       clock += 20
       return original(...args)
     }
-    const record = await rec.finalize(new AbortController().signal, Number.MAX_SAFE_INTEGER)
+    const record = await rec.finalize(
+      new AbortController().signal,
+      rawOutputCutoff(Number.MAX_SAFE_INTEGER),
+    )
     assert.ok(record)
     assert.strictEqual(record.incomplete, true)
     assert.ok(lines(record).some((text) => /^\[raw-output: frame not inspected/.test(text)))
   })
 
   test('the sink starts finalization only after the current task, and take is bounded', async () => {
-    const sink = new RawOutputSink(performance.now() + 60_000)
+    const sink = new RawOutputSink(rawOutputCutoff(performance.now() + 60_000))
     const rec = recorder()
     line(rec, claude.result)
     let finalized = false
@@ -1082,14 +1089,14 @@ describe('raw-output', () => {
   })
 
   test('a stalled capture is given up after the wait, and discard drops it', async () => {
-    const sink = new RawOutputSink(performance.now() + 60_000)
+    const sink = new RawOutputSink(rawOutputCutoff(performance.now() + 60_000))
     const rec = recorder({ route: claudeVmRoute(() => new Promise(() => {})) })
     line(rec, claude.result)
     sink.collect(rec)
     const started = performance.now()
     assert.strictEqual(await sink.take(100), undefined)
     assert.ok(performance.now() - started < 400)
-    const dropped = new RawOutputSink(performance.now() + 60_000)
+    const dropped = new RawOutputSink(rawOutputCutoff(performance.now() + 60_000))
     const other = recorder()
     line(other, claude.result)
     dropped.collect(other)
@@ -1165,7 +1172,7 @@ describe('raw-output', () => {
   test('a record that arrives after the cutoff is dropped', async (t) => {
     let clock = 0
     useClock(t, { ...systemClock, now: () => clock })
-    const sink = new RawOutputSink(100)
+    const sink = new RawOutputSink(rawOutputCutoff(100))
     const late = {
       finalize: async () => {
         clock = 150
@@ -1191,7 +1198,7 @@ describe('raw-output', () => {
       }),
     })
     const stop = new AbortController()
-    const finishing = rec.finalize(stop.signal, performance.now() + 50)
+    const finishing = rec.finalize(stop.signal, rawOutputCutoff(performance.now() + 50))
     stop.abort()
     assert.strictEqual(await finishing, undefined)
     assert.ok(given >= 0 && given <= 50)
@@ -1268,7 +1275,7 @@ describe('raw-output', () => {
   test('a record whose finalization holds the thread past the wait is dropped', async (t) => {
     let clock = 0
     useClock(t, { ...systemClock, now: () => clock })
-    const sink = new RawOutputSink(60_000)
+    const sink = new RawOutputSink(rawOutputCutoff(60_000))
     const record = await finish(recorder())
     // Finalization that held the thread for 60 ms: the record arrives before the wait's real timer
     // fires, but after the wait it was given.
@@ -1369,7 +1376,7 @@ describe('raw-output', () => {
   })
 
   test('a long run of token starts with no token in it is scanned within the capture wait', async () => {
-    const sink = new RawOutputSink(performance.now() + 60_000)
+    const sink = new RawOutputSink(rawOutputCutoff(performance.now() + 60_000))
     const rec = recorder()
     // Under the tool-string limit, so the text is scanned rather than kept as a size.
     line(rec, toolResult('-eyJ'.repeat(60_000)))
@@ -1394,7 +1401,7 @@ describe('raw-output', () => {
   })
 
   test('finalizing dense frames yields to the capture wait within a slice', async () => {
-    const sink = new RawOutputSink(performance.now() + 60_000)
+    const sink = new RawOutputSink(rawOutputCutoff(performance.now() + 60_000))
     const rec = recorder()
     const dense = JSON.stringify(
       Array.from({ length: 900 }, (_, i) => ({ k: i, v: `value ${i}`, n: [i, { m: 'x' }] })),
@@ -1536,7 +1543,7 @@ describe('raw-output', () => {
   })
 
   test('collecting a recorder starts no work until the record is taken', async () => {
-    const sink = new RawOutputSink(performance.now() + 60_000)
+    const sink = new RawOutputSink(rawOutputCutoff(performance.now() + 60_000))
     const rec = recorder()
     line(rec, claude.result)
     let finalized = false
@@ -1563,7 +1570,7 @@ describe('raw-output', () => {
   })
 
   test('a sink hands over at most one record, and a discard releases its recorder', async () => {
-    const sink = new RawOutputSink(performance.now() + 60_000)
+    const sink = new RawOutputSink(rawOutputCutoff(performance.now() + 60_000))
     const rec = recorder()
     line(rec, claude.result)
     sink.collect(rec)
@@ -1573,7 +1580,7 @@ describe('raw-output', () => {
     sink.collect(rec)
     assert.strictEqual(await sink.take(), undefined)
 
-    const dropped = new RawOutputSink(performance.now() + 60_000)
+    const dropped = new RawOutputSink(rawOutputCutoff(performance.now() + 60_000))
     dropped.collect(rec)
     dropped.discard()
     assert.strictEqual((dropped as unknown as { recorder?: unknown }).recorder, undefined)
@@ -1648,13 +1655,13 @@ describe('raw-output', () => {
   test('nothing is kept once the capture cutoff has passed; it is only counted', async (t) => {
     let clock = 0
     useClock(t, { ...systemClock, now: () => clock })
-    const rec = recorder({ cutoff: 100 })
+    const rec = recorder({ cutoff: rawOutputCutoff(100) })
     line(rec, sized(200, 1))
     err(rec, 'kept before the cutoff\n')
     clock = 100
     line(rec, sized(200, 2))
     err(rec, 'after the cutoff\n')
-    const record = await rec.finalize(new AbortController().signal, 1_000)
+    const record = await rec.finalize(new AbortController().signal, rawOutputCutoff(1_000))
     assert.ok(record)
     assert.deepEqual(
       lines(record)
@@ -1769,13 +1776,13 @@ describe('raw-output', () => {
       { provider: 'claude', authentication: 'api_key', model: 'm' },
       { HOME },
       { variable: 'INTAKE_TOOL_CAPABILITY', value: CANARY.capability },
-      50,
+      rawOutputCutoff(50),
     )
     rec.providerStarted()
     line(rec, sized(200, 1))
     clock = 50
     line(rec, sized(200, 2))
-    const record = await rec.finalize(new AbortController().signal, 1_000)
+    const record = await rec.finalize(new AbortController().signal, rawOutputCutoff(1_000))
     assert.ok(record)
     assert.strictEqual(record.stdout.lines_omitted, 1)
   })

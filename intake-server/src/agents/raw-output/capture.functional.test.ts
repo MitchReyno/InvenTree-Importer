@@ -19,7 +19,12 @@ import {
   type ChildLimits,
 } from '#/agents/child.ts'
 import { NativeSessionError } from '#/agents/failures/failure-model.ts'
-import { RawOutputRecorder, RawOutputSink, type ChildOutputTap } from './raw-output.ts'
+import {
+  rawOutputCutoff,
+  RawOutputRecorder,
+  RawOutputSink,
+  type ChildOutputTap,
+} from './raw-output.ts'
 import {
   runClaudeSession,
   runCodexSession,
@@ -73,7 +78,10 @@ describe('raw-output-capture', () => {
     } finally {
       await child.close()
     }
-    const record = await rec.finalize(new AbortController().signal, performance.now() + 60_000)
+    const record = await rec.finalize(
+      new AbortController().signal,
+      rawOutputCutoff(performance.now() + 60_000),
+    )
     return { error, record }
   }
 
@@ -264,7 +272,10 @@ describe('raw-output-capture', () => {
       await child.close()
     }
     assert.strictEqual(codeOf(error), 'agent_memory_exhausted')
-    const record = await rec.finalize(new AbortController().signal, performance.now() + 60_000)
+    const record = await rec.finalize(
+      new AbortController().signal,
+      rawOutputCutoff(performance.now() + 60_000),
+    )
     assert.strictEqual(JSON.parse(record!.stdout.text.split('\n')[0]!).text, 'before')
   })
 
@@ -482,7 +493,7 @@ describe('raw-output-capture', () => {
     test(`a ${provider} API-key turn returns a redacted record on success`, async (t) => {
       const h = await harness(t)
       await h.useMode('raw-output-canary')
-      const sink = new RawOutputSink(performance.now() + 60_000)
+      const sink = new RawOutputSink(rawOutputCutoff(performance.now() + 60_000))
       const run = provider === 'claude' ? runClaudeSession : runCodexSession
       await run(
         h.host,
@@ -514,7 +525,7 @@ describe('raw-output-capture', () => {
   test('a host subscription turn keeps totals only', async (t) => {
     const h = await harness(t)
     await h.useMode('raw-output-canary')
-    const sink = new RawOutputSink(performance.now() + 60_000)
+    const sink = new RawOutputSink(rawOutputCutoff(performance.now() + 60_000))
     await runClaudeSession(
       h.host,
       selection('claude', 'subscription'),
@@ -533,7 +544,7 @@ describe('raw-output-capture', () => {
   test('a failed turn keeps its error and its record', async (t) => {
     const h = await harness(t)
     await h.useMode('claude-api-error')
-    const sink = new RawOutputSink(performance.now() + 60_000)
+    const sink = new RawOutputSink(rawOutputCutoff(performance.now() + 60_000))
     const error = await settle(
       runClaudeSession(
         h.host,
@@ -553,7 +564,7 @@ describe('raw-output-capture', () => {
   test('an adapter refusal of a well-formed frame keeps that frame', async (t) => {
     const h = await harness(t)
     await h.useMode('deferred-call')
-    const sink = new RawOutputSink(performance.now() + 60_000)
+    const sink = new RawOutputSink(rawOutputCutoff(performance.now() + 60_000))
     const error = await settle(
       runClaudeSession(
         h.host,
@@ -573,7 +584,7 @@ describe('raw-output-capture', () => {
   test('a host callback rejection after output keeps its error, and the sink its record', async (t) => {
     const h = await harness(t)
     await h.useMode('normal')
-    const sink = new RawOutputSink(performance.now() + 60_000)
+    const sink = new RawOutputSink(rawOutputCutoff(performance.now() + 60_000))
     const turn = sessionTurn(h, {
       onStarted: async () => {
         throw new Error('callback_failed')
@@ -596,7 +607,7 @@ describe('raw-output-capture', () => {
       claudeExecutable: join(h.root, 'missing'),
       codexExecutable: join(h.root, 'missing'),
     }
-    const claudeSink = new RawOutputSink(performance.now() + 60_000)
+    const claudeSink = new RawOutputSink(rawOutputCutoff(performance.now() + 60_000))
     const claudeError = await settle(
       runClaudeSession(
         host,
@@ -610,7 +621,7 @@ describe('raw-output-capture', () => {
     )
     assert.strictEqual(codeOf(claudeError), 'agent_version_unavailable')
     assert.strictEqual(await claudeSink.take(), undefined)
-    const codexSink = new RawOutputSink(performance.now() + 60_000)
+    const codexSink = new RawOutputSink(rawOutputCutoff(performance.now() + 60_000))
     const codexError = await settle(
       runCodexSession(
         host,
@@ -637,7 +648,7 @@ describe('raw-output-capture', () => {
     await chmod(stderrOnly, 0o755)
     const run = async (executable: string) => {
       const host = { ...h.host, codexExecutable: executable, guestCodexSubscription: true }
-      const sink = new RawOutputSink(performance.now() + 60_000)
+      const sink = new RawOutputSink(rawOutputCutoff(performance.now() + 60_000))
       const error = await settle(
         runCodexSession(
           host,
@@ -665,7 +676,7 @@ describe('raw-output-capture', () => {
   test('a host turn that completes past its capture cutoff has no record', async (t) => {
     const h = await harness(t)
     await h.useMode('normal')
-    const sink = new RawOutputSink(performance.now() - 1)
+    const sink = new RawOutputSink(rawOutputCutoff(performance.now() - 1))
     await runClaudeSession(
       h.host,
       selection('claude', 'api_key'),
@@ -726,7 +737,7 @@ describe('raw-output-capture', () => {
         guestClaudeToken: 'sk-ant-oat01-fifoCanaryToken0123456789',
         claudeTokenDirectory: store,
       }
-      const sink = new RawOutputSink(performance.now() + 60_000)
+      const sink = new RawOutputSink(rawOutputCutoff(performance.now() + 60_000))
       const error = await settle(
         runClaudeSession(
           host,
@@ -801,7 +812,10 @@ describe('raw-output-capture', () => {
     await child.next()
     await new Promise((resolve) => setTimeout(resolve, 200))
     await child.close()
-    const record = await rec.finalize(new AbortController().signal, performance.now() + 60_000)
+    const record = await rec.finalize(
+      new AbortController().signal,
+      rawOutputCutoff(performance.now() + 60_000),
+    )
     // `t=` and the half secret form one unbroken token, cut whole.
     assert.ok(!record!.stderr.text.includes(secret.slice(0, 12)))
     assert.match(record!.stderr.text, /^\[raw-output: cut: 17 bytes\]$/)
@@ -816,7 +830,7 @@ describe('raw-output-capture', () => {
         guestClaudeToken: 'sk-ant-oat01-throwingStoreCanary0123456789',
         claudeTokenDirectory: join(h.root, 'no-store'),
       }
-      const sink = new RawOutputSink(performance.now() + 60_000)
+      const sink = new RawOutputSink(rawOutputCutoff(performance.now() + 60_000))
       const error = await settle(
         runClaudeSession(
           host,

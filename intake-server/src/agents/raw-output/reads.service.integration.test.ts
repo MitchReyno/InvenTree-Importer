@@ -13,7 +13,7 @@ import { lotSession } from '#test/support/sessions.ts'
 import { runSessionTurn, type SessionRunnerDeps } from '#/agents/session/session-runner.service.ts'
 import { NativeSessionError } from '#/agents/failures/failure-model.ts'
 import { readRawOutputList, readRawOutputTurn } from './reads.service.ts'
-import { RawOutputRecorder } from './raw-output.ts'
+import { rawOutputCutoff, RawOutputRecorder } from './raw-output.ts'
 import { retainRawOutput } from './storage.service.ts'
 import { retainedSince } from './raw-output.repository.ts'
 
@@ -343,7 +343,10 @@ describe('raw-output-reads', () => {
     const line = Buffer.from(JSON.stringify(frame))
     recorder.stdoutChunk(line.length + 1)
     recorder.stdoutLine(line, frame)
-    const capture = await recorder.finalize(new AbortController().signal, performance.now() + 5_000)
+    const capture = await recorder.finalize(
+      new AbortController().signal,
+      rawOutputCutoff(performance.now() + 5_000),
+    )
     assert.ok(capture)
     const stored = await retainRawOutput(fixture.runner.pool, {
       attemptId: attempt,

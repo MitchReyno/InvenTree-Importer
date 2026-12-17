@@ -1,4 +1,4 @@
-import { clock } from '#/time/clock.ts'
+import { clock, timeoutSignal } from '#/time/clock.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
 import { safeGuestOutput } from '#/agents/guest-credential-output.ts'
 import { spawn } from 'node:child_process'
@@ -329,78 +329,83 @@ export function keyRunner(
       throw new Error('invalid_credential_command')
     }
     const base = { provider, kind: 'key' } as const
-    const signal = AbortSignal.timeout(CREDENTIAL_COMMAND_BUDGET_MS[provider] - 3000)
-    if (command.action === 'list') {
-      const list = await store.list('secret')
-      const versions = list.versions.map(
-        ({ version_id, created_at, checked, model_count, owner_id }) => ({
-          version_id,
-          age_ms: Math.max(0, clock.epochMs() - Date.parse(created_at)),
-          checked,
-          model_count,
-          owner_id,
-        }),
-      )
-      return { ...base, outcome: 'versions', default: defaultOf(list), versions }
-    }
-    if (command.action === 'check') {
-      let prepared: string | undefined
-      try {
-        const { count } = await models(provider, command.key, fetcher, signal)
-        let checked_at = ''
-        const version_id = await store.createSecret({
-          kind: 'key',
-          secret: command.key,
-          checked: 'provider',
-          modelCount: count,
-          ownerId: command.owner_id,
-          prepareCheck: async (id) => {
-            prepared = checks(store, id)
-            await mkdir(prepared, { recursive: true, mode: 0o700 })
-            await replaceDurably(join(prepared, OWNER_FILE), command.owner_id)
-            checked_at = await record(store, id, 'accepted', await checkOrder(prepared))
-            // The result syncs its own directory. Persist the new ID in its parent too.
-            await syncDirectory(join(store.directory, 'checks'))
-          },
-        })
-        return {
-          ...base,
-          outcome: 'held',
-          version_id,
-          model_count: count,
-          checked_at,
-          checked: 'provider',
-        }
-      } catch (error) {
-        if (prepared) {
-          await rm(prepared, { recursive: true, force: true })
-        }
-        if (error instanceof VersionLimitError) {
-          return { ...base, outcome: 'version_limit' }
-        }
-        return failure(error) === 'refused'
-          ? { ...base, outcome: 'refused' }
-          : { provider, outcome: 'unavailable' }
+    const timeout = timeoutSignal(CREDENTIAL_COMMAND_BUDGET_MS[provider] - 3000)
+    const signal = timeout.signal
+    try {
+      if (command.action === 'list') {
+        const list = await store.list('secret')
+        const versions = list.versions.map(
+          ({ version_id, created_at, checked, model_count, owner_id }) => ({
+            version_id,
+            age_ms: Math.max(0, clock.epochMs() - Date.parse(created_at)),
+            checked,
+            model_count,
+            owner_id,
+          }),
+        )
+        return { ...base, outcome: 'versions', default: defaultOf(list), versions }
       }
-    }
-    const { version_id } = command
-    if (command.action === 'delete') {
-      const outcome = await deleteKey(store, keeper, version_id, command.owner_id)
-      if (outcome !== 'deleted') {
-        return { ...base, outcome }
-      }
-      return { ...base, outcome, version_id }
-    }
-    if (command.action === 'recheck') {
-      try {
-        await checkedModels(provider, store, version_id, fetcher, signal)
-      } catch (error) {
-        if (!(error instanceof CatalogReadError)) {
-          throw error
+      if (command.action === 'check') {
+        let prepared: string | undefined
+        try {
+          const { count } = await models(provider, command.key, fetcher, signal)
+          let checked_at = ''
+          const version_id = await store.createSecret({
+            kind: 'key',
+            secret: command.key,
+            checked: 'provider',
+            modelCount: count,
+            ownerId: command.owner_id,
+            prepareCheck: async (id) => {
+              prepared = checks(store, id)
+              await mkdir(prepared, { recursive: true, mode: 0o700 })
+              await replaceDurably(join(prepared, OWNER_FILE), command.owner_id)
+              checked_at = await record(store, id, 'accepted', await checkOrder(prepared))
+              // The result syncs its own directory. Persist the new ID in its parent too.
+              await syncDirectory(join(store.directory, 'checks'))
+            },
+          })
+          return {
+            ...base,
+            outcome: 'held',
+            version_id,
+            model_count: count,
+            checked_at,
+            checked: 'provider',
+          }
+        } catch (error) {
+          if (prepared) {
+            await rm(prepared, { recursive: true, force: true })
+          }
+          if (error instanceof VersionLimitError) {
+            return { ...base, outcome: 'version_limit' }
+          }
+          return failure(error) === 'refused'
+            ? { ...base, outcome: 'refused' }
+            : { provider, outcome: 'unavailable' }
         }
       }
+      const { version_id } = command
+      if (command.action === 'delete') {
+        const outcome = await deleteKey(store, keeper, version_id, command.owner_id)
+        if (outcome !== 'deleted') {
+          return { ...base, outcome }
+        }
+        return { ...base, outcome, version_id }
+      }
+      if (command.action === 'recheck') {
+        try {
+          await checkedModels(provider, store, version_id, fetcher, signal)
+        } catch (error) {
+          if (!(error instanceof CatalogReadError)) {
+            throw error
+          }
+        }
+      }
+      return await status(provider, store, version_id)
+    } finally {
+      timeout.cancel()
     }
-    return status(provider, store, version_id)
   }
 }
 

@@ -354,3 +354,55 @@
   1. Important (`provider-status-channel.ts:415`): `exchange()` checked `clock.now() >= localDeadline` before `sign(binding, 'request', request)` instead of immediately before `client.query('SELECT pg_notify(...)')`. Moved `sign(...)` before the monotonic check so no synchronous work sits between the pre-send guard and `client.query()`.
   2. Minor (`credential-command-channel.test.ts:476,517`): fractional-budget and wall-rollback tests stubbed Codex `status` responses with Claude-only `outcome: 'stale'`. Switched both to valid Codex bridge `outcome: 'service_unavailable'`.
 - **Convergence note:** Rounds 1–3 each found one micro-deadline-ordering case in `provider-status-channel.ts` (0 findings in the other 16 files); all 3 are fixed and escalated to Mitch per the non-convergence rule.
+
+## PR-E implementation notes
+
+### Departures from the plan
+
+- **PR-E lands after PR-F.** Mitch asked for the speedups first, so PR-F ([#992](https://github.com/MitchReyno/InvenTree-Importer/pull/992)) merges before this PR. Once PR-F is in, this branch merges `main` and reruns both PR-F files for the combined timing.
+- **`AgentChild.close()` loses its load-time `delay` binding.** The reap loop now uses the clock's `sleep`, which schedules with the global `setTimeout`. A test that fakes `setTimeout` while closing a child would now stall the reap. No test does: `child.lifecycle` restores real timers before each `close()`, and the drain cases fake only the drain timer.
+- **6.6 (real-VM smoke run):** see the PR body.
+
+### PR-E pre-review impact check & adversarial pass
+
+- **Readers and siblings.**
+  - `RawOutputCutoff` is now required by every reader of the capture cutoff: the sink, the recorder, `sessionRawOutputRecorder`, `turnRecorder`, the trailer source and wait, `remainingMs` and `receivedCutoff`. The typecheck refuses a plain number.
+  - The worker passes `workDeadline` to both bridge calls.
+  - `LaneOffers.holdUntil` is read only by `next()`. It starts `undefined`, because a monotonic reading can be below the old `0` default.
+  - In `coordinator.ts`, `lane-offers.ts`, `turns/*.ts`, `tool-client.ts` and `raw-output-trailer.ts`, the only wall-clock reads left are the status view's age (`bridgeStatus(…, clock.epochMs())`) and `checked_at`.
+- **Timers, one by one:**
+  - Each `clearTimeout` became the cancel returned by `clock.after` or `timeoutSignal`, with the same ref or unref. The unref'd ones are the drain wake, the trailer expiry, the startup hold bound, the token reader, the started-idle close, the release hold, the status cleanup and every `timeoutSignal`.
+  - The login poll uses `every`, which handles a stop made inside its own tick: a cancel that abandons the login stops the poll there.
+  - `timeoutSignal.cancel()` only clears the timer. Every path that cancels it has either already settled its read or has an already-aborted signal.
+- **Coordinator outcomes (6.3):**
+  - Credential commands return `service_unavailable` when they expire before the send starts. After delivery has been attempted, they return `timeout` or `lost`.
+  - Every early return after a peer is taken puts the peer back and decrements its borrow count exactly once.
+  - `beginObservation` only takes an order number, so skipping its callback leaves nothing behind.
+  - `armDeadline` fires synchronously when already past. Each caller checks the deadline first or only aborts or resolves in its callback.
+  - `sharedRead` bounds each caller by its own `endsAt` without cancelling the shared read. A later caller with a longer budget still receives the first caller's result. That predates this change.
+- **Event order.** Ordering cases are covered by `coordinator.deadlines.functional.test.ts` with `stepNow()`: between the channel's calculation and bridge entry, during peer acquisition, during a deferred socket write, and after the send.
+- **Mutations, each restored from a backup:**
+  - `close()` deadline and force point moved back onto `epochMs`: `reap force-kill point and final deadline ignore forward and backward wall-clock jumps` fails.
+  - `within_ms` changed from `Math.floor` to `Math.round` at both senders: the round-down test fails.
+
+### PR-E verification (on `eca18c7a2`, before merging PR-F)
+
+- `node intake-server/scripts/build-guest.cjs`: exit 0.
+
+- Unit (`property`, `raw-output`, `codex-login`, `shared-vm-startup`): 4 files, 140 of 140.
+
+- Database and process files: all pass in 55 s.
+
+  | File                          | Cases |
+  | ----------------------------- | ----- |
+  | `child-differential`          | 7     |
+  | `child.lifecycle`             | 37    |
+  | `capture`                     | 35    |
+  | `shared-vm-provider-status`   | 30    |
+  | `shared-vm-raw-output`        | 31    |
+  | `coordinator.deadlines`       | 4     |
+  | `reads.service` (integration) | 17    |
+
+- `main`'s `concurrent-relay-turns` (287 s) and `stale-slots` (277 s) pass on this code.
+
+- `pnpm typecheck:intake`, `pnpm lint:readability`, `pnpm lint:tests`, `pnpm format:check`, and `pnpm test:tooling` (56 of 56) passed.
