@@ -19,6 +19,7 @@ export type ModelChoice = { provider: AgentProviderId; model: string }
  * What a model picker's menu holds. Notes say how the list stands and pick nothing; reading the
  * list again and the older group's toggle act within the menu. Those two hold only what names
  * them, and say what they do from `MenuLive`, so the menu keeps its place on one when it acts.
+ * The rule: a row that acts in the menu stays in it, as the same object, while the menu is open.
  */
 export type ModelOption =
   | { kind: 'default'; label: string }
@@ -180,6 +181,8 @@ type GroupInput = {
   /** The current choice, when it is this provider's. */
   chosen: ModelChoice | null
   olderOpen: boolean
+  /** Reading again was chosen in this open menu, so its row stays whatever the list does next. */
+  readKept: boolean
   now: number
 }
 
@@ -189,8 +192,10 @@ type GroupInput = {
  * footer to read the list again where no note offers it. While the first read runs it holds only
  * that note and the saved model.
  */
-function providerGroup({ view, query, chosen, olderOpen, now }: GroupInput) {
+function providerGroup({ view, query, chosen, olderOpen, readKept, now }: GroupInput) {
   const provider = view.provider
+  // The row the picker's place is on never leaves under it: a second Enter lands on it again.
+  const keptRead: ModelOption[] = readKept ? [{ kind: 'read', provider }] : []
 
   const found = (model: AgentCatalogModelDto) =>
     !query ||
@@ -211,7 +216,7 @@ function providerGroup({ view, query, chosen, olderOpen, now }: GroupInput) {
       text: `Reading ${PROVIDER_LABEL[provider]}’s models…`,
     }
     const saved = chosen?.model && (!query || matches(chosen.model, query))
-    return saved ? [reading, chosenOption(view, chosen)] : [reading]
+    return saved ? [reading, chosenOption(view, chosen), ...keptRead] : [reading, ...keptRead]
   }
 
   const current = view.models.filter((model) => !model.older && found(model))
@@ -229,9 +234,12 @@ function providerGroup({ view, query, chosen, olderOpen, now }: GroupInput) {
 
   // How the list stands, and Try again, stay in view whatever the search matches.
   const notes = stateNotes(view, now)
-  // The footer ends the whole list; a search shows only what it matches.
-  if (notesOfferRead(view) || query) {
+  if (notesOfferRead(view)) {
     return [...notes, ...options]
+  }
+  // The footer ends the whole list; a search shows only what it matches.
+  if (query) {
+    return [...notes, ...options, ...keptRead]
   }
 
   return [...notes, ...options, { kind: 'read', provider } satisfies ModelOption]
@@ -280,6 +288,8 @@ export type MenuInput = {
   fallback?: string
   query: string
   olderOpen: Record<AgentProviderId, boolean>
+  /** The providers whose read row was acted on while this menu has been open. */
+  readKept: Record<AgentProviderId, boolean>
   now: number
 }
 
@@ -295,6 +305,7 @@ export function modelMenu({
   fallback,
   query,
   olderOpen,
+  readKept,
   now,
 }: MenuInput): ModelOptions {
   const list: ModelOptions = []
@@ -315,6 +326,7 @@ export function modelMenu({
       query,
       chosen: value?.provider === provider ? value : null,
       olderOpen: olderOpen[provider],
+      readKept: readKept[provider],
       now,
     })
     if (options.length > 0) {
@@ -334,6 +346,8 @@ export function modelMenu({
 }
 
 const keptOptions = new Map<string, ModelOption>()
+/** Past this the map starts over; a menu open then loses its place once, as react-select would. */
+const KEPT_OPTIONS = 500
 
 /**
  * The one object for an option of this content. A menu rebuilt around an option, as when a read
@@ -348,6 +362,9 @@ function kept(option: ModelOption) {
   const same = keptOptions.get(key)
   if (same) {
     return same
+  }
+  if (keptOptions.size >= KEPT_OPTIONS) {
+    keptOptions.clear()
   }
   keptOptions.set(key, option)
 

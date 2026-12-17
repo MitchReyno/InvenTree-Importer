@@ -47,7 +47,7 @@ export const CATALOG_FAILURES = [
  * `current`: the list was read under the current sign-in. `reading`: a read is requested or
  * running. `failed`: the last read failed; the list is the last good one. `stale_sign_in`: the
  * list is from an earlier sign-in, so nothing should be warned about from it, and it stays so
- * through a reread: `reading` on the provider's answer says whether one runs. `not_listed`: the
+ * through a reread: `read_underway` on the provider's answer says whether one runs. `not_listed`: the
  * last read found the provider lists no models for this sign-in, and `models` is the built-in
  * list. `never_read`: no list is stored, and `models` is the built-in list.
  */
@@ -65,8 +65,11 @@ const nullableTime = Type.Union([time, Type.Null()])
 
 export const AgentProviderCatalog = object({
   state: Type.Union(CATALOG_STATES.map((state) => Type.Literal(state))),
-  /** A read is requested or running, whatever `state` says of the list shown. */
-  reading: Type.Boolean(),
+  /**
+   * A read is requested or running, whatever `state` says of the list shown. Read level 3; a
+   * server from before it leaves it out, and then only `state: reading` says a read runs.
+   */
+  read_underway: Type.Optional(Type.Boolean()),
   /** The provider's current authentication, which the list belongs to. */
   authentication: AgentSelection.properties.authentication,
   /** Where the stored list came from: the pinned CLI or the provider's models API. */

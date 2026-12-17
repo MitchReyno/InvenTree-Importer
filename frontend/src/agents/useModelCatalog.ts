@@ -9,7 +9,7 @@ import type {
 } from '@invimport/contracts'
 import { useServerScope } from '#/context'
 import { serverQueryKey } from '#/queries/scope'
-import { catalogBusy, catalogViews } from './model-catalog'
+import { catalogBusy, catalogViews, readUnderway } from './model-catalog'
 
 /** How often the list is read while a read runs or it is from an earlier sign-in, at first. */
 export const CATALOG_SETTLING_POLL_MS = 1000
@@ -45,7 +45,7 @@ function withSchedule(catalog: AgentModelCatalogDto, previous: CatalogRead | und
   const now = Date.now()
 
   const since = (provider: AgentProviderId) =>
-    catalog[provider].reading ? (previous?.readingSince[provider] ?? now) : null
+    readUnderway(catalog[provider]) ? (previous?.readingSince[provider] ?? now) : null
 
   const readingSince = { claude: since('claude'), codex: since('codex') }
   if (!catalogBusy(catalog)) {
@@ -82,7 +82,7 @@ function markedStale(
   const state = listed.builtin ? 'reading' : 'stale_sign_in'
 
   // The save asked for the read with the mark, as `refreshModelCatalog` does on the server.
-  return { ...catalog, [provider]: { ...listed, state, reading: true } }
+  return { ...catalog, [provider]: { ...listed, state, read_underway: true } }
 }
 
 type Authentication = AgentSelectionDto['authentication']
@@ -172,9 +172,10 @@ export function useModelCatalog(
       return
     }
     markAsked(provider, true)
-    setAskedAt((at) => ({ ...at, [provider]: Date.now() }))
     try {
       await client?.refreshModelCatalog?.({ provider })
+      // Only a read the server took starts the 10 s over.
+      setAskedAt((at) => ({ ...at, [provider]: Date.now() }))
     } catch {
       // TODO(#1015): the refusal is not said beside the action.
       // The list's own schedule reads it again; the card keeps showing the last read.

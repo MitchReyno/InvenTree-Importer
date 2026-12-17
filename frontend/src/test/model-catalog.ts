@@ -63,7 +63,7 @@ export const READ_AT = '2026-11-26T09:12:00+11:00'
 
 /**
  * A provider's list read from its CLI in the agent VM, current unless a test says otherwise.
- * `reading` follows the state unless given, as `providerCatalog` in the server's
+ * `read_underway` follows the state unless given, as `providerCatalog` in the server's
  * `model-catalog/api.service.ts` answers: a `reading` list is being read, and only a list from an
  * earlier sign-in keeps another state while it is.
  */
@@ -73,7 +73,7 @@ export function providerCatalog(
 ): AgentProviderCatalogDto {
   return {
     state: 'current',
-    reading: fields.state === 'reading',
+    read_underway: fields.state === 'reading',
     authentication: 'subscription',
     source: 'cli',
     read_in: 'vm',
@@ -98,7 +98,8 @@ export function builtinCatalog(
     read_in: null,
     cli_version: null,
     read_at: null,
-    attempted_at: null,
+    // A failure is answered only with its attempt's time (`lastAttemptFailed` on the server).
+    attempted_at: fields.failure ? READ_AT : null,
     builtin: true,
     ...fields,
   })

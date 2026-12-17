@@ -7,7 +7,12 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { BUILT_IN_MODEL_CATALOG, type AgentCatalogModelDto } from '@invimport/contracts'
+import {
+  BUILT_IN_MODEL_CATALOG,
+  READ_LEVEL_HEADER,
+  type AgentCatalogModelDto,
+} from '@invimport/contracts'
+import { clientLevel } from '#test/support/client-level.ts'
 import { ownedResources, settlesWithin } from '@invimport/test-kit/owned'
 import { processingFixture } from '#test/support/processing.ts'
 import { singleProvider } from '#test/support/agent-settings.ts'
@@ -216,7 +221,7 @@ describe('model-catalog', () => {
     const answer = await readModelCatalog(fixture.api.pool, fixture.config)
     assert.deepEqual(answer.claude, {
       state: 'current',
-      reading: false,
+      read_underway: false,
       authentication: 'subscription',
       source: 'cli',
       read_in: 'vm',
@@ -859,7 +864,7 @@ describe('model-catalog', () => {
     const failed = await readModelCatalog(fixture.api.pool, fixture.config)
     assert.strictEqual(failed.claude.state, 'stale_sign_in')
     // The reread ended, so nothing runs: the list may be read again.
-    assert.strictEqual(failed.claude.reading, false)
+    assert.strictEqual(failed.claude.read_underway, false)
     assert.deepEqual(failed.claude.models, [opus])
     assert.strictEqual((await claudeRow(fixture))?.staleSignIn, true)
 
@@ -1035,7 +1040,17 @@ describe('model-catalog', () => {
       stale_sign_in: true,
     })
     const reading = await fixture.http('/agents/models')
-    assert.strictEqual((reading.value as { codex: { state: string } }).codex.state, 'reading')
+    type Read = { codex: { state: string; read_underway?: boolean } }
+    assert.strictEqual((reading.value as Read).codex.state, 'reading')
+    assert.strictEqual((reading.value as Read).codex.read_underway, true)
+    // A tab from before read level 3 refuses a field it doesn't know, so it gets none.
+    const older = await fixture.http('/agents/models', undefined, undefined, {
+      ...clientLevel,
+      [READ_LEVEL_HEADER]: '2',
+    })
+    assert.strictEqual(older.status, 200)
+    assert.strictEqual((older.value as Read).codex.state, 'reading')
+    assert.ok(!('read_underway' in (older.value as Read).codex))
     const refused = await fixture.http('/agents/models/refresh', { provider: 'codex', token: 'x' })
     assert.strictEqual(refused.status, 400)
   })

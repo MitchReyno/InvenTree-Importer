@@ -335,11 +335,23 @@ The operator SHALL be able to start a read of a provider's model list from the i
 - **WHEN** the operator opens the model row's info popover or the open list
 - **THEN** the catalogue says a read runs apart from the state of the list shown, the action says Reading… and starts no read, and once that read fails it says Try again
 
+#### Scenario: A tab left open across the update
+
+- **GIVEN** a tab loaded before the catalogue said whether a read runs
+- **WHEN** it reads the catalogue from the updated server
+- **THEN** the answer leaves that out, as the tab's read level asks, and the tab reads it as before
+
 #### Scenario: Enter pressed twice
 
 - **GIVEN** a step's open model list with a model chosen, and the keyboard's place on Read again
 - **WHEN** the operator presses Enter twice
 - **THEN** one read starts, the place stays on the action, and the chosen model and the Save bar are unchanged
+
+#### Scenario: The action's row would leave the list
+
+- **GIVEN** the keyboard's place on Try again in a built-in list, or in a search of a list whose read failed
+- **WHEN** the operator presses Enter, the read starts, and Enter is pressed again
+- **THEN** the action's row is still in the list saying Reading…, the place is on it, and nothing is chosen
 
 ## MODIFIED Requirements
 

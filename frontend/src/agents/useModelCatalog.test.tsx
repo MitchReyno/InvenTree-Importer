@@ -26,7 +26,7 @@ afterEach(() => {
 
 // A list marked as from an earlier sign-in has a read asked for with the mark.
 const stale = modelCatalog({
-  claude: providerCatalog(CLAUDE_MODELS, { state: 'stale_sign_in', reading: true }),
+  claude: providerCatalog(CLAUDE_MODELS, { state: 'stale_sign_in', read_underway: true }),
 })
 const reading = modelCatalog({ claude: providerCatalog(CLAUDE_MODELS, { state: 'reading' }) })
 
@@ -302,4 +302,19 @@ test('a list from an earlier sign-in is busy for as long as the server says its 
     reading: false,
     readFailed: true,
   })
+})
+
+test('a start-over the server refused leaves the first read overdue', async () => {
+  const first = modelCatalog({
+    codex: builtinCatalog([...BUILT_IN_MODEL_CATALOG.codex], { state: 'reading' }),
+  })
+  const client = source(first)
+  client.refreshModelCatalog.mockRejectedValue(new Error('offline'))
+  const { result } = mount(client)
+  await advance(CATALOG_OVERDUE_MS)
+  expect(result.current.viewsFor().codex.overdue).toBe(true)
+
+  await act(() => result.current.refresh('codex'))
+  await advance(0)
+  expect(result.current.viewsFor().codex).toMatchObject({ asked: false, overdue: true })
 })

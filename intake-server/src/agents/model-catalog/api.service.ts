@@ -91,7 +91,7 @@ export function providerCatalog(
   const stored = notListed(row) ? null : (row?.models ?? null)
   return {
     state: catalogState(row),
-    reading: readUnderway(row),
+    read_underway: readUnderway(row),
     authentication,
     source: stored ? row!.source : null,
     read_in: stored ? row!.readIn : null,

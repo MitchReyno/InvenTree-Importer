@@ -129,7 +129,7 @@ export function registerAgents(
     scope.get(
       '/api/v1/agents/models',
       { schema: { response: { 200: schemas.AgentModelCatalog } } },
-      () => readModelCatalog(pool, config),
+      async (request) => forReadLevel(request.headers, await readModelCatalog(pool, config)),
     )
     scope.post<{ Body: AgentModelCatalogRefreshDto }>(
       '/api/v1/agents/models/refresh',

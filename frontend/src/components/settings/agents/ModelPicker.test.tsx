@@ -393,13 +393,23 @@ test('a search shows only what it matches, without the footer', async () => {
   expect(screen.getByText('No models match')).toBeVisible()
 })
 
+type Asking = {
+  onChange: Props['onChange']
+  onRead: () => void
+  /** The catalogue before the read is asked for, and the one the server answers once it is. */
+  first?: AgentModelCatalogDto
+  then?: AgentModelCatalogDto
+}
+
 /** A picker whose Read again marks the read as asked for, as the page's catalogue does. */
-function AskingPicker({ onChange, onRead }: { onChange: Props['onChange']; onRead: () => void }) {
+function AskingPicker({ onChange, onRead, first = modelCatalog(), then }: Asking) {
   const [asked, setAsked] = useState(false)
+  // With `then`, the server's answer has landed and this browser's own request is settled.
   const reads = {
-    asked: { claude: asked, codex: false },
+    asked: { claude: asked && !then, codex: false },
     overdue: { claude: false, codex: false },
   }
+  const catalog = asked && then ? then : first
 
   return (
     <ModelPicker
@@ -408,7 +418,7 @@ function AskingPicker({ onChange, onRead }: { onChange: Props['onChange']; onRea
       selectable={{ claude: true, codex: true }}
       value={{ provider: 'claude', model: 'claude-opus-5-5' }}
       fallback="Default · Claude Opus 5.5"
-      catalogs={catalogViews(modelCatalog(), true, undefined, reads)}
+      catalogs={catalogViews(catalog, true, undefined, reads)}
       onChange={onChange}
       onReadAgain={() => {
         onRead()
@@ -456,4 +466,87 @@ test('Enter pressed twice on the older models toggle opens and closes it, and ch
   await user.keyboard('{Enter}')
   expect(activeOption(input)).toBe('Older models (5)')
   expect(onChange).not.toHaveBeenCalled()
+})
+
+test('Enter pressed twice on Try again over a built-in list reads once, though the first read then shows no list', async () => {
+  const user = userEvent.setup()
+  const onChange = vi.fn()
+  const onRead = vi.fn()
+  const builtin = builtinCatalog([...BUILT_IN_MODEL_CATALOG.claude])
+  render(
+    <AskingPicker
+      onChange={onChange}
+      onRead={onRead}
+      first={modelCatalog({ claude: builtin })}
+      // As the server answers once the read is asked for: `reading`, still the built-in list.
+      then={modelCatalog({ claude: { ...builtin, state: 'reading', read_underway: true } })}
+    />,
+  )
+  const input = screen.getByRole('combobox', { name: 'Research model' })
+  await user.click(input)
+  while (activeOption(input) !== 'Try again') {
+    await user.keyboard('{ArrowDown}')
+  }
+
+  await user.keyboard('{Enter}')
+  expect(onRead).toHaveBeenCalledOnce()
+  // The group now holds only "Reading Claude’s models…" and the saved model; the row stays.
+  expect(optionNames()).toContain('Reading Claude’s models…')
+  expect(activeOption(input)).toBe('Reading…')
+  await user.keyboard('{Enter}')
+  expect(onRead).toHaveBeenCalledOnce()
+  expect(onChange).not.toHaveBeenCalled()
+})
+
+test('Enter pressed twice on Try again during a search reads once and picks no match', async () => {
+  const user = userEvent.setup()
+  const onChange = vi.fn()
+  const onRead = vi.fn()
+  const failed = providerCatalog(CLAUDE_MODELS, { state: 'failed', failure: 'timeout' })
+  render(
+    <AskingPicker
+      onChange={onChange}
+      onRead={onRead}
+      first={modelCatalog({ claude: failed })}
+      then={modelCatalog({ claude: { ...failed, state: 'reading', read_underway: true } })}
+    />,
+  )
+  const input = screen.getByRole('combobox', { name: 'Research model' })
+  await user.type(input, 'fable')
+  await user.keyboard('{ArrowUp}')
+  // Up from the first row wraps to the last match; the action is the second row.
+  while (activeOption(input) !== 'Try again') {
+    await user.keyboard('{ArrowUp}')
+  }
+  await user.keyboard('{Enter}')
+  expect(onRead).toHaveBeenCalledOnce()
+  expect(activeOption(input)).toMatch(/Reading…$/)
+  await user.keyboard('{Enter}')
+  expect(onRead).toHaveBeenCalledOnce()
+  expect(onChange).not.toHaveBeenCalled()
+})
+
+test('a read row kept through a search leaves with the menu', async () => {
+  const user = userEvent.setup()
+  const failed = providerCatalog(CLAUDE_MODELS, { state: 'failed', failure: 'timeout' })
+  render(
+    <AskingPicker
+      onChange={vi.fn()}
+      onRead={vi.fn()}
+      first={modelCatalog({ claude: failed })}
+      then={modelCatalog()}
+    />,
+  )
+  const input = screen.getByRole('combobox', { name: 'Research model' })
+  await user.type(input, 'fable')
+
+  const readRows = () => optionNames().filter((name) => /Read again$/.test(name ?? ''))
+
+  await user.click(screen.getByRole('option', { name: 'Try again' }))
+  expect(readRows()).toHaveLength(1)
+  await user.keyboard('{Escape}')
+  await user.clear(input)
+  await user.type(input, 'fable')
+  expect(screen.getAllByRole('option').length).toBeGreaterThan(0)
+  expect(readRows()).toHaveLength(0)
 })

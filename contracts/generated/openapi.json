@@ -176738,7 +176738,6 @@
         "type": "object",
         "required": [
           "state",
-          "reading",
           "authentication",
           "source",
           "read_in",
@@ -176778,7 +176777,7 @@
               }
             ]
           },
-          "reading": {
+          "read_underway": {
             "type": "boolean"
           },
           "authentication": {
@@ -176978,7 +176977,6 @@
             "type": "object",
             "required": [
               "state",
-              "reading",
               "authentication",
               "source",
               "read_in",
@@ -177018,7 +177016,7 @@
                   }
                 ]
               },
-              "reading": {
+              "read_underway": {
                 "type": "boolean"
               },
               "authentication": {
@@ -177210,7 +177208,6 @@
             "type": "object",
             "required": [
               "state",
-              "reading",
               "authentication",
               "source",
               "read_in",
@@ -177250,7 +177247,7 @@
                   }
                 ]
               },
-              "reading": {
+              "read_underway": {
                 "type": "boolean"
               },
               "authentication": {

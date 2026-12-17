@@ -41,11 +41,11 @@ test('a list that is fine is read again; one that failed or never worked is trie
 test('a list from an earlier sign-in keeps its state through its reread: busy while that runs, tried again once it failed', () => {
   // As the server answers it: the state names the list shown, `reading` the read (`catalogState`
   // and `readUnderway` in `intake-server/src/agents/model-catalog/api.service.ts`).
-  const rereading = claude({ state: 'stale_sign_in', reading: true })
+  const rereading = claude({ state: 'stale_sign_in', read_underway: true })
   expect(listRead(rereading)).toEqual({ name: 'Read again', busy: true, warn: false })
-  const failed = claude({ state: 'stale_sign_in', reading: false, failure: 'timeout' })
+  const failed = claude({ state: 'stale_sign_in', read_underway: false, failure: 'timeout' })
   expect(listRead(failed)).toEqual({ name: 'Try again', busy: false, warn: true })
-  const retried = claude({ state: 'stale_sign_in', reading: true, failure: 'timeout' })
+  const retried = claude({ state: 'stale_sign_in', read_underway: true, failure: 'timeout' })
   expect(listRead(retried)).toEqual({ name: 'Try again', busy: true, warn: true })
 })
 
@@ -99,4 +99,14 @@ test('the list help says what is shown in place of a read that failed', () => {
   expect(catalogLine(builtin({ state: 'never_read' }), NOW)).toBe(
     'Built-in list, may be out of date',
   )
+})
+
+test('an answer from a server that does not say whether a read runs is read by its state', () => {
+  const said = (state: AgentProviderCatalogDto['state']) => {
+    const { read_underway: _unsaid, ...older } = providerCatalog(CLAUDE_MODELS, { state })
+    return catalogViews(modelCatalog({ claude: older }), true).claude
+  }
+
+  expect(listRead(said('reading')).busy).toBe(true)
+  expect(listRead(said('current')).busy).toBe(false)
 })

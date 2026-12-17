@@ -769,7 +769,7 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
 
 - [x] 19.4 Update `frontend/ARCHITECTURE.md`, run the checks above, record the demo and results in the PR description.
 
-- [x] 19.5 From review round 1: the catalogue answer says whether a read is requested or running (`reading`), apart from the list's state, so a list from an earlier sign-in offers no second read while its own runs. Contract, server answer, fixtures and the action's rule change together; no stored field is added.
+- [x] 19.5 From review round 1: the catalogue answer says whether a read is requested or running (`read_underway`), apart from the list's state, so a list from an earlier sign-in offers no second read while its own runs. It is a read level 3 field: a build that asks at a lower level gets the answer without it, and the page reads an answer without it by its state. Contract, server answer, fixtures and the action's rule change together; no stored field is added.
 
 ## 12. Sync specs and archive
 

@@ -38036,7 +38036,7 @@ export interface components {
         };
         AgentProviderCatalog: {
             state: "current" | "reading" | "failed" | "stale_sign_in" | "not_listed" | "never_read";
-            reading: boolean;
+            read_underway?: boolean;
             authentication: "api_key" | "subscription";
             source: "cli" | "api" | null;
             read_in: "vm" | "host" | null;
@@ -38058,7 +38058,7 @@ export interface components {
         AgentModelCatalog: {
             claude: {
                 state: "current" | "reading" | "failed" | "stale_sign_in" | "not_listed" | "never_read";
-                reading: boolean;
+                read_underway?: boolean;
                 authentication: "api_key" | "subscription";
                 source: "cli" | "api" | null;
                 read_in: "vm" | "host" | null;
@@ -38079,7 +38079,7 @@ export interface components {
             };
             codex: {
                 state: "current" | "reading" | "failed" | "stale_sign_in" | "not_listed" | "never_read";
-                reading: boolean;
+                read_underway?: boolean;
                 authentication: "api_key" | "subscription";
                 source: "cli" | "api" | null;
                 read_in: "vm" | "host" | null;

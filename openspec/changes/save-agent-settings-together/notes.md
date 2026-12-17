@@ -2983,6 +2983,24 @@ Two blocking findings and three that do not block.
 - Mutants, each caught and restored from copies: options not kept as one object; the rule reading the state in place of `reading`; `askedAt` never set; a failed reread not tried again; the per-provider clock replaced by the shared one; the mark after a save without `reading` (this one survived at first, and a test was added).
 - Server files run: `vm-catalog.integration.test.ts` (14) and `model-catalog.functional.test.ts` (34) pass on the test database; one equality in the second needed the new field.
 
+## 2026-12-18 — PR-D2b5: review round 2 (GPT-6.2 Sol, 8c81ba414) and the pass before round 3
+
+Two blocking findings and three that do not block.
+
+1. **Blocking, fixed. The same class as round 1's first finding.** Enter on Try again over a built-in list starts a first read, whose group shows no list and, until now, no action; the picker's place fell to Default and a second Enter cleared the step's model. A search over a failed list did the same (that case predates this PR). Round 1 kept the row's identity; it did not keep the row. **Design change, since the class came twice:** a read row that was acted on stays in the open menu, whatever the list does next, until the menu closes (`readKept` in `ModelPicker`, passed to `modelMenu`). The rule is now written at the option type: a row that acts in the menu stays in it, as the same object, while the menu is open. Tests deliver the server's answer between the two presses, for the built-in list and for a search.
+2. **Blocking, fixed. A tab left open across the deploy refused the catalogue.** Its schemas refuse unknown fields. The field is renamed `read_underway` (unique among the reads `forReadLevel` filters), added at read level 3 (`READ_LEVEL`, `FIELD_LEVEL`), optional in the contract, and the catalogue route answers through `forReadLevel`. The page reads an answer without it by its state, so a rollback also works. The route test reads at level 2 and at the current level.
+3. Not blocking, fixed. A start-over the server refused re-armed the 10 s; the clock now starts over only once the request is taken. Left as it is: leaving the page and coming back forgets when this browser last asked, so the first read may be offered again a little early. Starting it over is harmless.
+4. Not blocking, fixed. The map of kept options starts over at 500 entries.
+5. Not blocking, fixed. The test helper's built-in list with a failure now carries the attempt's time, as the server only answers a failure with one.
+
+**Pass before round 3.**
+
+- Readers of the renamed field and the new level: `providerCatalog` (server), `forReadLevel` and its four route users (the name `read_underway` appears in no other response; searched the contracts), `readUnderway` in the frontend with its two users, the test helper, the fixture, `markedStale`. The clients send `READ_LEVEL` from one place (`client-policy.ts`); the tests that pin the header read the constant.
+- Siblings: the older-models toggle cannot leave the list by its own action, so it needs no keeping. A model row can still lose the place when a list lands under it; that is react-select's own behaviour for any picker and no action of this menu causes it.
+- State: `readKept` is set in `pick` and cleared in `onMenuClose`; a test holds that it does not outlive the menu.
+- Mutants, each caught and restored from copies: the row not kept in a first read; not kept in a search; not cleared on close; an answer without the field read as not reading; the clock re-armed before the request is taken; the field ignored.
+- Server files run on the test database: `vm-catalog.integration` (14), `model-catalog.functional` (34), `header-match-work.integration` (5), `session-continuation.integration` (16).
+
 ## Open items
 
 - \#1008 — a status stamped above the settings on screen is shown beside them (two tabs). Medium.

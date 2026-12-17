@@ -58,13 +58,26 @@ export function ModelPicker({
 }: Props) {
   const [input, setInput] = useState('')
   const [olderOpen, setOlderOpen] = useState(CLOSED)
+  // Read rows acted on since the menu opened; they stay in it until it closes.
+  const [readKept, setReadKept] = useState(CLOSED)
   const now = useMinute()
   const single = providers.length === 1
   const query = input.trim()
 
   const options = useMemo(
-    () => modelMenu({ providers, selectable, catalogs, value, fallback, query, olderOpen, now }),
-    [providers, selectable, catalogs, value, fallback, query, olderOpen, now],
+    () =>
+      modelMenu({
+        providers,
+        selectable,
+        catalogs,
+        value,
+        fallback,
+        query,
+        olderOpen,
+        readKept,
+        now,
+      }),
+    [providers, selectable, catalogs, value, fallback, query, olderOpen, readKept, now],
   )
 
   const live: MenuLive = { catalogs, olderOpen, now }
@@ -79,6 +92,7 @@ export function ModelPicker({
         onChange({ provider: option.provider, model: option.model })
         return
       case 'read':
+        setReadKept((kept) => ({ ...kept, [option.provider]: true }))
         onReadAgain(option.provider)
         return
       case 'older':
@@ -127,6 +141,7 @@ export function ModelPicker({
         <ModelOptionLabel option={option} context={context} single={single} live={live} />
       )}
       keepsMenuOpen={(option) => option.kind === 'read' || option.kind === 'older'}
+      onMenuClose={() => setReadKept(CLOSED)}
       isOptionDisabled={(option) =>
         option.kind === 'invalid' ||
         option.kind === 'note' ||
