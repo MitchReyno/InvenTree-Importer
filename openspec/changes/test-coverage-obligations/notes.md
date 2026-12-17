@@ -307,6 +307,19 @@ None yet.
   - Order: the collector still writes its verdicts before it returns, so a failed download writes ten `false` verdicts and then fails.
   - Tried on the real reports: a contracts part cut in the middle of a record, and one cut inside its last `end_of_record`, each leave `contracts-unit=false` and exit 1 with the job passed; `--download failure` writes ten `false` verdicts and exits 1; an unknown `--download` value is refused.
 
+- **2026-12-17T20:09+11:00, review round 3 (GPT-6.2 Sol, `1e01007ab`).** Every round 1 and round 2 fix was confirmed, and `steps.download.outcome`, the merged layout and `!cancelled()` were read against GitHub's documentation without objection. Two blocking findings and two low ones, three of the four in the class the earlier rounds found:
+  1. After a failed download the collector still wrote merged reports, and the `coverage-report` artifact kept them, where `pnpm test:obligations --coverage` and task 4 would read a part cut exactly between two records as a level. Fixed at the source: when the download failed the collector writes no merged report for any level, so nothing downstream has a file to read. The design's meaning of measured is now the collector's verdict.
+  2. The withdrawal steps in `add-test-coverage`'s design left the frontend's `coverage` argument in place, and its section on tolerating failing tests still read as current. Both fixed.
+  3. Low, deferred to task 8 in the design's risks: `download-artifact@v7` succeeds on a digest mismatch.
+  4. Low, fixed: the cut-short check found its marker inside a function's name. It now matches the marker as a whole line, and the case is in the test.
+
+- **2026-12-17T20:10+11:00, the loop.** Three rounds, each finding a further case of one rule: only a whole, passed, downloaded measurement may be read as a level. Round 2 stated and tested the rule for the Coveralls uploads; round 3 showed the merged report was a second reader the rule did not cover. The fix moves the rule to where the merged report is written, so every reader follows it. The remaining cases need a download that fails part-way, on a job that is not a required check. A narrow confirmation pass on this commit's diff follows, not a fourth full round.
+
+- **2026-12-17T20:12+11:00, impact check and adversarial pass on the round 3 fixes (by the author).**
+  - Readers of the merged report, by `git grep -n "lcov.info"` over `tooling/` and `.github/`: the Coveralls upload steps, gated on the verdicts; `tooling/test-obligations/coverage-report.cjs`, which skips a level with no file; the collector's suite totals, which take only levels with a report. `run.cjs` passes no download outcome and keeps the default.
+  - Siblings: `collect` passes its options to every level, so no level keeps a merged report after a failed download.
+  - Tried on the real reports: `--download failure` leaves no `coverage/<suite>/<level>/lcov.info` at all, writes ten `false` verdicts and exits 1; a run with the download succeeded writes all ten again. A report ending in `FN:1,end_of_record` is cut short.
+
 ## Open items
 
 - The drafted core-flow list in the design is for the owner to edit before task 5.

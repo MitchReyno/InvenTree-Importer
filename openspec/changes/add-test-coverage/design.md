@@ -32,6 +32,8 @@ Accepted cost: each covered suite runs twice in CI. The repository is public, so
 
 ### A coverage run tolerates failing tests in CI
 
+**Superseded, 2026-12-17.** CI no longer runs `pnpm coverage`, and the `--tolerate-test-failures` option is gone: the test job's own result says whether the tests passed, and the `Coverage` job marks a failed job's levels and uploads nothing for them ([test-coverage-obligations](../test-coverage-obligations/design.md#coverage-in-the-test-jobs)). The text below is the first design.
+
 `pnpm coverage` runs every selected suite even when one fails, writes whatever reports were produced, and exits non-zero if any suite failed. With `--tolerate-test-failures` it exits zero when every suite wrote a report, and names the failed suites in its output and summary. A suite that wrote no report, or an empty one, fails the command with or without the flag. CI passes that flag.
 
 The required test jobs remain the judge of whether tests pass. A coverage job that went red on a timing failure would teach readers to ignore it. A suite that fails under coverage still reports what ran. Its figures are incomplete for that run, lower or higher than a passing run's, and the summary names the suite.
@@ -134,7 +136,7 @@ The runner's unit tests are written first. The workflow and script changes have 
 
 ## Migration, rollout and recovery
 
-No migration. Rollout was the merge of the first pull request, after the owner enabled the repository at Coveralls. To withdraw coverage as it now stands, remove the `coverage` job from `ci.yml` and the `TEST_COVERAGE_DIR` settings and `coverage-part-…` uploads from `test.yml` and `intake-tests.yml`; nothing else depends on them. (`coverage-main.yml`, which the first design told a maintainer to delete, is already gone.)
+No migration. Rollout was the merge of the first pull request, after the owner enabled the repository at Coveralls. To withdraw coverage as it now stands: remove the `coverage` job from `ci.yml`; in `test.yml` and `intake-tests.yml`, remove the `TEST_COVERAGE_DIR` settings, the `coverage` argument the frontend step gives `vitest-projects.cjs`, and the `coverage-part-…` uploads; and update the workflow assertions in `tooling/tests/coverage.test.cjs` and `.github/scripts/test_ci_paths.py` that hold them. Nothing else depends on them. (`coverage-main.yml`, which the first design told a maintainer to delete, is already gone.)
 
 ## Risks and open decisions
 

@@ -49,10 +49,10 @@ function readPart(directory) {
 
 /**
  * Merges a level's parts into `<coverage>/<suite>/<level>/lcov.info`. The report is written only
- * when every part left one, so a level that is partly measured uploads nothing; `missing` names
- * the parts that left none.
+ * when every part left one and the parts were all downloaded, so nothing reads a level that is
+ * partly measured; `missing` names the parts that left none.
  */
-function collectLevel(coverage, suite, level) {
+function collectLevel(coverage, suite, level, { downloaded = true } = {}) {
   const texts = []
   const missing = []
   for (const { part } of MEASURED[suite][level].runs) {
@@ -65,7 +65,7 @@ function collectLevel(coverage, suite, level) {
   }
   const report = join(coverage, suite, level, 'lcov.info')
   rmSync(report, { force: true })
-  if (missing.length > 0) {
+  if (missing.length > 0 || !downloaded) {
     return { text: null, totals: null, missing, found: texts.length }
   }
   const text = mergedReport(texts)
@@ -78,13 +78,13 @@ function collectLevel(coverage, suite, level) {
  * Every level of the chosen suites, collected: `outcomeOf(suite, level)` says how its tests went.
  * Returns each level's result and each suite's totals over its levels.
  */
-function collect(coverage, suites, outcomeOf) {
+function collect(coverage, suites, outcomeOf, options = {}) {
   const results = []
   const suiteTotals = {}
   for (const suite of suites) {
     const texts = []
     for (const { level } of measuredLevels([suite])) {
-      const { text, totals, missing, found } = collectLevel(coverage, suite, level)
+      const { text, totals, missing, found } = collectLevel(coverage, suite, level, options)
       results.push({ suite, level, outcome: outcomeOf(suite, level), totals, missing, found })
       if (text !== null) {
         texts.push(text)
@@ -311,7 +311,7 @@ function main(argv) {
     return 2
   }
   const outcomeOf = (suite, level) => options.outcomes[MEASURED[suite][level].job]
-  const { results, suiteTotals } = collect(COVERAGE, Object.keys(MEASURED), outcomeOf)
+  const { results, suiteTotals } = collect(COVERAGE, Object.keys(MEASURED), outcomeOf, options)
   const table = renderSummary(results, suiteTotals)
   const summary = options.downloaded ? table : `${table}\n${NOT_DOWNLOADED}`
   process.stdout.write(`${summary}\n`)

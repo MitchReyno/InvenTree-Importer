@@ -48,11 +48,10 @@ function lcovTotals(text) {
 
 /** Whether a report ends inside a record, as one cut off part-way through its file does. */
 function endsMidRecord(text) {
-  const marker = 'end_of_record'
-  const last = text.lastIndexOf(marker)
-  const tail = last === -1 ? text : text.slice(last + marker.length)
+  const lines = text.split('\n')
+  const tail = lines.slice(lines.lastIndexOf('end_of_record') + 1)
 
-  return tail.split('\n').some((line) => line !== '' && line !== 'TN:')
+  return tail.some((line) => line !== '' && line !== 'TN:')
 }
 
 /** The key and value of an lcov line: `DA:3,1` is `['DA', '3,1']`. */

@@ -555,6 +555,9 @@ test('a report that ends inside a record is cut short', () => {
     UNIT_LEVEL.slice(0, -5),
     TWO_FILES.slice(0, -5),
     'SF:src/a.ts\n',
+    // The marker counts only as a whole line, not inside a function's name.
+    `${UNIT_LEVEL}SF:src/z.ts\nFN:1,end_of_record`,
+    `${UNIT_LEVEL}SF:src/z.ts\nFN:1,end_of_record\n`,
   ]) {
     assert.equal(endsMidRecord(cut), true, JSON.stringify(cut.slice(-20)))
   }
@@ -565,17 +568,25 @@ test('a report that ends inside a record is cut short', () => {
 const WHOLE = { 'contracts/unit/tests': TWO_FILES }
 const DAMAGED = [
   { name: 'nothing damaged', parts: WHOLE, upload: true, exit: 0 },
-  { name: 'the part is missing', parts: {}, upload: false, exit: 1 },
-  { name: 'the part is empty', parts: { 'contracts/unit/tests': 'TN:\n' }, upload: false, exit: 1 },
+  { name: 'the part is missing', parts: {}, report: false, upload: false, exit: 1 },
+  {
+    name: 'the part is empty',
+    parts: { 'contracts/unit/tests': 'TN:\n' },
+    report: false,
+    upload: false,
+    exit: 1,
+  },
   {
     name: 'the part is cut inside a later record',
     parts: { 'contracts/unit/tests': TWO_FILES.slice(0, TWO_FILES.lastIndexOf('LF:2')) },
+    report: false,
     upload: false,
     exit: 1,
   },
   {
     name: 'the part is cut inside its last marker',
     parts: { 'contracts/unit/tests': TWO_FILES.slice(0, -5) },
+    report: false,
     upload: false,
     exit: 1,
   },
@@ -589,15 +600,26 @@ const DAMAGED = [
     upload: false,
     exit: 1,
   },
-  { name: 'the download failed', parts: WHOLE, downloaded: false, upload: false, exit: 1 },
+  {
+    name: 'the download failed',
+    parts: WHOLE,
+    downloaded: false,
+    report: false,
+    upload: false,
+    exit: 1,
+  },
 ]
 
-for (const { name, parts, outcome = 'passed', downloaded = true, upload, exit } of DAMAGED) {
+for (const row of DAMAGED) {
+  const { name, parts, outcome = 'passed', downloaded = true, report = true, upload, exit } = row
+
   test(`a level is uploaded only when it is a whole, passed measurement: ${name}`, (t) => {
     const directory = coverageDirectory(t, parts)
-    const { results } = collect(directory, ['contracts'], (_suite, level) =>
-      level === 'unit' ? outcome : 'skipped',
-    )
+    const outcomeOf = (_suite, level) => (level === 'unit' ? outcome : 'skipped')
+    const { results } = collect(directory, ['contracts'], outcomeOf, { downloaded })
+
+    // The merged report, which the upload and the under-covered report read.
+    assert.equal(existsSync(join(directory, 'contracts/unit/lcov.info')), report)
 
     assert.equal(
       uploadOutputs(results, { downloaded }),
