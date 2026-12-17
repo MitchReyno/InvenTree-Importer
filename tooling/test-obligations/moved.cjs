@@ -87,24 +87,26 @@ function movedLines(added, removedRuns) {
   return moveMatcher(removedRuns).moved(added).lines
 }
 
-/** A file's text as the comparison reads it: indentation stripped, blank lines at the end dropped. */
-function wholeText(lines) {
-  const text = lines.map(normal)
-  while (text.length > 0 && text.at(-1) === '') {
-    text.pop()
-  }
-  return text.join('\n')
+/** Whether a removed line holds no code, judged from its text: a blank or a comment line. */
+function isCommentOrBlank(line) {
+  const text = normal(line)
+  return text === '' || text.startsWith('//') || text.startsWith('/*') || text.startsWith('*')
 }
 
+const sameCode = (left, right) =>
+  left.length === right.length && left.every((line, index) => normal(line) === normal(right[index]))
+
 /**
- * Which new files a change's removals carry, by key, under one rule: a removed line counts for
- * one new file.
+ * Which new files a change's removals carry, by key, under one rule: a removed line of code
+ * counts for one new file. Only code is compared, so imports, re-exports of names, comments and
+ * blank lines neither count nor break a run.
  *
- * `candidates` are the new files in the order they are tried: `{ key, lines, codeLines }`, with
- * `codeLines` the 0-based lines that must have moved. `removals` are the listed files the change
- * touched: `{ runs, deleted }`, with `deleted` true when the file is gone.
+ * `candidates` are the new files in the order they are tried: `{ key, code }`, with `code` the
+ * file's lines of code in order. `removals` are the listed files the change touched: `{ runs,
+ * whole }`, with `runs` the runs of code it removed and `whole` the code of a file that is gone,
+ * or null.
  *
- * A new file whose whole text is a deleted file's is that file renamed, and the two are paired
+ * A new file whose code is all of a deleted file's is that file renamed, and the two are paired
  * before anything else, so no other file can take a rename's lines. The rest are matched run by
  * run against what is left.
  */
@@ -112,22 +114,20 @@ function carriedFiles(candidates, removals) {
   const carried = new Set()
   const claimed = new Set()
   for (const candidate of candidates) {
-    const text = wholeText(candidate.lines)
     const renamed = removals.findIndex(
       (removal, index) =>
-        removal.deleted && !claimed.has(index) && wholeText(removal.runs.flat()) === text,
+        removal.whole !== null && !claimed.has(index) && sameCode(removal.whole, candidate.code),
     )
     if (renamed !== -1) {
       claimed.add(renamed)
       carried.add(candidate.key)
     }
   }
-  const matcher = moveMatcher(
-    removals.filter((_, index) => !claimed.has(index)).flatMap(({ runs }) => runs),
-  )
+  const left = removals.filter((_, index) => !claimed.has(index)).flatMap(({ runs }) => runs)
+  const matcher = moveMatcher(left)
   for (const candidate of candidates.filter(({ key }) => !carried.has(key))) {
-    const match = matcher.moved(candidate.lines)
-    if ([...candidate.codeLines].every((line) => match.lines[line])) {
+    const match = matcher.moved(candidate.code)
+    if (match.lines.every(Boolean)) {
       carried.add(candidate.key)
     } else {
       match.release()
@@ -136,4 +136,4 @@ function carriedFiles(candidates, removals) {
   return carried
 }
 
-module.exports = { MOVE_MIN_LINES, carriedFiles, moveMatcher, movedLines }
+module.exports = { MOVE_MIN_LINES, carriedFiles, isCommentOrBlank, moveMatcher, movedLines }

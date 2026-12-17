@@ -47,6 +47,9 @@ function removedRuns(root, commit, paths) {
     'diff',
     '--no-renames',
     '--no-color',
+    // Whatever the developer's Git configuration says.
+    '--src-prefix=a/',
+    '--dst-prefix=b/',
     '--unified=0',
     commit,
     '--',

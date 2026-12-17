@@ -637,6 +637,19 @@ test('a comment added to a moved function, JSDoc included, does not stop the mov
   }
 })
 
+test('a comment added inside a moved function does not split the move', (t) => {
+  const directory = repository(t, SPLIT_LISTED)
+  write(directory, {
+    'intake-server/src/big.ts': BIG_WITHOUT_SECOND,
+    'intake-server/src/second.ts': SECOND.replace(
+      '  return tripled',
+      '  // Three times over.\n\n  return tripled',
+    ),
+  })
+  update({ root: directory })
+  assert.deepEqual(check({ root: directory }).violations, [])
+})
+
 const SHARED_HELPER = [
   'function clamp(value: number) {',
   '  const low = Math.max(value, 0)',
@@ -645,8 +658,10 @@ const SHARED_HELPER = [
 ].join('\n')
 
 test('two listed files that share code are both renamed, whichever sorts first', (t) => {
-  const plain = `${SHARED_HELPER}\n`
-  const withConstant = `${SHARED_HELPER}\nexport const LIMIT = clamp(20)\n`
+  const imported =
+    "import { helper } from './helper.ts'\n\nexport const base = (value: number) => helper(value)\n"
+  const plain = `${imported}${SHARED_HELPER}\n`
+  const withConstant = `${imported}${SHARED_HELPER}\nexport const LIMIT = clamp(20)\n`
   for (const [short, long] of [
     ['a-new.ts', 'b-new.ts'],
     ['b-new.ts', 'a-new.ts'],
@@ -656,15 +671,19 @@ test('two listed files that share code are both renamed, whichever sorts first',
       [withConstant, plain],
     ]) {
       const directory = repository(t, {
+        'intake-server/src/helper.ts': 'export const helper = (value: number) => value\n',
+        'intake-server/src/helper.test.ts': TEST_OF('./helper.ts', 'helper'),
         'intake-server/src/one.ts': first,
         'intake-server/src/two.ts': second,
         [GAP_LIST]: listOf('intake-server/src/one.ts', 'intake-server/src/two.ts'),
       })
       rmSync(join(directory, 'intake-server/src/one.ts'))
       rmSync(join(directory, 'intake-server/src/two.ts'))
+      // Moved to a directory of their own, with the import each needs rewritten on the way.
+      const moved = (text) => text.replace("from './helper.ts'", "from '../helper.ts'")
       write(directory, {
-        [`intake-server/src/${short}`]: plain,
-        [`intake-server/src/${long}`]: withConstant,
+        [`intake-server/src/moved/${short}`]: moved(plain),
+        [`intake-server/src/moved/${long}`]: moved(withConstant),
       })
       update({ root: directory })
       assert.deepEqual(check({ root: directory }).violations, [], `${short} ${long}`)
@@ -703,15 +722,13 @@ function generatedFiles(random) {
   ])
 }
 
-const everyLine = (lines) => new Set(lines.map((_, index) => index))
-
 test('seeded: every renamed file is carried, and no removal is carried twice', () => {
   for (let seed = 1; seed <= 300; seed += 1) {
     const random = seeded(seed)
     const files = generatedFiles(random)
-    const removals = files.map((lines) => ({ runs: [lines], deleted: true }))
+    const removals = files.map((lines) => ({ runs: [lines], whole: lines }))
     const candidates = files
-      .map((lines, index) => ({ key: `file-${index}`, lines, codeLines: everyLine(lines) }))
+      .map((lines, index) => ({ key: `file-${index}`, code: lines }))
       .sort(() => random() - 0.5)
     const copied = candidates[Math.floor(random() * candidates.length)]
     const withCopy = [...candidates, { ...copied, key: 'copy' }].sort(() => random() - 0.5)
@@ -728,11 +745,10 @@ test('seeded: every renamed file is carried, and no removal is carried twice', (
     const block = own.slice(0, 4)
     const copies = Array.from({ length: 1 + Math.floor(random() * 3) }, (_, index) => ({
       key: `split-${index}`,
-      lines: block,
-      codeLines: everyLine(block),
+      code: block,
     }))
     assert.equal(
-      carriedFiles(copies, [{ runs: [block], deleted: false }]).size,
+      carriedFiles(copies, [{ runs: [block], whole: null }]).size,
       1,
       `seed ${seed}: ${copies.length} copies of one removed run`,
     )
