@@ -12,31 +12,31 @@
     "issue": 643
   },
   {
-    "file": "intake-server/src/agents/raw-output-property.test.ts",
+    "file": "intake-server/src/agents/raw-output/property.test.ts",
     "issue": 643
   },
   {
-    "file": "intake-server/src/agents/raw-output-storage.service.startup-check.test.ts",
+    "file": "intake-server/src/agents/raw-output/storage.service.startup-check.test.ts",
     "issue": 643
   },
   {
-    "file": "intake-server/src/agents/raw-output.test.ts",
+    "file": "intake-server/src/agents/raw-output/raw-output.test.ts",
     "issue": 643
   },
   {
-    "file": "intake-server/src/agents/session/synthetic-lead.limits.test.ts",
+    "file": "intake-server/src/agents/session/synthetic-lead/synthetic-lead.limits.test.ts",
     "issue": 643
   },
   {
-    "file": "intake-server/src/agents/session/synthetic-lead.resume.test.ts",
+    "file": "intake-server/src/agents/session/synthetic-lead/synthetic-lead.resume.test.ts",
     "issue": 643
   },
   {
-    "file": "intake-server/src/agents/session/synthetic-lead.retries.test.ts",
+    "file": "intake-server/src/agents/session/synthetic-lead/synthetic-lead.retries.test.ts",
     "issue": 643
   },
   {
-    "file": "intake-server/src/agents/session/synthetic-lead.sequence.test.ts",
+    "file": "intake-server/src/agents/session/synthetic-lead/synthetic-lead.sequence.test.ts",
     "issue": 643
   },
   {

@@ -224,7 +224,7 @@
 - **Additional test files requiring `useSystemClock()` or monotonic deadline migration:** Converting `db/database.ts`, `inventory/transport.ts`, `review/match-gate.service.ts`, and `processing/match/search.service.ts` exposed additional tests that lacked a clock or passed wall-clock `Date.now() + ...` deadlines:
   - Installed `useSystemClock()` in `src/db/database.cancel-statement.test.ts` and `src/db/database.db-prewarm.test.ts`, and imported `time/install.ts` in the three synthetic transport fixtures in `tooling/tests/test-placement.test.mjs`.
   - Updated direct `runValidations`, `validationSearch`, and `journalledReader` calls in `src/review/match-gate.service.identity-work.integration.test.ts` (1 call) and `tests/processing/match-validation.integration.test.ts` (8 calls) from `Date.now()` to `clock.now()`.
-- **Fixed `#926`:** Rewriting `src/live/projection-gate.service.test.ts` to use `manualClock()` removed the real elapsed-time upper-bound assertions and both `TODO(#926)` comments (`Fixes #926`).
+- **Fixed `#926`:** Rewriting `src/live/projection-gate.service.test.ts` to use `manualClock()` removed the real elapsed-time upper-bound assertions and both `#926` tracking comments (`Fixes #926`).
 - **Exported `parameterRows` in `src/review/match-gate.service.ts`:** Exported for direct unit testing of fractional and sub-1-ms monotonic remaining budgets alongside `journalledReader`.
 
 ### PR-B pre-review impact check & adversarial pass

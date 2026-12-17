@@ -14,8 +14,8 @@ import {
   startRawOutputSweep,
   startRawOutputWriter,
   type RawOutputWriter,
-} from '#/agents/raw-output-storage.service.ts'
-import { rawOutputEvents } from '#/agents/raw-output-events.ts'
+} from '#/agents/raw-output/storage.service.ts'
+import { rawOutputEvents } from '#/agents/raw-output/events.ts'
 import { dispatchVersion, nextObserver } from '#/agents/credentials/credential-holds.repository.ts'
 import { observeDefault } from '#/agents/credentials/credential-default.service.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'

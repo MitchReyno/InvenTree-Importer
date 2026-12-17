@@ -10,8 +10,8 @@ import type {
   RawOutputCaptureDto,
   SessionFailureDto,
 } from '@invimport/contracts'
-import { RawOutputSink } from '#/agents/raw-output.ts'
-import type { RawOutputWriter } from '#/agents/raw-output-storage.service.ts'
+import { RawOutputSink } from '#/agents/raw-output/raw-output.ts'
+import type { RawOutputWriter } from '#/agents/raw-output/storage.service.ts'
 import { claimPinnedIdentity } from '#/processing/stable-identity.service.ts'
 import { claimGate } from './claim-gate.service.ts'
 import { matchGate } from '#/processing/match/gate.service.ts'

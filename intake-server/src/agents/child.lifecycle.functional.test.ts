@@ -11,7 +11,7 @@ import { performance } from 'node:perf_hooks'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import { AgentChild, DEFAULT_LIMITS, type ChildLimits } from '#/agents/child.ts'
-import type { ChildOutputTap } from '#/agents/raw-output.ts'
+import type { ChildOutputTap } from './raw-output/raw-output.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
 
 useSystemClock()
