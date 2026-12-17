@@ -218,7 +218,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [x] 6.3 GREEN: change the job and the guide's CI text.
 
-- [ ] 6.4 Prove the failure with a scratch commit, then remove it.
+- [x] 6.4 Prove the failure with a scratch commit, then remove it.
 
 - [ ] 6.5 Repeat 6.1 on the day, then, with the owner's approval, add `Lint / Test obligations` to the required checks before this pull request merges, read the setting back, and record it in `notes.md`.
 

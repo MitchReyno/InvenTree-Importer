@@ -539,6 +539,8 @@ None yet.
   - Tried: the check on `main`'s tip against its first parent, as the push to `main` runs it (exit 0); a source file that does not parse, which now fails the job through the existing "could not finish" path (already a test for the non-report run); a job-level `continue-on-error` or `|| true` (refused by the workflow test); a draft and a spec-only pull request (the job has no condition, which the same test holds).
   - Known and left: the required checks do not ask for an up-to-date branch, as the task's risks say.
 
+- **2026-12-18T02:09+11:00, task 6.4: the failure proved on CI.** The scratch commit `4faf4111a` added `intake-server/src/scratch/untested.ts`, a function with no test. On the draft pull request, run 50083765290, `Lint / Test obligations` failed with `no-unit-test  intake-server/src/scratch/untested.ts  no unit test beside it. Add untested.test.ts beside it, importing it`, and exit code 1. `Lint / TypeScript` failed too, on the unused export, as a scratch file would. The next commit removes the file.
+
 ## Open items
 
 - The drafted core-flow list in the design is for the owner to edit before task 5.
