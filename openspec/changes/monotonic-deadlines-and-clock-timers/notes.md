@@ -354,3 +354,23 @@
   1. Important (`provider-status-channel.ts:415`): `exchange()` checked `clock.now() >= localDeadline` before `sign(binding, 'request', request)` instead of immediately before `client.query('SELECT pg_notify(...)')`. Moved `sign(...)` before the monotonic check so no synchronous work sits between the pre-send guard and `client.query()`.
   2. Minor (`credential-command-channel.test.ts:476,517`): fractional-budget and wall-rollback tests stubbed Codex `status` responses with Claude-only `outcome: 'stale'`. Switched both to valid Codex bridge `outcome: 'service_unavailable'`.
 - **Convergence note:** Rounds 1–3 each found one micro-deadline-ordering case in `provider-status-channel.ts` (0 findings in the other 16 files); all 3 are fixed and escalated to Mitch per the non-convergence rule.
+
+## PR-F implementation notes
+
+### Departures from the plan
+
+- **PR-F lands before PR-E.** Mitch asked on 2026-12-17 for the functional speedups to start before the other PRs. Task 7 lists Task 6 as a prerequisite, so PR-F ships what works on the PR-D timers alone: the `fake-vm-guest.ts` barriers, `fast-clock-preload.ts`, the `stale-slots` witness and cutoff synchronisation, and `fastClock` on the in-process cases.
+- **The combined target (under 1 minute) moves to PR-E.** Three cases still wait on `agents/shared-vm/coordinator.ts` budgets that use native `AbortSignal.timeout` and `delay`, which a fast clock cannot shorten: the busy-connection relay case (45 s connection wait), and the two `stale-slots` reap cases (`STARTED_TEARDOWN_MS` 30 s, `JOURNAL_PROBE_MS` 45 s). Locally the files went from 288.8 s and 280.5 s (CI baseline) to 61 s and 175 s. PR-E converts those timers; it reruns both files and records the before/after timings in its PR body.
+- **Mixed clocks until PR-E.** Until PR-E, a `stale-slots` worker started with the preload scales the PR-D timers (`session-worker-main.ts`, `held-capacity.service.ts`, `driving-turns.ts`) and not the `shared-vm` ones. Every case passes with that mix; PR-E's conversion makes both sides scale together.
+
+### PR-F adversarial pass
+
+- **Driving-slot skip mutation (7.3):** Made `attemptStillDriving` in `held-capacity.service.ts` always return `false`. `a running worker does not ask a turn it is still driving for a removal receipt` failed with both the witness and the driving command probed, and `a dropped removal probe is asked again` failed with `agent_worker_interrupted`. The file was restored from a copy made beforehand (SHA-1 `8b60c0a7` unchanged) and all 8 cases passed.
+- **Preload match:** A preload whose URL stopped matching would leave the real clock installed and only slow the tests down. The evidence that it matches is the late-proof case: it waits for the 30 s settlement cutoff and took 13.8 s, not over 30 s. A double install is impossible by design: the replaced module is the only install, and a second one throws `clock_already_installed`.
+- **Barrier teardown:** A test that fails before releasing a barrier does not hang the guest. `waitBarrier` ends when the guest's socket closes at teardown, and the guest then skips its `end` record and `done` frame.
+- **Witness slot:** The seeded witness is a running session's slot held by an attempt that no worker drives. A worker restart after a crash leaves this state. The witness command is the driving command with a new `attemptId` and credential `run_id`, so the two probes can be told apart.
+
+### PR-F verification
+
+- **Five consecutive runs:** `pnpm db:intake test:files src/agents/concurrent-relay-turns.functional.test.ts src/agents/stale-slots.functional.test.ts` passed five times in a row (65 of 65 cases, no timeout), each run taking 178–220 s with the two files running side by side.
+- **Single-file timings (local):** `concurrent-relay-turns` 61 s (CI baseline 288.8 s), `stale-slots` 175 s (CI baseline 280.5 s). The CI `test-speed-intake-process` comparison is in the PR body.
