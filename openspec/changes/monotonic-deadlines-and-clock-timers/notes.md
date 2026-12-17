@@ -499,3 +499,11 @@ Codex confirmed the round 3 fix: the fake guest makes its close promise before e
   - **#999** (Effort M): the default observation, the version lookup and a refresh read are not bounded by the caller's deadline.
   - **#1000** (Effort S): turn acquisition takes a peer, and the guest's removal proof sends a record, after the deadline has passed.
 - **Impact check:** the test change touches only its own file; `until` is `test-kit`'s existing helper. The TODOs are comments only. `pnpm test:known-issues` will check them against the live issues in CI.
+
+### 2026-12-17 — PR-E Review Round 2 (Codex `gpt-6.2-sol`, reviewed `0caabd5f6`)
+
+- **Important (fixed) — `claude-token-reader.functional.test.ts` installed no clock.** The reader now arms its timeout with `clock.after`, so every run of that file failed with `clock_not_installed`. The file now calls `useSystemClock()`.
+  - Sibling search: every test file that installs no clock and imports a converted module directly. This file was the only match.
+  - Wider check: every unit file that imports a converted module directly (17 files, 308 of 308), and 25 shared-VM, credential and child functional or integration files not run before. All pass, with one skip that was already there.
+  - The processing and session integration files that reach these modules are left to CI's full tiers.
+- **Minor (fixed) — the deadline test's Codex status request had `dispatch_key: null`.** It now carries a fixed key, as `pollCodexSignIn` sends one with every poll. The file passed, 4 of 4.

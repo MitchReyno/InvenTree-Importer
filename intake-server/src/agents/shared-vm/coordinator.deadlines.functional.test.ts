@@ -348,7 +348,8 @@ describe('coordinator-deadlines', () => {
         target_id: binding.targetId,
         target_context_id: binding.targetContextId,
         expires_at: expiresAt,
-        dispatch_key: null,
+        // `pollCodexSignIn` sends every Codex status poll with its idempotency key.
+        dispatch_key: '22222222-2222-4222-8222-222222222222',
       },
       { command },
     )
