@@ -3195,6 +3195,15 @@ Impact check of the fixes:
 
 Adversarial pass on the fixes: a first read that never ends holds the check back until the client's 10 s timeout ends it, then the check goes; a cancelled wait is caught and the operation runs on; the status key's own cancels are exact or under `provider-status`, so they can't end the operation under `provider-check`; a press on the other method's card while one is out starts its own operation, whose first read waits its turn as any fresh read does. New tests: the check waits for the read before it and stays busy to its last read across a remount; an unread provider's answer is not reused, with a known answer as the control.
 
+## 2026-12-18 — PR-D2c2: review round 2 (GPT-6.2 Sol, 76e36fad3)
+
+No blocking finding; four not blocking. The loop stops here.
+
+1. Recorded as #1028: a status read Check again did not start (a dropped read whose request runs on, a poll, another tab, readiness) can still hold the worker's slot when the check arrives. One more case of round 1's rule; the place to keep it is the worker, which is a change to the command channel and out of this PR's size.
+2. Recorded as #1029: the operation ignores cancellation, so a scope reset during it leaves the body running against the retired cache. An ordinary unmount does not reset the scope.
+3. Accepted: the ordering test waits 20 ms before asserting no check was sent, as its neighbours in the file do.
+4. Fixed in the commit after the round, not reviewed again (comments, plan and spec wording only): `design.md` named 8.6 for the catalogue `invalidate` option that 8.7 owns; the spec delta's Check again scenario now says a credential is in use and the check is accepted; `workerStatusSource`'s comment no longer promises one worker read per window.
+
 ## Open items
 
 - \#1008 — a status stamped above the settings on screen is shown beside them (two tabs). Medium.
@@ -3210,3 +3219,5 @@ Adversarial pass on the fixes: a first read that never ends holds the check back
 - \#1024 — `pnpm test:tooling` can fail when the placement test's probe file is deleted under the obligations check. Low.
 - \#1026 — a status read can join a worker read that began before a save or a check. Low.
 - \#1027 — the settings fixture's check and the check mocks leave out server rules. Low.
+- \#1028 — a check can be refused as busy while a status read looks at the same provider's key. Low.
+- \#1029 — a Check again in progress runs on after its server scope resets. Low.

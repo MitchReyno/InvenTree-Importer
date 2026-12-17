@@ -470,6 +470,7 @@ export function useProviderStatus(client: StatusSource, settingsRevision?: strin
 
     return queryClient.fetchQuery({
       queryKey: [...checkKey, provider, check.authentication, check.version_id],
+      // TODO(#1029): runs on after the scope resets.
       queryFn: async () => {
         await readAfresh(nextFresh())
         try {

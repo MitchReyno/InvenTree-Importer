@@ -680,8 +680,8 @@ Before a provider's first read lands, its picker SHALL show "Reading <provider>'
 
 #### Scenario: Check again
 
-- **GIVEN** Claude's list read this morning, and a status check that failed
-- **WHEN** the operator chooses Check again on the Claude card
+- **GIVEN** Claude's list read this morning, a credential in use for the sign-in method the card shows, and a status check that failed
+- **WHEN** the operator chooses Check again on the Claude card and the server accepts the check
 - **THEN** Claude's list is read again and the card's read time updates when it lands.
 
 #### Scenario: Never read

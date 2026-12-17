@@ -58,7 +58,8 @@ function reusable(statuses: DisplayProviderStatuses | undefined) {
 }
 
 /**
- * Asks the session worker, at most once per cache window, with concurrent callers sharing a read.
+ * Asks the session worker, reusing an answer for the cache window, with concurrent callers
+ * sharing a read.
  * The first read after `invalidate` shares no read in flight, here or in the worker, and its
  * answer is reused like any other. An answer whose Codex check hasn't finished, or that couldn't
  * read a provider, is never reused, so a client waiting for a check or trying again reads the
