@@ -1,5 +1,4 @@
-import { describe, test } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, describe, test } from 'vitest'
 import { devConfig, processingConfig } from './config.ts'
 
 describe('config', () => {
@@ -9,11 +8,11 @@ describe('config', () => {
       INTAKE_CREDENTIAL_REF: 'owned-fake',
     })
     const legacy = processingConfig(development, {})
-    assert.equal(legacy.profileId, 'synthetic-session/1')
+    assert.strictEqual(legacy.profileId, 'synthetic-session/1')
     assert.deepEqual(legacy.approvedSourceUrls, [])
     assert.deepEqual(legacy.sourceProtectedOrigins, [])
-    assert.equal('apiKey' in legacy, false)
-    assert.equal('credentialRef' in legacy, false)
+    assert.strictEqual('apiKey' in legacy, false)
+    assert.strictEqual('credentialRef' in legacy, false)
     const configured = processingConfig(development, {
       INTAKE_PROCESSING_PROFILE: 'restricted-research-stub/1',
       INTAKE_PROCESSING_CHANNEL_SECRET: 'owned-fixture-channel',
@@ -25,7 +24,7 @@ describe('config', () => {
       INTAKE_READ_ORIGIN: 'http://127.0.0.1:7102',
       INTAKE_RESEARCH_PROTECTED_ORIGINS: '["http://127.0.0.1:7102/","https://inventory.invalid/"]',
     })
-    assert.equal(configured.profileId, 'restricted-research-stub/1')
+    assert.strictEqual(configured.profileId, 'restricted-research-stub/1')
     assert.deepEqual(configured.approvedSourceUrls, [
       'https://example.com/a',
       'https://example.com/b',
@@ -34,7 +33,7 @@ describe('config', () => {
       'http://127.0.0.1:7102',
       'https://inventory.invalid',
     ])
-    assert.equal(configured.channelSecret, 'owned-fixture-channel')
+    assert.strictEqual(configured.channelSecret, 'owned-fixture-channel')
     assert.ok(Object.isFrozen(configured))
     assert.ok(Object.isFrozen(configured.approvedSourceUrls))
     assert.ok(Object.isFrozen(configured.sourceProtectedOrigins))
@@ -76,18 +75,29 @@ describe('config', () => {
 
   test('invalid protected-origin configuration does not retain private URL input in errors', () => {
     const canary = 'owned-fixture-private-url-canary'
-    assert.throws(
-      () =>
-        processingConfig(devConfig({}), {
-          INTAKE_RESEARCH_PROTECTED_ORIGINS: JSON.stringify([canary]),
-        }),
-      (error: unknown) => {
-        assert.ok(error instanceof Error)
-        assert.equal(error.message, 'invalid_research_configuration')
-        assert.equal(JSON.stringify(error).includes(canary), false)
-        assert.equal(error.stack?.includes(canary), false)
-        return true
-      },
-    )
+    {
+      let thrown: unknown = undefined
+      let didThrow = false
+      try {
+        ;(() =>
+          processingConfig(devConfig({}), {
+            INTAKE_RESEARCH_PROTECTED_ORIGINS: JSON.stringify([canary]),
+          }))()
+      } catch (error) {
+        didThrow = true
+        thrown = error
+      }
+      assert.strictEqual(didThrow, true)
+      assert.strictEqual(
+        ((error: unknown) => {
+          assert.ok(error instanceof Error)
+          assert.strictEqual(error.message, 'invalid_research_configuration')
+          assert.strictEqual(JSON.stringify(error).includes(canary), false)
+          assert.strictEqual(error.stack?.includes(canary), false)
+          return true
+        })(thrown),
+        true,
+      )
+    }
   })
 })

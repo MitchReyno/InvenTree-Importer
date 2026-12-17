@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import { captureRead } from '#/capture/read.ts'
 import { captureLogs } from '#test/support/logs.ts'
 
@@ -23,10 +22,9 @@ describe('capture-read', () => {
       ['{"detail":"not authorized"}', 403],
       ['{}', 404],
     ] as const) {
-      await assert.rejects(
+      await expect(
         captureRead(async () => new Response(body, { status }))({ model: 'part', pk: '93' }),
-        /inventory_read_unavailable/,
-      )
+      ).rejects.toThrow(/inventory_read_unavailable/)
     }
     assert.deepEqual(
       await captureRead(async () => new Response('{"pk":104,"name":"Drawer 4"}'))({
@@ -44,12 +42,11 @@ describe('capture-read', () => {
         controller.error(new Error('connection reset'))
       },
     })
-    await assert.rejects(
+    await expect(
       captureRead(async () => new Response(body, { status: 502 }))({ model: 'part', pk: '93' }),
-      /inventory_read_unavailable/,
-    )
+    ).rejects.toThrow(/inventory_read_unavailable/)
     const failed = log.records.filter((record) => record.event === 'inventory_read_failed')
-    assert.equal(failed.length, 1)
+    assert.strictEqual(failed.length, 1)
     assert.deepEqual((failed[0]!.error as { context?: unknown }).context, { status: 502 })
   })
 })

@@ -1,5 +1,4 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import {
   access,
@@ -14,7 +13,7 @@ import {
 } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { test, describe } from 'vitest'
+import { assert, expect, test, describe } from 'vitest'
 import pg from 'pg'
 import {
   ensureLocalWriter,
@@ -162,17 +161,17 @@ describe('dev-local-writer', () => {
       assert.ok(await exists(join(root, 'retained/gate/activation.json')))
       // The app state keeps the runner's roles and deployment, never a token.
       for (const token of [WRITER, READER]) {
-        assert.equal(JSON.stringify(writable).includes(token), false)
+        assert.strictEqual(JSON.stringify(writable).includes(token), false)
       }
       const configPath = writable.writer.runnerConfigPath
-      assert.equal(configPath, join(root, 'retained/runner.json'))
-      assert.equal((await stat(configPath)).mode & 0o777, 0o600)
+      assert.strictEqual(configPath, join(root, 'retained/runner.json'))
+      assert.strictEqual((await stat(configPath)).mode & 0o777, 0o600)
       const config = await readRunnerConfig(configPath)
-      assert.equal(config.deploymentId, writable.writer.deploymentId)
-      assert.equal(config.profile.kind, 'designated-inventree')
-      assert.equal(config.profile.credential, WRITER)
+      assert.strictEqual(config.deploymentId, writable.writer.deploymentId)
+      assert.strictEqual(config.profile.kind, 'designated-inventree')
+      assert.strictEqual(config.profile.credential, WRITER)
       assert.deepEqual(config.profile.protectedOrigins, [INPUT.publicOrigin])
-      assert.equal((await readFile(configPath, 'utf8')).includes(READER), false)
+      assert.strictEqual((await readFile(configPath, 'utf8')).includes(READER), false)
       assert.deepEqual(
         await applyTarget(db.pool, writable.writer.deploymentId, state.identity.target),
         {
@@ -193,12 +192,12 @@ describe('dev-local-writer', () => {
       assert.deepEqual(next.writer, writable.writer)
       const rewritten = await readFile(configPath, 'utf8')
       assert.ok(rewritten.includes(ROTATED))
-      assert.equal(rewritten.includes(WRITER), false)
+      assert.strictEqual(rewritten.includes(WRITER), false)
       const designations = await db.pool.query(
         'SELECT count(*)::int AS count FROM deployment_designation WHERE target_id=$1',
         [state.identity.target],
       )
-      assert.equal(designations.rows[0].count, 1)
+      assert.strictEqual(designations.rows[0].count, 1)
 
       // A designation that stopped before its activation is finished by the next start.
       await rm(join(root, 'retained/gate/activation.json'))
@@ -207,7 +206,7 @@ describe('dev-local-writer', () => {
 
       // A read-only start leaves no writer token on disk.
       await removeLocalRunnerConfig(root)
-      assert.equal(await exists(configPath), false)
+      assert.strictEqual(await exists(configPath), false)
     })
   })
 
@@ -268,7 +267,7 @@ describe('dev-local-writer', () => {
         "SELECT count(*)::int AS count FROM pg_roles WHERE rolname LIKE 'intake\\_local\\_%' AND rolname = ANY($1)",
         [[...writerRoles(lost), ...writerRoles(kept)]],
       )
-      assert.equal(made.rows[0].count, 2, 'one runner and one apply role')
+      assert.strictEqual(made.rows[0].count, 2, 'one runner and one apply role')
       assert.ok(kept.writer)
       // The kept URLs carry each role's current password.
       for (const url of [kept.writer.runnerUrl, kept.writer.applyUrl]) {
@@ -277,7 +276,7 @@ describe('dev-local-writer', () => {
         await client.end()
       }
       const config = await readRunnerConfig(kept.writer.runnerConfigPath)
-      assert.equal(config.runnerDatabaseUrl, kept.writer.runnerUrl)
+      assert.strictEqual(config.runnerDatabaseUrl, kept.writer.runnerUrl)
     })
   })
 
@@ -304,12 +303,12 @@ describe('dev-local-writer', () => {
       await mkdir(join(root, 'retained/runner.json/held'), { recursive: true })
       await attempt({ ...INPUT, send: localStack().send })
 
-      assert.equal(failures.length, 3)
+      assert.strictEqual(failures.length, 3)
       for (const error of failures) {
         const printed = setupRefusal(error)
         assert.match(printed, /^Development setup refused( \([a-z_]+\))?; /)
         for (const token of [WRITER, READER]) {
-          assert.equal(printed.includes(token), false, printed)
+          assert.strictEqual(printed.includes(token), false, printed)
         }
       }
     })
@@ -349,11 +348,11 @@ describe('dev-local-writer', () => {
           ),
         ),
       )
-      assert.equal(store.saves, 1, 'the second setup reads the block the first one saved')
+      assert.strictEqual(store.saves, 1, 'the second setup reads the block the first one saved')
       assert.ok(store.current.writer)
       const config = await readRunnerConfig(store.current.writer.runnerConfigPath)
-      assert.equal(config.runnerDatabaseUrl, store.current.writer.runnerUrl)
-      assert.equal(config.applyDatabaseUrl, store.current.writer.applyUrl)
+      assert.strictEqual(config.runnerDatabaseUrl, store.current.writer.runnerUrl)
+      assert.strictEqual(config.applyDatabaseUrl, store.current.writer.applyUrl)
       for (const url of [store.current.writer.runnerUrl, store.current.writer.applyUrl]) {
         const client = new pg.Client({ connectionString: url })
         await client.connect()
@@ -370,7 +369,7 @@ describe('dev-local-writer', () => {
           `local-writer:${state.databaseName}`,
         ])
         const store = stateStore(state)
-        await assert.rejects(
+        await expect(
           startLocalWriter(
             db.pool,
             root,
@@ -379,9 +378,8 @@ describe('dev-local-writer', () => {
             store,
             { lockTimeoutMs: 100 },
           ),
-          /^Error: local_writer_setup_busy$/,
-        )
-        assert.equal(store.saves, 0)
+        ).rejects.toSatisfy((error) => /^Error: local_writer_setup_busy$/.test(String(error)))
+        assert.strictEqual(store.saves, 0)
       } finally {
         await holder.query('SELECT pg_advisory_unlock_all()')
         holder.release()
@@ -419,7 +417,7 @@ describe('dev-local-writer', () => {
       const store = stateStore(state)
       const input = { ...INPUT, send: localStack().send }
       await startLocalWriter(failing, root, state.databaseName, input, store)
-      assert.equal(released.length, 1)
+      assert.strictEqual(released.length, 1)
       assert.ok(released[0] instanceof Error)
       // Had the connection gone back to the pool, it would still hold the lock.
       await startLocalWriter(db.pool, root, state.databaseName, input, store, {

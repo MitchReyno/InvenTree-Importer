@@ -1,5 +1,4 @@
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import {
   CAPABILITY_GATES,
   capabilityAdmits,
@@ -42,7 +41,7 @@ describe('effects-capability', () => {
     assert.deepEqual(Object.keys(CAPABILITY_GATES).sort(), Object.keys(EXPECTED).sort())
     for (const [capability, expected] of Object.entries(EXPECTED)) {
       for (const kind of EVERY_KIND) {
-        assert.equal(
+        assert.strictEqual(
           capabilityAdmits(capability, kind),
           expected.admits.includes(kind),
           `${capability} ${kind}`,
@@ -54,7 +53,7 @@ describe('effects-capability', () => {
   test('a capability is held only by its profile kind', () => {
     for (const [capability, expected] of Object.entries(EXPECTED)) {
       for (const profile of ['owned-disposable', 'designated-inventree', 'protected-read-only']) {
-        assert.equal(
+        assert.strictEqual(
           capabilityHeldBy(capability, profile),
           expected.holder === profile,
           `${capability} on ${profile}`,
@@ -64,13 +63,13 @@ describe('effects-capability', () => {
   })
 
   test('a barcode link needs the fourth effects version; unknown capabilities admit nothing', () => {
-    assert.equal(capabilityAdmits('owned-fake-effects/3', 'link_stock_barcode'), false)
-    assert.equal(capabilityAdmits('owned-fake-effects/4', 'link_stock_barcode'), true)
+    assert.strictEqual(capabilityAdmits('owned-fake-effects/3', 'link_stock_barcode'), false)
+    assert.strictEqual(capabilityAdmits('owned-fake-effects/4', 'link_stock_barcode'), true)
     for (const capability of [undefined, '', 'owned-fake-stock/1', 'inventree-effects/2']) {
       for (const kind of EVERY_KIND) {
-        assert.equal(capabilityAdmits(capability, kind), false, `${capability} ${kind}`)
+        assert.strictEqual(capabilityAdmits(capability, kind), false, `${capability} ${kind}`)
       }
-      assert.equal(capabilityHeldBy(capability, 'owned-disposable'), false)
+      assert.strictEqual(capabilityHeldBy(capability, 'owned-disposable'), false)
     }
   })
 

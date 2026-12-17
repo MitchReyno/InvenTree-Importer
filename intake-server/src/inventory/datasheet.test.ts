@@ -1,5 +1,4 @@
-import assert from 'node:assert/strict'
-import { test, describe } from 'vitest'
+import { assert, test, describe } from 'vitest'
 import { isDatasheetAttachment } from '#/inventory/datasheet.ts'
 
 describe('datasheet', () => {
@@ -13,11 +12,14 @@ describe('datasheet', () => {
       attachment,
       link,
     })
-    assert.equal(isDatasheetAttachment(row('Datasheet')), true)
-    assert.equal(isDatasheetAttachment(row('  datasheet (manufacturer)')), true)
-    assert.equal(isDatasheetAttachment(row('Not a datasheet — inspection notes')), false)
-    assert.equal(isDatasheetAttachment(row('Inspection photo', '/media/datasheet-scan.pdf')), false)
-    assert.equal(
+    assert.strictEqual(isDatasheetAttachment(row('Datasheet')), true)
+    assert.strictEqual(isDatasheetAttachment(row('  datasheet (manufacturer)')), true)
+    assert.strictEqual(isDatasheetAttachment(row('Not a datasheet — inspection notes')), false)
+    assert.strictEqual(
+      isDatasheetAttachment(row('Inspection photo', '/media/datasheet-scan.pdf')),
+      false,
+    )
+    assert.strictEqual(
       isDatasheetAttachment(row(null, null, 'https://example.invalid/datasheet.pdf')),
       false,
     )

@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import { EventEmitter } from 'node:events'
 import type { Pool } from 'pg'
 import { prewarm, relax, restoreIdleExpiry } from '#/db/database.ts'
@@ -48,11 +47,11 @@ describe('database.db-prewarm', () => {
       })
     await new Promise((resolve) => setTimeout(resolve, 50))
     // The warmup waits until each connection it gives back has ended.
-    assert.equal(settled, false)
+    assert.strictEqual(settled, false)
     for (const client of clients) {
       client.emit('end')
     }
-    await assert.rejects(warming, /server closed the connection/)
+    await expect(warming).rejects.toThrow(/server closed the connection/)
     assert.ok(clients.every((client) => client.released))
   })
 
@@ -83,15 +82,15 @@ describe('database.db-prewarm', () => {
     })
     await new Promise((resolve) => setTimeout(resolve, 50))
     // The first connection hasn't ended: nothing goes on, and the second isn't touched yet.
-    assert.equal(done, false)
-    assert.equal(ends.length, 1)
+    assert.strictEqual(done, false)
+    assert.strictEqual(ends.length, 1)
     ends[0]!()
     await new Promise((resolve) => setTimeout(resolve, 20))
-    assert.equal(done, false)
+    assert.strictEqual(done, false)
     ends[1]!()
     await relaxing
-    assert.equal(pool.options.idleTimeoutMillis, 5000)
-    assert.equal(connects(), 0)
+    assert.strictEqual(pool.options.idleTimeoutMillis, 5000)
+    assert.strictEqual(connects(), 0)
   })
 
   test('an error while a connection closes does not end the wait for it', async () => {
@@ -103,7 +102,7 @@ describe('database.db-prewarm', () => {
     await new Promise((resolve) => setTimeout(resolve, 20))
     clients[0]!.emit('error', new Error('terminating connection'))
     await new Promise((resolve) => setTimeout(resolve, 30))
-    assert.equal(done, false)
+    assert.strictEqual(done, false)
     ends[0]!()
     await relaxing
   })
@@ -146,6 +145,6 @@ describe('database.db-prewarm', () => {
     clearTimeout(taken.timeoutId as ReturnType<typeof setTimeout>)
     await new Promise((resolve) => setTimeout(resolve, 60))
     assert.deepEqual(removed, [clients[0]])
-    assert.equal(pool.options.idleTimeoutMillis, 30)
+    assert.strictEqual(pool.options.idleTimeoutMillis, 30)
   })
 })

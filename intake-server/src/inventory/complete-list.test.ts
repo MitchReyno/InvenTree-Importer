@@ -1,5 +1,4 @@
-import assert from 'node:assert/strict'
-import { test, describe } from 'vitest'
+import { assert, test, describe } from 'vitest'
 import { proveCompleteList } from '#/inventory/complete-list.ts'
 
 describe('complete-list', () => {
@@ -46,7 +45,7 @@ describe('complete-list', () => {
     ]
     for (const item of cases) {
       const proof = proveCompleteList(item.pages, scope)
-      assert.equal(proof.kind === 'complete', item.complete, item.name)
+      assert.strictEqual(proof.kind === 'complete', item.complete, item.name)
       if (proof.kind === 'complete') {
         assert.deepEqual(proof.rows, item.pages[0].rows, item.name)
       }
@@ -54,8 +53,11 @@ describe('complete-list', () => {
   })
 
   test('a list of rows that belong to no Part is proved without a scope', () => {
-    assert.equal(proveCompleteList([{ count: 1, rows: [{ pk: '1' }] }], null).kind, 'complete')
-    assert.equal(
+    assert.strictEqual(
+      proveCompleteList([{ count: 1, rows: [{ pk: '1' }] }], null).kind,
+      'complete',
+    )
+    assert.strictEqual(
       proveCompleteList([{ count: 2, rows: [{ pk: '1' }, { pk: '1' }] }], null).kind,
       'unknown',
     )

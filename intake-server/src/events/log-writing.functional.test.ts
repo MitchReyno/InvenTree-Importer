@@ -1,6 +1,5 @@
-import { test, describe } from 'vitest'
+import { assert, test, describe } from 'vitest'
 import { testCleanup, type TestHooks } from '@invimport/test-kit'
-import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -62,14 +61,14 @@ describe('log-writing', () => {
   for (const mode of ['large', 'large-nonblocking']) {
     test(`long multibyte records reach a stalled reader as whole lines (${mode})`, async (t) => {
       const { code, text } = await run(t, mode, PAUSE_MS)
-      assert.equal(code, 0)
+      assert.strictEqual(code, 0)
       const lines = text.split('\n')
-      assert.equal(lines.at(-1), '')
+      assert.strictEqual(lines.at(-1), '')
       const written = lines.slice(0, -1)
       const events = written.map(
         (line) => (JSON.parse(line) as { event: string; role: string }).event,
       )
-      assert.equal(events.length, LARGE_RECORDS + 1)
+      assert.strictEqual(events.length, LARGE_RECORDS + 1)
       assert.deepEqual(events.slice(-2), ['match_scan_failed', 'web_draining'])
       assert.ok(Buffer.byteLength(text) > 1_000_000)
     })
@@ -77,11 +76,11 @@ describe('log-writing', () => {
 
   test('a marker between records is written exactly as its own line', async (t) => {
     const { code, text } = await run(t, 'marker')
-    assert.equal(code, 0)
+    assert.strictEqual(code, 0)
     const lines = text.split('\n')
-    assert.equal(lines.length, 4, text)
-    assert.equal(lines[1], TURN_CLAIMED_MARKER)
-    assert.equal(lines[3], '')
+    assert.strictEqual(lines.length, 4, text)
+    assert.strictEqual(lines[1], TURN_CLAIMED_MARKER)
+    assert.strictEqual(lines[3], '')
     assert.deepEqual(
       records(text).map((record) => record.event),
       ['web_draining', 'web_draining'],
@@ -95,11 +94,11 @@ describe('log-writing', () => {
       encoding: 'utf8',
       timeout: EXIT_DEADLINE_MS,
     })
-    assert.equal(child.status, 0, child.stderr)
-    assert.equal(child.stdout, '')
+    assert.strictEqual(child.status, 0, child.stderr)
+    assert.strictEqual(child.stdout, '')
     // The relay matches this text and its newline, so both are spelled out here.
     const record = child.stderr.slice(0, child.stderr.indexOf('\n') + 1)
-    assert.equal(child.stderr, `${record}bench-turn-claimed\n`)
+    assert.strictEqual(child.stderr, `${record}bench-turn-claimed\n`)
     assert.deepEqual(
       records(child.stderr).map((record) => record.event),
       ['web_draining'],
@@ -109,22 +108,22 @@ describe('log-writing', () => {
   test('a service whose startup fails while a listener holds it open still exits', async (t) => {
     const started = performance.now()
     const { code, text } = await run(t, 'held-open')
-    assert.equal(code, 1)
+    assert.strictEqual(code, 1)
     assert.ok(performance.now() - started < 10_000, 'the process ended within its grace')
-    assert.partialDeepStrictEqual(records(text), [
+    assert.containSubset(records(text), [
       { event: 'process_stopped', error: { message: 'startup failed after listening' } },
     ])
   })
 
   test('a record written just before process.exit arrives', async (t) => {
     const { code, text } = await run(t, 'exit')
-    assert.equal(code, 1)
-    assert.equal(records(text)[0]!.event, 'match_scan_failed')
+    assert.strictEqual(code, 1)
+    assert.strictEqual(records(text)[0]!.event, 'match_scan_failed')
   })
 
   test('a record written just before an uncaught throw arrives', async (t) => {
     const { code, text } = await run(t, 'throw')
-    assert.notEqual(code, 0)
-    assert.equal(records(text)[0]!.event, 'match_scan_failed')
+    assert.notStrictEqual(code, 0)
+    assert.strictEqual(records(text)[0]!.event, 'match_scan_failed')
   })
 })

@@ -1,7 +1,6 @@
 import { systemClock } from '#/time/clock.ts'
 import { useClock, useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import { validate } from '@invimport/contracts'
 import { catalogueReader, type ListOperation } from '#/capture/catalogue.ts'
 import { inventoryTransport, type ReadOperation } from '#/inventory/transport.ts'
@@ -148,7 +147,7 @@ describe('catalogue', () => {
       ],
       'pages are rebuilt from validated offsets; upstream next URLs are never followed',
     )
-    assert.equal(snapshot.candidates.length, 500)
+    assert.strictEqual(snapshot.candidates.length, 500)
     assert.ok(snapshot.candidates.some((record) => record.name === 'Incoming inspection drawer'))
     assert.deepEqual(snapshot.coverage, { loaded: 500, total: 620, truncated: true })
 
@@ -177,23 +176,19 @@ describe('catalogue', () => {
       ['denied', () => new Response('{"detail":"no"}', { status: 403 })],
     ]
     for (const [label, response] of invalid) {
-      await assert.rejects(
-        reader(async () => response()).search('location', 'A'),
+      await expect(reader(async () => response()).search('location', 'A'), label).rejects.toThrow(
         /catalogue_unavailable/,
-        label,
       )
     }
-    await assert.rejects(
+    await expect(
       reader(async () => page([company(3, 'Not a supplier', false)])).search('supplier', 'Not'),
-      /catalogue_unavailable/,
       'a company without the supplier role means the target ignored the filter',
-    )
-    await assert.rejects(
+    ).rejects.toThrow(/catalogue_unavailable/)
+    await expect(
       reader(async () => {
         throw new Error('socket hang up')
       }).candidates('supplier'),
-      /catalogue_unavailable/,
-    )
+    ).rejects.toThrow(/catalogue_unavailable/)
   })
 
   test('query bounds and concurrency are enforced before any target traffic', async () => {
@@ -203,9 +198,9 @@ describe('catalogue', () => {
       return page([])
     })
     for (const query of ['', 'x'.repeat(101), 'line\nbreak', 'tab\tseparated']) {
-      await assert.rejects(catalogue.search('location', query), /invalid_catalogue_query/)
+      await expect(catalogue.search('location', query)).rejects.toThrow(/invalid_catalogue_query/)
     }
-    assert.equal(calls, 0)
+    assert.strictEqual(calls, 0)
 
     const releases: Array<() => void> = []
     const slow = reader(
@@ -216,7 +211,7 @@ describe('catalogue', () => {
     )
     const first = slow.search('location', 'a')
     const second = slow.search('location', 'b')
-    await assert.rejects(slow.search('location', 'c'), /catalogue_busy/)
+    await expect(slow.search('location', 'c')).rejects.toThrow(/catalogue_busy/)
     releases.forEach((release) => release())
     await Promise.all([first, second])
     // Slots are released after settlement, so a later search is admitted again.
@@ -262,25 +257,22 @@ describe('catalogue', () => {
       { kind: 'list_parts', limit: 10, offset: 0 },
       { kind: 'list_locations', limit: 10, offset: 0, search: 'x'.repeat(101) },
     ]) {
-      await assert.rejects(
-        transport.list(binding, operation as ListOperation),
+      await expect(transport.list(binding, operation as ListOperation)).rejects.toThrow(
         /list_operation_refused/,
       )
     }
     for (const timeoutMs of [0, 5001, 1.5]) {
-      await assert.rejects(
+      await expect(
         transport.list(binding, { kind: 'list_locations', limit: 1, offset: 0 }, timeoutMs),
-        /list_operation_refused/,
-      )
+      ).rejects.toThrow(/list_operation_refused/)
     }
-    await assert.rejects(
+    await expect(
       transport.list(
         { targetId: 'other', contextId: 'context' },
         { kind: 'list_locations', limit: 1, offset: 0 },
       ),
-      /target_binding_mismatch/,
-    )
-    assert.equal(urls.length, 2)
+    ).rejects.toThrow(/target_binding_mismatch/)
+    assert.strictEqual(urls.length, 2)
   })
 
   test('bounded body reader cancels a stalled or oversized target body', async () => {
@@ -294,10 +286,13 @@ describe('catalogue', () => {
         cancelled++
       },
     })
-    await assert.rejects(readBoundedBody(stalled, 1024, 25), (error: unknown) => {
-      return error instanceof BoundedBodyError && error.reason === 'timeout'
-    })
-    assert.equal(cancelled, 1)
+    await expect(readBoundedBody(stalled, 1024, 25)).rejects.toSatisfy(
+      (value) =>
+        ((error: unknown) => {
+          return error instanceof BoundedBodyError && error.reason === 'timeout'
+        })(value) === true,
+    )
+    assert.strictEqual(cancelled, 1)
     const endless = new ReadableStream<Uint8Array>({
       pull(controller) {
         controller.enqueue(new Uint8Array(4096))
@@ -306,10 +301,13 @@ describe('catalogue', () => {
         cancelled++
       },
     })
-    await assert.rejects(readBoundedBody(endless, 10000, 1000), (error: unknown) => {
-      return error instanceof BoundedBodyError && error.reason === 'too_large'
-    })
-    assert.equal(cancelled, 2)
+    await expect(readBoundedBody(endless, 10000, 1000)).rejects.toSatisfy(
+      (value) =>
+        ((error: unknown) => {
+          return error instanceof BoundedBodyError && error.reason === 'too_large'
+        })(value) === true,
+    )
+    assert.strictEqual(cancelled, 2)
   })
 
   test('valid pages up to the page limit parse; the snapshot budget covers every page read', async (t) => {
@@ -318,7 +316,7 @@ describe('catalogue', () => {
       description: 'é'.repeat(2000),
     }))
     const big = await reader(async () => page(large, 100)).candidates('location')
-    assert.equal(
+    assert.strictEqual(
       big.candidates.length,
       100,
       'a ~400 KB page between the 256 KiB default and the 512 KiB limit is valid',
@@ -340,7 +338,7 @@ describe('catalogue', () => {
         return page(rows, 500)
       },
     })
-    await assert.rejects(slow.candidates('location'), /catalogue_unavailable/)
+    await expect(slow.candidates('location')).rejects.toThrow(/catalogue_unavailable/)
     assert.ok(clock <= 15000, `snapshot work stops within its 15 s budget (stopped at ${clock} ms)`)
     assert.deepEqual(
       timeouts,
@@ -378,12 +376,14 @@ describe('catalogue', () => {
       read: async () => new Response('{}', { status: 404 }),
       targetContextId: CONTEXT,
     })
-    await assert.rejects(limited.search('location', 'A'), { code: 'catalogue_unavailable' })
+    await expect(limited.search('location', 'A')).rejects.toMatchObject({
+      code: 'catalogue_unavailable',
+    })
     const [record] = log.records.filter((entry) => entry.event === 'catalogue_read_failed')
-    assert.equal(record!.refusal_code, 'catalogue_unavailable')
+    assert.strictEqual(record!.refusal_code, 'catalogue_unavailable')
     const error = record!.error as ErrorRecord
-    assert.equal(error.code, 'catalogue_response_invalid')
+    assert.strictEqual(error.code, 'catalogue_response_invalid')
     assert.deepEqual(error.context, { status: 429, body: true })
-    assert.equal(JSON.stringify(record).includes('slow down'), false)
+    assert.strictEqual(JSON.stringify(record).includes('slow down'), false)
   })
 })

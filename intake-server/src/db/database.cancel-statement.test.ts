@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import { createServer, type Socket } from 'node:net'
 import type { Pool, PoolClient } from 'pg'
 import { cancelRunningStatement } from '#/db/database.ts'
@@ -53,11 +52,11 @@ describe('database.cancel-statement', () => {
       }
       // CancelRequest: length 16, code 80877102, then the backend's ID and secret.
       const request = Buffer.concat(peer.received)
-      assert.equal(request.length, 16)
-      assert.equal(request.readInt32BE(4), 80877102)
-      assert.equal(request.readInt32BE(8), 4242)
-      assert.equal(request.readInt32BE(12), 99)
-      assert.equal(peer.closed.length, 1, 'the socket was closed')
+      assert.strictEqual(request.length, 16)
+      assert.strictEqual(request.readInt32BE(4), 80877102)
+      assert.strictEqual(request.readInt32BE(8), 4242)
+      assert.strictEqual(request.readInt32BE(12), 99)
+      assert.strictEqual(peer.closed.length, 1, 'the socket was closed')
       assert.ok(peer.closed[0] - sent < 1_000, `closed after ${peer.closed[0] - sent} ms`)
     } finally {
       await peer.close()

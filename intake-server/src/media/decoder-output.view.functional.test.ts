@@ -1,5 +1,4 @@
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import sharp from 'sharp'
@@ -87,16 +86,16 @@ describe('decoder-output', () => {
 
   test('a view result parses to the layout sizes, with a preview only when marks were sent', async () => {
     const plain = parseViewOutput(framed(await images(false)), { recipe, marks: null })
-    assert.equal(plain.state, 'ready')
+    assert(plain.state === 'ready')
     assert.deepEqual([plain.view.width, plain.view.height], [layout.width, layout.height])
     assert.deepEqual(
       [plain.thumb.width, plain.thumb.height],
       [layout.thumbWidth, layout.thumbHeight],
     )
-    assert.equal(plain.preview, null)
+    assert.strictEqual(plain.preview, null)
 
     const marked = parseViewOutput(framed(await images(true)), { recipe, marks })
-    assert.equal(marked.state, 'ready')
+    assert(marked.state === 'ready')
     assert.deepEqual([marked.preview?.width, marked.preview?.height], [layout.width, layout.height])
   })
 
@@ -180,7 +179,7 @@ describe('decoder-output', () => {
       child.once('error', reject)
       child.once('close', resolve)
     })
-    assert.equal(code, 0)
+    assert.strictEqual(code, 0)
     return Buffer.concat(chunks)
   }
 
@@ -196,7 +195,7 @@ describe('decoder-output', () => {
     }
     const packet = Buffer.concat([Buffer.from(JSON.stringify(header) + '\n'), page])
     const result = parseViewOutput(await runDecoder(packet), { recipe, marks })
-    assert.equal(result.state, 'ready')
+    assert(result.state === 'ready')
     assert.ok(result.preview)
 
     const mismatched = { ...header, width: recipe.page_width - 1 }

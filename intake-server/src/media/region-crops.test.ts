@@ -1,5 +1,4 @@
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import { mkdtemp, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -33,14 +32,13 @@ describe('region-crops', () => {
       const first = await cache.crop({ versionId: 'v1', page: 1 }, region, read)
       const again = await cache.crop({ versionId: 'v1', page: 1 }, region, read)
       assert.deepEqual(again, first)
-      assert.equal(reads, 1)
+      assert.strictEqual(reads, 1)
       const meta = await sharp(first.bytes).metadata()
       assert.deepEqual([meta.width, meta.height], [10, 8])
-      assert.equal((await readdir(join(directory, 'crops'))).length, 1)
-      await assert.rejects(
+      assert.strictEqual((await readdir(join(directory, 'crops'))).length, 1)
+      await expect(
         cache.crop({ versionId: 'v2', page: 1 }, { ...region, source_width: 41 }, read),
-        /region_preview_mismatch/,
-      )
+      ).rejects.toThrow(/region_preview_mismatch/)
     } finally {
       await rm(directory, { recursive: true, force: true })
     }
@@ -66,18 +64,18 @@ describe('region-crops', () => {
         source_height: 3000,
       }
       const thumb = await cache.crop({ versionId: 'v1', page: 1 }, large, read, 'thumb')
-      assert.equal(thumb.mediaType, 'image/webp')
+      assert.strictEqual(thumb.mediaType, 'image/webp')
       const thumbMeta = await sharp(thumb.bytes).metadata()
       assert.deepEqual([thumbMeta.format, thumbMeta.width, thumbMeta.height], ['webp', 320, 213])
       const full = await cache.crop({ versionId: 'v1', page: 1 }, large, read)
-      assert.equal(full.mediaType, 'image/png')
+      assert.strictEqual(full.mediaType, 'image/png')
       assert.deepEqual([(await sharp(full.bytes).metadata()).width], [1800])
       // Each size is its own cache entry.
-      assert.equal((await readdir(join(directory, 'crops'))).length, 2)
+      assert.strictEqual((await readdir(join(directory, 'crops'))).length, 2)
 
       const small = { ...large, width: 200, height: 150 }
       const unscaled = await cache.crop({ versionId: 'v1', page: 1 }, small, read, 'card')
-      assert.equal(unscaled.mediaType, 'image/png')
+      assert.strictEqual(unscaled.mediaType, 'image/png')
       const smallMeta = await sharp(unscaled.bytes).metadata()
       assert.deepEqual([smallMeta.width, smallMeta.height], [200, 150])
     } finally {
@@ -91,9 +89,9 @@ describe('region-crops', () => {
     const region = { x: 1, y: 2, width: 30, height: 40 }
     const base = observationCropRevision(version, 1, region)
     assert.match(base, /^[a-f0-9-]{36}(-\d{1,9}){5}$/)
-    assert.notEqual(observationCropRevision(version, 2, region), base)
-    assert.notEqual(observationCropRevision(version, 1, { ...region, x: 2 }), base)
-    assert.notEqual(
+    assert.notStrictEqual(observationCropRevision(version, 2, region), base)
+    assert.notStrictEqual(observationCropRevision(version, 1, { ...region, x: 2 }), base)
+    assert.notStrictEqual(
       observationCropRevision('00000000-0000-4000-8000-000000000002', 1, region),
       base,
     )

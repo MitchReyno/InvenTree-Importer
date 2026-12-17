@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import assert from 'node:assert/strict'
-import { test, describe } from 'vitest'
+import { assert, expect, test, describe } from 'vitest'
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -33,21 +32,18 @@ describe('dev-local-inventree', () => {
   test('the local instance and its read token come from private state only', async () => {
     const { root, state } = directory()
     try {
-      await assert.rejects(
-        readLocalInventree({ INTAKE_DEV_STATE: state }),
+      await expect(readLocalInventree({ INTAKE_DEV_STATE: state })).rejects.toThrow(
         /local_inventree_not_ready_run_up/,
       )
       writeFileSync(join(state, 'inventree-dev.json'), JSON.stringify({ ...local, tokens: null }), {
         mode: 0o600,
       })
-      await assert.rejects(
-        readLocalInventree({ INTAKE_DEV_STATE: state }),
+      await expect(readLocalInventree({ INTAKE_DEV_STATE: state })).rejects.toThrow(
         /local_inventree_not_ready_run_up/,
       )
       rmSync(join(state, 'inventree-dev.json'))
       writeFileSync(join(state, 'inventree-dev.json'), JSON.stringify(local), { mode: 0o644 })
-      await assert.rejects(
-        readLocalInventree({ INTAKE_DEV_STATE: state }),
+      await expect(readLocalInventree({ INTAKE_DEV_STATE: state })).rejects.toThrow(
         /private_owned_state_required/,
       )
       rmSync(join(state, 'inventree-dev.json'))
@@ -55,7 +51,7 @@ describe('dev-local-inventree', () => {
       const read = await readLocalInventree({ INTAKE_DEV_STATE: state })
       assert.deepEqual(read, { instanceId: local.instance_id, readToken: local.tokens.reader })
       // The read path never carries the writer token; only setup's writer read does.
-      assert.equal(JSON.stringify(read).includes(local.tokens.writer), false)
+      assert.strictEqual(JSON.stringify(read).includes(local.tokens.writer), false)
       assert.deepEqual(await readLocalWriter({ INTAKE_DEV_STATE: state }), {
         writerToken: local.tokens.writer,
         readerToken: local.tokens.reader,
@@ -66,8 +62,7 @@ describe('dev-local-inventree', () => {
         JSON.stringify({ ...local, tokens: { reader: local.tokens.reader } }),
         { mode: 0o600 },
       )
-      await assert.rejects(
-        readLocalWriter({ INTAKE_DEV_STATE: state }),
+      await expect(readLocalWriter({ INTAKE_DEV_STATE: state })).rejects.toThrow(
         /local_inventree_not_ready_run_up/,
       )
     } finally {
@@ -106,7 +101,7 @@ describe('dev-local-inventree', () => {
       }
       writeFileSync(join(app, 'app.json'), JSON.stringify(state), { mode: 0o600 })
       const loaded = await readDevState(app)
-      assert.equal(loaded.version, 3)
+      assert.strictEqual(loaded.version, 3)
       // A writable local state names its runner's roles, deployment and private config; no token.
       const writer = {
         runnerUrl: url('intake_runner'),
@@ -117,7 +112,10 @@ describe('dev-local-inventree', () => {
       rmSync(join(app, 'app.json'))
       writeFileSync(join(app, 'app.json'), JSON.stringify({ ...state, writer }), { mode: 0o600 })
       const writable = await readDevState(app)
-      assert.equal(writable.version === 3 && writable.writer?.deploymentId, writer.deploymentId)
+      assert.strictEqual(
+        writable.version === 3 && writable.writer?.deploymentId,
+        writer.deploymentId,
+      )
       for (const broken of [
         { ...state, target: { ...state.target, origin: 'https://inventory.example.invalid' } },
         { ...state, instanceId: 'short' },
@@ -128,8 +126,7 @@ describe('dev-local-inventree', () => {
       ]) {
         rmSync(join(app, 'app.json'))
         writeFileSync(join(app, 'app.json'), JSON.stringify(broken), { mode: 0o600 })
-        await assert.rejects(
-          readDevState(app),
+        await expect(readDevState(app)).rejects.toThrow(
           /invalid_readonly_dev_target|invalid_dev_state|invalid_local_writer_state|owned_dev_database_required/,
         )
       }

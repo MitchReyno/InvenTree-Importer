@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { lotItemCount, type CaptureSnapshotDto } from '@invimport/contracts'
 import { processingFixture } from '#test/support/processing.ts'
@@ -76,7 +75,7 @@ describe('evidence-observations', () => {
   test('one photo holds three observations, and a region outside the image is refused', async () => {
     await withLead(async ({ fixture, batchId, writer, photo, write, read }) => {
       const before = await read()
-      await assert.rejects(
+      await expect(
         write((client) =>
           recordObservation(client, writer, {
             base_revision: before.revision,
@@ -85,8 +84,7 @@ describe('evidence-observations', () => {
             readings: readings('1N4148'),
           }),
         ),
-        /region_outside_source/,
-      )
+      ).rejects.toThrow(/region_outside_source/)
       const ids: string[] = []
       let revision = before.revision
       for (const [x, marking] of [
@@ -102,13 +100,13 @@ describe('evidence-observations', () => {
             readings: readings(marking),
           }),
         )
-        assert.equal(result.ok, true)
+        assert.strictEqual(result.ok, true)
         assert.ok(result.ok && BigInt(result.revision) > BigInt(revision))
         revision = result.revision
         ids.push(result.ok ? result.id : '')
       }
       const after = await read()
-      assert.equal(after.evidence_observations?.length, 3)
+      assert.strictEqual(after.evidence_observations?.length, 3)
       assert.deepEqual(
         after.evidence_observations?.map((row) => row.readings.markings[0]),
         ['1N4148', '16.000 MHz', 'LED 5mm'],
@@ -118,10 +116,10 @@ describe('evidence-observations', () => {
         'SELECT actor_id,agent_session_id FROM capture_revision WHERE batch_id=$1 AND revision>$2',
         [batchId, before.revision],
       )
-      assert.equal(revisions.rowCount, 3)
+      assert.strictEqual(revisions.rowCount, 3)
       for (const row of revisions.rows) {
-        assert.equal(row.actor_id, fixture.identity.actor)
-        assert.equal(row.agent_session_id, writer.sessionId)
+        assert.strictEqual(row.actor_id, fixture.identity.actor)
+        assert.strictEqual(row.agent_session_id, writer.sessionId)
       }
     })
   })
@@ -160,14 +158,14 @@ describe('evidence-observations', () => {
       assert.ok(lot.ok)
       const snapshot = await read()
       const formed = snapshot.lots.find((row) => row.id === lot.id)!
-      assert.equal(formed.origin, 'agent')
-      assert.equal(formed.agent_session_id, writer.sessionId)
-      assert.equal(formed.estimated_quantity, '500')
+      assert.strictEqual(formed.origin, 'agent')
+      assert.strictEqual(formed.agent_session_id, writer.sessionId)
+      assert.strictEqual(formed.estimated_quantity, '500')
       assert.deepEqual(formed.quantity, { mode: 'inherit' })
       assert.deepEqual([...formed.evidence_observation_ids!].sort(), [front.id, rear.id].sort())
       assert.ok(formed.part_subject_id)
       // Operator lots keep their legacy shape.
-      assert.equal(snapshot.lots.find((row) => row.label === 'Packet A')!.origin, undefined)
+      assert.strictEqual(snapshot.lots.find((row) => row.label === 'Packet A')!.origin, undefined)
       const media = await transaction(fixture.api.pool, (client) =>
         mediaSnapshot(client, fixture.config, batchId),
       )
@@ -192,7 +190,7 @@ describe('evidence-observations', () => {
       )
       assert.ok(first.ok)
       const renamed = await edit({ kind: 'batch', title: 'Renamed by the operator' })
-      assert.equal(renamed.status, 200)
+      assert.strictEqual(renamed.status, 200)
       const formed = await write((client) =>
         proposeLot(client, writer, {
           base_revision: first.revision,
@@ -218,7 +216,7 @@ describe('evidence-observations', () => {
         evidence_version_id: photo.version,
         region: region(310, 90),
       })
-      assert.equal(adjusted.status, 200, JSON.stringify(adjusted.value))
+      assert.strictEqual(adjusted.status, 200, JSON.stringify(adjusted.value))
       const lotsBefore = (await read()).lots.length
       const stale = await write((client) =>
         proposeLot(client, writer, {
@@ -227,7 +225,7 @@ describe('evidence-observations', () => {
           observation_ids: [second.id],
         }),
       )
-      assert.equal(stale.ok, false)
+      assert.strictEqual(stale.ok, false)
       // The conflict carries the observation's current state: edited by the operator, in no lot.
       assert.ok(!stale.ok)
       assert.deepEqual(
@@ -241,7 +239,7 @@ describe('evidence-observations', () => {
           operator_edited: true,
         },
       )
-      assert.equal((await read()).lots.length, lotsBefore)
+      assert.strictEqual((await read()).lots.length, lotsBefore)
     })
   })
 
@@ -265,12 +263,12 @@ describe('evidence-observations', () => {
         }),
       )
       assert.ok(lot.ok)
-      assert.equal(
+      assert.strictEqual(
         (await edit({ kind: 'lot', id: lot.id, label: 'Red LEDs (checked)' })).status,
         200,
       )
       const editedLot = (await read()).lots.find((row) => row.id === lot.id)!
-      assert.equal(editedLot.operator_edited, true)
+      assert.strictEqual(editedLot.operator_edited, true)
 
       const current = await read()
       const back = await write((client) =>
@@ -293,7 +291,7 @@ describe('evidence-observations', () => {
       let snapshot = await read()
       const unchanged = snapshot.lots.find((row) => row.id === lot.id)!
       assert.deepEqual(unchanged.evidence_observation_ids, [tape.id])
-      assert.equal(unchanged.observation_set_version, editedLot.observation_set_version)
+      assert.strictEqual(unchanged.observation_set_version, editedLot.observation_set_version)
       assert.deepEqual(
         snapshot.evidence_observations!.find((row) => row.id === back.id)!.suggested_lot_ids,
         [lot.id],
@@ -304,13 +302,13 @@ describe('evidence-observations', () => {
         lot_id: lot.id,
         decision: 'accept',
       })
-      assert.equal(accepted.status, 200, JSON.stringify(accepted.value))
+      assert.strictEqual(accepted.status, 200, JSON.stringify(accepted.value))
       snapshot = await read()
       assert.deepEqual(
         [...snapshot.lots.find((row) => row.id === lot.id)!.evidence_observation_ids!].sort(),
         [tape.id, back.id].sort(),
       )
-      assert.equal(
+      assert.strictEqual(
         snapshot.evidence_observations!.find((row) => row.id === back.id)!.operator_edited,
         true,
       )
@@ -329,7 +327,7 @@ describe('evidence-observations', () => {
       snapshot = await read()
       const kept = snapshot.evidence_observations!.find((row) => row.id === back.id)!
       assert.deepEqual(kept.readings, readings('Reel back'))
-      assert.equal(
+      assert.strictEqual(
         snapshot.evidence_observations!.find((row) => row.id === revised.id)!
           .supersedes_observation_id,
         back.id,
@@ -392,7 +390,7 @@ describe('evidence-observations', () => {
       )
       assert.ok(moved.ok && !moved.suggested)
       const snapshot = await read()
-      assert.equal(
+      assert.strictEqual(
         snapshot.lots.find((row) => row.id === first.id)!.evidence_observation_ids,
         undefined,
       )
@@ -424,8 +422,10 @@ describe('evidence-observations', () => {
       )
       assert.ok(lot.ok)
       const refused = async (pool: import('pg').Pool, sql: string, params: unknown[]) => {
-        await assert.rejects(pool.query(sql, params), (error: { code?: string }) =>
-          ['42501', '23000'].includes(error.code ?? ''),
+        await expect(pool.query(sql, params)).rejects.toSatisfy(
+          (value) =>
+            ((error: { code?: string }) => ['42501', '23000'].includes(error.code ?? ''))(value) ===
+            true,
         )
       }
       // Counted quantities and approval stay human: no selection insert.
@@ -445,7 +445,7 @@ describe('evidence-observations', () => {
         'UPDATE processing_proposal SET value_digest=value_digest WHERE false',
         [],
       )
-      assert.equal(
+      assert.strictEqual(
         (await edit({ kind: 'lot', id: lot.id, label: 'Crystals (checked)' })).status,
         200,
       )
@@ -574,7 +574,7 @@ describe('evidence-observations', () => {
         const recorded = (
           await leadClient.callTool({ name: 'record_observation', arguments: args })
         ).structuredContent as { ok: boolean; id: string; revision: string }
-        assert.equal(recorded.ok, true)
+        assert.strictEqual(recorded.ok, true)
         assert.ok(BigInt(recorded.revision) > BigInt(capture.batch.revision))
         const outside = (
           await leadClient.callTool({
@@ -664,7 +664,7 @@ describe('evidence-observations', () => {
           { label: '100nF', quantity: '20', observation_ids: [two.id] },
         ],
       })
-      assert.equal(split.status, 200, JSON.stringify(split.value))
+      assert.strictEqual(split.status, 200, JSON.stringify(split.value))
       let snapshot = await read()
       const child = (label: string) =>
         snapshot.lots.find((row) => row.label === label && !row.retired)!
@@ -689,7 +689,7 @@ describe('evidence-observations', () => {
         part_subject_id: null,
         confirm_same_physical_contribution: true,
       })
-      assert.equal(merged.status, 200, JSON.stringify(merged.value))
+      assert.strictEqual(merged.status, 200, JSON.stringify(merged.value))
       snapshot = await read()
       assert.deepEqual(
         [...child('All capacitors').evidence_observation_ids!].sort(),
@@ -728,7 +728,7 @@ describe('evidence-observations', () => {
       const applied = await db.pool.query<{ name: string }>(
         "SELECT name FROM schema_migration WHERE name='0019_evidence_observations.sql'",
       )
-      assert.equal(applied.rowCount, 1)
+      assert.strictEqual(applied.rowCount, 1)
       const columns = await db.pool.query<{ column_name: string; column_default: string | null }>(
         `SELECT column_name,column_default FROM information_schema.columns
        WHERE table_name='capture_lot' AND column_name IN ('origin','operator_edited','changed_revision')
@@ -803,7 +803,7 @@ describe('evidence-observations', () => {
       } as never)
       const snapshot = await read()
       for (const id of [moved, bulk, split]) {
-        assert.equal(snapshot.lots.find((lot) => lot.id === id)!.operator_edited, true, id)
+        assert.strictEqual(snapshot.lots.find((lot) => lot.id === id)!.operator_edited, true, id)
       }
       // A Part change aimed at the moved lot changes nothing, and an observation left on the split
       // parent can only be suggested elsewhere.
@@ -817,9 +817,12 @@ describe('evidence-observations', () => {
       )
       assert.ok(again.ok && again.suggested)
       // Its observations are already there, so the history records no change to the lot.
-      assert.equal(again.lotOutcome, 'unchanged')
+      assert.strictEqual(again.lotOutcome, 'unchanged')
       const movedPart = snapshot.lots.find((lot) => lot.id === moved)!.part_subject_id
-      assert.equal((await read()).lots.find((lot) => lot.id === moved)!.part_subject_id, movedPart)
+      assert.strictEqual(
+        (await read()).lots.find((lot) => lot.id === moved)!.part_subject_id,
+        movedPart,
+      )
       const leftover = snapshot.lots.find((lot) => lot.id === split)!.evidence_observation_ids![0]
       const relinked = await write((client) =>
         regroup(client, writer, {
@@ -853,7 +856,7 @@ describe('evidence-observations', () => {
           )
         ).rows[0].revision
       const before = await revision()
-      await assert.rejects(
+      await expect(
         write((client) =>
           recordObservation(client, writer, {
             base_revision: before,
@@ -862,9 +865,8 @@ describe('evidence-observations', () => {
             readings: readings('One too many'),
           }),
         ),
-        /capture_capacity/,
-      )
-      assert.equal(await revision(), before)
+      ).rejects.toThrow(/capture_capacity/)
+      assert.strictEqual(await revision(), before)
     })
   })
 
@@ -991,7 +993,7 @@ describe('evidence-observations', () => {
       )
       const second = await observe(100, 'A again')
       const full = (await read()).revision
-      await assert.rejects(
+      await expect(
         write((client) =>
           proposeLot(client, writer, {
             base_revision: full,
@@ -1000,8 +1002,7 @@ describe('evidence-observations', () => {
             part: { label: 'One more Part' },
           }),
         ),
-        /capture_capacity/,
-      )
+      ).rejects.toThrow(/capture_capacity/)
     })
   })
 
@@ -1057,7 +1058,7 @@ describe('evidence-observations', () => {
             assumption: 'Treating them as one order.',
           }),
         )
-        assert.equal(asked.ok, true)
+        assert.strictEqual(asked.ok, true)
         questionId = asked.id!
       } finally {
         await client.close()
@@ -1087,7 +1088,7 @@ describe('evidence-observations', () => {
           steps: [{ step_id: 'answer', value: { kind: 'text', text: 'Yes, one order.' } }],
         },
       )
-      assert.equal(answered.status, 200, JSON.stringify(answered.value))
+      assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
       const notes = (
         (await fixture.http(`/batches/${capture.batch.id}`)).value as {
           notes: { subject_id: string | null; text: string }[]
@@ -1216,11 +1217,11 @@ describe('evidence-observations', () => {
         region: region(0),
         readings: readings('BC548'),
       })
-      assert.equal(corrected.status, 200, JSON.stringify(corrected.value))
+      assert.strictEqual(corrected.status, 200, JSON.stringify(corrected.value))
       const after = await read()
       const lotOf = (id: string) => after.lots.find((lot) => lot.id === id)!
-      assert.equal(lotOf(lotA.id!).reexamine, true)
-      assert.equal(lotOf(lotB.id!).reexamine, undefined)
+      assert.strictEqual(lotOf(lotA.id!).reexamine, true)
+      assert.strictEqual(lotOf(lotB.id!).reexamine, undefined)
 
       const looked = await write((client) =>
         proposeLot(client, writer, {
@@ -1230,7 +1231,10 @@ describe('evidence-observations', () => {
         }),
       )
       assert.ok(looked.ok)
-      assert.equal((await read()).lots.find((lot) => lot.id === lotA.id)!.reexamine, undefined)
+      assert.strictEqual(
+        (await read()).lots.find((lot) => lot.id === lotA.id)!.reexamine,
+        undefined,
+      )
     })
   })
 
@@ -1256,29 +1260,33 @@ describe('evidence-observations', () => {
       assert.ok(lot.ok)
 
       const excluded = await edit({ kind: 'lot_exclusion', lot_id: lot.id!, reason: 'Bent leads' })
-      assert.equal(excluded.status, 200, JSON.stringify(excluded.value))
+      assert.strictEqual(excluded.status, 200, JSON.stringify(excluded.value))
       const after = await read()
       const mark = after.lots.find((item) => item.id === lot.id)!.excluded
-      assert.equal(mark?.reason, 'Bent leads')
+      assert.strictEqual(mark?.reason, 'Bent leads')
       assert.ok(Number.isFinite(Date.parse(mark?.at ?? '')))
 
       // The lead session has no grant on the exclusion, so it can neither clear nor set it.
-      await assert.rejects(
+      await expect(
         write((client) =>
           client.query(
             'UPDATE capture_lot SET excluded_reason=NULL, excluded_at=NULL WHERE id=$1',
             [lot.id],
           ),
         ),
-        (error: { code?: string }) => error.code === '42501',
+      ).rejects.toSatisfy(
+        (value) => ((error: { code?: string }) => error.code === '42501')(value) === true,
       )
 
       const included = await edit({ kind: 'lot_exclusion', lot_id: lot.id!, reason: null })
-      assert.equal(included.status, 200, JSON.stringify(included.value))
-      assert.equal((await read()).lots.find((item) => item.id === lot.id)!.excluded, undefined)
+      assert.strictEqual(included.status, 200, JSON.stringify(included.value))
+      assert.strictEqual(
+        (await read()).lots.find((item) => item.id === lot.id)!.excluded,
+        undefined,
+      )
 
       const notALot = await edit({ kind: 'lot_exclusion', lot_id: photo.version, reason: 'Nope' })
-      assert.equal(notALot.status, 404)
+      assert.strictEqual(notALot.status, 404)
     })
   })
 
@@ -1307,20 +1315,24 @@ describe('evidence-observations', () => {
       assert.ok(formed)
       assert.ok(Date.parse(formed) >= before - 1000 && Date.parse(formed) <= Date.now() + 1000)
 
-      await assert.rejects(
+      await expect(
         write((client) =>
           client.query("UPDATE capture_lot SET formed_at='2000-01-01T00:00:00Z' WHERE id=$1", [
             lot.id,
           ]),
         ),
-        (error: { code?: string }) => error.code === '42501' || error.code === '23000',
+      ).rejects.toSatisfy(
+        (value) =>
+          ((error: { code?: string }) => error.code === '42501' || error.code === '23000')(
+            value,
+          ) === true,
       )
       const stored = await write(
         async (client) =>
           (await client.query(`SELECT formed_at FROM capture_lot WHERE id=$1`, [lot.id])).rows[0]
             .formed_at as Date,
       )
-      assert.equal(stored.toISOString(), formed)
+      assert.strictEqual(stored.toISOString(), formed)
     })
   })
 
@@ -1357,15 +1369,15 @@ describe('evidence-observations', () => {
 
       // Before the estimate is accepted, an estimate taken from the counts follows them too.
       await edit({ kind: 'observation_same_item', observation_id: second.id, same_as: first.id })
-      assert.equal((await lot()).estimated_quantity, '200')
+      assert.strictEqual((await lot()).estimated_quantity, '200')
       await edit({ kind: 'observation_same_item', observation_id: second.id, same_as: null })
-      assert.equal((await lot()).estimated_quantity, '400')
+      assert.strictEqual((await lot()).estimated_quantity, '400')
 
       await edit({ kind: 'lot', id: bag.id!, quantity: { mode: 'set', value: '400' } })
 
       await edit({ kind: 'observation_same_item', observation_id: second.id, same_as: first.id })
       assert.deepEqual(await quantity(), { mode: 'set', value: '200' })
-      assert.equal((await lot()).reexamine, true)
+      assert.strictEqual((await lot()).reexamine, true)
       await edit({ kind: 'observation_same_item', observation_id: second.id, same_as: null })
       assert.deepEqual(await quantity(), { mode: 'set', value: '400' })
 
@@ -1445,16 +1457,16 @@ describe('evidence-observations', () => {
       )
       assert.ok(other.ok)
       const count = async () => lotItemCount((await read()).evidence_observations ?? [], bag.id!)
-      assert.equal(await count(), 400)
+      assert.strictEqual(await count(), 400)
 
       const marked = await edit({
         kind: 'observation_same_item',
         observation_id: second.id,
         same_as: first.id,
       })
-      assert.equal(marked.status, 200, JSON.stringify(marked.value))
+      assert.strictEqual(marked.status, 200, JSON.stringify(marked.value))
       const after = await read()
-      assert.equal(
+      assert.strictEqual(
         after.evidence_observations?.find((item) => item.id === second.id)?.same_item_as,
         first.id,
       )
@@ -1462,16 +1474,17 @@ describe('evidence-observations', () => {
         after.lots.find((item) => item.id === bag.id)?.evidence_observation_ids?.sort(),
         [first.id, second.id].sort(),
       )
-      assert.equal(await count(), 200)
+      assert.strictEqual(await count(), 200)
 
       // The lead session has no grant on the mark.
-      await assert.rejects(
+      await expect(
         write((client) =>
           client.query('UPDATE capture_evidence_observation SET same_item_as=NULL WHERE id=$1', [
             second.id,
           ]),
         ),
-        (error: { code?: string }) => error.code === '42501',
+      ).rejects.toSatisfy(
+        (value) => ((error: { code?: string }) => error.code === '42501')(value) === true,
       )
 
       const across = await edit({
@@ -1479,26 +1492,26 @@ describe('evidence-observations', () => {
         observation_id: lone.id,
         same_as: first.id,
       })
-      assert.equal(across.status, 409)
-      assert.equal((across.value as { code?: string }).code, 'same_item_different_lots')
+      assert.strictEqual(across.status, 409)
+      assert.strictEqual((across.value as { code?: string }).code, 'same_item_different_lots')
       const itself = await edit({
         kind: 'observation_same_item',
         observation_id: first.id,
         same_as: first.id,
       })
-      assert.equal(itself.status, 400)
+      assert.strictEqual(itself.status, 400)
 
       const cleared = await edit({
         kind: 'observation_same_item',
         observation_id: second.id,
         same_as: null,
       })
-      assert.equal(cleared.status, 200, JSON.stringify(cleared.value))
-      assert.equal(
+      assert.strictEqual(cleared.status, 200, JSON.stringify(cleared.value))
+      assert.strictEqual(
         (await read()).evidence_observations?.find((item) => item.id === second.id)?.same_item_as,
         undefined,
       )
-      assert.equal(await count(), 400)
+      assert.strictEqual(await count(), 400)
 
       // Moving one of a marked pair to another lot ends the mark.
       await edit({ kind: 'observation_same_item', observation_id: second.id, same_as: first.id })
@@ -1507,13 +1520,13 @@ describe('evidence-observations', () => {
         observation_id: second.id,
         lot_id: other.id!,
       })
-      assert.equal(moved.status, 200, JSON.stringify(moved.value))
+      assert.strictEqual(moved.status, 200, JSON.stringify(moved.value))
       const final = await read()
-      assert.equal(
+      assert.strictEqual(
         final.evidence_observations?.find((item) => item.id === second.id)?.same_item_as,
         undefined,
       )
-      assert.equal(
+      assert.strictEqual(
         (
           await write(
             async (client) =>
@@ -1572,7 +1585,7 @@ describe('evidence-observations', () => {
       assert.ok(lot.ok)
 
       const listed = await workflow()
-      assert.equal(listed.possible_duplicates, 1)
+      assert.strictEqual(listed.possible_duplicates, 1)
       assert.deepEqual(listed.evidence, { photos: 1, documents: 0, other: 0 })
       assert.ok(listed.steps)
       assert.ok(listed.steps.examine.jobs >= 1)
@@ -1583,8 +1596,8 @@ describe('evidence-observations', () => {
         observation_id: second.id,
         same_as: first.id,
       })
-      assert.equal(marked.status, 200, JSON.stringify(marked.value))
-      assert.equal((await workflow()).possible_duplicates, 0)
+      assert.strictEqual(marked.status, 200, JSON.stringify(marked.value))
+      assert.strictEqual((await workflow()).possible_duplicates, 0)
     })
   })
 

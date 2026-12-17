@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import { randomBytes } from 'node:crypto'
 import {
   mkdir,
@@ -57,7 +56,7 @@ describe('dev-effects-migration', () => {
         await symlink(join(root, 'retained-volume'), retained)
       }
       const read = (await readDevState(root)) as FakeDevState
-      assert.equal(read.runnerConfig.profile.effectsCapability, EFFECTS_CAPABILITY)
+      assert.strictEqual(read.runnerConfig.profile.effectsCapability, EFFECTS_CAPABILITY)
     } catch (error) {
       // The fixture's servers would otherwise keep the test process alive.
       await fixture.dispose()
@@ -101,12 +100,12 @@ describe('dev-effects-migration', () => {
       timeout: 120000,
     },
     async () => {
-      assert.equal(EFFECTS_ACTIVATION_ENABLED, true)
+      assert.strictEqual(EFFECTS_ACTIVATION_ENABLED, true)
       const dev = await stockDevState()
       try {
         const files = await dev.files()
         const rows = await dev.rows()
-        await assert.rejects(dev.migrate(false), /effects_activation_disabled/)
+        await expect(dev.migrate(false)).rejects.toThrow(/effects_activation_disabled/)
         assert.deepEqual(await dev.files(), files)
         assert.deepEqual(await dev.rows(), rows)
       } finally {
@@ -125,24 +124,27 @@ describe('dev-effects-migration', () => {
         const capture = await fixture.seedCapture()
         const runId = await approved(fixture, await prepared(fixture, capture.batch, capture.a.id))
         await start(fixture, runId)
-        assert.equal((await dispatch(fixture, runId)).state, 'settled_complete')
+        assert.strictEqual((await dispatch(fixture, runId)).state, 'settled_complete')
         const earlierDeploymentId = fixture.runnerConfig.deploymentId
 
-        assert.equal(await dev.migrate(), 'migrated')
+        assert.strictEqual(await dev.migrate(), 'migrated')
         const state = await readDevState(dev.root)
-        assert.equal(state.version, 1)
+        assert.strictEqual(state.version, 1)
         const migrated = state as FakeDevState
-        assert.equal(migrated.runnerConfig.profile.effectsCapability, STAGE_EFFECTS_CAPABILITY)
-        assert.notEqual(migrated.runnerConfig.deploymentId, earlierDeploymentId)
-        assert.equal(migrated.runnerConfig.gateRoot, fixture.runnerConfig.gateRoot)
-        assert.equal(
+        assert.strictEqual(
+          migrated.runnerConfig.profile.effectsCapability,
+          STAGE_EFFECTS_CAPABILITY,
+        )
+        assert.notStrictEqual(migrated.runnerConfig.deploymentId, earlierDeploymentId)
+        assert.strictEqual(migrated.runnerConfig.gateRoot, fixture.runnerConfig.gateRoot)
+        assert.strictEqual(
           canonical(await readRunnerConfig(migrated.runnerConfigPath)),
           canonical(migrated.runnerConfig),
         )
         const cutover = (await dev.rows()).cutovers[0]
-        assert.equal(cutover.deployment_id, migrated.runnerConfig.deploymentId)
-        assert.equal((await dev.rows()).switches.length, 1)
-        assert.equal(
+        assert.strictEqual(cutover.deployment_id, migrated.runnerConfig.deploymentId)
+        assert.strictEqual((await dev.rows()).switches.length, 1)
+        assert.strictEqual(
           JSON.parse(await readFile(join(fixture.gateRoot, 'activation.json'), 'utf8'))
             .deploymentId,
           migrated.runnerConfig.deploymentId,
@@ -151,7 +153,7 @@ describe('dev-effects-migration', () => {
         // The earlier deployment's runner is kept verify-only beside the /3 writer.
         assert.ok(migrated.verifyRunnerConfigPath, 'the verify-only runner is recorded')
         const verifyConfig = await readRunnerConfig(migrated.verifyRunnerConfigPath)
-        assert.equal(
+        assert.strictEqual(
           canonical(verifyConfig),
           canonical({ ...fixture.runnerConfig, verifyOnly: true }),
         )
@@ -159,9 +161,9 @@ describe('dev-effects-migration', () => {
           (effect) => effect.kind === 'create_stock',
         )!
         const selected = await recover(fixture, runId, { assessment_keys: [stock.operation_key] })
-        assert.equal(selected.status, 200, JSON.stringify(selected.value))
+        assert.strictEqual(selected.status, 200, JSON.stringify(selected.value))
         await dispatch(fixture, runId, verifyConfig)
-        assert.equal(
+        assert.strictEqual(
           (await run(fixture, runId)).supported_effects!.find(
             (effect) => effect.kind === 'create_stock',
           )!.verification,
@@ -181,12 +183,12 @@ describe('dev-effects-migration', () => {
     async () => {
       const dev = await stockDevState()
       try {
-        assert.equal(await dev.migrate(), 'migrated')
+        assert.strictEqual(await dev.migrate(), 'migrated')
         const state = (await readDevState(dev.root)) as FakeDevState
-        assert.equal(state.runnerConfig.profile.effectsCapability, STAGE_EFFECTS_CAPABILITY)
+        assert.strictEqual(state.runnerConfig.profile.effectsCapability, STAGE_EFFECTS_CAPABILITY)
         const files = await dev.files()
         const rows = await dev.rows()
-        assert.equal(await dev.migrate(), 'current')
+        assert.strictEqual(await dev.migrate(), 'current')
         assert.deepEqual(await dev.files(), files)
         assert.deepEqual(await dev.rows(), rows)
       } finally {
@@ -218,7 +220,7 @@ describe('dev-effects-migration', () => {
         await writeFile(dev.fixture.runnerConfigPath, JSON.stringify(runnerConfig), { mode: 0o600 })
         const files = await dev.files()
         const rows = await dev.rows()
-        await assert.rejects(dev.migrate(), /invalid_dev_profile/)
+        await expect(dev.migrate()).rejects.toThrow(/invalid_dev_profile/)
         assert.deepEqual(await dev.files(), files)
         assert.deepEqual(await dev.rows(), rows)
       } finally {
@@ -233,12 +235,12 @@ describe('dev-effects-migration', () => {
     async () => {
       const dev = await stockDevState({ symlinkedRetained: true })
       try {
-        assert.equal(await dev.migrate(), 'migrated')
+        assert.strictEqual(await dev.migrate(), 'migrated')
         const state = (await readDevState(dev.root)) as FakeDevState
-        assert.equal(state.runnerConfig.profile.effectsCapability, STAGE_EFFECTS_CAPABILITY)
+        assert.strictEqual(state.runnerConfig.profile.effectsCapability, STAGE_EFFECTS_CAPABILITY)
         assert.ok(state.runnerConfigPath.startsWith(join(dev.root, 'retained') + '/'))
         assert.ok(state.verifyRunnerConfigPath?.startsWith(join(dev.root, 'retained') + '/'))
-        assert.equal(await dev.migrate(), 'current')
+        assert.strictEqual(await dev.migrate(), 'current')
       } finally {
         await dev.dispose()
       }

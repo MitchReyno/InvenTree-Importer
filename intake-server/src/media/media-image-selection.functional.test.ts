@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import sharp from 'sharp'
 import { sha256Hex, testCleanup } from '@invimport/test-kit'
@@ -186,13 +185,13 @@ describe('media-image-selection', () => {
 
       const after = await fixture.media.applied(selectImages(lotA, part, [first, second]))
 
-      assert.equal(after.revision, (BigInt(before.revision) + 1n).toString())
+      assert.strictEqual(after.revision, (BigInt(before.revision) + 1n).toString())
       const selections = await fixture.selections()
-      assert.equal(selections.length, 1)
+      assert.strictEqual(selections.length, 1)
       const selection = selections[0]
       validate('ProcessingImageSelection', selection)
-      assert.equal(selection.lot_id, lotA)
-      assert.equal(selection.revision, after.revision)
+      assert.strictEqual(selection.lot_id, lotA)
+      assert.strictEqual(selection.revision, after.revision)
       assert.deepEqual(selection.part_image?.recipe, part)
       assert.deepEqual(
         selection.stock_images.map((item) => item.recipe),
@@ -203,7 +202,7 @@ describe('media-image-selection', () => {
         items.map((item) => item.state),
         ['queued', 'queued', 'queued'],
       )
-      assert.equal(new Set(items.map((item) => item.version_id)).size, 3)
+      assert.strictEqual(new Set(items.map((item) => item.version_id)).size, 3)
       // Each is a derivation of the photo with its own decode command, as Capture's crops are.
       const derivations = await fixture.db.pool.query<{ id: string; evidence_id: string }>(
         `SELECT d.id, d.evidence_id FROM media_derivation d
@@ -240,7 +239,7 @@ describe('media-image-selection', () => {
       const later = await fixture.db.pool.query<{ count: number }>(
         "SELECT count(*)::int AS count FROM ui_event WHERE kind='media_changed'",
       )
-      assert.equal(later.rows[0].count, events.rows[0].count + 1)
+      assert.strictEqual(later.rows[0].count, events.rows[0].count + 1)
     } finally {
       await fixture.dispose()
     }
@@ -259,16 +258,16 @@ describe('media-image-selection', () => {
       await fixture.media.applied(selectImages(lotA, null, [right, left]))
       await fixture.media.applied(selectImages(lotB, right, []))
 
-      assert.equal((await fixture.counts()).derivations, 2)
-      assert.equal((await fixture.counts()).commands, 2)
+      assert.strictEqual((await fixture.counts()).derivations, 2)
+      assert.strictEqual((await fixture.counts()).commands, 2)
       const [a, b] = await fixture.selections()
-      assert.equal(a.lot_id, lotA)
+      assert.strictEqual(a.lot_id, lotA)
       assert.deepEqual(
         a.stock_images.map((item) => item.version_id),
         [first.stock_images[1].version_id, first.stock_images[0].version_id],
       )
-      assert.equal(b.lot_id, lotB)
-      assert.equal(b.part_image?.version_id, first.stock_images[1].version_id)
+      assert.strictEqual(b.lot_id, lotB)
+      assert.strictEqual(b.part_image?.version_id, first.stock_images[1].version_id)
       assert.deepEqual(b.stock_images, [])
     } finally {
       await fixture.dispose()
@@ -334,7 +333,7 @@ describe('media-image-selection', () => {
         refusal(await fixture.media.edit(selectImages(lotA, good, []), { revision: '1' })),
         [412, 'revision_conflict'],
       )
-      assert.equal((await fixture.media.snapshot()).revision, before.revision)
+      assert.strictEqual((await fixture.media.snapshot()).revision, before.revision)
       assert.deepEqual(await fixture.counts(), baseline)
 
       // A lot retired by a split keeps its history and takes no new images.
@@ -374,7 +373,7 @@ describe('media-image-selection', () => {
       await fixture.media.applied(
         selectImages(lotA, lit(photo, { x: 0, y: 0, width: 8, height: 8 }), []),
       )
-      assert.equal((await fixture.selections()).length, 1)
+      assert.strictEqual((await fixture.selections()).length, 1)
 
       const cleared = await fixture.media.applied(selectImages(lotA, null, []))
 
@@ -439,8 +438,8 @@ describe('media-image-selection', () => {
         },
       )
       const a = after.find((selection) => selection.lot_id === lotA)!
-      assert.equal(a.revision, removed.revision)
-      assert.equal(a.part_image, null)
+      assert.strictEqual(a.revision, removed.revision)
+      assert.strictEqual(a.part_image, null)
       assert.deepEqual(
         a.stock_images.map((item) => item.recipe),
         [keptStock],
@@ -453,7 +452,7 @@ describe('media-image-selection', () => {
         'SELECT id FROM media_image_selection WHERE subject_id=$1',
         [lotC],
       )
-      assert.equal(lotCAfter.rowCount, lotCRows.rowCount)
+      assert.strictEqual(lotCAfter.rowCount, lotCRows.rowCount)
       const positions = await fixture.db.pool.query<{ position: number }>(
         `SELECT i.position FROM media_image_selection_item i
        JOIN media_image_selection s ON s.id=i.selection_id
@@ -504,7 +503,7 @@ describe('media-image-selection', () => {
         validate('MediaReceipt', receipt)
         await decodeQueuedMedia(decoder.pool, fixture.store, fixture.binding, image!)
         const original = (await fixture.media.snapshot()).evidence[0].versions[0]
-        assert.equal(original.state, 'ready')
+        assert.strictEqual(original.state, 'ready')
         await fixture.media.applied({
           kind: 'link',
           evidence_id: original.evidence_id,
@@ -528,23 +527,23 @@ describe('media-image-selection', () => {
         }
         const [lotA] = fixture.lots
         await fixture.media.applied(selectImages(lotA, null, [recipe]))
-        assert.equal((await fixture.selections())[0].stock_images[0].state, 'queued')
+        assert.strictEqual((await fixture.selections())[0].stock_images[0].state, 'queued')
 
         await decodeQueuedMedia(decoder.pool, fixture.store, fixture.binding, image!)
 
         const item = (await fixture.selections())[0].stock_images[0]
-        assert.equal(item.state, 'ready')
+        assert.strictEqual(item.state, 'ready')
         assert.deepEqual(item.recipe, recipe)
         const snapshot = await fixture.media.snapshot()
         const derived = snapshot.evidence[0].versions.find(
           (version) => version.id === item.version_id,
         )
         assert.ok(derived)
-        assert.equal(derived.kind, 'derived')
-        assert.equal(derived.state, 'ready')
-        assert.equal(derived.media_type, 'image/png')
+        assert.strictEqual(derived.kind, 'derived')
+        assert.strictEqual(derived.state, 'ready')
+        assert.strictEqual(derived.media_type, 'image/png')
         assert.deepEqual(derived.recipe, recipe)
-        assert.equal(derived.pages.length, 1)
+        assert.strictEqual(derived.pages.length, 1)
         // A quarter turn swaps the axes; the corner guard shrinks the straightened window.
         assert.ok(
           derived.pages[0].width <= 40 && derived.pages[0].width > 30,

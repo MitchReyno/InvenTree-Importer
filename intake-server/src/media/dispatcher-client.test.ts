@@ -1,7 +1,6 @@
 import { manualClock, useClock } from '#test/support/clocks.ts'
 import { deferred } from '@invimport/test-kit'
-import { test, describe, onTestFinished } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe, onTestFinished } from 'vitest'
 import { createServer, type Server } from 'node:http'
 import type { Socket } from 'node:net'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -153,17 +152,17 @@ describe('dispatcher-client', () => {
     const held = await dispatcher(2)
     const pending = requestDecode(held.socket, image, Buffer.from('packet'), 5_000)
     await waitForRetryAt(time, 500, pending)
-    assert.equal(held.requests(), 1)
+    assert.strictEqual(held.requests(), 1)
     // A wall-clock jump forward must not cut the monotonic busy-wait deadline short.
     time.stepWall(60_000)
     time.advance(500)
     await waitForRetryAt(time, 1_000, pending)
-    assert.equal(held.requests(), 2)
+    assert.strictEqual(held.requests(), 2)
     time.advance(500)
     const output = await settleWithoutRetry(time, pending)
-    assert.equal(output.toString(), 'decoded')
-    assert.equal(held.requests(), 3)
-    assert.equal(time.nextAt(), undefined)
+    assert.strictEqual(output.toString(), 'decoded')
+    assert.strictEqual(held.requests(), 3)
+    assert.strictEqual(time.nextAt(), undefined)
   })
 
   test('a dispatcher busy past the wait fails as busy, so the caller knows nothing ran', async (t) => {
@@ -172,13 +171,13 @@ describe('dispatcher-client', () => {
     const held = await dispatcher(Number.POSITIVE_INFINITY)
     const pending = requestDecode(held.socket, image, Buffer.from('packet'), 200)
     await waitForRetryAt(time, 500, pending)
-    assert.equal(held.requests(), 1)
+    assert.strictEqual(held.requests(), 1)
     // A wall-clock rollback must not extend the monotonic deadline past 200 ms.
     time.stepWall(-60_000)
     time.advance(500)
-    await assert.rejects(() => settleWithoutRetry(time, pending), DecoderDispatcherBusyError)
-    assert.equal(held.requests(), 2)
-    assert.equal(time.nextAt(), undefined)
+    await expect(settleWithoutRetry(time, pending)).rejects.toThrow(DecoderDispatcherBusyError)
+    assert.strictEqual(held.requests(), 2)
+    assert.strictEqual(time.nextAt(), undefined)
   })
 
   /** A real single-slot dispatcher with barrier-controlled launch execution. */
@@ -258,21 +257,21 @@ describe('dispatcher-client', () => {
     const upload = requestDecode(dispatch.socket, image, Buffer.from('upload'))
     await waitForRetryAt(time, 500, upload)
     dispatch.releaseSlot()
-    assert.equal((await settleWithoutRetry(time, render)).toString(), 'decoded')
+    assert.strictEqual((await settleWithoutRetry(time, render)).toString(), 'decoded')
     time.advance(500)
     await dispatch.waitForSlotTaken(upload, time)
     dispatch.releaseSlot()
-    assert.equal((await settleWithoutRetry(time, upload)).toString(), 'decoded')
+    assert.strictEqual((await settleWithoutRetry(time, upload)).toString(), 'decoded')
 
     // An upload decode holds the slot; a render asks once and is told it is busy.
     const holding = requestDecode(dispatch.socket, image, Buffer.from('upload 2'))
     await dispatch.waitForSlotTaken(holding, time)
     const busyRender = requestDecode(dispatch.socket, image, Buffer.from('render 2'), 0)
-    await assert.rejects(() => settleWithoutRetry(time, busyRender), DecoderDispatcherBusyError)
+    await expect(settleWithoutRetry(time, busyRender)).rejects.toThrow(DecoderDispatcherBusyError)
     dispatch.releaseSlot()
     await settleWithoutRetry(time, holding)
     assert.deepEqual(dispatch.ran, ['render', 'upload', 'upload 2'])
-    assert.equal(time.nextAt(), undefined)
+    assert.strictEqual(time.nextAt(), undefined)
   })
 
   test('a stalled decode response aborts on the monotonic timeout and reserve clears its timers', async (t) => {
@@ -359,7 +358,7 @@ describe('dispatcher-client', () => {
     )
     assert.ok(offer)
     onTestFinished(() => offer.release())
-    assert.equal(time.nextAt(), undefined)
+    assert.strictEqual(time.nextAt(), undefined)
     const pending = offer.run(Buffer.from('packet'))
     await withWatchdog(
       Promise.race([
@@ -376,16 +375,13 @@ describe('dispatcher-client', () => {
       'stalled decode body drain',
     )
     const timeoutAt = MEDIA_LIMITS.wallMilliseconds + 10_000
-    assert.equal(time.nextAt(), timeoutAt)
+    assert.strictEqual(time.nextAt(), timeoutAt)
     time.advance(timeoutAt)
-    await assert.rejects(
-      () => settleWithoutRetry(time, pending),
-      (error: unknown) => {
-        return (
-          error instanceof Error && (error.name === 'AbortError' || error.name === 'TimeoutError')
-        )
-      },
-    )
-    assert.equal(time.nextAt(), undefined)
+    await expect(settleWithoutRetry(time, pending)).rejects.toSatisfy((error: unknown) => {
+      return (
+        error instanceof Error && (error.name === 'AbortError' || error.name === 'TimeoutError')
+      )
+    })
+    assert.strictEqual(time.nextAt(), undefined)
   })
 })

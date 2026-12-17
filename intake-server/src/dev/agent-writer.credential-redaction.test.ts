@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { describe, test } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, describe, test } from 'vitest'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -31,9 +30,9 @@ describe('agent-writer', () => {
         (failure: unknown) => failure,
       )
 
-      assert.equal(password.length, 48)
+      assert.strictEqual(password.length, 48)
       const line = loggedErrorLine(error)
-      assert.equal(line.includes(password), false, line)
+      assert.strictEqual(line.includes(password), false, line)
       assert.match(line, /role statement refused near \[redacted: database password\]/)
     } finally {
       await rm(root, { recursive: true, force: true })

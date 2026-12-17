@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { describe, test } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, describe, test } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { setTimeout } from 'node:timers/promises'
 import { manualFixture } from '#test/support/manual.ts'
@@ -55,7 +54,7 @@ describe('worker', () => {
         await blocker.query('SELECT id FROM media_decode_command WHERE id=$1 FOR UPDATE', [
           commands[1],
         ])
-        assert.equal(
+        assert.strictEqual(
           await processMediaCommand(
             fixture.db.pool,
             store,
@@ -97,23 +96,21 @@ describe('worker', () => {
         await probe.query('SELECT id FROM media_version WHERE id=$1 FOR UPDATE NOWAIT', [
           versions[1],
         ])
-        await assert.rejects(
-          () =>
-            probe.query('SELECT id FROM media_decode_command WHERE id=$1 FOR UPDATE NOWAIT', [
-              commands[1],
-            ]),
-          { code: '55P03' },
-        )
+        await expect(() =>
+          probe.query('SELECT id FROM media_decode_command WHERE id=$1 FOR UPDATE NOWAIT', [
+            commands[1],
+          ]),
+        ).rejects.toMatchObject({ code: '55P03' })
         await probe.query('ROLLBACK')
         await blocker.query('ROLLBACK')
-        assert.equal(await processing, true)
+        assert.strictEqual(await processing, true)
         const claims = await fixture.db.pool.query('SELECT command_id FROM media_decode_claim')
         assert.deepEqual(claims.rows, [{ command_id: commands[1] }])
         const results = await fixture.db.pool.query(
           'SELECT state FROM media_decode_result WHERE command_id=$1',
           [commands[1]],
         )
-        assert.equal(results.rows[0].state, 'interrupted')
+        assert.strictEqual(results.rows[0].state, 'interrupted')
       } finally {
         await release(blocker)
         await release(probe)

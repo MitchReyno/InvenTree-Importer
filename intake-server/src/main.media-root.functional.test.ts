@@ -1,10 +1,9 @@
-import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { access, mkdtemp, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { test, describe } from 'vitest'
+import { assert, expect, test, describe } from 'vitest'
 import { fileURLToPath } from 'node:url'
 
 describe('media-startup', () => {
@@ -33,10 +32,10 @@ describe('media-startup', () => {
 
       try {
         const [code] = await once(child, 'close')
-        assert.equal(code, 1)
+        assert.strictEqual(code, 1)
         assert.match(output, /media_database_required/)
         assert(!output.includes('listening on configured loopback origin'))
-        await assert.rejects(access(root), { code: 'ENOENT' })
+        await expect(access(root)).rejects.toMatchObject({ code: 'ENOENT' })
       } finally {
         clearTimeout(timer)
         if (child.exitCode === null && child.signalCode === null) {

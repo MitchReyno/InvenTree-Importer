@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { transaction } from '#/db/database.ts'
 import { reserveApprovedStock } from '#/execution/authority.service.ts'
@@ -53,12 +52,11 @@ describe('stage-effects', () => {
         })
         const before = (await stage.requests()).length
         for (const runnerCapability of ['owned-fake-effects/1', 'owned-fake-effects/2'] as const) {
-          await assert.rejects(
-            stage.apply(runId, { runnerCapability }),
+          await expect(stage.apply(runId, { runnerCapability })).rejects.toThrow(
             /effects_apply_capability_unavailable/,
           )
         }
-        assert.equal((await stage.requests()).length, before, 'no request reaches the fake')
+        assert.strictEqual((await stage.requests()).length, before, 'no request reaches the fake')
       } finally {
         await stage.dispose()
       }
@@ -109,7 +107,7 @@ describe('stage-effects', () => {
             partImages: [],
             gapsFills: [],
           })
-          await assert.rejects(
+          await expect(
             transaction(earlier.db.pool, (client) =>
               reserveApprovedStock(client, {
                 approvalId: randomUUID(),
@@ -121,9 +119,11 @@ describe('stage-effects', () => {
                 digest: built.digest,
               }),
             ),
-            /deployment_binding_mismatch/,
+          ).rejects.toThrow(/deployment_binding_mismatch/)
+          assert.strictEqual(
+            (await earlier.fake.records()).filter((r) => r.method !== 'GET').length,
+            0,
           )
-          assert.equal((await earlier.fake.records()).filter((r) => r.method !== 'GET').length, 0)
         } finally {
           await earlier.dispose()
         }
@@ -155,7 +155,7 @@ describe('stage-effects', () => {
           partImages: [partImage(stage, partVersion)],
         })
         const result = await stage.apply(runId)
-        assert.equal(result.state, 'settled_complete', JSON.stringify(result))
+        assert.strictEqual(result.state, 'settled_complete', JSON.stringify(result))
         const writes = (await stage.requests()).filter((record) => record.method !== 'GET')
         assert.deepEqual(
           writes.map((record) => `${record.method} ${record.path}`),
@@ -177,9 +177,9 @@ describe('stage-effects', () => {
         const effect = states.find(
           (state) => state.operationKey === partImageKey(plan.partImages![0]),
         )!
-        assert.equal(effect.certainty, 'confirmed')
+        assert.strictEqual(effect.certainty, 'confirmed')
         assert.deepEqual(effect.remotePks, ['144'])
-        assert.equal(effect.conflict, null)
+        assert.strictEqual(effect.conflict, null)
         const stored = await stage.fixture.db.pool.query(
           'SELECT image FROM fake_match_part WHERE pk=144',
         )
@@ -204,7 +204,7 @@ describe('stage-effects', () => {
             pk: '81',
           },
         )
-        assert.equal(observed.status, 201, JSON.stringify(observed.value))
+        assert.strictEqual(observed.status, 201, JSON.stringify(observed.value))
         const spec = {
           name: 'New crystal 16 MHz',
           category: {
@@ -235,7 +235,7 @@ describe('stage-effects', () => {
           ],
         })
         const result = await stage.apply(runId)
-        assert.equal(result.state, 'settled_complete', JSON.stringify(result))
+        assert.strictEqual(result.state, 'settled_complete', JSON.stringify(result))
         const writes = (await stage.requests()).filter((record) => record.method !== 'GET')
         assert.deepEqual(
           writes.map((record) => `${record.method} ${record.path}`),
@@ -268,23 +268,22 @@ describe('stage-effects', () => {
           "UPDATE fake_match_part SET image='/media/part_images/someone-else.png' WHERE pk=144",
         )
         const result = await stage.apply(runId)
-        assert.equal(result.state, 'settled_incomplete', JSON.stringify(result))
-        assert.equal((await stage.requests('PATCH')).length, 0, 'nothing is uploaded')
-        assert.equal((await stage.requests('POST', '/api/stock/')).length, 1)
+        assert.strictEqual(result.state, 'settled_incomplete', JSON.stringify(result))
+        assert.strictEqual((await stage.requests('PATCH')).length, 0, 'nothing is uploaded')
+        assert.strictEqual((await stage.requests('POST', '/api/stock/')).length, 1)
         const effect = (await stage.states(runId)).find(
           (state) => state.operationKey === partImageKey(plan.partImages![0]),
         )!
-        assert.equal(effect.certainty, 'none')
-        assert.equal(effect.conflict, 'image_present')
+        assert.strictEqual(effect.certainty, 'none')
+        assert.strictEqual(effect.conflict, 'image_present')
         const stored = await stage.fixture.db.pool.query(
           'SELECT image FROM fake_match_part WHERE pk=144',
         )
-        assert.equal(stored.rows[0].image, '/media/part_images/someone-else.png')
-        await assert.rejects(
+        assert.strictEqual(stored.rows[0].image, '/media/part_images/someone-else.png')
+        await expect(
           stage.recover(runId, effect.operationKey, 'resume_effect'),
-          /effect_conflict_recorded/,
           'a recorded conflict is not resumable',
-        )
+        ).rejects.toThrow(/effect_conflict_recorded/)
         assert.deepEqual(
           supportedEffectResultState(effect, { inactive: true, recoveryRequired: false }, [effect]),
           { recovery_action: null, conflict: 'image_present' },
@@ -294,12 +293,11 @@ describe('stage-effects', () => {
           [runId],
         )
         assert.deepEqual(conflicts.rows, [{ reason: 'image_present' }])
-        await assert.rejects(
+        await expect(
           stage.fixture.db.pool.query('DELETE FROM executor_supported_conflict WHERE run_id=$1', [
             runId,
           ]),
-          /immutable|authority/,
-        )
+        ).rejects.toThrow(/immutable|authority/)
       } finally {
         await stage.dispose()
       }
@@ -348,7 +346,7 @@ describe('stage-effects', () => {
         ]
         const { runId } = await stage.reserve({ evidence: [datasheet], gapsFills: fills })
         const result = await stage.apply(runId)
-        assert.equal(result.state, 'settled_complete', JSON.stringify(result))
+        assert.strictEqual(result.state, 'settled_complete', JSON.stringify(result))
         const writes = (await stage.requests()).filter((record) => record.method !== 'GET')
         assert.deepEqual(
           writes.map((record) => `${record.method} ${record.path}`),
@@ -378,7 +376,7 @@ describe('stage-effects', () => {
         assert.ok(reads.some((path) => path.startsWith('/api/attachment/?model_type=part')))
         assert.ok(reads.some((path) => path.startsWith('/api/parameter/?model_type=part')))
         for (const state of await stage.states(runId)) {
-          assert.equal(state.certainty, 'confirmed', state.kind)
+          assert.strictEqual(state.certainty, 'confirmed', state.kind)
         }
       } finally {
         await stage.dispose()
@@ -443,7 +441,7 @@ describe('stage-effects', () => {
         // The first scoped response proves each conflict even when the reported total is larger.
         await stage.fixture.fake.fault('list_count_ahead')
         const result = await stage.apply(runId)
-        assert.equal(result.state, 'settled_incomplete', JSON.stringify(result))
+        assert.strictEqual(result.state, 'settled_incomplete', JSON.stringify(result))
         const writes = (await stage.requests()).filter((record) => record.method !== 'GET')
         assert.deepEqual(
           writes.map((record) => `${record.method} ${record.path}`),
@@ -452,9 +450,9 @@ describe('stage-effects', () => {
         )
         const states = await stage.states(runId)
         const byKey = (key: string) => states.find((state) => state.operationKey === key)!
-        assert.equal(byKey(gapsFillKey(plan.gapsFills![0])).conflict, 'datasheet_present')
-        assert.equal(byKey(gapsFillKey(plan.gapsFills![1])).conflict, 'parameter_present')
-        assert.equal(byKey(gapsFillKey(plan.gapsFills![2])).conflict, 'parameter_filled')
+        assert.strictEqual(byKey(gapsFillKey(plan.gapsFills![0])).conflict, 'datasheet_present')
+        assert.strictEqual(byKey(gapsFillKey(plan.gapsFills![1])).conflict, 'parameter_present')
+        assert.strictEqual(byKey(gapsFillKey(plan.gapsFills![2])).conflict, 'parameter_filled')
         const values = await stage.fixture.db.pool.query(
           'SELECT pk,data FROM fake_match_parameter WHERE model_id=144 ORDER BY pk',
         )
@@ -524,9 +522,9 @@ describe('stage-effects', () => {
           const reads = requests
             .map((record) => new URL(record.path, 'http://fixture.invalid'))
             .filter((url) => url.pathname === endpoint)
-          assert.equal(reads.length, 1)
-          assert.equal(reads[0].searchParams.get('model_id'), '144')
-          assert.equal(reads[0].searchParams.get('model_type'), 'part')
+          assert.strictEqual(reads.length, 1)
+          assert.strictEqual(reads[0].searchParams.get('model_id'), '144')
+          assert.strictEqual(reads[0].searchParams.get('model_type'), 'part')
           const key = gapsFillKey(plan.gapsFills![0])
           const journal = await stage.fixture.db.pool.query(
             `SELECT r.status, r.response_bytes FROM executor_supported_result r
@@ -535,10 +533,10 @@ describe('stage-effects', () => {
              AND (convert_from(i.request_bytes,'UTF8')::jsonb->>'kind')=$3`,
             [runId, key, kind === 'datasheet' ? 'list_part_attachments' : 'list_part_parameters'],
           )
-          assert.equal(journal.rowCount, 1)
-          assert.equal(journal.rows[0].status, 200)
+          assert.strictEqual(journal.rowCount, 1)
+          assert.strictEqual(journal.rows[0].status, 200)
           const page = JSON.parse(journal.rows[0].response_bytes.toString('utf8'))
-          assert.equal(page.count, 2)
+          assert.strictEqual(page.count, 2)
           const repeated = kind === 'datasheet' ? 6602 : 5503
           assert.deepEqual(
             page.results.map((row: { pk: number }) => row.pk),
@@ -609,7 +607,7 @@ describe('stage-effects', () => {
           const listed = (await stage.requests('GET')).filter((record) =>
             record.path.startsWith(kind === 'datasheet' ? '/api/attachment/?' : '/api/parameter/?'),
           )
-          assert.equal(listed.length, 1, `${kind}: one page, whose count it does not cover`)
+          assert.strictEqual(listed.length, 1, `${kind}: one page, whose count it does not cover`)
           const state = (await stage.states(runId)).find(
             (item) => item.operationKey === gapsFillKey(plan.gapsFills![0]),
           )!
@@ -719,7 +717,11 @@ describe('stage-effects', () => {
             ],
           })
           await stage.apply(runId)
-          assert.equal((await stage.requests('PATCH')).length, 0, `no PATCH beside "${other}"`)
+          assert.strictEqual(
+            (await stage.requests('PATCH')).length,
+            0,
+            `no PATCH beside "${other}"`,
+          )
           const state = (await stage.states(runId)).find(
             (item) => item.operationKey === gapsFillKey(fill),
           )!
@@ -766,12 +768,12 @@ describe('stage-effects', () => {
         )
         const misplaced = await stage.recover(runId, key, 'verify_effect')
         await stage.apply(runId, { recoveryIds: [misplaced] })
-        assert.equal((await effect()).verification, 'missing_or_changed')
+        assert.strictEqual((await effect()).verification, 'missing_or_changed')
         await stage.fixture.fake.fault('none')
         const own = await stage.recover(runId, key, 'verify_effect')
         await stage.apply(runId, { recoveryIds: [own] })
-        assert.equal((await effect()).verification, 'matches')
-        assert.equal((await stage.requests('PATCH')).length, 1, 'never resent')
+        assert.strictEqual((await effect()).verification, 'matches')
+        assert.strictEqual((await stage.requests('PATCH')).length, 1, 'never resent')
       } finally {
         await stage.dispose()
       }
@@ -801,7 +803,7 @@ describe('stage-effects', () => {
         await stage.fixture.fake.fault('list_wrong_model')
         await stage.apply(runId).catch(() => undefined)
         await stage.fixture.fake.fault('none')
-        assert.equal((await stage.requests('PATCH')).length, 0)
+        assert.strictEqual((await stage.requests('PATCH')).length, 0)
         assert.deepEqual(
           (await stage.requests()).filter((r) => r.method !== 'GET'),
           [],
@@ -833,7 +835,7 @@ describe('stage-effects', () => {
           expected: { datasheet: null },
         }
         const { runId } = await stage.reserve({ evidence: [datasheet], gapsFills: [fill] })
-        await assert.rejects(
+        await expect(
           stage.apply(runId, {
             checkpoint: async (phase, kind) => {
               if (phase === 'result_committed' && kind === 'create') {
@@ -841,23 +843,21 @@ describe('stage-effects', () => {
               }
             },
           }),
-          /writer_interrupted/,
-        )
+        ).rejects.toThrow(/writer_interrupted/)
         const key = gapsFillKey(fill)
         let effect = (await stage.states(runId)).find((state) => state.operationKey === key)!
-        assert.equal(effect.certainty, 'unknown')
-        assert.equal(effect.remotePks.length, 1, 'the remote PK is retained')
-        assert.equal((await stage.snapshot(runId)).state, 'recovery_required')
-        await assert.rejects(
-          stage.recover(runId, key, 'resume_effect'),
+        assert.strictEqual(effect.certainty, 'unknown')
+        assert.strictEqual(effect.remotePks.length, 1, 'the remote PK is retained')
+        assert.strictEqual((await stage.snapshot(runId)).state, 'recovery_required')
+        await expect(stage.recover(runId, key, 'resume_effect')).rejects.toThrow(
           /effect_create_not_recoverable/,
         )
         const recovery = await stage.recover(runId, key, 'verify_effect')
         await stage.apply(runId, { recoveryIds: [recovery] })
         effect = (await stage.states(runId)).find((state) => state.operationKey === key)!
-        assert.equal(effect.certainty, 'confirmed')
-        assert.equal(effect.verification, 'matches')
-        assert.equal(
+        assert.strictEqual(effect.certainty, 'confirmed')
+        assert.strictEqual(effect.verification, 'matches')
+        assert.strictEqual(
           (await stage.requests('POST', '/api/attachment/')).length,
           1,
           'never uploaded again',
@@ -890,10 +890,10 @@ describe('stage-effects', () => {
         await stage.fixture.fake.fault('none')
         const key = gapsFillKey(fill)
         const effect = (await stage.states(runId)).find((state) => state.operationKey === key)!
-        assert.equal(effect.certainty, 'unknown')
+        assert.strictEqual(effect.certainty, 'unknown')
         assert.deepEqual(effect.remotePks, [])
-        assert.equal((await stage.snapshot(runId)).state, 'recovery_required')
-        assert.equal(
+        assert.strictEqual((await stage.snapshot(runId)).state, 'recovery_required')
+        assert.strictEqual(
           (await stage.requests('POST', '/api/stock/')).length,
           0,
           'unknown blocks the stock',
@@ -902,16 +902,14 @@ describe('stage-effects', () => {
           supportedEffectResultState(effect, { inactive: true, recoveryRequired: true }, [effect]),
           { recovery_action: null, manual_inspection: true },
         )
-        await assert.rejects(
-          stage.recover(runId, key, 'verify_effect'),
+        await expect(stage.recover(runId, key, 'verify_effect')).rejects.toThrow(
           /unattributed_effect_not_verifiable/,
         )
-        await assert.rejects(
-          stage.recover(runId, key, 'resume_effect'),
+        await expect(stage.recover(runId, key, 'resume_effect')).rejects.toThrow(
           /effect_create_not_recoverable/,
         )
         await stage.apply(runId)
-        assert.equal(
+        assert.strictEqual(
           (await stage.requests('POST', '/api/attachment/')).length,
           1,
           'never uploaded again',
@@ -950,7 +948,7 @@ describe('stage-effects', () => {
           'the lost response is settled by downloading the image, not by resending it',
         )
         await stage.apply(runId)
-        assert.equal((await stage.requests('PATCH')).length, 1, 'no blind replay')
+        assert.strictEqual((await stage.requests('PATCH')).length, 1, 'no blind replay')
       } finally {
         await stage.dispose()
       }
@@ -974,12 +972,12 @@ describe('stage-effects', () => {
         )!
         assert.deepEqual([effect.certainty, effect.remotePks], ['unknown', []])
         await second.apply(runId)
-        assert.equal(
+        assert.strictEqual(
           (await second.requests('POST', '/api/parameter/')).length,
           1,
           'no blind replay',
         )
-        assert.equal((await second.requests('POST', '/api/stock/')).length, 0)
+        assert.strictEqual((await second.requests('POST', '/api/stock/')).length, 0)
       } finally {
         await second.dispose()
       }
@@ -1010,9 +1008,9 @@ describe('stage-effects', () => {
           attachments: attach(a.operationKey, images.slice(0, 2)),
         })
         const first = await stage.apply(two.runId)
-        assert.equal(first.state, 'settled_complete', JSON.stringify(first))
-        assert.equal(first.attachments.length, 2)
-        assert.equal((await stage.requests('POST', '/api/stock/attachment/')).length, 2)
+        assert.strictEqual(first.state, 'settled_complete', JSON.stringify(first))
+        assert.strictEqual(first.attachments.length, 2)
+        assert.strictEqual((await stage.requests('POST', '/api/stock/attachment/')).length, 2)
       } finally {
         await stage.dispose()
       }
@@ -1036,10 +1034,10 @@ describe('stage-effects', () => {
           ),
         })
         const result = await wide.apply(runId)
-        assert.equal(result.state, 'settled_complete', JSON.stringify(result))
-        assert.equal(result.attachments.length, 12)
+        assert.strictEqual(result.state, 'settled_complete', JSON.stringify(result))
+        assert.strictEqual(result.attachments.length, 12)
         assert.ok(result.attachments.every((attachment) => attachment.certainty === 'confirmed'))
-        assert.equal((await wide.requests('POST', '/api/stock/attachment/')).length, 12)
+        assert.strictEqual((await wide.requests('POST', '/api/stock/attachment/')).length, 12)
       } finally {
         await wide.dispose()
       }
@@ -1060,24 +1058,24 @@ describe('stage-effects', () => {
         })
         await stage.fixture.fake.fault('part_image_wrong_content')
         const result = await stage.apply(runId)
-        assert.equal(result.state, 'recovery_required', JSON.stringify(result))
+        assert.strictEqual(result.state, 'recovery_required', JSON.stringify(result))
         const key = partImageKey(plan.partImages![0])
         let effect = (await stage.states(runId)).find((state) => state.operationKey === key)!
-        assert.equal(effect.certainty, 'unknown')
-        assert.equal(effect.verification, 'missing_or_changed')
+        assert.strictEqual(effect.certainty, 'unknown')
+        assert.strictEqual(effect.verification, 'missing_or_changed')
         const downloads = (await stage.requests('GET')).filter((record) =>
           record.path.startsWith('/media/part_images/'),
         )
-        assert.equal(downloads.length, 1, 'the uploaded image is downloaded to confirm it')
-        assert.equal((await stage.requests('POST', '/api/stock/')).length, 0)
+        assert.strictEqual(downloads.length, 1, 'the uploaded image is downloaded to confirm it')
+        assert.strictEqual((await stage.requests('POST', '/api/stock/')).length, 0)
         await stage.apply(runId)
-        assert.equal((await stage.requests('PATCH')).length, 1, 'never resent')
+        assert.strictEqual((await stage.requests('PATCH')).length, 1, 'never resent')
         await stage.fixture.fake.fault('none')
         const recovery = await stage.recover(runId, key, 'verify_effect')
         await stage.apply(runId, { recoveryIds: [recovery] })
         effect = (await stage.states(runId)).find((state) => state.operationKey === key)!
         assert.deepEqual([effect.certainty, effect.verification], ['confirmed', 'matches'])
-        assert.equal((await stage.requests('PATCH')).length, 1)
+        assert.strictEqual((await stage.requests('PATCH')).length, 1)
       } finally {
         await stage.dispose()
       }

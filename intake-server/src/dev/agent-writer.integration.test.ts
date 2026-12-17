@@ -1,5 +1,4 @@
-import assert from 'node:assert/strict'
-import { test, describe } from 'vitest'
+import { assert, expect, test, describe } from 'vitest'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -18,7 +17,7 @@ describe('agent-writer', () => {
         const address = await ensureAgentWriter(db.pool, root, db.url)
         role = new URL(address).username
         assert.match(role, /^intake_agent_writer_[a-f0-9]{32}$/)
-        assert.equal(await ensureAgentWriter(db.pool, root, db.url), address)
+        assert.strictEqual(await ensureAgentWriter(db.pool, root, db.url), address)
         await db.pool.query(`REVOKE UPDATE(progress) ON agent_session FROM ${role}`)
         const corrupt = new URL(address)
         corrupt.password = 'deliberately-wrong'
@@ -29,12 +28,14 @@ describe('agent-writer', () => {
             mode: 0o600,
           },
         )
-        await assert.rejects(ensureAgentWriter(db.pool, root, db.url), /agent_writer_login_failed/)
+        await expect(ensureAgentWriter(db.pool, root, db.url)).rejects.toThrow(
+          /agent_writer_login_failed/,
+        )
         const before = await db.pool.query(
           "SELECT has_column_privilege($1, 'agent_session', 'progress', 'UPDATE') AS permitted",
           [role],
         )
-        assert.equal(before.rows[0].permitted, false)
+        assert.strictEqual(before.rows[0].permitted, false)
         await writeFile(join(root, AGENT_WRITER_FILE), JSON.stringify({ url: address }), {
           mode: 0o600,
         })
@@ -43,7 +44,7 @@ describe('agent-writer', () => {
           "SELECT has_column_privilege($1, 'agent_session', 'progress', 'UPDATE') AS permitted",
           [role],
         )
-        assert.equal(after.rows[0].permitted, true)
+        assert.strictEqual(after.rows[0].permitted, true)
       } finally {
         if (role) {
           await db.pool.query(`DROP OWNED BY ${role}`)

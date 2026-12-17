@@ -1,5 +1,4 @@
-import assert from 'node:assert/strict'
-import { describe, test } from 'vitest'
+import { assert, describe, test } from 'vitest'
 import { sha256 } from '#/digest.ts'
 import { journalResponse } from '#/execution/journal-response.ts'
 

@@ -1,11 +1,10 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { test, describe } from 'vitest'
+import { assert, expect, test, describe } from 'vitest'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { ownedResources, ownedTask } from '@invimport/test-kit/owned'
@@ -82,13 +81,12 @@ describe('stage-cutover', () => {
             signal,
           }),
         )
-      await assert.rejects(
-        setup('shared-vm-agent/3', 'false', ''),
+      await expect(setup('shared-vm-agent/3', 'false', '')).rejects.toThrow(
         /development_cutover_restart_required/,
       )
-      assert.equal(await readFile(app, 'utf8'), original)
+      assert.strictEqual(await readFile(app, 'utf8'), original)
       await setup('shared-vm-agent/3', 'true')
-      assert.equal(await readFile(app, 'utf8'), original)
+      assert.strictEqual(await readFile(app, 'utf8'), original)
       const capture = await fixture.seedCapture()
       const queued = await lotSession(
         fixture,
@@ -107,11 +105,11 @@ describe('stage-cutover', () => {
       const oldActivation = await readFile(activation, 'utf8')
       // The recovery-only launch must reach the worker that can release held capacity.
       await setup('shared-vm-agent/4', 'false', 'reap')
-      assert.equal(await readFile(app, 'utf8'), original)
-      assert.equal(await readFile(activation, 'utf8'), oldActivation)
-      await assert.rejects(setup('shared-vm-agent/4', 'false'), /vm_agent_drain_incomplete/)
-      assert.equal(await readFile(app, 'utf8'), original)
-      assert.equal(await readFile(activation, 'utf8'), oldActivation)
+      assert.strictEqual(await readFile(app, 'utf8'), original)
+      assert.strictEqual(await readFile(activation, 'utf8'), oldActivation)
+      await expect(setup('shared-vm-agent/4', 'false')).rejects.toThrow(/vm_agent_drain_incomplete/)
+      assert.strictEqual(await readFile(app, 'utf8'), original)
+      assert.strictEqual(await readFile(activation, 'utf8'), oldActivation)
       await fixture.db.pool.query(
         "UPDATE agent_session SET session_state='finished', turn_count=1 WHERE attempt_id=$1",
         [queued.attempt],
@@ -127,9 +125,12 @@ describe('stage-cutover', () => {
         [fixture.apply.name]: 8,
       })
       const switched = await readDevState(root)
-      assert.equal(switched.version, 1)
+      assert.strictEqual(switched.version, 1)
       if (switched.version === 1) {
-        assert.equal(switched.runnerConfig.profile.effectsCapability, STAGE_EFFECTS_CAPABILITY)
+        assert.strictEqual(
+          switched.runnerConfig.profile.effectsCapability,
+          STAGE_EFFECTS_CAPABILITY,
+        )
         assert.ok(switched.verifyRunnerConfigPath)
       }
       // Ordinary local restart must let the worker recover a slot left by its last run.
@@ -145,12 +146,12 @@ describe('stage-cutover', () => {
       )
       const activeState = await readFile(app, 'utf8')
       await setup('synthetic-session/1', 'false')
-      assert.equal(await readFile(app, 'utf8'), activeState)
+      assert.strictEqual(await readFile(app, 'utf8'), activeState)
       const held = await fixture.db.pool.query(
         'SELECT attempt_id FROM agent_slot WHERE actor_id=$1 AND slot_index=0',
         [fixture.identity.actor],
       )
-      assert.equal(held.rows[0].attempt_id, local.attempt)
+      assert.strictEqual(held.rows[0].attempt_id, local.attempt)
     },
   )
 })
