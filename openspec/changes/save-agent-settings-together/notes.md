@@ -3415,6 +3415,24 @@ One blocking finding and two not blocking, all in round 5's new `askKeyStatus`. 
 - Three reads together, two of one key: three commands, not four, and a later read asks again.
 - The real client and worker over PostgreSQL, on the system clock, with another command for the provider held open: the status is answered busy, asked again and answered once the slot is free. With the floor removed this test fails, as do the unit tests for each of the three rules when that rule is removed. Each restored from a backup copy.
 
+## 2026-12-18 — PR-E: review round 7 (GPT-6.2 Sol, 9dfde83e5) and the pass before round 8
+
+One blocking finding and four not blocking, all in `askKeyStatus` or its tests.
+
+- **Blocking — a read that joined an earlier read's ask inherited its deadline.** Round 6's shared ask gave a late read whatever the first had left, so a read starting 1.7 s after another could lose its observation after 100 ms.
+- **Not blocking — a read could join an ask sampled before a check of the same key finished**, and show the earlier result.
+- **Not blocking — a wait that ended late could still send an ask with less than the worker's reply margin left.**
+- **Not blocking — the real-channel test could pass without the worker ever answering busy**, and left its held command open on failure.
+- **Not blocking — the unit test's version ID was not one the command parser takes.**
+
+**Decision: the shared ask is removed.** It was added in round 6 for a Low finding (retries from several reads filling the worker's table of 64 live requests) and caused this round's first two findings. Per-caller deadlines on a shared loop, plus a freshness generation, would be more machinery than the problem warrants. Each read now has its own deadline and asks, as in round 5. The traffic is bounded another way: the wait between asks is 250 ms, so a read sends at most 8 asks for a key in its 2 s. The table then fills only with eight reads of a provider's key overlapping while its slot stays taken; recorded on #1028.
+
+The loop now reads the whole-millisecond budget immediately before each ask and returns the last answer when no more than the reply margin is left, so a late timer cannot send a useless ask. The real-channel test waits, bounded, until the worker has answered busy, and frees its held command in `finally`. The unit test uses a 32-character hex version.
+
+**Impact check.** `askKeyStatus` holds no state again; its one caller, `keyObservations`, is unchanged. The page's own collision (a status read and a readiness read of one key together) is back to being settled by the retry, not by sharing: one of the two is answered busy once and asks again 250 ms later.
+
+**Adversarial pass (mine).** A fractional clock (budgets 2000, 1749, 1499); the worker busy throughout (8 asks, the last with 250 ms); a busy answer with 400 ms left followed by a wait that overruns by 100 ms (no further ask); a read starting 1.7 s after another that is still being refused (its own 2 s: asks with 2000 and 1750 ms and gets its answer). Mutations, each restored from a backup copy: no floor, no margin check and no retry each fail a unit test.
+
 ## Open items
 
 - \#1008 — a status stamped above the settings on screen is shown beside them (two tabs). Medium.

@@ -1,15 +1,13 @@
 import { manualClock, useClock } from '#test/support/clocks.ts'
 import { assert, describe, test } from 'vitest'
-import {
-  REPLY_MARGIN_MS,
-  STATUS_REQUEST_TIMEOUT_MS,
-} from '#/agents/providers/provider-status-channel.ts'
+import { STATUS_REQUEST_TIMEOUT_MS } from '#/agents/providers/provider-status-channel.ts'
 import type { WorkerCommandAnswer } from './credential-command-channel.ts'
 import type { CredentialCommandContext } from './credential-commands.service.ts'
 import { askKeyStatus, BUSY_RETRY_MS } from './key-status-ask.ts'
 
 describe('key-status-ask', () => {
-  const VERSION = '20000000-0000-4000-8000-000000000002'
+  // A version ID as the command parser takes it: 32 lowercase hex characters.
+  const VERSION = 'a'.repeat(32)
   const busy: WorkerCommandAnswer = { provider: 'claude', outcome: 'busy' }
   const refused: WorkerCommandAnswer = {
     provider: 'claude',
@@ -71,7 +69,7 @@ describe('key-status-ask', () => {
     const answer = await settle(manual, askKeyStatus(worker, 'claude', VERSION))
 
     assert.deepStrictEqual(answer, refused)
-    assert.deepStrictEqual(budgets, [2000, 1900, 1800])
+    assert.deepStrictEqual(budgets, [2000, 1750, 1500])
   })
 
   test('a worker busy for the whole deadline ends in its busy answer, not a wait without end', async (t) => {
@@ -82,10 +80,9 @@ describe('key-status-ask', () => {
     const answer = await settle(manual, askKeyStatus(worker, 'claude', VERSION))
 
     assert.deepStrictEqual(answer, busy)
-    assert.strictEqual(budgets.length, 19)
+    assert.strictEqual(budgets.length, 8)
     // The last ask still leaves the worker more than its reply margin (150 ms).
-    assert.strictEqual(budgets.at(-1), 200)
-    assert.ok(budgets.every((budget) => budget > REPLY_MARGIN_MS))
+    assert.strictEqual(budgets.at(-1), 250)
     assert.ok(manual.clock.now() <= STATUS_REQUEST_TIMEOUT_MS + BUSY_RETRY_MS)
   })
 
@@ -104,24 +101,43 @@ describe('key-status-ask', () => {
     const answer = await settle(manual, askKeyStatus(slow, 'claude', VERSION))
 
     assert.deepStrictEqual(answer, refused)
-    assert.deepStrictEqual(budgets, [2000, 1899, 1799])
+    assert.deepStrictEqual(budgets, [2000, 1749, 1499])
   })
 
-  test('reads of one key that overlap share one ask, and a later read asks again', async (t) => {
+  test('a wait that ends late sends no ask the worker has no time to answer', async (t) => {
     const manual = manualClock()
     useClock(t, manual.clock)
     const { worker, budgets } = scriptedWorker([busy, refused])
+    const stalled: typeof worker = {
+      send: async (...sent) => {
+        const answer = await worker.send(...sent)
+        // The busy answer comes with 400 ms left, and the wait then overruns by 100 ms.
+        manual.stepNow(budgets.length === 1 ? 1700 : 0)
+        return answer
+      },
+    }
 
-    const first = askKeyStatus(worker, 'claude', VERSION)
-    const second = askKeyStatus(worker, 'claude', VERSION)
-    const otherKey = askKeyStatus(worker, 'codex', VERSION)
-    const answers = await settle(manual, Promise.all([first, second, otherKey]))
+    const answer = await settle(manual, askKeyStatus(stalled, 'claude', VERSION))
 
-    assert.deepStrictEqual(answers, [refused, refused, refused])
-    // Claude's busy ask and its retry, and Codex's one ask: the second Claude read sent nothing.
-    assert.strictEqual(budgets.length, 3)
-    await settle(manual, askKeyStatus(worker, 'claude', VERSION))
-    assert.strictEqual(budgets.length, 4)
+    // 50 ms would be left: under the reply margin, so the busy answer stands.
+    assert.deepStrictEqual(answer, busy)
+    assert.deepStrictEqual(budgets, [2000])
+  })
+
+  test('a read that starts later has its own deadline, whatever an earlier read has left', async (t) => {
+    const manual = manualClock()
+    useClock(t, manual.clock)
+    const early = scriptedWorker([busy])
+    const late = scriptedWorker([busy, refused])
+
+    const first = askKeyStatus(early.worker, 'claude', VERSION)
+    await new Promise((resolve) => setImmediate(resolve))
+    manual.advance(1700)
+    const second = askKeyStatus(late.worker, 'claude', VERSION)
+
+    assert.deepStrictEqual(await settle(manual, second), refused)
+    assert.deepStrictEqual(late.budgets, [2000, 1750])
+    assert.deepStrictEqual(await settle(manual, first), busy)
   })
 
   test('no reply, or an answer other than busy, is not asked again', async (t) => {

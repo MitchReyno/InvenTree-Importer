@@ -198,24 +198,40 @@ describe('credential-commands', () => {
       null,
       5000,
     )
-    while (guestCalls.length === 0) {
-      await delay(20)
+    let busyAnswers = 0
+    const counted: typeof context.worker = {
+      send: async (...sent) => {
+        const answer = await context.worker.send(...sent)
+        busyAnswers += answer?.outcome === 'busy' ? 1 : 0
+        return answer
+      },
     }
-    const asking = askKeyStatus(context.worker, 'claude', version_id)
-    // Long enough for the worker to answer busy more than once.
-    await delay(250)
-    assert.strictEqual(guestCalls.length, 1)
-    release()
+    try {
+      while (guestCalls.length === 0) {
+        await delay(20)
+      }
+      const asking = askKeyStatus(counted, 'claude', version_id)
+      // The worker has refused the status as busy before the slot is freed.
+      const waitUntil = performance.now() + 1500
+      while (busyAnswers === 0 && performance.now() < waitUntil) {
+        await delay(20)
+      }
+      assert.ok(busyAnswers > 0)
+      assert.strictEqual(guestCalls.length, 1)
+      release()
 
-    const answer = await asking
-    assert.strictEqual(answer?.outcome, 'checked')
-    assert.deepStrictEqual(guestCalls.at(-1), {
-      provider: 'claude',
-      kind: 'key',
-      action: 'status',
-      version_id,
-    })
-    await listing
+      const answer = await asking
+      assert.strictEqual(answer?.outcome, 'checked')
+      assert.deepStrictEqual(guestCalls.at(-1), {
+        provider: 'claude',
+        kind: 'key',
+        action: 'status',
+        version_id,
+      })
+    } finally {
+      release()
+      await listing
+    }
   })
 
   test('a stalled receipt checkout cannot outlive the route or write a late receipt', async (t) => {
