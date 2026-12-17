@@ -216,3 +216,26 @@
   2. Important: cyclic `const load = load; load('node:timers')` caused stack overflow in `isRequireLoader`/`isCreateRequireFn`. Added `visited` cycle guards to all provenance helpers with self-cycle and mutual-cycle fixtures.
   3. Important: `import * as timers from 'node:timers'` used exclusively for `timers.setImmediate(...)` was rejected. Allowed `ImportNamespaceSpecifier` when every runtime value reference selects `setImmediate`, with passing and failing controls.
 - **Pre-review impact check:** Verified clock tooling tests, `timer-legacy-shrinks.cjs`, `lint:tooling`, `lint:markdown`, and `format:check`.
+
+## PR-C implementation notes
+
+### Departures from the plan
+
+- **BI-063 folder move:** `figure-render-consumer.ts` now lives at `intake-server/src/media/figure-renders/figure-render-consumer.ts` (already reflected in `intake-server/clock-rule.json`).
+- **Missing test clock install:** `intake-server/src/research/research-source.test.ts` had no clock installed; added `useSystemClock()` because `sourceFetcher` now schedules `timeoutSignal` via `clock.after`.
+- **Early-wake timer cleanup in `figure-render-consumer.ts`:** When `woken` resolves before `pollMs` elapses, a local `AbortController` now aborts the `sleep(pollMs)` signal in `finally` so no dangling timer stays registered on `manualClock` or Node's timer queue.
+
+### PR-C pre-review impact check & adversarial pass
+
+- **Impact check:**
+  - Verified all 13 converted files leave `legacyTimers` in `intake-server/clock-rule.json` (47 remaining) and `src/media/decoder-dispatcher.ts`'s 1 server `.setTimeout` stays accounted for in `socketTimeouts`.
+  - Verified `src/media/blobs/blob-store.service.ts` GC age and `src/media/figure-renders/figure-renders.service.ts` retention cutoffs remain untouched on wall time.
+  - Preserved `TODO(#508)` in `src/media/decoder-admission.ts` and integer-only guards (`!Number.isSafeInteger(timeout) || timeout < 1 || timeout > MAX_RESEARCH_SESSION_MS`) in `src/research/adapter.ts` and `src/research/child-transport.ts`.
+  - Searched all test files importing the 13 converted files for missing clock installs (`research-source.test.ts` fixed) and timer mocks (`decoder-admission.functional.test.ts` keeps `useSystemClock()` and passes).
+- **Adversarial pass:**
+  1. Checked `dispatcher-client.ts` `requestDecodeOnce`, `/reserve`, and `/activate` for leaked `timeoutSignal` timers on success, 503 busy, non-200 refusal, body-size limit, and stalled-response timeout: all three wrap their full response-body completion in `try/finally` calling `cancel()`, verified with `time.nextAt() === undefined` and a stalled-response timeout test in `dispatcher-client.test.ts` (49 ms total).
+  2. Checked `dispatcher-client.ts` `requestDecode` against forward and backward wall-clock jumps (`stepWall(+60_000)` and `stepWall(-60_000)`) in `dispatcher-client.test.ts`.
+  3. Checked `drain.ts` and `figure-render-consumer.ts` initial `nextSweep`: used `let nextSweep: number | undefined` so the first iteration always runs the sweep even if a test clock starts at `0` or a negative reading, then schedules `clock.now() + interval`.
+  4. Checked `research/child-transport.ts` timer cancellation order: `cancelLifetime` is declared before `child.once('close')` and `reap()`, cleared on both `close` and `reap()`, and `reap()` cancels both `cancelEscalation` and `cancelDeadline` in `finally`.
+  5. Checked `research/broker.ts` and `research/source-fetch.ts`: `timeoutSignal.cancel()` runs in `finally` covering early validation refusals as well as normal completion and errors.
+  6. Ran mutation check by reintroducing `setTimeout` in `src/media/dispatcher-client.ts`: `pnpm lint:readability` failed with `clock/no-direct-timers`, then restored exact bytes from backup (verified SHA-256).
