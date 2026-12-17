@@ -187,6 +187,7 @@ export function SearchablePicker<O>({
             onInputChange('')
             setMenuOpen(false)
           } else if (ownsMenu) {
+            // TODO(#1020): the live region announces an action that disables itself as a failed pick.
             placeOn(option)
           }
           onChange(option)

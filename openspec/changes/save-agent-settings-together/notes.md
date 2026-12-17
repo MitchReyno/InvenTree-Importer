@@ -3049,6 +3049,16 @@ One blocking finding, one pre-existing, one about a fixture.
 
 **Pass before round 6.** `SearchablePicker` has five callers; only `ModelPicker` passes `keepsMenuOpen`, and `placeOn` runs only for such a pick, so the others are untouched (their tests in `src/forms` and the capture and settings pickers pass). The mutant without `placeOn` fails the new test; restored from a copy. If a later round finds another case of this class that needs an unusual input sequence, it is recorded as a known issue and not fixed in this loop.
 
+## 2026-12-18 — PR-D2b5: review round 6 (GPT-6.2 Sol, 114c62d74): no blocking findings
+
+The reviewer found no ordinary keyboard or pointer sequence that chooses a model the operator did not choose. Three minor findings, none blocking, each recorded as a known issue and left for follow-up:
+
+- \#1019 (Low): Try again acted on under a failed list's note moves to the foot of the list while it is read; in a list long enough to scroll it is out of view until the next arrow key, though the place is still on it.
+- \#1020 (Low): react-select's live region announces a read started from the list as a disabled option.
+- \#1021 (Low, pre-existing): the settings fixture's fake catalogue keeps the first attempt time after a reread of a not-listed list.
+
+The commit after the reviewed one adds only these notes and the `TODO(#n)` comments; `git diff 114c62d74 HEAD` shows no code change.
+
 ## Open items
 
 - \#1008 — a status stamped above the settings on screen is shown beside them (two tabs). Medium.
@@ -3057,3 +3067,6 @@ One blocking finding, one pre-existing, one about a fixture.
 - \#1013 — after an unsaved switch of sign-in method a card's model row says Reading…, though nothing is read until Save; Read again inherits it. Medium.
 - \#1015 — a refused request to read the model list again is not said. Low.
 - \#1018 — a search matching only older models puts Enter on the open older-models toggle; as on `main`. Medium.
+- \#1019 — Try again moves to the foot of a scrolling list, out of view, while it keeps the keyboard's place. Low.
+- \#1020 — a read started from the list is announced as a disabled option. Low.
+- \#1021 — the settings fixture's fake catalogue keeps the first attempt time after a reread. Low.

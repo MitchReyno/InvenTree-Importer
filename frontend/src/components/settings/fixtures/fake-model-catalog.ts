@@ -188,6 +188,7 @@ export function fakeModelCatalog(state: FixtureListState) {
     const list = (provider === 'claude' ? claudeList : codexList)(landed)
     const now = new Date().toISOString()
     // A read that lands a list stamps it, as the server does when it publishes one.
+    // TODO(#1021): a reread that lands no list keeps its first attempt time; the server stamps it.
     lists[provider] = list.builtin ? list : { ...list, read_at: now, attempted_at: now }
   }
 

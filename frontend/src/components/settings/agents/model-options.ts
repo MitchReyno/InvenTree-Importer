@@ -288,6 +288,7 @@ function providerGroup({ view, query, chosen, olderOpen, actions, acted, now }: 
     return [...notes, ...options]
   }
   // The footer ends the whole list; a search shows only what it matches.
+  // TODO(#1019): a read row acted on under a note moves here, out of view in a long list.
   const footer = !query || acted.read
 
   return footer ? [...notes, ...options, read] : [...notes, ...options]
