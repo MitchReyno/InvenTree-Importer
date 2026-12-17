@@ -1,7 +1,7 @@
 import styled from 'styled-components'
 import { Skeleton, VisuallyHidden } from '#/components/ui'
 import { color, space, type, typeVar } from '#/theme/generated/tokens'
-import { modelOptionText, type ModelOption } from './model-options'
+import { modelOptionText, readLabel, type MenuLive, type ModelOption } from './model-options'
 import { PROVIDER_LABEL } from './provider-form'
 
 type Props = {
@@ -10,6 +10,8 @@ type Props = {
   context: 'menu' | 'value'
   /** A provider card's picker lists one provider, so its value needs no provider name. */
   single: boolean
+  /** What the menu's own actions say now. */
+  live: MenuLive
 }
 
 /**
@@ -17,7 +19,7 @@ type Props = {
  * reading the list again as a link, after the list's time when it is the footer. As the chosen
  * value a model reads by name, after its provider in a step.
  */
-export function ModelOptionLabel({ option, context, single }: Props) {
+export function ModelOptionLabel({ option, context, single, live }: Props) {
   if (option.kind === 'model' && context === 'value') {
     return <>{single ? option.name : `${PROVIDER_LABEL[option.provider]} · ${option.name}`}</>
   }
@@ -53,28 +55,26 @@ export function ModelOptionLabel({ option, context, single }: Props) {
           {option.text}
         </Note>
       )
-    case 'read':
+    case 'read': {
+      const read = readLabel(option.provider, live)
       return (
         <Read>
-          {option.readAt && (
+          {read.readAt && (
             <span>
-              Read {option.readAt}
+              Read {read.readAt}
               <VisuallyHidden> · </VisuallyHidden>
             </span>
           )}
-          {option.action === 'Reading…' ? (
-            <span>{option.action}</span>
-          ) : (
-            <Action>{option.action}</Action>
-          )}
+          {read.busy ? <span>{read.action}</span> : <Action>{read.action}</Action>}
         </Read>
       )
+    }
     case 'older':
-      return <Toggle>{modelOptionText(option)}</Toggle>
+      return <Toggle>{modelOptionText(option, live)}</Toggle>
     case 'default':
     case 'exact':
     case 'invalid':
-      return <>{modelOptionText(option)}</>
+      return <>{modelOptionText(option, live)}</>
   }
 }
 

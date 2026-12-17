@@ -24,7 +24,10 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-const stale = modelCatalog({ claude: providerCatalog(CLAUDE_MODELS, { state: 'stale_sign_in' }) })
+// A list marked as from an earlier sign-in has a read asked for with the mark.
+const stale = modelCatalog({
+  claude: providerCatalog(CLAUDE_MODELS, { state: 'stale_sign_in', reading: true }),
+})
 const reading = modelCatalog({ claude: providerCatalog(CLAUDE_MODELS, { state: 'reading' }) })
 
 function source(first: AgentModelCatalogDto) {
@@ -116,6 +119,8 @@ test('a save that changed a sign-in marks that list stale before its read lands,
   expect(client.modelCatalog).toHaveBeenCalledTimes(2)
   expect(result.current.viewsFor().claude.state).toBe('stale_sign_in')
   expect(result.current.viewsFor().claude.warns).toBe(false)
+  // The save asked for its read, so no other is offered meanwhile.
+  expect(result.current.viewsFor().claude.reading).toBe(true)
   expect(result.current.viewsFor().codex.state).toBe('current')
   // The server marked the list with the save.
   expect(client.refreshModelCatalog).not.toHaveBeenCalled()
@@ -242,4 +247,59 @@ test('a first read is overdue once it has run 10 s, and no longer when its list 
   await advance(CATALOG_SETTLING_POLL_MS)
   expect(result.current.viewsFor().codex.waiting).toBe(false)
   expect(result.current.viewsFor().codex.overdue).toBe(false)
+})
+
+test('a first read started over gets its own 10 s before it may be started over again', async () => {
+  const first = modelCatalog({
+    codex: builtinCatalog([...BUILT_IN_MODEL_CATALOG.codex], { state: 'reading' }),
+  })
+  const client = source(first)
+  const { result } = mount(client)
+  await advance(CATALOG_OVERDUE_MS)
+  expect(result.current.viewsFor().codex.overdue).toBe(true)
+
+  await act(() => result.current.refresh('codex'))
+  await advance(0)
+  // The server still says it reads; the press is not offered again at once.
+  expect(result.current.viewsFor().codex).toMatchObject({ asked: false, overdue: false })
+  await advance(CATALOG_OVERDUE_MS)
+  expect(result.current.viewsFor().codex.overdue).toBe(true)
+})
+
+test('a first read that starts while the other provider’s list settles is not overdue early', async () => {
+  const client = source(stale)
+  const { result } = mount(client)
+  await advance(CATALOG_OVERDUE_MS)
+
+  // Claude has settled for 10 s when Codex's first read starts.
+  client.modelCatalog.mockResolvedValue({
+    ...stale,
+    codex: builtinCatalog([...BUILT_IN_MODEL_CATALOG.codex], { state: 'reading' }),
+  })
+  await advance(CATALOG_SETTLING_POLL_MS)
+  await advance(CATALOG_SETTLING_POLL_MS)
+  expect(result.current.viewsFor().codex).toMatchObject({ waiting: true, overdue: false })
+  await advance(CATALOG_OVERDUE_MS)
+  expect(result.current.viewsFor().codex.overdue).toBe(true)
+})
+
+test('a list from an earlier sign-in is busy for as long as the server says its read runs', async () => {
+  const client = source(stale)
+  const { result } = mount(client)
+  await advance(0)
+  expect(result.current.viewsFor().claude).toMatchObject({ state: 'stale_sign_in', reading: true })
+
+  // The reread failed: the list keeps its state, and nothing runs.
+  client.modelCatalog.mockResolvedValue(
+    modelCatalog({
+      claude: providerCatalog(CLAUDE_MODELS, { state: 'stale_sign_in', failure: 'timeout' }),
+    }),
+  )
+  await advance(CATALOG_SETTLING_POLL_MS)
+  await advance(CATALOG_SETTLING_POLL_MS)
+  expect(result.current.viewsFor().claude).toMatchObject({
+    state: 'stale_sign_in',
+    reading: false,
+    readFailed: true,
+  })
 })

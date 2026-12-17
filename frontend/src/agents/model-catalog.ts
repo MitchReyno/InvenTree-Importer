@@ -34,7 +34,8 @@ export function effortLabel(effort: AgentEffortDto) {
  * yet. `notListed`: the last read found the provider lists no models for this sign-in, so the
  * built-in list stands, also while a reread runs. `warns`: the list was read under the current sign-in, so a saved model or effort it lacks
  * is worth a warning; a built-in, earlier sign-in's or unconfirmed list never warns.
- * `readFailed`: the last read of this list failed. `asked`: this browser has asked for a read and
+ * `readFailed`: the last read of this list failed. `reading`: the server says a read is requested
+ * or running, whatever the state of the list shown. `asked`: this browser has asked for a read and
  * the list hasn't been read since. `overdue`: the first read has run long enough to start over.
  */
 export type ProviderCatalogView = {
@@ -46,6 +47,7 @@ export type ProviderCatalogView = {
   builtin: boolean
   warns: boolean
   readFailed: boolean
+  reading: boolean
   asked: boolean
   overdue: boolean
   models: readonly AgentCatalogModelDto[]
@@ -66,6 +68,7 @@ function unavailable(provider: AgentProviderId): ProviderCatalogView {
     builtin: true,
     warns: false,
     readFailed: false,
+    reading: false,
     asked: false,
     overdue: false,
     models: BUILT_IN_MODEL_CATALOG[provider],
@@ -79,11 +82,14 @@ function unavailable(provider: AgentProviderId): ProviderCatalogView {
 export type CatalogReads = {
   /** The providers this browser has asked a read for, until the list is read again. */
   asked: Record<AgentProviderId, boolean>
-  /** A read has run long enough that a first one may be started over. */
-  overdue: boolean
+  /** The providers whose read has run long enough that a first one may be started over. */
+  overdue: Record<AgentProviderId, boolean>
 }
 
-const NO_READS: CatalogReads = { asked: { claude: false, codex: false }, overdue: false }
+const NO_READS: CatalogReads = {
+  asked: { claude: false, codex: false },
+  overdue: { claude: false, codex: false },
+}
 
 /**
  * Each provider's list, from the catalogue read. `current` is false while the read failed or
@@ -104,7 +110,11 @@ export function catalogViews(
     // A list for another sign-in method offers nothing until the saved one's is read.
     const listed = otherSignIn ? awaiting(provider) : providerView(provider, read, current)
 
-    return { ...listed, asked: reads.asked[provider], overdue: listed.waiting && reads.overdue }
+    return {
+      ...listed,
+      asked: reads.asked[provider],
+      overdue: listed.waiting && reads.overdue[provider],
+    }
   }
 
   return { claude: view('claude'), codex: view('codex') }
@@ -123,11 +133,13 @@ export type ListRead = {
 /** The one rule for the action, wherever it shows: the card's list help and an open list. */
 export function listRead(view: ProviderCatalogView): ListRead {
   const builtinStands = view.builtin && !view.notListed && !view.waiting
-  const warn = view.state === 'failed' || builtinStands
+  // A list from an earlier sign-in keeps that state when its reread fails.
+  const rereadFailed = view.state === 'stale_sign_in' && view.readFailed
+  const warn = view.state === 'failed' || rereadFailed || builtinStands
 
   return {
     name: warn ? 'Try again' : 'Read again',
-    busy: view.asked || (view.state === 'reading' && !view.overdue),
+    busy: view.asked || (view.reading && !view.overdue),
     warn,
   }
 }
@@ -135,7 +147,7 @@ export function listRead(view: ProviderCatalogView): ListRead {
 /** A provider whose list for its sign-in method hasn't been read yet: the first read's state. */
 // TODO(#1013): an unsaved switch of sign-in method reads as a read in progress until Save.
 function awaiting(provider: AgentProviderId): ProviderCatalogView {
-  return { ...unavailable(provider), state: 'reading', waiting: true }
+  return { ...unavailable(provider), state: 'reading', waiting: true, reading: true }
 }
 
 /**
@@ -160,6 +172,7 @@ function providerView(
     builtin: read.builtin,
     warns: current && readFromProvider && read.state !== 'stale_sign_in',
     readFailed: read.failure !== null && !notListed,
+    reading: read.reading,
     asked: false,
     overdue: false,
     models: read.models,

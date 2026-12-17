@@ -29,15 +29,30 @@ export type ModelCatalogSource = {
   ) => Promise<AgentModelCatalogRefreshReceiptDto>
 }
 
-/** The catalogue read, with when it started settling, if it is, for the read schedule. */
-type CatalogRead = { catalog: AgentModelCatalogDto; settlingSince: number | null }
+type Since = Record<AgentProviderId, number | null>
+
+/**
+ * The catalogue read, with when it started settling, if it is, for the read schedule, and since
+ * when each provider's read has been seen running, for a first read that takes long.
+ */
+type CatalogRead = {
+  catalog: AgentModelCatalogDto
+  settlingSince: number | null
+  readingSince: Since
+}
 
 function withSchedule(catalog: AgentModelCatalogDto, previous: CatalogRead | undefined) {
+  const now = Date.now()
+
+  const since = (provider: AgentProviderId) =>
+    catalog[provider].reading ? (previous?.readingSince[provider] ?? now) : null
+
+  const readingSince = { claude: since('claude'), codex: since('codex') }
   if (!catalogBusy(catalog)) {
-    return { catalog, settlingSince: null }
+    return { catalog, settlingSince: null, readingSince }
   }
 
-  return { catalog, settlingSince: previous?.settlingSince ?? Date.now() }
+  return { catalog, settlingSince: previous?.settlingSince ?? now, readingSince }
 }
 
 function readInterval(query: Query<CatalogRead>) {
@@ -66,12 +81,19 @@ function markedStale(
   }
   const state = listed.builtin ? 'reading' : 'stale_sign_in'
 
-  return { ...catalog, [provider]: { ...listed, state } }
+  // The save asked for the read with the mark, as `refreshModelCatalog` does on the server.
+  return { ...catalog, [provider]: { ...listed, state, reading: true } }
 }
 
 type Authentication = AgentSelectionDto['authentication']
 
 const NONE_ASKED: Record<AgentProviderId, boolean> = { claude: false, codex: false }
+const NEVER: Since = { claude: null, codex: null }
+
+/** The later of when a read was first seen running and when this browser last asked for one. */
+function runningSince(seen: number | null, asked: number | null) {
+  return seen === null ? null : Math.max(seen, asked ?? 0)
+}
 
 /** Whether `ms` have passed since `since`, kept current by a timer. */
 function usePassed(since: number | null, ms: number) {
@@ -125,10 +147,14 @@ export function useModelCatalog(
     refetchOnWindowFocus: true,
   })
   const current = query.status === 'success' && query.fetchStatus !== 'paused'
-  // The settling clock covers both providers, so a first read that starts while the other
-  // provider's list settles may be offered again early; starting it over is harmless.
-  const overdue = usePassed(query.data?.settlingSince ?? null, CATALOG_OVERDUE_MS)
   const [asked, setAsked] = useState(NONE_ASKED)
+  // A read started over is given its own 10 s before it may be started over again.
+  const [askedAt, setAskedAt] = useState(NEVER)
+  const seen = query.data?.readingSince ?? NEVER
+  const overdue = {
+    claude: usePassed(runningSince(seen.claude, askedAt.claude), CATALOG_OVERDUE_MS),
+    codex: usePassed(runningSince(seen.codex, askedAt.codex), CATALOG_OVERDUE_MS),
+  }
   // Read in the handler, so a second press before the next render starts no second read.
   const asking = useRef(NONE_ASKED)
 
@@ -146,9 +172,11 @@ export function useModelCatalog(
       return
     }
     markAsked(provider, true)
+    setAskedAt((at) => ({ ...at, [provider]: Date.now() }))
     try {
       await client?.refreshModelCatalog?.({ provider })
     } catch {
+      // TODO(#1015): the refusal is not said beside the action.
       // The list's own schedule reads it again; the card keeps showing the last read.
     }
     try {
@@ -173,7 +201,7 @@ export function useModelCatalog(
         read.catalog,
       )
 
-      return { catalog, settlingSince: read.settlingSince ?? Date.now() }
+      return withSchedule(catalog, read)
     })
     void queryClient.invalidateQueries({ queryKey })
   }

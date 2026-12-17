@@ -8,6 +8,8 @@ import {
   chosenOption,
   modelMenu,
   modelOptionText,
+  readLabel,
+  type MenuLive,
   type ModelChoice,
   type ModelOption,
 } from './model-options'
@@ -65,6 +67,8 @@ export function ModelPicker({
     [providers, selectable, catalogs, value, fallback, query, olderOpen, now],
   )
 
+  const live: MenuLive = { catalogs, olderOpen, now }
+
   function pick(option: ModelOption) {
     switch (option.kind) {
       case 'default':
@@ -117,16 +121,16 @@ export function ModelPicker({
       inputValue={input}
       onInputChange={setInput}
       onChange={pick}
-      getOptionLabel={modelOptionText}
+      getOptionLabel={(option) => modelOptionText(option, live)}
       getOptionValue={optionKey}
       formatOptionLabel={(option, context) => (
-        <ModelOptionLabel option={option} context={context} single={single} />
+        <ModelOptionLabel option={option} context={context} single={single} live={live} />
       )}
       keepsMenuOpen={(option) => option.kind === 'read' || option.kind === 'older'}
       isOptionDisabled={(option) =>
         option.kind === 'invalid' ||
         option.kind === 'note' ||
-        (option.kind === 'read' && option.action === 'Reading…') ||
+        (option.kind === 'read' && readLabel(option.provider, live).busy) ||
         (option.kind === 'model' && !selectable[option.provider])
       }
       disabled={disabled}

@@ -216,6 +216,7 @@ describe('model-catalog', () => {
     const answer = await readModelCatalog(fixture.api.pool, fixture.config)
     assert.deepEqual(answer.claude, {
       state: 'current',
+      reading: false,
       authentication: 'subscription',
       source: 'cli',
       read_in: 'vm',
@@ -857,6 +858,8 @@ describe('model-catalog', () => {
     assert.strictEqual(state.reads, 2)
     const failed = await readModelCatalog(fixture.api.pool, fixture.config)
     assert.strictEqual(failed.claude.state, 'stale_sign_in')
+    // The reread ended, so nothing runs: the list may be read again.
+    assert.strictEqual(failed.claude.reading, false)
     assert.deepEqual(failed.claude.models, [opus])
     assert.strictEqual((await claudeRow(fixture))?.staleSignIn, true)
 

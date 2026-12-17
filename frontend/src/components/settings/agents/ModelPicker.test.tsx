@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { StrictMode } from 'react'
+import { StrictMode, useState } from 'react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { BUILT_IN_MODEL_CATALOG, type AgentModelCatalogDto } from '@invimport/contracts'
 import { catalogViews, type CatalogReads } from '#/agents/model-catalog'
@@ -352,7 +352,7 @@ test.each([
   [
     'this browser has just asked for one',
     {},
-    { asked: { claude: true, codex: false }, overdue: false },
+    { asked: { claude: true, codex: false }, overdue: { claude: false, codex: false } },
   ],
 ])('while %s the list’s action says Reading… and starts no other', async (_case, fields, reads) => {
   const user = userEvent.setup()
@@ -375,7 +375,7 @@ test('a failed read that runs again says Reading… in place of Try again', asyn
   })
   const { input } = picker(claudeOnly, catalog, {
     asked: { claude: true, codex: false },
-    overdue: false,
+    overdue: { claude: false, codex: false },
   })
   await user.click(input)
   expect(optionNames()[1]).toBe('Reading…')
@@ -391,4 +391,69 @@ test('a search shows only what it matches, without the footer', async () => {
   await user.type(input, 'nothing-like-this')
   expect(screen.queryByRole('option')).not.toBeInTheDocument()
   expect(screen.getByText('No models match')).toBeVisible()
+})
+
+/** A picker whose Read again marks the read as asked for, as the page's catalogue does. */
+function AskingPicker({ onChange, onRead }: { onChange: Props['onChange']; onRead: () => void }) {
+  const [asked, setAsked] = useState(false)
+  const reads = {
+    asked: { claude: asked, codex: false },
+    overdue: { claude: false, codex: false },
+  }
+
+  return (
+    <ModelPicker
+      label="Research model"
+      providers={['claude']}
+      selectable={{ claude: true, codex: true }}
+      value={{ provider: 'claude', model: 'claude-opus-5-5' }}
+      fallback="Default · Claude Opus 5.5"
+      catalogs={catalogViews(modelCatalog(), true, undefined, reads)}
+      onChange={onChange}
+      onReadAgain={() => {
+        onRead()
+        setAsked(true)
+      }}
+    />
+  )
+}
+
+const activeOption = (input: HTMLElement) =>
+  document.getElementById(input.getAttribute('aria-activedescendant') ?? '')?.textContent
+
+test('Enter pressed twice on Read again reads once and changes no choice', async () => {
+  const user = userEvent.setup()
+  const onChange = vi.fn()
+  const onRead = vi.fn()
+  render(<AskingPicker onChange={onChange} onRead={onRead} />)
+  const input = screen.getByRole('combobox', { name: 'Research model' })
+  await user.click(input)
+  // Up from the top wraps to the list's last row, its footer.
+  await user.keyboard('{ArrowUp}')
+  expect(activeOption(input)).toBe(READ_AGAIN)
+
+  await user.keyboard('{Enter}')
+  expect(onRead).toHaveBeenCalledOnce()
+  // The menu rebuilt around the row, which now reads Reading…; the picker's place stays on it.
+  expect(activeOption(input)).toMatch(/Reading…$/)
+  await user.keyboard('{Enter}')
+  expect(onRead).toHaveBeenCalledOnce()
+  expect(onChange).not.toHaveBeenCalled()
+  expect(screen.getByRole('listbox')).toBeVisible()
+})
+
+test('Enter pressed twice on the older models toggle opens and closes it, and changes no choice', async () => {
+  const user = userEvent.setup()
+  const { input, onChange } = picker({
+    ...claudeOnly,
+    value: { provider: 'claude', model: 'claude-opus-5-5' },
+  })
+  await user.click(input)
+  await user.keyboard('{ArrowUp}{ArrowUp}')
+  expect(activeOption(input)).toBe('Older models (5)')
+  await user.keyboard('{Enter}')
+  expect(activeOption(input)).toBe('Hide older models')
+  await user.keyboard('{Enter}')
+  expect(activeOption(input)).toBe('Older models (5)')
+  expect(onChange).not.toHaveBeenCalled()
 })

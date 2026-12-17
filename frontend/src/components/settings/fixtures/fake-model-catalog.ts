@@ -88,7 +88,8 @@ function claudeList(state: FixtureListState): AgentProviderCatalogDto {
     case 'builtin':
       return builtinCatalog([...BUILT_IN_MODEL_CATALOG.claude])
     case 'stale':
-      return providerCatalog(CLAUDE_MODELS, { ...read, state: 'stale_sign_in' })
+      // Marked with a read asked for, as `refreshModelCatalog` marks it on the server.
+      return providerCatalog(CLAUDE_MODELS, { ...read, state: 'stale_sign_in', reading: true })
     case 'setup_token':
       return builtinCatalog([...BUILT_IN_MODEL_CATALOG.claude], {
         state: 'not_listed',
@@ -175,6 +176,9 @@ export function fakeModelCatalog(state: FixtureListState) {
   if (state === 'reading') {
     landsAt.codex = Number.POSITIVE_INFINITY
   }
+  if (state === 'stale') {
+    landsAt.claude = Number.POSITIVE_INFINITY
+  }
 
   function land(provider: AgentProviderId) {
     const due = landsAt[provider]
@@ -203,7 +207,10 @@ export function fakeModelCatalog(state: FixtureListState) {
       }
       const listed = lists[provider]
       const stale = invalidate === true && !listed.builtin
-      lists[provider] = { ...listed, state: stale ? 'stale_sign_in' : 'reading' }
+      // As `catalogState` in the server's `model-catalog/api.service.ts`: a list from an earlier
+      // sign-in keeps that state through its reread, and `reading` says the read runs.
+      const keepsMark = stale || listed.state === 'stale_sign_in'
+      lists[provider] = { ...listed, state: keepsMark ? 'stale_sign_in' : 'reading', reading: true }
       landsAt[provider] = Date.now() + READ_MS
       return { provider, authentication: listed.authentication, stale_sign_in: stale }
     },

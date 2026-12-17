@@ -23,6 +23,7 @@ const opus: AgentCatalogModelDto = {
 const catalog: AgentModelCatalogDto = {
   claude: {
     state: 'current',
+    reading: false,
     authentication: 'subscription',
     source: 'cli',
     read_in: 'vm',
@@ -35,6 +36,7 @@ const catalog: AgentModelCatalogDto = {
   },
   codex: {
     state: 'never_read',
+    reading: false,
     authentication: 'api_key',
     source: null,
     read_in: null,
@@ -52,6 +54,11 @@ test('a catalogue with each state and failure code validates', () => {
   for (const state of ['reading', 'failed', 'stale_sign_in']) {
     validate('AgentModelCatalog', { ...catalog, claude: { ...catalog.claude, state } })
   }
+  // A list from an earlier sign-in keeps its state while it is read again.
+  const rereading = { ...catalog.claude, state: 'stale_sign_in', reading: true }
+  validate('AgentModelCatalog', { ...catalog, claude: rereading })
+  const { reading: _reading, ...unsaid } = catalog.claude
+  assert.ok(validationIssues('AgentModelCatalog', { ...catalog, claude: unsaid }).length > 0)
   for (const failure of CATALOG_FAILURES) {
     validate('AgentModelCatalog', { ...catalog, codex: { ...catalog.codex, failure } })
   }

@@ -61,13 +61,19 @@ export const CODEX_MODELS: AgentCatalogModelDto[] = [
 
 export const READ_AT = '2026-11-26T09:12:00+11:00'
 
-/** A provider's list read from its CLI in the agent VM, current unless a test says otherwise. */
+/**
+ * A provider's list read from its CLI in the agent VM, current unless a test says otherwise.
+ * `reading` follows the state unless given, as `providerCatalog` in the server's
+ * `model-catalog/api.service.ts` answers: a `reading` list is being read, and only a list from an
+ * earlier sign-in keeps another state while it is.
+ */
 export function providerCatalog(
   models: AgentCatalogModelDto[],
   fields: Partial<AgentProviderCatalogDto> = {},
 ): AgentProviderCatalogDto {
   return {
     state: 'current',
+    reading: fields.state === 'reading',
     authentication: 'subscription',
     source: 'cli',
     read_in: 'vm',

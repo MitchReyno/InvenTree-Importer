@@ -2965,9 +2965,28 @@ The file passes at the deep profile (8 tests) and at the ci profile. Lesson reco
 
 **Checks.** Typecheck, `lint:frontend`, `lint:unused`, `lint:tests`, `lint:readability`, `format:check`, build and `test:obligations` (the gap entry for `model-catalog.ts` is gone: it has a unit test now) pass. The whole frontend suite at the ci profile: 3,347 passed and 6 failed in two files under a machine load of 12 (`AgentsStepInstructions.test.tsx`, `Settings.test.tsx`), which then passed alone, 42 tests. Looked at in a headless browser on the fixture page in each state. This change touches no seeded sequence test.
 
+## 2026-12-18 — PR-D2b5: review round 1 (GPT-6.2 Sol, 85ea28c4e) and the pass before round 2
+
+Two blocking findings and three that do not block.
+
+1. **Blocking, fixed. Enter pressed twice could change the drafted model.** Choosing Read again from the keyboard rebuilt the options, the picker lost its place and put it on the first option, and a second Enter picked that. The older-models toggle had the same fault before this PR. **Shared rule:** an option that acts inside the menu keeps its identity across the rebuild it causes. Read again and the toggle now hold only what names them and say what they do when drawn (`MenuLive`), and `modelMenu` gives one object per distinct option, so a model row keeps the place too when a list lands. Tests press Enter twice on each.
+2. **Blocking, fixed. A list from an earlier sign-in offered a read while its own ran.** The server answers `stale_sign_in` through the reread, so the state could not say a read ran. The answer now carries `reading` (contract, `providerCatalog` in `model-catalog/api.service.ts`), read by the one rule. A reread that failed over such a list reads Try again. This is the server change task 19.1 allowed for (task 19.5). No stored field: it is derived from the row's `refresh_requested_at` and `reading_since` at each answer.
+3. Not blocking, fixed. A first read started over was offered again at once, and the shared settling clock could call a new read overdue. Each provider now has its own clock, from when its read was first seen running or last asked for.
+4. Not blocking, recorded as #1015 (Low): a refused request to start the read is not said. The catch predates this PR.
+5. Not blocking, fixed: task 19.2 now says the tests were written with the code and proved by mutants.
+
+**Pass before round 2.**
+
+- Readers of the new contract field: the server's one builder; the frontend's `providerView`, the test helper `providerCatalog` (derives `reading` from the state unless given, citing the server), the settings fixture (now keeps `stale_sign_in` through a plain refresh, as the server does, and its `stale` state has its read asked for), `markedStale` after a save. Search `builtin: (true|false)` and `cli_version` found every literal answer; the typecheck finds any other.
+- Siblings: the other in-menu action, the older-models toggle, follows the same identity rule and has its own test. `catalogBusy` already treats `stale_sign_in` as settling and is unchanged.
+- State: `askedAt` is page state, set in `refresh`; `readingSince` lives with the catalogue read and is cleared when a provider's answer stops saying `reading`.
+- Mutants, each caught and restored from copies: options not kept as one object; the rule reading the state in place of `reading`; `askedAt` never set; a failed reread not tried again; the per-provider clock replaced by the shared one; the mark after a save without `reading` (this one survived at first, and a test was added).
+- Server files run: `vm-catalog.integration.test.ts` (14) and `model-catalog.functional.test.ts` (34) pass on the test database; one equality in the second needed the new field.
+
 ## Open items
 
 - \#1008 — a status stamped above the settings on screen is shown beside them (two tabs). Medium.
 - \#1010 — the leave dialog's "couldn't be read back" also shows while the read is still running. Low.
 - \#1011 — weak tests: two sequence-test mutants, the integration test's read order, the missing route test for a replaced sign-in, one fixture. Low.
 - \#1013 — after an unsaved switch of sign-in method a card's model row says Reading…, though nothing is read until Save; Read again inherits it. Medium.
+- \#1015 — a refused request to read the model list again is not said. Low.
