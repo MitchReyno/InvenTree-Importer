@@ -194,6 +194,9 @@ test('the kind of a test comes from the tooling that runs it', () => {
   // Kept on the built-in runner, and still a unit test.
   assert.equal(isUnitLevelTest('test-kit', 'src/owned.test.ts'), true)
   assert.equal(isUnitLevelTest('test-kit', 'src/io.integration.test.ts'), false)
+  // No project of a Node package collects a .tsx test, so it is no test of any level.
+  assert.equal(projectOfTest('intake-server', 'src/subject.test.tsx'), null)
+  assert.equal(isUnitLevelTest('intake-server', 'src/subject.test.tsx'), false)
   assert.equal(isUnitLevelTest('frontend', 'src/lib/money.test.ts'), true)
   assert.equal(isUnitLevelTest('frontend', 'src/lib/focus.dom.test.ts'), true)
   assert.equal(isUnitLevelTest('frontend', 'src/components/Button.test.tsx'), true)
@@ -557,6 +560,68 @@ test('a split that also adds code is reported, an export default of a new expres
   }
 })
 
+test('one removal carries one new file, so a second copy of the moved code gets its test', (t) => {
+  const directory = repository(t, SPLIT_LISTED)
+  write(directory, {
+    'intake-server/src/big.ts': BIG_WITHOUT_SECOND,
+    'intake-server/src/second.ts': SECOND,
+    'intake-server/src/copy.ts': SECOND,
+  })
+  update({ root: directory })
+  // The list's order decides which file the removal carries.
+  assert.deepEqual(rules(check({ root: directory })), ['no-unit-test intake-server/src/second.ts'])
+  assert.equal(
+    readFileSync(join(directory, GAP_LIST), 'utf8'),
+    listOf('intake-server/src/big.ts', 'intake-server/src/copy.ts'),
+  )
+  // Listing both by hand is refused for the one the removal does not reach.
+  write(directory, {
+    [GAP_LIST]: listOf(
+      'intake-server/src/big.ts',
+      'intake-server/src/copy.ts',
+      'intake-server/src/second.ts',
+    ),
+  })
+  assert.deepEqual(rules(check({ root: directory })), ['new-entry intake-server/src/second.ts'])
+})
+
+test('a file that is not a move gives back the removed lines it matched', (t) => {
+  const directory = repository(t, SPLIT_LISTED)
+  write(directory, {
+    'intake-server/src/big.ts': BIG_WITHOUT_SECOND,
+    // Sorts before second.ts, matches the moved run, and adds a function of its own.
+    'intake-server/src/extra.ts': `${SECOND}\nexport function third() {\n  return 3\n}\n`,
+    'intake-server/src/second.ts': SECOND,
+  })
+  update({ root: directory })
+  assert.deepEqual(rules(check({ root: directory })), ['no-unit-test intake-server/src/extra.ts'])
+})
+
+test('code added after a regular expression that holds comment characters is still seen', (t) => {
+  const tricky = SECOND.replace(
+    '  const tripled = helper(value) * 3',
+    '  const tripled = /[/*]/.test(String(value)) ? 0 : helper(value) * 3',
+  )
+  const directory = repository(t, {
+    ...SPLIT_LISTED,
+    'intake-server/src/big.ts': BIG.replace(
+      '  const tripled = helper(value) * 3',
+      '  const tripled = /[/*]/.test(String(value)) ? 0 : helper(value) * 3',
+    ),
+  })
+  write(directory, {
+    'intake-server/src/big.ts': BIG_WITHOUT_SECOND,
+    'intake-server/src/second.ts': tricky,
+  })
+  update({ root: directory })
+  assert.deepEqual(check({ root: directory }).violations, [])
+  write(directory, {
+    'intake-server/src/second.ts': `${tricky}\nexport function third() {\n  return 3\n}\n`,
+  })
+  update({ root: directory })
+  assert.deepEqual(rules(check({ root: directory })), ['no-unit-test intake-server/src/second.ts'])
+})
+
 test('a new file beside an untouched listed one cannot claim its kind', (t) => {
   const directory = repository(t, SPLIT_LISTED)
   write(directory, {
@@ -592,6 +657,13 @@ test('a kind the checker does not know is reported, in the header or on a line',
     'unknown-kind intake-server/src/old.ts',
     `unknown-kind ${GAP_LIST}`,
   ])
+})
+
+test('a header that leaves out a kind the checker knows is reported', (t) => {
+  const directory = repository(t, LISTED)
+  write(directory, { [GAP_LIST]: '# kinds:\nintake-server/src/old.ts unit-test\n' })
+  assert.deepEqual(rules(check({ root: directory })), [`gap-list-format ${GAP_LIST}`])
+  assert.match(check({ root: directory }).violations[0].message, /does not name unit-test/)
 })
 
 test('the first list of a kind is written whole, because the comparison names no such kind', (t) => {
@@ -676,6 +748,21 @@ test('--report-only prints the same and exits 0, and writes the summary file', (
   assert.match(reported.stdout, /no-unit-test\s+intake-server\/src\/fresh\.ts/)
   assert.match(readFileSync(summary, 'utf8'), /### Test obligations/)
   assert.match(readFileSync(summary, 'utf8'), /intake-server\/src\/fresh\.ts/)
+})
+
+test('a source file that does not parse is named, and a report-only run still passes', (t) => {
+  const directory = repository(t, LISTED)
+  write(directory, { 'intake-server/src/broken.ts': 'export function (\n' })
+  const failed = run(directory)
+  assert.equal(failed.status, 1, failed.stderr)
+  assert.match(
+    failed.stdout,
+    /could not finish: .*intake-server\/src\/broken\.ts|could not finish: .*broken\.ts/,
+  )
+  const summary = join(directory, 'summary.md')
+  const reported = run(directory, '--report-only', '--summary-file', summary)
+  assert.equal(reported.status, 0, reported.stderr)
+  assert.match(readFileSync(summary, 'utf8'), /could not finish/)
 })
 
 test('--update writes the list and says what changed', (t) => {

@@ -1,7 +1,7 @@
 'use strict'
 
 // The gap list: source files that owe a test they do not have yet. One line per file and kind,
-// sorted, under a header that names the kinds the list holds. See TESTING.md, "What a change
+// sorted, under a header that names every kind the checker knows. See TESTING.md, "What a change
 // ships".
 
 const KINDS_PREFIX = '# kinds:'

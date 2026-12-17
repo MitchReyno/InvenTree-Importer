@@ -102,7 +102,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [x] 2.7 Add the reporting job to `lint.yml` with its tests, and the new paths to `ci_paths.py`.
 
-- [ ] 2.8 Run the mutation checks and the full verification commands.
+- [x] 2.8 Run the mutation checks and the full verification commands.
 
 - [x] 2.9 Write "What a change ships" in the root guide, with the table of levels, point each package guide and `AGENTS.md` at it, and check every stated command and figure against the code.
 

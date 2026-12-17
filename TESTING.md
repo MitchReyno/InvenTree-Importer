@@ -37,9 +37,9 @@ Each package file says how the kind shows in a path or a file name.
 
 ## What a change ships
 
-Status: `pnpm test:obligations` and the **Lint / Test obligations** job report what follows and fail nothing yet. The rules for integration and functional tests, for the lines a pull request writes and for core flows are still to come.
+Status: the **Lint / Test obligations** job reports what follows and fails nothing yet: it runs `pnpm test:obligations --report-only`. Run locally without that flag, the command exits 1 on a violation. The rules for integration and functional tests, for the lines a pull request writes and for core flows are still to come.
 
-**Every source file with logic has a unit test beside it.** A source file is a `.ts` or `.tsx` file under a package's `src`, other than tests, declaration files, the frontend's `src/test/`, `src/test-setup.ts` and generated code. Coverage counts the same files: `tooling/test-obligations/inventory.cjs` is the one list, and each package's coverage config reads it.
+**Every source file with logic has a unit test beside it.** A source file is a `.ts` or `.tsx` file under a package's `src`, other than tests, declaration files, the frontend's `src/test/`, `src/test-setup.ts` and generated code. Coverage counts the same files: `tooling/test-obligations/inventory.cjs` is the one list. The four Node packages' coverage configs import it. The frontend's config repeats its globs, because the image that builds the UI holds no `tooling/`, and a tooling test fails when the two differ, so change both together.
 
 The check reads each file's top-level statements with the TypeScript parser:
 
@@ -54,8 +54,8 @@ A unit test is **beside** a source file when all of these hold:
 
 - It is in the same directory.
 - Its name is the source file's stem, then a dot, then anything, ending in `.test.ts` or `.test.tsx`. When two source files' stems match, the longer one owns the test, so `sessions.service.supported.test.ts` belongs to `sessions.service.ts`.
-- It counts towards its package's unit level, in the table below. The level comes from the project that runs the file, not from words in its name: the intake server's `log.contract.test.ts` is a unit test, and a policy audit such as `logo-match.policy.test.ts` is not.
-- Its run-time imports reach the source file, directly or through other files of the package. An import of types only does not count.
+- It counts towards its package's unit level, in the table below. A file that no project of its package collects, such as a `.test.tsx` file in a Node package, is no test at all. The level comes from the project that runs the file, not from words in its name: the intake server's `log.contract.test.ts` is a unit test, and a policy audit such as `logo-match.policy.test.ts` is not.
+- Its run-time imports reach the source file, directly or through other files of the package. An `import type` does not count. The check reads the import, not its use, so a test that imports a file and never calls it still passes here; review catches that.
 
 | Suite           | Unit level                      | Other level                    | Not measured                                                                                     |
 | --------------- | ------------------------------- | ------------------------------ | ------------------------------------------------------------------------------------------------ |
@@ -65,11 +65,11 @@ A unit test is **beside** a source file when all of these hold:
 | `test-kit`      | `unit`                          | `integration`                  | `src/owned.test.ts`, on the built-in runner, which still counts as a unit test beside `owned.ts` |
 | `intake-server` | `unit`                          | `policy`                       | `integration` and `functional`                                                                   |
 
-**The gap list.** A logic file with no such test today is on `tooling/test-obligations/gaps.txt`: one line per file and the kind it owes, sorted, under a header that names the kinds the list holds. It holds no figures.
+**The gap list.** A logic file with no such test today is on `tooling/test-obligations/gaps.txt`: one line per file and the kind it owes, sorted, under a header that names every kind the checker knows. It holds no figures.
 
 1. A logic file that is not on the list has its test.
 2. An entry for a file that is gone, or that has its test, is stale and is a violation.
-3. An entry may be new only when its file is new and every line of code in it moved out of files the list already held. A run of three or more lines counts as moved when the change removes the same run, compared with indentation stripped, and each removed line is matched once. Imports, re-exports of names (`export { … }`, `export … from`), comments and blank lines need not have moved. So a rename or a pure split of an untested file carries its gap, and a new file, or a split that also adds code, gets its test.
+3. An entry may be new only when its file is new and every line of code in it moved out of files the list already held. A run of three or more lines counts as moved when the change removes the same run, compared with indentation stripped, and each removed line is matched once among all the new files, so a second copy of moved code gets its test. A piece shorter than three lines does not count as moved, so a file made only of such a piece gets its test. Imports, re-exports of names (`export { … }`, `export … from`), comments and blank lines need not have moved. So a rename or a pure split of an untested file carries its gap, and a new file, or a split that also adds code, gets its test.
 4. `pnpm test:obligations --update` removes stale entries and adds the entries rule 3 allows. Nothing else adds one.
 
 **The comparison commit.** Rule 3 compares the tree with one commit. Locally it is the merge base with `origin/main`. In CI it is the first parent of the commit under test (`--comparison first-parent`): the base branch's tip for a pull request, and the tip before the push on `main`. A comparison commit that cannot be read is a violation.

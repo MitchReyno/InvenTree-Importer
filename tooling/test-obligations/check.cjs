@@ -16,7 +16,7 @@ const { MODES, comparisonCommit, existedAt, fileAt, removedRuns } = require('./c
 const { coverageReport } = require('./coverage-report.cjs')
 const { formatGapList, keyOf, parseGapList } = require('./gap-list.cjs')
 const { PACKAGES } = require('./inventory.cjs')
-const { movedLines } = require('./moved.cjs')
+const { moveMatcher } = require('./moved.cjs')
 const { stemOf, unitObligations } = require('./obligations.cjs')
 
 const ROOT = join(__dirname, '../..')
@@ -49,70 +49,87 @@ function readList(text) {
 function writtenCodeLines(text, fileName) {
   const source = parse(text, fileName)
   const lineOf = (position) => source.getLineAndCharacterOfPosition(position).line
-  const exempt = new Set()
-  for (const statement of source.statements) {
-    if (ts.isImportDeclaration(statement) || ts.isExportDeclaration(statement)) {
-      for (
-        let line = lineOf(statement.getStart(source));
-        line <= lineOf(statement.end);
-        line += 1
-      ) {
-        exempt.add(line)
-      }
+  const code = new Set()
+
+  // Tokens come from the parsed tree, so text inside a regular expression or a template is never
+  // read as a comment.
+  function visit(node) {
+    if (node.getChildCount(source) > 0) {
+      node.getChildren(source).forEach(visit)
+      return
+    }
+    if (node.getText(source).trim() === '') {
+      return
+    }
+    for (let line = lineOf(node.getStart(source)); line <= lineOf(node.getEnd()); line += 1) {
+      code.add(line)
     }
   }
-  const languageVariant = fileName.endsWith('.tsx') ? ts.LanguageVariant.JSX : undefined
-  const scanner = ts.createScanner(ts.ScriptTarget.Latest, true, languageVariant, text)
-  const code = new Set()
-  for (let token = scanner.scan(); token !== ts.SyntaxKind.EndOfFileToken; token = scanner.scan()) {
-    const first = lineOf(scanner.getTokenStart())
-    const last = lineOf(scanner.getTokenEnd())
-    for (let line = first; line <= last; line += 1) {
-      if (!exempt.has(line)) {
-        code.add(line)
-      }
+
+  for (const statement of source.statements) {
+    if (!ts.isImportDeclaration(statement) && !ts.isExportDeclaration(statement)) {
+      visit(statement)
     }
   }
   return code
 }
 
 /**
- * The rule for a new gap entry: its file is new, and every line of code in it moved out of files
- * the comparison's list held for the same kind.
+ * The new gap entries the move rule allows, by key: each one's file is new, and every line of
+ * code in it moved out of files the comparison's list held for the same kind. The candidates of a
+ * kind share one change's removed lines, in the list's order, so one removal carries one of them.
  */
-function newEntryAllowed(root, commit, base, entry) {
-  if (existedAt(root, commit, entry.file)) {
-    return false
+function movedEntries(root, commit, base, candidates) {
+  const allowed = new Set()
+  const matchers = new Map()
+  const ordered = [...candidates].sort((left, right) => (keyOf(left) < keyOf(right) ? -1 : 1))
+  for (const entry of ordered) {
+    if (existedAt(root, commit, entry.file)) {
+      continue
+    }
+    if (!matchers.has(entry.kind)) {
+      const listed = base.entries.filter(({ kind }) => kind === entry.kind).map(({ file }) => file)
+      matchers.set(entry.kind, moveMatcher(removedRuns(root, commit, listed)))
+    }
+    const text = readFileSync(join(root, entry.file), 'utf8')
+    const match = matchers.get(entry.kind).moved(text.split('\n'))
+    if ([...writtenCodeLines(text, entry.file)].every((line) => match.lines[line])) {
+      allowed.add(keyOf(entry))
+    } else {
+      match.release()
+    }
   }
-  const text = readFileSync(join(root, entry.file), 'utf8')
-  const listed = base.entries.filter(({ kind }) => kind === entry.kind).map(({ file }) => file)
-  const moved = movedLines(text.split('\n'), removedRuns(root, commit, listed))
-  return [...writtenCodeLines(text, entry.file)].every((line) => moved[line])
+  return allowed
 }
 
 /** Reads the tree, its list and the comparison, and says which entries the rules allow. */
 function survey({ root = ROOT, comparison: mode = 'merge-base' }) {
   const { unmet, logicFiles } = unmetObligations(root)
   const listPath = join(root, GAP_LIST)
-  const list = readList(existsSync(listPath) ? readFileSync(listPath, 'utf8') : null)
+  const hasList = existsSync(listPath)
+  const list = readList(hasList ? readFileSync(listPath, 'utf8') : null)
   const comparison = comparisonCommit(root, mode)
   const base = comparison.readable ? readList(fileAt(root, comparison.commit, GAP_LIST)) : null
   const baseKeys = new Set((base?.entries ?? []).map(keyOf))
 
-  /** Whether the rules let this unmet obligation be on the list. */
-  function allowed(entry, isListed) {
+  /**
+   * Which of these unmet obligations the rules let be on the list. `isListed` says whether each
+   * is on it now.
+   */
+  function allowedAmong(entries, isListed) {
     if (base === null) {
       // Nothing to compare with, so the list can keep what it has and gain nothing.
-      return isListed
+      return new Set(entries.filter(isListed).map(keyOf))
     }
-    return (
-      baseKeys.has(keyOf(entry)) ||
-      !base.kinds.includes(entry.kind) ||
-      newEntryAllowed(root, comparison.commit, base, entry)
+    const kept = entries.filter(
+      (entry) => baseKeys.has(keyOf(entry)) || !base.kinds.includes(entry.kind),
     )
+    const keptKeys = new Set(kept.map(keyOf))
+    const candidates = entries.filter((entry) => !keptKeys.has(keyOf(entry)))
+    return new Set([...keptKeys, ...movedEntries(root, comparison.commit, base, candidates)])
   }
 
-  return { root, unmet, logicFiles, list, comparison, allowed }
+  return { root, unmet, logicFiles, list, hasList, comparison, allowedAmong }
 }
 
 function unitTestName(file) {
@@ -120,7 +137,7 @@ function unitTestName(file) {
 }
 
 function check(options = {}) {
-  const { unmet, logicFiles, list, comparison, allowed } = survey(options)
+  const { unmet, logicFiles, list, hasList, comparison, allowedAmong } = survey(options)
   const violations = []
   const report = (rule, file, message) => violations.push({ rule, file, message })
 
@@ -137,6 +154,14 @@ function check(options = {}) {
   for (const kind of list.kinds.filter((named) => !KINDS.includes(named))) {
     report('unknown-kind', GAP_LIST, `the header names ${kind}, which the checker does not know`)
   }
+  // A header without a kind would make the next change's list the first of that kind.
+  for (const kind of hasList ? KINDS.filter((known) => !list.kinds.includes(known)) : []) {
+    report('gap-list-format', GAP_LIST, `the header does not name ${kind}`)
+  }
+  const current = list.entries.filter(
+    (entry) => KINDS.includes(entry.kind) && unmet.has(keyOf(entry)),
+  )
+  const allowed = allowedAmong(current, () => true)
   const listed = new Set()
   for (const entry of list.entries) {
     if (!KINDS.includes(entry.kind)) {
@@ -149,7 +174,7 @@ function check(options = {}) {
       )
     } else {
       listed.add(keyOf(entry))
-      if (!allowed(entry, true)) {
+      if (!allowed.has(keyOf(entry))) {
         report(
           'new-entry',
           entry.file,
@@ -175,10 +200,11 @@ function check(options = {}) {
 
 /** Rewrites the list: drops stale entries, and adds the entries the rules allow. */
 function update(options = {}) {
-  const { root, unmet, list, allowed } = survey(options)
+  const { root, unmet, list, allowedAmong } = survey(options)
   const before = new Set(list.entries.map(keyOf))
+  const allowed = allowedAmong([...unmet.values()], (entry) => before.has(keyOf(entry)))
   const entries = [...unmet.values()]
-    .filter((entry) => allowed(entry, before.has(keyOf(entry))))
+    .filter((entry) => allowed.has(keyOf(entry)))
     .map(({ file, kind }) => ({ file, kind }))
   const after = new Set(entries.map(keyOf))
   mkdirSync(dirname(join(root, GAP_LIST)), { recursive: true })
@@ -252,6 +278,20 @@ function main(argv) {
     process.stderr.write(`test obligations: ${error.message}\n${USAGE}`)
     return 2
   }
+  try {
+    return run(options)
+  } catch (error) {
+    // A source file that does not parse, for one. A report-only run still passes.
+    const message = `test obligations: could not finish: ${error.message}`
+    process.stdout.write(`${message}\n`)
+    if (options.summaryFile) {
+      appendFileSync(options.summaryFile, `### Test obligations\n\n${message}\n\n`)
+    }
+    return options.reportOnly ? 0 : 1
+  }
+}
+
+function run(options) {
   const scope = { root: options.root ?? ROOT, comparison: options.comparison }
   if (options.update) {
     const { added, removed } = update(scope)

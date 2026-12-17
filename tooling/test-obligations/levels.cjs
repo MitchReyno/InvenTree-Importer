@@ -5,7 +5,7 @@
 
 const { matchesGlob } = require('node:path')
 
-const { projectOf } = require('../test-placement/node-projects.cjs')
+const { keptOnNodeTest, projectOf } = require('../test-placement/node-projects.cjs')
 const { testKind } = require('../test-placement/test-kind.cjs')
 
 // A project named in neither level is not measured.
@@ -44,14 +44,15 @@ function frontendProject(file) {
 }
 
 /**
- * The project that runs a package-relative test file. A Node package's file kept on the built-in
- * runner has no project, so it takes its kind's name.
+ * The project that runs a package-relative test file, or null when nothing runs it. A Node
+ * package's file kept on the built-in runner has no project, so it takes its kind's name.
  */
 function projectOfTest(name, file) {
   if (name === 'frontend') {
     return frontendProject(file)
   }
-  return projectOf(name, file) ?? testKind(name, file)
+  const kept = keptOnNodeTest(name).includes(file)
+  return projectOf(name, file) ?? (kept ? testKind(name, file) : null)
 }
 
 /** Whether a test file counts towards its package's unit level. */

@@ -8,14 +8,15 @@ const MOVE_MIN_LINES = 3
 const normal = (line) => line.trim()
 
 /**
- * For each added line, whether it is part of a move: a run of consecutive added lines that the
- * change also removed as a run, compared with indentation stripped. A run counts when at least
- * three of its lines are not blank, and each removed line is matched once.
+ * Matches added lines against one change's removed runs, across as many files as are asked about.
+ * A removed line is matched once among all of them, so one removal carries one copy.
  *
- * `added` is one run of consecutive added lines; `removedRuns` are the change's removed runs.
+ * `moved(added)` says, for each line of one file's added text, whether it is part of a move: a
+ * run of consecutive lines that the change also removed as a run, compared with indentation
+ * stripped, with at least three lines that are not blank. `release()` on its result gives the
+ * removed lines it took back, for a file that turns out not to be a move.
  */
-function movedLines(added, removedRuns) {
-  const addedText = added.map(normal)
+function moveMatcher(removedRuns) {
   const removed = removedRuns.map((run) => run.map(normal))
   const starts = new Map()
   removed.forEach((run, runIndex) => {
@@ -26,9 +27,8 @@ function movedLines(added, removedRuns) {
     })
   })
   const used = removed.map((run) => run.map(() => false))
-  const moved = addedText.map(() => false)
 
-  function matchAt(index, runIndex, position) {
+  function matchAt(addedText, index, runIndex, position) {
     let length = 0
     let withCode = 0
     while (
@@ -45,26 +45,46 @@ function movedLines(added, removedRuns) {
     return { runIndex, position, length, withCode }
   }
 
-  let index = 0
-  while (index < addedText.length) {
-    let best = null
-    for (const [runIndex, position] of starts.get(addedText[index]) ?? []) {
-      const match = matchAt(index, runIndex, position)
-      if (best === null || match.withCode > best.withCode) {
-        best = match
+  function moved(added) {
+    const addedText = added.map(normal)
+    const lines = addedText.map(() => false)
+    const taken = []
+    let index = 0
+    while (index < addedText.length) {
+      let best = null
+      for (const [runIndex, position] of starts.get(addedText[index]) ?? []) {
+        const match = matchAt(addedText, index, runIndex, position)
+        if (best === null || match.withCode > best.withCode) {
+          best = match
+        }
+      }
+      if (best === null || best.withCode < MOVE_MIN_LINES) {
+        index += 1
+        continue
+      }
+      for (let offset = 0; offset < best.length; offset += 1) {
+        lines[index + offset] = true
+        used[best.runIndex][best.position + offset] = true
+        taken.push([best.runIndex, best.position + offset])
+      }
+      index += best.length
+    }
+
+    function release() {
+      for (const [runIndex, position] of taken) {
+        used[runIndex][position] = false
       }
     }
-    if (best === null || best.withCode < MOVE_MIN_LINES) {
-      index += 1
-      continue
-    }
-    for (let offset = 0; offset < best.length; offset += 1) {
-      moved[index + offset] = true
-      used[best.runIndex][best.position + offset] = true
-    }
-    index += best.length
+
+    return { lines, release }
   }
-  return moved
+
+  return { moved }
 }
 
-module.exports = { MOVE_MIN_LINES, movedLines }
+/** Which lines of one file's added text a change moved, on their own. */
+function movedLines(added, removedRuns) {
+  return moveMatcher(removedRuns).moved(added).lines
+}
+
+module.exports = { MOVE_MIN_LINES, moveMatcher, movedLines }
