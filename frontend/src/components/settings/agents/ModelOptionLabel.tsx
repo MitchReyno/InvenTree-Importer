@@ -1,5 +1,5 @@
 import styled from 'styled-components'
-import { Skeleton } from '#/components/ui'
+import { Skeleton, VisuallyHidden } from '#/components/ui'
 import { color, space, type, typeVar } from '#/theme/generated/tokens'
 import { modelOptionText, type ModelOption } from './model-options'
 import { PROVIDER_LABEL } from './provider-form'
@@ -14,7 +14,8 @@ type Props = {
 
 /**
  * One option as the menu draws it: a model by name with its exact ID in mono, a note in its tone,
- * Try again as a link. As the chosen value a model reads by name, after its provider in a step.
+ * reading the list again as a link, after the list's time when it is the footer. As the chosen
+ * value a model reads by name, after its provider in a step.
  */
 export function ModelOptionLabel({ option, context, single }: Props) {
   if (option.kind === 'model' && context === 'value') {
@@ -52,8 +53,22 @@ export function ModelOptionLabel({ option, context, single }: Props) {
           {option.text}
         </Note>
       )
-    case 'retry':
-      return <Action>Try again</Action>
+    case 'read':
+      return (
+        <Read>
+          {option.readAt && (
+            <span>
+              Read {option.readAt}
+              <VisuallyHidden> · </VisuallyHidden>
+            </span>
+          )}
+          {option.action === 'Reading…' ? (
+            <span>{option.action}</span>
+          ) : (
+            <Action>{option.action}</Action>
+          )}
+        </Read>
+      )
     case 'older':
       return <Toggle>{modelOptionText(option)}</Toggle>
     case 'default':
@@ -100,9 +115,17 @@ const Bars = styled.span`
   margin-bottom: ${space[3]};
 `
 
+const Read = styled.span`
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: ${space[1]} ${space[3]};
+  font-size: ${typeVar.small.size};
+  color: ${color.muted};
+`
+
 const Action = styled.span`
   color: ${color.accent};
-  font-size: ${typeVar.small.size};
 `
 
 const Toggle = styled.span`

@@ -38,7 +38,6 @@ contracts/src/testing/vectors/continuation.ts unit-test
 contracts/src/unicode-text.ts unit-test
 contracts/src/validation-issues.ts unit-test
 frontend/src/App.tsx unit-test
-frontend/src/agents/model-catalog.ts unit-test
 frontend/src/agents/raw-output.ts unit-test
 frontend/src/agents/useSessionList.ts unit-test
 frontend/src/attention/useBatchAttention.ts unit-test

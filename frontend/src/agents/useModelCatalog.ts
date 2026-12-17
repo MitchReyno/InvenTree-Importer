@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient, type Query } from '@tanstack/react-query'
 import type {
   AgentModelCatalogDto,
@@ -18,6 +19,8 @@ export const CATALOG_SETTLING_FOR_MS = 30_000
 export const CATALOG_SLOW_POLL_MS = 30_000
 /** How often an idle list is read while a page shows it, so a change elsewhere reaches it. */
 export const CATALOG_IDLE_POLL_MS = 60_000
+/** How long a first read runs before the list's help offers to start it over. */
+export const CATALOG_OVERDUE_MS = 10_000
 
 export type ModelCatalogSource = {
   modelCatalog: () => Promise<AgentModelCatalogDto>
@@ -68,6 +71,24 @@ function markedStale(
 
 type Authentication = AgentSelectionDto['authentication']
 
+const NONE_ASKED: Record<AgentProviderId, boolean> = { claude: false, codex: false }
+
+/** Whether `ms` have passed since `since`, kept current by a timer. */
+function usePassed(since: number | null, ms: number) {
+  const [passedFor, setPassedFor] = useState<number | null>(null)
+
+  useEffect(() => {
+    if (since === null) {
+      return
+    }
+    const timer = setTimeout(() => setPassedFor(since), Math.max(0, since + ms - Date.now()))
+
+    return () => clearTimeout(timer)
+  }, [since, ms])
+
+  return since !== null && passedFor === since
+}
+
 /** Each provider's current authentication, so a list read for another one is never trusted. */
 export type CatalogAuthentication = Record<AgentProviderId, Authentication>
 
@@ -104,15 +125,37 @@ export function useModelCatalog(
     refetchOnWindowFocus: true,
   })
   const current = query.status === 'success' && query.fetchStatus !== 'paused'
+  // The settling clock covers both providers, so a first read that starts while the other
+  // provider's list settles may be offered again early; starting it over is harmless.
+  const overdue = usePassed(query.data?.settlingSince ?? null, CATALOG_OVERDUE_MS)
+  const [asked, setAsked] = useState(NONE_ASKED)
+  // Read in the handler, so a second press before the next render starts no second read.
+  const asking = useRef(NONE_ASKED)
 
-  /** Check again: asks for a read, then reads the list, which says it is reading. */
+  function markAsked(provider: AgentProviderId, out: boolean) {
+    asking.current = { ...asking.current, [provider]: out }
+    setAsked(asking.current)
+  }
+
+  /**
+   * Read again, Try again and Check again: asks for a read of the provider's list for its saved
+   * sign-in method, then reads the list, which says it is reading. One at a time for a provider.
+   */
   async function refresh(provider: AgentProviderId) {
+    if (asking.current[provider]) {
+      return
+    }
+    markAsked(provider, true)
     try {
       await client?.refreshModelCatalog?.({ provider })
     } catch {
       // The list's own schedule reads it again; the card keeps showing the last read.
     }
-    await queryClient.invalidateQueries({ queryKey })
+    try {
+      await queryClient.invalidateQueries({ queryKey })
+    } finally {
+      markAsked(provider, false)
+    }
   }
 
   /**
@@ -138,7 +181,7 @@ export function useModelCatalog(
   return {
     /** Each provider's list; one answered for another sign-in method than `authentication` waits. */
     viewsFor: (authentication?: CatalogAuthentication) =>
-      catalogViews(query.data?.catalog, current, authentication),
+      catalogViews(query.data?.catalog, current, authentication, { asked, overdue }),
     refresh,
     signInsSaved,
   }

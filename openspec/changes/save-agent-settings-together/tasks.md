@@ -761,11 +761,11 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
 
 - Verification: the frontend checks, the model picker and provider card tests, and a demo recording attached to the PR.
 
-- [ ] 19.1 Confirm what today's Try again calls, whether that read can be started with no failed read, and how a read in progress is known to the card and every open list. If the server needs a change, plan it here before building.
+- [x] 19.1 Confirm what today's Try again calls, whether that read can be started with no failed read, and how a read in progress is known to the card and every open list. If the server needs a change, plan it here before building.
 
-- [ ] 19.2 RED: add the failing tests.
+- [x] 19.2 RED: add the failing tests.
 
-- [ ] 19.3 GREEN: implement the action in the popover, the list note and the list footer.
+- [x] 19.3 GREEN: implement the action in the popover, the list note and the list footer.
 
 - [ ] 19.4 Update `frontend/ARCHITECTURE.md`, run the checks above, record the demo and results in the PR description.
 

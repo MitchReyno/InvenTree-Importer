@@ -16,7 +16,12 @@ import { useAgentsPageDraft } from '#/context'
 import { color, radius, size, space, type, typeVar } from '#/theme/generated/tokens'
 import { checkFailed } from '#/components/agents/provider-status'
 import type { KeyCardStatus, ProviderCardStatus } from '#/components/agents/useProviderStatus'
-import { catalogLine, type CatalogViews, type ProviderCatalogView } from '#/agents/model-catalog'
+import {
+  catalogLine,
+  listRead,
+  type CatalogViews,
+  type ProviderCatalogView,
+} from '#/agents/model-catalog'
 import { ModelEffortRow } from './ModelEffortRow'
 import { FieldMark, FieldProblem } from './FieldMark'
 import { credentialNoun } from './page-draft'
@@ -50,7 +55,7 @@ type Props = {
   /** Each provider's model list; this card's picker lists its own. */
   catalogs: CatalogViews
   /** Try again, inside its list after a failed read. */
-  onRetry: (provider: AgentProviderId) => void
+  onReadAgain: (provider: AgentProviderId) => void
 }
 
 /**
@@ -68,7 +73,7 @@ export function ProviderCard({
   onCheckAgain,
   credential,
   catalogs,
-  onRetry,
+  onReadAgain,
 }: Props) {
   const { form, edited, credential: credentialNow } = useAgentsPageDraft()
   const { setValue } = form
@@ -96,6 +101,7 @@ export function ProviderCard({
   }, [failed, helpLabel])
   const list = catalogs[provider]
   const listWarning = LIST_WARNING[list.state]
+  const read = listRead(list)
 
   return (
     <Card ref={card} role="group" aria-label={label} aria-describedby={statusId}>
@@ -251,6 +257,19 @@ export function ProviderCard({
               variant="info"
               label={`About ${label}’s model list`}
               explanation={catalogLine(list, clock)}
+              tone={read.warn ? 'warn' : undefined}
+              detail={
+                <Button
+                  type="button"
+                  size="sm"
+                  busy={read.busy}
+                  // Focusable while it reads, so the open help keeps its keyboard focus.
+                  aria-disabled={read.busy || undefined}
+                  onClick={() => onReadAgain(provider)}
+                >
+                  {read.busy ? 'Reading…' : read.name}
+                </Button>
+              }
             />
             {listWarning && <ListWarning title={listWarning}>{listWarning}</ListWarning>}
           </ModelHead>
@@ -268,7 +287,7 @@ export function ProviderCard({
             }
             catalogs={catalogs}
             runs={`New sessions on ${label}’s default model`}
-            onRetry={onRetry}
+            onReadAgain={onReadAgain}
             onChange={(next) => {
               if (!next) {
                 return
@@ -300,7 +319,7 @@ const Card = styled.div`
   flex: 1 1 280px;
   flex-direction: column;
   min-width: 0;
-  overflow: hidden;
+  /* No overflow clip: an open model list reaches past the card. */
   border: 1px solid ${color.lineStrong};
   border-radius: ${radius.btn};
   background: ${color.surface};
@@ -319,6 +338,8 @@ const Head = styled.div<{ $off: boolean }>`
   padding: 0 ${space[6]};
   border-bottom: 1px solid;
   border-bottom-color: ${color.line};
+  /* The strip's ground follows the card's corners, inside its 1px border. */
+  border-radius: calc(${radius.btn} - 1px) calc(${radius.btn} - 1px) 0 0;
   background-color: ${({ $off }) => ($off ? color.surface2 : 'transparent')};
   b {
     color: ${({ $off }) => ($off ? color.muted : 'inherit')};

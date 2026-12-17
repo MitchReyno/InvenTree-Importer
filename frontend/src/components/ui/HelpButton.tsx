@@ -14,13 +14,21 @@ type HelpButtonProps = {
   detail?: ReactNode
   /** `info`: a quiet "i" beside a field's label or control, where a filled disc would shout. */
   variant?: 'help' | 'info'
+  /** `warn`: an amber `info` button, when what it explains may be out of date. */
+  tone?: 'warn'
 }
 
 /**
  * Holds the explanation a heading, legend or shortcut list would otherwise print in grey. Only for
  * "what is this?" and its detail: never a warning or anything a person must read to act.
  */
-export function HelpButton({ label, explanation, detail, variant = 'help' }: HelpButtonProps) {
+export function HelpButton({
+  label,
+  explanation,
+  detail,
+  variant = 'help',
+  tone,
+}: HelpButtonProps) {
   const [open, setOpen] = useState(false)
 
   return (
@@ -31,7 +39,7 @@ export function HelpButton({ label, explanation, detail, variant = 'help' }: Hel
       align="start"
       trigger={
         variant === 'info' ? (
-          <Info type="button" aria-label={label} title={explanation}>
+          <Info type="button" aria-label={label} title={explanation} data-tone={tone}>
             <InfoIcon />
           </Info>
         ) : (
@@ -94,6 +102,9 @@ const Info = styled(Disc)`
     border-color: transparent;
     background: ${color.accentWeak};
     color: ${color.fg};
+  }
+  &[data-tone='warn'] {
+    color: ${color.warn};
   }
   svg {
     width: 16px;

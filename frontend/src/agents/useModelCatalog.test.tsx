@@ -2,13 +2,18 @@ import { act, renderHook } from '@testing-library/react'
 import { focusManager } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import type { AgentModelCatalogDto } from '@invimport/contracts'
+import { BUILT_IN_MODEL_CATALOG, type AgentModelCatalogDto } from '@invimport/contracts'
 import { ServerStateProvider } from '#/components/query/ServerStateProvider'
 import { createServerQueryClient } from '#/queries/client'
 import { deferred } from '#/test/deferred'
 import { fixtureScope } from '#/test/render'
-import { CLAUDE_MODELS, modelCatalog, providerCatalog } from '#/test/model-catalog'
-import { useModelCatalog, type ModelCatalogSource } from './useModelCatalog'
+import { builtinCatalog, CLAUDE_MODELS, modelCatalog, providerCatalog } from '#/test/model-catalog'
+import {
+  CATALOG_OVERDUE_MS,
+  CATALOG_SETTLING_POLL_MS,
+  useModelCatalog,
+  type ModelCatalogSource,
+} from './useModelCatalog'
 
 beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: false })
@@ -164,4 +169,77 @@ test('a list read for another sign-in method offers nothing until the saved oneâ
   expect(
     result.current.viewsFor({ claude: 'api_key', codex: 'subscription' }).claude,
   ).toMatchObject({ waiting: true, warns: false })
+})
+
+test('a read asked for by hand is marked on that provider until the list is read again, and a second press sends nothing', async () => {
+  const client = source(modelCatalog())
+  const asked = deferred<{
+    provider: 'claude'
+    authentication: 'subscription'
+    stale_sign_in: boolean
+  }>()
+  client.refreshModelCatalog.mockReturnValue(asked.promise)
+  const { result } = mount(client)
+  await advance(0)
+  expect(result.current.viewsFor().claude.asked).toBe(false)
+
+  let first!: Promise<void>
+  let second!: Promise<void>
+  act(() => {
+    first = result.current.refresh('claude')
+    // Before the next render: the same handler pressed twice.
+    second = result.current.refresh('claude')
+  })
+  await advance(0)
+  expect(client.refreshModelCatalog).toHaveBeenCalledExactlyOnceWith({ provider: 'claude' })
+  expect(result.current.viewsFor().claude.asked).toBe(true)
+  expect(result.current.viewsFor().codex.asked).toBe(false)
+
+  client.modelCatalog.mockResolvedValue(reading)
+  asked.resolve({ provider: 'claude', authentication: 'subscription', stale_sign_in: false })
+  await act(async () => {
+    await first
+    await second
+  })
+  await advance(0)
+  expect(result.current.viewsFor().claude.asked).toBe(false)
+  expect(result.current.viewsFor().claude.state).toBe('reading')
+
+  await act(() => result.current.refresh('claude'))
+  expect(client.refreshModelCatalog).toHaveBeenCalledTimes(2)
+})
+
+test('a read the server refuses to start frees the action again', async () => {
+  const client = source(modelCatalog())
+  client.refreshModelCatalog.mockRejectedValue(new Error('offline'))
+  const { result } = mount(client)
+  await advance(0)
+  await act(() => result.current.refresh('codex'))
+  await advance(0)
+  expect(result.current.viewsFor().codex.asked).toBe(false)
+  expect(client.modelCatalog).toHaveBeenCalledTimes(2)
+})
+
+test('a first read is overdue once it has run 10 s, and no longer when its list lands', async () => {
+  const first = modelCatalog({
+    codex: builtinCatalog([...BUILT_IN_MODEL_CATALOG.codex], { state: 'reading' }),
+  })
+  const client = source(first)
+  const { result } = mount(client)
+  await advance(0)
+  expect(result.current.viewsFor().codex.waiting).toBe(true)
+  expect(result.current.viewsFor().codex.overdue).toBe(false)
+  await advance(CATALOG_OVERDUE_MS - 1)
+  expect(result.current.viewsFor().codex.overdue).toBe(false)
+  await advance(1)
+  expect(result.current.viewsFor().codex.overdue).toBe(true)
+  // Claude's list is shown, so it is never overdue.
+  expect(result.current.viewsFor().claude.overdue).toBe(false)
+
+  client.modelCatalog.mockResolvedValue(modelCatalog())
+  await advance(CATALOG_SETTLING_POLL_MS)
+  // The next read may already be out; the one after it holds the list.
+  await advance(CATALOG_SETTLING_POLL_MS)
+  expect(result.current.viewsFor().codex.waiting).toBe(false)
+  expect(result.current.viewsFor().codex.overdue).toBe(false)
 })

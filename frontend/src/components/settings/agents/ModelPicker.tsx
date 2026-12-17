@@ -28,8 +28,8 @@ type Props = {
   catalogs: CatalogViews
   /** Null picks Default. */
   onChange: (choice: ModelChoice | null) => void
-  /** Try again, inside a list whose last read failed. */
-  onRetry: (provider: AgentProviderId) => void
+  /** Read again or Try again, inside a list: reads that provider's list again. */
+  onReadAgain: (provider: AgentProviderId) => void
   labelHidden?: boolean
   disabled?: boolean
 }
@@ -50,7 +50,7 @@ export function ModelPicker({
   fallback,
   catalogs,
   onChange,
-  onRetry,
+  onReadAgain,
   labelHidden = false,
   disabled = false,
 }: Props) {
@@ -74,8 +74,8 @@ export function ModelPicker({
       case 'exact':
         onChange({ provider: option.provider, model: option.model })
         return
-      case 'retry':
-        onRetry(option.provider)
+      case 'read':
+        onReadAgain(option.provider)
         return
       case 'older':
         setOlderOpen((open) => ({ ...open, [option.provider]: !open[option.provider] }))
@@ -92,7 +92,7 @@ export function ModelPicker({
       case 'invalid':
         return option.kind
       case 'note':
-      case 'retry':
+      case 'read':
       case 'older':
         return `${option.kind}:${option.provider}`
       case 'model':
@@ -122,10 +122,11 @@ export function ModelPicker({
       formatOptionLabel={(option, context) => (
         <ModelOptionLabel option={option} context={context} single={single} />
       )}
-      keepsMenuOpen={(option) => option.kind === 'retry' || option.kind === 'older'}
+      keepsMenuOpen={(option) => option.kind === 'read' || option.kind === 'older'}
       isOptionDisabled={(option) =>
         option.kind === 'invalid' ||
         option.kind === 'note' ||
+        (option.kind === 'read' && option.action === 'Reading…') ||
         (option.kind === 'model' && !selectable[option.provider])
       }
       disabled={disabled}

@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { StrictMode } from 'react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { BUILT_IN_MODEL_CATALOG, type AgentModelCatalogDto } from '@invimport/contracts'
-import { catalogViews } from '#/agents/model-catalog'
+import { catalogViews, type CatalogReads } from '#/agents/model-catalog'
 import { eventTimeText } from '#/components/ui'
 import {
   builtinCatalog,
@@ -12,6 +12,7 @@ import {
   CODEX_MODELS,
   modelCatalog,
   providerCatalog,
+  READ_AT,
 } from '#/test/model-catalog'
 import { ModelPicker } from './ModelPicker'
 
@@ -30,9 +31,13 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-function picker(props: Partial<Props> = {}, catalog: AgentModelCatalogDto = modelCatalog()) {
+function picker(
+  props: Partial<Props> = {},
+  catalog: AgentModelCatalogDto = modelCatalog(),
+  reads?: CatalogReads,
+) {
   const onChange = vi.fn()
-  const onRetry = vi.fn()
+  const onReadAgain = vi.fn()
   render(
     <StrictMode>
       <ModelPicker
@@ -41,21 +46,24 @@ function picker(props: Partial<Props> = {}, catalog: AgentModelCatalogDto = mode
         selectable={{ claude: true, codex: true }}
         value={null}
         fallback="Default · Claude Opus 5.5"
-        catalogs={catalogViews(catalog, true)}
+        catalogs={catalogViews(catalog, true, undefined, reads)}
         onChange={onChange}
-        onRetry={onRetry}
+        onReadAgain={onReadAgain}
         {...props}
       />
     </StrictMode>,
   )
   return {
     onChange,
-    onRetry,
+    onReadAgain,
     input: screen.getByRole('combobox', { name: props.label ?? 'Research model' }),
   }
 }
 
 const optionNames = () => screen.getAllByRole('option').map((option) => option.textContent)
+
+/** The footer of a list read at the fixtures' `READ_AT`, as `NOW` shows it. */
+const READ_AGAIN = `Read ${eventTimeText(READ_AT, NOW.getTime())!.replace('Today', 'today')} · Read again`
 
 const claudeOnly = {
   label: 'Default model',
@@ -77,10 +85,11 @@ test('lists each model by name with its exact ID, Claude’s older ones folded a
     'Opus 5 claude-opus-5',
     'Fable 5 claude-fable-5',
     'Older models (5)',
+    READ_AGAIN,
   ])
   // Opening the group keeps the menu open, with the older models after the current ones.
   await user.click(screen.getByRole('option', { name: 'Older models (5)' }))
-  expect(optionNames().slice(-6)).toEqual([
+  expect(optionNames().slice(-7, -1)).toEqual([
     'Hide older models',
     'Haiku 4.5 claude-haiku-4-5-20251001',
     'Opus 4.8 claude-opus-4-8',
@@ -129,7 +138,7 @@ test('a list holding only 4.x Claude models keeps them all in the folded group',
   const older = CLAUDE_MODELS.filter((model) => model.older)
   const { input } = picker(claudeOnly, modelCatalog({ claude: providerCatalog(older) }))
   await user.click(input)
-  expect(optionNames()).toEqual(['Older models (5)'])
+  expect(optionNames()).toEqual(['Older models (5)', READ_AGAIN])
 })
 
 test('a saved model the current list no longer offers comes first, by its name', async () => {
@@ -217,7 +226,7 @@ test('a failed read keeps the last list with its time, and Try again asks for a 
       failure: 'timeout',
     }),
   })
-  const { input, onRetry, onChange } = picker(claudeOnly, catalog)
+  const { input, onReadAgain, onChange } = picker(claudeOnly, catalog)
   await user.click(input)
   const time = eventTimeText(YESTERDAY_1640, Date.now())!.replace('Yesterday', 'yesterday')
   expect(optionNames().slice(0, 3)).toEqual([
@@ -226,7 +235,7 @@ test('a failed read keeps the last list with its time, and Try again asks for a 
     'Fable 5.2 claude-fable-5-2',
   ])
   await user.click(screen.getByRole('option', { name: 'Try again' }))
-  expect(onRetry).toHaveBeenCalledExactlyOnceWith('claude')
+  expect(onReadAgain).toHaveBeenCalledExactlyOnceWith('claude')
   expect(onChange).not.toHaveBeenCalled()
   expect(screen.getByRole('listbox')).toBeVisible()
 })
@@ -256,7 +265,10 @@ test('the built-in list is marked, and a list from an earlier sign-in says so wi
   const builtin = modelCatalog({ claude: builtinCatalog([...BUILT_IN_MODEL_CATALOG.claude]) })
   const first = picker(claudeOnly, builtin)
   await user.click(first.input)
-  expect(optionNames()[0]).toBe('Built-in list, may be out of date')
+  expect(optionNames().slice(0, 2)).toEqual(['Built-in list, may be out of date', 'Try again'])
+  await user.click(screen.getByRole('option', { name: 'Try again' }))
+  expect(first.onReadAgain).toHaveBeenCalledExactlyOnceWith('claude')
+  expect(screen.getByRole('listbox')).toBeVisible()
   document.body.innerHTML = ''
 
   const stale = modelCatalog({
@@ -276,7 +288,10 @@ test('Codex’s listed models need no catalogue of Claude’s to be picked', asy
   const user = userEvent.setup()
   const { input } = picker({ providers: ['codex'], fallback: undefined })
   await user.click(input)
-  expect(optionNames()).toEqual(CODEX_MODELS.map((model) => `${model.name} ${model.id}`))
+  expect(optionNames()).toEqual([
+    ...CODEX_MODELS.map((model) => `${model.name} ${model.id}`),
+    READ_AGAIN,
+  ])
 })
 
 test('while the first read runs, a typed ID of the hidden built-in list is still offered', async () => {
@@ -307,4 +322,73 @@ test('a search that matches nothing keeps the failed read’s note and Try again
   expect(
     screen.getByRole('option', { name: /^Couldn’t read Claude’s models just now/ }),
   ).toBeVisible()
+})
+
+test('a current list ends with when it was read and Read again, which keeps the choice and the list open', async () => {
+  const user = userEvent.setup()
+  const catalog = modelCatalog({ claude: providerCatalog(CLAUDE_MODELS, { read_at: TODAY_0912 }) })
+  const { input, onReadAgain, onChange } = picker(claudeOnly, catalog)
+  await user.click(input)
+  const time = eventTimeText(TODAY_0912, Date.now())!.replace('Today', 'today')
+  expect(optionNames().at(-1)).toBe(`Read ${time} · Read again`)
+  await user.click(screen.getByRole('option', { name: /Read again$/ }))
+  expect(onReadAgain).toHaveBeenCalledExactlyOnceWith('claude')
+  expect(onChange).not.toHaveBeenCalled()
+  expect(screen.getByRole('listbox')).toBeVisible()
+})
+
+test('a step’s list offers Read again for each provider it lists', async () => {
+  const user = userEvent.setup()
+  const { input, onReadAgain } = picker()
+  await user.click(input)
+  const footers = screen.getAllByRole('option', { name: /Read again$/ })
+  expect(footers).toHaveLength(2)
+  await user.click(footers[1]!)
+  expect(onReadAgain).toHaveBeenCalledExactlyOnceWith('codex')
+})
+
+test.each([
+  ['the server says a read runs', { state: 'reading' } as const, undefined],
+  [
+    'this browser has just asked for one',
+    {},
+    { asked: { claude: true, codex: false }, overdue: false },
+  ],
+])('while %s the list’s action says Reading… and starts no other', async (_case, fields, reads) => {
+  const user = userEvent.setup()
+  const catalog = modelCatalog({
+    claude: providerCatalog(CLAUDE_MODELS, { read_at: TODAY_0912, ...fields }),
+  })
+  const { input, onReadAgain } = picker(claudeOnly, catalog, reads)
+  await user.click(input)
+  const reading = screen.getByRole('option', { name: /Reading…$/ })
+  expect(reading).toHaveAttribute('aria-disabled', 'true')
+  await user.click(reading)
+  expect(onReadAgain).not.toHaveBeenCalled()
+  expect(screen.queryByRole('option', { name: /Read again$/ })).not.toBeInTheDocument()
+})
+
+test('a failed read that runs again says Reading… in place of Try again', async () => {
+  const user = userEvent.setup()
+  const catalog = modelCatalog({
+    claude: providerCatalog(CLAUDE_MODELS, { state: 'failed', read_at: YESTERDAY_1640 }),
+  })
+  const { input } = picker(claudeOnly, catalog, {
+    asked: { claude: true, codex: false },
+    overdue: false,
+  })
+  await user.click(input)
+  expect(optionNames()[1]).toBe('Reading…')
+  expect(optionNames()).not.toContain('Try again')
+})
+
+test('a search shows only what it matches, without the footer', async () => {
+  const user = userEvent.setup()
+  const { input } = picker({ ...claudeOnly, selectable: { claude: false, codex: false } })
+  await user.type(input, 'fable 5.2')
+  expect(optionNames()).toEqual(['Fable 5.2 claude-fable-5-2'])
+  await user.clear(input)
+  await user.type(input, 'nothing-like-this')
+  expect(screen.queryByRole('option')).not.toBeInTheDocument()
+  expect(screen.getByText('No models match')).toBeVisible()
 })

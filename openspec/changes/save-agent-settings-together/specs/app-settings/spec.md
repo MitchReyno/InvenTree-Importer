@@ -309,7 +309,7 @@ Every page SHALL show a strip under the masthead when no provider can run agents
 
 ### Requirement: Model list read again by hand
 
-The operator SHALL be able to start a read of a provider's model list from the info popover on its card's model row and from an open model list, whether or not the last read failed. The action SHALL read "Try again" after a failed read and "Read again" otherwise, SHALL be disabled while that provider's read runs, and SHALL NOT change a chosen model, add an unsaved change or change the card's rows.
+The operator SHALL be able to start a read of a provider's model list from the info popover on its card's model row and from an open model list, whether or not the last read failed. The action SHALL read "Try again" after a failed read, and over a built-in list that no read has replaced, and "Read again" otherwise. It SHALL be disabled while that provider's read runs, except that a first read running longer than usual MAY be started over, and SHALL NOT change a chosen model, add an unsaved change or change the card's rows.
 
 #### Scenario: Refreshing a current list
 

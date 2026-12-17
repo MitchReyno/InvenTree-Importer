@@ -39,7 +39,7 @@ type Props = {
   runs: string
   /** One change of model and effort together, which saves as one. Null is Default. */
   onChange: (next: ModelEffort | null) => void
-  onRetry: (provider: AgentProviderId) => void
+  onReadAgain: (provider: AgentProviderId) => void
   /** A note of the row's own, such as a provider turned off. */
   note?: ReactNode
 }
@@ -60,7 +60,7 @@ export function ModelEffortRow({
   catalogs,
   runs,
   onChange,
-  onRetry,
+  onReadAgain,
   note,
 }: Props) {
   const notesId = useId()
@@ -128,7 +128,7 @@ export function ModelEffortRow({
           fallback={fallback}
           catalogs={catalogs}
           onChange={pickModel}
-          onRetry={onRetry}
+          onReadAgain={onReadAgain}
         />
         <EffortSelect
           label={effortName}

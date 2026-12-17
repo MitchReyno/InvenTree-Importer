@@ -68,7 +68,7 @@ export function ProvidersAndSteps({
               }}
               credential={credentials[provider]}
               catalogs={catalogs}
-              onRetry={(listed) => void catalog.refresh(listed)}
+              onReadAgain={(listed) => void catalog.refresh(listed)}
             />
           ))}
         </Cards>
@@ -124,7 +124,7 @@ export function ProvidersAndSteps({
           >
             <StepModels
               catalogs={catalogs}
-              onRetry={(provider) => void catalog.refresh(provider)}
+              onReadAgain={(provider) => void catalog.refresh(provider)}
             />
           </SettingRow>
         </SettingsCard>

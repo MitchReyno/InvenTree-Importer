@@ -163,8 +163,8 @@ export function fixtureSettings(state: FixtureListState): AgentSettingsDto {
 }
 
 /**
- * An in-memory catalogue read: the chosen state, and a read requested by Check again, Try again
- * or a sign-in that runs for a moment and then lands the provider's current list.
+ * An in-memory catalogue read: the chosen state, and a read requested by Check again, Read again,
+ * Try again or a sign-in that runs for a moment and then lands the provider's current list.
  */
 export function fakeModelCatalog(state: FixtureListState) {
   const lists: Record<AgentProviderId, AgentProviderCatalogDto> = {
@@ -184,7 +184,10 @@ export function fakeModelCatalog(state: FixtureListState) {
     delete landsAt[provider]
     // A setup token's read answers the same again; every other read lands the current list.
     const landed = state === 'setup_token' ? state : 'current'
-    lists[provider] = (provider === 'claude' ? claudeList : codexList)(landed)
+    const list = (provider === 'claude' ? claudeList : codexList)(landed)
+    const now = new Date().toISOString()
+    // A read that lands a list stamps it, as the server does when it publishes one.
+    lists[provider] = list.builtin ? list : { ...list, read_at: now, attempted_at: now }
   }
 
   return {

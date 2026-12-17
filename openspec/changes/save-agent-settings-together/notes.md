@@ -2941,8 +2941,33 @@ PR-D2b2 is marked ready on the commit after f681d1cd1, which changes only this n
 
 The file passes at the deep profile (8 tests) and at the ci profile. Lesson recorded for the remaining PRs of this change: run the changed sequence tests at `TEST_PROFILE=deep` before marking ready.
 
+## 2026-12-18 — PR-D2b5 (task 19): Read the model list again, and the pass before review 1
+
+**19.1, what Try again calls.** `catalog.refresh(provider)` in `useModelCatalog`: `POST /api/v1/agents/models/refresh` with the provider, then the catalogue query is invalidated. The server (`refreshModelCatalog` in `model-catalog/api.service.ts`) takes that request at any time, with or without a failed read, and reads the list for the saved sign-in method unless the request names one. A read in progress is the catalogue's own `reading` state, which the one shared query gives the card and every open list. So no server change was needed.
+
+**What was built.** One rule, `listRead` in `agents/model-catalog.ts`, read by the card's list help and by an open list: Try again after a failed read or over a built-in list no read has replaced, otherwise Read again; Reading… with nothing to press while the server reads or this browser's own request is out. `useModelCatalog` keeps that request per provider (`asked`, with a ref so a second press in the same turn sends nothing) and says when a first read has run 10 s, when the help offers to start it over. None of this is stored: it lasts as long as the page.
+
+**Scope.** The action in the card's list help, on the built-in list's note and as a footer in a current list; its name, its busy state, and that it changes no choice and no draft. **Non-goals:** the server's reads, the words of a list waiting for an unsaved sign-in method (#1013), the Processing page's use of the catalogue. **Bar for a blocking finding:** a defect an operator reaches on Settings › Agents in normal use. Weak-test, speed and wording findings do not block.
+
+**Departures from board S9.**
+
+- The help's failure text is plain, not part bold: `HelpButton`'s explanation is also the button's tooltip, which is a string.
+- In an open list Try again stays a row of its own under the note, as it was, not a link inside the note.
+- The footer shows only while nothing is searched, so a search lists only what it matches and "No models match" still shows.
+- While a read runs the card's button stays focusable (`aria-disabled`), as Check again does, so the open help keeps keyboard focus.
+- "Taking longer than usual" follows the catalogue's settling clock, which covers both providers.
+
+**Found on the way, fixed here.** #975 gave the provider card `overflow: hidden`, to clip the darker header strip to the card's corners. That also clipped the open model list to the card, so most of the list could not be seen. The card no longer clips, and the strip rounds its own top corners. A test holds it.
+
+**The pass before review 1.** I did not write the tests before the code for this task, so each rule was proved by a mutant instead; all twelve were caught and the files restored from copies: the second-press guard removed; `asked` ignored by the action; the list's Reading… row left pressable; the card's button not busy; the footer shown during a search; the card clipping again; the amber tone dropped; a reread treated as overdue; Try again never named; `asked` never cleared; no Try again on the built-in note; a setup token's list treated as failed. Also tried by reading the code: a refused request (the action frees and the list is read anyway); a save that cancels the catalogue read while a request is out (the request's own read still settles, so `asked` clears); a provider that is off (its list can still be read); the keyboard (Enter on the list's action keeps the list open).
+
+**Readers of what changed.** `catalogLine` is read only by the card's help, whose tests moved with its words. `ProviderCatalogView` gained three fields, set in the two places that build one. The picker's `onRetry` became `onReadAgain` in its four callers; `SaveBar`'s own `onRetry` is another thing and is unchanged. `HelpButton` gained an optional `tone`; its other callers pass none. The Settings fixture page stamps a landed list with its read time, as the server does.
+
+**Checks.** Typecheck, `lint:frontend`, `lint:unused`, `lint:tests`, `lint:readability`, `format:check`, build and `test:obligations` (the gap entry for `model-catalog.ts` is gone: it has a unit test now) pass. The whole frontend suite at the ci profile: 3,347 passed and 6 failed in two files under a machine load of 12 (`AgentsStepInstructions.test.tsx`, `Settings.test.tsx`), which then passed alone, 42 tests. Looked at in a headless browser on the fixture page in each state. This change touches no seeded sequence test.
+
 ## Open items
 
 - \#1008 — a status stamped above the settings on screen is shown beside them (two tabs). Medium.
 - \#1010 — the leave dialog's "couldn't be read back" also shows while the read is still running. Low.
 - \#1011 — weak tests: two sequence-test mutants, the integration test's read order, the missing route test for a replaced sign-in, one fixture. Low.
+- \#1013 — after an unsaved switch of sign-in method a card's model row says Reading…, though nothing is read until Save; Read again inherits it. Medium.

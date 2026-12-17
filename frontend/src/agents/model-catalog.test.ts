@@ -1,0 +1,93 @@
+import { expect, test } from 'vitest'
+import { BUILT_IN_MODEL_CATALOG, type AgentProviderCatalogDto } from '@invimport/contracts'
+import { builtinCatalog, CLAUDE_MODELS, modelCatalog, providerCatalog } from '#/test/model-catalog'
+import { eventTimeText } from '#/components/ui'
+import { catalogLine, catalogViews, listRead, type CatalogReads } from './model-catalog'
+
+const NOW = new Date(2026, 10, 26, 10, 0).getTime()
+const YESTERDAY_1640 = new Date(2026, 10, 25, 16, 40).toISOString()
+const ASKED: CatalogReads = { asked: { claude: true, codex: false }, overdue: false }
+const OVERDUE: CatalogReads = { asked: { claude: false, codex: false }, overdue: true }
+
+function claude(fields: Partial<AgentProviderCatalogDto>, reads?: CatalogReads) {
+  const catalog = modelCatalog({ claude: providerCatalog(CLAUDE_MODELS, fields) })
+
+  return catalogViews(catalog, true, undefined, reads).claude
+}
+
+function builtin(fields: Partial<AgentProviderCatalogDto>, reads?: CatalogReads) {
+  const catalog = modelCatalog({
+    claude: builtinCatalog([...BUILT_IN_MODEL_CATALOG.claude], fields),
+  })
+
+  return catalogViews(catalog, true, undefined, reads).claude
+}
+
+test('a list that is fine is read again; one that failed or never worked is tried again', () => {
+  expect(listRead(claude({}))).toEqual({ name: 'Read again', busy: false, warn: false })
+  expect(listRead(claude({ state: 'stale_sign_in' }))).toEqual({
+    name: 'Read again',
+    busy: false,
+    warn: false,
+  })
+  expect(listRead(claude({ state: 'failed', failure: 'timeout' }))).toEqual({
+    name: 'Try again',
+    busy: false,
+    warn: true,
+  })
+  expect(listRead(builtin({ state: 'never_read', failure: 'timeout' }))).toEqual({
+    name: 'Try again',
+    busy: false,
+    warn: true,
+  })
+})
+
+test('a setup token’s built-in list is the provider’s answer, so it is read again without a warning', () => {
+  const view = builtin({ state: 'not_listed', failure: 'not_listed' })
+  expect(listRead(view)).toEqual({ name: 'Read again', busy: false, warn: false })
+})
+
+test('one read at a time: a read the server runs, or one just asked for, is busy', () => {
+  expect(listRead(claude({ state: 'reading' })).busy).toBe(true)
+  expect(listRead(claude({}, ASKED)).busy).toBe(true)
+  expect(listRead(claude({ state: 'failed' }, ASKED))).toEqual({
+    name: 'Try again',
+    busy: true,
+    warn: true,
+  })
+  // The other provider's read leaves this one free.
+  expect(catalogViews(modelCatalog(), true, undefined, ASKED).codex.asked).toBe(false)
+})
+
+test('a first read that has run long can be started over, and is busy again once asked', () => {
+  const first = builtin({ state: 'reading' })
+  expect(first.waiting).toBe(true)
+  expect(listRead(first)).toEqual({ name: 'Read again', busy: true, warn: false })
+
+  const overdue = builtin({ state: 'reading' }, OVERDUE)
+  expect(listRead(overdue)).toEqual({ name: 'Read again', busy: false, warn: false })
+  expect(catalogLine(overdue, NOW)).toBe(
+    'Reading Claude’s models… This is taking longer than usual.',
+  )
+  const asked = builtin({ state: 'reading' }, { ...OVERDUE, asked: ASKED.asked })
+  expect(listRead(asked).busy).toBe(true)
+})
+
+test('a reread of a list already shown is never overdue', () => {
+  const view = claude({ state: 'reading' }, OVERDUE)
+  expect(view.overdue).toBe(false)
+  expect(listRead(view).busy).toBe(true)
+})
+
+test('the list help says what is shown in place of a read that failed', () => {
+  const shown = eventTimeText(YESTERDAY_1640, NOW)!.replace('Yesterday', 'yesterday')
+  expect(
+    catalogLine(claude({ state: 'failed', failure: 'timeout', read_at: YESTERDAY_1640 }), NOW),
+  ).toBe(`Couldn’t read Claude’s models just now. Showing the list from ${shown}.`)
+  expect(catalogLine(builtin({ state: 'never_read', failure: 'timeout' }), NOW)).toBe(
+    'Couldn’t read Claude’s models. Showing the built-in list, which may be out of date. Effort offers Default only.',
+  )
+  expect(catalogLine(builtin({ state: 'never_read' }), NOW)).toBe(
+    'Built-in list, may be out of date',
+  )
+})

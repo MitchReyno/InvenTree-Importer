@@ -4,6 +4,7 @@ import { eventTimeText } from '#/components/ui'
 import {
   findModel,
   inSentence,
+  listRead,
   modelName,
   notOffered,
   type CatalogViews,
@@ -15,8 +16,8 @@ import { MODEL_ID, PROVIDER_LABEL } from './provider-form'
 export type ModelChoice = { provider: AgentProviderId; model: string }
 
 /**
- * What a model picker's menu holds. Notes say how the list stands and pick nothing; Try again and
- * the older group's toggle act within the menu.
+ * What a model picker's menu holds. Notes say how the list stands and pick nothing; reading the
+ * list again and the older group's toggle act within the menu.
  */
 export type ModelOption =
   | { kind: 'default'; label: string }
@@ -29,7 +30,14 @@ export type ModelOption =
       unusable: boolean
     }
   | { kind: 'note'; provider: AgentProviderId; text: string; tone: 'warn' | 'quiet' | 'reading' }
-  | { kind: 'retry'; provider: AgentProviderId }
+  | {
+      kind: 'read'
+      provider: AgentProviderId
+      /** Read again or Try again; Reading… while a read runs, when it does nothing. */
+      action: 'Read again' | 'Try again' | 'Reading…'
+      /** When the list shown was read, for the footer of a list that needs no note. */
+      readAt: string | null
+    }
   | { kind: 'older'; provider: AgentProviderId; count: number; open: boolean }
   | { kind: 'exact'; provider: AgentProviderId; model: string }
   | { kind: 'invalid'; model: string }
@@ -47,8 +55,8 @@ export function modelOptionText(option: ModelOption) {
     }
     case 'note':
       return option.text
-    case 'retry':
-      return 'Try again'
+    case 'read':
+      return option.readAt ? `Read ${option.readAt} · ${option.action}` : option.action
     case 'older':
       return option.open ? 'Hide older models' : `Older models (${option.count})`
     case 'exact':
@@ -88,9 +96,21 @@ export function chosenOption(view: ProviderCatalogView, choice: ModelChoice): Mo
   }
 }
 
+/** Reading the provider's list again, as an option; `readAt` makes it the list's footer. */
+function readOption(view: ProviderCatalogView, readAt: string | null = null): ModelOption {
+  const read = listRead(view)
+
+  return {
+    kind: 'read',
+    provider: view.provider,
+    action: read.busy ? 'Reading…' : read.name,
+    readAt,
+  }
+}
+
 /**
  * How the provider's list stands, said inside it: read failed, built-in, not listed for this
- * sign-in, or from an earlier sign-in.
+ * sign-in, or from an earlier sign-in. A list that may be out of date offers Try again here.
  */
 function stateNotes(view: ProviderCatalogView, now: number): ModelOption[] {
   const provider = view.provider
@@ -101,7 +121,10 @@ function stateNotes(view: ProviderCatalogView, now: number): ModelOption[] {
     return [{ kind: 'note', provider, text, tone: 'quiet' }]
   }
   if (view.builtin) {
-    return [{ kind: 'note', provider, text: 'Built-in list, may be out of date', tone: 'quiet' }]
+    return [
+      { kind: 'note', provider, text: 'Built-in list, may be out of date', tone: 'warn' },
+      readOption(view),
+    ]
   }
   switch (view.state) {
     case 'failed':
@@ -112,7 +135,7 @@ function stateNotes(view: ProviderCatalogView, now: number): ModelOption[] {
           tone: 'warn',
           text: `Couldn’t read ${name}’s models just now.${shownAt ? ` Showing the list from ${inSentence(shownAt)}.` : ''}`,
         },
-        { kind: 'retry', provider },
+        readOption(view),
       ]
     case 'stale_sign_in':
       return [
@@ -143,8 +166,9 @@ type GroupInput = {
 
 /**
  * One provider's group: how its list stands, its current models, a saved model the list doesn't
- * hold (unless the list is one that warns of it), then the older models folded behind a toggle.
- * While the first read runs it holds only that note and the saved model.
+ * hold (unless the list is one that warns of it), the older models folded behind a toggle, then a
+ * footer to read the list again where no note offers it. While the first read runs it holds only
+ * that note and the saved model.
  */
 function providerGroup({ view, query, chosen, olderOpen, now }: GroupInput) {
   const provider = view.provider
@@ -185,7 +209,15 @@ function providerGroup({ view, query, chosen, olderOpen, now }: GroupInput) {
   }
 
   // How the list stands, and Try again, stay in view whatever the search matches.
-  return [...stateNotes(view, now), ...options]
+  const notes = stateNotes(view, now)
+  const offered = notes.some((note) => note.kind === 'read')
+  // The footer ends the whole list; a search shows only what it matches.
+  if (offered || query) {
+    return [...notes, ...options]
+  }
+  const shownAt = !view.builtin && view.readAt ? eventTimeText(view.readAt, now) : null
+
+  return [...notes, ...options, readOption(view, shownAt ? inSentence(shownAt) : null)]
 }
 
 /** Whether `query` is a model ID some provider's group already lists. */
