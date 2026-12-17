@@ -1,7 +1,10 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, test, describe } from 'vitest'
 import { createServer, type Socket } from 'node:net'
 import type { Pool, PoolClient } from 'pg'
 import { cancelRunningStatement } from '#/db/database.ts'
+
+useSystemClock()
 
 describe('database.cancel-statement', () => {
   /** A peer that accepts the cancel request's socket and never answers or closes it. */

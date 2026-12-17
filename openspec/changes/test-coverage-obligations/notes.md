@@ -109,6 +109,71 @@ None yet.
 
 - **2026-12-17T20:40+11:00, second confirmation (GPT-6.2 Sol, `6c0197a47`):** corrections 2 and 3 confirmed. Two sentences in `tasks.md` still disagreed with the design: task 2's passing split still exempted every export, and task 4 did not say which rule wins for a file with two triggers. Both now follow the design: only imports and re-exports of names are exempt, and a SQL, route or workflow trigger leaves a file out whatever else it does. These were the last open points; no further round was run on a two-sentence alignment.
 
+## Implementation
+
+### Task 1, PR-A: tests beside source in the small packages
+
+- **2026-12-17T15:40+11:00, what was built and where it departs from the plan.**
+  - The shared suffix rules are a new module, `tooling/test-placement/test-kind.cjs`. `intake-kind.cjs` and `intake-rules.cjs` are unchanged: the intake launcher, the intake guard and the speed report still read the intake kinds from them, so the intake server's behaviour does not change.
+  - Every Node package now goes through one path in `check.cjs`. The directory rules (`unknown-tier`, `unit-outside-local`, the `legacyLayout` switch) are removed with their tests. A test under a retired directory such as `tests/unit/local/` is `legacy-location`, and a suffix the package has no kind for is `unknown-kind`.
+  - A unit project takes every test file that names no kind (`policy`, `contract`, `deep`, `integration`, `functional`), in every package. So a file whose kind the package lacks is in no project: the placement check and the collection check both report it, and it does not run as a unit test.
+  - The comparator's path map is a second file, `--paths`, beside `--mapping`. Each old path must be a file of the old list, so a package's lists are compared whole: `contracts` with its deep list appended, `test-kit` with the built-in runner's list appended. A mapping still names files by their old paths.
+  - Five validator tests whose one subject is `validate` in `index.ts` were renamed for it (`index.validation-*.contract.test.ts`). The others kept their names where they cover several modules.
+  - Only `contracts` keeps a test under `tests/` (`tests/generate/client-policy-generation.contract.test.ts`, whose subject is `scripts/generate.cjs`), so only it has a `tests/placement.json`. `test-kit` no longer has a `tests/` directory.
+  - Consumers of the old paths found in step 1.1 and changed: the three `vitest.config.ts` coverage excludes, `test-kit`'s two scripts that name `owned.test.ts`, root `lint:tests`, the root ESLint config (the unit-file list, the tests left out of the source rules, and a parser for the moved tests), `tooling/test-budgets/report.cjs` and `allow.json`, the app image's ignore file (the three packages' tests stay out of the image, as the intake server's do), fixtures in `.github/scripts/test_ci_paths.py` and `test_shard_report.py`, and the tooling tests that modelled the directory layout. No workflow names the old directories. The unused-code check and `ci_paths.py` needed no change.
+
+- **2026-12-17T15:40+11:00, pre-review impact check and adversarial pass (made by the author, on the working tree before the first commit).**
+  - Readers of the changed rules: `check.cjs` (all four packages), `guard.mjs` (built-in runner file matching), `eslint.mjs` and the root ESLint config, `node-projects.cjs` (Vitest projects, the collection check, the speed report's project list), `report.cjs`. Each was read and its tests run.
+  - Siblings, by search: `grep -rln "tests/unit/local\|tests/policy/local\|tests/contract/local\|tests/integration/local\|tests/functional/local\|tests/{unit,policy}\|tests/\*/local"` over the repository outside `node_modules` and the archive. Every match in code, scripts, CI fixtures and the current guides was updated. Left as they are: other changes' plans and notes under `openspec/changes/`, `docs/tech-debt.md` (an intake path that predates the intake move), and fixtures that name a retired path on purpose (the `legacy-location` and `unclassified` cases, and the comparator's "old path" examples).
+  - Probes, each added to the tree, checked and removed: a unit test in `test-kit/src` importing `./io.ts` and `node:child_process` (reported as `unit-imports-effectful-support`, and ESLint flags the import through the `lint:tests` glob); a test under `contracts/tests/unit/local/` (`legacy-location` and `unlisted-tests-file`); `contracts/src/x.functional.test.ts` and `media-decoder/src/x.deep.test.ts` (`unknown-kind`, `uncollected-test`, and the collection check names both); an unlisted test in `test-kit/tests/app/` (`unlisted-tests-file`).
+  - Tried against the comparator: a moved file with no map (differs), a dropped case, a doubled case, two old files onto one path, a map naming a file the old list lacks, a map that is not paths, a mapping entry and an added case on a moved file. The added case on a moved file was found broken (the mapping was looked up under the old path after the rows had moved) and fixed, with a test.
+  - Found and fixed in the pass: the readability lint could not parse the moved tests (no parser reached them); a unit project would have run a file whose suffix named a kind the package lacks.
+  - Not changed, by decision: the intake server's own rules, scripts and projects.
+
+- **2026-12-17T15:59+11:00, review round 1 (GPT-6.2 Sol, `8e286a110`).** Bar: a finding blocks only when this repository, CI or a planned task hits it; wording, speed and weak-test findings do not block.
+  - Blocking, fixed: the decoder image (`intake-server/media-image/Dockerfile`) copies `contracts/src` and `media-decoder/src`, so it would have carried 57 test files. It now has its own ignore file, which the build script stages beside the Dockerfile; the documented `docker buildx build -f` command reads the same file. A tooling test holds every Dockerfile that copies a package's `src` to an ignore file that leaves its tests out. Checked by building the image: no `.test.ts` file inside, 83 source files.
+  - Blocking, fixed: `validation-issues.contract.test.ts` calls `validate` and `validationIssues` from `index.ts`, so it is now `index.validation-issues.contract.test.ts`.
+  - Non-blocking, fixed: a path map could send two old files to one path, where a doubled case of one could stand in for a dropped case of the other. The comparator now refuses a map under which two files of the old list end at one path.
+  - Non-blocking, fixed: three wording points in the root guide, the test kit's guide and its README.
+
+- **2026-12-17T15:59+11:00, impact check and adversarial pass on the round 1 fixes (by the author).**
+  - Readers of the decoder ignore file: `build-media-image.cjs` (CI's intake shards and the dev launcher call it) and the documented build command. The probe image has its own Dockerfile, which copies no package source.
+  - Siblings, by search: `grep -rn "contracts/src\|media-decoder/src\|test-kit/src"` over Dockerfiles, ignore files, scripts, workflows and configuration. Images: the app image (already excluded its tests) and the decoder image (now does); the media-resource fixture copies one probe file. Other matches are lint roots, the dev launcher's watch roots and the unused-code roots, which read test files in `intake-server/src` the same way already.
+  - The dev launcher rebuilds the decoder image when a file under `contracts/src` or `media-decoder/src` changes, a test included. The rebuild now finds every layer cached, so this was left as it is.
+  - Tried against the collision rule: two mapped files onto one path, and a mapped file onto a path an unmapped old file keeps. Both refused. A map that swaps two files' paths is still accepted, since no two files end at one path.
+  - The rename: nothing else names the file (searched for `validation-issues.contract`). The case lists are still equal under the updated map.
+  - Nothing new found.
+
+- **2026-12-17T16:12+11:00, review round 2 (GPT-6.2 Sol, `1ca5119d6`).** The round 1 fixes were confirmed: both build routes read the decoder's ignore file, and the collision rule holds.
+  - Blocking, fixed: `validation-left-out.contract.test.ts` asserts on `validate` and `validationIssues` from `index.ts` and uses `validation-schemas.ts` only to set up the case, so it is now `index.validation-left-out.contract.test.ts`.
+  - This is the second round to find a test named for the wrong subject. The shared rule is the first placement rule: a test with one subject is named for that module. Instead of fixing one more file, every moved test was listed with the source modules it imports at run time and compared with its name. The tests whose name matches no sibling module were each read: `agent-sessions`, `contracts`, `forward-fields`, `validation-equivalence.deep`, `testing/testing-builders` and `owned-cleanup` assert on several modules and keep their own names under the second rule; `client-policy-generation` tests a script and is registered. No other file needed a rename. The rule needs judgment about which import is the subject, so the tooling does not check it; task 2's checker reads the name of the test beside a file.
+  - Non-blocking, fixed: with both `--mapping` and `--paths`, a mapping keyed by a moved file's new path could claim the moved row. The comparator now refuses that key and names the old path.
+  - Non-blocking, fixed: the unit project globs and the suffix rule disagreed on `.functional.serial.test.ts` outside the intake server. The list of named suffixes is now in `test-kind.cjs` and the globs read it, so such a file is in no project.
+  - Non-blocking, fixed: the image test now finds every tracked Dockerfile, and pins which ones copy source with tests beside it.
+
+- **2026-12-17T16:12+11:00, impact check and adversarial pass on the round 2 fixes (by the author).**
+  - Readers of the unit globs: the three `vitest.config.ts` files, the collection check, the static check's collectors and the speed report. The case lists were recorded again with the new globs and are equal for all three packages; the collection check passes.
+  - Siblings: the ESLint file list and the `lint:tests` script keep their own glob, which treats a `.functional.serial` file as a unit file. That is the stricter reading and no such file exists, so they were left.
+  - The new-path key rule: tried a drop entry keyed by the new path (refused), the same entry keyed by the old path (applied), and a swap of two paths, where each key is also an old path and is read as one.
+  - The Dockerfile discovery: six tracked Dockerfiles; two copy a package's `src` that holds tests, and the test pins those two, so a third fails it until its ignore file is added.
+  - Nothing new found.
+
+- **2026-12-17T16:24+11:00, review round 3 (GPT-6.2 Sol, `84a791df6`).** The round 2 fixes were confirmed: the globs collect the same files, a swap of two paths is read correctly, and the image test sees every source copy.
+  - Blocking, fixed: `records-stock.contract.test.ts` calls `projectRecords` and asserts on what it returns, so its subject is `records-projection.ts`, not the `records-stock.ts` it reaches through it. It is now `records-projection.stock.contract.test.ts`.
+  - **The loop was not converging on this class.** Rounds 1, 2 and 3 each found one more test named for a module other than its subject. The shared rule is the definition in the intake guide: the subject is the module whose exported behaviour the cases call and assert on. The round 2 sweep compared names with import paths, which a re-export through `index.ts` hides. This time a script resolved, with the type checker, the module that defines every name each of the 67 moved tests uses and every contract each one validates, and the rule was applied to that table. Two more files changed: `records-proposed` calls only `projectRecords` (it passes the commands a projection returned to `applyRecordChange` once, to check that they apply) and is now `records-projection.proposed.contract.test.ts`; `processing.stage-outputs` validates contracts of `sessions.ts`, `processing.ts` and `match-outcome.ts`, so it has several subjects and takes its own name back, `stage-outputs.contract.test.ts`. Every other test names a module it calls or whose contracts it validates, or has several subjects and keeps its own name. The table is on the pull request.
+  - Non-blocking, fixed: the named suffix is `functional.serial`, not `serial`, so a bare `.serial.test.ts` is a unit file to the projects and to the check alike.
+  - Non-blocking, fixed: a `--paths` or `--mapping` file that holds `null` is refused; it used to read as no file given.
+  - Non-blocking, fixed: the image test pins the source trees each Dockerfile copies, so a copy its parser stops recognising fails the test.
+
+- **2026-12-17T16:24+11:00, impact check and adversarial pass on the round 3 fixes (by the author).**
+  - The three renames: nothing else names the files (searched for each name in code, configuration and docs). Case lists recorded again: equal for all three packages under the updated map.
+  - Readers of `NAMED_SUFFIXES`: only the unit globs. A `.functional.serial` file outside the intake server is still in no project; a bare `.serial` file is a unit file in both places.
+  - Readers of the comparator's command: this change's comparisons and the tooling tests. A map file holding `null`, for either flag, exits 2; an absent flag still compares without a map.
+  - Tried removing one copied source from the pinned list by hand: the image test failed, naming the difference. It first failed for real, on `test-kit/src` in the app image, which the app's ignore file already covers.
+  - Nothing new found.
+
+- **2026-12-17T16:33+11:00, review round 4, a confirmation round (GPT-6.2 Sol, `3c37a5c00`).** No blocking finding. The three renames, the suffix and map-file fixes and the resolution of the merge conflict with `main` were confirmed. Two non-blocking points were fixed afterwards, in a commit no round reviewed: a map file holding any JSON value that is not an object (`false`, a list) is now refused like `null`, with a test for each; and the round 3 note about `applyRecordChange` was corrected.
+
 ## Open items
 
 - The drafted core-flow list in the design is for the owner to edit before task 5.

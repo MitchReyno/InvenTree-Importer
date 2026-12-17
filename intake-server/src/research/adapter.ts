@@ -1,3 +1,4 @@
+import { clock } from '#/time/clock.ts'
 import { createHash, randomUUID } from 'node:crypto'
 import { canonical } from '@invimport/contracts/json'
 import {
@@ -355,18 +356,20 @@ async function runProtocol(
 const MAX_CLOSE_WAIT_MS = 2000
 
 async function confirmedClose(session: ResearchProtocolSession): Promise<void> {
-  let deadline: ReturnType<typeof setTimeout> | undefined
+  let cancelDeadline: (() => void) | undefined
   try {
     await Promise.race([
       session.close(),
       new Promise<never>((_, reject) => {
-        deadline = setTimeout(() => reject(new ResearchReapPendingError()), MAX_CLOSE_WAIT_MS)
+        cancelDeadline = clock.after(MAX_CLOSE_WAIT_MS, () =>
+          reject(new ResearchReapPendingError()),
+        )
       }),
     ])
   } catch {
     throw new ResearchReapPendingError()
   } finally {
-    clearTimeout(deadline)
+    cancelDeadline?.()
   }
 }
 
@@ -475,7 +478,7 @@ async function runRestrictedAttempt(
 ): Promise<void> {
   safeInput(input)
   const lifetime = new AbortController()
-  const deadline = setTimeout(() => lifetime.abort(), timeout)
+  const cancelDeadline = clock.after(timeout, () => lifetime.abort())
   const signals = options.signal ? [lifetime.signal, options.signal] : [lifetime.signal]
   const signal = AbortSignal.any(signals)
   const send = envelopeEmitter(input, emit, signal)
@@ -488,7 +491,7 @@ async function runRestrictedAttempt(
     }
     throw new ResearchError('research_protocol_invalid', { cause: error })
   } finally {
-    clearTimeout(deadline)
+    cancelDeadline()
     lifetime.abort()
   }
 }

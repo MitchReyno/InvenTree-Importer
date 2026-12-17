@@ -329,7 +329,7 @@ class SelectionTests(unittest.TestCase):
         for path in (
             "test-kit/src/profile.ts",
             "test-kit/package.json",
-            "test-kit/tests/unit/local/profile.test.ts",
+            "test-kit/src/profile.test.ts",
         ):
             with self.subTest(path=path):
                 self.assert_checks([path], "frontend", "intake", "formatting")

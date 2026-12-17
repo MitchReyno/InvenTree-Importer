@@ -1,0 +1,8 @@
+[
+  {
+    "file": "tests/generate/client-policy-generation.contract.test.ts",
+    "reason": "outside-src",
+    "subject": "contracts/scripts/generate.cjs",
+    "why": "the cases call clientPolicies from the generator script and read the generated OpenAPI document"
+  }
+]

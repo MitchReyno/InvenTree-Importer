@@ -1,4 +1,5 @@
 import { strictJson } from '@invimport/contracts/json'
+import { clock } from '#/time/clock.ts'
 import { pk, type StockOperation } from './plan.ts'
 
 export async function inventoryBody(
@@ -19,10 +20,10 @@ export async function inventoryBody(
   const chunks: Uint8Array[] = []
   let length = 0
   let timedOut = false
-  const timer = setTimeout(() => {
+  const cancelTimer = clock.after(timeoutMs, () => {
     timedOut = true
     void reader.cancel().catch(() => undefined)
-  }, timeoutMs)
+  })
   try {
     for (;;) {
       const next = await reader.read()
@@ -40,7 +41,7 @@ export async function inventoryBody(
     }
     return Buffer.concat(chunks)
   } finally {
-    clearTimeout(timer)
+    cancelTimer()
     await reader.cancel().catch(() => undefined)
   }
 }

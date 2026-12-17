@@ -21,6 +21,7 @@ import {
 } from './projection-gate.service.ts'
 import { sendLiveFrame } from './frames.ts'
 import { log } from '#/events/log.ts'
+import { clock, every } from '#/time/clock.ts'
 
 const MAX_CONNECTIONS = 8
 const READ_INTERVAL_MS = 1000
@@ -87,12 +88,16 @@ export function registerLive(
         let truncated = false
         // The agent settings revision this socket's last pass read.
         let settingsRevision: string | undefined
-        let heartbeat: NodeJS.Timeout | undefined
-        let interval: NodeJS.Timeout | undefined
+        let stopHeartbeat: (() => void) | undefined
+        let stopInterval: (() => void) | undefined
         // Aborts the pass in flight, if any, when the socket closes.
         let pending: AbortController | undefined
-        const authDeadline = setTimeout(() => socket.close(1008, 'subscription_required'), 5000)
-        const lifetime = setTimeout(() => socket.close(1012, 'refresh_connection'), MAX_LIFETIME_MS)
+        const cancelAuthDeadline = clock.after(5000, () =>
+          socket.close(1008, 'subscription_required'),
+        )
+        const cancelLifetime = clock.after(MAX_LIFETIME_MS, () =>
+          socket.close(1012, 'refresh_connection'),
+        )
 
         const send = (frame: LiveFrameDto) => sendLiveFrame(socket, frame)
 
@@ -104,10 +109,10 @@ export function registerLive(
           const pass = new AbortController()
           pending = pass
           // The socket closes at the deadline, without waiting for the pass to clean up.
-          const deadline = setTimeout(() => {
+          const cancelDeadline = clock.after(PROJECTION_DEADLINE_MS, () => {
             pass.abort(new ProjectionAborted('deadline'))
             socket.close(1012, 'projection_deadline')
-          }, PROJECTION_DEADLINE_MS)
+          })
           try {
             const state = await gate.pass(pass.signal, (client, signal) =>
               projectHeads(client, config, cursors, signal),
@@ -173,7 +178,7 @@ export function registerLive(
             cursors = state.heads.map(({ stream_id, sequence }) => ({ stream_id, sequence }))
             truncated = state.truncated
             if (initial) {
-              heartbeat = setInterval(() => {
+              stopHeartbeat = every(HEARTBEAT_MS, () => {
                 if (!alive || socket.readyState !== socket.OPEN) {
                   socket.terminate()
                   return
@@ -181,7 +186,7 @@ export function registerLive(
                 alive = false
                 socket.ping()
                 send({ type: 'heartbeat', protocol: LIVE_PROTOCOL })
-              }, HEARTBEAT_MS)
+              })
             }
           } catch (error) {
             const reason =
@@ -194,7 +199,7 @@ export function registerLive(
             }
             socket.close(1012, reason)
           } finally {
-            clearTimeout(deadline)
+            cancelDeadline()
             pending = undefined
             reading = false
           }
@@ -230,22 +235,22 @@ export function registerLive(
               socket.close(1008, 'subscription_refused')
               return
             }
-            clearTimeout(authDeadline)
+            cancelAuthDeadline()
             cursors = subscription.cursors
             void read(true)
-            interval = setInterval(() => {
+            stopInterval = every(READ_INTERVAL_MS, () => {
               void read(false)
-            }, READ_INTERVAL_MS)
+            })
           } catch {
             socket.close(1008, 'invalid_subscription')
           }
         })
 
         const cleanup = () => {
-          clearTimeout(authDeadline)
-          clearTimeout(lifetime)
-          clearInterval(heartbeat)
-          clearInterval(interval)
+          cancelAuthDeadline()
+          cancelLifetime()
+          stopHeartbeat?.()
+          stopInterval?.()
           pending?.abort(new ProjectionAborted('closed'))
           sockets.delete(socket)
         }

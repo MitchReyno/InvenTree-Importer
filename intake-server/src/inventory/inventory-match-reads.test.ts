@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, expect, test, describe } from 'vitest'
 import { readFileSync } from 'node:fs'
 import {
@@ -8,6 +9,8 @@ import {
   type ReadOperation,
 } from '#/inventory/transport.ts'
 import { decimalText, matchReader, type MatchUnavailableReason } from '#/inventory/match-reads.ts'
+
+useSystemClock()
 
 describe('inventory-match-reads', () => {
   const CONTEXT = '7d2e5b3f-0c4a-4f6e-9b8c-1d2e3f4a5b6c'

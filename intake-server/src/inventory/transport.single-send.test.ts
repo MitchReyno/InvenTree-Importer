@@ -1,6 +1,9 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, test, describe } from 'vitest'
 import { createServer } from 'node:http'
 import { inventoryTransport } from '#/inventory/transport.ts'
+
+useSystemClock()
 
 describe('transport.single-send', () => {
   test('one authorized call makes exactly one POST even on HTTP 421 (fetch otherwise implicitly replays POST)', async () => {

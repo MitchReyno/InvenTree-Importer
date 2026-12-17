@@ -3,10 +3,9 @@
 // Any role on the database can see these messages, so they carry only display states, and a MAC
 // over each one keeps other roles from asking or answering.
 import { isVersionId } from '#/agents/shared-vm/lane-binding.ts'
-import { clock } from '#/time/clock.ts'
+import { clock, sleep } from '#/time/clock.ts'
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto'
 import type { Notification, Pool, PoolClient } from 'pg'
-import { setTimeout as delay } from 'node:timers/promises'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import type {
   BridgeProviderStatuses,
@@ -97,7 +96,7 @@ const record = (value: unknown) =>
     ? (value as Record<string, unknown>)
     : undefined
 
-function liveRequest(binding: Binding, value: unknown): StatusRequest | undefined {
+function liveRequest(binding: Binding, value: unknown, now: number): StatusRequest | undefined {
   const request = record(value)
   if (
     !request ||
@@ -106,8 +105,8 @@ function liveRequest(binding: Binding, value: unknown): StatusRequest | undefine
     request.target_id !== binding.targetId ||
     request.target_context_id !== binding.targetContextId ||
     typeof request.expires_at !== 'number' ||
-    request.expires_at > clock.epochMs() + STATUS_REQUEST_TIMEOUT_MS ||
-    request.expires_at <= clock.epochMs() ||
+    request.expires_at > now + STATUS_REQUEST_TIMEOUT_MS ||
+    request.expires_at <= now ||
     (request.refresh !== undefined && typeof request.refresh !== 'boolean')
   ) {
     return undefined
@@ -248,22 +247,62 @@ export function displayStatuses(statuses: BridgeProviderStatuses): DisplayProvid
   }
 }
 
-/** Whether `query` succeeds within `ms`. */
-async function settlesWithin(query: Promise<unknown>, ms: number) {
-  let timer: ReturnType<typeof setTimeout> | undefined
+/**
+ * Fires `onExpire` once `clock.now() >= deadline`, rounding waits up with `Math.ceil` and
+ * rearming if a timer fires early. Returns a cancel function.
+ */
+export function armDeadline(deadline: number, onExpire: () => void, unref = false) {
+  let cancel: (() => void) | undefined
+  let cancelled = false
+
+  const schedule = () => {
+    if (cancelled) {
+      return
+    }
+    const remaining = deadline - clock.now()
+    if (remaining <= 0) {
+      onExpire()
+      return
+    }
+    cancel = clock.after(
+      Math.ceil(remaining),
+      () => {
+        cancel = undefined
+        schedule()
+      },
+      { unref },
+    )
+  }
+
+  schedule()
+  return () => {
+    cancelled = true
+    cancel?.()
+    cancel = undefined
+  }
+}
+
+/** Whether `query` succeeds before monotonic `deadline`. */
+async function settlesWithin(query: Promise<unknown>, deadline: number) {
+  if (clock.now() >= deadline) {
+    query.catch(() => {})
+    return false
+  }
+  let cancelTimer: (() => void) | undefined
   const late = new Promise<boolean>((resolve) => {
-    timer = setTimeout(() => resolve(false), ms)
+    cancelTimer = armDeadline(deadline, () => resolve(false), false)
   })
   try {
-    return await Promise.race([
+    const settled = await Promise.race([
       query.then(
         () => true,
         () => false,
       ),
       late,
     ])
+    return settled && clock.now() < deadline
   } finally {
-    clearTimeout(timer)
+    cancelTimer?.()
   }
 }
 
@@ -272,6 +311,7 @@ function abortedAt(signal: AbortSignal) {
   return new Promise<undefined>((resolve) => {
     if (signal.aborted) {
       resolve(undefined)
+      return
     }
     signal.addEventListener('abort', () => resolve(undefined), { once: true })
   })
@@ -289,12 +329,13 @@ export async function requestProviderStatus(
 ): Promise<DisplayProviderStatuses | undefined> {
   // A held timer, unlike `AbortSignal.timeout`'s, so a caller with nothing else pending still waits.
   const expiry = new AbortController()
+  const localDeadline = clock.now() + timeoutMs
   const expiresAt = clock.epochMs() + timeoutMs
-  const timer = setTimeout(() => expiry.abort(), timeoutMs)
+  const cancelTimer = armDeadline(localDeadline, () => expiry.abort(), false)
   try {
-    return await exchange(pool, binding, expiry.signal, expiresAt, refresh)
+    return await exchange(pool, binding, expiry.signal, localDeadline, expiresAt, refresh)
   } finally {
-    clearTimeout(timer)
+    cancelTimer()
   }
 }
 
@@ -302,9 +343,13 @@ async function exchange(
   pool: Pool,
   binding: Binding,
   deadline: AbortSignal,
+  localDeadline: number,
   expiresAt: number,
   refresh: boolean,
 ): Promise<DisplayProviderStatuses | undefined> {
+  if (deadline.aborted || clock.now() >= localDeadline) {
+    return undefined
+  }
   const connecting = pool.connect()
   // A refused connection is a worker that can't be asked, never a failed route.
   const client = await Promise.race([connecting, abortedAt(deadline)]).catch(() => undefined)
@@ -313,37 +358,50 @@ async function exchange(
     void connecting.then((late) => late.release()).catch(() => {})
     return undefined
   }
+  if (clock.now() >= localDeadline) {
+    client.release()
+    return undefined
+  }
   const id = randomUUID()
   let healthy = true
+  let received: DisplayProviderStatuses | undefined
   let answer!: (status: DisplayProviderStatuses | undefined) => void
   const answered = new Promise<DisplayProviderStatuses | undefined>((resolve) => {
     answer = resolve
   })
 
   const receive = (message: Notification) => {
-    if (message.channel !== STATUS_REPLY_CHANNEL) {
+    if (message.channel !== STATUS_REPLY_CHANNEL || clock.now() >= localDeadline) {
       return
     }
     const status = replyStatus(opened(binding, 'reply', message.payload), id)
     if (status) {
+      received = status
       answer(status)
     }
   }
 
   // A checked-out client has no pool listener, so a lost connection must be caught here.
+  let failConnection!: () => void
+  const connectionLost = new Promise<undefined>((resolve) => {
+    failConnection = () => resolve(undefined)
+  })
+
   const lost = () => {
     healthy = false
+    failConnection()
     answer(undefined)
   }
 
   client.on('notification', receive)
   client.on('error', lost)
-  const ended = Promise.race([answered, abortedAt(deadline)])
+  const stopped = Promise.race([abortedAt(deadline), connectionLost])
+  const ended = Promise.race([answered, stopped])
 
-  /** A query that outlives the deadline leaves the connection in an unknown state. */
+  /** A query that outlives the deadline or a lost connection leaves the connection unknown. */
   const within = async (query: Promise<unknown>) => {
     query.catch(() => {})
-    const done = await Promise.race([query.then(() => true), ended.then(() => false)])
+    const done = await Promise.race([query.then(() => true), stopped.then(() => false)])
     if (!done) {
       healthy = false
     }
@@ -362,24 +420,34 @@ async function exchange(
       expires_at: expiresAt,
       refresh,
     }
-    const sending = client.query('SELECT pg_notify($1, $2)', [
-      STATUS_REQUEST_CHANNEL,
-      sign(binding, 'request', request),
-    ])
+    const payload = sign(binding, 'request', request)
+    if (clock.now() >= localDeadline) {
+      return undefined
+    }
+    const sending = client.query('SELECT pg_notify($1, $2)', [STATUS_REQUEST_CHANNEL, payload])
     if (!(await within(sending))) {
+      return received
+    }
+    if (received !== undefined) {
+      return received
+    }
+    if (clock.now() >= localDeadline) {
       return undefined
     }
     return await ended
   } catch {
     healthy = false
-    return undefined
+    return received
   } finally {
     client.off('notification', receive)
     // Cleanup stays inside the same budget; past it the connection is closed instead.
-    const left = expiresAt - clock.epochMs()
-    if (healthy && left > 0) {
-      const cleanupMs = Math.min(CLEANUP_MS, left)
-      healthy = await settlesWithin(client.query(`UNLISTEN ${STATUS_REPLY_CHANNEL}`), cleanupMs)
+    const now = clock.now()
+    const cleanupDeadline = Math.min(localDeadline, now + CLEANUP_MS)
+    if (healthy && now < cleanupDeadline) {
+      healthy = await settlesWithin(
+        client.query(`UNLISTEN ${STATUS_REPLY_CHANNEL}`),
+        cleanupDeadline,
+      )
     } else {
       healthy = false
     }
@@ -390,19 +458,24 @@ async function exchange(
 }
 
 /**
- * Sends one notification on a short pool query, only while `expiresAt` hasn't passed: taking the
- * connection, the query and a lost connection all end at that time. `proceed` is checked last,
- * just before the query. Answers whether the query was issued, and so may have been delivered.
+ * Sends one notification on a short pool query, only while `localDeadline` (and optional wall
+ * `expiresAt`) hasn't passed: taking the connection, the query and a lost connection all end at
+ * `localDeadline`. `proceed` is checked last, just before the query. Answers whether the query was
+ * issued, and so may have been delivered.
  */
 export async function notifyBefore(
   pool: Pool,
   channel: string,
   payload: string,
-  expiresAt: number,
+  localDeadline: number,
+  expiresAt?: number,
   proceed: () => boolean = () => true,
 ): Promise<boolean> {
+  if (clock.now() >= localDeadline || (expiresAt !== undefined && clock.epochMs() >= expiresAt)) {
+    return false
+  }
   const expiry = new AbortController()
-  const timer = setTimeout(() => expiry.abort(), Math.max(0, expiresAt - clock.epochMs()))
+  const cancelTimer = armDeadline(localDeadline, () => expiry.abort(), false)
   const expired = abortedAt(expiry.signal)
   const connecting = pool.connect()
   try {
@@ -420,7 +493,9 @@ export async function notifyBefore(
 
     client.on('error', lost)
     try {
-      if (clock.epochMs() < expiresAt && proceed()) {
+      const withinLocal = clock.now() < localDeadline
+      const withinWall = expiresAt === undefined || clock.epochMs() < expiresAt
+      if (withinLocal && withinWall && proceed()) {
         const query = client.query('SELECT pg_notify($1, $2)', [channel, payload])
         query.catch(() => {})
         const sent = await Promise.race([
@@ -430,7 +505,7 @@ export async function notifyBefore(
           ),
           expired,
         ])
-        healthy &&= sent === true
+        healthy &&= sent === true && clock.now() < localDeadline
         // The query was issued, so the notification may have gone out.
         return true
       }
@@ -441,7 +516,7 @@ export async function notifyBefore(
       client.release(healthy ? undefined : true)
     }
   } finally {
-    clearTimeout(timer)
+    cancelTimer()
   }
 }
 
@@ -484,6 +559,8 @@ export function serveProviderStatusRequests(
     let reading = current.get(false)
     if (!reading) {
       reading = read(budgetMs, false).finally(() => current.delete(false))
+      // A shorter waiter may stop awaiting before `reading` settles; prevent unhandled rejections.
+      void reading.catch(() => {})
       current.set(false, reading)
     }
     return reading
@@ -492,18 +569,30 @@ export function serveProviderStatusRequests(
   /** Answers in flight, which `close` waits for; each ends by its request's expiry. */
   const sending = new Set<Promise<void>>()
 
-  const answer = async (request: StatusRequest) => {
-    const budgetMs = request.expires_at - clock.epochMs() - REPLY_MARGIN_MS
-    if (budgetMs <= 0) {
+  const answer = async (request: StatusRequest, replyDeadline: number) => {
+    const workDeadline = replyDeadline - REPLY_MARGIN_MS
+    const budgetMs = Math.floor(workDeadline - clock.now())
+    if (budgetMs < 1) {
       return
     }
-    const status = displayStatuses(await shared(budgetMs, request.refresh === true))
+    const reading = shared(budgetMs, request.refresh === true)
+    const workExpired = new AbortController()
+    const cancelWork = armDeadline(workDeadline, () => workExpired.abort(), false)
+    let rawStatus: BridgeProviderStatuses | undefined
+    try {
+      rawStatus = await Promise.race([reading, abortedAt(workExpired.signal)])
+    } finally {
+      cancelWork()
+    }
+    if (!rawStatus || clock.now() >= workDeadline) {
+      return
+    }
+    const status = displayStatuses(rawStatus)
     const signed = sign(binding, 'reply', { id: request.id, status })
-    await notifyBefore(pool, STATUS_REPLY_CHANNEL, signed, request.expires_at)
+    await notifyBefore(pool, STATUS_REPLY_CHANNEL, signed, replyDeadline, request.expires_at)
   }
 
-  const admit = (request: StatusRequest) => {
-    const now = clock.epochMs()
+  const admit = (request: StatusRequest, now: number) => {
     for (const [id, expiresAt] of live) {
       if (expiresAt <= now) {
         live.delete(id)
@@ -525,12 +614,14 @@ export function serveProviderStatusRequests(
     if (message.channel !== STATUS_REQUEST_CHANNEL) {
       return
     }
-    const request = liveRequest(binding, opened(binding, 'request', message.payload))
-    if (!request || !admit(request)) {
+    const now = clock.epochMs()
+    const request = liveRequest(binding, opened(binding, 'request', message.payload), now)
+    if (!request || !admit(request, now)) {
       return
     }
+    const replyDeadline = clock.now() + (request.expires_at - now)
     // A reply that can't be sent leaves the API to report the worker unavailable.
-    const work = answer(request).catch(() => {})
+    const work = answer(request, replyDeadline).catch(() => {})
     sending.add(work)
     void work.finally(() => sending.delete(work))
   }
@@ -561,7 +652,7 @@ export function serveProviderStatusRequests(
         // The listener stays: the released, destroyed client may still report its error.
         client?.release(true)
       }
-      await delay(WORKER_RELISTEN_MS, undefined, { signal: stopping.signal }).catch(() => {})
+      await sleep(WORKER_RELISTEN_MS, { signal: stopping.signal }).catch(() => {})
     }
   })()
 

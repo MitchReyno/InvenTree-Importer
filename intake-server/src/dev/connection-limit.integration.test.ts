@@ -2,7 +2,7 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { isolatedDatabase } from '#test/support/database.ts'
-import { PROCESSING_CONNECTION_LIMIT } from '#/agents/raw-output-storage.service.ts'
+import { PROCESSING_CONNECTION_LIMIT } from '#/agents/raw-output/storage.service.ts'
 import { raiseConnectionLimit } from '#/dev/connection-limit.ts'
 
 useSystemClock()

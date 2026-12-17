@@ -45,8 +45,10 @@ export const intakeUnitFiles = [
   'intake-server/{src,tests}/**/!(*.integration|*.functional|*.functional.serial).test.ts',
 ]
 
-/** The node:test packages' unit and policy files, relative to the repository root. */
-export const nodeUnitTestFiles = ['{contracts,media-decoder,test-kit}/tests/{unit,policy}/**/*.ts']
+/** The small packages' unit and policy files, relative to the repository root. */
+export const nodeUnitTestFiles = [
+  '{contracts,media-decoder,test-kit}/{src,tests}/**/!(*.contract|*.deep|*.integration|*.functional).test.ts',
+]
 
 /** The frontend's unit, DOM-unit and policy files, relative to the frontend. */
 export const frontendUnitTestFiles = ['src/**/*.test.ts']

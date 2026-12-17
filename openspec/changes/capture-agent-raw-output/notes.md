@@ -23,7 +23,7 @@ The tests that pin these are 2.2.11 and 2.2.15 in Task 2 and the trailer, owners
 - **The start-of-turn store read is the token already in the environment.** `native-turn` reads `claude-store` to build the turn's environment, so the recorder takes that token from the environment instead of reading the store a second time. Only the final read runs at finalization, in a worker thread given at most 200 ms.
 - **Tool text with unparsed reasoning-shaped JSON is withheld whole.** Reasoning is replaced in every embedded value that parses. If text that no parse covered still matches a reasoning `type`, the whole tool string becomes a size marker rather than keeping something partly scrubbed.
 - **Integer-like keys are reordered.** Re-serializing goes through JavaScript objects, which put integer-like keys first. Other keys keep their order, as the tests pin. This affects display only.
-- **Module split.** The recorder is split across `agents/raw-output.ts` (recorder and sink), `raw-output-redaction.ts`, `raw-output-frames.ts` and `shared-vm/claude-store-reader.ts`, which keeps each file to one concern.
+- **Module split.** The recorder is split across `agents/raw-output/raw-output.ts` (recorder and sink), `redaction.ts`, `frames.ts` and `shared-vm/claude-store-reader.ts`, which keeps each file to one concern.
 - **A line cut to fit the head or tail is not counted as omitted.** Its kept prefix and `[cut]` marker account for it, so the gap marker appears only when whole lines are left out.
 - **Tests were written alongside the code** for Task 1, not strictly before it. Every planned case has a test; not every test was first seen failing against an empty recorder.
 - **The heap bound in 2.2.6.1 is measured after the turn,** as extra `heapUsed` against a fixed 256 MiB bound, not as a sampled peak.
@@ -46,7 +46,7 @@ Non-goals: storage, retention and reads (PR-B to PR-D); the VM hand-off (PR-C); 
 
 Blocking bar: capture is dormant until PR-B sets `onRawOutput`, but this code decides what PR-B stores. A finding blocks when output a real Claude or Codex turn can produce puts a known value or any 10-character run of one, a credential, or structured reasoning text into the record, changes a turn's outcome, or holds the worker past the capture wait. Synthetic inputs a real CLI can't produce, and display-only differences, are recorded as follow-ups rather than blocking.
 
-The rule is enforced in two layers. Redaction now decodes `\uXXXX` and `\/` escapes before matching, in every string it redacts and in stderr, so a value spelled with escapes is found wherever it appears; kept text shows those characters decoded. The record's last check then reads each kept line as written, unescaped, and as the strings and keys it parses to, and replaces a line holding any 10-character piece of a known value (outside a credential's public `sk-…-` prefix) or a credential pattern with `[raw-output: line withheld, N bytes]`. The check's work is bounded by the record's own size and runs outside the work budget. `src/agents/raw-output-property.test.ts` builds 400 seeded turns mixing the shapes every earlier finding came from, and asserts both that the rule holds and that the redaction steps hold it without the last check withholding a line. Disabling the early-output cut fails the second assertion.
+The rule is enforced in two layers. Redaction now decodes `\uXXXX` and `\/` escapes before matching, in every string it redacts and in stderr, so a value spelled with escapes is found wherever it appears; kept text shows those characters decoded. The record's last check then reads each kept line as written, unescaped, and as the strings and keys it parses to, and replaces a line holding any 10-character piece of a known value (outside a credential's public `sk-…-` prefix) or a credential pattern with `[raw-output: line withheld, N bytes]`. The check's work is bounded by the record's own size and runs outside the work budget. `src/agents/raw-output/property.test.ts` builds 400 seeded turns mixing the shapes every earlier finding came from, and asserts both that the rule holds and that the redaction steps hold it without the last check withholding a line. Disabling the early-output cut fails the second assertion.
 
 Check of what these fixes could break, before round 4:
 
@@ -182,11 +182,11 @@ Conflict with PR-A, found at 3.1: the design stores the record in a savepoint in
 
 Post-merge review of PR-A (`13440e72^..13440e72`, no clean final round before the merge): three findings, all in capture code that production doesn't run yet (`onRawOutput` isn't wired and `RAW_OUTPUT_RETENTION` is off), so none is a production defect today. Registered in PR-B, each with a `TODO` at its code site:
 
-- #532 (High): Codex rollout reasoning (`agent_reasoning`, `agent_reasoning_raw_content`, persisted `Reasoning` items) quoted inside a captured reply isn't replaced.
-- #533 (Medium): the live head walk runs before a frame is queued, so a success that arrives near the deadline can be pushed into `agent_timeout`.
-- #534 (High, raised from Medium in PR-B review round 1): doubly JSON-escaped padding ends the `Bearer` span before the token.
+- \#532 (High): Codex rollout reasoning (`agent_reasoning`, `agent_reasoning_raw_content`, persisted `Reasoning` items) quoted inside a captured reply isn't replaced.
+- \#533 (Medium): the live head walk runs before a frame is queued, so a success that arrives near the deadline can be pushed into `agent_timeout`.
+- \#534 (High, raised from Medium in PR-B review round 1): doubly JSON-escaped padding ends the `Bearer` span before the token.
 
-#532, #533 and #534 must be fixed before raw output capture is turned on in production.
+\#532, #533 and #534 must be fixed before raw output capture is turned on in production.
 
 Task 3.2/3.3 decisions and departures:
 
@@ -228,7 +228,7 @@ Round 1 (GPT-6.2 Sol, on `ca1deff1`): six blocking findings and two minor ones, 
 4. A socket error while the store held its client was unhandled. 5. The 2 s deadline stopped at checkout and didn't cover `COMMIT` or an unanswered statement. Both fixed by one helper, `boundedClient`, shared by store and sweep: an `error` listener while the client is held, one app-side deadline from checkout to the end, the connection destroyed (never reused, never a retried commit) when it passes.
 5. The `EXISTS` turn guard could pass just before a claim committed the next turn. The store now share-locks the session row with `FOR SHARE NOWAIT` while it still holds the turn, then inserts; a claim already holding the row drops the record, a later claim waits for the store. A seeded test (24 rounds, `RAW_OUTPUT_STORE_SEED`) lands a claim, a cancellation or a sweep between the store's statements.
 6. Tests not exercising what they claimed: the capacity refusal now prints nothing, the unknown-session test is named for what it checks, a serialized-size refusal is added, and the slow check is made slow through the store's test hook.
-7. #534 raised to High and named, with #532 and #533, as a blocker for turning capture on.
+7. \#534 raised to High and named, with #532 and #533, as a blocker for turning capture on.
 
 Shared rule behind 1, 4 and 5: every wait on the database after settlement must end by the app's own clock and release its connection deliberately. `boundedClient` is now the one place that does it.
 
@@ -536,6 +536,7 @@ A constraint that shaped the plan: a check needs a connection, and opening one i
 PR-E plan review round 1 (GPT-6.2 Sol, at `f49bfb61`): six blocking findings.
 
 - Three showed that runtime headroom checks can't meet their guarantee, whatever the patch:
+
   1. a check observes a spare slot but can't reserve it;
   2. a backend leaves `pg_stat_activity` before its slot is freed, and a sweep queued behind a cut store can dial a replacement before any check runs;
   3. node-postgres has no idle-only checkout.
@@ -543,7 +544,9 @@ PR-E plan review round 1 (GPT-6.2 Sol, at `f49bfb61`): six blocking findings.
   The loop wouldn't converge on these, so the design changed: Mitch chose a fixed budget opened once at startup, with raw output off for the process after any cut.
 
 - VM capture and trailer reads still ran before settlement: the order is now fixed at each hop, and the coordinator waits on settlement.
+
 - Writes to stderr on a file or terminal are synchronous in Node: the sink writes with asynchronous `fs.write`.
+
 - The live tap kept bytes after the cutoff: it now stops at the cutoff.
 
 PR-E plan review round 2 (at `bc1ec74a`): five blockers, in the same two classes as round 1.
@@ -584,18 +587,22 @@ Out of scope: #428's self-overlapping known-secret scan (existing issue).
 PR-E task 7.1 (#533):
 
 - **Live tap:** it only copies and counts. The head holds raw entries chosen by raw size, with a first line of any size kept and cut at close. Nothing is kept once the turn's capture cutoff has passed: lines are counted as omitted, stderr as refused. The session recorder gets the cutoff from the turn's sink when the adapter creates it.
+
 - **`finalize`:** it learns the final token first, then walks the head in order. Head lines whose redacted text doesn't fit go to the tail, ahead of the ring, as already-walked entries. `liveWalkBytes`, the live `frameText` call and the head rescan are gone.
+
 - **Units:** finalization yields through one worker-wide queue (`nextCaptureUnit`, one `setImmediate` turn at a time), so recorders finalizing at once take turns with each other and with other callbacks. A unit processes whole lines for up to 1 ms (`UNIT_MS`) before yielding, so it is bounded by 1 ms plus one line.
   - Departure: one line per unit made 4,000 small lines take 343 ms, close to the 500 ms capture wait. Batching within 1 ms brought that to 248 ms, which is mostly the walk itself.
+
 - **Measured** on the dev machine (M-series, Node 24), as the longest gap between event-loop turns while a recorder finalizes:
 
-  | Input | Longest gap |
-  | --- | --- |
-  | a stdout line near the 1 MiB step limit | 15.0 ms |
-  | stderr at its 128 KiB input cap, Bearer-dense | 12.0 ms |
-  | 4,000 small lines | 2.2 ms |
+  | Input                                         | Longest gap |
+  | --------------------------------------------- | ----------- |
+  | a stdout line near the 1 MiB step limit       | 15.0 ms     |
+  | stderr at its 128 KiB input cap, Bearer-dense | 12.0 ms     |
+  | 4,000 small lines                             | 2.2 ms      |
 
 - **Tests:**
+
   - the old "exception partway" test relied on the tap reading the parsed frame; it now checks that the tap never reads the frame;
   - new: the cutoff stop (fails with the stop disabled), the head edge case (a large frame that becomes a short placeholder, then small lines), units taking turns across recorders, and `Bearer` tokens split across a stderr line and chunks and across the retained-tail cut;
   - new: the redactor has made no replacements before close, and a session recorder honours its cutoff.
@@ -605,6 +612,7 @@ PR-E task 7.1 (#533):
 PR-E tasks 7.2 and 7.3 (startup budget, one connection):
 
 - **Inventory of the worker's connections:**
+
   - the turn pool (4), the writer pool (4, a different role), DBOS's system database pool (3) and its client's pool (1);
   - raw output's one connection.
 
@@ -617,6 +625,7 @@ PR-E tasks 7.2 and 7.3 (startup budget, one connection):
   - Nothing reopens it. A cut still sends one protocol cancel (a socket, no session).
 - **Per-turn admission:** the runner creates a turn's sink only while the writer is running (`running()`, which has no side effect, unlike `accepts()`), decided before the driver starts.
 - **Tests (`src/agents/raw-output-storage.connection.integration.test.ts`):**
+
   - role and database headroom: the database case uses a database of its own, so other fixture pools can't change its count;
   - an idle disconnect: a waiting checkout fails, raw output never reconnects, and the loss is reported once;
   - a store cut at its deadline: a sweep queued before the cut fails without dialing, and raw output never has more than one backend.
@@ -634,6 +643,7 @@ PR-E task 7.4 (VM ordering):
   - In the guest, the tool worker's trailer is read only when the guest takes its own record.
 - **Guest and tool worker:** each now sends its terminal frame before taking its record, and the guest discards the record if that send fails. The guest's take therefore comes after its final frame, so the tool worker's trailer is read only after the guest's own terminal send, as round 4 required.
 - **Tests:**
+
   - an arrived trailer is unread until the sink is taken (fails with an eager read);
   - a discarded source closes its socket unread;
   - the tool worker takes its record only once its terminal write completes (fails with the old order).
@@ -643,7 +653,7 @@ PR-E task 7.4 (VM ordering):
 
 PR-E task 7.5 (the event sink):
 
-- **The sink:** `raw-output-events.ts` holds raw output's events: the storage reports, `raw_output_queue_full`, `raw_output_dropped` and the worker's `raw_output_connection_unavailable`.
+- **The sink:** `events.ts` holds raw output's events: the storage reports, `raw_output_queue_full`, `raw_output_dropped` and the worker's `raw_output_connection_unavailable`.
   - It writes them one at a time with asynchronous `fs.write` on fd 2, on libuv's thread pool, because `process.stderr.write` can be synchronous for a terminal or a file.
   - At most 64 wait. Later ones are counted and reported as `raw_output_events_dropped` once there's room.
   - The worker's shutdown drops what is still queued; a write in flight finishes on its own (an accepted limit).
@@ -658,6 +668,7 @@ PR-E pre-review impact check (at `3a5faa88`, tasks 7.1–7.5; 7.6 waits for #532
   - `RawOutputConnection`: used by the writer, the sweep and `rawOutputRetentionAllowed`; the startup check runs on the turns' pool.
   - `running()`: read by the runner's per-turn admission only.
 - **Sibling sites,** found with `grep -rn "\.take()\|trailerSource(\|\.discard()" intake-server/src` (outside `raw-output.ts`):
+
   - guest-turn 178, 272, 277 and 280: discard on abort, on a replayed turn, and on a failed send; take after the final frame;
   - worker-turn 69, 121, 124 and 127: discard on abort and on a pending reap; take after the terminal frame on both paths;
   - tool-client 39 and coordinator 1090: lazy sources;
@@ -904,7 +915,7 @@ The separator matcher knew one layer of JSON escaping, so padding quoted twice e
 
 Impact check for round 1. Readers of `bearerSpans` (`grep -rn "bearerSpans\|bearerEnd\|BEARER_SEPARATOR\|BEARER_REACH" src tests`): only `Redactor.spans`, which serves `redact` (stdout strings during the walk, embedded JSON strings, and stderr at close) and `cutStart` (stderr's early-end cut); both pass the `decodedFully` form, so both read the new spans. Sibling rules that read escaped whitespace: `cutStart`'s `BEARER_BEFORE` reads only raw whitespace, but a token cut after escaped padding sits inside a span `cutStart` moves back to; `patternRemains` and `leaks` look for the word and known values, not separators, so they are unchanged; the residue check's `readings` matches the last backslash before a whitespace letter, so it already reads any depth. Nothing moved in order; no state is stored.
 
-#534 review round 1 (GPT-6.2 Sol, at `82c28a3a`), three findings, all fixed:
+\#534 review round 1 (GPT-6.2 Sol, at `82c28a3a`), three findings, all fixed:
 
 1. High: a colour code written fully as `\uXXXX` escapes and quoted again (`\\u001b\\u005b0m`) still ended the span, since `decodedFully` undoes `\uXXXX` before the quoting around it and leaves a backslash before both the escape character and its bracket. The same class as #534, so the rule changed rather than the case: the view drops every backslash left after the last layer. A leftover backslash is either such a remnant or text, and dropping it can only join characters into a longer token, redacted whole. The separator no longer needs a backslash case. Regression added with the reviewer's input, on stdout and stderr; the seeded generator now escapes each character of a colour code on its own, and fails on `82c28a3a`.
 2. Low: the seeded oracle could miss a 1–9 character token suffix and pass on a line the final check withheld. It now also checks that no token character follows a placeholder in any view, that the final check never withheld a line, and that each record shows the placeholder (or a cut marker on an early end) unless the walker kept the tool output as its size. Early-ending stderr is a third route.
@@ -914,7 +925,7 @@ Departure: dropping leftover backslashes shortens the view, so one hand-written 
 
 Impact check for round 2. The view's readers are `bearerEnd` and the span mapping in `bearerSpans` only (`grep -rn "unescapedView\|withoutBackslashes" src`). Dropping a character from the view changes `starts`: a dropped backslash before the word's end is skipped by the cursor (which looks for the first view character starting at or after it), and one before a span's end lies before `starts[reached]`, so it is inside the span. `BEARER_SEPARATOR` is used only by `bearerEnd`. Timing unchanged: 256 Ki backslash run 33 ms, 610 K characters of escaped tabs 311 ms.
 
-#534 review round 2 (GPT-6.2 Sol, at `d663e4d9`): round 1's fixes confirmed; one new High finding. `ESC [ 6 n` written as `\uXXXX` escapes and quoted once more keeps as `\` ESC `\[` `\6` `\n`: the decoder leaves `\n`, which the view read as an escaped newline, so the sequence broke and the token stayed. Reached through `redact` and through `cutStart` then `redact`.
+\#534 review round 2 (GPT-6.2 Sol, at `d663e4d9`): round 1's fixes confirmed; one new High finding. `ESC [ 6 n` written as `\uXXXX` escapes and quoted once more keeps as `\` ESC `\[` `\6` `\n`: the decoder leaves `\n`, which the view read as an escaped newline, so the sequence broke and the token stayed. Reached through `redact` and through `cutStart` then `redact`.
 
 **The loop was not converging.** Rounds 1 and 2 found the same class, and round 1's fix had patched one case of it. The rule both broke: JSON quoting must not change whether formatting is recognised as padding. The kept form can't hold that rule, because `decodedFully` undoes `\uXXXX` without regard to the backslashes around it, so once it has run a quoted escape can't be told from text. So the design changed rather than the case:
 
@@ -928,7 +939,7 @@ Departure: `redact` now requires text as written, never a kept form. The two cal
 
 Impact check for round 3. Readers of the changed functions (`grep -rn "decodedFully\|decodedWithStarts\|startOf\|cutStart\|\.redact(\|unescapeJson" src tests`): `decodedFully` keeps its output, so the walker's names, residue readings, `collectStrings` and `leaksIn` are unchanged; `redact` is called by the walker's `redacted` (parsed strings, or tool text re-serialized with `JSON.stringify`, both as written) and by `stderrText`; `cutStart` only by `stderrText`; `unescapeJson` only by the property test's own decoder. `redactValues` reads known values only and never reached the bearer rule. Order in `stderrText`: decode, charge, cut, redact, as before; the cut now slices the raw text. Timing against `main`: 256 Ki backslash run 36 ms (9), 610 K characters of escaped tabs 274 ms (224), 256 Ki of `\uXXXX` escapes 22 ms (16) without `Bearer` and 33 ms (17) with it.
 
-#534 review round 3 (GPT-6.2 Sol, at `b0d8f0f9`): one High finding, a third case of the same class. A control sequence may end in `\`; the parser-order reading pairs that final byte with the token's first letter (`\t`), the sequence is left incomplete and the span ends at its escape character. The round-3 generator had excluded `\` as a final byte, wrongly: it is valid CSI grammar.
+\#534 review round 3 (GPT-6.2 Sol, at `b0d8f0f9`): one High finding, a third case of the same class. A control sequence may end in `\`; the parser-order reading pairs that final byte with the token's first letter (`\t`), the sequence is left incomplete and the span ends at its escape character. The round-3 generator had excluded `\` as a final byte, wrongly: it is valid CSI grammar.
 
 The design held, but its separator didn't follow from it. Undoing quoting can only take a sequence's final backslash, never a token character, since `\` is not one. So the padding scanner now counts an escape character with a control sequence cut short (or none) as formatting. I also tried reading the padding in every reading a parser could give (raw, and each further layer undone), keeping the farthest end. A 300,000-input comparison found its spans identical to the single reading with the new separator, and a mutation reading only the final layer was not caught, so the extra readings were dropped as redundant.
 
@@ -936,7 +947,7 @@ The design held, but its separator didn't follow from it. Undoing quoting can on
 
 Impact check for round 4: only `BEARER_SEPARATOR` changed, and only `bearerEnd` reads it. A lone escape character or cut-short sequence now extends a span only past the 64-character reach and only after a `Bearer` word, so over-redaction is bounded to formatting that was already padding-like.
 
-#534 review round 4 (GPT-6.2 Sol, at `27173584`): one High finding, a fourth case of the same class, and it disproved round 3's reasoning. A `\`-final sequence followed by a token starting `u00e9` reads as `é`, which takes five token characters, not one; the span stopped at `é` and kept the rest of the token. Reading every quoting layer and keeping the farthest end fixes text quoted to one depth but not padding quoted to mixed depths (a probe showed every reading ending inside the token).
+\#534 review round 4 (GPT-6.2 Sol, at `27173584`): one High finding, a fourth case of the same class, and it disproved round 3's reasoning. A `\`-final sequence followed by a token starting `u00e9` reads as `é`, which takes five token characters, not one; the span stopped at `é` and kept the rest of the token. Reading every quoting layer and keeping the farthest end fixes text quoted to one depth but not padding quoted to mixed depths (a probe showed every reading ending inside the token).
 
 **Decision (Mitch, 2026-12-11):** four rounds on one rule, so the rule changed instead of the case. Of the options put to him (run to whitespace, every reading with the mixed-depth residue filed, withhold when unsure, keep and file), he chose **run to whitespace**: a span that ends anywhere but at whitespace or the end of the text runs on to the next whitespace. Undoing quoting changes only characters at a backslash and a token holds none, so the rest of a token never reads as whitespace, whatever reading cut it short.
 
@@ -947,7 +958,7 @@ Departure: the whitespace is read in the unquoted view, not the kept text as fir
 
 Impact check for round 5: only `bearerSpansIn` changed. The extension moves `reached` forward only, inside the branch that already reads past an earlier span, so the forward cursors and linear cost hold and a later word inside an extended span takes its end. `cutStart` uses the same spans, so stderr's early cut sees the longer span too and may hold back more of an unfinished line, which is the safe direction. No other reader of `BEARER_SEPARATOR`, `bearerEnd` or the spans.
 
-#534 review round 5 (GPT-6.2 Sol, at `30943fe7`): no retained token; the reviewer tried synthetic values against the whitespace rule on stdout, tool output, embedded JSON, stderr and early stderr. One Medium over-redaction: a `\`-final sequence followed by a digit-only token starting `u0031` reads the token as the sequence's parameters, so the span runs on through the next word. Judged below the bar (one word after a rare input; the rest of the line kept, nothing secret retained). In the unquoted view this is the same text as round 3's case, a cut-short sequence, whitespace, then a word, so redacting less there would bring that leak back. Filed as #599 (Medium), related to #534, with `TODO(#599)` at `BEARER_SEPARATOR`. The loop ends here. Round 5's brief was first refused by the reviewer's safety filter for asking it to "construct a token" that survives; it was reworded as a defensive check with synthetic values.
+\#534 review round 5 (GPT-6.2 Sol, at `30943fe7`): no retained token; the reviewer tried synthetic values against the whitespace rule on stdout, tool output, embedded JSON, stderr and early stderr. One Medium over-redaction: a `\`-final sequence followed by a digit-only token starting `u0031` reads the token as the sequence's parameters, so the span runs on through the next word. Judged below the bar (one word after a rare input; the rest of the line kept, nothing secret retained). In the unquoted view this is the same text as round 3's case, a cut-short sequence, whitespace, then a word, so redacting less there would bring that leak back. Filed as #599 (Medium), related to #534, with `TODO(#599)` at `BEARER_SEPARATOR`. The loop ends here. Round 5's brief was first refused by the reviewer's safety filter for asking it to "construct a token" that survives; it was reworded as a defensive check with synthetic values.
 
 Open items from #534: #599.
 
@@ -969,7 +980,7 @@ Tests: a regression quoting every rollout shape in a Claude tool result, a Codex
 
 Impact check for round 1. Readers of the changed state (`grep -rn "REASONING_FIELDS\|REASONING_RESIDUE\|reasoningKeys\|hasReasoningResidue" intake-server/src`): `reasoningKeys` in `FrameWalk.object` and `EmbeddedScrub.value`, both applying the registry's fields, so both gain the new shapes; `hasReasoningResidue` in `toolText` (whole text and uncovered remainder) and in `key`, where a property name holding a reasoning type refuses its frame, so a property name quoting one of the new types now refuses its frame too, the safe direction. No new type is a top-level Claude frame type or a Codex app-server item or notification type, so no frame the recorder recognizes is reclassified. Over-redaction: unrelated JSON whose `type` is one of the new names loses those fields, the accepted cost the design states for reasoning-shaped files.
 
-#532 review round 1 (GPT-6.2 Sol, at `a60ccc23`; it checked the event fields, turn item and rollout envelope against `rust-v0.166.0`):
+\#532 review round 1 (GPT-6.2 Sol, at `a60ccc23`; it checked the event fields, turn item and rollout envelope against `rust-v0.166.0`):
 
 - High: a rollout line with sorted keys (`jq -cS`), cut inside its reasoning text, kept the text: the cut came before `type`, so the residue check had nothing to match. Main has the same gap for Claude `thinking` (`signature`, `thinking`, `type` sort that way), so it's a class of its own, key order against cut lines, not a missing shape. **Decision (Mitch, 2026-12-11):** of withholding cut JSON on any registered reasoning field name, on reasoning-only names (leaving a sorted `agent_reasoning` cut in `text` open), or filing it, he chose the first. `cutBeforeType` scans each residue reading once, tracking open objects, and withholds text that ends inside an object that held a registered reasoning field (or a notification's `delta`) before any `type`. An object that closed printed its type, which `REASONING_RESIDUE` already reads.
 - Low: the persisted `response_item` fixture held a `reasoning_text` part, but the pinned serializer (`models.rs`, `should_serialize_reasoning_content`) drops `content` holding one. The fixture and the seeded generator now use the `text` part; `reasoning_text` stays registered because the generated types allow it.
@@ -978,7 +989,7 @@ Tests: a regression cutting each rollout shape and a Claude `thinking` block, wi
 
 Impact check for round 2. `cutBeforeType` runs wherever `hasReasoningResidue` does: `toolText` on the uncovered remainder (text no parse covered) and on whole text past `EMBEDDED_MAX_LEVELS`, and `key`, where a property name ending inside such an object now refuses its frame. Text a parse covered is never scanned, so whole JSON is unaffected; the full raw output suites (151, now 153) pass unchanged. The past-the-levels path reads the whole text, parsed JSON included, but only an object still open at the end counts, which a whole value never is.
 
-#532 review round 2 (GPT-6.2 Sol, at `d79cf9c2`):
+\#532 review round 2 (GPT-6.2 Sol, at `d79cf9c2`):
 
 - High: the order-aware scanner read the backslash-dropped readings, so a sorted line whose reasoning held an escaped `"}"` closed its object early there, and the reasoning after it was kept.
 - High: a reasoning notification reordered with `params` first and cut just after `params` kept its `delta`: the inner object parsed on its own, without `method`, and left the unparsed remainder.
@@ -993,7 +1004,7 @@ Tests: regressions for the escaped `"}"` and the `params`-first cut, and for the
 
 Impact check for round 3. `hasCutReasoningJson` runs in `toolText` on every string the walkers keep (each embedded string included, as `embeddedString` calls `toolText`), charged first, and in `key`, where it refuses the frame. `hasReasoningResidue` is unchanged from `a60ccc23`. A string that parses whole still has its brackets balanced in the escape-keeping readings, so it reaches the walkers as before; the full raw output suites pass (154).
 
-#532 review round 3 (GPT-6.2 Sol, at `528bed99`; Codex's filter refused the first brief, reworded as a defensive check with synthetic values):
+\#532 review round 3 (GPT-6.2 Sol, at `528bed99`; Codex's filter refused the first brief, reworded as a defensive check with synthetic values):
 
 - High: a cut line closed by a preview's `]` read as balanced, as the span search resets on a wrong closer. Fixed: `leavesBracketUnclosed` counts a bracket that does not close in order as open. A regression adds the case, and the seeded generator now cuts just after the reasoning string too and appends a stray closer; both fail with the old span search.
 - Medium (over-withholding): a stray bracket anywhere plus a complete object with a `text`-like key withholds the whole string. Third round on the cut-JSON class, so I asked Mitch. **Decision (2026-12-11):** accept it as a cost of judging the string whole, pin it in a test, name it in design.md and the PR, and file a Low known issue after merge.
@@ -1001,7 +1012,7 @@ Impact check for round 3. `hasCutReasoningJson` runs in `toolText` on every stri
 
 Impact check for round 4: `leavesBracketUnclosed` is read only by `hasCutReasoningJson`; `bracketSpans` and `jsonSpans` are unchanged, so where embedded values are found is unchanged. Strictness only adds withheld strings, never kept ones. The fixture rename touched only the raw output tests. Raw output suites pass (154; the cost case is an assertion in an existing test).
 
-#532 review round 4 (GPT-6.2 Sol, at `fb5e5e78`, leaks only):
+\#532 review round 4 (GPT-6.2 Sol, at `fb5e5e78`, leaks only):
 
 - High: sorted, cut reasoning that a preview closes, as in `{"payload":{"text":"…" …}}`, is balanced and invalid and holds no type, so it is kept. Fourth round on the cut-JSON class. The reviewer named the shared rule: punctuation doesn't prove a fragment kept its type.
 - High: `jq -C` colour codes break parsing and the residue pattern, so even a complete reasoning line is kept. The gap predates this change.

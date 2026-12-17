@@ -14,7 +14,7 @@ export default defineConfig({
     // Only `src` is measured: the generated clients and the generator script are not.
     coverage: {
       provider: 'v8',
-      exclude: ['tests/**', 'generated/**', 'scripts/**'],
+      exclude: ['tests/**', 'src/**/*.test.ts', 'generated/**', 'scripts/**'],
       reporter: ['lcovonly'],
       reportsDirectory: join(packageRoot, '../coverage/contracts'),
       reportOnFailure: true,
