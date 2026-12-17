@@ -195,6 +195,14 @@ function stringLiterals(text, fileName) {
     if (ts.isImportDeclaration(parent) || ts.isExportDeclaration(parent)) {
       return parent.moduleSpecifier === node
     }
+    // `typeof import('./x.ts')` and `import x = require('./x.ts')`.
+    const isTypeImport = ts.isLiteralTypeNode(parent) && ts.isImportTypeNode(parent.parent)
+    if (isTypeImport || ts.isExternalModuleReference(parent)) {
+      return true
+    }
+    if (ts.isParenthesizedExpression(parent)) {
+      return isModuleSpecifier(parent)
+    }
     if (!ts.isCallExpression(parent) || parent.arguments[0] !== node) {
       return false
     }

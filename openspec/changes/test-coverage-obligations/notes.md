@@ -419,6 +419,22 @@ None yet.
   - Tried: my first regressions for finding 4 uncommented code in place, by deleting only the delimiters. No rule sees that, because the diff adds no line. It is recorded as an accepted limit in the design, and the regressions take the code out of a comment in another place. An entry point whose functional test only imports it: refused, after import specifiers stopped counting as named paths. The main-file check ran after the exemption was granted in my first fix; it now runs before.
   - Checks on the working tree: `pnpm test:tooling` 56 of 56 files, 0 failed; the checker's tests 85 pass, 0 fail; `pnpm test:obligations` exit 0; `pnpm lint:tooling`, `pnpm lint:unused`, `pnpm lint:markdown` and `pnpm format:check` passed.
 
+- **2026-12-17T23:22+11:00, review round 2 (GPT-6.2 Sol, `19abd771c`).** The four round 1 fixes were confirmed, with project ownership checked for all five packages and the main-file pattern against all fourteen entry points. Two blocking findings, each a further case of a round 1 class:
+  1. Renames: a renamed file with edits was still judged as a new file, so three uncovered edited lines could fail it alone.
+  2. Only code counts: a comment added to the end of an unchanged statement made the line written, in rule 4 and the written-lines rule.
+  - Minor: a rename that also uncomments a body hid the body (the same class as 2); `typeof import(…)`, `import x = require(…)` and a parenthesised `import()` argument still read as launch paths; the design's entry row and written-lines definition, and the headline under ten lines, were stale.
+
+- **2026-12-17T23:25+11:00, two rounds found the same two classes, so the design changed and the rules are tested directly.** Told to the owner in the session's report.
+  - Rule one, only a change to code is written. The checker no longer diffs file text and then asks which lines hold code. It builds each file's lines of code at the comparison commit and now, with comments, blank lines, imports and re-exports removed, and diffs those. A comment edit therefore changes nothing, and code uncommented in place is written, which removes the limit round 1 recorded. A seeded test adds, removes and changes comments, blank lines and imports across twelve files, half of them renamed, and asserts that nothing is written.
+  - Rule two, a rename keeps its file's identity. Git's pairing gives each changed file the path it had; the file is compared with that path's code and is new only when it had none, or when what it replaces was a test file.
+  - A module reference is not a launch path: type imports, `import = require` and parenthesised arguments are skipped with the other specifiers.
+
+- **2026-12-17T23:28+11:00, impact check and adversarial pass on the round 2 fixes (by the author).**
+  - Readers: `writtenLines` has the same two callers and the same result shape. `changedRuns` is back to tracked files with no rename pairing and has one reader, rule 3's `removedRuns`. `writtenCodeLines` now derives from the code view and keeps its two readers in `check.cjs`; rule 3's tests pass unchanged. The gap list on the real tree is unchanged.
+  - Moved: the diff now runs once per changed TypeScript file, over two temporary files that are removed in a `finally`.
+  - Tried: a comment at the end of each of twelve statements in a listed file; a comment on an uncovered line; uncommenting in place and across a rename; a renamed file with two edited lines; a test file renamed into a source file; the three module-reference forms as an entry point's only mention. Each is a test.
+  - Checks on the working tree: `pnpm test:tooling` 56 of 56 files, 0 failed; the checker's tests 91 pass, 0 fail; `pnpm test:obligations` exit 0; `pnpm lint:tooling`, `pnpm lint:unused`, `pnpm lint:markdown` and `pnpm format:check` passed.
+
 ## Open items
 
 - The drafted core-flow list in the design is for the owner to edit before task 5.

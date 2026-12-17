@@ -1202,6 +1202,37 @@ test('only a main file that a functional test starts by path is an entry point',
   )
 })
 
+test('a reference to a module is not a path that starts it', (t) => {
+  const reference = (line) => `import { test } from 'vitest'\n\n${line}\n\ntest('runs', () => {})\n`
+  const files = {
+    'intake-server/src/worker-main.ts': SPAWN,
+    'intake-server/src/typed.functional.test.ts': reference(
+      "type Main = typeof import('./worker-main.ts')",
+    ),
+    'intake-server/src/wrapped.functional.test.ts': reference(
+      "export const late = () => import(('./worker-main.ts'))",
+    ),
+    'intake-server/src/required.functional.test.ts': reference(
+      "import main = require('./worker-main.ts')",
+    ),
+  }
+  for (const test of ['typed', 'wrapped', 'required']) {
+    const entry = {
+      entryPoints: [
+        {
+          file: 'intake-server/src/worker-main.ts',
+          test: `intake-server/src/${test}.functional.test.ts`,
+        },
+      ],
+    }
+    assert.match(
+      owed(t, files, entry).problems[0] ?? '',
+      /does not (?:name its path|reach it)$/,
+      test,
+    )
+  }
+})
+
 test('a test that no project of its package runs proves nothing', (t) => {
   const files = {
     'media-decoder/src/decoder-main.ts': LOGIC,
@@ -1379,6 +1410,14 @@ test('ten written lines in a file listed for an integration test are reported, a
   assert.deepEqual(rules(check({ root: directory })), [`stale-entry ${file}`])
 })
 
+test('comments added to the lines of a listed file write nothing', (t) => {
+  const file = 'intake-server/src/things.repository.ts'
+  const directory = repository(t, { ...LISTED_REPOSITORY, [file]: grown(numbered(12, 'step')) })
+  const commented = grown(numbered(12, 'step')).replaceAll(')\n', ') // checked\n')
+  write(directory, { [file]: commented })
+  assert.deepEqual(rules(check({ root: directory })), [])
+})
+
 test('ten lines taken out of a comment in a listed file are written', (t) => {
   const file = 'intake-server/src/things.repository.ts'
   const body = numbered(8, 'step')
@@ -1464,6 +1503,90 @@ test('a renamed file of one line writes nothing, and a copy that sorts before it
   // Git pairs the deleted file with one of the two identical new ones; the other is all written.
   assert.equal(counts['a/moved-short.ts'], undefined)
   assert.deepEqual(Object.values(counts), [6])
+})
+
+test('a renamed file with edits is not new, and a test file made into a source file is', (t) => {
+  const directory = repository(t, {
+    'a/old.ts': steps('kept', 8),
+    'a/case.test.ts': steps('checked', 8),
+  })
+  renameSync(join(directory, 'a/old.ts'), join(directory, 'a/renamed.ts'))
+  renameSync(join(directory, 'a/case.test.ts'), join(directory, 'a/case.ts'))
+  const edited = (name) =>
+    steps(name, 8).replace(`  ${name}(3)\n`, `  ${name}(30)\n  ${name}(31)\n`)
+  write(directory, { 'a/renamed.ts': edited('kept'), 'a/case.ts': edited('checked') })
+  git(directory, 'add', '--all')
+  const written = writtenLines(directory, 'HEAD', ['a'])
+  assert.deepEqual(written.get('a/renamed.ts'), { lines: [5, 6], isNew: false })
+  assert.deepEqual(written.get('a/case.ts'), { lines: [5, 6], isNew: true })
+})
+
+// The rule the cases above share: only a change to code is written. Comments, blank lines and
+// imports may come, go and change anywhere, and a file may be renamed, and nothing is written.
+test('seeded: edits to comments, blank lines and imports write nothing, renamed or not', (t) => {
+  const SEED = 20261217
+  let state = SEED
+  const random = (below) => {
+    state = (state * 1103515245 + 12345) % 2147483648
+    return state % below
+  }
+  const NOISE = [
+    (line) => `${line} // note ${random(100)}`,
+    (line) => `${line}\n`,
+    (line) => `  // above ${random(100)}\n${line}`,
+    (line) => `  /* block\n     ${random(100)} */\n${line}`,
+    (line) => `/** doc ${random(100)} */\n${line}`,
+    (line) => line,
+  ]
+  const noisy = (text) =>
+    `import { a${random(9)} } from './dep.ts'\n${text
+      .trimEnd()
+      .split('\n')
+      .map((line) => NOISE[random(NOISE.length)](line))
+      .join('\n')}\n`
+  const names = Array.from({ length: 12 }, (_, index) => `file${index}`)
+  const base = Object.fromEntries(
+    names.map((name) => [`a/${name}.ts`, noisy(steps(name, 3 + random(6)))]),
+  )
+  const directory = repository(t, base)
+  const changed = {}
+  for (const name of names) {
+    const isRenamed = random(2) === 0
+    if (isRenamed) {
+      rmSync(join(directory, `a/${name}.ts`))
+    }
+    changed[`a/${name}${isRenamed ? '-renamed' : ''}.ts`] = noisy(steps(name, 0).replace('}\n', ''))
+  }
+  // Each file keeps its own code: the same function, with fresh comments around it.
+  for (const [path, text] of Object.entries(changed)) {
+    const name = /file\d+/.exec(path)[0]
+    const code = base[`a/${name}.ts`].split('\n').filter((line) => line.startsWith(`  ${name}(`))
+    changed[path] = noisy(
+      `export function ${name}() {\n${code.map((line) => line.replace(/ \/\/.*$/, '')).join('\n')}\n}\n`,
+    )
+  }
+  write(directory, changed)
+  git(directory, 'add', '--all')
+  const written = [...writtenLines(directory, 'HEAD', ['a'])].filter(
+    ([, { lines }]) => lines.length > 0,
+  )
+  assert.deepEqual(written, [], `seed ${SEED}: ${JSON.stringify(written)}`)
+})
+
+test('code uncommented in place is written, with or without a rename', (t) => {
+  const body = numbered(12, 'draft')
+  const commented = `export const READY = 1\n/*\nexport function draft() {\n${body}}\n*/\n`
+  const live = `export const READY = 1\nexport function draft() {\n${body}}\n`
+  const directory = repository(t, { 'a/one.ts': commented, 'a/two.ts': commented })
+  renameSync(join(directory, 'a/two.ts'), join(directory, 'a/three.ts'))
+  write(directory, { 'a/one.ts': live, 'a/three.ts': live })
+  git(directory, 'add', '--all')
+  const written = writtenLines(directory, 'HEAD', ['a'])
+  assert.equal(written.get('a/one.ts').lines.length, 14)
+  assert.deepEqual(written.get('a/three.ts'), {
+    lines: written.get('a/one.ts').lines,
+    isNew: false,
+  })
 })
 
 test('code taken out of a comment is written, and a comment is neither written nor moved', (t) => {
@@ -1644,6 +1767,16 @@ test('test files, SQL, route and workflow files and entry points are left out; p
     result.files.map(({ file }) => file),
     ['contracts/src/client-runtime.ts', 'intake-server/src/spawn.ts'],
   )
+})
+
+test('a comment added to an uncovered line does not make it a written line', (t) => {
+  const directory = repository(t, { 'frontend/src/a.ts': GROWN(10) })
+  write(directory, {
+    'frontend/src/a.ts': GROWN(10).replaceAll(')\n', ') // why\n'),
+    ...unitReport('frontend', { 'src/a.ts': { missed: span(1, 16) } }),
+  })
+  const result = ruled(directory)
+  assert.deepEqual([result.lines, result.rules], [0, []])
 })
 
 test('a moved function and a renamed file write nothing, and copied code counts in full', (t) => {

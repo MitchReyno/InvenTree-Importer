@@ -4,7 +4,8 @@
 // a change ships".
 
 const { spawnSync } = require('node:child_process')
-const { lstatSync, readFileSync } = require('node:fs')
+const { lstatSync, mkdtempSync, rmSync, writeFileSync } = require('node:fs')
+const { tmpdir } = require('node:os')
 const { join } = require('node:path')
 
 // `first-parent` is CI's: a pull request job tests the merge commit, whose first parent is the
@@ -41,17 +42,16 @@ function existedAt(root, commit, path) {
  * What changed in the given paths since the commit, by file: the `removed` runs of consecutive
  * lines the working tree no longer has, and the `added` runs it has gained. A removed line
  * carries its 0-based line in the old file; an added line its 1-based line in the new one, as
- * coverage reports number them. A deleted file is one removed run, and a new file one added run,
- * tracked or not. With `renames`, a file Git pairs with a deleted one holds only the pair's edits:
- * its removed runs under the old path and its added runs under the new one.
+ * coverage reports number them. A deleted file is one removed run, and a tracked new file one
+ * added run. A rename is a deleted file and a new one.
  */
-function changedRuns(root, commit, paths, { renames = false } = {}) {
+function changedRuns(root, commit, paths) {
   if (paths.length === 0) {
     return new Map()
   }
   const diff = git(root, [
     'diff',
-    renames ? '--find-renames' : '--no-renames',
+    '--no-renames',
     '--no-color',
     // Whatever the developer's Git configuration says.
     '--src-prefix=a/',
@@ -65,6 +65,11 @@ function changedRuns(root, commit, paths, { renames = false } = {}) {
   if (diff.status !== 0) {
     throw new Error(`git diff against ${commit} failed: ${diff.stderr.trim()}`)
   }
+  return runsOf(diff.stdout)
+}
+
+/** The removed and added runs of each file in a unified diff with no context lines. */
+function runsOf(diffText) {
   const byFile = new Map()
   const of = (file) => {
     if (!byFile.has(file)) {
@@ -79,7 +84,7 @@ function changedRuns(root, commit, paths, { renames = false } = {}) {
   let inHunk = false
   let oldLine = 0
   let newLine = 0
-  for (const line of diff.stdout.split('\n')) {
+  for (const line of diffText.split('\n')) {
     const hunk = /^@@ -(\d+)(?:,\d+)? \+(\d+)/.exec(line)
     if (line.startsWith('diff --git ')) {
       inHunk = false
@@ -117,13 +122,10 @@ function changedRuns(root, commit, paths, { renames = false } = {}) {
       addedRun = null
     }
   }
-  for (const [file, lines] of untrackedFiles(root, paths)) {
-    of(file).added.push(lines.map((text, index) => ({ line: index + 1, text })))
-  }
   return byFile
 }
 
-/** The lines of each file under the paths that Git does not track yet and does not ignore. */
+/** The files under the paths that Git does not track yet and does not ignore. */
 function untrackedFiles(root, paths) {
   const listed = git(root, ['ls-files', '--others', '--exclude-standard', '-z', '--', ...paths])
   if (listed.status !== 0) {
@@ -131,11 +133,62 @@ function untrackedFiles(root, paths) {
   }
   // A link is listed too, and may point at a directory.
   const isRegularFile = (file) => lstatSync(join(root, file)).isFile()
-  const files = listed.stdout.split('\0').filter((file) => file !== '' && isRegularFile(file))
-  return files.map((file) => {
-    const lines = readFileSync(join(root, file), 'utf8').split('\n')
-    return [file, lines.at(-1) === '' ? lines.slice(0, -1) : lines]
-  })
+  return listed.stdout.split('\0').filter((file) => file !== '' && isRegularFile(file))
+}
+
+/**
+ * The files under the paths that differ from the commit: each `file` as the working tree names
+ * it, or null when it is deleted, with the path it had at the commit as `old`, or null when it
+ * is new. Git pairs a renamed file with the one it replaces, and an untracked file is new.
+ */
+function changedFiles(root, commit, paths) {
+  if (paths.length === 0) {
+    return []
+  }
+  const args = ['diff', '--find-renames', '--name-status', '-z', commit, '--', ...paths]
+  const listed = git(root, args)
+  if (listed.status !== 0) {
+    throw new Error(`git diff against ${commit} failed: ${listed.stderr.trim()}`)
+  }
+  const fields = listed.stdout.split('\0')
+  const files = []
+  for (let index = 0; index < fields.length - 1; index += 1) {
+    const status = fields[index][0]
+    const first = fields[index + 1]
+    index += 1
+    if (status === 'R' || status === 'C') {
+      // A copy's source is still there, so the copy is a new file.
+      files.push({ file: fields[index + 1], old: status === 'R' ? first : null })
+      index += 1
+    } else if (status === 'D') {
+      files.push({ file: null, old: first })
+    } else {
+      files.push({ file: first, old: status === 'A' ? null : first })
+    }
+  }
+  return [...files, ...untrackedFiles(root, paths).map((file) => ({ file, old: null }))]
+}
+
+/**
+ * The runs of lines one text lacks and the other has gained, as `changedRuns` gives them for a
+ * file. The texts need not be files of the repository.
+ */
+function textRuns(oldText, newText) {
+  const directory = mkdtempSync(join(tmpdir(), 'test-obligations-diff-'))
+  try {
+    writeFileSync(join(directory, 'old'), oldText)
+    writeFileSync(join(directory, 'new'), newText)
+    const args = ['diff', '--no-index', '--no-color', '--unified=0', '--inter-hunk-context=0']
+    const diff = git(directory, [...args, '--src-prefix=a/', '--dst-prefix=b/', 'old', 'new'])
+    // 1 says the texts differ.
+    if (diff.status !== 0 && diff.status !== 1) {
+      throw new Error(`git diff of two texts failed: ${diff.stderr.trim()}`)
+    }
+    const runs = runsOf(diff.stdout)
+    return { removed: runs.get('old')?.removed ?? [], added: runs.get('new')?.added ?? [] }
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
 }
 
 /**
@@ -152,4 +205,13 @@ function removedRuns(root, commit, paths) {
   return byFile
 }
 
-module.exports = { MODES, changedRuns, comparisonCommit, existedAt, fileAt, removedRuns }
+module.exports = {
+  MODES,
+  changedFiles,
+  changedRuns,
+  comparisonCommit,
+  existedAt,
+  fileAt,
+  removedRuns,
+  textRuns,
+}
