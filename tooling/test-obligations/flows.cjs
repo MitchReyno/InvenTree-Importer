@@ -3,7 +3,7 @@
 // The core flows: each one's tests, its specs, and what a change may not take away. See
 // TESTING.md, "Core flows".
 
-const { existsSync, readdirSync } = require('node:fs')
+const { existsSync, readdirSync, statSync } = require('node:fs')
 const { join } = require('node:path')
 
 const { packageOf } = require('./inventory.cjs')
@@ -11,7 +11,8 @@ const { projectOfTest } = require('./levels.cjs')
 const { FLOW_SIDES, REGISTER } = require('./register.cjs')
 
 const SPECS = 'openspec/specs'
-const JOURNEY = /^e2e\/journeys\/[^/]+\.spec\.ts$/
+// What the journeys' runner collects under its test directory.
+const JOURNEY = /^e2e\/journeys\/(?:.+\/)?[^/]+\.(?:spec|test)\.ts$/
 
 // The gap-list kind of each side, and the kinds of test that can prove it.
 const FLOW_KINDS = { server: 'server-flow-test', ui: 'ui-flow-test' }
@@ -58,7 +59,7 @@ function testProblems(root, flow) {
   for (const side of FLOW_SIDES.filter((name) => flow[name] !== undefined)) {
     for (const path of flow[side]) {
       const kind = flowTestKind(path)
-      if (!existsSync(join(root, path))) {
+      if (!isFile(join(root, path))) {
         problems.push(`${path} does not exist`)
       } else if (!PROVES[side].includes(kind)) {
         problems.push(`${path} cannot prove the ${side} side. It takes ${TAKES[side]}`)
@@ -72,6 +73,26 @@ function testProblems(root, flow) {
     problems.push('the flow crosses a process, so its server side needs a functional test')
   }
   return problems
+}
+
+const isFile = (path) => existsSync(path) && statSync(path).isFile()
+
+/**
+ * The flows that came to cross a process since the comparison with no functional test to show
+ * for it. A gap written for the flow's server side was for a flow that crossed none.
+ */
+function newlyCrossing(register, base) {
+  const before = new Map(base.flows.map((flow) => [flow.id, flow]))
+  const isFunctional = (path) => flowTestKind(path) === 'functional'
+  return register.flows
+    .filter((flow) => flow.process && before.get(flow.id)?.process === false)
+    .filter((flow) => !(flow.server ?? []).some(isFunctional))
+    .map((flow) => ({
+      rule: 'flow-test',
+      file: flow.id,
+      message:
+        'the flow now crosses a process, which it did not at the comparison. Name the functional test that proves it',
+    }))
 }
 
 /** What is wrong between the register's flows and the spec directories. */
@@ -163,7 +184,7 @@ function removedProblems(register, base) {
 function flowFindings(root, register, base) {
   const problems = [...specProblems(root, register), ...retiredProblems(register)]
   if (base !== null) {
-    problems.push(...removedProblems(register, base))
+    problems.push(...removedProblems(register, base), ...newlyCrossing(register, base))
   }
   const unmet = []
   for (const flow of register.flows) {

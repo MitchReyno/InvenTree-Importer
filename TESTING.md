@@ -37,7 +37,7 @@ Each package file says how the kind shows in a path or a file name.
 
 ## What a change ships
 
-Status: the **Lint / Test obligations** job reports the test-file rules and fails nothing yet: it runs `pnpm test:obligations --report-only`. Run locally without that flag, the command exits 1 on a violation. The **Coverage** job reports [the written-lines rule](#written-lines-are-covered) on a pull request and fails nothing on it either. The same job reports [the core flows](#core-flows).
+Status: the **Lint / Test obligations** job reports the test-file rules and [the core flows](#core-flows), and fails nothing yet: it runs `pnpm test:obligations --report-only`. Run locally without that flag, the command exits 1 on a violation. The **Coverage** job reports [the written-lines rule](#written-lines-are-covered) on a pull request and fails nothing on it either.
 
 **Every source file with logic has a unit test beside it.** A source file is a `.ts` or `.tsx` file under a package's `src`, other than tests, declaration files, the frontend's `src/test/`, `src/test-setup.ts` and generated code. Coverage counts the same files: `tooling/test-obligations/inventory.cjs` is the one list. The four Node packages' coverage configs import it. The frontend's config repeats its globs, because the image that builds the UI holds no `tooling/`, and a tooling test fails when the two differ, so change both together.
 
@@ -140,19 +140,19 @@ Each flow is an entry in the register's `flows` list:
 
 A flow has a `server` list, a `ui` list or both: the sides it has. Each list names the **flow tests** that prove that side, and a flow test is a test at the entry point:
 
-| Side     | Proved by                                                                                                                                                          |
-| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `server` | An intake-server integration test that assembles the app and goes through its routes, an intake-server functional test, or an end-to-end journey (`e2e/journeys/`) |
-| `ui`     | A frontend feature test (`*.feature.test.tsx`) or an end-to-end journey                                                                                            |
+| Side     | Proved by                                                                                                                                                                                                |
+| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `server` | An intake-server integration test that assembles the app and goes through its routes, an intake-server functional test, or an end-to-end journey (a `.spec.ts` or `.test.ts` file under `e2e/journeys/`) |
+| `ui`     | A frontend feature test (`*.feature.test.tsx`) or an end-to-end journey                                                                                                                                  |
 
-`process: true` marks a flow that crosses a process: a worker, the decoder, the agent VM, a child. Such a flow has a server side, and that side needs a functional test among those it names, because an integration test starts no process.
+`process: true` marks a flow that crosses a process: a worker, the decoder, the agent VM, a child. Such a flow has a server side, and that side needs a functional test among those it names, because an integration test starts no process. A flow that comes to cross a process names its functional test in that change, even when its server side was on the gap list.
 
 The check holds that:
 
 - every named test exists and is of a kind that can prove its side;
 - a side that names no test is on the gap list, as `flows/<id> server-flow-test` or `flows/<id> ui-flow-test`. The change that added the register wrote those entries, and none is added afterwards: a new flow, or a new side of one, arrives with its test. `pnpm test:obligations --update` removes an entry once the side names a test;
 - every directory under `openspec/specs/` is named by a flow's `specs`, or by `specsWithoutFlow` with the reason it holds no flow. So a new spec fails the check until someone decides which it is;
-- against [the comparison commit](#what-a-change-ships), no flow, no side of a flow and no `process` mark has gone. One that is really retired or merged goes in `retiredFlows`, with a `reason` and the flow that `replacedBy` it, and with a `side` (`server`, `ui` or `process`) when only that went. The reviewer reads the reason.
+- against [the comparison commit](#what-a-change-ships), no flow, no side of a flow and no `process` mark has gone. One that is really retired or merged goes in `retiredFlows`, with a `reason` and the flow that `replacedBy` it, and with a `side` (`server`, `ui` or `process`) when only that went. The reviewer reads the reason, which may not be blank. A comparison register that cannot be read is a violation, since nothing can be held against it.
 
 The check cannot tell whether a test exercises its flow, or whether an integration test assembles the app. Review does. A test may be named although it proves only part of its flow; say which part is unproved in the pull request that names it.
 

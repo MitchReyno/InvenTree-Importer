@@ -134,6 +134,9 @@ test('flows, retired flows and specs without a flow are sorted and not repeated'
   assert.equal(errors({ retiredFlows: [{ ...retired, side: 'both' }] }).length, 1)
   assert.equal(errors({ retiredFlows: [{ id: 'old', reason: 'Merged.' }] }).length, 1)
   assert.equal(errors({ specsWithoutFlow: [{ spec: 'a' }] }).length, 1)
+  assert.equal(errors({ retiredFlows: [{ ...retired, reason: '  ' }] }).length, 1)
+  assert.equal(errors({ specsWithoutFlow: [{ spec: 'a', reason: ' ' }] }).length, 1)
+  assert.deepEqual(errors({ flows: null }), ['flows is not a list'])
 })
 
 // ----- the tests a flow names -----
@@ -167,6 +170,41 @@ test('a test of a kind that cannot prove a side is refused', (t) => {
 test('an end-to-end journey proves either side', (t) => {
   const flows = [{ ...CREATE, server: [JOURNEY], ui: [JOURNEY] }, PIPELINE]
   assert.deepEqual(found(registered(t, { ...HELD, flows })), [])
+})
+
+test('a journey is any file the journeys’ runner collects, and a directory is no test', (t) => {
+  const nested = 'e2e/journeys/capture/media.test.ts'
+  const directory = repository(t, {
+    [nested]: '',
+    'e2e/journeys/folder.spec.ts/keep.txt': '',
+    [REGISTER]: registerOf({ ...HELD, flows: [{ ...CREATE, ui: [nested] }, PIPELINE] }),
+    [GAP_LIST]: listOf(),
+  })
+  assert.deepEqual(found(directory), [])
+  const folder = 'e2e/journeys/folder.spec.ts'
+  write(directory, {
+    [REGISTER]: registerOf({ ...HELD, flows: [{ ...CREATE, ui: [folder] }, PIPELINE] }),
+  })
+  assert.deepEqual(found(directory), [`flow-test capture-create-batch: ${folder} does not exist`])
+})
+
+test('a flow that comes to cross a process names a functional test, gap or no gap', (t) => {
+  const SERVER_GAP = 'flows/capture-create-batch server-flow-test'
+  const unproved = { ...CREATE, server: [] }
+  const directory = registered(t, { ...HELD, flows: [unproved, PIPELINE] }, [SERVER_GAP])
+  assert.deepEqual(found(directory), [])
+  write(directory, {
+    [REGISTER]: registerOf({ ...HELD, flows: [{ ...unproved, process: true }, PIPELINE] }),
+  })
+  assert.deepEqual(rules(directory), ['flow-test capture-create-batch'])
+  write(directory, {
+    [REGISTER]: registerOf({
+      ...HELD,
+      flows: [{ ...unproved, process: true, server: [FUNCTIONAL] }, PIPELINE],
+    }),
+    [GAP_LIST]: listOf(),
+  })
+  assert.deepEqual(found(directory), [])
 })
 
 test('a flow that crosses a process needs a functional test, whatever else it names', (t) => {
@@ -269,6 +307,12 @@ test('a retired flow names a flow the register holds, and is not itself held', (
   ])
 })
 
+test('a comparison register that cannot be read is reported, and is not an empty one', (t) => {
+  const directory = repository(t, { [REGISTER]: '{ not json', [GAP_LIST]: listOf() })
+  write(directory, { [REGISTER]: registerOf(HELD) })
+  assert.deepEqual(rules(directory), [`comparison-register ${REGISTER}`])
+})
+
 // ----- sides with no test -----
 
 const UNPROVED = { ...CREATE, ui: [] }
@@ -312,6 +356,14 @@ test('--update writes the sides with no test when the comparison list does not h
   assert.deepEqual(update({ root: directory }), { added: 1, removed: 0 })
   assert.equal(readFileSync(join(directory, GAP_LIST), 'utf8'), listOf(GAP))
   assert.deepEqual(found(directory), [])
+})
+
+test('a stale header does not reopen the list to flow sides once the comparison holds flows', (t) => {
+  const before = '# kinds: unit-test, integration-test, functional-test\n'
+  const directory = repository(t, { [REGISTER]: registerOf(HELD), [GAP_LIST]: before })
+  write(directory, { [REGISTER]: registerOf({ ...HELD, flows: [UNPROVED, PIPELINE] }) })
+  assert.deepEqual(update({ root: directory }), { added: 0, removed: 0 })
+  assert.deepEqual(rules(directory), ['no-ui-flow-test flows/capture-create-batch'])
 })
 
 // ----- this repository -----

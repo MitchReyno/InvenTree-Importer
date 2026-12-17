@@ -43,7 +43,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - TDD approach: Baseline and expected failing regression (RED), or justified alternative verification strategy.
 
-- Verification: Concrete owning commands, expected evidence and any manual or environment limits. Name the flow test when the task builds or changes a core flow.
+- Verification: Concrete owning commands, expected evidence and any manual or environment limits. Name the flow test when the task builds or changes a core flow, and the register entry when it makes a new one.
 
 - Risks and decisions: Relevant uncertainty or `None`.
 

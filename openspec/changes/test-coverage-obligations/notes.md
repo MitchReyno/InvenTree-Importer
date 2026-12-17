@@ -481,6 +481,19 @@ None yet.
   - On the real tree: a scratch spec directory and a flow test renamed to a missing path each failed with exit 1, and the tree was restored from a copy. Removing a flow cannot be shown against `main` until this change is the comparison, so the fixtures carry that case.
   - Known and left: a retired side may name its own flow as its replacement, and a functional test may be swapped for another kind in a flow that crosses no process. Both leave a line in the diff for the reviewer.
 
+- **2026-12-18T01:05+11:00, PR-D review round 1 (GPT-6.2 Sol, `cb97b05d1`).** The reviewer opened the named tests of nine flows across capture, processing, agents, review, apply and operations, and each touches its flow at an entry point. It confirmed the comparison selection and that flow keys stay out of rules 3 and 4. Four blocking findings, all fixed with a test each:
+  1. A comparison register that could not be parsed read as empty, so a removed flow passed; and a comparison header without the flow kinds let `--update` write a new gap although the comparison already held flows. Now a faulty comparison register is a violation, and the first flow sides are written only against a comparison that holds no flow.
+  2. A flow with a gap for its server side could be marked as crossing a process with nothing to show for it. Now a flow that comes to cross a process names a functional test in that change.
+  3. A journey in a subdirectory or named `.test.ts`, which the journeys' runner collects, was refused, and a directory with a test's name passed. The rule now matches the runner's, and a named test must be a file.
+  4. A blank reason was accepted, and a list given as `null` read as empty. Text must hold something, and a list that is present must be a list.
+  - Minor, fixed: the guide's status line put the flow report under the Coverage job; the templates did not mention a new flow's register entry.
+
+- **2026-12-18T01:09+11:00, impact check and adversarial pass on the round 1 fixes (by the author).**
+  - Readers: `isText` is shared by every list, so a path or a helper name of spaces is now refused too; the real register still reads with no errors. `Object.hasOwn` changes only a list written as `null`. The seeding rule's one reader is `allowedAmong`; file kinds keep their rule, and a comparison that predates the register reads as holding no flow. `flowFindings` now gets no comparison when the comparison's register is faulty, and the fault is reported once.
+  - Siblings, by `grep -n "existsSync" tooling/test-obligations/flows.cjs`: the spec directory test already asks for a directory; the flow test now asks for a file.
+  - Tried: a stale header with flows at the comparison; a process mark gained with and without a functional test and with a gap; a nested journey and a directory named as one; a blank reason in each list; a malformed comparison register. Each is a test.
+  - Checks on the working tree: `pnpm test:tooling` 57 of 57 files, 0 failed; the two checker test files 116 pass, 0 fail; `pnpm test:obligations` exit 0; `pnpm test:openspec`, `pnpm lint:tooling`, `pnpm lint:unused`, `pnpm lint:markdown` and `pnpm format:check` passed.
+
 ## Open items
 
 - The drafted core-flow list in the design is for the owner to edit before task 5.

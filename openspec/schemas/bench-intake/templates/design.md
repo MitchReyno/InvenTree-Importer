@@ -22,7 +22,7 @@ Document applicable data flow, state ownership, revisions/identity, authorizatio
 
 Map outcomes and material risks to unit, contract, integration, process, UI or manual checks, naming the boundary each establishes and any synthetic or unavailable limits.
 
-Core flows touched: for each flow in `tooling/test-obligations/register.json` that the change touches, give its ID, what the change does to it, and the flow test that is the evidence for each side: an existing one that already exercises the changed behaviour, or the one the change adds or extends. State `None` with the reason when no flow is touched.
+Core flows touched: for each flow the change touches or makes, give its ID in `tooling/test-obligations/register.json`, what the change does to it, and the flow test that is the evidence for each side it touches: an existing one that already exercises the changed behaviour, or the one the change adds or extends. A new flow also gets its register entry in the pull request that builds it. State `None` with the reason when no flow is touched.
 
 ## Migration, rollout and recovery
 

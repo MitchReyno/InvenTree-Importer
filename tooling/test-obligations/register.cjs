@@ -14,7 +14,7 @@ const FLOW_SIDES = ['server', 'ui']
 const RETIRED_SIDES = [...FLOW_SIDES, 'process']
 const FLOW_ID = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 
-const isText = (value) => typeof value === 'string' && value !== ''
+const isText = (value) => typeof value === 'string' && value.trim() !== ''
 const isObject = (value) => typeof value === 'object' && value !== null && !Array.isArray(value)
 const hasOnly = (item, names) => Object.keys(item).every((name) => names.includes(name))
 
@@ -136,7 +136,7 @@ function parseRegister(text) {
     .map((name) => `${name} is not a list the checker knows`)
   const register = {}
   for (const [name, shape] of Object.entries(LISTS)) {
-    const items = parsed[name] ?? []
+    const items = Object.hasOwn(parsed, name) ? parsed[name] : []
     const found = listErrors(name, shape, items)
     errors.push(...found)
     // A list with a fault is read as empty, so one bad item cannot hide behind a good one.

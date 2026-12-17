@@ -158,8 +158,19 @@ function survey({ root = ROOT, comparison: mode = 'merge-base' }) {
   const baseRegister = comparison.readable
     ? parseRegister(fileAt(root, comparison.commit, REGISTER) ?? '{}')
     : null
-  const flows = flowFindings(root, register, baseRegister)
+  // A comparison register with a fault is not an empty one: nothing can be held against it.
+  const isBaseSound = baseRegister !== null && baseRegister.errors.length === 0
+  if (baseRegister !== null && !isBaseSound) {
+    problems.push({
+      rule: 'comparison-register',
+      file: REGISTER,
+      message: `the comparison's register cannot be read, so its flows were not compared: ${baseRegister.errors[0]}`,
+    })
+  }
+  const flows = flowFindings(root, register, isBaseSound ? baseRegister : null)
   problems.push(...flows.problems)
+  // The first flow sides are written against a comparison that held no flow.
+  const isBeforeFlows = isBaseSound && baseRegister.flows.length === 0
   for (const side of flows.unmet) {
     unmet.set(keyOf(side), side)
   }
@@ -174,9 +185,9 @@ function survey({ root = ROOT, comparison: mode = 'merge-base' }) {
       // Nothing to compare with, so the list can keep what it has and gain nothing.
       return new Set(entries.filter(isListed).map(keyOf))
     }
-    const kept = entries.filter(
-      (entry) => baseKeys.has(keyOf(entry)) || !base.kinds.includes(entry.kind),
-    )
+    const isFirstOfKind = ({ kind }) =>
+      !base.kinds.includes(kind) && (FILE_KINDS.includes(kind) || isBeforeFlows)
+    const kept = entries.filter((entry) => baseKeys.has(keyOf(entry)) || isFirstOfKind(entry))
     const keptKeys = new Set(kept.map(keyOf))
     // A flow's side is never carried by moved code: it arrives with its test.
     const candidates = entries.filter(
