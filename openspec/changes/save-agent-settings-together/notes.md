@@ -3367,6 +3367,33 @@ One blocking finding and two not blocking. All three are fixed.
 - Three changes in a row while one request is out: each cancelled run stops at `throwIfAborted`, and one request follows the first.
 - Mutation, restored from a backup copy: without the wait, the save test's "one request so far" check fails.
 
+## 2026-12-18 — PR-E: review round 5 (GPT-6.2 Sol, 7063fe6ba), the fix at the server, and the pass before round 6
+
+One blocking finding and three not blocking.
+
+- **Blocking — a save could hide the warning for a key still refused.** After a save the tab reads provider status and readiness together, and both ask the guest for the same key's status. The worker runs one command a provider and answers the other as busy; when readiness was the one refused, it had no observation and answered `ready`. Opening Settings › Agents does the same, since the strip and the page read together. This is the third round on one class (rounds 3 and 4 were readiness against itself), so the client-side fixes were not converging.
+- **The class and its cause.** Every case is one server rule: *a key observation answered busy counted as a key that can run*. Ordering requests in one tab (round 4) removed one way to collide and left the others: another read in the same tab, another tab, a check in a dialog.
+- **The fix, at the cause.** `askKeyStatus` (`intake-server/src/agents/credentials/key-status-ask.ts`) asks the worker again while it answers busy, every 100 ms, within the 2 s status deadline the single ask already had. `keyObservations` uses it, so readiness and the provider status read both gain: the status read no longer shows a key as unknown for one read either. The worker still queues nothing, as the `shared-vm-execution` spec requires; the API asks again. The strip's one-request-at-a-time rule from round 4 stays: it saves the guest a command and costs nothing.
+- **What is left, on #1028 (back to Low).** A command that keeps the provider's slot for the whole 2 s, such as a slow check in a dialog, still leaves readiness without that key's observation. The Check again refusal the issue was opened for is unchanged.
+- **Not blocking — Reload after an unconfirmed save reads readiness again, or when nothing was saved.** Declined: it is one extra read of a route that reads on a timer anyway, and it shows nothing wrong.
+- **Not blocking — the app fakes answer `ready` without modelling settings.** Commented on #1027.
+- **Not blocking — no test held the first request across the socket's first `ready`.** The component test now checks that no request is given an abort signal. The feature-level case is commented on #1011.
+
+**Impact check of the fix.**
+
+- Callers of `keyObservations`, by `rg -n "keyObservations" intake-server/src`: `credentialStatus` (the provider status read with `credentials=true`) and `keyFailures` (readiness). Both want the retry.
+- Other senders of a `status` key command, by `rg -n "action: 'status'" intake-server/src`: only `askKeyStatus` now, apart from the guest's own handler and tests.
+- Time: the total wait is still bounded by `STATUS_REQUEST_TIMEOUT_MS`; each ask is given what is left of it. A read with no worker is unchanged.
+- State: none stored. The command has no dispatch key, so asking again sends the guest nothing it could apply twice.
+- Sibling: the provider status channel has its own single ask of the guest and no busy answer; unchanged.
+
+**Adversarial pass (mine).**
+
+- A worker busy for the whole deadline: 20 asks, the last with 100 ms left, then the busy answer. No wait without end.
+- No reply, and `not_sent`: returned at once, not asked again, so an unreachable worker does not cost 2 s of retries.
+- Mutations, each restored from a backup copy: with the retry off, two unit tests fail; with `keyObservations` back on a single ask, the new readiness integration test fails.
+- Two keys in use: each provider's ask loops on its own, in parallel as before.
+
 ## Open items
 
 - \#1008 — a status stamped above the settings on screen is shown beside them (two tabs). Medium.

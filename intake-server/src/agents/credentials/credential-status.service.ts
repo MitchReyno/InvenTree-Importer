@@ -5,7 +5,7 @@ import type { CaptureBinding } from '#/capture/model.ts'
 import { agentSettingsRevision } from '#/agents/settings.service.ts'
 import type { CredentialCommandContext } from './credential-commands.service.ts'
 import { credentialResolutions } from './credential-holds.repository.ts'
-import { STATUS_REQUEST_TIMEOUT_MS } from '#/agents/providers/provider-status-channel.ts'
+import { askKeyStatus } from './key-status-ask.ts'
 
 type Worker = CredentialCommandContext['worker']
 
@@ -21,11 +21,7 @@ export async function keyObservations(pool: Pool, worker?: Worker) {
       if (authentication !== 'api_key' || !version_id) {
         return
       }
-      const answer = await worker.send(
-        { provider, action: 'status', kind: 'key', version_id },
-        null,
-        STATUS_REQUEST_TIMEOUT_MS,
-      )
+      const answer = await askKeyStatus(worker, provider, version_id)
       if (
         answer?.outcome !== 'checked' ||
         answer.provider !== provider ||

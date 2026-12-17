@@ -31,8 +31,8 @@ export function AgentReadinessStrip({ client, onProvidersReopened }: Props) {
   const readiness = useQuery({
     queryKey: agentReadinessKey(scope),
     queryFn: async ({ signal }) => {
-      // One request at a time, and none aborted: the server finishes a request the browser gave
-      // up on, and on a VM a second one meanwhile gets no key status and would answer too well.
+      // One request at a time, and none aborted: on a VM each asks the guest for a key's status,
+      // and the server finishes a request the browser gave up on.
       await earlier.current
       signal.throwIfAborted()
       const request = client.readiness()
