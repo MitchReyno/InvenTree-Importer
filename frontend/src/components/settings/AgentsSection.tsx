@@ -228,7 +228,8 @@ export function AgentsSection({
       onRevisionKnown={providerStatus.settingsAt}
       publish={publish}
       onSaved={readAfterSave}
-      onSavedAfterLeaving={() => void queryClient.invalidateQueries({ queryKey: settingsKey })}
+      knownRevision={providerStatus.knownRevision}
+      onNewerSettings={() => void queryClient.invalidateQueries({ queryKey: settingsKey })}
       onDirtyChange={onDirtyChange}
     >
       {(page) => subsections(page.saved)}

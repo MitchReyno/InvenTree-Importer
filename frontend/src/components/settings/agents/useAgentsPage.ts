@@ -175,8 +175,13 @@ type Options = {
   publish: (settings: AgentSettingsDto) => void
   /** A save was confirmed, or may have applied; `changes` names what it changed. */
   onSaved: (changes: readonly ChangeKey[]) => void
-  /** A save applied after the page was left: the settings any page now shows are read again. */
-  onSavedAfterLeaving: () => void
+  /**
+   * A save answered after the page was left, applied or refused for its revision: the settings
+   * any page now shows are older than the server's, and are read again.
+   */
+  onNewerSettings: () => void
+  /** The newest settings revision a save told this browser of, on this page or an earlier one. */
+  knownRevision: string
   /** Reports unsaved changes to the navigation guard, with how leaving asks about them. */
   onDirtyChange: (dirty: boolean, beforeLeave?: () => Promise<boolean | 'stay'>) => void
 }
@@ -194,7 +199,8 @@ export function useAgentsPage({
   onRevisionKnown,
   publish,
   onSaved,
-  onSavedAfterLeaving,
+  onNewerSettings,
+  knownRevision,
   onDirtyChange,
 }: Options) {
   const mounted = useMountedRef()
@@ -281,6 +287,7 @@ export function useAgentsPage({
     conflicted,
     baseRevision: base.revision,
     readRevision: loaded.revision,
+    knownRevision,
   })
 
   /**
@@ -473,7 +480,12 @@ export function useAgentsPage({
     restart(current, pageValues(fieldsOf(current)), !abandon && frozen !== null)
   }
 
-  async function send(request: AgentSettingsUpdateDto, resend: boolean): Promise<Sent> {
+  /** `confirmed` runs as soon as a replay proves the save applied, before its settings are read. */
+  async function send(
+    request: AgentSettingsUpdateDto,
+    resend: boolean,
+    confirmed: (revision: string) => void,
+  ): Promise<Sent> {
     let answer: Awaited<ReturnType<AgentsClient['saveSettings']>>
     try {
       answer = await client.saveSettings(request)
@@ -484,6 +496,7 @@ export function useAgentsPage({
       return { kind: 'saved', settings: answer, revision: answer.revision }
     }
     // A replay answers only the revision; later saves may have changed the settings since.
+    confirmed(answer.revision)
     try {
       return { kind: 'saved', settings: await client.settings(), revision: answer.revision }
     } catch {
@@ -513,6 +526,7 @@ export function useAgentsPage({
     sent: FrozenSave,
     revision: string | null,
     confirmed = true,
+    saved = () => onSaved(sent.changes),
   ) {
     const current = form.getValues()
     const credentials = structuredClone(current.credentials)
@@ -530,7 +544,7 @@ export function useAgentsPage({
     const kept = { ...current, credentials }
     publish(settings)
     // TODO(#967): on an unconfirmed Reload these are the attempted changes, not what was saved.
-    onSaved(sent.changes)
+    saved()
     setAnnounced(confirmed)
     if (confirmed) {
       setSavedTimes((times) => times + 1)
@@ -615,7 +629,20 @@ export function useAgentsPage({
     setFrozen(sent)
     setAnnounced(false)
     setStatus({ kind: 'saving' })
-    const outcome = await send(sent.request, resend)
+    // A replay's own answer starts the reads of what the save changed; they aren't started twice.
+    let readsStarted = false
+
+    const saved = () => {
+      if (!readsStarted) {
+        onSaved(sent.changes)
+      }
+      readsStarted = true
+    }
+
+    const outcome = await send(sent.request, resend, (revision) => {
+      onRevisionKnown(revision)
+      saved()
+    })
     sending.current = false
     // Before anything else reads the status: what it says may now be from older settings.
     const told = revisionTold(outcome, sent.request.expected_revision)
@@ -627,8 +654,12 @@ export function useAgentsPage({
       if (outcome.kind === 'saved' || outcome.kind === 'savedUnread') {
         // The page may be open again, over reads made before the save applied. Its settings are
         // read again, not written: only a read that page saw start opens its forms.
-        onSavedAfterLeaving()
-        onSaved(sent.changes)
+        onNewerSettings()
+        saved()
+      }
+      if (outcome.kind === 'conflict') {
+        // Refused for its revision: a page open again may hold the settings it was refused over.
+        onNewerSettings()
       }
       if (NOTHING_APPLIED.has(outcome.kind)) {
         // Nothing will use the holds it named.
@@ -651,7 +682,7 @@ export function useAgentsPage({
       setStatus({ kind: outcome.kind })
       if (outcome.kind === 'savedUnread') {
         // The save is known to have applied: what it changed is read now, not at Reload.
-        onSaved(sent.changes)
+        saved()
       }
 
       return
@@ -661,7 +692,7 @@ export function useAgentsPage({
     setAppliedAt(null)
     settleDeferred(outcome.kind === 'saved')
     if (outcome.kind === 'saved') {
-      afterSaved(outcome.settings, sent, outcome.revision)
+      afterSaved(outcome.settings, sent, outcome.revision, true, saved)
     } else if (outcome.kind === 'conflict') {
       await afterConflict()
     } else if (

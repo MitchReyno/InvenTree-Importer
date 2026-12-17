@@ -33,8 +33,10 @@ export type CredentialDraft = { kind: 'hold'; hold: HeldCredential } | { kind: '
 
 /**
  * Whether the settings were saved elsewhere since the draft was opened, so the draft can't be
- * saved and the page asks for a reload. `conflicted` is a save refused for its revision. Nothing
- * is reported while a save of this page is unsettled: it may be what moved the revision.
+ * saved and the page asks for a reload. `conflicted` is a save refused for its revision, and
+ * `knownRevision` the newest revision any save told this browser of, which a page opened again
+ * over older settings has not read yet. Nothing is reported while a save of this page is
+ * unsettled: it may be what moved the revision.
  */
 export function changedElsewhere(page: {
   unsettled: boolean
@@ -42,12 +44,15 @@ export function changedElsewhere(page: {
   conflicted: boolean
   baseRevision: string
   readRevision: string
+  knownRevision: string
 }) {
   if (page.unsettled || !page.dirty) {
     return false
   }
 
-  return page.conflicted || BigInt(page.readRevision) > BigInt(page.baseRevision)
+  const base = BigInt(page.baseRevision)
+
+  return page.conflicted || BigInt(page.readRevision) > base || BigInt(page.knownRevision) > base
 }
 
 export type CredentialKey = `credentials.${AgentProviderId}.${AgentCredentialMethod}`

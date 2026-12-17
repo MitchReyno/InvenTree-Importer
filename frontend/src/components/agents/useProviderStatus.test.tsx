@@ -614,8 +614,58 @@ test('a revision a save told of is needed too, and is kept while the section is 
   // Opened again over the settings and status from before that save: nothing is offered on them.
   expect(latest.current.inPlace.claude.api_key).toBeUndefined()
   expect(latest.current.claude.pill.word).toBe('Checking…')
+  // The read that opening starts is asked under revision 8: no second one is sent for it.
+  await waitFor(() => expect(providerStatus).toHaveBeenCalledTimes(2))
   next.resolve(statusWithVersions('saved', '8'))
   await waitFor(() => expect(latest.current.inPlace.claude.api_key).toBe(true))
+  expect(providerStatus).toHaveBeenCalledTimes(2)
+})
+
+test('a read asked under the revision needed is not asked again, whatever its answer', async () => {
+  // The bound on the Effect: one plain read for each revision, even if an answer came back older.
+  const providerStatus = vi
+    .fn<(options?: { refresh?: boolean }) => Promise<ProviderStatusDto>>()
+    .mockResolvedValue(statusWithVersions('saved', '7'))
+  const { latest } = renderStatus(providerStatus, undefined, '7')
+  await waitFor(() => expect(latest.current.inPlace.claude.api_key).toBe(true))
+  const { settingsAt } = latest.current
+  act(() => latest.shown(false))
+  act(() => settingsAt('8'))
+  act(() => latest.shown(true))
+
+  await waitFor(() => expect(providerStatus).toHaveBeenCalledTimes(2))
+  await act(async () => {})
+  await act(async () => {})
+  expect(providerStatus).toHaveBeenCalledTimes(2)
+  expect(latest.current.inPlace.claude.api_key).toBeUndefined()
+})
+
+test('a read out when the revision rises is waited for, then read again once if it is older', async () => {
+  const out = deferred<ProviderStatusDto>()
+  const providerStatus = vi
+    .fn<(options?: { refresh?: boolean }) => Promise<ProviderStatusDto>>()
+    .mockResolvedValueOnce(statusWithVersions('saved', '7'))
+    .mockReturnValueOnce(out.promise)
+    .mockResolvedValue(statusWithVersions('saved', '8'))
+  const { latest, cache } = renderStatus(providerStatus, undefined, '7')
+  await waitFor(() => expect(latest.current.inPlace.claude.api_key).toBe(true))
+  // A poll is out, sent under revision 7, when a save names revision 8.
+  act(
+    () =>
+      void cache.refetchQueries({
+        queryKey: serverQueryKey(fixtureScope, 'provider-status'),
+        exact: true,
+      }),
+  )
+  await waitFor(() => expect(providerStatus).toHaveBeenCalledTimes(2))
+  await act(async () => latest.current.settingsAt('8'))
+  // A replacing read would be sent within a few turns of the loop; none is.
+  await act(() => new Promise((resolve) => setTimeout(resolve, 25)))
+  expect(providerStatus).toHaveBeenCalledTimes(2)
+
+  out.resolve(statusWithVersions('saved', '7'))
+  await waitFor(() => expect(latest.current.inPlace.claude.api_key).toBe(true))
+  expect(providerStatus).toHaveBeenCalledTimes(3)
 })
 
 test('a failed read hands out nothing and says it failed', async () => {

@@ -24,7 +24,8 @@ type Props = {
   onRevisionKnown: (revision: string) => void
   publish: (settings: AgentSettingsDto) => void
   onSaved: (changes: readonly ChangeKey[]) => void
-  onSavedAfterLeaving: () => void
+  onNewerSettings: () => void
+  knownRevision: string
   onDirtyChange: (dirty: boolean, beforeLeave?: BeforeLeave) => void
   /** The page's subsections, which read and write the draft through its context. */
   children: (page: AgentsPageDraft) => ReactNode

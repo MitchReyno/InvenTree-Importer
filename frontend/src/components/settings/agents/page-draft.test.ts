@@ -253,6 +253,7 @@ describe('changedElsewhere', () => {
     conflicted: false,
     baseRevision: '11',
     readRevision: '12',
+    knownRevision: '0',
   }
 
   test('a later revision under unsaved changes is a change elsewhere', () => {
@@ -261,6 +262,11 @@ describe('changedElsewhere', () => {
     expect(changedElsewhere({ ...page, baseRevision: '9', readRevision: '10' })).toBe(true)
     expect(changedElsewhere({ ...page, readRevision: '11' })).toBe(false)
     expect(changedElsewhere({ ...page, baseRevision: '12', readRevision: '11' })).toBe(false)
+  })
+
+  test('a revision a save told this browser of counts before the settings are read', () => {
+    expect(changedElsewhere({ ...page, readRevision: '11', knownRevision: '12' })).toBe(true)
+    expect(changedElsewhere({ ...page, readRevision: '11', knownRevision: '11' })).toBe(false)
   })
 
   test('a refused save says so before the newer settings are read', () => {

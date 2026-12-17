@@ -285,7 +285,9 @@ async function run(seed: number, steps: number) {
             statusOut = statusNow()
           }
         },
-        onSavedAfterLeaving: () => undefined,
+        onNewerSettings: () => undefined,
+        // As `AgentsSection` passes it: what the page reported, as of this render.
+        knownRevision: raised,
         onDirtyChange: (value, beforeLeave) => {
           dirty = value
           leave = beforeLeave
@@ -976,6 +978,8 @@ const NO_STATUS = { failed: false, inPlace: () => undefined }
  */
 function pageWithLostSave() {
   const asked = vi.fn()
+  const saved = vi.fn()
+  const newer = vi.fn()
   const server = agentSettingsServer(agentSettings('7', claude), credentialVm())
   const hook = renderHook(
     ({ loaded }: { loaded: AgentSettingsDto }) =>
@@ -988,8 +992,9 @@ function pageWithLostSave() {
         publish: (settings) => {
           queueMicrotask(() => act(() => hook.rerender({ loaded: settings })))
         },
-        onSaved: () => {},
-        onSavedAfterLeaving: () => undefined,
+        onSaved: saved,
+        onNewerSettings: newer,
+        knownRevision: '0',
         onDirtyChange: () => {},
       }),
     { initialProps: { loaded: server.saved } },
@@ -1008,7 +1013,17 @@ function pageWithLostSave() {
 
   const rerender = () => act(() => hook.rerender({ loaded: server.saved }))
 
-  return { server, page, settle, set, asked, rerender, unmount: () => hook.unmount() }
+  return {
+    server,
+    page,
+    settle,
+    set,
+    asked,
+    saved,
+    newer,
+    rerender,
+    unmount: () => hook.unmount(),
+  }
 }
 
 test('a lost save settled as saved, with another save after it and an edit since, asks for a reload', async () => {
@@ -1079,6 +1094,30 @@ test('the page reports the revision of a save known to have applied, though its 
   unmount()
 })
 
+test('a replay reports its revision and starts the reads once, before its settings are read', async () => {
+  const { server, page, settle, set, asked, saved, unmount } = pageWithLostSave()
+  set('session_concurrency', 5)
+  server.deliver('lost-after-commit')
+  act(() => page().save())
+  await settle()
+  saved.mockClear()
+  // The replay answers; the read of the settings it left is still out.
+  const read = deferred<AgentSettingsDto>()
+  server.client.settings.mockReturnValueOnce(read.promise)
+  act(() => page().tryAgain())
+  await settle()
+
+  expect(page().status.kind).toBe('saving')
+  expect(asked).toHaveBeenLastCalledWith('8')
+  expect(saved).toHaveBeenCalledTimes(1)
+
+  read.resolve(server.saved)
+  await settle()
+  expect(page().status.kind).toBe('idle')
+  expect(saved).toHaveBeenCalledTimes(1)
+  unmount()
+})
+
 test('a save refused for its revision reports a revision past the one it expected', async () => {
   const { server, page, settle, set, asked, unmount } = pageWithLostSave()
   set('session_concurrency', 5)
@@ -1106,6 +1145,20 @@ test('a save that answers after the page was left still reports its revision', a
   await settle()
 
   expect(asked).toHaveBeenCalledWith('8')
+})
+
+test('a save refused for its revision after the page was left has the settings read again', async () => {
+  const { server, page, settle, set, asked, newer, unmount } = pageWithLostSave()
+  set('session_concurrency', 5)
+  const release = server.hold()
+  act(() => page().save())
+  unmount()
+  server.otherTab({ auto_tags_default: false })
+  release()
+  await settle()
+
+  expect(asked).toHaveBeenCalledWith('8')
+  expect(newer).toHaveBeenCalledTimes(1)
 })
 
 test('random sequences of edits, saves, lost answers, refusals and other tabs keep the rules', async () => {

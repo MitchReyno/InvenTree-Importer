@@ -740,6 +740,7 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
   - [x] 18.10.3 Tests: the view table, the page sequence test (its status model stamps a revision and may answer late or fail), page tests for the open-time race and the failed read after returning; fixtures stamp what their settings server holds.
   - [ ] 18.10.4 Docs, checks, PR body, then review round 16.
   - [x] 18.10.5 Review round 16: the freshness decision moves into `useProviderStatus` (pill, key status and presence all follow it); the revision needed is kept per scope across mounts and raised by save answers and revision refusals; a removal on record outranks the worker's answer in the pill.
+  - [x] 18.10.6 Review round 17: a replay's answer reports its revision and starts the reads at once; Save's changed-elsewhere check reads the revision needed, and a refusal after leaving has the settings read again; a plain status read already out is waited for, not replaced.
 
 ## 19. Read the model list again by hand
 

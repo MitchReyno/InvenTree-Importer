@@ -199,7 +199,12 @@ export function useProviderStatus(client: StatusSource, settingsRevision?: strin
   const freshFetching = useIsFetching({ queryKey: freshKey }) > 0
   const query = useQuery({
     queryKey,
-    queryFn: () => readAndRecord(),
+    queryFn: () => {
+      // This read is asked under the revision needed as it starts, whatever started it.
+      askedFor.current = neededNow()
+
+      return readAndRecord()
+    },
     retry: false,
     // A fresh read owns the status while it runs; plain polling resumes once it lands.
     refetchInterval: (current) => (freshOut() > 0 ? false : pollInterval(current)),
@@ -229,6 +234,18 @@ export function useProviderStatus(client: StatusSource, settingsRevision?: strin
     gcTime: Infinity,
   }).data
   const needed = newer(settingsRevision ?? '0', learned)
+  const shown = useRef(settingsRevision)
+  useEffect(() => {
+    shown.current = settingsRevision
+  })
+  // The newest plain status read was asked for this revision.
+  const askedFor = useRef<string | null>(null)
+
+  /** The revision needed as it stands now, which a read started before the next render uses. */
+  function neededNow() {
+    return newer(shown.current ?? '0', queryClient.getQueryData<string>(neededKey) ?? '0')
+  }
+
   const failures = useQuery({
     queryKey: serverQueryKey(scope, 'provider-sign-in-failures'),
     queryFn: () => client.signInFailures!(),
@@ -474,17 +491,16 @@ export function useProviderStatus(client: StatusSource, settingsRevision?: strin
   const behind = stamp !== undefined && BigInt(stamp) < BigInt(needed)
   const read = behind ? undefined : held
   const freshIsOut = settling.freshOut > 0
-  const askedFor = useRef<string | null>(null)
+  const plainIsOut = query.isFetching
   const { refetch } = query
   // Syncs the status read with the server's settings: a status older than the settings is read
-  // again, once for each revision, unless a fresh read that will answer for it is already out.
+  // again, once for each revision. A read already out is waited for, and judged when it lands.
   useEffect(() => {
-    if (!behind || freshIsOut || askedFor.current === needed) {
+    if (!behind || freshIsOut || plainIsOut || askedFor.current === needed) {
       return
     }
-    askedFor.current = needed
     void refetch()
-  }, [behind, freshIsOut, needed, refetch])
+  }, [behind, freshIsOut, plainIsOut, needed, stamp, refetch])
 
   /** A save told the caller of this settings revision; a refusal for the revision, of one above. */
   function settingsAt(revision: string) {
@@ -665,6 +681,8 @@ export function useProviderStatus(client: StatusSource, settingsRevision?: strin
     inPlace: { claude: inPlace('claude'), codex: inPlace('codex') },
     /** The last status read failed: nothing is reading what is unknown. */
     readFailed: query.isError,
+    /** The newest settings revision a save told this browser of. */
+    knownRevision: learned,
     /**
      * This profile has no agent VM: its agents run on the host. Unknown until the worker has
      * answered a status read, and then kept from the last answer.
