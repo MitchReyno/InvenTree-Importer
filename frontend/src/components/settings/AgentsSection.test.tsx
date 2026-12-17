@@ -1302,9 +1302,61 @@ describe('a credential a dialog checks waits in the page’s draft', () => {
 
     expect(await bar.findByText('Saved.')).toBeVisible()
     expect(row.queryByText('New key · unsaved')).not.toBeInTheDocument()
-    // The status is read afresh for the key now in use, without waiting for Reload.
+    // The status is read afresh at once, but shown only beside settings as new: after Reload.
+    await waitFor(() =>
+      expect(api.providerStatus).toHaveBeenLastCalledWith({ refresh: true, credentials: true }),
+    )
+    expectCard('Claude', 'Checking…')
+    api.settings.mockResolvedValue(withKeyMethod('8'))
+    fireEvent.click(bar.getByRole('button', { name: 'Reload' }))
     await waitFor(() => expectCard('Claude', 'Key saved'))
   })
+
+  test('a replayed save shows nothing of the key until its settings are read: pill and note agree', async () => {
+    const api = client()
+    api.providerStatus.mockResolvedValue(providerStatus({ credentials: versionsInUse('refused') }))
+    await renderAgents(api)
+    const row = credentialRow('Claude')
+    fireEvent.click(
+      within(screen.getByRole('group', { name: 'Claude' })).getByRole('button', {
+        name: 'API key',
+      }),
+    )
+    checks.push(held(1))
+    fireEvent.click(await row.findByRole('button', { name: 'Replace API key…' }))
+    await useKey(API_KEY)
+    api.saveSettings.mockRejectedValueOnce(new TypeError('network_failed'))
+    await saved(() => expect(api.saveSettings).toHaveBeenCalledTimes(1))
+    const bar = within(screen.getByRole('region', { name: 'Unsaved changes' }))
+    api.saveSettings.mockImplementationOnce(
+      async ({ save_id }) => ({ save_id, revision: '8', replayed: true }) as never,
+    )
+    // The receipt's status read lands before the read of the settings the save left.
+    const settingsRead = deferred<AgentSettingsDto>()
+    api.settings.mockReturnValueOnce(settingsRead.promise)
+    api.providerStatus.mockResolvedValue(
+      providerStatus({ credentials: versionsInUse('saved', '8') }),
+    )
+    fireEvent.click(await bar.findByRole('button', { name: 'Try again' }))
+    await waitFor(() =>
+      expect(api.providerStatus).toHaveBeenLastCalledWith({ refresh: true, credentials: true }),
+    )
+    await act(async () => {})
+
+    // As while the save is in flight: no "Key saved" beside a key still marked unsaved.
+    expectCard('Claude', 'Checking…')
+
+    await act(async () => settingsRead.resolve(withKeyMethod('8')))
+    await waitFor(() => expectCard('Claude', 'Key saved'))
+    expect(row.queryByText('New key · unsaved')).not.toBeInTheDocument()
+  })
+
+  /** The settings a save of the Claude key method leaves, at `revision`. */
+  function withKeyMethod(revision: string): AgentSettingsDto {
+    const claude = { ...initial.providers.claude, authentication: 'api_key' as const }
+
+    return { ...initial, providers: { ...initial.providers, claude }, revision }
+  }
 
   /** Opens the dialog that replaces the Claude key in use, with one check staged. */
   async function openKeyDialog(

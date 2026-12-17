@@ -200,10 +200,13 @@ export function useProviderStatus(client: StatusSource, settingsRevision?: strin
   const query = useQuery({
     queryKey,
     queryFn: () => {
-      // This read is asked under the revision needed as it starts, whatever started it.
-      askedFor.current = neededNow()
+      const asked = neededNow()
 
-      return readAndRecord()
+      // Once its own answer is the status, this read was asked under the revision needed as it
+      // started, whatever started it. A read discarded for a fresh read's answer was not.
+      return readAndRecord(undefined, () => {
+        askedFor.current = asked
+      })
     },
     retry: false,
     // A fresh read owns the status while it runs; plain polling resumes once it lands.
@@ -318,7 +321,7 @@ export function useProviderStatus(client: StatusSource, settingsRevision?: strin
    * may carry the run that fresh read replaced; an older fresh read leaves its outcome to the
    * newer.
    */
-  async function readAndRecord(freshAt?: number) {
+  async function readAndRecord(freshAt?: number, adopted?: () => void) {
     const freshBefore = latestFresh()
     const startedDuringFresh = freshOut() > 0
 
@@ -348,6 +351,7 @@ export function useProviderStatus(client: StatusSource, settingsRevision?: strin
         return freshAt === undefined ? asStanding({ read }) : read
       }
       settleBy(read)
+      adopted?.()
       return read
     } catch (error) {
       if (overtakenRead()) {
@@ -489,7 +493,11 @@ export function useProviderStatus(client: StatusSource, settingsRevision?: strin
   const stamp = query.isError ? undefined : held?.status.credentials?.settings_revision
   // The one freshness decision: the pill, the key and each credential's presence all follow it.
   const behind = stamp !== undefined && BigInt(stamp) < BigInt(needed)
-  const read = behind ? undefined : held
+  // The settings on screen are older than a save told of: nothing is shown beside them until
+  // they are read, so no part of a card runs ahead of another.
+  const settingsBehind =
+    settingsRevision !== undefined && BigInt(settingsRevision) < BigInt(learned)
+  const read = behind || settingsBehind ? undefined : held
   const freshIsOut = settling.freshOut > 0
   const plainIsOut = query.isFetching
   const { refetch } = query

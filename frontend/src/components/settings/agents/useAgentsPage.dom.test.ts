@@ -37,8 +37,8 @@ import { useAgentsPage } from './useAgentsPage'
  *    shows one pending, and the leave prompt names no other. Every pending change can be taken
  *    back with the page's other edits kept.
  * 8. No hold is released twice.
- * 9. A status counts only when it is at least as new as the settings the page knows of, which
- *    the page reports as it learns them: from a save's answer, and from a refusal for the
+ * 9. A status counts only when it and the settings shown are both at least as new as the newest
+ *    revision the page knows of, which the page reports as it learns them: from a save's answer, and from a refusal for the
  *    revision. With an older status, a failed read or none, the key's presence is unknown, its
  *    button waits and no removal is offered. A status new enough is shown as it is. Status reads
  *    are stamped when sent, and land late or fail.
@@ -163,9 +163,10 @@ async function run(seed: number, steps: number) {
    * the settings shown and every revision the page reported.
    */
   function statusCurrent() {
-    const needed = BigInt(shown.revision) > BigInt(raised) ? shown.revision : raised
+    // The settings shown must be as new as every revision reported, and the status as new as both.
+    const settingsCurrent = BigInt(shown.revision) >= BigInt(raised)
 
-    return landed !== undefined && BigInt(landed.revision) >= BigInt(needed)
+    return settingsCurrent && landed !== undefined && BigInt(landed.revision) >= BigInt(raised)
   }
 
   // The key change the unsettled save carries, as its request named it.
@@ -347,7 +348,10 @@ async function run(seed: number, steps: number) {
       refusedAt === '0' ? '0' : String(BigInt(refusedAt) + 1n),
     ]
     const known = told.reduce((most, one) => (BigInt(one) > BigInt(most) ? one : most))
-    if (landed !== undefined && BigInt(landed.revision) >= BigInt(known)) {
+    // The pair rule: the settings shown and the status are both as new as what is known.
+    const current =
+      shown.revision === known && landed !== undefined && BigInt(landed.revision) >= BigInt(known)
+    if (current && landed) {
       expect(view.inPlace, `differs from the status read; ${where}`).toBe(landed.key ? 'yes' : 'no')
     } else {
       reach.sawButtonWait = true

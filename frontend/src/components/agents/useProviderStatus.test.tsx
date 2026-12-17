@@ -617,6 +617,12 @@ test('a revision a save told of is needed too, and is kept while the section is 
   // The read that opening starts is asked under revision 8: no second one is sent for it.
   await waitFor(() => expect(providerStatus).toHaveBeenCalledTimes(2))
   next.resolve(statusWithVersions('saved', '8'))
+  await waitFor(() => expect(providerStatus).toHaveBeenCalledTimes(2))
+  await act(async () => {})
+  // The status is new enough now, but the settings on screen are not: the pair still waits.
+  expect(latest.current.inPlace.claude.api_key).toBeUndefined()
+  expect(latest.current.claude.pill.word).toBe('Checking…')
+  act(() => latest.settings('8'))
   await waitFor(() => expect(latest.current.inPlace.claude.api_key).toBe(true))
   expect(providerStatus).toHaveBeenCalledTimes(2)
 })
@@ -641,6 +647,7 @@ test('a read asked under the revision needed is not asked again, whatever its an
 })
 
 test('a read out when the revision rises is waited for, then read again once if it is older', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
   const out = deferred<ProviderStatusDto>()
   const providerStatus = vi
     .fn<(options?: { refresh?: boolean }) => Promise<ProviderStatusDto>>()
@@ -660,12 +667,41 @@ test('a read out when the revision rises is waited for, then read again once if 
   await waitFor(() => expect(providerStatus).toHaveBeenCalledTimes(2))
   await act(async () => latest.current.settingsAt('8'))
   // A replacing read would be sent within a few turns of the loop; none is.
-  await act(() => new Promise((resolve) => setTimeout(resolve, 25)))
+  await act(() => vi.advanceTimersByTimeAsync(25))
   expect(providerStatus).toHaveBeenCalledTimes(2)
 
   out.resolve(statusWithVersions('saved', '7'))
+  act(() => latest.settings('8'))
   await waitFor(() => expect(latest.current.inPlace.claude.api_key).toBe(true))
   expect(providerStatus).toHaveBeenCalledTimes(3)
+})
+
+test('a plain read discarded for a fresh read’s older answer does not count: the status is read again', async () => {
+  const fresh = deferred<ProviderStatusDto>()
+  const discarded = deferred<ProviderStatusDto>()
+  const providerStatus = vi
+    .fn<(options?: { refresh?: boolean }) => Promise<ProviderStatusDto>>()
+    .mockResolvedValueOnce(statusWithVersions('saved', '8'))
+    .mockReturnValueOnce(fresh.promise)
+    .mockReturnValueOnce(discarded.promise)
+    .mockResolvedValue(statusWithVersions('saved', '9'))
+  const { latest } = renderStatus(providerStatus, undefined, '8')
+  await waitFor(() => expect(latest.current.inPlace.claude.api_key).toBe(true))
+  // This tab's save of a credential starts a fresh read under revision 8, which stays out.
+  act(() => latest.current.credentialsSaved(['claude']))
+  await waitFor(() => expect(providerStatus).toHaveBeenCalledTimes(2))
+  // Another tab saves revision 9; the section is left and opened again over it.
+  act(() => latest.settings('9'))
+  act(() => latest.shown(false))
+  act(() => latest.shown(true))
+  await waitFor(() => expect(providerStatus).toHaveBeenCalledTimes(3))
+
+  // The fresh read answers under revision 8 and replaces the read that opening started.
+  await act(async () => fresh.resolve(statusWithVersions('saved', '8')))
+  discarded.resolve(statusWithVersions('saved', '9'))
+
+  await waitFor(() => expect(latest.current.inPlace.claude.api_key).toBe(true))
+  expect(providerStatus).toHaveBeenCalledTimes(4)
 })
 
 test('a failed read hands out nothing and says it failed', async () => {
@@ -693,6 +729,7 @@ test('no plain read is asked for while a fresh read that will answer is out', as
   act(() => {
     latest.current.settingsAt('8')
     latest.current.credentialsSaved(['claude'])
+    latest.settings('8')
   })
   await waitFor(() => expect(providerStatus).toHaveBeenCalledTimes(2))
   expect(providerStatus).toHaveBeenLastCalledWith({ refresh: true, credentials: true })
