@@ -338,6 +338,7 @@ describe('provider-status-channel', () => {
   test('an early-firing clock rearms and accepts a reply arriving just before the deadline', async (t) => {
     let now = 0
     let wall = 1_700_000_000_000
+    const delays: number[] = []
     const pending: { id: number; fire: () => void }[] = []
     let nextId = 1
     useClock(t, {
@@ -345,7 +346,8 @@ describe('provider-status-channel', () => {
       now: () => now,
       epochMs: () => wall,
       wallNow: () => new Date(wall),
-      after(_ms, fire) {
+      after(ms, fire) {
+        delays.push(ms)
         const id = nextId++
         pending.push({ id, fire })
         return () => {
@@ -385,6 +387,8 @@ describe('provider-status-channel', () => {
       payload: signedReply(requestId, expectedDisplayStatus),
     })
     assert.deepEqual(await waiting, expectedDisplayStatus)
+    // Initial arm rounds 100.3 -> 101, rearm rounds 0.8 -> 1, cleanup rounds 0.5 -> 1.
+    assert.deepEqual(delays.slice(0, 2), [101, 1])
     assert.equal(pending.length, 0)
   })
 
@@ -674,5 +678,110 @@ describe('provider-status-channel', () => {
     })
     manual.advance(1)
     assert.equal(await late, undefined)
+  })
+
+  test('exchange preserves a timely reply delivered while pg_notify is still pending', async (t) => {
+    const manual = manualClock(1_700_000_000_000)
+    useClock(t, manual.clock)
+
+    // Case 1: pg_notify settles in time after the reply notification arrives.
+    const notifyGate1 = deferred<{ rows: unknown[] }>()
+    const released1: (boolean | undefined)[] = []
+    let requestId1: string | undefined
+    const client1 = Object.assign(new EventEmitter(), {
+      query: (sql: string, params?: string[]) => {
+        if (sql.includes('pg_notify') && params) {
+          requestId1 = (JSON.parse(params[1].slice(65)) as { id: string }).id
+          return notifyGate1.promise
+        }
+        return Promise.resolve({ rows: [] })
+      },
+      release: (destroy?: boolean) => {
+        released1.push(destroy)
+      },
+    })
+    const waiting1 = requestProviderStatus(
+      { connect: () => Promise.resolve(client1) } as unknown as Pool,
+      binding,
+      500,
+    )
+    await flushMicrotasks()
+    assert.ok(requestId1)
+    client1.emit('notification', {
+      channel: STATUS_REPLY_CHANNEL,
+      payload: signedReply(requestId1, expectedDisplayStatus),
+    })
+    await flushMicrotasks()
+    notifyGate1.resolve({ rows: [] })
+    assert.deepEqual(await waiting1, expectedDisplayStatus)
+    assert.deepEqual(released1, [undefined])
+
+    // Case 2: pg_notify stalls past deadline after a timely reply -> reply preserved, connection discarded.
+    const released2: (boolean | undefined)[] = []
+    let requestId2: string | undefined
+    const client2 = Object.assign(new EventEmitter(), {
+      query: (sql: string, params?: string[]) => {
+        if (sql.includes('pg_notify') && params) {
+          requestId2 = (JSON.parse(params[1].slice(65)) as { id: string }).id
+          return new Promise(() => {})
+        }
+        return Promise.resolve({ rows: [] })
+      },
+      release: (destroy?: boolean) => {
+        released2.push(destroy)
+      },
+    })
+    const waiting2 = requestProviderStatus(
+      { connect: () => Promise.resolve(client2) } as unknown as Pool,
+      binding,
+      500,
+    )
+    await flushMicrotasks()
+    assert.ok(requestId2)
+    client2.emit('notification', {
+      channel: STATUS_REPLY_CHANNEL,
+      payload: signedReply(requestId2, expectedDisplayStatus),
+    })
+    await flushMicrotasks()
+    manual.advance(500)
+    assert.deepEqual(await waiting2, expectedDisplayStatus)
+    assert.deepEqual(released2, [true])
+  })
+
+  test('exchange discards connection when UNLISTEN settles after stepNow crosses cleanup deadline', async (t) => {
+    const manual = manualClock(1_700_000_000_000)
+    useClock(t, manual.clock)
+    const unlistenGate = deferred<{ rows: unknown[] }>()
+    const released: (boolean | undefined)[] = []
+    let requestId: string | undefined
+    const client = Object.assign(new EventEmitter(), {
+      query: (sql: string, params?: string[]) => {
+        if (sql.includes('UNLISTEN')) {
+          return unlistenGate.promise
+        }
+        if (sql.includes('pg_notify') && params) {
+          requestId = (JSON.parse(params[1].slice(65)) as { id: string }).id
+        }
+        return Promise.resolve({ rows: [] })
+      },
+      release: (destroy?: boolean) => {
+        released.push(destroy)
+      },
+    })
+    const pool = { connect: () => Promise.resolve(client) } as unknown as Pool
+
+    const waiting = requestProviderStatus(pool, binding, 1000)
+    await flushMicrotasks()
+    assert.ok(requestId)
+    client.emit('notification', {
+      channel: STATUS_REPLY_CHANNEL,
+      payload: signedReply(requestId, expectedDisplayStatus),
+    })
+    await flushMicrotasks()
+    // Cross the 250 ms cleanup deadline without firing the timer, then resolve UNLISTEN.
+    manual.stepNow(300)
+    unlistenGate.resolve({ rows: [] })
+    assert.deepEqual(await waiting, expectedDisplayStatus)
+    assert.deepEqual(released, [true])
   })
 })

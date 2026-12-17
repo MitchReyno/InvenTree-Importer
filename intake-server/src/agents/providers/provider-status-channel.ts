@@ -282,21 +282,25 @@ export function armDeadline(deadline: number, onExpire: () => void, unref = fals
   }
 }
 
-/** Whether `query` succeeds within `ms`. */
-async function settlesWithin(query: Promise<unknown>, ms: number) {
-  const deadline = clock.now() + ms
+/** Whether `query` succeeds before monotonic `deadline`. */
+async function settlesWithin(query: Promise<unknown>, deadline: number) {
+  if (clock.now() >= deadline) {
+    query.catch(() => {})
+    return false
+  }
   let cancelTimer: (() => void) | undefined
   const late = new Promise<boolean>((resolve) => {
     cancelTimer = armDeadline(deadline, () => resolve(false), false)
   })
   try {
-    return await Promise.race([
+    const settled = await Promise.race([
       query.then(
         () => true,
         () => false,
       ),
       late,
     ])
+    return settled && clock.now() < deadline
   } finally {
     cancelTimer?.()
   }
@@ -378,19 +382,26 @@ async function exchange(
   }
 
   // A checked-out client has no pool listener, so a lost connection must be caught here.
+  let failConnection!: () => void
+  const connectionLost = new Promise<undefined>((resolve) => {
+    failConnection = () => resolve(undefined)
+  })
+
   const lost = () => {
     healthy = false
+    failConnection()
     answer(undefined)
   }
 
   client.on('notification', receive)
   client.on('error', lost)
-  const ended = Promise.race([answered, abortedAt(deadline)])
+  const stopped = Promise.race([abortedAt(deadline), connectionLost])
+  const ended = Promise.race([answered, stopped])
 
-  /** A query that outlives the deadline leaves the connection in an unknown state. */
+  /** A query that outlives the deadline or a lost connection leaves the connection unknown. */
   const within = async (query: Promise<unknown>) => {
     query.catch(() => {})
-    const done = await Promise.race([query.then(() => true), ended.then(() => false)])
+    const done = await Promise.race([query.then(() => true), stopped.then(() => false)])
     if (!done) {
       healthy = false
     }
@@ -417,7 +428,7 @@ async function exchange(
       sign(binding, 'request', request),
     ])
     if (!(await within(sending))) {
-      return undefined
+      return received
     }
     if (received !== undefined) {
       return received
@@ -428,14 +439,17 @@ async function exchange(
     return await ended
   } catch {
     healthy = false
-    return undefined
+    return received
   } finally {
     client.off('notification', receive)
     // Cleanup stays inside the same budget; past it the connection is closed instead.
-    const left = localDeadline - clock.now()
-    if (healthy && left > 0) {
-      const cleanupMs = Math.min(CLEANUP_MS, left)
-      healthy = await settlesWithin(client.query(`UNLISTEN ${STATUS_REPLY_CHANNEL}`), cleanupMs)
+    const now = clock.now()
+    const cleanupDeadline = Math.min(localDeadline, now + CLEANUP_MS)
+    if (healthy && now < cleanupDeadline) {
+      healthy = await settlesWithin(
+        client.query(`UNLISTEN ${STATUS_REPLY_CHANNEL}`),
+        cleanupDeadline,
+      )
     } else {
       healthy = false
     }
