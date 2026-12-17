@@ -320,6 +320,8 @@ None yet.
   - Siblings: `collect` passes its options to every level, so no level keeps a merged report after a failed download.
   - Tried on the real reports: `--download failure` leaves no `coverage/<suite>/<level>/lcov.info` at all, writes ten `false` verdicts and exits 1; a run with the download succeeded writes all ten again. A report ending in `FN:1,end_of_record` is cut short.
 
+- **2026-12-17T20:16+11:00, confirmation pass (GPT-6.2 Sol, `f41f763b7`), on the round 3 fixes only.** Nothing blocking. Each of the three fixes was found correct and complete, with the merged report's readers checked. One wording note, folded in: the guide now says the gathered artifact may still hold the parts that arrived from a failed download.
+
 ## Open items
 
 - The drafted core-flow list in the design is for the owner to edit before task 5.
