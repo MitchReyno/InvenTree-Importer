@@ -3059,6 +3059,10 @@ The reviewer found no ordinary keyboard or pointer sequence that chooses a model
 
 The commit after the reviewed one adds only these notes and the `TODO(#n)` comments; `git diff 114c62d74 HEAD` shows no code change.
 
+## 2026-12-18 — PR-D2b5: CI's frontend job and the time zone
+
+The first full CI run (on `1ed930481`) failed four `ModelPicker` tests. Their expected footer text lowered only "Today", and the fixture's read time carries its own offset, so in CI's UTC it falls on yesterday. The test now uses the code's `inSentence`. Run locally under UTC, Australia/Sydney and America/Los_Angeles: 406 tests pass in each. Test file only; the code the reviewer read in round 6 is unchanged.
+
 ## Open items
 
 - \#1008 — a status stamped above the settings on screen is shown beside them (two tabs). Medium.

@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { StrictMode, useState } from 'react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { BUILT_IN_MODEL_CATALOG, type AgentModelCatalogDto } from '@invimport/contracts'
-import { catalogViews, type CatalogReads } from '#/agents/model-catalog'
+import { catalogViews, inSentence, type CatalogReads } from '#/agents/model-catalog'
 import { eventTimeText } from '#/components/ui'
 import {
   builtinCatalog,
@@ -63,7 +63,8 @@ function picker(
 const optionNames = () => screen.getAllByRole('option').map((option) => option.textContent)
 
 /** The footer of a list read at the fixtures' `READ_AT`, as `NOW` shows it. */
-const READ_AGAIN = `Read ${eventTimeText(READ_AT, NOW.getTime())!.replace('Today', 'today')} · Read again`
+// `READ_AT` has its own offset, so which day it falls on depends on the machine's time zone.
+const READ_AGAIN = `Read ${inSentence(eventTimeText(READ_AT, NOW.getTime())!)} · Read again`
 
 const claudeOnly = {
   label: 'Default model',
