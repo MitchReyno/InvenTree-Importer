@@ -9,6 +9,9 @@ import { promisify } from 'node:util'
 import type { Worker } from 'node:worker_threads'
 import { claudeTokenReader } from './claude-token-reader.ts'
 import { FIXTURES, PACKAGE_ROOT } from '#test/support/paths.ts'
+import { useSystemClock } from '#test/support/clocks.ts'
+
+useSystemClock()
 
 describe('claude-token-reader', () => {
   const TOKEN = 'sk-ant-oat01-storeReaderCanary0123456789'

@@ -1,7 +1,7 @@
 import { captureLogs } from '#test/support/logs.ts'
 import { systemClock } from '#/time/clock.ts'
-import { useSystemClock, useClock } from '#test/support/clocks.ts'
-import { assert, expect, test, describe, vi } from 'vitest'
+import { manualClock, useSystemClock, useClock } from '#test/support/clocks.ts'
+import { assert, expect, test, describe } from 'vitest'
 import { testCleanup, type TestHooks } from '@invimport/test-kit'
 import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -356,8 +356,8 @@ describe('shared-vm-provider-status', () => {
 
   test('a Codex status read never cancels, completes or changes a sign-in', async (t) => {
     const store = signins(await scratch(t, 'codex-status-read-'))
-    const when = Date.now()
-    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'], now: when })
+    const time = manualClock(1_000, 1_767_225_600_000)
+    useClock(t, time.clock)
     const methods: string[] = []
     const homes: string[] = []
     let connected = false
@@ -390,8 +390,8 @@ describe('shared-vm-provider-status', () => {
     assert.deepEqual(await account.readStatus(true), { ...now, state: 'signing_in' as const })
     assert.strictEqual(methods.length, 0)
 
-    // Expired but not yet cancelled: still read as signing in, and left as it is.
-    vi.setSystemTime(when + 16 * 60_000)
+    // Expired by wall time without advancing the poll timer: still read as signing in, untouched.
+    time.stepWall(16 * 60_000)
     rpc.completion = { loginId, success: true }
     connected = true
     assert.strictEqual((await account.readStatus()).state, 'signing_in')

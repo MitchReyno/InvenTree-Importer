@@ -3,7 +3,7 @@
 // Any role on the database can see these messages, so they carry only display states, and a MAC
 // over each one keeps other roles from asking or answering.
 import { isVersionId } from '#/agents/shared-vm/lane-binding.ts'
-import { clock, sleep } from '#/time/clock.ts'
+import { armDeadline, clock, sleep } from '#/time/clock.ts'
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto'
 import type { Notification, Pool, PoolClient } from 'pg'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
@@ -244,41 +244,6 @@ export function displayStatuses(statuses: BridgeProviderStatuses): DisplayProvid
         return { claude, codex: statuses.codex, hostKeys: { claude: hasClaude, codex: hasCodex } }
       }
       return { claude, codex: statuses.codex }
-  }
-}
-
-/**
- * Fires `onExpire` once `clock.now() >= deadline`, rounding waits up with `Math.ceil` and
- * rearming if a timer fires early. Returns a cancel function.
- */
-export function armDeadline(deadline: number, onExpire: () => void, unref = false) {
-  let cancel: (() => void) | undefined
-  let cancelled = false
-
-  const schedule = () => {
-    if (cancelled) {
-      return
-    }
-    const remaining = deadline - clock.now()
-    if (remaining <= 0) {
-      onExpire()
-      return
-    }
-    cancel = clock.after(
-      Math.ceil(remaining),
-      () => {
-        cancel = undefined
-        schedule()
-      },
-      { unref },
-    )
-  }
-
-  schedule()
-  return () => {
-    cancelled = true
-    cancel?.()
-    cancel = undefined
   }
 }
 
@@ -538,7 +503,11 @@ export type ChannelHandler = (payload: string | undefined) => void
 export function serveProviderStatusRequests(
   pool: Pool,
   binding: Binding,
-  read: (budgetMs: number, refresh: boolean) => Promise<BridgeProviderStatuses>,
+  read: (
+    budgetMs: number,
+    refresh: boolean,
+    workDeadline?: number,
+  ) => Promise<BridgeProviderStatuses>,
   channels: Readonly<Record<string, ChannelHandler>> = {},
 ) {
   // Channel names go into `LISTEN` as identifiers, so only plain names are accepted.
@@ -551,14 +520,14 @@ export function serveProviderStatusRequests(
   // Plain reads in flight, shared; a Check again is never shared.
   const current = new Map<false, Promise<BridgeProviderStatuses>>()
 
-  const shared = (budgetMs: number, refresh: boolean) => {
+  const shared = (budgetMs: number, refresh: boolean, workDeadline: number) => {
     // Check again never joins a read in flight, which may predate a sign-in change.
     if (refresh) {
-      return read(budgetMs, true)
+      return read(budgetMs, true, workDeadline)
     }
     let reading = current.get(false)
     if (!reading) {
-      reading = read(budgetMs, false).finally(() => current.delete(false))
+      reading = read(budgetMs, false, workDeadline).finally(() => current.delete(false))
       // A shorter waiter may stop awaiting before `reading` settles; prevent unhandled rejections.
       void reading.catch(() => {})
       current.set(false, reading)
@@ -575,7 +544,7 @@ export function serveProviderStatusRequests(
     if (budgetMs < 1) {
       return
     }
-    const reading = shared(budgetMs, request.refresh === true)
+    const reading = shared(budgetMs, request.refresh === true, workDeadline)
     const workExpired = new AbortController()
     const cancelWork = armDeadline(workDeadline, () => workExpired.abort(), false)
     let rawStatus: BridgeProviderStatuses | undefined

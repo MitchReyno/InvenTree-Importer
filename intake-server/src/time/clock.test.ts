@@ -3,6 +3,7 @@ import { testCleanup } from '@invimport/test-kit'
 import { manualClock } from '#test/support/clocks.ts'
 
 import {
+  armDeadline,
   clock,
   every,
   installClock,
@@ -355,6 +356,45 @@ describe('clock', () => {
       assert.strictEqual(throwingTicks, 2)
       stopThrowing()
       assert.strictEqual(fake.pending(), 0)
+    })
+
+    it('armDeadline rounds the wait up, rearms when a timer fires early, and cancels', (t) => {
+      let now = 0
+      const timers: { ms: number; unref: boolean; fire: () => void; live: boolean }[] = []
+      testCleanup(t).after(
+        installClock({
+          now: () => now,
+          wallNow: () => new Date(0),
+          epochMs: () => 0,
+          after(ms, fire, options) {
+            const timer = { ms, unref: Boolean(options?.unref), fire, live: true }
+            timers.push(timer)
+            return () => (timer.live = false)
+          },
+        }),
+      )
+      let fired = 0
+
+      armDeadline(10.4, () => (fired += 1), true)
+      assert.deepEqual({ ms: timers[0].ms, unref: timers[0].unref }, { ms: 11, unref: true })
+      // The timer fires with the clock still short of the deadline.
+      now = 10
+      timers[0].fire()
+      assert.strictEqual(fired, 0)
+      assert.deepEqual({ ms: timers[1].ms, unref: timers[1].unref }, { ms: 1, unref: true })
+      now = 10.4
+      timers[1].fire()
+      assert.strictEqual(fired, 1)
+      assert.strictEqual(timers.length, 2)
+
+      const cancel = armDeadline(now + 5, () => (fired += 1), false)
+      assert.deepEqual({ ms: timers[2].ms, unref: timers[2].unref }, { ms: 5, unref: false })
+      cancel()
+      assert.strictEqual(timers[2].live, false)
+
+      armDeadline(now, () => (fired += 1), false)
+      assert.strictEqual(fired, 2, 'a passed deadline fires at once')
+      assert.strictEqual(timers.length, 3)
     })
 
     it('timeoutSignal fires TimeoutError, defaults unref true, and clears timer on cancel or parent abort', (t) => {

@@ -101,6 +101,17 @@ export type RawOutputRoute =
     }
   | { kind: 'withheld' }
 
+/**
+ * A turn's raw-output capture cutoff on the local process's monotonic `clock.now()` origin.
+ * Branded so wall-clock epoch values and unanchored durations cannot be passed by accident.
+ */
+export type RawOutputCutoff = number & { readonly __brand: 'RawOutputCutoff' }
+
+/** Creates a local monotonic `RawOutputCutoff` from a `clock.now()` reading plus a duration. */
+export function rawOutputCutoff(atMonotonicMs: number): RawOutputCutoff {
+  return atMonotonicMs as RawOutputCutoff
+}
+
 export interface RawOutputRecorderOptions {
   provider: RawOutputProvider
   route: RawOutputRoute
@@ -109,7 +120,7 @@ export interface RawOutputRecorderOptions {
   /** Home directories, each shown as `~`: the CLI's and the runtime's own. */
   homes?: readonly string[]
   /** The turn's capture cutoff, a `clock.now()` reading; output after it is counted, not kept. */
-  cutoff?: number
+  cutoff?: RawOutputCutoff
 }
 
 type StdoutEntry =
@@ -480,7 +491,10 @@ export class RawOutputRecorder implements ChildOutputTap {
    * never started, the capture cutoff passes, or `stop` aborts. Bounded by the work budget and
    * the 500 ms backstop, past which the rest is size markers and the record is incomplete.
    */
-  async finalize(stop: AbortSignal, cutoff: number): Promise<RawOutputCaptureDto | undefined> {
+  async finalize(
+    stop: AbortSignal,
+    cutoff: RawOutputCutoff,
+  ): Promise<RawOutputCaptureDto | undefined> {
     const started = clock.now()
 
     const lost = () => stop.aborted || clock.now() >= cutoff
@@ -584,7 +598,7 @@ export class RawOutputRecorder implements ChildOutputTap {
    * record.
    * TODO(#720): the mounted version never changes, so a token saved during the turn is not learned.
    */
-  private async learnFinalToken(started: number, stop: AbortSignal, cutoff: number) {
+  private async learnFinalToken(started: number, stop: AbortSignal, cutoff: RawOutputCutoff) {
     const route = this.options.route
     if (route.kind !== 'claude_vm_subscription') {
       return false
@@ -846,7 +860,7 @@ export class RawOutputRecorder implements ChildOutputTap {
 export interface RawOutputSource {
   readonly provider: RawOutputProvider
   /** The finished record, or undefined once it is lost; never rejects past `stop` or `cutoff`. */
-  finalize(stop: AbortSignal, cutoff: number): Promise<RawOutputCaptureDto | undefined>
+  finalize(stop: AbortSignal, cutoff: RawOutputCutoff): Promise<RawOutputCaptureDto | undefined>
 }
 
 export class RawOutputSink {
@@ -859,7 +873,7 @@ export class RawOutputSink {
 
   constructor(
     /** The capture cutoff, a `clock.now()` reading: the turn's deadline minus 2 s. */
-    readonly cutoff: number,
+    readonly cutoff: RawOutputCutoff,
   ) {}
 
   /** Aborts when the capture is discarded, as at the worker's shutdown. */

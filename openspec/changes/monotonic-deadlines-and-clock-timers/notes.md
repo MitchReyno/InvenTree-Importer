@@ -435,3 +435,90 @@ Codex confirmed the round 3 fix: the fake guest makes its close promise before e
 - **No blocking finding.** Codex traced every fast-clock case: no scaled fixture exchange has under about 10 s of real time.
 - **Minor (fixed) — the verification entries did not name the commit each ran on.** Each now names its SHA, and five consecutive runs were made on `c851acc16`: 65 of 65, 198–201 s per run.
 - The loop stops here.
+
+## PR-E implementation notes
+
+### Departures from the plan
+
+- **PR-E lands after PR-F.** Mitch asked for the speedups first, so PR-F ([#992](https://github.com/MitchReyno/InvenTree-Importer/pull/992)) merged first, and this branch merged `main` in `6142f2fa1`.
+- **Combined timing misses the under-a-minute target.** With the coordinator's budgets on the clock, PR-F's files take 40 s (`concurrent-relay-turns`, 71 s before) and 137 s (`stale-slots`, 201 s before) locally: 177 s together against a 569 s baseline.
+  - `stale-slots` is limited by the 3× cap that PR-F's round 5 kept for real-time exchange headroom, and by its system-clock shutdown case.
+  - Filed as #1001 (Testing, Low), since speed issues do not block.
+- **`AgentChild.close()` loses its load-time `delay` binding.** The reap loop now uses the clock's `sleep`, which schedules with the global `setTimeout`. A test that fakes `setTimeout` while closing a child would now stall the reap. No test does: `child.lifecycle` restores real timers before each `close()`, and the drain cases fake only the drain timer.
+- **6.6 (real-VM smoke run):** see the PR body.
+
+### PR-E pre-review impact check & adversarial pass
+
+- **Readers and siblings.**
+  - `RawOutputCutoff` is now required by every reader of the capture cutoff: the sink, the recorder, `sessionRawOutputRecorder`, `turnRecorder`, the trailer source and wait, `remainingMs` and `receivedCutoff`. The typecheck refuses a plain number.
+  - The worker passes `workDeadline` to both bridge calls.
+  - `LaneOffers.holdUntil` is read only by `next()`. It starts `undefined`, because a monotonic reading can be below the old `0` default.
+  - In `coordinator.ts`, `lane-offers.ts`, `turns/*.ts`, `tool-client.ts` and `raw-output-trailer.ts`, the only wall-clock reads left are the status view's age (`bridgeStatus(…, clock.epochMs())`) and `checked_at`.
+- **Timers, one by one:**
+  - Each `clearTimeout` became the cancel returned by `clock.after` or `timeoutSignal`, with the same ref or unref. The unref'd ones are the drain wake, the trailer expiry, the startup hold bound, the token reader, the started-idle close, the release hold, the status cleanup and every `timeoutSignal`.
+  - The login poll uses `every`, which handles a stop made inside its own tick: a cancel that abandons the login stops the poll there.
+  - `timeoutSignal.cancel()` only clears the timer. Every path that cancels it has either already settled its read or has an already-aborted signal.
+- **Coordinator outcomes (6.3):**
+  - Credential commands return `service_unavailable` when they expire before the send starts. After delivery has been attempted, they return `timeout` or `lost`.
+  - Every early return after a peer is taken puts the peer back and decrements its borrow count exactly once.
+  - `beginObservation` only takes an order number, so skipping its callback leaves nothing behind.
+  - `armDeadline` fires synchronously when already past. Each caller checks the deadline first or only aborts or resolves in its callback.
+  - `sharedRead` bounds each caller by its own `endsAt` without cancelling the shared read. A later caller with a longer budget still receives the first caller's result. That predates this change.
+- **Event order.** Ordering cases are covered by `coordinator.deadlines.functional.test.ts` with `stepNow()`: between the channel's calculation and bridge entry, during peer acquisition, during a deferred socket write, and after the send.
+- **Mutations, each restored from a backup:**
+  - `close()` deadline and force point moved back onto `epochMs`: `reap force-kill point and final deadline ignore forward and backward wall-clock jumps` fails.
+  - `within_ms` changed from `Math.floor` to `Math.round` at both senders: the round-down test fails.
+
+### PR-E verification (on `eca18c7a2`, before merging PR-F)
+
+- `node intake-server/scripts/build-guest.cjs`: exit 0.
+
+- Unit (`property`, `raw-output`, `codex-login`, `shared-vm-startup`): 4 files, 140 of 140.
+
+- Database and process files: all pass in 55 s.
+
+  | File                          | Cases |
+  | ----------------------------- | ----- |
+  | `child-differential`          | 7     |
+  | `child.lifecycle`             | 37    |
+  | `capture`                     | 35    |
+  | `shared-vm-provider-status`   | 30    |
+  | `shared-vm-raw-output`        | 31    |
+  | `coordinator.deadlines`       | 4     |
+  | `reads.service` (integration) | 17    |
+
+- `main`'s `concurrent-relay-turns` (287 s) and `stale-slots` (277 s) pass on this code.
+
+- `pnpm typecheck:intake`, `pnpm lint:readability`, `pnpm lint:tests`, `pnpm format:check`, and `pnpm test:tooling` (56 of 56) passed.
+
+### 2026-12-17 — PR-E Review Round 1 (Codex `gpt-6.2-sol`, reviewed `ec6b3e23b`)
+
+- **Important (fixed) — the new deadline test inferred two events from wall-clock sleeps.** `connectServicePeer` slept 25 ms to infer admission. On a loaded runner, the coordinator could start its manual-clock peer poll first, and the test then waited for a frame forever. It now waits, with `test-kit`'s `until` as a wall-clock watchdog, for the coordinator to store the peer's `Frames` in its peer map. The deferred-write case waits for its spy to take the write instead of sleeping 10 ms. The two remaining 25 ms waits come before asserting that no frame arrived, so they cannot hang. The file passed three times, 4 of 4 each.
+- **Three findings left in code that predates PR-E.** Each was filed as a known issue (Bug, Low) with `TODO(#n)` at its sites. This PR changed only which clock these sites read, not the order of their checks.
+  - **#998** (Effort S): the channel drops a request with under 1 ms of work budget and sends no reply, so the API reports `credential_outcome_unknown`.
+  - **#999** (Effort M): the default observation, the version lookup and a refresh read are not bounded by the caller's deadline.
+  - **#1000** (Effort S): turn acquisition takes a peer, and the guest's removal proof sends a record, after the deadline has passed.
+- **Impact check:** the test change touches only its own file; `until` is `test-kit`'s existing helper. The TODOs are comments only. `pnpm test:known-issues` will check them against the live issues in CI.
+
+### 2026-12-17 — PR-E Review Round 2 (Codex `gpt-6.2-sol`, reviewed `0caabd5f6`)
+
+- **Important (fixed) — `claude-token-reader.functional.test.ts` installed no clock.** The reader now arms its timeout with `clock.after`, so every run of that file failed with `clock_not_installed`. The file now calls `useSystemClock()`.
+  - Sibling search: every test file that installs no clock and imports a converted module directly. This file was the only match.
+  - Wider check: every unit file that imports a converted module directly (17 files, 308 of 308), and 25 shared-VM, credential and child functional or integration files not run before. All pass, with one skip that was already there.
+  - The processing and session integration files that reach these modules are left to CI's full tiers.
+- **Minor (fixed) — the deadline test's Codex status request had `dispatch_key: null`.** It now carries a fixed key, as `pollCodexSignIn` sends one with every poll. The file passed, 4 of 4.
+
+### 2026-12-17 — PR-E Review Round 3 (Codex `gpt-6.2-sol`, reviewed `8e66d4438`)
+
+- **Important (fixed) — the drain-close test could hang.** It advanced the fake timer once and then awaited `child.close()`. The descendant can close its inherited pipes before it is reaped, and the reap loop then sleeps another 20 ms tick that nothing advanced. The test now advances a tick at a time, under the existing 3 s watchdog, until `close()` settles. `child.lifecycle` passed three times, 37 of 37 each. The other `advanceTimersByTime` sites switch back to real timers before `close()`, so they do not share the hang.
+- **Minor (fixed) — the bridge and the channel each had their own `armDeadline`.** It now lives once in `time/clock.ts`, with `unref` a required argument. Every caller already passed it explicitly: true in the coordinator, false in both channels. `clock.test.ts` covers rounding up, rearming on an early fire, cancelling and an already-passed deadline. The guest bundle builds.
+- **Minor (fixed) — the catalogue fixture answered with `raw: []`.** The guest always sends at least one page. The fixture now sends one valid models page and cites `answerRequest`.
+- **Verification:** the clock, provider-status channel and credential channel unit files pass (54 of 54). So do `coordinator.deadlines`, `shared-vm-provider-status`, `shared-vm-credential-command`, `model-catalog`, `provider-status.service` and `credential-commands.service`.
+
+### 2026-12-17 — PR-E Review Round 4 (Codex `gpt-6.2-sol`, reviewed `9ef3ef5ee`)
+
+- **No blocking finding.** The round checked how production entry points, test helpers and spawned fixtures install the clock, and found no other gap.
+- **Three minors, filed as Low known issues:**
+  - **#1002** (Bug, Effort S): a credential command cancelled by shutdown before any guest write answers `timeout`, which reads as an unknown outcome. The order of these checks predates PR-E. `TODO(#1002)` marks the site.
+  - **#1003** (Testing, Effort S): two of PR-E's tests would miss the defect they cover. The fractional reap test would pass with a floored deadline, and the exhausted-budget test covers only the status sender, not a late catalogue frame. Neither gap hides a present defect, so under the weak-test rule they do not block.
+- **Task 6.6:** I asked Mitch on 2026-12-17 whether to run the real-VM smoke test through bench-agent-m1-local's turn keeper. There was no answer before merge, so it was not run. The PR body records this.

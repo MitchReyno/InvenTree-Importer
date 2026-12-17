@@ -24,7 +24,7 @@ import {
   trailerSource,
   type TrailerDrop,
 } from '#/agents/shared-vm/raw-output-trailer.ts'
-import { RawOutputSink } from '#/agents/raw-output/raw-output.ts'
+import { rawOutputCutoff, RawOutputSink } from '#/agents/raw-output/raw-output.ts'
 import { serveGuestTurn } from './turns/guest-turn.ts'
 import { isolatedToolTurnAt } from '#/agents/shared-vm/tool-client.ts'
 import { serveWorkerTurn } from './turns/worker-turn.ts'
@@ -202,7 +202,7 @@ describe('shared-vm-raw-output', () => {
       socket: reader,
       route: claude,
       hop: 'final',
-      cutoff: performance.now() + 10_000,
+      cutoff: rawOutputCutoff(performance.now() + 10_000),
     })
     assert.deepEqual(record, capture())
     await closes(reader)
@@ -238,7 +238,7 @@ describe('shared-vm-raw-output', () => {
       socket: reader,
       route: claude,
       hop: 'final',
-      cutoff: started + RAW_OUTPUT_TRAILER_WAIT_MS,
+      cutoff: rawOutputCutoff(started + RAW_OUTPUT_TRAILER_WAIT_MS),
     })
     assert.deepEqual(read, record)
   })
@@ -258,7 +258,7 @@ describe('shared-vm-raw-output', () => {
         socket: reader,
         route: claude,
         hop: 'final',
-        cutoff: performance.now() + 10_000,
+        cutoff: rawOutputCutoff(performance.now() + 10_000),
       })
       assert.deepEqual(read, record)
     }
@@ -301,7 +301,7 @@ describe('shared-vm-raw-output', () => {
         socket: reader,
         route: claude,
         hop: 'final',
-        cutoff: started + 10_000,
+        cutoff: rawOutputCutoff(started + 10_000),
         signal: abort?.signal,
         waitMs: 300,
       })
@@ -329,7 +329,7 @@ describe('shared-vm-raw-output', () => {
           socket: reader,
           route: claude,
           hop: 'final',
-          cutoff: performance.now() - 1,
+          cutoff: rawOutputCutoff(performance.now() - 1),
         }),
         undefined,
       )
@@ -354,7 +354,7 @@ describe('shared-vm-raw-output', () => {
           socket: reader,
           route: claude,
           hop: 'final',
-          cutoff: 60_000,
+          cutoff: rawOutputCutoff(60_000),
         }),
         undefined,
       )
@@ -386,7 +386,7 @@ describe('shared-vm-raw-output', () => {
           socket: reader,
           route,
           hop: 'final',
-          cutoff: 60_000,
+          cutoff: rawOutputCutoff(60_000),
         }),
         undefined,
       )
@@ -471,7 +471,7 @@ describe('shared-vm-raw-output', () => {
         'claude',
         workerSends,
       )
-      const sink = new RawOutputSink(performance.now() + 10_000)
+      const sink = new RawOutputSink(rawOutputCutoff(performance.now() + 10_000))
       const ended = await isolatedToolTurnAt(worker.socketPath, worker.credential)(
         {
           manifest: guestManifest('shared-vm-agent/3', 'claude'),
@@ -563,7 +563,7 @@ describe('shared-vm-raw-output', () => {
       ['not offered', false, false],
     ] as const) {
       const peerOffer = await fixture.guest(false, 'claude', offers ? { raw_output: true } : {})
-      const sink = new RawOutputSink(performance.now() + 10_000)
+      const sink = new RawOutputSink(rawOutputCutoff(performance.now() + 10_000))
       const running = fixture.bridge
         .driver(coordinatorTurn, { ...coordinatorContext('claude'), rawOutput: sink })
         .then(
@@ -593,7 +593,7 @@ describe('shared-vm-raw-output', () => {
   test("the runner's routine abort after the result leaves the trailer to arrive", async (t) => {
     const fixture = await bridgeFixture(t)
     const peerOffer = await fixture.guest(false, 'claude', { raw_output: true })
-    const sink = new RawOutputSink(performance.now() + 10_000)
+    const sink = new RawOutputSink(rawOutputCutoff(performance.now() + 10_000))
     const control = new AbortController()
     const running = fixture.bridge.driver(coordinatorTurn, {
       ...coordinatorContext('claude'),
@@ -613,7 +613,7 @@ describe('shared-vm-raw-output', () => {
   test('the cutoff is the time left when the command is sent, after the child is recorded', async (t) => {
     const fixture = await bridgeFixture(t)
     const peerOffer = await fixture.guest(false, 'claude', { raw_output: true })
-    const sink = new RawOutputSink(performance.now() + 10_000)
+    const sink = new RawOutputSink(rawOutputCutoff(performance.now() + 10_000))
     const running = fixture.bridge
       .driver(coordinatorTurn, {
         ...coordinatorContext('claude'),
@@ -633,7 +633,7 @@ describe('shared-vm-raw-output', () => {
   test('a turn settled from the journal has no record', async (t) => {
     const fixture = await bridgeFixture(t)
     const peerOffer = await fixture.guest(true, 'claude', { raw_output: true })
-    const sink = new RawOutputSink(performance.now() + 10_000)
+    const sink = new RawOutputSink(rawOutputCutoff(performance.now() + 10_000))
     const running = fixture.bridge
       .driver(coordinatorTurn, { ...coordinatorContext('claude'), rawOutput: sink })
       .then(
@@ -665,7 +665,7 @@ describe('shared-vm-raw-output', () => {
       'codex',
       true,
     )
-    const atGuest = new RawOutputSink(performance.now() + 10_000)
+    const atGuest = new RawOutputSink(rawOutputCutoff(performance.now() + 10_000))
     const guestEvents = await dropEvents(async () => {
       const ended = await isolatedToolTurnAt(worker.socketPath, worker.credential)(
         {
@@ -692,7 +692,7 @@ describe('shared-vm-raw-output', () => {
 
     const fixture = await bridgeFixture(t)
     const peerOffer = await fixture.guest(false, 'codex', { raw_output: true })
-    const atCoordinator = new RawOutputSink(performance.now() + 10_000)
+    const atCoordinator = new RawOutputSink(rawOutputCutoff(performance.now() + 10_000))
     const coordinatorEvents = await dropEvents(async () => {
       const running = fixture.bridge.driver(coordinatorTurn, {
         ...coordinatorContext('codex'),
@@ -732,7 +732,7 @@ describe('shared-vm-raw-output', () => {
   test("a worker shutting down during the coordinator's wait keeps the failure and drops the record", async (t) => {
     const fixture = await bridgeFixture(t)
     const peerOffer = await fixture.guest(false, 'claude', { raw_output: true })
-    const sink = new RawOutputSink(performance.now() + 10_000)
+    const sink = new RawOutputSink(rawOutputCutoff(performance.now() + 10_000))
     const shutdown = new AbortController()
     const running = fixture.bridge
       .driver(coordinatorTurn, {
@@ -768,7 +768,7 @@ describe('shared-vm-raw-output', () => {
       'claude',
       true,
     )
-    const atGuest = new RawOutputSink(performance.now() + 10_000)
+    const atGuest = new RawOutputSink(rawOutputCutoff(performance.now() + 10_000))
     const ended = await isolatedToolTurnAt(worker.socketPath, worker.credential)(
       {
         manifest: guestManifest('shared-vm-agent/3', 'claude'),
@@ -850,7 +850,7 @@ describe('shared-vm-raw-output', () => {
       reads += 1
       return read(...args)
     }
-    const sink = new RawOutputSink(performance.now() + 10_000)
+    const sink = new RawOutputSink(rawOutputCutoff(performance.now() + 10_000))
     sink.collect(
       trailerSource(
         'claude',
@@ -879,7 +879,7 @@ describe('shared-vm-raw-output', () => {
     const { frames, reader, sender } = await pair(t)
     sender.write(frameBytes({ raw_output: capture() }))
     let reads = 0
-    const sink = new RawOutputSink(performance.now() + 10_000)
+    const sink = new RawOutputSink(rawOutputCutoff(performance.now() + 10_000))
     sink.collect(
       trailerSource(
         'claude',
@@ -917,7 +917,7 @@ describe('shared-vm-raw-output', () => {
       },
     })
     let taken = 0
-    const sink = new RawOutputSink(performance.now() + 10_000)
+    const sink = new RawOutputSink(rawOutputCutoff(performance.now() + 10_000))
     const take = sink.take.bind(sink)
     sink.take = (...args) => {
       taken += 1
@@ -940,7 +940,7 @@ describe('shared-vm-raw-output', () => {
   test('a trailer still unread at the cutoff has its socket closed', async (t) => {
     const { frames, reader, sender } = await pair(t)
     sender.write(frameBytes({ raw_output: capture() }))
-    const sink = new RawOutputSink(performance.now() + 50)
+    const sink = new RawOutputSink(rawOutputCutoff(performance.now() + 50))
     let reads = 0
     sink.collect(
       trailerSource(
@@ -978,7 +978,7 @@ describe('shared-vm-raw-output', () => {
     })
     socket.on('error', () => undefined)
     let taken = 0
-    const sink = new RawOutputSink(performance.now() + 10_000)
+    const sink = new RawOutputSink(rawOutputCutoff(performance.now() + 10_000))
     const take = sink.take.bind(sink)
     sink.take = (...args) => {
       taken += 1
