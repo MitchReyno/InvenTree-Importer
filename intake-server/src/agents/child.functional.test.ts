@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { assert } from '@invimport/test-kit/assert'
-import { expect, test, describe, vi } from 'vitest'
+import { assert, expect, test, describe, vi } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
 import { tmpdir } from 'node:os'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'

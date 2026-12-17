@@ -1,5 +1,4 @@
-import { assert } from '@invimport/test-kit/assert'
-import { test } from 'vitest'
+import { assert, test } from 'vitest'
 import {
   STOCK_CONDITION_STATUS,
   StockDetailError,

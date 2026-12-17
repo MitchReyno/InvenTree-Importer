@@ -1,5 +1,4 @@
-import { assert } from '@invimport/test-kit/assert'
-import { test } from 'vitest'
+import { assert, test } from 'vitest'
 import { readFileSync } from 'node:fs'
 import {
   captureIntentFromLegacy,
@@ -19,7 +18,7 @@ const supplierRef = {
   target_context_id: '0b6f9a52-4e1d-4c1a-9f65-1a2b3c4d5e03',
   model: 'company',
   pk: '9007199254740993',
-}
+} as const
 const draftId = '7d1c3e9a-8b2f-4c6d-9e0a-1b2c3d4e5f60'
 const intent = {
   supplier: { absent: false, selection: { mode: 'draft', draft_id: draftId } },

@@ -1,5 +1,4 @@
-import { assert } from '@invimport/test-kit/assert'
-import { test } from 'vitest'
+import { assert, test } from 'vitest'
 import { targetAgrees, type DecidedTarget, type ResolvedTarget } from '../../../src/match-target.ts'
 
 test('a lot’s resolved target agrees with its Match outcome by one rule', () => {

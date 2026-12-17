@@ -1,5 +1,4 @@
-import { assert } from '@invimport/test-kit/assert'
-import { test } from 'vitest'
+import { assert, test } from 'vitest'
 import { Type } from '@sinclair/typebox'
 import { LIVE_PROTOCOL, schemas, validate } from '../../../src/index.ts'
 import { sharedValidationSchemas } from '../../../src/validation-schemas.ts'

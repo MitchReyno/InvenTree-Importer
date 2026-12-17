@@ -228,9 +228,6 @@ importers:
       '@invimport/openapi-generator':
         specifier: workspace:*
         version: link:../tooling/openapi-generator
-      '@invimport/test-kit':
-        specifier: workspace:*
-        version: link:../test-kit
       '@types/node':
         specifier: 24.19.2
         version: 24.19.2

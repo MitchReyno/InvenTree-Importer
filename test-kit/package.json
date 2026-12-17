@@ -5,7 +5,6 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./assert": "./src/assert.ts",
     "./io": "./src/io.ts",
     "./owned": "./src/owned.ts",
     "./fake-pool": "./src/fake-pool.ts",

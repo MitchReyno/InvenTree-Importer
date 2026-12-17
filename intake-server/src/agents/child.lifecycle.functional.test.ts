@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { assert } from '@invimport/test-kit/assert'
-import { expect, test, describe, vi } from 'vitest'
+import { assert, expect, test, describe, vi } from 'vitest'
 import { testCleanup, type TestHooks } from '@invimport/test-kit'
 import { tmpdir } from 'node:os'
 import { existsSync } from 'node:fs'
@@ -868,7 +867,7 @@ describe('agent-child-lifecycle', () => {
           assert.ok(!log.includes('exit'), log.join(', '))
           await release(marker)
           await until(() => log.includes('close'), 'the close')
-          assert.deepEqual(
+          assert.deepEqual<{ frames: readonly unknown[]; ended: string }>(
             await readAll(child, 1),
             code === 0 ? output.clean : output.failed,
             `${output.name}, exit ${code}`,

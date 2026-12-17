@@ -1,6 +1,5 @@
-import { assert } from '@invimport/test-kit/assert'
-import { test } from 'vitest'
-import { validate } from '../../../src/index.ts'
+import { assert, test } from 'vitest'
+import { validate, type BatchAttentionDto } from '../../../src/index.ts'
 import { attentionClient } from '../../../src/client.ts'
 
 const none = {
@@ -18,7 +17,7 @@ const noSteps = { examine: none, research: none, images: none, inventory: none }
 const batch = '00000000-0000-4000-8000-000000000001'
 const question = '00000000-0000-4000-8000-000000000002'
 
-const attention = {
+const attention: BatchAttentionDto = {
   batch_id: batch,
   revision: '7',
   processing: { questions: 1, failed: 0, running: 0, lots: 0, paused: false, steps: noSteps },

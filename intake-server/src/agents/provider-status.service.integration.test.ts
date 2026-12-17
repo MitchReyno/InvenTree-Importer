@@ -4,8 +4,7 @@ import { readReadiness } from './agent-readiness.service.ts'
 import { observeDefault } from './credentials/credential-default.service.ts'
 import { saveAgentSettings, saveAgentPage } from './settings.service.ts'
 import type { PoolClient } from 'pg'
-import { assert } from '@invimport/test-kit/assert'
-import { test, describe } from 'vitest'
+import { assert, test, describe } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -23,6 +22,7 @@ import { NativeSessionError, type ProviderErrorDto } from './failures/failure-mo
 import {
   requestProviderStatus,
   serveProviderStatusRequests,
+  type DisplayProviderStatuses,
   STATUS_REPLY_CHANNEL,
   STATUS_REQUEST_CHANNEL,
 } from './providers/provider-status-channel.ts'
@@ -144,7 +144,7 @@ describe('provider-status', () => {
   type Selection = { provider: 'claude' | 'codex'; authentication: 'subscription' | 'api_key' }
 
   /** What the worker sends the API: the same statuses without Claude's revision. */
-  const display = {
+  const display: DisplayProviderStatuses = {
     claude: { state: 'saved', saved_at: '2026-11-23T22:00:00.000Z', checked_at: checkedAt },
     codex: { state: 'signing_in', checked_at: checkedAt, refreshing: false },
   }

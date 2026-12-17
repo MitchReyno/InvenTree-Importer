@@ -1,13 +1,13 @@
 import { systemClock } from '#/time/clock.ts'
 import { useSystemClock, useClock } from '#test/support/clocks.ts'
-import { assert } from '@invimport/test-kit/assert'
-import { test, describe } from 'vitest'
+import { assert, test, describe } from 'vitest'
 import { EventEmitter } from 'node:events'
 import { createHmac } from 'node:crypto'
 import type { Pool } from 'pg'
 import {
   requestProviderStatus,
   serveProviderStatusRequests,
+  type DisplayProviderStatuses,
   STATUS_REPLY_CHANNEL,
   STATUS_REQUEST_CHANNEL,
 } from './provider-status-channel.ts'
@@ -88,7 +88,7 @@ describe('provider-status-channel', () => {
 
   test('a reply arrives, then a stalled UNLISTEN closes the connection within the budget', async () => {
     const checkedAt = '2026-11-24T00:10:58.000Z'
-    const status = {
+    const status: DisplayProviderStatuses = {
       claude: { state: 'not_saved', checked_at: checkedAt },
       codex: { state: 'signed_in', checked_at: checkedAt, refreshing: false },
     }

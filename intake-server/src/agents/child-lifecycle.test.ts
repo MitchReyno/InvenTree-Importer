@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { assert } from '@invimport/test-kit/assert'
-import { test, describe } from 'vitest'
+import { assert, test, describe } from 'vitest'
 import {
   initialLifecycle,
   MEMORY_EXIT_DRAIN_MS,
@@ -623,6 +622,7 @@ describe('child-lifecycle', () => {
   test('a read takes the failure first, then queued frames, then the memory exit once drained, then the end', () => {
     const deadline = T0 + MEMORY_EXIT_DRAIN_MS
     const failed = run(fresh(), [{ kind: 'abort' }]).state
+    assert(failed.failure)
     assert.deepEqual(readStep(failed, true, T0), { kind: 'failure', error: failed.failure })
     assert.deepEqual(readStep(fresh(), true, T0), { kind: 'frame' })
     assert.deepEqual(readStep(fresh(), false, T0), { kind: 'wait' })

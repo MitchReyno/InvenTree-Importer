@@ -1,5 +1,4 @@
-import { assert } from '@invimport/test-kit/assert'
-import { test } from 'vitest'
+import { assert, test } from 'vitest'
 import {
   applyRecordChange,
   projectRecords,
@@ -946,8 +945,8 @@ test('different confirmed crops for one target require a choice; the same crop i
 })
 
 test('confirming a value over one naming a draft carries the value it replaces', () => {
-  const draftMaker = { draft_id: id(950), kind: 'manufacturer' }
-  const draftLink = { draft_id: id(951), kind: 'category_parameter' }
+  const draftMaker = { draft_id: id(950), kind: 'manufacturer' as const }
+  const draftLink = { draft_id: id(951), kind: 'category_parameter' as const }
   const drafted = {
     ...diodeSpec,
     parameters: [

@@ -1,8 +1,11 @@
-import { assert } from '@invimport/test-kit/assert'
-import { expect, test } from 'vitest'
+import { assert, expect, test } from 'vitest'
 import { agentsClient, IntakeRequestError } from '../../../generated/client.ts'
 import { validate } from '../../../src/index.ts'
-import type { AgentSettingsDto, AgentSettingsUpdateDto } from '../../../src/agents.ts'
+import type {
+  AgentSettingsDto,
+  AgentSettingsSaveResultDto,
+  AgentSettingsUpdateDto,
+} from '../../../src/agents.ts'
 
 const saveId = '10000000-0000-4000-8000-000000000001'
 const fields: Omit<AgentSettingsDto, 'revision'> = {
@@ -79,7 +82,7 @@ test('lots per session take 1 to 20 for each stage, in settings and in a save', 
 })
 
 test('a save answers with the saved settings or, for a resend that already applied, its receipt', async () => {
-  const replay = { save_id: saveId, revision: '5', replayed: true }
+  const replay: AgentSettingsSaveResultDto = { save_id: saveId, revision: '5', replayed: true }
   const { client } = clientAnswering(() => json(replay))
   assert.deepEqual(await client.saveSettings(update), replay)
   // A receipt is never mistaken for settings, nor settings for a receipt.

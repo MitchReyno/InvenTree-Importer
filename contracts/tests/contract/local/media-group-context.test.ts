@@ -1,5 +1,4 @@
-import { assert } from '@invimport/test-kit/assert'
-import { test } from 'vitest'
+import { assert, test } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { validate } from '../../../src/index.ts'
 import { assertMediaInputManifest } from '../../../src/media.ts'

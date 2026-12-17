@@ -1,5 +1,4 @@
-import { assert } from '@invimport/test-kit/assert'
-import { describe, test } from 'vitest'
+import { assert, describe, test } from 'vitest'
 import { unsavedAgentSettings } from './settings.service.ts'
 import { projectReadiness, type CredentialFailure } from './agent-readiness.service.ts'
 

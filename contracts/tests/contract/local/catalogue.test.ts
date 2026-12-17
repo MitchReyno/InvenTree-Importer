@@ -1,10 +1,10 @@
-import { assert } from '@invimport/test-kit/assert'
-import { expect, test, vi } from 'vitest'
+import { assert, expect, test, vi } from 'vitest'
 import { catalogueClient } from '../../../generated/client.ts'
+import type { CatalogueSearchDto } from '../../../src/catalogue.ts'
 
 const batch = '10000000-0000-4000-8000-000000000001'
 const context = '50000000-0000-4000-8000-000000000005'
-const search = {
+const search: CatalogueSearchDto = {
   model: 'location',
   target_context_id: context,
   query: 'Drawer 4',

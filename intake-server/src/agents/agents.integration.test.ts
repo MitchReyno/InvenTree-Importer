@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { validate, type ProcessingReceiptDto } from '@invimport/contracts'
-import { assert } from '@invimport/test-kit/assert'
-import { expect, test, describe } from 'vitest'
+import { assert, expect, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { strictJson } from '@invimport/contracts/json'
 import { processingFixture } from '#test/support/processing.ts'
@@ -296,7 +295,7 @@ describe('agents', () => {
         'processing/4',
       )
       assert.ok(claimed)
-      assert.strictEqual(claimed.manifest.schema_version, 'bench-intake-input/4')
+      assert(claimed.manifest.schema_version === 'bench-intake-input/4')
       const intentId = automationNoteId(capture.batch.id)
       assert.ok(claimed.manifest.notes.some((note) => note.id === intentId))
       const prompt = await stageNativePrompt(
