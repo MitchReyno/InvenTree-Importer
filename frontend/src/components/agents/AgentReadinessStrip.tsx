@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import type { MouseEvent } from 'react'
+import { useRef, type MouseEvent } from 'react'
 import styled from 'styled-components'
 import type { agentsClient } from '@invimport/contracts/client'
 import {
@@ -27,9 +27,21 @@ type Props = {
  */
 export function AgentReadinessStrip({ client, onProvidersReopened }: Props) {
   const scope = useServerScope()
+  const earlier = useRef<Promise<void>>(Promise.resolve())
   const readiness = useQuery({
     queryKey: agentReadinessKey(scope),
-    queryFn: ({ signal }) => client.readiness(signal),
+    queryFn: async ({ signal }) => {
+      // One request at a time, and none aborted: the server finishes a request the browser gave
+      // up on, and on a VM a second one meanwhile gets no key status and would answer too well.
+      await earlier.current
+      signal.throwIfAborted()
+      const request = client.readiness()
+      earlier.current = request.then(
+        () => undefined,
+        () => undefined,
+      )
+      return request
+    },
     refetchInterval: AGENT_READINESS_REFRESH_MS,
     // On a VM the read asks the guest for a key's status, so a batch's updates don't start it.
     meta: { liveReconcile: 'agent-settings' },

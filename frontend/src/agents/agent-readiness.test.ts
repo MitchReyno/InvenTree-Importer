@@ -22,7 +22,7 @@ describe('the readiness strip’s wording', () => {
 
   const clauses: [ReadinessReason, string, string][] = [
     ['off', 'Codex is off', 'It is off.'],
-    ['missing', 'Codex has no credential saved', 'It has no credential saved.'],
+    ['missing', 'Codex’s credential is missing', 'Its credential is missing.'],
     ['signed_out', 'Codex is signed out', 'It is signed out.'],
     ['refused', 'Codex’s credential was refused', 'Its credential was refused.'],
     ['turn_refused', 'Codex’s last session couldn’t sign in', 'Its last session couldn’t sign in.'],

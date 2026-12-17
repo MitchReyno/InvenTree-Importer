@@ -237,6 +237,8 @@ describe('the agent readiness strip', () => {
     saveOneChange()
     await wait()
     expect(screen.getByText('Agent settings saved.')).toBeInTheDocument()
+    // The read after the save waits for the earlier request, which the server is still answering.
+    expect(route.readiness).toHaveBeenCalledTimes(1)
     beforeSave.resolve(refusedKey)
     await wait()
 

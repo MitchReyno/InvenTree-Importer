@@ -144,7 +144,8 @@ describe('the agent readiness strip in the app shell', () => {
     server.batch = editedRead(server.batch, (read) => ({ ...read, title: 'Edited elsewhere' }))
     socket.receive(liveChanged(server.batch, ['capture']))
 
-    await waitFor(() => expect(otherReads()).toBeGreaterThan(otherBefore))
+    await screen.findByRole('heading', { name: 'Edited elsewhere' })
+    expect(otherReads()).toBeGreaterThan(otherBefore)
     expect(reads()).toBe(before)
   })
 })

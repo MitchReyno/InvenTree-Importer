@@ -35,7 +35,7 @@ function cannotRun(provider: AgentProviderId, reason: ReadinessReason) {
     case 'off':
       return `${name} is off`
     case 'missing':
-      return `${name} has no credential saved`
+      return `${name}’s credential is missing`
     case 'signed_out':
       return `${name} is signed out`
     case 'refused':
@@ -51,7 +51,7 @@ function itCannotRun(reason: ReadinessReason) {
     case 'off':
       return 'It is off.'
     case 'missing':
-      return 'It has no credential saved.'
+      return 'Its credential is missing.'
     case 'signed_out':
       return 'It is signed out.'
     case 'refused':

@@ -3345,6 +3345,28 @@ One finding called blocking, one not blocking.
 
 **Impact check.** Tests and docs only since round 2; no source file changed. The three feature tests share one helper that waits for the read a connection starts, so none can pass on that read alone.
 
+## 2026-12-18 — PR-E: review round 4 (GPT-6.2 Sol, 756133525) and the pass before round 5
+
+One blocking finding and two not blocking. All three are fixed.
+
+- **Blocking — one page load could hide a refused-key warning for a minute.** The strip reads on mount, and the socket's first `ready` cancelled that read and started another. The browser's abort does not stop the server, which was still using the credential worker's one command for the provider, so the second request got no key status and answered `ready`. This is the contention of #1028 again, and round 3's finding by an everyday route, which I had judged too rare to block. **The rule for this class:** *a tab sends one readiness request at a time and aborts none*. The strip's query function waits for its earlier request to settle before sending the next. A superseded read is still cancelled in the query cache at once, so its answer is never shown (the rule from round 2); only its request is left to finish. The client's per-request deadline bounds the wait. Two tabs reading together can still collide: that is #1028, on the server.
+- **Not blocking — "has no credential saved" misdescribes a credential the VM lost.** The reason `missing` also covers a saved version the guest no longer has. The strip now says "Claude’s credential is missing" and "Its credential is missing."
+- **Not blocking — the batch-update control could count reads the connection queued.** It now waits for the edited title to show before checking no readiness read started.
+
+**Impact check of the fix.**
+
+- Readers: the query function is the strip's own. `readReadinessAgain` and `refreshSettingsReads` still cancel and invalidate the key; the cancel marks the query cancelled and the function's `signal.throwIfAborted()` ends a run that was superseded while it waited, so a queued run sends nothing.
+- Siblings, by `rg -n "client.readiness|\.readiness\(" frontend/src`: the strip is the only caller of the agents client's readiness read. The provider status read has its own owner and its own single-flight (`useProviderStatus`); unchanged.
+- Order: requests are now strictly one after another within a tab. The read after a save or a frame starts when the earlier request settles, not at once; the test of the save checks that.
+- State: one ref holding the last request's settle promise, set when a request is sent, never cleared; it lives with the mounted strip.
+
+**Adversarial pass (mine).**
+
+- A request that never answers: the client aborts it at its operation deadline, so the next read is not held for ever.
+- A request that fails: the ref settles either way, so the next read goes out.
+- Three changes in a row while one request is out: each cancelled run stops at `throwIfAborted`, and one request follows the first.
+- Mutation, restored from a backup copy: without the wait, the save test's "one request so far" check fails.
+
 ## Open items
 
 - \#1008 — a status stamped above the settings on screen is shown beside them (two tabs). Medium.
