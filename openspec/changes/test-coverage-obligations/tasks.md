@@ -210,7 +210,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Verification: the workflow tests; `pnpm test:tooling`; the scratch commit on the pull request; the required checks read back.
 
-- Risks and decisions: the required checks do not ask for an up-to-date branch, so a pull request can merge on a result from before a rule existed. Steps 6.1 and 6.5 find those ahead of time; if one lands, the job fails on that merge's push to `main`, where it compares with the commit's first parent, and the fix is the missing test or a revert.
+- Risks and decisions: the required checks do not ask for an up-to-date branch, so a pull request can merge on a result from before a rule existed. Steps 6.1 and 6.5 find those ahead of time; if one lands, the job fails on that merge's push to `main`, where it compares with the commit's first parent, and the fix is the missing test or a revert. A later push to `main` can cancel that run before it reports; the design's risks record this.
 
 - [x] 6.1 For each open pull request, drafts included, merge its head with `main` in a scratch worktree and run `pnpm test:obligations`. List those with a violation, check each violation is a true one, and tell each owning session the date and what to add.
 
@@ -220,7 +220,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [x] 6.4 Prove the failure with a scratch commit, then remove it.
 
-- [ ] 6.5 Repeat 6.1 on the day. Check that every open pull request that can merge has a completed result of the job on its current head, and get one where a run was skipped or cancelled. Then, with the owner's approval and in one sitting, add `Lint / Test obligations` to the required checks, merge this pull request, read the setting back, and record it in `notes.md`. Run 6.1 again for any pull request whose head moved in between.
+- [ ] 6.5 Repeat 6.1 on the day. Check that every open pull request that can merge has a completed result of the job on its current head, and get one where a run was skipped or cancelled. Then, with the owner's approval and in one sitting, add `Lint / Test obligations` to the required checks, merge this pull request, read the setting back, and record it in `notes.md`. For any pull request whose head moved in between, run 6.1 again and check again for a completed result on the new head.
 
 ## 7. The Coverage job fails on a violation
 

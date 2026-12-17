@@ -549,12 +549,22 @@ None yet.
 
 - **2026-12-18T02:12+11:00, impact check on the round 1 fixes (by the author).** The fixes are text and one test. Readers of the README's list of required checks: by `git grep -l "Lint / TypeScript"`, the README, this change's notes and an archived change, which is left as it was. The new assertion reads `ci.yml`'s `lint` job, which has `needs: changes` and no `if`; a condition added there would now fail the tooling suite, which is the point. Tried: nothing new to break in the step itself.
 
+- **2026-12-18T02:16+11:00, PR-E review round 2 (GPT-6.2 Sol, `49f3c4db5`).** All five round 1 items confirmed, and the reviewer accepted the kept check name and the cancelled run on `main` as recorded limits, the second pending the owner. One finding marked blocking, in the plan's text only: for a head that moved, task 6.5 repeated the local survey but not the check for a completed result. Fixed in the step's text, with the task's risk line now saying the run on `main` can be cancelled. No code changed after the reviewed commit, so no further round; the pull request stays a draft until task 6.5.
+
 ## Open items
 
+- **For the owner, with the approval for task 6.5 (PR-E):** whether to keep the check's name (a green result from the reporting job then still counts on an open pull request) and whether every push to `main` should run to the end so the signal there cannot be cancelled. Both are in `design.md`'s risks.
+
 - The drafted core-flow list in the design is for the owner to edit before task 5.
+
 - Rule 4 starts to apply to other branches once PR-C merges: a branch that writes ten or more lines in a file listed for an integration or functional test is reported by `Lint / Test obligations`, which fails nothing until task 6.
+
 - Whether `add-test-coverage` task 4 merges while this change is active decides whether task 9 is delivered here or moves to BI-067.
+
 - Holding old code's coverage, and making the integration-level measures bind, are BI-067's.
+
 - [#962](https://github.com/MitchReyno/InvenTree-Importer/issues/962): coverage leaves out source a test runs only in a child process, which is why functional tests are held by the flow register and not measured.
+
 - [#913](https://github.com/MitchReyno/InvenTree-Importer/issues/913): a push and a mark-ready together can skip jobs on a mergeable pull request. The Coverage job would be skipped with them, as the design's risks record.
+
 - No Coveralls build for a push to `main` that selects neither suite group, or whose run a later push cancelled (design, "Risks and open decisions"). No owner planned.
