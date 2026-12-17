@@ -1,5 +1,4 @@
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import type { CaptureObservationDto, CatalogueProposalDto } from '@invimport/contracts'
 import { applicableCatalogueSpec, assessCatalogue } from '#/processing/catalogue.ts'
 import { validatePartSpec } from '#/capture/part-spec.ts'
@@ -261,7 +260,7 @@ describe('processing-catalogue', () => {
         sources,
       },
     }
-    assert.equal(
+    assert.strictEqual(
       applicableCatalogueSpec(newCategory, context, observations, { name: 'x', tags: [] }),
       null,
     )
@@ -292,17 +291,17 @@ describe('processing-catalogue', () => {
     const spec = applicableCatalogueSpec(mixed, context, observations, { name: 'x', tags: [] })
     assert.ok(spec)
     assert.doesNotThrow(() => validatePartSpec(spec, context, observations))
-    assert.equal(spec.manufacturer, null)
-    assert.equal(spec.parameters.length, 1)
-    assert.equal('price' in spec.supplier!, false)
+    assert.strictEqual(spec.manufacturer, null)
+    assert.strictEqual(spec.parameters.length, 1)
+    assert.strictEqual('price' in spec.supplier!, false)
   })
 
   test('a description applies when it fits a Part description, and is unsupported otherwise', () => {
     const described = (text: string) =>
       byPath({ ...applicable, description: { text, sources } }).description
-    assert.equal(described('Thick film resistor, 0603, 1%.'), 'applicable')
-    assert.equal(described('x'.repeat(251)), 'description_unsupported')
-    assert.equal(described('Thick film\nresistor'), 'description_unsupported')
+    assert.strictEqual(described('Thick film resistor, 0603, 1%.'), 'applicable')
+    assert.strictEqual(described('x'.repeat(251)), 'description_unsupported')
+    assert.strictEqual(described('Thick film\nresistor'), 'description_unsupported')
   })
 
   test('an applicable description is copied into the Part spec', () => {
@@ -312,7 +311,7 @@ describe('processing-catalogue', () => {
       observations,
       { name: 'RC0603 1k', tags: [] },
     )
-    assert.equal(spec?.description, 'Thick film resistor, 0603, 1%.')
+    assert.strictEqual(spec?.description, 'Thick film resistor, 0603, 1%.')
     assert.doesNotThrow(() => validatePartSpec(spec!, context, observations))
   })
 })

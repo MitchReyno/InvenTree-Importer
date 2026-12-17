@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import { copyFile, mkdir, readFile, readdir, realpath, rename, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -83,16 +82,16 @@ describe('effects-cutover', () => {
           approval(b),
           randomUUID(),
         )
-        assert.equal(raced.status, 409, JSON.stringify(raced.value))
-        assert.equal(raced.value.code, 'earlier_build_fenced')
-        assert.equal(
+        assert.strictEqual(raced.status, 409, JSON.stringify(raced.value))
+        assert.strictEqual(raced.value.code, 'earlier_build_fenced')
+        assert.strictEqual(
           (await fixture.db.pool.query('SELECT count(*)::int AS n FROM executor_run')).rows[0].n,
           1,
           'the racing approval reserved nothing',
         )
         assert.deepEqual(await blockers(cutover.switchDeployment()), ['queued'])
         await start(fixture, queued)
-        assert.equal((await dispatch(fixture, queued)).state, 'settled_complete')
+        assert.strictEqual((await dispatch(fixture, queued)).state, 'settled_complete')
         const switched = await cutover.switchDeployment()
         assert.deepEqual(switched.retiredRunIds, [])
         assert.match(
@@ -119,17 +118,17 @@ describe('effects-cutover', () => {
         const cancelled = await fixture.http(`/runs/${runId}/cancel`, {
           expected_run_revision: (await run(fixture, runId)).revision,
         })
-        assert.equal(cancelled.status, 200, JSON.stringify(cancelled.value))
+        assert.strictEqual(cancelled.status, 200, JSON.stringify(cancelled.value))
         const current = await run(fixture, runId)
-        assert.equal(current.state, 'settled_incomplete')
+        assert.strictEqual(current.state, 'settled_incomplete')
         const resume = current.supported_effects!.find((effect) => effect.kind === 'create_stock')!
-        assert.equal(resume.recovery_action, 'resume_effect')
+        assert.strictEqual(resume.recovery_action, 'resume_effect')
         await cutover.fence()
         assert.deepEqual(await blockers(cutover.switchDeployment()), ['write_recovery_offered'])
         const recovered = await recover(fixture, runId, { effect_keys: [resume.operation_key] })
-        assert.equal(recovered.status, 200, JSON.stringify(recovered.value))
+        assert.strictEqual(recovered.status, 200, JSON.stringify(recovered.value))
         assert.deepEqual(await blockers(cutover.switchDeployment()), ['dispatch_active'])
-        assert.equal((await dispatch(fixture, runId)).state, 'settled_complete')
+        assert.strictEqual((await dispatch(fixture, runId)).state, 'settled_complete')
         assert.deepEqual((await cutover.switchDeployment()).retiredRunIds, [])
       } finally {
         await fixture.dispose()
@@ -153,7 +152,7 @@ describe('effects-cutover', () => {
         await fixture.fake.fault('stock_multiple')
         await dispatch(fixture, several).catch(() => undefined)
         await fixture.fake.fault('none')
-        assert.equal((await run(fixture, several)).state, 'recovery_required')
+        assert.strictEqual((await run(fixture, several)).state, 'recovery_required')
         await cutover.fence()
         assert.deepEqual(await blockers(cutover.switchDeployment()), ['recovery_required'])
       } finally {
@@ -169,9 +168,9 @@ describe('effects-cutover', () => {
         await dispatch(single, runId).catch(() => undefined)
         await single.fake.fault('none')
         const current = await run(single, runId)
-        assert.equal(current.state, 'recovery_required')
+        assert.strictEqual(current.state, 'recovery_required')
         const stock = current.supported_effects!.find((effect) => effect.kind === 'create_stock')!
-        assert.equal(stock.recovery_action, 'verify_effect')
+        assert.strictEqual(stock.recovery_action, 'verify_effect')
         await cutover.fence()
         assert.deepEqual((await cutover.switchDeployment()).retiredRunIds, [])
       } finally {
@@ -197,7 +196,7 @@ describe('effects-cutover', () => {
         await dispatch(fixture, runId).catch(() => undefined)
         await fixture.fake.fault('none')
         const current = await run(fixture, runId)
-        assert.equal(current.state, 'recovery_required')
+        assert.strictEqual(current.state, 'recovery_required')
         const stocks = current.supported_effects!.filter((effect) => effect.kind === 'create_stock')
         assert.deepEqual(
           stocks.map((effect) => effect.recovery_action).sort(),
@@ -208,7 +207,7 @@ describe('effects-cutover', () => {
         assert.deepEqual(await blockers(cutover.switchDeployment()), ['recovery_required'])
         const unknown = stocks.find((effect) => effect.recovery_action === 'verify_effect')!
         const selected = await recover(fixture, runId, { assessment_keys: [unknown.operation_key] })
-        assert.equal(selected.status, 200, JSON.stringify(selected.value))
+        assert.strictEqual(selected.status, 200, JSON.stringify(selected.value))
         await dispatch(fixture, runId)
         const resumed = (await run(fixture, runId)).supported_effects!.find(
           (effect) => effect.kind === 'create_stock' && effect.recovery_action === 'resume_effect',
@@ -239,21 +238,21 @@ describe('effects-cutover', () => {
         await fixture.fake.fault('none')
         const current = await run(fixture, runId)
         const stock = current.supported_effects!.find((effect) => effect.kind === 'create_stock')!
-        assert.equal(stock.recovery_action, 'verify_effect')
-        assert.equal(current.attachments![0].certainty, 'none')
+        assert.strictEqual(stock.recovery_action, 'verify_effect')
+        assert.strictEqual(current.attachments![0].certainty, 'none')
         await cutover.fence()
         assert.deepEqual(await blockers(cutover.switchDeployment()), ['recovery_required'])
         const verify = await recover(fixture, runId, { assessment_keys: [stock.operation_key] })
-        assert.equal(verify.status, 200, JSON.stringify(verify.value))
+        assert.strictEqual(verify.status, 200, JSON.stringify(verify.value))
         await dispatch(fixture, runId)
         const verified = await run(fixture, runId)
-        assert.equal(verified.attachments![0].recovery_action, 'repair_attachment')
+        assert.strictEqual(verified.attachments![0].recovery_action, 'repair_attachment')
         assert.deepEqual(await blockers(cutover.switchDeployment()), ['write_recovery_offered'])
         const repair = await recover(fixture, runId, {
           attachment_keys: [verified.attachments![0].artifact_key],
         })
-        assert.equal(repair.status, 200, JSON.stringify(repair.value))
-        assert.equal((await dispatch(fixture, runId)).state, 'settled_complete')
+        assert.strictEqual(repair.status, 200, JSON.stringify(repair.value))
+        assert.strictEqual((await dispatch(fixture, runId)).state, 'settled_complete')
         assert.deepEqual((await cutover.switchDeployment()).retiredRunIds, [])
       } finally {
         await fixture.dispose()
@@ -304,13 +303,16 @@ describe('effects-cutover', () => {
           fixture,
           await prepared(fixture, capture.batch, [capture.a.id, capture.b.id]),
         )
-        assert.equal((await loadRun(fixture.db.pool, runId)).plan.version, 'bench-media-plan/1')
+        assert.strictEqual(
+          (await loadRun(fixture.db.pool, runId)).plan.version,
+          'bench-media-plan/1',
+        )
         await start(fixture, runId)
         await fixture.fake.fault('attachment_drop_response')
         await dispatch(fixture, runId).catch(() => undefined)
         await fixture.fake.fault('none')
         const journal = await snapshot(fixture.db.pool, runId)
-        assert.equal(journal.state, 'recovery_required')
+        assert.strictEqual(journal.state, 'recovery_required')
         assert.deepEqual(
           journal.operations.map((operation) => operation.certainty),
           ['confirmed', 'confirmed'],
@@ -343,21 +345,25 @@ describe('effects-cutover', () => {
          WHERE id=(SELECT id FROM manual_dispatch WHERE run_id=$1 ORDER BY sequence DESC LIMIT 1)`,
           [runId],
         )
-        assert.equal((await snapshot(fixture.db.pool, runId)).state, 'queued')
+        assert.strictEqual((await snapshot(fixture.db.pool, runId)).state, 'queued')
         await cutover.fence()
         // Its child may still be alive, so nothing is offered until the run is cancelled.
-        assert.equal((await run(fixture, runId)).operations[0].recovery_allowed, false)
+        assert.strictEqual((await run(fixture, runId)).operations[0].recovery_allowed, false)
         const cancelled = await fixture.http(`/runs/${runId}/cancel`, {
           expected_run_revision: (await run(fixture, runId)).revision,
         })
-        assert.equal(cancelled.status, 200, JSON.stringify(cancelled.value))
+        assert.strictEqual(cancelled.status, 200, JSON.stringify(cancelled.value))
         const operation = (await run(fixture, runId)).operations[0]
-        assert.equal(operation.recovery_allowed, true, JSON.stringify(await run(fixture, runId)))
+        assert.strictEqual(
+          operation.recovery_allowed,
+          true,
+          JSON.stringify(await run(fixture, runId)),
+        )
         const selected = await recover(fixture, runId, {
           operation_keys: [operation.operation_key],
         })
-        assert.equal(selected.status, 200, JSON.stringify(selected.value))
-        assert.equal((await dispatch(fixture, runId)).state, 'settled_complete')
+        assert.strictEqual(selected.status, 200, JSON.stringify(selected.value))
+        assert.strictEqual((await dispatch(fixture, runId)).state, 'settled_complete')
         assert.deepEqual((await cutover.switchDeployment()).retiredRunIds, [])
       } finally {
         await fixture.dispose()
@@ -374,7 +380,10 @@ describe('effects-cutover', () => {
         const cutover = await cutoverFixture(fixture)
         const capture = await fixture.seedCapture()
         const runId = await approved(fixture, await prepared(fixture, capture.batch, capture.a.id))
-        assert.equal((await loadRun(fixture.db.pool, runId)).plan.version, 'bench-stock-plan/1')
+        assert.strictEqual(
+          (await loadRun(fixture.db.pool, runId)).plan.version,
+          'bench-stock-plan/1',
+        )
         await start(fixture, runId)
         await fixture.fake.fault('read_unavailable')
         await dispatch(fixture, runId).catch(() => undefined)
@@ -385,12 +394,12 @@ describe('effects-cutover', () => {
          WHERE id=(SELECT id FROM manual_dispatch WHERE run_id=$1 ORDER BY sequence DESC LIMIT 1)`,
           [runId],
         )
-        assert.equal((await snapshot(fixture.db.pool, runId)).state, 'settled_incomplete')
+        assert.strictEqual((await snapshot(fixture.db.pool, runId)).state, 'settled_incomplete')
         await cutover.fence()
         assert.deepEqual(await blockers(cutover.switchDeployment()), ['write_recovery_offered'])
         const interrupted = await run(fixture, runId)
         const operation = interrupted.operations[0]
-        assert.equal(
+        assert.strictEqual(
           operation.recovery_allowed,
           true,
           'the untouched create is offered for recovery',
@@ -398,8 +407,8 @@ describe('effects-cutover', () => {
         const selected = await recover(fixture, runId, {
           operation_keys: [operation.operation_key],
         })
-        assert.equal(selected.status, 200, JSON.stringify(selected.value))
-        assert.equal((await dispatch(fixture, runId)).state, 'settled_complete')
+        assert.strictEqual(selected.status, 200, JSON.stringify(selected.value))
+        assert.strictEqual((await dispatch(fixture, runId)).state, 'settled_complete')
         assert.deepEqual((await cutover.switchDeployment()).retiredRunIds, [])
       } finally {
         await fixture.dispose()
@@ -416,15 +425,18 @@ describe('effects-cutover', () => {
         const cutover = await cutoverFixture(fixture)
         const capture = await fixture.seedCapture()
         const runId = await approved(fixture, await prepared(fixture, capture.batch, capture.a.id))
-        assert.equal((await loadRun(fixture.db.pool, runId)).plan.version, 'bench-media-plan/1')
+        assert.strictEqual(
+          (await loadRun(fixture.db.pool, runId)).plan.version,
+          'bench-media-plan/1',
+        )
         await start(fixture, runId)
         await fixture.fake.fault('malformed')
         await dispatch(fixture, runId).catch(() => undefined)
         await fixture.fake.fault('none')
         const journal = await snapshot(fixture.db.pool, runId)
-        assert.equal(journal.state, 'recovery_required')
+        assert.strictEqual(journal.state, 'recovery_required')
         const stock = journal.operations[0]
-        assert.equal(stock.certainty, 'unknown')
+        assert.strictEqual(stock.certainty, 'unknown')
         assert.ok(stock.remotePk, 'the incomplete response attributed one record')
         await cutover.fence()
         assert.deepEqual((await cutover.switchDeployment()).retiredRunIds, [runId])
@@ -432,7 +444,7 @@ describe('effects-cutover', () => {
           'SELECT reason FROM executor_run_retirement WHERE run_id=$1',
           [runId],
         )
-        assert.equal(retired.rows[0].reason, 'unverifiable_unknown')
+        assert.strictEqual(retired.rows[0].reason, 'unverifiable_unknown')
       } finally {
         await fixture.dispose()
       }
@@ -453,7 +465,7 @@ describe('effects-cutover', () => {
         await dispatch(fixture, runId).catch(() => undefined)
         await fixture.fake.fault('none')
         const before = await run(fixture, runId)
-        assert.equal(before.state, 'recovery_required')
+        assert.strictEqual(before.state, 'recovery_required')
         const stock = before.supported_effects!.find((effect) => effect.kind === 'create_stock')!
         assert.deepEqual(
           [stock.certainty, stock.remote_pks, stock.recovery_action],
@@ -468,14 +480,14 @@ describe('effects-cutover', () => {
         )
         assert.deepEqual(retired.rows, [{ reason: 'unattributable_unknown' }])
         const after = await run(fixture, runId)
-        assert.equal(after.state, 'recovery_required', 'the journal is unchanged')
+        assert.strictEqual(after.state, 'recovery_required', 'the journal is unchanged')
         assert.deepEqual(after.supported_effects, before.supported_effects)
         const again = await fixture.http(`/batches/${capture.batch.id}/reviews`, {
           expected_batch_revision: capture.batch.revision,
           selected_lot_ids: [capture.a.id],
         })
-        assert.equal(again.status, 409, 'the contribution history still blocks the lot')
-        assert.equal(
+        assert.strictEqual(again.status, 409, 'the contribution history still blocks the lot')
+        assert.strictEqual(
           (await fixture.fake.records()).filter((record) => record.method === 'POST').length,
           1,
         )
@@ -508,7 +520,7 @@ describe('effects-cutover', () => {
         const cancelled = await fixture.http(`/runs/${runId}/cancel`, {
           expected_run_revision: (await run(fixture, runId)).revision,
         })
-        assert.equal(cancelled.status, 200, JSON.stringify(cancelled.value))
+        assert.strictEqual(cancelled.status, 200, JSON.stringify(cancelled.value))
         const stopping = await run(fixture, runId)
         assert.deepEqual(
           [stopping.cancellation_requested, stopping.dispatch_state],
@@ -519,7 +531,7 @@ describe('effects-cutover', () => {
         assert.ok(held.includes('writer_claim_held'), held.join(','))
         assert.ok(held.includes('dispatch_active'), held.join(','))
         await fixture.fake.fault('none')
-        assert.equal((await applying).state, 'settled_complete')
+        assert.strictEqual((await applying).state, 'settled_complete')
         assert.deepEqual((await cutover.switchDeployment()).retiredRunIds, [])
       } finally {
         await fixture.dispose()
@@ -538,11 +550,11 @@ describe('effects-cutover', () => {
         await stockAttachment(fixture, capture.batch, capture.a.id)
         const runId = await approved(fixture, await prepared(fixture, capture.batch, capture.a.id))
         await start(fixture, runId)
-        assert.equal((await dispatch(fixture, runId)).state, 'settled_complete')
+        assert.strictEqual((await dispatch(fixture, runId)).state, 'settled_complete')
         const completed = await run(fixture, runId)
         const stock = completed.supported_effects!.find((effect) => effect.kind === 'create_stock')!
-        assert.equal(stock.recovery_action, 'verify_effect')
-        assert.equal(completed.attachments![0].recovery_action, 'verify_attachment')
+        assert.strictEqual(stock.recovery_action, 'verify_effect')
+        assert.strictEqual(completed.attachments![0].recovery_action, 'verify_attachment')
         await cutover.fence()
         await cutover.switchDeployment()
         await cutover.provisionStage()
@@ -558,7 +570,7 @@ describe('effects-cutover', () => {
             (r) => r.method !== 'GET',
           ).length
           const effect = await recover(fixture, runId, { assessment_keys: [stock.operation_key] })
-          assert.equal(effect.status, 200, JSON.stringify(effect.value))
+          assert.strictEqual(effect.status, 200, JSON.stringify(effect.value))
           await dispatch(fixture, runId, verifyOnly)
           const receiptsBefore = (
             await fixture.db.pool.query(
@@ -572,7 +584,7 @@ describe('effects-cutover', () => {
           const attachment = await recover(fixture, runId, {
             attachment_keys: [completed.attachments![0].artifact_key],
           })
-          assert.equal(attachment.status, 200, JSON.stringify(attachment.value))
+          assert.strictEqual(attachment.status, 200, JSON.stringify(attachment.value))
           await dispatch(fixture, runId, verifyOnly)
           // The attachment was read again after the switch, with a receipt of its own.
           assert.ok(
@@ -580,7 +592,7 @@ describe('effects-cutover', () => {
               (r) => r.method === 'GET' && r.path.startsWith('/api/stock/attachment/'),
             ).length > attachmentReadsBefore,
           )
-          assert.equal(
+          assert.strictEqual(
             (
               await fixture.db.pool.query(
                 'SELECT count(*)::int AS n FROM executor_attachment_verification WHERE run_id=$1',
@@ -590,17 +602,17 @@ describe('effects-cutover', () => {
             receiptsBefore + 1,
           )
           const verified = await run(fixture, runId)
-          assert.equal(
+          assert.strictEqual(
             verified.supported_effects!.find((item) => item.kind === 'create_stock')!.verification,
             'matches',
           )
-          assert.equal(verified.attachments![0].verification, 'matches')
-          assert.equal(
+          assert.strictEqual(verified.attachments![0].verification, 'matches')
+          assert.strictEqual(
             (await fixture.fake.records()).filter((r) => r.method !== 'GET').length,
             writesBefore,
             'verification sends only reads',
           )
-          assert.equal(
+          assert.strictEqual(
             await readFile(join(fixture.gateRoot, 'writer', 'owner'), 'utf8'),
             owner,
             'the /3 writer claim is unchanged',
@@ -617,8 +629,8 @@ describe('effects-cutover', () => {
             "SELECT count(*)::int AS n FROM executor_supported_recovery WHERE run_id=$1 AND kind='resume_effect'",
             [runId],
           )
-          assert.equal(fenced.rows[0].n, 0)
-          await assert.rejects(
+          assert.strictEqual(fenced.rows[0].n, 0)
+          await expect(
             verifyEarlierRun(
               {
                 pool: fixture.apply.pool,
@@ -628,14 +640,12 @@ describe('effects-cutover', () => {
               runId,
               [randomUUID()],
             ),
-            /verification_only_required/,
-          )
+          ).rejects.toThrow(/verification_only_required/)
           const facade = readOnlyTransport(inventoryTransport(fixture.runnerConfig.profile))
-          await assert.rejects(
-            facade.sendStock(fixture.runnerConfig.profile, '{}'),
+          await expect(facade.sendStock(fixture.runnerConfig.profile, '{}')).rejects.toThrow(
             /verification_is_read_only/,
           )
-          assert.equal(
+          assert.strictEqual(
             (await fixture.fake.records()).filter((r) => r.method !== 'GET').length,
             writesBefore,
           )
@@ -659,16 +669,19 @@ describe('effects-cutover', () => {
         const capture = await fixture.seedCapture()
         await stockAttachment(fixture, capture.batch, capture.a.id)
         const runId = await approved(fixture, await prepared(fixture, capture.batch, capture.a.id))
-        assert.equal((await loadRun(fixture.db.pool, runId)).plan.version, 'bench-media-plan/1')
+        assert.strictEqual(
+          (await loadRun(fixture.db.pool, runId)).plan.version,
+          'bench-media-plan/1',
+        )
         await start(fixture, runId)
         // The attachment's ACK is lost: its stock is confirmed, the attachment unknown.
         await fixture.fake.fault('attachment_drop_response')
         await dispatch(fixture, runId).catch(() => undefined)
         await fixture.fake.fault('none')
         const completed = await run(fixture, runId)
-        assert.equal(completed.state, 'recovery_required')
-        assert.equal(completed.attachments![0].certainty, 'unknown')
-        assert.equal(completed.attachments![0].recovery_action, 'verify_attachment')
+        assert.strictEqual(completed.state, 'recovery_required')
+        assert.strictEqual(completed.attachments![0].certainty, 'unknown')
+        assert.strictEqual(completed.attachments![0].recovery_action, 'verify_attachment')
         await cutover.fence()
         await cutover.switchDeployment()
         await cutover.provisionStage()
@@ -693,7 +706,7 @@ describe('effects-cutover', () => {
           const requested = await recover(fixture, runId, {
             attachment_keys: [completed.attachments![0].artifact_key],
           })
-          assert.equal(requested.status, 200, JSON.stringify(requested.value))
+          assert.strictEqual(requested.status, 200, JSON.stringify(requested.value))
           // Verification never reads the old upload store, so an unreachable one doesn't stop it.
           const unreachable = join(fixture.root, 'unmounted')
           await writeFile(unreachable, '', { mode: 0o600 })
@@ -702,10 +715,10 @@ describe('effects-cutover', () => {
             mediaBlobRoot: join(unreachable, 'blobs'),
             verifyOnly: true as const,
           })
-          assert.equal(settled.state, 'settled_complete')
+          assert.strictEqual(settled.state, 'settled_complete')
           const verified = await run(fixture, runId)
-          assert.equal(verified.attachments![0].verification, 'matches')
-          assert.equal(verified.attachments![0].certainty, 'confirmed')
+          assert.strictEqual(verified.attachments![0].verification, 'matches')
+          assert.strictEqual(verified.attachments![0].certainty, 'confirmed')
           assert.ok(
             (await fixture.fake.records()).filter((r) => r.method === 'GET').length > readsBefore,
             'verification read the attachment',
@@ -714,18 +727,18 @@ describe('effects-cutover', () => {
             'SELECT count(*)::int AS n FROM executor_attachment_verification WHERE run_id=$1',
             [runId],
           )
-          assert.equal(receipts.rows[0].n, receiptsBefore + 1, 'one new verification receipt')
+          assert.strictEqual(receipts.rows[0].n, receiptsBefore + 1, 'one new verification receipt')
           const latest = await fixture.db.pool.query(
             'SELECT state,safe_code FROM manual_dispatch WHERE run_id=$1 ORDER BY sequence DESC LIMIT 1',
             [runId],
           )
           assert.deepEqual(latest.rows[0], { state: 'finished', safe_code: null })
-          assert.equal(
+          assert.strictEqual(
             (await fixture.fake.records()).filter((r) => r.method !== 'GET').length,
             writesBefore,
             'verification sends only reads',
           )
-          assert.equal(
+          assert.strictEqual(
             await readFile(join(fixture.gateRoot, 'writer', 'owner'), 'utf8'),
             owner,
             'the /3 writer claim is unchanged',
@@ -756,7 +769,7 @@ describe('effects-cutover', () => {
         )
         await cutover.fence()
         await start(fixture, earlierRun)
-        assert.equal((await dispatch(fixture, earlierRun)).state, 'settled_complete')
+        assert.strictEqual((await dispatch(fixture, earlierRun)).state, 'settled_complete')
         assert.deepEqual((await cutover.switchDeployment()).retiredRunIds, [])
         await cutover.provisionStage()
 
@@ -861,7 +874,7 @@ describe('effects-cutover', () => {
             stageRun,
             [],
           )
-          assert.equal(result.state, 'settled_complete', JSON.stringify(result))
+          assert.strictEqual(result.state, 'settled_complete', JSON.stringify(result))
         } finally {
           await writer.close()
           await claim.releaseAfterReap()
@@ -871,7 +884,10 @@ describe('effects-cutover', () => {
           writes.slice(writesBefore).map((record) => `${record.method} ${record.path}`),
           ['PATCH /api/part/144/', 'POST /api/stock/', 'POST /api/stock/attachment/'],
         )
-        assert.equal((await loadRun(fixture.db.pool, stageRun)).plan.deploymentId, cutover.stage.id)
+        assert.strictEqual(
+          (await loadRun(fixture.db.pool, stageRun)).plan.deploymentId,
+          cutover.stage.id,
+        )
       } finally {
         await fixture.dispose()
       }
@@ -897,7 +913,7 @@ describe('effects-cutover', () => {
         const stock = (await run(fixture, runId)).supported_effects!.find(
           (effect) => effect.kind === 'create_stock',
         )!
-        await assert.rejects(
+        await expect(
           transaction(fixture.db.pool, (client) =>
             selectSupportedRecovery(
               client,
@@ -907,19 +923,19 @@ describe('effects-cutover', () => {
               'resume_effect',
             ),
           ),
+        ).rejects.toThrow(/earlier_build_fenced/)
+        const plan = (await loadRun(fixture.db.pool, runId)).plan
+        await expect(
+          new ExternalGate(fixture.gateRoot).check(fixture.db.pool, plan),
+          'the earlier activation is revoked',
+        ).rejects.toThrow(/external_epoch_mismatch/)
+        await expect(requireCutoverWriter(fixture.db.pool, plan)).rejects.toThrow(
           /earlier_build_fenced/,
         )
-        const plan = (await loadRun(fixture.db.pool, runId)).plan
-        await assert.rejects(
-          new ExternalGate(fixture.gateRoot).check(fixture.db.pool, plan),
-          /external_epoch_mismatch/,
-          'the earlier activation is revoked',
-        )
-        await assert.rejects(requireCutoverWriter(fixture.db.pool, plan), /earlier_build_fenced/)
         const verified = await recover(fixture, runId, { assessment_keys: [stock.operation_key] })
-        assert.equal(verified.status, 200, JSON.stringify(verified.value))
+        assert.strictEqual(verified.status, 200, JSON.stringify(verified.value))
         await dispatch(fixture, runId, { ...fixture.runnerConfig, verifyOnly: true })
-        assert.equal(
+        assert.strictEqual(
           (await run(fixture, runId)).supported_effects!.find((e) => e.kind === 'create_stock')!
             .verification,
           'matches',
@@ -984,14 +1000,12 @@ describe('effects-cutover', () => {
         const stageGateCheck = new ExternalGate(stageRoot)
         const stageClaim = await stageGateCheck.claim()
         try {
-          await assert.rejects(
+          await expect(
             stageGateCheck.check(fixture.apply.pool, stagePlan),
-            /cutover_not_switched/,
             'no cutover recorded: the /3 writer may not write beside the earlier deployment',
-          )
+          ).rejects.toThrow(/cutover_not_switched/)
           await cutover.fence()
-          await assert.rejects(
-            stageGateCheck.check(fixture.apply.pool, stagePlan),
+          await expect(stageGateCheck.check(fixture.apply.pool, stagePlan)).rejects.toThrow(
             /cutover_not_switched/,
           )
           // A caller can't point the switch at a directory without the earlier writer's claim.
@@ -1003,18 +1017,17 @@ describe('effects-cutover', () => {
           await stageClaim.releaseAfterReap().catch(() => undefined)
         }
         await fixture.fake.fault('none')
-        assert.equal((await applying).state, 'settled_complete')
-        assert.equal(
+        assert.strictEqual((await applying).state, 'settled_complete')
+        assert.strictEqual(
           (await fixture.fake.records()).filter((record) => record.method === 'POST').length,
           1,
           'only the earlier writer sent',
         )
         await cutover.switchDeployment()
-        await assert.rejects(
+        await expect(
           new ExternalGate(stageRoot).check(fixture.apply.pool, stagePlan),
-          /writer_claim_location_mismatch/,
           'after the switch the /3 writer must use the target’s claim directory',
-        )
+        ).rejects.toThrow(/writer_claim_location_mismatch/)
         await cutover.provisionStage()
         await new ExternalGate(fixture.gateRoot).check(fixture.apply.pool, stagePlan)
       } finally {
@@ -1039,14 +1052,14 @@ describe('effects-cutover', () => {
         const capture = await fixture.seedCapture()
         const runId = await approved(fixture, await prepared(fixture, capture.batch, capture.a.id))
         await start(fixture, runId)
-        assert.equal((await dispatch(fixture, runId)).state, 'settled_complete')
+        assert.strictEqual((await dispatch(fixture, runId)).state, 'settled_complete')
         const stock = (await run(fixture, runId)).supported_effects!.find(
           (effect) => effect.kind === 'create_stock',
         )!
         await cutover.fence()
         await cutover.switchDeployment()
         const selected = await recover(fixture, runId, { assessment_keys: [stock.operation_key] })
-        assert.equal(selected.status, 200, JSON.stringify(selected.value))
+        assert.strictEqual(selected.status, 200, JSON.stringify(selected.value))
         const recoveryIds = (
           await fixture.db.pool.query(
             "SELECT id FROM executor_supported_recovery WHERE run_id=$1 AND kind='verify_effect'",
@@ -1067,17 +1080,20 @@ describe('effects-cutover', () => {
           ...fixture.runnerConfig.profile,
           origin: `http://127.0.0.1:${address.port}`,
         }
-        await assert.rejects(
+        await expect(
           verifyEarlierRun(
             { pool: fixture.apply.pool, profile: elsewhere, stopped: () => false },
             runId,
             recoveryIds,
           ),
-          /apply_profile_mismatch/,
-        )
+        ).rejects.toThrow(/apply_profile_mismatch/)
         assert.deepEqual(stray, [], 'the second fake received nothing')
-        assert.equal((await fixture.fake.records()).length, requestsBefore, 'nor did the first')
-        assert.equal(await intents(), intentsBefore, 'no read intent was journalled')
+        assert.strictEqual(
+          (await fixture.fake.records()).length,
+          requestsBefore,
+          'nor did the first',
+        )
+        assert.strictEqual(await intents(), intentsBefore, 'no read intent was journalled')
       } finally {
         await new Promise((resolve) => other.close(resolve))
         await fixture.dispose()
@@ -1115,7 +1131,7 @@ describe('effects-cutover', () => {
             STAGE_EFFECTS_CAPABILITY,
           ],
         )
-        await assert.rejects(
+        await expect(
           transaction(fixture.db.pool, (client) =>
             fenceEffectsCutover(client, {
               cutoverId: randomUUID(),
@@ -1124,9 +1140,8 @@ describe('effects-cutover', () => {
               actorId: fixture.identity.actor,
             }),
           ),
-          /cutover_inventory_mismatch/,
-        )
-        assert.equal(
+        ).rejects.toThrow(/cutover_inventory_mismatch/)
+        assert.strictEqual(
           (await fixture.db.pool.query('SELECT count(*)::int AS n FROM executor_effects_cutover'))
             .rows[0].n,
           0,
@@ -1186,16 +1201,14 @@ describe('effects-cutover', () => {
         }
         // A /3 deployment for another target on the earlier deployment's origin.
         const other = await target()
-        await assert.rejects(
+        await expect(
           deployment(other, earlier.origin, STAGE_EFFECTS_BUILD, STAGE_EFFECTS_CAPABILITY),
-          /deployment_origin_bound_to_another_target/,
-        )
+        ).rejects.toThrow(/deployment_origin_bound_to_another_target/)
         // And the other way round: an earlier build beside a /3 deployment of another target.
         const origin = 'http://127.0.0.1:1'
         await deployment(other, origin, STAGE_EFFECTS_BUILD, STAGE_EFFECTS_CAPABILITY)
         const third = await target()
-        await assert.rejects(
-          deployment(third, origin, earlier.build, earlier.capability),
+        await expect(deployment(third, origin, earlier.build, earlier.capability)).rejects.toThrow(
           /deployment_origin_bound_to_another_target/,
         )
         // The same target may hold both builds on its origin.
@@ -1221,27 +1234,27 @@ describe('effects-cutover', () => {
         const capture = await fixture.seedCapture()
         const runId = await approved(fixture, await prepared(fixture, capture.batch, capture.a.id))
         await start(fixture, runId)
-        assert.equal((await dispatch(fixture, runId)).state, 'settled_complete')
+        assert.strictEqual((await dispatch(fixture, runId)).state, 'settled_complete')
         const stock = (await run(fixture, runId)).supported_effects!.find(
           (effect) => effect.kind === 'create_stock',
         )!
         await cutover.fence()
         const selected = await recover(fixture, runId, { assessment_keys: [stock.operation_key] })
-        assert.equal(selected.status, 200, JSON.stringify(selected.value))
-        assert.equal((await run(fixture, runId)).dispatch_state, 'queued')
+        assert.strictEqual(selected.status, 200, JSON.stringify(selected.value))
+        assert.strictEqual((await run(fixture, runId)).dispatch_state, 'queued')
         assert.deepEqual((await cutover.switchDeployment()).retiredRunIds, [])
         // The earlier writer's own runner reaches it after the switch: it verifies in process,
         // starting no writer and sending nothing but reads.
         const claimRoot = await boundClaimRoot(fixture.db.pool, cutover.earlier.target_id)
         const writesBefore = (await fixture.fake.records()).filter((r) => r.method !== 'GET').length
         await dispatch(fixture, runId)
-        assert.equal((await run(fixture, runId)).dispatch_state, 'finished')
-        assert.equal(
+        assert.strictEqual((await run(fixture, runId)).dispatch_state, 'finished')
+        assert.strictEqual(
           (await fixture.fake.records()).filter((r) => r.method !== 'GET').length,
           writesBefore,
         )
-        assert.equal(await writerClaimHeld(claimRoot!), false)
-        assert.equal(
+        assert.strictEqual(await writerClaimHeld(claimRoot!), false)
+        assert.strictEqual(
           (await run(fixture, runId)).supported_effects!.find((e) => e.kind === 'create_stock')!
             .verification,
           'matches',
@@ -1263,16 +1276,14 @@ describe('effects-cutover', () => {
         const runId = await approved(fixture, await prepared(fixture, capture.batch, capture.a.id))
         await start(fixture, runId)
         const verifier = { ...fixture.runnerConfig, verifyOnly: true as const }
-        await assert.rejects(
-          requireVerifyOnlySwitched(fixture.db.pool, verifier),
+        await expect(requireVerifyOnlySwitched(fixture.db.pool, verifier)).rejects.toThrow(
           /verification_only_runner_not_switched/,
         )
-        await assert.rejects(
-          dispatch(fixture, runId, verifier),
+        await expect(dispatch(fixture, runId, verifier)).rejects.toThrow(
           /verification_only_runner_not_switched/,
         )
-        assert.equal((await run(fixture, runId)).dispatch_state, 'queued')
-        assert.equal((await dispatch(fixture, runId)).state, 'settled_complete')
+        assert.strictEqual((await run(fixture, runId)).dispatch_state, 'queued')
+        assert.strictEqual((await dispatch(fixture, runId)).state, 'settled_complete')
         await cutover.fence()
         await cutover.switchDeployment()
         await requireVerifyOnlySwitched(fixture.db.pool, verifier)
@@ -1292,13 +1303,13 @@ describe('effects-cutover', () => {
         const capture = await fixture.seedCapture()
         const runId = await approved(fixture, await prepared(fixture, capture.batch, capture.a.id))
         await start(fixture, runId)
-        assert.equal((await dispatch(fixture, runId)).state, 'settled_complete')
+        assert.strictEqual((await dispatch(fixture, runId)).state, 'settled_complete')
         const stock = (await run(fixture, runId)).supported_effects!.find(
           (effect) => effect.kind === 'create_stock',
         )!
         await cutover.fence()
         const selected = await recover(fixture, runId, { assessment_keys: [stock.operation_key] })
-        assert.equal(selected.status, 200, JSON.stringify(selected.value))
+        assert.strictEqual(selected.status, 200, JSON.stringify(selected.value))
         // As the ordinary runner's claim: the dispatch row locked, then marked running.
         const runner = await fixture.db.pool.connect()
         try {
@@ -1349,14 +1360,17 @@ describe('effects-cutover', () => {
         await start(fixture, runId)
         const stray = join(fixture.gateRoot, 'witnesses', 'stray.txt')
         await writeFile(stray, 'not a witness', { mode: 0o600 })
-        await assert.rejects(dispatch(fixture, runId))
-        assert.equal(
+        await expect(dispatch(fixture, runId)).rejects.toThrow()
+        assert.strictEqual(
           (await fixture.db.pool.query('SELECT count(*)::int AS n FROM executor_target_claim'))
             .rows[0].n,
           0,
           'the rejected gate was not bound',
         )
-        assert.equal((await fixture.fake.records()).filter((r) => r.method !== 'GET').length, 0)
+        assert.strictEqual(
+          (await fixture.fake.records()).filter((r) => r.method !== 'GET').length,
+          0,
+        )
       } finally {
         await fixture.dispose()
       }
@@ -1377,9 +1391,12 @@ describe('effects-cutover', () => {
         const capture = await fixture.seedCapture()
         const runId = await approved(fixture, await prepared(fixture, capture.batch, capture.a.id))
         await start(fixture, runId)
-        await assert.rejects(dispatch(fixture, runId))
-        assert.equal((await fixture.fake.records()).filter((r) => r.method !== 'GET').length, 0)
-        assert.equal(await boundClaimRoot(fixture.db.pool, cutover.earlier.target_id), null)
+        await expect(dispatch(fixture, runId)).rejects.toThrow()
+        assert.strictEqual(
+          (await fixture.fake.records()).filter((r) => r.method !== 'GET').length,
+          0,
+        )
+        assert.strictEqual(await boundClaimRoot(fixture.db.pool, cutover.earlier.target_id), null)
       } finally {
         await fixture.dispose()
       }
@@ -1399,13 +1416,13 @@ describe('effects-cutover', () => {
         await start(fixture, runId)
         // As a replacement writer would: its gate holds the deployment's own activation, but an
         // older child may still hold the claim in another directory nobody recorded.
-        await assert.rejects(dispatch(fixture, runId))
-        assert.equal(
+        await expect(dispatch(fixture, runId)).rejects.toThrow()
+        assert.strictEqual(
           (await fixture.fake.records()).filter((r) => r.method !== 'GET').length,
           0,
           'nothing was sent',
         )
-        assert.equal(
+        assert.strictEqual(
           (await fixture.db.pool.query('SELECT count(*)::int AS n FROM executor_target_claim'))
             .rows[0].n,
           0,
@@ -1415,7 +1432,7 @@ describe('effects-cutover', () => {
           runnerConfigPath: fixture.runnerConfigPath,
           earlierWriterExited: true,
         })
-        assert.equal(
+        assert.strictEqual(
           await boundClaimRoot(fixture.db.pool, cutover.earlier.target_id),
           await realpath(fixture.gateRoot),
         )
@@ -1437,15 +1454,15 @@ describe('effects-cutover', () => {
           runnerConfig: fixture.runnerConfig,
           runnerConfigPath: fixture.runnerConfigPath,
         } as unknown as DevState
-        assert.equal(await bindRetainedRunner(fixture.db.pool, state), null)
-        assert.equal(await boundClaimRoot(fixture.db.pool, cutover.earlier.target_id), null)
+        assert.strictEqual(await bindRetainedRunner(fixture.db.pool, state), null)
+        assert.strictEqual(await boundClaimRoot(fixture.db.pool, cutover.earlier.target_id), null)
         await cutover.retain()
-        assert.equal(await bindRetainedRunner(fixture.db.pool, state), null)
-        assert.equal(
+        assert.strictEqual(await bindRetainedRunner(fixture.db.pool, state), null)
+        assert.strictEqual(
           await boundClaimRoot(fixture.db.pool, cutover.earlier.target_id),
           await realpath(fixture.gateRoot),
         )
-        assert.equal(await bindRetainedRunner(fixture.db.pool, state), null, 'already bound')
+        assert.strictEqual(await bindRetainedRunner(fixture.db.pool, state), null, 'already bound')
       } finally {
         await fixture.dispose()
       }
@@ -1466,10 +1483,10 @@ describe('effects-cutover', () => {
             ...(earlierWriterExited ? { earlierWriterExited } : {}),
           })
         // Even with nothing journalled, an earlier child may be about to write from another gate.
-        await assert.rejects(bind(fixture.gateRoot), /earlier_writer_exit_unconfirmed/)
+        await expect(bind(fixture.gateRoot)).rejects.toThrow(/earlier_writer_exit_unconfirmed/)
         const claim = await new ExternalGate(fixture.gateRoot).claim()
         try {
-          await assert.rejects(bind(fixture.gateRoot, true), /earlier_writer_still_claimed/)
+          await expect(bind(fixture.gateRoot, true)).rejects.toThrow(/earlier_writer_still_claimed/)
         } finally {
           await claim.releaseAfterReap()
         }
@@ -1480,7 +1497,7 @@ describe('effects-cutover', () => {
         await writeFile(join(copied, 'activation.json'), await cutover.activation(), {
           mode: 0o600,
         })
-        await assert.rejects(bind(copied, true), /writer_claim_location_mismatch/)
+        await expect(bind(copied, true)).rejects.toThrow(/writer_claim_location_mismatch/)
         await bind(fixture.gateRoot)
       } finally {
         await fixture.dispose()
@@ -1503,7 +1520,7 @@ describe('effects-cutover', () => {
         const capture = await fixture.seedCapture()
         const runId = await approved(fixture, await prepared(fixture, capture.batch, capture.a.id))
         await start(fixture, runId)
-        assert.equal((await dispatch(fixture, runId)).state, 'settled_complete')
+        assert.strictEqual((await dispatch(fixture, runId)).state, 'settled_complete')
         const pending = await approved(
           fixture,
           await prepared(fixture, capture.batch, capture.b.id),
@@ -1519,12 +1536,11 @@ describe('effects-cutover', () => {
         await writeFile(config, JSON.stringify({ ...fixture.runnerConfig, gateRoot: copied }), {
           mode: 0o600,
         })
-        await assert.rejects(
+        await expect(
           bindManualClaimLocation(fixture.db.pool, {
             runnerConfigPath: config,
           }),
-          /earlier_gate_witness_missing/,
-        )
+        ).rejects.toThrow(/earlier_gate_witness_missing/)
         await bindManualClaimLocation(fixture.db.pool, {
           runnerConfigPath: fixture.runnerConfigPath,
           earlierWriterExited: true,
@@ -1547,13 +1563,12 @@ describe('effects-cutover', () => {
           await new Promise((resolve) => setTimeout(resolve, 50))
         }
         try {
-          await assert.rejects(
+          await expect(
             bindManualClaimLocation(fixture.db.pool, {
               runnerConfigPath: config,
             }),
-            /earlier_gate_witness_missing/,
             "the copy lacks the in-flight create's witness",
-          )
+          ).rejects.toThrow(/earlier_gate_witness_missing/)
         } finally {
           await fixture.fake.fault('none')
           await applying.catch(() => undefined)
@@ -1575,9 +1590,9 @@ describe('effects-cutover', () => {
             runnerConfigPath: fixture.runnerConfigPath,
             earlierWriterExited,
           })
-        await assert.rejects(upgrade(false), /earlier_writer_exit_unconfirmed/)
-        assert.equal(await upgrade(true), 'bound')
-        assert.equal(
+        await expect(upgrade(false)).rejects.toThrow(/earlier_writer_exit_unconfirmed/)
+        assert.strictEqual(await upgrade(true), 'bound')
+        assert.strictEqual(
           await upgrade(false),
           'bound',
           'repeating it on the bound gate needs no confirmation',
@@ -1585,7 +1600,7 @@ describe('effects-cutover', () => {
         const capture = await fixture.seedCapture()
         const runId = await approved(fixture, await prepared(fixture, capture.batch, capture.a.id))
         await start(fixture, runId)
-        assert.equal((await dispatch(fixture, runId)).state, 'settled_complete')
+        assert.strictEqual((await dispatch(fixture, runId)).state, 'settled_complete')
       } finally {
         await fixture.dispose()
       }
@@ -1656,31 +1671,28 @@ describe('effects-cutover', () => {
             })
             return path
           }
-          await assert.rejects(
+          await expect(
             bindManualClaimLocation(fixture.db.pool, {
               runnerConfigPath: await runnerConfig('stage-runner.json', {
                 deploymentId: cutover.stage.id,
                 gateRoot: stageRoot,
               }),
             }),
-            /earlier_runner_configuration_mismatch/,
             "another deployment's runner is not the earlier writer",
-          )
-          await assert.rejects(
+          ).rejects.toThrow(/earlier_runner_configuration_mismatch/)
+          await expect(
             bindManualClaimLocation(fixture.db.pool, {
               runnerConfigPath: await runnerConfig('moved-runner.json', { gateRoot: stageRoot }),
             }),
-            /earlier_gate_activation_mismatch/,
             "a gate without the earlier deployment's own activation is not its claim location",
-          )
-          await assert.rejects(
+          ).rejects.toThrow(/earlier_gate_activation_mismatch/)
+          await expect(
             bindManualClaimLocation(fixture.db.pool, {
               runnerConfigPath: fixture.runnerConfigPath,
               earlierWriterExited: true,
             }),
-            /earlier_writer_still_claimed/,
             'the held claim refutes the confirmation',
-          )
+          ).rejects.toThrow(/earlier_writer_still_claimed/)
         } finally {
           await claim.releaseAfterReap()
         }
@@ -1731,7 +1743,7 @@ describe('effects-cutover', () => {
           'http://127.0.0.1:80',
           'http://127.0.0.1:70000',
         ]) {
-          await assert.rejects(
+          await expect(
             fixture.db.pool.query(
               'INSERT INTO executor_deployment VALUES($1,$2,$3,$4,$5,$6,$7,$8)',
               [
@@ -1745,9 +1757,8 @@ describe('effects-cutover', () => {
                 STAGE_EFFECTS_CAPABILITY,
               ],
             ),
-            /deployment_origin_not_canonical/,
             origin,
-          )
+          ).rejects.toThrow(/deployment_origin_not_canonical/)
         }
         // Port 80's canonical spelling is the runner's own, and names the same listener as `:80`.
         await fixture.db.pool.query(
@@ -1766,7 +1777,7 @@ describe('effects-cutover', () => {
         const listeners = await fixture.db.pool.query(
           "SELECT executor_origin_listener('http://127.0.0.1') = executor_origin_listener('http://[::1]:80') AS same",
         )
-        assert.equal(listeners.rows[0].same, true)
+        assert.strictEqual(listeners.rows[0].same, true)
         // A runner may not reach the canonical deployment through another spelling of its listener.
         const ipv6 = { ...fixture.runnerConfig.profile, origin: `http://[::1]:${port}` }
         assert.throws(
@@ -1834,7 +1845,7 @@ describe('effects-cutover', () => {
             earlier.capability,
           ],
         )
-        await assert.rejects(
+        await expect(
           second.query('INSERT INTO executor_deployment VALUES($1,$2,$3,$4,$5,$6,$7,$8)', [
             randomUUID(),
             randomUUID(),
@@ -1845,7 +1856,7 @@ describe('effects-cutover', () => {
             STAGE_EFFECTS_BUILD,
             STAGE_EFFECTS_CAPABILITY,
           ]),
-        )
+        ).rejects.toThrow()
         await second.query('ROLLBACK')
         const owners = await fixture.db.pool.query(
           'SELECT DISTINCT target_id FROM executor_deployment WHERE origin=$1',
@@ -1925,22 +1936,22 @@ describe('effects-cutover', () => {
         const cutover = await cutoverFixture(fixture)
         const capture = await fixture.seedCapture()
         const reserve = await stageReservation(fixture, cutover, capture)
-        await assert.rejects(reserve(), /cutover_not_switched/, 'no cutover recorded')
+        await expect(reserve(), 'no cutover recorded').rejects.toThrow(/cutover_not_switched/)
         // Preparation configured with the /3 deployment reports it rather than preparing.
         const scope = {
           expected_batch_revision: capture.batch.revision,
           selected_lot_ids: [capture.a.id],
         }
         const reviewed = await fixture.http(`/batches/${capture.batch.id}/reviews`, scope)
-        assert.equal(reviewed.status, 200, JSON.stringify(reviewed.value))
+        assert.strictEqual(reviewed.status, 200, JSON.stringify(reviewed.value))
         const earlierDeploymentId = fixture.config.deploymentId
         fixture.config.deploymentId = cutover.stage.id
         try {
           const again = await fixture.http(`/batches/${capture.batch.id}/reviews`, scope)
-          assert.equal(again.status, 409, JSON.stringify(again.value))
-          assert.equal(again.value.code, 'effects_cutover_pending')
+          assert.strictEqual(again.status, 409, JSON.stringify(again.value))
+          assert.strictEqual(again.value.code, 'effects_cutover_pending')
           const result = await fixture.http(`/batches/${capture.batch.id}/preparations`, scope)
-          assert.equal(result.value.status, 'blocked', JSON.stringify(result.value))
+          assert.strictEqual(result.value.status, 'blocked', JSON.stringify(result.value))
           assert.ok(
             (result.value.issues as { code: string }[]).some(
               (item) => item.code === 'effects_cutover_pending',
@@ -1951,8 +1962,8 @@ describe('effects-cutover', () => {
           fixture.config.deploymentId = earlierDeploymentId
         }
         await cutover.fence()
-        await assert.rejects(reserve(), /cutover_not_switched/, 'fenced, not switched')
-        assert.equal(
+        await expect(reserve(), 'fenced, not switched').rejects.toThrow(/cutover_not_switched/)
+        assert.strictEqual(
           (await fixture.db.pool.query('SELECT count(*)::int AS n FROM executor_run')).rows[0].n,
           0,
         )
@@ -2004,13 +2015,13 @@ describe('effects-cutover', () => {
           }
           await fencing.query('COMMIT')
           const refused = await approving
-          assert.equal(refused.status, 409, JSON.stringify(refused.value))
-          assert.equal(refused.value.code, 'earlier_build_fenced')
+          assert.strictEqual(refused.status, 409, JSON.stringify(refused.value))
+          assert.strictEqual(refused.value.code, 'earlier_build_fenced')
         } finally {
           await fencing.query('ROLLBACK').catch(() => undefined)
           fencing.release()
         }
-        assert.equal(
+        assert.strictEqual(
           (await fixture.db.pool.query('SELECT count(*)::int AS n FROM executor_run')).rows[0].n,
           0,
           'no run was reserved',
@@ -2039,24 +2050,24 @@ describe('effects-cutover', () => {
         const stock = incomplete.supported_effects!.find(
           (effect) => effect.kind === 'create_stock',
         )!
-        assert.equal(stock.certainty, 'confirmed')
-        assert.equal(incomplete.attachments![0].certainty, 'none')
-        assert.equal(incomplete.attachments![0].recovery_action, 'repair_attachment')
+        assert.strictEqual(stock.certainty, 'confirmed')
+        assert.strictEqual(incomplete.attachments![0].certainty, 'none')
+        assert.strictEqual(incomplete.attachments![0].recovery_action, 'repair_attachment')
         await cutover.fence()
         assert.deepEqual(await blockers(cutover.switchDeployment()), ['write_recovery_offered'])
         const stockPosts = async () =>
           (await fixture.fake.records()).filter(
             (record) => record.method === 'POST' && record.path === '/api/stock/',
           ).length
-        assert.equal(await stockPosts(), 1)
+        assert.strictEqual(await stockPosts(), 1)
         const repair = await recover(fixture, runId, {
           attachment_keys: [incomplete.attachments![0].artifact_key],
         })
-        assert.equal(repair.status, 200, JSON.stringify(repair.value))
+        assert.strictEqual(repair.status, 200, JSON.stringify(repair.value))
         await dispatch(fixture, runId)
         const repaired = await run(fixture, runId)
-        assert.equal(repaired.attachments![0].certainty, 'confirmed')
-        assert.equal(await stockPosts(), 1, 'no second stock POST')
+        assert.strictEqual(repaired.attachments![0].certainty, 'confirmed')
+        assert.strictEqual(await stockPosts(), 1, 'no second stock POST')
         assert.deepEqual((await cutover.switchDeployment()).retiredRunIds, [])
       } finally {
         await fixture.dispose()
@@ -2116,16 +2127,15 @@ describe('effects-cutover', () => {
         await migrate(db.pool)
         const other = await target()
         for (const listener of [port, port + 1]) {
-          await assert.rejects(
+          await expect(
             deployment(
               other,
               `http://127.0.0.1:${listener}`,
               STAGE_EFFECTS_BUILD,
               STAGE_EFFECTS_CAPABILITY,
             ),
-            /deployment_origin_bound_to_another_target/,
             String(listener),
-          )
+          ).rejects.toThrow(/deployment_origin_bound_to_another_target/)
         }
         // The retained targets themselves may add /3 on the canonical spelling, and a free port is free.
         await deployment(
@@ -2202,8 +2212,8 @@ describe('effects-cutover', () => {
           'bench-effects/2',
           'owned-fake-effects/2',
         )
-        await assert.rejects(migrate(db.pool), /retained_listener_shared_by_targets/)
-        assert.equal(
+        await expect(migrate(db.pool)).rejects.toThrow(/retained_listener_shared_by_targets/)
+        assert.strictEqual(
           (
             await db.pool.query(
               "SELECT count(*)::int AS n FROM schema_migration WHERE name='0065_effects_cutover.sql'",
@@ -2211,7 +2221,7 @@ describe('effects-cutover', () => {
           ).rows[0].n,
           0,
         )
-        assert.equal(shared.rowCount, 1)
+        assert.strictEqual(shared.rowCount, 1)
       } finally {
         await db.dispose()
       }
@@ -2231,23 +2241,23 @@ describe('effects-cutover', () => {
         await cutover.fence()
         assert.deepEqual(await blockers(cutover.switchDeployment()), ['queued'])
         await start(fixture, runId)
-        assert.equal((await dispatch(fixture, runId)).state, 'settled_complete')
+        assert.strictEqual((await dispatch(fixture, runId)).state, 'settled_complete')
         const stock = (await run(fixture, runId)).supported_effects!.find(
           (effect) => effect.kind === 'create_stock',
         )!
-        assert.equal(stock.certainty, 'confirmed')
+        assert.strictEqual(stock.certainty, 'confirmed')
         assert.deepEqual((await cutover.switchDeployment()).retiredRunIds, [])
         await cutover.provisionStage()
         const writes = (await fixture.fake.records()).filter((r) => r.method !== 'GET').length
         const selected = await recover(fixture, runId, { assessment_keys: [stock.operation_key] })
-        assert.equal(selected.status, 200, JSON.stringify(selected.value))
+        assert.strictEqual(selected.status, 200, JSON.stringify(selected.value))
         await dispatch(fixture, runId, { ...fixture.runnerConfig, verifyOnly: true })
-        assert.equal(
+        assert.strictEqual(
           (await run(fixture, runId)).supported_effects!.find((e) => e.kind === 'create_stock')!
             .verification,
           'matches',
         )
-        assert.equal(
+        assert.strictEqual(
           (await fixture.fake.records()).filter((r) => r.method !== 'GET').length,
           writes,
         )

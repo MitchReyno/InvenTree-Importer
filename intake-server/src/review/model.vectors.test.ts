@@ -1,5 +1,4 @@
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import { materialize } from '#/review/model.ts'
 import type { CaptureReviewContext } from '#/capture/review-context.service.ts'
 import {
@@ -144,8 +143,8 @@ describe('review-vectors', () => {
     const lotDigest = (material: typeof both) =>
       material.subjects.find((value) => value.subjectId === VECTOR_LOT_B)!.digest.toString('hex')
 
-    assert.notEqual(lotDigest(both), lotDigest(lotOnly))
+    assert.notStrictEqual(lotDigest(both), lotDigest(lotOnly))
     const lotStillDismissed = both.warnings.find((value) => value.code === 'no_supporting_evidence')
-    assert.equal(lotStillDismissed?.disposition?.id, '82000000-0000-4000-8000-000000000082')
+    assert.strictEqual(lotStillDismissed?.disposition?.id, '82000000-0000-4000-8000-000000000082')
   })
 })

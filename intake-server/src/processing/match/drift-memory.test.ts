@@ -1,5 +1,4 @@
-import { describe, test } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, describe, test } from 'vitest'
 import { DRIFT_ORDER_MS, DRIFT_SKIP_MS, driftMemory, driftQueryLooks } from './drift-memory.ts'
 import { manualClock } from '#test/support/clocks.ts'
 
@@ -18,13 +17,13 @@ describe('drift memory', () => {
       { lot_id: A, stream_id: S, head: '7', looked_at: '2026-12-14 05:00:00.123456+00' },
     ])
     time.advance(DRIFT_SKIP_MS - 1)
-    assert.equal(memory.current()[0]?.head, '7')
+    assert.strictEqual(memory.current()[0]?.head, '7')
     time.advance(1)
     assert.deepEqual(memory.current(), [
       { lot_id: A, stream_id: S, head: null, looked_at: '2026-12-14 05:00:00.123456+00' },
     ])
     time.advance(DRIFT_ORDER_MS - DRIFT_SKIP_MS - 1)
-    assert.equal(memory.current().length, 1)
+    assert.strictEqual(memory.current().length, 1)
     time.advance(1)
     assert.deepEqual(memory.current(), [])
   })

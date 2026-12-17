@@ -1,5 +1,4 @@
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { once } from 'node:events'
@@ -100,13 +99,13 @@ describe('dbos', () => {
           },
           JSON.parse(first.bytes.toString()),
         )
-        assert.equal(
+        assert.strictEqual(
           (await db.pool.query('SELECT acked_at FROM outbox WHERE command_id=$1', [first.id]))
             .rows[0].acked_at,
           null,
         )
-        assert.equal(await deliverCommand(db.pool, scheduler, first.id), 'acked')
-        assert.equal(await deliverCommand(db.pool, scheduler, first.id), 'acked')
+        assert.strictEqual(await deliverCommand(db.pool, scheduler, first.id), 'acked')
+        assert.strictEqual(await deliverCommand(db.pool, scheduler, first.id), 'acked')
         assert.deepEqual((await scheduler.getWorkflow(first.workflowId))?.input, [
           { handler_version: first.version, value: 'original' },
         ])
@@ -127,9 +126,9 @@ describe('dbos', () => {
             },
             { handler_version: item.version, value: changes.value ?? 'expected' },
           )
-          assert.equal(await deliverCommand(db.pool, scheduler, item.id), 'conflict')
+          assert.strictEqual(await deliverCommand(db.pool, scheduler, item.id), 'conflict')
         }
-        assert.equal(
+        assert.strictEqual(
           (
             await db.pool.query(
               'SELECT count(*) FROM outbox WHERE conflict_code IS NOT NULL AND acked_at IS NULL',
@@ -138,18 +137,18 @@ describe('dbos', () => {
           '4',
         )
         child = await worker(db.url, 'qualification-v1')
-        assert.equal(
+        assert.strictEqual(
           await scheduler.getEvent(first.workflowId, 'checkpoint', { timeoutSeconds: 10 }),
           'original',
         )
         await stop(child, 'SIGKILL')
         child = undefined
         const interrupted = await scheduler.getWorkflow(first.workflowId)
-        assert.equal(interrupted?.status, 'PENDING')
+        assert.strictEqual(interrupted?.status, 'PENDING')
         // Wrong application version must not recover v1 work.
         child = await worker(db.url, 'qualification-v2')
         await new Promise((resolve) => setTimeout(resolve, 2500))
-        assert.equal((await scheduler.getWorkflow(first.workflowId))?.status, 'PENDING')
+        assert.strictEqual((await scheduler.getWorkflow(first.workflowId))?.status, 'PENDING')
         // Even scheduler metadata stamped v2 cannot authorize v1 handler input on a v2 worker.
         const mismatch = await scheduler.enqueue(
           {
@@ -160,7 +159,7 @@ describe('dbos', () => {
           },
           { handler_version: 'qualification-v1', value: 'must-not-run' },
         )
-        await assert.rejects(mismatch.getResult(), /worker_version_conflict/)
+        await expect(mismatch.getResult()).rejects.toThrow(/worker_version_conflict/)
         await stop(child, 'SIGTERM')
         child = undefined
         child = await worker(db.url, 'qualification-v1')
@@ -170,9 +169,12 @@ describe('dbos', () => {
           () => scheduler.getWorkflow(first.workflowId),
           (value) => value?.status === 'SUCCESS',
         )
-        assert.equal(result?.output, 'original')
-        assert.equal((await scheduler.listWorkflows({ workflowIDs: [first.workflowId] })).length, 1)
-        assert.equal(await deliverCommand(db.pool, scheduler, first.id), 'acked')
+        assert.strictEqual(result?.output, 'original')
+        assert.strictEqual(
+          (await scheduler.listWorkflows({ workflowIDs: [first.workflowId] })).length,
+          1,
+        )
+        assert.strictEqual(await deliverCommand(db.pool, scheduler, first.id), 'acked')
       } finally {
         if (child) await stop(child, 'SIGKILL')
         await client?.destroy()

@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import assert from 'node:assert/strict'
-import { test, describe } from 'vitest'
+import { assert, expect, test, describe } from 'vitest'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
@@ -69,14 +68,14 @@ describe('dev-stack', () => {
         }
         await processingCheckpoint(
           async () => {
-            assert.equal(child!.exitCode, null, output)
+            assert.strictEqual(child!.exitCode, null, output)
             return output
           },
           (text) => text.includes('Development app ready:'),
           45000,
         )
         const bootstrap = await request('/bootstrap')
-        assert.equal(bootstrap.status, 200)
+        assert.strictEqual(bootstrap.status, 200)
         token = bootstrap.value.csrf_token
         history = bootstrap.value.history_id
       }
@@ -102,29 +101,33 @@ describe('dev-stack', () => {
         const exited = once(child, 'close', { signal: AbortSignal.timeout(45000) })
         child.kill('SIGTERM')
         const [code] = await exited
-        assert.equal(code, 0, output)
+        assert.strictEqual(code, 0, output)
       }
       try {
         await start()
-        assert.equal((await fetch(origin)).status, 200)
+        assert.strictEqual((await fetch(origin)).status, 200)
         const connection = await until(
           'fresh inventory connection',
           () => request('/connection-status'),
           (result) => result.value.target?.freshness === 'fresh',
         )
-        assert.equal(connection.status, 200)
-        assert.equal(connection.value.target.state, 'reachable', JSON.stringify(connection.value))
+        assert.strictEqual(connection.status, 200)
+        assert.strictEqual(
+          connection.value.target.state,
+          'reachable',
+          JSON.stringify(connection.value),
+        )
         const created = await request('/batches', {
           title: 'Retained full-stack smoke',
           note: 'Controlled synthetic note.',
         })
-        assert.equal(created.status, 201)
+        assert.strictEqual(created.status, 201)
         const batch = created.value
         const edited = await request(`/batches/${batch.id}/edits`, {
           expected_revision: batch.revision,
           change: { kind: 'add_part', label: 'Owned test subject' },
         })
-        assert.equal(edited.status, 200)
+        assert.strictEqual(edited.status, 200)
         const png = await sharp(Buffer.from([10, 20, 30]), {
           raw: { width: 1, height: 1, channels: 3 },
         })
@@ -145,7 +148,7 @@ describe('dev-stack', () => {
           },
           body: new Uint8Array(png),
         })
-        assert.equal(upload.status, 200)
+        assert.strictEqual(upload.status, 200)
         await processingCheckpoint(
           async () => (await request(`/batches/${batch.id}/media`)).value,
           (value) =>
@@ -161,7 +164,7 @@ describe('dev-stack', () => {
           subject_ids: [edited.value.parts[0].id],
           stages: ['reading'],
         })
-        assert.equal(started.status, 202, JSON.stringify(started.value))
+        assert.strictEqual(started.status, 202, JSON.stringify(started.value))
         const completed = await processingCheckpoint(
           async () => (await request(`/batches/${batch.id}/processing`)).value,
           (value) => value.jobs[0].state === 'ready',
@@ -182,7 +185,7 @@ describe('dev-stack', () => {
               cursors: [],
             }),
           )
-          assert.equal(JSON.parse((await frame)[0].toString()).type, 'ready')
+          assert.strictEqual(JSON.parse((await frame)[0].toString()).type, 'ready')
         } finally {
           socket.terminate()
         }
@@ -192,12 +195,12 @@ describe('dev-stack', () => {
             expected_revision: current.revision,
             change,
           })
-          assert.equal(result.status, 200, JSON.stringify(result.value))
+          assert.strictEqual(result.status, 200, JSON.stringify(result.value))
           current = result.value
         }
         async function observe(model: string, pk: string) {
           const result = await request(`/batches/${batch.id}/observations`, { model, pk })
-          assert.equal(result.status, 201)
+          assert.strictEqual(result.status, 201)
           return {
             mode: 'set',
             value: {
@@ -219,9 +222,9 @@ describe('dev-stack', () => {
         const lot = current.lots[0]
         await edit({ kind: 'lot', id: lot.id, quantity: { mode: 'set', value: '17' } })
         const selection = { expected_batch_revision: current.revision, selected_lot_ids: [lot.id] }
-        assert.equal((await request(`/batches/${batch.id}/reviews`, selection)).status, 200)
+        assert.strictEqual((await request(`/batches/${batch.id}/reviews`, selection)).status, 200)
         const prepared = await request(`/batches/${batch.id}/preparations`, selection)
-        assert.equal(prepared.value.status, 'prepared', JSON.stringify(prepared.value))
+        assert.strictEqual(prepared.value.status, 'prepared', JSON.stringify(prepared.value))
         const preview = prepared.value.preparation
         const approved = await request(`/preparations/${preview.id}/approvals`, {
           preparation_id: preview.id,
@@ -230,9 +233,9 @@ describe('dev-stack', () => {
           selected_lot_ids: preview.selected_lot_ids,
           expected_target_revision: preview.target_revision,
         })
-        assert.equal(approved.status, 200, JSON.stringify(approved.value))
+        assert.strictEqual(approved.status, 200, JSON.stringify(approved.value))
         const run = (await request(`/runs/${approved.value.run_id}`)).value
-        assert.equal(
+        assert.strictEqual(
           (await request(`/runs/${run.run_id}/start`, { expected_run_revision: run.revision }))
             .status,
           200,
@@ -265,8 +268,8 @@ describe('dev-stack', () => {
           (value) => pid(value, 'api') !== pid(before, 'api'),
           30000,
         )
-        assert.equal(pid(after, 'ui'), pid(before, 'ui'))
-        assert.equal(
+        assert.strictEqual(pid(after, 'ui'), pid(before, 'ui'))
+        assert.strictEqual(
           (await request(`/batches/${batch.id}`)).value.title,
           'Retained full-stack smoke',
         )
@@ -279,7 +282,7 @@ describe('dev-stack', () => {
           (value) => value.includes('Application reload failed;'),
           30000,
         )
-        assert.equal(child!.exitCode, null)
+        assert.strictEqual(child!.exitCode, null)
         await writeFile(source, original)
         modified = false
         await processingCheckpoint(
@@ -290,15 +293,21 @@ describe('dev-stack', () => {
         const final = await running()
         const beforeUpgradeMedia = (await request(`/batches/${batch.id}/media`)).value
         await stop()
-        await assert.rejects(access(join(root, 'supervisor.lock')), { code: 'ENOENT' })
+        await expect(access(join(root, 'supervisor.lock'))).rejects.toMatchObject({
+          code: 'ENOENT',
+        })
         for (const owned of final.children) {
-          assert.throws(() => process.kill(owned.pid, 0), { code: 'ESRCH' })
+          expect(() => process.kill(owned.pid, 0)).toThrow(
+            expect.objectContaining({ code: 'ESRCH' }),
+          )
         }
-        await assert.rejects(fetch(origin))
+        await expect(fetch(origin)).rejects.toThrow()
         const legacy = await provisionLegacyDevApi(root, process.env.INTAKE_TEST_ADMIN_URL!)
         const legacyRuntime = database(legacy.apiUrl)
         try {
-          await assert.rejects(legacyRuntime.pool.query('SELECT 1 FROM capture_context LIMIT 1'), {
+          await expect(
+            legacyRuntime.pool.query('SELECT 1 FROM capture_context LIMIT 1'),
+          ).rejects.toMatchObject({
             code: '42501',
           })
         } finally {
@@ -331,7 +340,7 @@ describe('dev-stack', () => {
         try {
           await processingCheckpoint(
             async () => {
-              assert.equal(legacyWeb.exitCode, null, legacyOutput)
+              assert.strictEqual(legacyWeb.exitCode, null, legacyOutput)
               return legacyOutput
             },
             (value) => value.includes('"web_ready"'),
@@ -353,22 +362,22 @@ describe('dev-stack', () => {
             },
             body: new Uint8Array(png),
           })
-          assert.equal(failedPhoto.status, 500)
+          assert.strictEqual(failedPhoto.status, 500)
         } finally {
           if (legacyWeb.exitCode === null && legacyWeb.signalCode === null) {
             const closed = once(legacyWeb, 'close', { signal: AbortSignal.timeout(10000) })
             legacyWeb.kill('SIGTERM')
-            assert.equal((await closed)[0], 0)
+            assert.strictEqual((await closed)[0], 0)
           }
         }
         await start()
-        assert.equal(
+        assert.strictEqual(
           (await request(`/batches/${batch.id}`)).value.title,
           'Retained full-stack smoke',
         )
         const mediaAfterUpgrade = await request(`/batches/${batch.id}/media`)
-        assert.equal(mediaAfterUpgrade.status, 200)
-        assert.equal(mediaAfterUpgrade.value.revision, beforeUpgradeMedia.revision)
+        assert.strictEqual(mediaAfterUpgrade.status, 200)
+        assert.strictEqual(mediaAfterUpgrade.value.revision, beforeUpgradeMedia.revision)
         const photoAfterUpgrade = await fetch(
           `${origin}/api/v1/batches/${batch.id}/media/originals`,
           {
@@ -386,7 +395,7 @@ describe('dev-stack', () => {
             body: new Uint8Array(png),
           },
         )
-        assert.equal(photoAfterUpgrade.status, 200)
+        assert.strictEqual(photoAfterUpgrade.status, 200)
         const received = await photoAfterUpgrade.json()
         await processingCheckpoint(
           async () => (await request(`/batches/${batch.id}/media`)).value,
@@ -402,7 +411,7 @@ describe('dev-stack', () => {
           expected_revision: groupInput.revision,
           change: { kind: 'group', label: 'New group after upgrade' },
         })
-        assert.equal(grouped.status, 200, JSON.stringify(grouped.value))
+        assert.strictEqual(grouped.status, 200, JSON.stringify(grouped.value))
         await stop()
       } finally {
         if (modified) {

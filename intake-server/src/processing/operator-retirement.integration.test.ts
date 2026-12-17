@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import type {
   CaptureSnapshotDto,
@@ -60,13 +59,13 @@ describe('operator-retirement', () => {
 
   async function batch(fixture: Fixture, batchId: string): Promise<CaptureSnapshotDto> {
     const response = await fixture.http(`/batches/${batchId}`)
-    assert.equal(response.status, 200)
+    assert.strictEqual(response.status, 200)
     return response.value
   }
 
   async function read(fixture: Fixture, batchId: string): Promise<ProcessingSnapshotDto> {
     const response = await fixture.http(`/batches/${batchId}/processing`)
-    assert.equal(response.status, 200, JSON.stringify(response.value))
+    assert.strictEqual(response.status, 200, JSON.stringify(response.value))
     return response.value
   }
 
@@ -98,9 +97,9 @@ describe('operator-retirement', () => {
         },
       },
     )
-    assert.equal(result.status, 'applied')
+    assert.strictEqual(result.status, 'applied')
     const retired = await batch(fixture, batchId)
-    assert.equal(retired.lots.find((lot) => lot.id === lotId)?.retired, true)
+    assert.strictEqual(retired.lots.find((lot) => lot.id === lotId)?.retired, true)
     return retired
   }
 
@@ -118,7 +117,7 @@ describe('operator-retirement', () => {
       const batchId = capture.batch.id
       const retired = await retire(fixture, batchId, capture.packetA.id)
       // Active lots keep their exact snapshot shape.
-      assert.equal(
+      assert.strictEqual(
         Object.hasOwn(
           retired.lots.find((lot) => lot.id === capture.packetB.id)!,
           'retired',
@@ -130,21 +129,25 @@ describe('operator-retirement', () => {
         `/batches/${batchId}/processing`,
         startBody(retired.revision, [capture.packetA.id]),
       )
-      assert.equal(refused.status, 409)
-      assert.equal(refused.value.code, 'subject_retired')
+      assert.strictEqual(refused.status, 409)
+      assert.strictEqual(refused.value.code, 'subject_retired')
       const mixed = await fixture.http(
         `/batches/${batchId}/processing`,
         startBody(retired.revision, [capture.packetA.id, capture.packetB.id]),
       )
-      assert.equal(mixed.status, 409)
-      assert.equal(mixed.value.code, 'subject_retired')
-      assert.equal((await read(fixture, batchId)).jobs.length, 0, 'a refused start creates no job')
+      assert.strictEqual(mixed.status, 409)
+      assert.strictEqual(mixed.value.code, 'subject_retired')
+      assert.strictEqual(
+        (await read(fixture, batchId)).jobs.length,
+        0,
+        'a refused start creates no job',
+      )
 
       const active = await fixture.http(
         `/batches/${batchId}/processing`,
         startBody(retired.revision, [capture.packetB.id]),
       )
-      assert.equal(active.status, 202, JSON.stringify(active.value))
+      assert.strictEqual(active.status, 202, JSON.stringify(active.value))
       const claimed = await claim(fixture, active.value.attempt_ids[0])
       assert.ok(claimed, 'the active lot is still claimable')
     } finally {
@@ -161,16 +164,16 @@ describe('operator-retirement', () => {
         `/batches/${batchId}/processing`,
         startBody(capture.batch.revision, [capture.packetA.id]),
       )
-      assert.equal(started.status, 202)
+      assert.strictEqual(started.status, 202)
       const attemptId = started.value.attempt_ids[0]
       await retire(fixture, batchId, capture.packetA.id)
 
-      assert.equal(await claim(fixture, attemptId), null)
-      assert.equal(await attemptState(fixture, attemptId), 'superseded')
+      assert.strictEqual(await claim(fixture, attemptId), null)
+      assert.strictEqual(await attemptState(fixture, attemptId), 'superseded')
       const activity = await fixture.http('/processing-activity')
-      assert.equal(activity.value.lane_occupied, false, 'no child work holds the lane')
+      assert.strictEqual(activity.value.lane_occupied, false, 'no child work holds the lane')
       const job = (await read(fixture, batchId)).jobs[0]
-      assert.equal(job.state, 'superseded')
+      assert.strictEqual(job.state, 'superseded')
     } finally {
       await fixture.dispose()
     }
@@ -209,13 +212,13 @@ describe('operator-retirement', () => {
         },
       })
       for (const message of [proposal, question]) {
-        assert.equal(
+        assert.strictEqual(
           await acceptEnvelope(fixture.runner.pool, fixture.config, command.channelToken, message),
           'accepted',
         )
       }
       const open = (await read(fixture, batchId)).jobs[0].questions[0]
-      assert.equal(open.state, 'open')
+      assert.strictEqual(open.state, 'open')
 
       const retired = await retire(fixture, batchId, capture.packetA.id)
       const answer: ProcessingAnswerDto = {
@@ -227,14 +230,14 @@ describe('operator-retirement', () => {
         value: { kind: 'quantity', value: '20', basis: 'counted' },
       }
       const refused = await fixture.http(`/batches/${batchId}/questions/${open.id}/answers`, answer)
-      assert.equal(refused.status, 412, JSON.stringify(refused.value))
-      assert.equal(refused.value.code, 'stale_question')
+      assert.strictEqual(refused.status, 412, JSON.stringify(refused.value))
+      assert.strictEqual(refused.value.code, 'stale_question')
 
       const after = await read(fixture, batchId)
       const job = after.jobs[0]
-      assert.equal(job.state, 'superseded')
-      assert.equal(job.questions[0].state, 'superseded')
-      assert.equal(job.proposals.length, 1, 'retained proposal stays listed as history')
+      assert.strictEqual(job.state, 'superseded')
+      assert.strictEqual(job.questions[0].state, 'superseded')
+      assert.strictEqual(job.proposals.length, 1, 'retained proposal stays listed as history')
       const unchanged = await batch(fixture, batchId)
       assert.deepEqual(
         unchanged.lots.find((lot) => lot.id === capture.packetA.id)!.quantity,
@@ -254,7 +257,7 @@ describe('operator-retirement', () => {
       const body = startBody(capture.batch.revision, [capture.packetA.id])
       const startKey = randomUUID()
       const started = await fixture.http(`/batches/${batchId}/processing`, body, startKey)
-      assert.equal(started.status, 202)
+      assert.strictEqual(started.status, 202)
       const command = await claim(fixture, started.value.attempt_ids[0])
       assert.ok(command)
       await acceptEnvelope(
@@ -286,7 +289,7 @@ describe('operator-retirement', () => {
         answer,
         answerKey,
       )
-      assert.equal(answered.status, 200, JSON.stringify(answered.value))
+      assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
 
       await retire(fixture, batchId, capture.packetA.id)
       const attemptsBefore = await fixture.db.pool.query('SELECT count(*) FROM processing_attempt')
@@ -300,7 +303,7 @@ describe('operator-retirement', () => {
       )
       assert.deepEqual(reanswer, answered)
       const attemptsAfter = await fixture.db.pool.query('SELECT count(*) FROM processing_attempt')
-      assert.equal(attemptsAfter.rows[0].count, attemptsBefore.rows[0].count, 'no new work')
+      assert.strictEqual(attemptsAfter.rows[0].count, attemptsBefore.rows[0].count, 'no new work')
     } finally {
       await fixture.dispose()
     }
@@ -320,7 +323,7 @@ describe('operator-retirement', () => {
 
       await retire(fixture, batchId, capture.packetA.id)
       const held = await fixture.http('/processing-activity')
-      assert.equal(held.value.lane_occupied, true)
+      assert.strictEqual(held.value.lane_occupied, true)
       assert.deepEqual(
         held.value.jobs.find(
           (job: { attempt_id: string }) => job.attempt_id === command.payload.attempt_id,
@@ -335,7 +338,7 @@ describe('operator-retirement', () => {
         },
       )
 
-      assert.equal(
+      assert.strictEqual(
         await acceptEnvelope(
           fixture.runner.pool,
           fixture.config,
@@ -345,7 +348,7 @@ describe('operator-retirement', () => {
         'stale',
       )
       const released = await fixture.http('/processing-activity')
-      assert.equal(released.value.lane_occupied, false)
+      assert.strictEqual(released.value.lane_occupied, false)
     } finally {
       await fixture.dispose()
     }

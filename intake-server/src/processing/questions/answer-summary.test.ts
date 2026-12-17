@@ -1,5 +1,4 @@
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import {
   MAX_ANSWER_SUMMARY_BYTES,
   questionView,
@@ -85,7 +84,7 @@ describe('answer-summary', () => {
       schema_version: 'bench-intake-answer/2',
       steps: [{ step_id: 'same', value: { kind: 'choice', other: 'A close variant' } }],
     })
-    assert.equal(other[0].value.kind, 'choice')
+    assert.strictEqual(other[0].value.kind, 'choice')
     const runner = answeredValues(
       questionView({
         ...base,
@@ -157,9 +156,9 @@ describe('answer-summary', () => {
     const fullBytes = answerMemberBytes(answers[2].full!)
     const compactBytes = answerMemberBytes(answers[1].compact)
     budgetAnswers(answers, fullBytes + compactBytes)
-    assert.equal(answers[2].question.answer, answers[2].full)
-    assert.equal(answers[1].question.answer, answers[1].compact)
-    assert.equal(answers[0].question.answer, undefined)
+    assert.strictEqual(answers[2].question.answer, answers[2].full)
+    assert.strictEqual(answers[1].question.answer, answers[1].compact)
+    assert.strictEqual(answers[0].question.answer, undefined)
   })
 
   test("tiers only step down newest first, whatever each answer's size", () => {
@@ -191,9 +190,9 @@ describe('answer-summary', () => {
         answerMemberBytes(fullBoundary[1].compact) +
         answerMemberBytes(fullBoundary[0].full!),
     )
-    assert.equal(fullBoundary[2].question.answer, fullBoundary[2].full)
-    assert.equal(fullBoundary[1].question.answer, fullBoundary[1].compact)
-    assert.equal(fullBoundary[0].question.answer, fullBoundary[0].compact)
+    assert.strictEqual(fullBoundary[2].question.answer, fullBoundary[2].full)
+    assert.strictEqual(fullBoundary[1].question.answer, fullBoundary[1].compact)
+    assert.strictEqual(fullBoundary[0].question.answer, fullBoundary[0].compact)
 
     // Compact to none: a newer compact member with a read time doesn't fit, so a smaller older
     // runner one without delivery gets none too.
@@ -201,7 +200,7 @@ describe('answer-summary', () => {
     const olderCompact = answerMemberBytes(noneBoundary[0].compact)
     assert.ok(olderCompact < answerMemberBytes(noneBoundary[1].compact))
     budgetAnswers(noneBoundary, olderCompact)
-    assert.equal(noneBoundary[1].question.answer, undefined)
-    assert.equal(noneBoundary[0].question.answer, undefined)
+    assert.strictEqual(noneBoundary[1].question.answer, undefined)
+    assert.strictEqual(noneBoundary[0].question.answer, undefined)
   })
 })

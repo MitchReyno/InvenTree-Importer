@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { validate, type MediaInputManifestDto } from '@invimport/contracts'
 import { canonical } from '@invimport/contracts/json'
@@ -89,10 +88,10 @@ describe('processing-provenance', () => {
     assert.doesNotThrow(() => validate('ProcessingInput', input))
     assert.throws(() => validate('ProcessingInputV1', input), /invalid_contract/)
     assert.deepEqual(input.notes, [])
-    assert.equal(input.media.manifest, media.descriptor.manifest)
-    assert.equal(input.media.sha256, media.descriptor.sha256)
-    assert.equal(JSON.parse(input.media.manifest).versions[1].recipe.width, 32)
-    assert.equal(
+    assert.strictEqual(input.media.manifest, media.descriptor.manifest)
+    assert.strictEqual(input.media.sha256, media.descriptor.sha256)
+    assert.strictEqual(JSON.parse(input.media.manifest).versions[1].recipe.width, 32)
+    assert.strictEqual(
       JSON.parse(sealed(input).bytes.toString()).media.manifest,
       media.descriptor.manifest,
     )
@@ -118,8 +117,8 @@ describe('processing-provenance', () => {
     const capture = manualInputFixture()
     const legacy = inputManifest(capture, capture.lots[0].id, 'reading', [], null)
     assert.doesNotThrow(() => validate('ProcessingInputV1', legacy))
-    assert.equal(legacy.schema_version, 'bench-intake-input/1')
-    assert.equal(
+    assert.strictEqual(legacy.schema_version, 'bench-intake-input/1')
+    assert.strictEqual(
       legacy.instruction_sha256,
       '20902b83a2b36fcb0527f8376322275a78786671ddedb77f2bb1b177ba06c5f4',
     )
@@ -299,6 +298,6 @@ describe('processing-provenance', () => {
         ],
       },
     } as unknown as Parameters<typeof catalogueSources>[0]
-    assert.deepEqual(catalogueSources(proposal), [used, other])
+    expect(catalogueSources(proposal)).toEqual([used, other])
   })
 })

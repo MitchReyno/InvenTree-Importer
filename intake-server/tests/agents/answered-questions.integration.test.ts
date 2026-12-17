@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
@@ -126,7 +125,7 @@ describe('answered-questions', () => {
 
   async function snapshot(fixture: Fixture, batchId: string) {
     const read = await fixture.http(`/batches/${batchId}/processing`)
-    assert.equal(read.status, 200, JSON.stringify(read.value))
+    assert.strictEqual(read.status, 200, JSON.stringify(read.value))
     return read.value as ProcessingSnapshotDto
   }
 
@@ -159,7 +158,7 @@ describe('answered-questions', () => {
         ...body,
       } satisfies Partial<ProcessingAnswerDto>,
     )
-    assert.equal(answered.status, 200, JSON.stringify(answered.value))
+    assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
     return answered.value as { answer_id: string }
   }
 
@@ -199,10 +198,10 @@ describe('answered-questions', () => {
         'ask',
         ask(capture.packetA.id, [choiceStep, numberStep, textStep]),
       )
-      assert.equal(asked.ok, true, JSON.stringify(asked))
+      assert.strictEqual(asked.ok, true, JSON.stringify(asked))
       const open = await question(fixture, capture.batch.id, asked.id!)
-      assert.equal(open.answer, undefined)
-      assert.equal(open.session_history, true)
+      assert.strictEqual(open.answer, undefined)
+      assert.strictEqual(open.session_history, true)
 
       const where = `"Lade ⟨R4⟩" — 漢字\\\n${'é'.repeat(300)}`
       const receipt = await answer(fixture, capture, a, asked.id!, {
@@ -214,7 +213,7 @@ describe('answered-questions', () => {
         ],
       })
       const waiting = full(await question(fixture, capture.batch.id, asked.id!))
-      assert.equal(waiting.answer_id, receipt.answer_id)
+      assert.strictEqual(waiting.answer_id, receipt.answer_id)
       assert.deepEqual(
         waiting.values.map((value) => [value.step_id, value.prompt, value.truncated]),
         [
@@ -241,10 +240,10 @@ describe('answered-questions', () => {
       const read = await call(url, a.token, 'read_inbox', { after_seq: '0' })
       const seq = read.items!.find((item) => item.kind === 'answer')!.seq
       await call(url, a.token, 'read_inbox', { after_seq: seq })
-      assert.equal(await sessionChanges(fixture, capture.batch.id), before + 1)
+      assert.strictEqual(await sessionChanges(fixture, capture.batch.id), before + 1)
       // Reading again at the same cursor logs nothing and publishes nothing.
       await call(url, a.token, 'read_inbox', { after_seq: seq })
-      assert.equal(await sessionChanges(fixture, capture.batch.id), before + 1)
+      assert.strictEqual(await sessionChanges(fixture, capture.batch.id), before + 1)
       const log = await ackLog(fixture, a.job)
       assert.deepEqual(
         log.map((row) => [row.from_seq, row.to_seq]),
@@ -294,10 +293,10 @@ describe('answered-questions', () => {
         a.attempt,
         new AbortController().signal,
       )
-      assert.notEqual(settled, 'failed')
+      assert.notStrictEqual(settled, 'failed')
       assert.ok((await sessionChanges(fixture, capture.batch.id, 'processing_changed')) > before)
       const log = await ackLog(fixture, a.job)
-      assert.equal(log.length, 1)
+      assert.strictEqual(log.length, 1)
       const read = full(await question(fixture, capture.batch.id, asked.id!))
       assert.deepEqual(read.values[0].text, 'Contents verified')
       assert.deepEqual(read.delivery, { state: 'read', read_at: log[0].acked_at.toISOString() })
@@ -336,8 +335,8 @@ describe('answered-questions', () => {
         acknowledgeSessionInbox(client, a.job, 1000n),
       )
       const log = await ackLog(fixture, a.job)
-      assert.equal(log.length, 2)
-      assert.equal(log[0].acked_at, null)
+      assert.strictEqual(log.length, 2)
+      assert.strictEqual(log[0].acked_at, null)
       assert.ok(log[1].acked_at)
       const read = full(await question(fixture, capture.batch.id, asked.id!))
       assert.deepEqual(read.delivery, { state: 'read', read_at: null })
@@ -352,7 +351,7 @@ describe('answered-questions', () => {
       subject_ids: [capture.packetA.id],
       stages: ['reading'],
     })
-    assert.equal(started.status, 202, JSON.stringify(started.value))
+    assert.strictEqual(started.status, 202, JSON.stringify(started.value))
     const job = (await snapshot(fixture, capture.batch.id)).jobs.find(
       (item) => item.stage === 'reading',
     )!
@@ -406,7 +405,7 @@ describe('answered-questions', () => {
           value: { kind: 'quantity', value: '20', basis: 'counted' },
         },
       )
-      assert.equal(answered.status, 200, JSON.stringify(answered.value))
+      assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
       // The earlier native runner writes a session row with no state; it proves no history.
       await fixture.db.pool.query('INSERT INTO agent_session(attempt_id) VALUES($1)', [
         job.attempt_id,
@@ -414,15 +413,15 @@ describe('answered-questions', () => {
       const history = await fixture.http(
         `/batches/${capture.batch.id}/processing/${job.id}/history`,
       )
-      assert.equal(history.status, 404)
+      assert.strictEqual(history.status, 404)
       const runner = await question(fixture, capture.batch.id, asked.id)
-      assert.equal(runner.session_history, false)
+      assert.strictEqual(runner.session_history, false)
       const summary = full(runner)
       assert.deepEqual(
         summary.values.map((value) => [value.step_id, value.prompt, value.text]),
         [[null, 'How many are in Packet A?', '20 · counted']],
       )
-      assert.equal(summary.delivery, undefined)
+      assert.strictEqual(summary.delivery, undefined)
       assert.deepEqual(summary.effects, [
         { kind: 'quantity', lot_id: capture.packetA.id, value: '20', basis: 'counted' },
       ])
@@ -432,8 +431,8 @@ describe('answered-questions', () => {
         id: 'synthetic-session/1',
       })
       const reused = await question(fixture, capture.batch.id, asked.id)
-      assert.equal(reused.session_history, true)
-      assert.equal(full(reused).delivery, undefined)
+      assert.strictEqual(reused.session_history, true)
+      assert.strictEqual(full(reused).delivery, undefined)
     } finally {
       await fixture.dispose()
     }
@@ -448,12 +447,12 @@ describe('answered-questions', () => {
         'ask',
         ask(capture.packetA.id, [numberStep], { replaces: first.id }),
       )
-      assert.equal(second.ok, true, JSON.stringify(second))
+      assert.strictEqual(second.ok, true, JSON.stringify(second))
       const replaced = await question(fixture, capture.batch.id, first.id!)
-      assert.equal(replaced.state, 'superseded')
-      assert.equal(replaced.replaced_by, second.id)
-      assert.equal(replaced.revision, '2')
-      assert.equal((await question(fixture, capture.batch.id, second.id!)).state, 'open')
+      assert.strictEqual(replaced.state, 'superseded')
+      assert.strictEqual(replaced.replaced_by, second.id)
+      assert.strictEqual(replaced.revision, '2')
+      assert.strictEqual((await question(fixture, capture.batch.id, second.id!)).state, 'open')
 
       const other = await call(url, b.token, 'ask', ask(capture.packetB.id, [textStep]))
       await answer(fixture, capture, a, second.id!, {
@@ -473,8 +472,8 @@ describe('answered-questions', () => {
           'ask',
           ask(capture.packetA.id, [numberStep], { replaces }),
         )
-        assert.equal(refused.ok, false, label)
-        assert.equal(refused.error, 'validation_failed', label)
+        assert.strictEqual(refused.ok, false, label)
+        assert.strictEqual(refused.error, 'validation_failed', label)
         assert.deepEqual(
           refused.issues?.map((issue) => issue.path),
           ['/replaces'],
@@ -485,7 +484,7 @@ describe('answered-questions', () => {
         'SELECT count(*)::text FROM processing_question WHERE job_id=$1',
         [a.job],
       )
-      assert.equal(counts.rows[0].count, '2')
+      assert.strictEqual(counts.rows[0].count, '2')
     })
   })
 
@@ -493,13 +492,12 @@ describe('answered-questions', () => {
     await withSessions(async ({ fixture }) => {
       await fixture.api.pool.query('SELECT 1 FROM agent_session_ack')
       await fixture.api.pool.query('SELECT 1 FROM processing_question_replacement')
-      await assert.rejects(
+      await expect(
         fixture.api.pool.query(
           'INSERT INTO agent_session_ack(session_lineage_id,from_seq,to_seq) VALUES($1,0,1)',
           [randomUUID()],
         ),
-        /permission denied/,
-      )
+      ).rejects.toThrow(/permission denied/)
     })
   })
 
@@ -540,7 +538,7 @@ describe('answered-questions', () => {
         })
       const readAll = async () => {
         const result = await fixture.http(`/batches/${capture.batch.id}/processing`)
-        assert.equal(result.status, 200, JSON.stringify(result.value))
+        assert.strictEqual(result.status, 200, JSON.stringify(result.value))
         return result.value as ProcessingSnapshotDto
       }
       // The snapshot's bytes without its answer members, as the read budgets them.
@@ -553,7 +551,11 @@ describe('answered-questions', () => {
       const members = first.jobs
         .flatMap((job) => job.questions)
         .flatMap((item) => item.answer ?? [])
-      assert.equal(members.length, answered.length, 'every answer fits in full before filling')
+      assert.strictEqual(
+        members.length,
+        answered.length,
+        'every answer fits in full before filling',
+      )
       const fullBytes = Math.max(...members.map(answerMemberBytes))
       const compactBytes = answerMemberBytes({
         answered_at: members[0].answered_at,
@@ -582,8 +584,8 @@ describe('answered-questions', () => {
         .map((id) => byId.get(id)!)
         .sort((x, y) => (y.answer?.answered_at ?? '').localeCompare(x.answer?.answered_at ?? ''))
         .map((item) => {
-          assert.equal(item.state, 'answered')
-          assert.equal(item.session_history, true)
+          assert.strictEqual(item.state, 'answered')
+          assert.strictEqual(item.session_history, true)
           if (!item.answer) {
             return 'state'
           }
@@ -602,7 +604,7 @@ describe('answered-questions', () => {
       assert.ok(compactMembers.length > 0)
       for (const member of compactMembers) {
         assert.ok(member && 'values_omitted' in member)
-        assert.equal(member.values_omitted, true)
+        assert.strictEqual(member.values_omitted, true)
         assert.deepEqual(member.delivery, { state: 'read', read_at: readAt })
         // About 140 bytes with its read time, well within the per-question reserve.
         assert.ok(answerMemberBytes(member) <= 160, `${answerMemberBytes(member)} bytes`)

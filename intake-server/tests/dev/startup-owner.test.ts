@@ -1,5 +1,4 @@
-import { test, describe, vi } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe, vi } from 'vitest'
 import { ShutdownStarted, startupOwner } from '#test/support/startup-owner.ts'
 
 describe('startup-owner', () => {
@@ -41,15 +40,12 @@ describe('startup-owner', () => {
     })
     const stopping = owner.shutdown(1_000)
     await owner.stopRequested
-    assert.equal(owner.stopping, true)
+    assert.strictEqual(owner.stopping, true)
     finish()
-    await assert.rejects(acquiring, ShutdownStarted)
+    await expect(acquiring).rejects.toThrow(ShutdownStarted)
     assert.deepEqual(await stopping, [])
     assert.deepEqual(released, ['web', 'database'])
-    await assert.rejects(
-      owner.acquire(async () => 'late'),
-      ShutdownStarted,
-    )
+    await expect(owner.acquire(async () => 'late')).rejects.toThrow(ShutdownStarted)
   })
 
   test('an acquisition unsettled at the deadline is a problem, and the rest is still released', async () => {
@@ -91,7 +87,7 @@ describe('startup-owner', () => {
     )
     assert.deepEqual(released, [])
     finish()
-    await assert.rejects(late, ShutdownStarted)
+    await expect(late).rejects.toThrow(ShutdownStarted)
     assert.deepEqual(released, ['clone'])
   })
 
@@ -110,7 +106,7 @@ describe('startup-owner', () => {
       problems.map((problem) => problem.message),
       ['fixture_release_failed: 1 earlier resources kept'],
     )
-    assert.equal((problems[0]!.cause as Error).message, 'child_not_reaped')
+    assert.strictEqual((problems[0]!.cause as Error).message, 'child_not_reaped')
     assert.deepEqual(released, ['media'])
   })
 

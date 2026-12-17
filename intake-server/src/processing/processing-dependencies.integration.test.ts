@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import type {
   ProcessingAnswerDto,
   ProcessingEnvelopeV2Dto,
@@ -35,13 +34,13 @@ describe('processing-dependencies', () => {
       subject_ids: [subjectId],
       stages,
     })
-    assert.equal(response.status, 202)
+    assert.strictEqual(response.status, 202)
     return response.value.attempt_ids as string[]
   }
 
   async function read(fixture: Fixture, batchId: string): Promise<ProcessingSnapshotDto> {
     const response = await fixture.http(`/batches/${batchId}/processing`)
-    assert.equal(response.status, 200)
+    assert.strictEqual(response.status, 200)
     return response.value
   }
 
@@ -110,7 +109,7 @@ describe('processing-dependencies', () => {
   async function readyPredecessor(fixture: Fixture, attemptId: string) {
     const command = await claim(fixture, attemptId)
     assert.ok(command)
-    assert.equal(await finish(fixture, command), 'accepted')
+    assert.strictEqual(await finish(fixture, command), 'accepted')
     return command
   }
 
@@ -121,24 +120,28 @@ describe('processing-dependencies', () => {
       const [readingId, researchId] = await start(fixture, capture, ['reading', 'research'])
       const queued = await read(fixture, capture.batch.id)
       assert.ok(queued.jobs.every((job) => job.state === 'queued'))
-      assert.equal(await claim(fixture, researchId), null, 'unfinished predecessor cannot run')
+      assert.strictEqual(
+        await claim(fixture, researchId),
+        null,
+        'unfinished predecessor cannot run',
+      )
       await readyPredecessor(fixture, readingId)
       const research = await claim(fixture, researchId)
       assert.ok(research)
       await start(fixture, capture, ['reading'])
 
       const oldOutput = proposal(research)
-      assert.equal(
+      assert.strictEqual(
         await acceptEnvelope(fixture.runner.pool, fixture.config, research.channelToken, oldOutput),
         'stale',
         'replacing a predecessor must reject already-running dependent output',
       )
       const snapshot = await read(fixture, capture.batch.id)
       const job = snapshot.jobs.find((job) => job.stage === 'research')!
-      assert.equal(job.state, 'superseded')
-      assert.equal(job.proposals.length, 0)
+      assert.strictEqual(job.state, 'superseded')
+      assert.strictEqual(job.proposals.length, 0)
       const activity = await fixture.http('/processing-activity')
-      assert.equal(activity.value.lane_occupied, true)
+      assert.strictEqual(activity.value.lane_occupied, true)
       const occupied = activity.value.jobs.find(
         (job: { attempt_id: string }) => job.attempt_id === researchId,
       )
@@ -159,8 +162,8 @@ describe('processing-dependencies', () => {
         ).rows,
         [{ disposition: 'stale' }],
       )
-      assert.equal(await finish(fixture, research, '2'), 'stale')
-      assert.equal((await fixture.http('/processing-activity')).value.lane_occupied, false)
+      assert.strictEqual(await finish(fixture, research, '2'), 'stale')
+      assert.strictEqual((await fixture.http('/processing-activity')).value.lane_occupied, false)
     } finally {
       await fixture.dispose()
     }
@@ -179,7 +182,7 @@ describe('processing-dependencies', () => {
       await readyPredecessor(fixture, identifyingId)
       const research = await claim(fixture, researchId)
       assert.ok(research)
-      assert.equal(
+      assert.strictEqual(
         await acceptEnvelope(
           fixture.runner.pool,
           fixture.config,
@@ -188,17 +191,20 @@ describe('processing-dependencies', () => {
         ),
         'accepted',
       )
-      assert.equal(await finish(fixture, research, '2'), 'accepted')
+      assert.strictEqual(await finish(fixture, research, '2'), 'accepted')
       assert.ok((await read(fixture, capture.batch.id)).jobs.every((job) => job.state === 'ready'))
 
       const [replacementId] = await start(fixture, capture, ['reading'])
       let snapshot = await read(fixture, capture.batch.id)
-      assert.equal(snapshot.jobs.find((job) => job.stage === 'identifying')!.state, 'superseded')
-      assert.equal(snapshot.jobs.find((job) => job.stage === 'research')!.state, 'superseded')
-      assert.equal(snapshot.jobs.find((job) => job.stage === 'research')!.proposals.length, 1)
+      assert.strictEqual(
+        snapshot.jobs.find((job) => job.stage === 'identifying')!.state,
+        'superseded',
+      )
+      assert.strictEqual(snapshot.jobs.find((job) => job.stage === 'research')!.state, 'superseded')
+      assert.strictEqual(snapshot.jobs.find((job) => job.stage === 'research')!.proposals.length, 1)
       await readyPredecessor(fixture, replacementId)
       snapshot = await read(fixture, capture.batch.id)
-      assert.equal(
+      assert.strictEqual(
         snapshot.jobs.find((job) => job.stage === 'research')!.state,
         'superseded',
         'a ready replacement must not redirect an exact old dependency',
@@ -216,7 +222,7 @@ describe('processing-dependencies', () => {
       await readyPredecessor(fixture, readingId)
       const research = await claim(fixture, researchId)
       assert.ok(research)
-      assert.equal(
+      assert.strictEqual(
         await acceptEnvelope(
           fixture.runner.pool,
           fixture.config,
@@ -249,15 +255,15 @@ describe('processing-dependencies', () => {
         `/batches/${capture.batch.id}/questions/${question.id}/answers`,
         answer,
       )
-      assert.equal(refused.status, 412)
-      assert.equal(refused.value.code, 'stale_question')
+      assert.strictEqual(refused.status, 412)
+      assert.strictEqual(refused.value.code, 'stale_question')
       assert.deepEqual((await fixture.http(`/batches/${capture.batch.id}`)).value, before.value)
       const stale = (await read(fixture, capture.batch.id)).jobs.find(
         (job) => job.stage === 'research',
       )!
-      assert.equal(stale.state, 'superseded')
-      assert.equal(stale.questions[0].state, 'superseded')
-      assert.equal(
+      assert.strictEqual(stale.state, 'superseded')
+      assert.strictEqual(stale.questions[0].state, 'superseded')
+      assert.strictEqual(
         (await fixture.db.pool.query('SELECT count(*) FROM processing_answer')).rows[0].count,
         '0',
       )
@@ -280,7 +286,7 @@ describe('processing-dependencies', () => {
       const research = await claim(fixture, researchId)
       assert.ok(research)
       await start(fixture, capture, ['reading'])
-      assert.equal(
+      assert.strictEqual(
         await acceptEnvelope(
           fixture.runner.pool,
           fixture.config,
@@ -289,9 +295,9 @@ describe('processing-dependencies', () => {
         ),
         'stale',
       )
-      assert.equal((await fixture.http('/processing-activity')).value.lane_occupied, true)
+      assert.strictEqual((await fixture.http('/processing-activity')).value.lane_occupied, true)
       await interruptProcessing(fixture.runner.pool, fixture.config, researchId)
-      assert.equal((await fixture.http('/processing-activity')).value.lane_occupied, false)
+      assert.strictEqual((await fixture.http('/processing-activity')).value.lane_occupied, false)
     } finally {
       await fixture.dispose()
     }
@@ -326,13 +332,12 @@ describe('processing-dependencies', () => {
           )
         }
         const refused = await fixture.http(`/batches/${capture.batch.id}/processing`)
-        assert.equal(refused.status, 409)
-        assert.equal(refused.value.code, 'processing_dependency_binding_invalid')
-        await assert.rejects(
-          () => claim(fixture, researchId),
+        assert.strictEqual(refused.status, 409)
+        assert.strictEqual(refused.value.code, 'processing_dependency_binding_invalid')
+        await expect(() => claim(fixture, researchId)).rejects.toThrow(
           /processing_dependency_binding_invalid/,
         )
-        assert.equal(
+        assert.strictEqual(
           (await fixture.db.pool.query('SELECT attempt_id FROM processing_lane')).rows[0]
             .attempt_id,
           null,
@@ -355,7 +360,7 @@ describe('processing-dependencies', () => {
       await readyPredecessor(fixture, readingId)
       const research = await claim(fixture, researchId)
       assert.ok(research)
-      assert.equal(
+      assert.strictEqual(
         await acceptEnvelope(
           fixture.runner.pool,
           fixture.config,
@@ -385,24 +390,24 @@ describe('processing-dependencies', () => {
           value: { kind: 'quantity', value: '77.000001', basis: 'counted' },
         },
       )
-      assert.equal(answered.status, 200)
+      assert.strictEqual(answered.status, 200)
       const continued = await read(fixture, capture.batch.id)
       const continuedResearch = continued.jobs.find((job) => job.stage === 'research')!
       const continuedImages = continued.jobs.find((job) => job.stage === 'images')!
-      assert.equal(continuedResearch.state, 'queued')
-      assert.equal(continuedImages.state, 'queued')
-      assert.notEqual(continuedResearch.attempt_id, researchId)
-      assert.notEqual(continuedImages.attempt_id, imagesId)
+      assert.strictEqual(continuedResearch.state, 'queued')
+      assert.strictEqual(continuedImages.state, 'queued')
+      assert.notStrictEqual(continuedResearch.attempt_id, researchId)
+      assert.notStrictEqual(continuedImages.attempt_id, imagesId)
       const freshResearch = await claim(fixture, continuedResearch.attempt_id!)
       assert.ok(freshResearch)
       assert.deepEqual(freshResearch.manifest.dependencies, [readingId])
       assert.ok('quantity' in freshResearch.manifest.subject)
       assert.deepEqual(freshResearch.manifest.subject.quantity, { mode: 'set', value: '77.000001' })
-      assert.equal(await finish(fixture, freshResearch), 'accepted')
+      assert.strictEqual(await finish(fixture, freshResearch), 'accepted')
       const freshImages = await claim(fixture, continuedImages.attempt_id!)
       assert.ok(freshImages)
       assert.deepEqual(freshImages.manifest.dependencies, [freshResearch.payload.attempt_id])
-      assert.equal(await finish(fixture, freshImages), 'accepted')
+      assert.strictEqual(await finish(fixture, freshImages), 'accepted')
       const saved = await fixture.http(`/batches/${capture.batch.id}`)
       assert.deepEqual(
         saved.value.lots.find((lot: { id: string }) => lot.id === capture.packetB.id).quantity,
@@ -430,13 +435,13 @@ describe('processing-dependencies', () => {
           attempt_id: reading.attempt_id,
         },
       )
-      assert.equal(cancelled.status, 200)
+      assert.strictEqual(cancelled.status, 200)
       const stale = await read(fixture, capture.batch.id)
-      assert.equal(stale.jobs.find((job) => job.stage === 'reading')!.state, 'cancelled')
-      assert.equal(stale.jobs.find((job) => job.stage === 'identifying')!.state, 'superseded')
-      assert.equal(stale.jobs.find((job) => job.stage === 'research')!.state, 'superseded')
-      assert.equal(await claim(fixture, researchId), null)
-      assert.equal((await fixture.http('/processing-activity')).value.lane_occupied, false)
+      assert.strictEqual(stale.jobs.find((job) => job.stage === 'reading')!.state, 'cancelled')
+      assert.strictEqual(stale.jobs.find((job) => job.stage === 'identifying')!.state, 'superseded')
+      assert.strictEqual(stale.jobs.find((job) => job.stage === 'research')!.state, 'superseded')
+      assert.strictEqual(await claim(fixture, researchId), null)
+      assert.strictEqual((await fixture.http('/processing-activity')).value.lane_occupied, false)
     } finally {
       await fixture.dispose()
     }

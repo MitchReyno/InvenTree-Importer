@@ -1,5 +1,4 @@
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import { validate, type SessionHistoryDto, type SessionHistoryEntryDto } from '@invimport/contracts'
 import {
   readSessionTrace,
@@ -114,8 +113,8 @@ describe('qualification-trace', () => {
       trace.inbox.map((item) => item.seq),
       ['3', '4'],
     )
-    assert.equal(retainedChatTime(trace, '3'), at(4))
-    assert.equal(retainedChatTime(trace, '4'), at(8))
-    assert.equal(retainedChatTime(trace, '9'), undefined)
+    assert.strictEqual(retainedChatTime(trace, '3'), at(4))
+    assert.strictEqual(retainedChatTime(trace, '4'), at(8))
+    assert.strictEqual(retainedChatTime(trace, '9'), undefined)
   })
 })

@@ -1,5 +1,4 @@
-import { describe, test } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, describe, test } from 'vitest'
 import { fileURLToPath } from 'node:url'
 import ownership from '../../../tooling/data-layer/ownership.cjs'
 
@@ -76,7 +75,7 @@ export async function addNote(client: PoolClient, id: string, batchId: string) {
     const found = failures(input).filter(
       (failure) => failure.kind === 'unlisted-statement' && failure.file === file,
     )
-    assert.equal(found.length, 1, `one unlisted statement in ${file}`)
+    assert.strictEqual(found.length, 1, `one unlisted statement in ${file}`)
     return found[0]!.fingerprint!
   }
 
@@ -255,7 +254,7 @@ export type Lock = typeof lockBatch
         tables,
         access: 'write' as const,
       }
-      assert.deepEqual(
+      assert.deepEqual<readonly string[]>(
         kinds(fixture({ files: { [file]: write }, map: { joined: [entry] } })),
         expected,
         file,
@@ -407,7 +406,7 @@ export const tables = capture
 }
 `
     const elsewhere = 'src/review/elsewhere.ts'
-    assert.equal(
+    assert.strictEqual(
       fingerprintIn(fixture({ files: { [elsewhere]: after } }), elsewhere),
       fingerprintIn(fixture({ files: { [SUMMARY]: before } }), SUMMARY),
     )
@@ -524,7 +523,7 @@ export const tables = { operators }
     })
     const fingerprint = (input: Input) =>
       ownership.unlistedEntries(input).find((entry) => entry.file === SUMMARY)!.fingerprint
-    assert.equal(fingerprint(after), fingerprint(before))
+    assert.strictEqual(fingerprint(after), fingerprint(before))
   })
 
   test('a fragment consumer imports only the producers its edges name', () => {

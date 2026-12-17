@@ -1,5 +1,4 @@
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import { activeSubjectJobs, countStageWork, countSteps, liveLotIds } from '#/processing/steps.ts'
 
 describe('steps', () => {
@@ -68,8 +67,8 @@ describe('steps', () => {
       failed: 0,
       ready_lots: 0,
     })
-    assert.equal(work.inventory.queued, 1)
-    assert.equal(work.examine.waiting, 1)
+    assert.strictEqual(work.inventory.queued, 1)
+    assert.strictEqual(work.examine.waiting, 1)
     assert.deepEqual(
       [...liveLotIds({ lots: [{ id: lot }, { id: retired, retired: true }] })],
       [lot],

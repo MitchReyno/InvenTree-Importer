@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
+import { assert, expect, test, describe } from 'vitest'
 import { testCleanup, type TestHooks } from '@invimport/test-kit'
-import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -137,7 +136,9 @@ describe('agent-effort', () => {
       })
       const changed = withEfforts('0', first.save_id)
       changed.providers.claude.default_effort = 'max'
-      await assert.rejects(saveAgentSettings(fixture.api.pool, fixture.config, changed), {
+      await expect(
+        saveAgentSettings(fixture.api.pool, fixture.config, changed),
+      ).rejects.toMatchObject({
         message: 'save_receipt_mismatch',
       })
       // Default clears a saved effort.
@@ -152,7 +153,7 @@ describe('agent-effort', () => {
       const nulls = await fixture.db.pool.query(
         'SELECT 1 FROM agent_provider_settings WHERE default_effort IS NOT NULL',
       )
-      assert.equal(nulls.rowCount, 0)
+      assert.strictEqual(nulls.rowCount, 0)
     } finally {
       await fixture.dispose()
     }
@@ -162,12 +163,11 @@ describe('agent-effort', () => {
     const fixture = await processingFixture()
     try {
       await saveAgentSettings(fixture.api.pool, fixture.config, withEfforts('0'))
-      await assert.rejects(
+      await expect(
         fixture.db.pool.query(
           "UPDATE agent_provider_settings SET default_effort='High' WHERE provider='claude'",
         ),
-        { code: '23514' },
-      )
+      ).rejects.toMatchObject({ code: '23514' })
     } finally {
       await fixture.dispose()
     }
@@ -202,7 +202,7 @@ describe('agent-effort', () => {
       })
       // A later save leaves both sealed attempts as they were.
       await saveAgentSettings(fixture.api.pool, fixture.config, withoutEfforts('2'))
-      assert.equal((await sealedInput(fixture, research.inputId)).agent?.effort, 'max')
+      assert.strictEqual((await sealedInput(fixture, research.inputId)).agent?.effort, 'max')
     } finally {
       await fixture.dispose()
     }
@@ -234,7 +234,7 @@ describe('agent-effort', () => {
       const sealed = Object.fromEntries(
         rows.rows.map((row) => [row.stage, JSON.parse(row.manifest_bytes.toString('utf8'))]),
       )
-      assert.equal(sealed.reading.schema_version, 'bench-intake-input/4')
+      assert.strictEqual(sealed.reading.schema_version, 'bench-intake-input/4')
       assert.deepEqual(sealed.reading.agent, {
         provider: 'claude',
         authentication: 'subscription',
@@ -245,14 +245,12 @@ describe('agent-effort', () => {
         authentication: 'api_key',
         model: 'gpt-6-luna',
       })
-      assert.throws(
-        () =>
-          validate('ProcessingInput', {
-            ...sealed.research,
-            agent: { ...sealed.research.agent, effort: 'max' },
-          }),
-        { message: 'invalid_contract' },
-      )
+      expect(() =>
+        validate('ProcessingInput', {
+          ...sealed.research,
+          agent: { ...sealed.research.agent, effort: 'max' },
+        }),
+      ).toThrow(expect.objectContaining({ message: 'invalid_contract' }))
     } finally {
       await fixture.dispose()
     }
@@ -352,11 +350,11 @@ describe('agent-effort', () => {
       model: 'claude-opus-5-5',
       effort: 'high',
     })
-    assert.equal(run.outcome, 'finished', JSON.stringify(run.events))
-    assert.equal(run.events.find((event) => event.event === 'claude-args')?.effort, 'high')
-    assert.equal(run.sentEffort, 'high')
-    assert.equal(run.read?.sent_effort, 'high')
-    assert.equal(run.read?.selection?.effort, 'high')
+    assert.strictEqual(run.outcome, 'finished', JSON.stringify(run.events))
+    assert.strictEqual(run.events.find((event) => event.event === 'claude-args')?.effort, 'high')
+    assert.strictEqual(run.sentEffort, 'high')
+    assert.strictEqual(run.read?.sent_effort, 'high')
+    assert.strictEqual(run.read?.selection?.effort, 'high')
   })
 
   test('a session on Default records no effort', async (t) => {
@@ -365,9 +363,9 @@ describe('agent-effort', () => {
       authentication: 'api_key',
       model: 'gpt-6.2-sol',
     })
-    assert.equal(run.outcome, 'finished', JSON.stringify(run.events))
-    assert.equal(run.sentEffort, null)
-    assert.equal(run.read && 'sent_effort' in run.read, false)
+    assert.strictEqual(run.outcome, 'finished', JSON.stringify(run.events))
+    assert.strictEqual(run.sentEffort, null)
+    assert.strictEqual(run.read && 'sent_effort' in run.read, false)
   })
 
   test('a synthetic attempt queued under saved efforts seals no selection, runs, and records no effort', async (t) => {
@@ -391,7 +389,7 @@ describe('agent-effort', () => {
       'research',
       'synthetic-session/1',
     )
-    assert.equal((await sealedInput(fixture, attempt.inputId)).agent, null)
+    assert.strictEqual((await sealedInput(fixture, attempt.inputId)).agent, null)
     const outcome = await runSessionTurn(
       {
         pool: fixture.runner.pool,
@@ -403,7 +401,7 @@ describe('agent-effort', () => {
       attempt.attemptId,
       AbortSignal.timeout(30_000),
     )
-    assert.notEqual(outcome, 'failed')
+    assert.notStrictEqual(outcome, 'failed')
     const row = await fixture.db.pool.query<{ sent_effort: string | null; actual_model: string }>(
       'SELECT sent_effort,actual_model FROM agent_session WHERE attempt_id=$1',
       [attempt.attemptId],
@@ -417,8 +415,8 @@ describe('agent-effort', () => {
       await fixture.http(`/batches/${capture.batch.id}/processing/${job.rows[0].job_id}/history`)
     ).value as SessionHistoryDto
     const read = history.session.attempts.find((item) => item.id === attempt.attemptId)
-    assert.equal(read?.selection, null)
-    assert.equal(read && 'sent_effort' in read, false)
+    assert.strictEqual(read?.selection, null)
+    assert.strictEqual(read && 'sent_effort' in read, false)
   })
 
   test("an effort the model refuses is recorded as sent, and the provider's refusal fails the turn", async (t) => {
@@ -427,9 +425,9 @@ describe('agent-effort', () => {
       { provider: 'codex', authentication: 'api_key', model: 'gpt-6.2-sol', effort: 'ultra' },
       'refuse-effort',
     )
-    assert.equal(run.outcome, 'failed')
-    assert.equal(run.events.filter((event) => event.event === 'turn-start').length, 1)
-    assert.equal(run.sentEffort, 'ultra')
+    assert.strictEqual(run.outcome, 'failed')
+    assert.strictEqual(run.events.filter((event) => event.event === 'turn-start').length, 1)
+    assert.strictEqual(run.sentEffort, 'ultra')
   })
 
   test('a Codex turn that fails between its start and turn/start records no effort', async (t) => {
@@ -439,8 +437,8 @@ describe('agent-effort', () => {
       { provider: 'codex', authentication: 'api_key', model: 'gpt-6.2-sol', effort: 'high' },
       'invalid-model',
     )
-    assert.equal(run.outcome, 'failed')
+    assert.strictEqual(run.outcome, 'failed')
     assert.ok(!run.events.some((event) => event.event === 'turn-start'))
-    assert.equal(run.sentEffort, null)
+    assert.strictEqual(run.sentEffort, null)
   })
 })

@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import type { PoolClient } from 'pg'
 import type { ProcessingSnapshotDto } from '@invimport/contracts'
 import { strictJson } from '@invimport/contracts/json'
@@ -70,7 +69,7 @@ describe('server-read-optimizations', () => {
       'processing/2',
     )
     assert.ok(claimed)
-    assert.equal(
+    assert.strictEqual(
       await acceptEnvelope(f.runner.pool, f.config, claimed.channelToken, {
         schema_version: 'bench-intake-runner/2',
         job_id: claimed.payload.job_id,
@@ -104,9 +103,9 @@ describe('server-read-optimizations', () => {
         subject_ids: [capture.packetA.id],
         stages: ['reading'],
       })
-      assert.equal(started.status, 202, JSON.stringify(started.value))
+      assert.strictEqual(started.status, 202, JSON.stringify(started.value))
       const initial = await f.http(`/batches/${batchId}/processing`)
-      assert.equal(initial.status, 200)
+      assert.strictEqual(initial.status, 200)
       const reading = (initial.value as ProcessingSnapshotDto).jobs.find(
         (job) => job.stage === 'reading',
       )!
@@ -136,7 +135,7 @@ describe('server-read-optimizations', () => {
           const header = await processingHeaderWork(client, f.config, activity, batchId)
 
           // Exact parity with full snapshot projections.
-          assert.equal(summary.paused, full.paused === true)
+          assert.strictEqual(summary.paused, full.paused === true)
           const fullActive = activeSubjectJobs(full.jobs, retiredLotIds(cap))
           assert.deepEqual(inbox, {
             open_questions: fullActive.flatMap((j) => j.questions).filter((q) => q.state === 'open')
@@ -182,11 +181,11 @@ describe('server-read-optimizations', () => {
         subject_ids: [capture.packetA.id, capture.packetB.id],
         stages: ['reading', 'identifying', 'research'],
       })
-      assert.equal(started.status, 202, JSON.stringify(started.value))
+      assert.strictEqual(started.status, 202, JSON.stringify(started.value))
       const initial = await f.http(`/batches/${batchId}/processing`)
-      assert.equal(initial.status, 200)
+      assert.strictEqual(initial.status, 200)
       const jobs = (initial.value as ProcessingSnapshotDto).jobs
-      assert.equal(jobs.length, 6)
+      assert.strictEqual(jobs.length, 6)
 
       // With 6 jobs and 0 questions: 1 batched proposal query (+1 currentness query), 1 question query, 0 figure queries.
       await transaction(f.api.pool, async (client) => {
@@ -195,7 +194,7 @@ describe('server-read-optimizations', () => {
         const spy = instrumentClient(client)
         try {
           const snapshot = await processingSnapshot(client, f.config, cap)
-          assert.equal(snapshot.jobs.length, 6)
+          assert.strictEqual(snapshot.jobs.length, 6)
           const proposalQueries = spy.statements.filter(
             (s) => s.includes('WITH ranked AS') && s.includes('FROM public.processing_proposal'),
           )
@@ -205,9 +204,9 @@ describe('server-read-optimizations', () => {
           const figureQueries = spy.statements.filter((s) =>
             s.includes('processing_question_figure'),
           )
-          assert.equal(proposalQueries.length, 1)
-          assert.equal(questionQueries.length, 1)
-          assert.equal(figureQueries.length, 0)
+          assert.strictEqual(proposalQueries.length, 1)
+          assert.strictEqual(questionQueries.length, 1)
+          assert.strictEqual(figureQueries.length, 0)
         } finally {
           spy.restore()
         }
@@ -225,16 +224,16 @@ describe('server-read-optimizations', () => {
         const spy = instrumentClient(client)
         try {
           const snapshot = await processingSnapshot(client, f.config, cap)
-          assert.equal(snapshot.jobs.length, 6)
-          assert.equal(snapshot.jobs.flatMap((j) => j.questions).length, 1)
+          assert.strictEqual(snapshot.jobs.length, 6)
+          assert.strictEqual(snapshot.jobs.flatMap((j) => j.questions).length, 1)
           const questionQueries = spy.statements.filter(
             (s) => s.includes('WITH ranked AS') && s.includes('FROM public.processing_question'),
           )
           const figureQueries = spy.statements.filter((s) =>
             s.includes('processing_question_figure'),
           )
-          assert.equal(questionQueries.length, 1)
-          assert.equal(figureQueries.length, 1)
+          assert.strictEqual(questionQueries.length, 1)
+          assert.strictEqual(figureQueries.length, 1)
         } finally {
           spy.restore()
         }

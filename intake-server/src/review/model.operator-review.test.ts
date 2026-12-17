@@ -1,5 +1,4 @@
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { validate, type CaptureSnapshotDto } from '@invimport/contracts'
 import { canonical } from '@invimport/contracts/json'
@@ -127,9 +126,9 @@ describe('operator-review-model', () => {
     const lotBytes = material.subjects.find((value) => value.subjectId === lotA.id)!.bytes
     const parsed = JSON.parse(lotBytes.toString('utf8'))
 
-    assert.equal(parsed.version, 'manual-lot-review/1')
-    assert.equal(parsed.effectiveQuantity.value, '17.000001')
-    assert.equal(canonical(parsed), lotBytes.toString('utf8'))
+    assert.strictEqual(parsed.version, 'manual-lot-review/1')
+    assert.strictEqual(parsed.effectiveQuantity.value, '17.000001')
+    assert.strictEqual(canonical(parsed), lotBytes.toString('utf8'))
     for (const subject of material.subjects) {
       assert.ok(subject.digest.equals(subject.factDigest))
     }
@@ -163,7 +162,7 @@ describe('operator-review-model', () => {
     lotB.part_subject_id = partQ.id
     const duplicated = materialize(capture, [lotA.id])
     const warning = duplicated.warnings.find((value) => value.code === 'possible_duplicate_part')
-    assert.equal(warning?.subjectId, partP.id)
+    assert.strictEqual(warning?.subjectId, partP.id)
 
     const retired = contextWith({ retiredLotIds: new Set([lotB.id]) })
     const afterRetirement = materialize(capture, [lotA.id], new Map(), retired)
@@ -175,7 +174,7 @@ describe('operator-review-model', () => {
     const lotB = capture.lots[1]
     const raised = materialize(capture, [lotB.id])
     const warning = raised.warnings.find((value) => value.code === 'no_supporting_evidence')!
-    assert.equal(unresolvedWarnings(raised).length, 1)
+    assert.strictEqual(unresolvedWarnings(raised).length, 1)
 
     const dismissed = contextWith({
       dispositions: new Map([[lotB.id, [disposition(lotB.id, warning.code, warning.factDigest)]]]),
@@ -184,16 +183,16 @@ describe('operator-review-model', () => {
     const subject = resolved.subjects.find((value) => value.subjectId === lotB.id)!
     const sealed = JSON.parse(subject.bytes.toString('utf8'))
 
-    assert.equal(unresolvedWarnings(resolved).length, 0)
-    assert.equal(sealed.version, 'manual-subject-review/3')
-    assert.equal(sealed.dispositions[0].code, 'no_supporting_evidence')
-    assert.equal(subject.factDigest.toString('hex'), warning.factDigest)
+    assert.strictEqual(unresolvedWarnings(resolved).length, 0)
+    assert.strictEqual(sealed.version, 'manual-subject-review/3')
+    assert.strictEqual(sealed.dispositions[0].code, 'no_supporting_evidence')
+    assert.strictEqual(subject.factDigest.toString('hex'), warning.factDigest)
     assert.ok(!subject.digest.equals(subject.factDigest))
 
     lotB.quantity = { mode: 'set', value: '24' }
     const changed = materialize(capture, [lotB.id], new Map(), dismissed)
-    assert.equal(unresolvedWarnings(changed).length, 1)
-    assert.notEqual(changed.warnings[0].factDigest, warning.factDigest)
+    assert.strictEqual(unresolvedWarnings(changed).length, 1)
+    assert.notStrictEqual(changed.warnings[0].factDigest, warning.factDigest)
   })
 
   test('a retired lot is blocking and produces no subject dependency or effect', () => {
@@ -206,8 +205,8 @@ describe('operator-review-model', () => {
       material.issues.map((value) => value.code),
       ['lot_retired'],
     )
-    assert.equal(material.subjects.length, 0)
-    assert.equal(material.effects.length, 0)
+    assert.strictEqual(material.subjects.length, 0)
+    assert.strictEqual(material.effects.length, 0)
   })
 
   test('an excluded lot is blocking with its reason and produces no subject dependency or effect', () => {
@@ -220,8 +219,8 @@ describe('operator-review-model', () => {
       material.issues.map((value) => [value.code, value.message]),
       [['lot_excluded', 'Excluded: Bent leads. Include it again to add it.']],
     )
-    assert.equal(material.subjects.length, 0)
-    assert.equal(material.effects.length, 0)
+    assert.strictEqual(material.subjects.length, 0)
+    assert.strictEqual(material.effects.length, 0)
   })
 
   test('an excluded lot’s issue fits its contract even with the longest reason', () => {

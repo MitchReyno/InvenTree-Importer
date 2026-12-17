@@ -1,11 +1,10 @@
-import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Readable } from 'node:stream'
-import { test, describe } from 'vitest'
+import { assert, test, describe } from 'vitest'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import type { DecoderGroups } from '#test/support/decoder-child.ts'
@@ -97,7 +96,7 @@ describe('host-decoder-supervisor', () => {
           'the decoder recorded its process ID',
         )
         assert.ok(processGroupAlive(groups.decoder), 'the decoder group runs before the kill')
-        assert.equal(
+        assert.strictEqual(
           process.kill(decoder, 0),
           true,
           'the decoder runs before its test process is killed',
@@ -109,12 +108,12 @@ describe('host-decoder-supervisor', () => {
         while (anyAlive(groups) && performance.now() - killedAt < PARENT_LOSS_WINDOW_MS) {
           await delay(50, undefined, { signal: settled.signal })
         }
-        assert.equal(
+        assert.strictEqual(
           processGroupAlive(groups.decoder),
           false,
           'the decoder outlived its test process',
         )
-        assert.equal(
+        assert.strictEqual(
           processGroupAlive(groups.supervisor),
           false,
           'the supervisor outlived its test process',
