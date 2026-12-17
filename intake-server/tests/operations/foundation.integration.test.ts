@@ -1,4 +1,5 @@
-import { assert, expect, test, describe } from 'vitest'
+import { assert } from '@invimport/test-kit/assert'
+import { expect, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
 import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'

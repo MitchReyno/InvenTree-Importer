@@ -1,6 +1,7 @@
 import { randomInt, randomUUID } from 'node:crypto'
 import { readdir } from 'node:fs/promises'
-import { assert, expect, test, type TestContext, describe } from 'vitest'
+import { assert } from '@invimport/test-kit/assert'
+import { expect, test, type TestContext, describe } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
 import type { Pool } from 'pg'
 import { migrate } from '#/operations/migrate.service.ts'

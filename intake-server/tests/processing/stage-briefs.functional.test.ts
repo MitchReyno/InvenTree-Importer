@@ -1,5 +1,6 @@
 import { failOnWarnings } from '#test/support/logs.ts'
-import { assert, test, describe } from 'vitest'
+import { assert } from '@invimport/test-kit/assert'
+import { test, describe } from 'vitest'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'

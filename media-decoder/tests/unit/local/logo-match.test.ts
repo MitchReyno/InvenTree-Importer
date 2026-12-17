@@ -1,4 +1,5 @@
-import { assert, test } from 'vitest'
+import { assert } from '@invimport/test-kit/assert'
+import { test } from 'vitest'
 import { readFile } from 'node:fs/promises'
 import sharp from 'sharp'
 import { sha256Hex } from '@invimport/test-kit'

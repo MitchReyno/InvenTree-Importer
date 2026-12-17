@@ -1,6 +1,7 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { randomUUID } from 'node:crypto'
-import { assert, expect, afterAll, beforeAll, test, describe } from 'vitest'
+import { assert } from '@invimport/test-kit/assert'
+import { expect, afterAll, beforeAll, test, describe } from 'vitest'
 import { DBOSClient } from '@dbos-inc/dbos-sdk'
 import sharp from 'sharp'
 import {

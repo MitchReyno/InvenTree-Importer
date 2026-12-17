@@ -1,4 +1,5 @@
-import { assert, expect, test } from 'vitest'
+import { assert } from '@invimport/test-kit/assert'
+import { expect, test } from 'vitest'
 import zlib from 'node:zlib'
 import sharp from 'sharp'
 import { MEDIA_TOOLCHAIN, type MediaLitViewRecipeDto } from '@invimport/contracts/media'

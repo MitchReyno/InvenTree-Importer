@@ -1,4 +1,5 @@
-import { assert, expect, test } from 'vitest'
+import { assert } from '@invimport/test-kit/assert'
+import { expect, test } from 'vitest'
 import sharp from 'sharp'
 import { sha256Hex } from '@invimport/test-kit'
 import { createCanvas } from '@napi-rs/canvas'

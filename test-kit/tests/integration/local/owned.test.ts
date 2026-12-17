@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { assert, expect, test, type TestContext } from 'vitest'
+import { assert } from '@invimport/test-kit/assert'
+import { expect, test, type TestContext } from 'vitest'
 
 import { killedGroup } from '../../../src/owned.ts'
 

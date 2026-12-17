@@ -1,4 +1,5 @@
-import { assert, test } from 'vitest'
+import { assert } from '@invimport/test-kit/assert'
+import { test } from 'vitest'
 import sharp from 'sharp'
 import { viewLayout, type MediaLitViewRecipeDto } from '@invimport/contracts/media'
 import { sha256Hex } from '@invimport/test-kit'

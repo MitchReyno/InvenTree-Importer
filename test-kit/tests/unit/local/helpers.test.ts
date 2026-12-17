@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
-import { assert, expect, test } from 'vitest'
+import { assert } from '@invimport/test-kit/assert'
+import { expect, test } from 'vitest'
 
 import {
   compactTuples,

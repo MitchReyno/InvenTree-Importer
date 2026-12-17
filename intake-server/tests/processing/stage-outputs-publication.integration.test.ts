@@ -1,6 +1,7 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 // What a Processing stage may publish, and the typed outputs it stores.
-import { assert, test, describe } from 'vitest'
+import { assert } from '@invimport/test-kit/assert'
+import { test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { projectRecords, type SealedMatchDto } from '@invimport/contracts'
 import { formedBatch, photoWithNote, type Fixture } from '#test/support/lot-pipeline.ts'

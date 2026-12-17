@@ -1,6 +1,7 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { randomUUID } from 'node:crypto'
-import { assert, expect, test, describe } from 'vitest'
+import { assert } from '@invimport/test-kit/assert'
+import { expect, test, describe } from 'vitest'
 import { PassThrough } from 'node:stream'
 import { restrictedResearchRunner } from '#/research/adapter.ts'
 import { executeProcessingCommand } from '#/processing/delivery.service.ts'

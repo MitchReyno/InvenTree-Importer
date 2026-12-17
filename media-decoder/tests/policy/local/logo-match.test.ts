@@ -1,4 +1,5 @@
-import { assert, test } from 'vitest'
+import { assert } from '@invimport/test-kit/assert'
+import { test } from 'vitest'
 import { readdir, readFile } from 'node:fs/promises'
 import { LOGO_SET_DIRECTORY } from '../../../src/logo-match.ts'
 
