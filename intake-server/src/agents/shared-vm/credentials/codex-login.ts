@@ -18,7 +18,6 @@ import type { RetireClient } from './credential-command.ts'
 import {
   finishAtStart,
   finishRecordedChange,
-  runRemoval,
   settleLogin,
   type KeeperRetry,
   type RemovalEffects,
@@ -29,8 +28,8 @@ import { failureRun, type FailureRun } from '#/events/failure-run.ts'
 
 type Device = { loginId: string; verificationUrl: string; userCode: string }
 /**
- * A sign-in in progress, in a staging home the versions store reserved. `promote` is today's
- * flow, which makes a completed sign-in the default; a hold never changes the default.
+ * A sign-in in progress for the database `ownerId`, in a staging home the versions store
+ * reserved. Completing it makes a held version and never changes the default.
  */
 type Login = {
   rpc: AccountRpc
@@ -38,8 +37,7 @@ type Login = {
   versionId: string
   home: string
   expires: number
-  promote: boolean
-  ownerId: string | null
+  ownerId: string
 }
 
 /** How long a device code stays usable, and a completed login's answer is kept. */
@@ -53,12 +51,6 @@ const unavailable = (cause?: unknown) =>
 class CodexRpcError extends IntakeError {
   readonly code = 'codex_rpc_error'
 }
-
-/**
- * Marks an action's `disconnected` result that only ended an expired sign-in attempt. A symbol, so
- * the management listener's JSON answer is unchanged.
- */
-export const ENDED_EXPIRED = Symbol('ended-expired-sign-in')
 
 export type AccountRpc = Pick<LoginRpc, 'request' | 'connected' | 'close' | 'completion'> & {
   initialize(): Promise<unknown>
@@ -179,7 +171,7 @@ export function parseDevice(v: Record<string, unknown>): Device {
  * earlier result to report; `busy` means a sign-in change is running.
  */
 export type CodexStatusRead =
-  | { state: 'signed_in' | 'signed_out' | 'signing_in'; ageMs: number; refreshing: boolean }
+  | { state: 'signed_in' | 'signed_out'; ageMs: number; refreshing: boolean }
   | { state: 'checking' | 'busy' | 'timeout' | 'unavailable' }
 
 /** When a Codex status check is redone, how long one may run, and the clock that times them. */
@@ -221,7 +213,7 @@ interface StatusCheck {
 /** What a sign-in action answered, before the command runner frames it. */
 export type CodexActionResult =
   | { state: 'pending'; loginId: string; verificationUrl: string; userCode: string }
-  | { state: 'connected' | 'disconnected' | 'denied'; [ENDED_EXPIRED]?: true }
+  | { state: 'disconnected' | 'denied' }
   | { state: 'held'; versionId: string }
   | { state: 'expired' }
   | { state: 'version_limit' }
@@ -250,8 +242,6 @@ export class CodexAccount {
   private busy = false
   private readonly status: CodexStatusOptions
   private readonly keeper: RetireClient
-  /** The login today's `status` poll may name after it completed. */
-  private lastStatusLogin?: string
   /** The version the status results below are for. */
   private checkedVersion?: string
   /** The last completed check, and the failure of a later one when there is no result. */
@@ -301,28 +291,22 @@ export class CodexAccount {
   }
 
   /**
-   * Runs one sign-in action: today's `status`, `start`, `cancel` and `disconnect`, or the hold
-   * flow's `start_sign_in_hold`, `poll_sign_in_hold` and `cancel_sign_in_hold`.
+   * Runs one action of the hold flow for the database `ownerId`: `start_sign_in_hold`,
+   * `poll_sign_in_hold` or `cancel_sign_in_hold`. Any other action is refused.
    */
-  async action(action: unknown, loginId?: unknown, ownerId?: string): Promise<CodexActionResult> {
+  async action(action: unknown, loginId: unknown, ownerId: string): Promise<CodexActionResult> {
     if (this.busy) {
       throw unavailable()
     }
     this.busy = true
-    // Only a plain status read without a pending login leaves the sign-in as it was.
-    const changesSignIn = action !== 'status' || this.pending !== undefined
     try {
-      if (changesSignIn) {
-        // A check or model read runs its own app-server; it is stopped rather than waited for.
-        await this.stopCheck()
-        await this.stopCatalogRead()
-        await this.resumeChange()
-      }
+      // A check or model read runs its own app-server; it is stopped rather than waited for.
+      await this.stopCheck()
+      await this.stopCatalogRead()
+      await this.resumeChange()
       return await this.perform(action, loginId, ownerId)
     } finally {
-      if (changesSignIn) {
-        this.forgetChecks()
-      }
+      this.forgetChecks()
       this.busy = false
     }
   }
@@ -440,8 +424,7 @@ export class CodexAccount {
 
   /**
    * Reads the sign-in state of one version (the default when none is named) at once, without
-   * changing it. A pending today's-flow login is reported from memory, and no version as signed
-   * out. Otherwise the answer is the last check's, and a check starts in the background when
+   * changing it. No version reads as signed out. Otherwise the answer is the last check's, and a check starts in the background when
    * there is none, it is stale, or `refresh` asks for one, unless the request has already ended.
    * Asking about another version stops the running check without waiting, so its result is
    * never reported for the version asked about.
@@ -478,8 +461,7 @@ export class CodexAccount {
         (await exists(this.store.path(version)))
       // A sign-in change may have started or finished while the store was read.
       // A pending hold isn't a change: it never touches the version asked about.
-      const changedMeanwhile =
-        generation !== this.generation || this.busy || this.pending?.promote === true
+      const changedMeanwhile = generation !== this.generation || this.busy
       if (changedMeanwhile) {
         continue
       }
@@ -504,9 +486,6 @@ export class CodexAccount {
   private statusFromMemory(): CodexStatusRead | undefined {
     if (this.busy) {
       return { state: 'busy' }
-    }
-    if (this.pending?.promote) {
-      return { state: 'signing_in', ageMs: 0, refreshing: false }
     }
     return undefined
   }
@@ -645,7 +624,7 @@ export class CodexAccount {
    * doesn't exist. Refused while a sign-in change runs, and a change that starts meanwhile stops it.
    */
   async readModels(signal: AbortSignal, versionId: string): Promise<GuestCatalogRead> {
-    if (this.busy || this.pending?.promote || this.catalogRead) {
+    if (this.busy || this.catalogRead) {
       throw new CatalogReadError('unavailable')
     }
     // Registered before anything is awaited, so a sign-in change that starts from here on stops
@@ -682,7 +661,7 @@ export class CodexAccount {
     if (signal.aborted) {
       throw new CatalogReadError('timeout')
     }
-    if (this.busy || this.pending?.promote) {
+    if (this.busy) {
       throw new CatalogReadError('unavailable')
     }
     if (!present) {
@@ -740,7 +719,7 @@ export class CodexAccount {
    * The version a login already completed into, until its deadline. The store keeps it, so a poll
    * retried after a restart gets the same answer.
    */
-  private async completedVersion(loginId: unknown, ownerId?: string | null) {
+  private async completedVersion(loginId: unknown, ownerId: string) {
     if (typeof loginId !== 'string') {
       return undefined
     }
@@ -750,10 +729,10 @@ export class CodexAccount {
   private async perform(
     action: unknown,
     loginId: unknown,
-    ownerId?: string,
+    ownerId: string,
   ): Promise<CodexActionResult> {
     if (action === 'poll_sign_in_hold') {
-      const earlier = await this.completedVersion(loginId, ownerId ?? null)
+      const earlier = await this.completedVersion(loginId, ownerId)
       if (earlier !== undefined) {
         return { state: 'held', versionId: earlier }
       }
@@ -762,14 +741,8 @@ export class CodexAccount {
       return this.performPending(action, loginId, this.pending, ownerId)
     }
     switch (action) {
-      case 'start':
-        return this.startLegacy()
       case 'start_sign_in_hold':
-        return this.startLogin(false, ownerId ?? null)
-      case 'status':
-        return this.legacyStatus(loginId)
-      case 'disconnect':
-        return this.disconnect()
+        return this.startLogin(ownerId)
       case 'poll_sign_in_hold':
       case 'cancel_sign_in_hold':
         // No login is pending: it expired, or a restarted process never had it.
@@ -783,46 +756,33 @@ export class CodexAccount {
     action: unknown,
     loginId: unknown,
     login: Login,
-    ownerId?: string,
+    ownerId: string,
   ): Promise<CodexActionResult> {
-    const named = loginId === undefined || loginId === login.device.loginId
-    const cancels = action === 'cancel' || action === 'cancel_sign_in_hold'
-    const polls = action === 'status' || action === 'poll_sign_in_hold'
-    const holdAction = action === 'poll_sign_in_hold' || action === 'cancel_sign_in_hold'
-    // A held sign-in answers only its own database's hold actions; today's dialog only its own.
-    const ownHold = !login.promote && ownerId !== undefined && login.ownerId === ownerId
-    const ownFlow = holdAction ? ownHold : login.promote
-    if (ownHold && action === 'start_sign_in_hold') {
+    const named = loginId === login.device.loginId
+    const cancels = action === 'cancel_sign_in_hold'
+    const polls = action === 'poll_sign_in_hold'
+    // A pending login answers only the database that started it.
+    const own = login.ownerId === ownerId
+    if (own && action === 'start_sign_in_hold') {
       return this.replaceLogin(login, ownerId)
     }
     // A login this database replaced or ended: its dialog's late poll or cancel leaves the
     // pending one alone.
-    if (ownHold && holdAction && typeof loginId === 'string' && !named) {
+    if (own && (cancels || polls) && typeof loginId === 'string' && !named) {
       return { state: 'expired' }
     }
-    // Any action that finds the login expired ends it first, and says so, as today's flow did.
+    // Any action that finds the login expired ends it first, and says so.
     const expired = clock.epochMs() >= login.expires
-    if (
-      !expired &&
-      (!named || !ownFlow || (cancels && loginId !== login.device.loginId) || !(cancels || polls))
-    ) {
+    if (!expired && (!named || !own || !(cancels || polls))) {
       throw unavailable()
     }
     if (cancels || expired) {
       try {
         await login.rpc.request('account/login/cancel', { loginId: login.device.loginId })
       } finally {
-        if (expired && login.promote) {
-          this.lastStatusLogin = login.device.loginId
-        }
         await this.abandon()
       }
-      if (expired) {
-        return login.promote
-          ? { state: 'disconnected', [ENDED_EXPIRED]: true }
-          : { state: 'expired' }
-      }
-      return { state: 'disconnected' }
+      return expired ? { state: 'expired' } : { state: 'disconnected' }
     }
     try {
       const connected = await login.rpc.connected()
@@ -857,13 +817,13 @@ export class CodexAccount {
     } finally {
       await this.abandon()
     }
-    return this.startLogin(false, ownerId)
+    return this.startLogin(ownerId)
   }
 
   /**
-   * A confirmed login becomes a version; today's flow also makes it the default. The completion is
-   * recorded before the version is placed, and its answer kept in the same write that ends it. A
-   * failure after the record leaves it, and the next command or start places the same version.
+   * A confirmed login becomes a held version. The completion is recorded before the version is
+   * placed, and its answer kept in the same write that ends it. A failure after the record leaves
+   * it, and the next command or start places the same version.
    */
   private async complete(login: Login): Promise<CodexActionResult> {
     await login.rpc.close()
@@ -875,7 +835,6 @@ export class CodexAccount {
       login_id: login.device.loginId,
       version_id: login.versionId,
       expires: login.expires,
-      promote: login.promote,
       owner_id: login.ownerId,
     }
     await this.store.beginChange(completion)
@@ -886,102 +845,11 @@ export class CodexAccount {
     if (settled === 'gone') {
       throw unavailable()
     }
-    if (!login.promote) {
-      return { state: 'held', versionId: login.versionId }
-    }
-    this.lastStatusLogin = login.device.loginId
-    await this.removeReplaced()
-    return { state: 'connected' }
-  }
-
-  /**
-   * Removes the default today's flow replaced, as recorded. The sign-in is complete whatever
-   * happens here: a removal the keeper can't answer stays recorded for the next command or start.
-   */
-  private async removeReplaced() {
-    try {
-      await finishRecordedChange(this.store, this.removalEffects())
-    } catch (error) {
-      log.warn({ event: 'codex_replaced_removal_unfinished', error })
-    }
-  }
-
-  /** Today's status read: the default sign-in's state, or a completed login it names. */
-  private async legacyStatus(loginId: unknown): Promise<CodexActionResult> {
-    const named = loginId === undefined || loginId === this.lastStatusLogin
-    if (!named && (await this.completedVersion(loginId)) === undefined) {
-      throw unavailable()
-    }
-    const version = await this.defaultVersion()
-    if (version === undefined || (await this.signingOut(version))) {
-      return { state: 'disconnected' }
-    }
-    const rpc = this.rpc(this.store.path(version))
-    try {
-      await rpc.initialize()
-      return { state: (await rpc.connected()) ? 'connected' : 'disconnected' }
-    } finally {
-      await rpc.close()
-    }
-  }
-
-  /**
-   * Today's `start`: a connected default answers connected and starts nothing; a default that
-   * reads signed out is replaced, and a sign-in starts that will become the default.
-   */
-  private async startLegacy(): Promise<CodexActionResult> {
-    const version = await this.defaultVersion()
-    if (version !== undefined) {
-      const rpc = this.rpc(this.store.path(version))
-      let connected: boolean
-      try {
-        await rpc.initialize()
-        connected = await rpc.connected()
-      } finally {
-        await rpc.close()
-      }
-      if (connected) {
-        return { state: 'connected' }
-      }
-      await this.signOut(version)
-    }
-    return this.startLogin(true)
-  }
-
-  /**
-   * Signs the default out and removes it, recorded first so a stopped process finishes it. A turn
-   * that holds it keeps its sign-in: the change is dropped and the command answers unavailable,
-   * to be tried again. So does a failed logout, which leaves the default usable.
-   */
-  private async signOut(versionId: string) {
-    const removal = { op: 'sign_out', version_id: versionId } as const
-    await this.store.beginChange(removal)
-    const outcome = await runRemoval(this.store, removal, this.removalEffects())
-    if (outcome === 'in_use') {
-      await this.store.endChange()
-    }
-    if (outcome !== 'done') {
-      throw unavailable()
-    }
-  }
-
-  /** Today's `disconnect`: logs the default out, moves the default to none and deletes it. */
-  private async disconnect(): Promise<CodexActionResult> {
-    this.lastStatusLogin = undefined
-    const version = await this.defaultVersion()
-    if (version === undefined) {
-      return { state: 'disconnected' }
-    }
-    await this.signOut(version)
-    return { state: 'disconnected' }
+    return { state: 'held', versionId: login.versionId }
   }
 
   /** Starts a device sign-in in a staging home the versions store reserved. */
-  private async startLogin(
-    promote: boolean,
-    ownerId: string | null = null,
-  ): Promise<CodexActionResult> {
-    this.lastStatusLogin = undefined
+  private async startLogin(ownerId: string): Promise<CodexActionResult> {
     const { versionId, path: home } = await this.store.reserve()
     const rpc = this.rpc(home)
     try {
@@ -995,12 +863,11 @@ export class CodexAccount {
         versionId,
         home,
         expires: clock.epochMs() + LOGIN_LIFETIME_MS,
-        promote,
         ownerId,
       }
       this.stopTimer = every(10000, () => {
         if (this.pending && clock.epochMs() >= this.pending.expires) {
-          void this.action('cancel', device.loginId).catch(() => {})
+          void this.action('cancel_sign_in_hold', device.loginId, ownerId).catch(() => {})
         }
       })
       return { state: 'pending', ...device }

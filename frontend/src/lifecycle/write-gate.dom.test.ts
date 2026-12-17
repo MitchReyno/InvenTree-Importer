@@ -55,7 +55,7 @@ test('a latched gate refuses mutating requests at dispatch, for the rest of the 
     WritesBlocked,
   )
   await expect(
-    gate.fetch(new Request(url('/api/v1/agents/credentials/codex'), { method: 'POST' })),
+    gate.fetch(new Request(url('/api/v1/agents/credentials/holds/codex'), { method: 'POST' })),
   ).rejects.toBeInstanceOf(WritesBlocked)
   expect(transport).toHaveBeenCalledOnce()
 
@@ -443,7 +443,7 @@ test('seeded random sequence keeps boundary, latch priority and epoch-bound inva
           await expect(gate.fetch('/api/v1/header-work')).rejects.toBeInstanceOf(HistoryChanged)
           if (!expectedUpdateRequired && !expectedNoDatabase) {
             await expect(
-              gate.fetch('/api/v1/agents/credentials/claude', { method: 'POST' }),
+              gate.fetch('/api/v1/agents/credentials/holds', { method: 'POST' }),
             ).rejects.toBeInstanceOf(HistoryChanged)
           }
           expect(transport).toHaveBeenCalledTimes(callsBefore)
@@ -496,7 +496,7 @@ test('a credential command body still arriving when a boundary begins never reac
     .mockResolvedValue(new Response(body, { headers: { [HISTORY_HEADER]: HISTORY_A } }))
   const gate = createWriteGate(transport)
   gate.observeHistory(HISTORY_A)
-  const runnerCall = gate.fetch('/api/v1/agents/credentials/claude', { method: 'POST' })
+  const runnerCall = gate.fetch('/api/v1/agents/credentials/holds', { method: 'POST' })
   await vi.waitFor(() => expect(transport).toHaveBeenCalledOnce())
   gate.markBoundary()
   finish()
@@ -546,7 +546,7 @@ test('an ordinary Intake GET saying none after a configured history starts a bou
   expect(gate.blocked()).toBe('history_changed')
 
   await expect(
-    gate.fetch('/api/v1/agents/credentials/claude', { method: 'POST' }),
+    gate.fetch('/api/v1/agents/credentials/holds', { method: 'POST' }),
   ).rejects.toBeInstanceOf(HistoryChanged)
   expect(transport).toHaveBeenCalledOnce()
 })
@@ -582,7 +582,7 @@ test('a post-dispatch transport rejection across a boundary throws HistoryChange
   )
   gate.observeHistory(HISTORY_A)
 
-  const sent = gate.fetch('/api/v1/agents/credentials/claude', { method: 'POST' })
+  const sent = gate.fetch('/api/v1/agents/credentials/holds', { method: 'POST' })
   gate.markBoundary()
   fail(new TypeError('network_failed'))
   await expect(sent).rejects.toMatchObject({
@@ -592,7 +592,7 @@ test('a post-dispatch transport rejection across a boundary throws HistoryChange
   })
 
   await expect(
-    gate.fetch('/api/v1/agents/credentials/claude', { method: 'POST' }),
+    gate.fetch('/api/v1/agents/credentials/holds', { method: 'POST' }),
   ).rejects.toMatchObject({
     reason: 'history_changed',
     status: null,

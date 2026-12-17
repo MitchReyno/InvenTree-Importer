@@ -284,7 +284,12 @@ describe('coordinator-deadlines', () => {
     })
     testCleanup(t).after(() => bridge.close())
 
-    const command = { provider: 'codex' as const, action: 'status' as const }
+    const command = {
+      provider: 'codex' as const,
+      action: 'poll_sign_in_hold' as const,
+      login_id: 'be8d5568-670e-4618-a98a-557c7c7862d0',
+      owner_id: '30000000-0000-4000-8000-000000000001',
+    }
 
     // 1. stepNow() during peer acquisition with no peer -> proven zero-write service_unavailable.
     const acquireDeadline = time.clock.now() + 200
@@ -364,7 +369,7 @@ describe('coordinator-deadlines', () => {
         target_id: binding.targetId,
         target_context_id: binding.targetContextId,
         expires_at: expiresAt,
-        // `pollCodexSignIn` sends every Codex status poll with its idempotency key.
+        // `pollCodexHold` sends every sign-in poll with its idempotency key.
         dispatch_key: '22222222-2222-4222-8222-222222222222',
       },
       { command },
@@ -481,7 +486,12 @@ describe('coordinator-deadlines', () => {
 
     const deadline = base.clock.now() + 100.5
     const pending = bridge.credentialCommand(
-      { provider: 'codex', action: 'status' },
+      {
+        provider: 'codex',
+        action: 'poll_sign_in_hold',
+        login_id: 'be8d5568-670e-4618-a98a-557c7c7862d0',
+        owner_id: '30000000-0000-4000-8000-000000000001',
+      },
       100.5,
       undefined,
       deadline,

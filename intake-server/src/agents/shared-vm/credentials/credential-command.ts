@@ -11,7 +11,7 @@ import { connect, type ConnectionOptions } from 'node:tls'
 import { Frames } from '#/agents/shared-vm/frames.ts'
 import { pairing } from '#/agents/shared-vm/pair.ts'
 import { settled } from '#/events/settled.ts'
-import { ENDED_EXPIRED, type CodexAccount, type CodexActionResult } from './codex-login.ts'
+import type { CodexAccount, CodexActionResult } from './codex-login.ts'
 import type { StatusProvider } from '#/agents/shared-vm/provider-status.ts'
 import {
   decodeDefaultFact,
@@ -43,13 +43,9 @@ const MAX_COMMAND_CONNECTIONS = 2
 
 /** The token shape the guest accepts, as the dialog checks it. API keys are refused. */
 export const CLAUDE_TOKEN_PATTERN = /^sk-ant-oat01-[A-Za-z0-9_-]{10,2048}$/
-const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/
 const loginIdPattern = /^[a-fA-F0-9-]{36}$/
 
 export type ClaudeCommand =
-  | { provider: 'claude'; action: 'read' }
-  | { provider: 'claude'; action: 'save'; revision: string; token: string }
-  | { provider: 'claude'; action: 'remove'; revision: string }
   | { provider: 'claude'; action: 'check'; kind: 'token'; token: string; owner_id: string }
   | { provider: 'claude'; action: 'recheck'; kind: 'token'; version_id: string }
   | { provider: 'claude'; action: 'list'; kind: 'token' }
@@ -70,10 +66,7 @@ export interface ListedVersion {
   owner_id: string | null
 }
 
-/** Today's sign-in actions, which promote a completed sign-in to the default, until PR-D. */
-export type CodexAction = 'status' | 'start' | 'cancel' | 'disconnect'
 export type CodexCommand =
-  | { provider: 'codex'; action: CodexAction; login_id?: string }
   | { provider: 'codex'; action: 'start_sign_in_hold'; owner_id: string }
   | {
       provider: 'codex'
@@ -124,8 +117,8 @@ export function isKeyCommand(command: CredentialCommand): command is KeyCommand 
 }
 
 /**
- * The guest's answer. A save or remove names the revision it made; `stale` changed nothing. Codex
- * answers what `CodexAccount.action` returned. `busy` means another command is running here.
+ * The guest's answer. Codex's hold flow answers what `CodexAccount.action` returned. `busy` means
+ * another command is running here.
  */
 export type GuestCommandAnswer = KeyAnswer | SubscriptionAnswer
 type SubscriptionAnswer =
@@ -135,9 +128,6 @@ type SubscriptionAnswer =
       version_id: string
       result: KeyResult | 'checking'
     }
-  | { provider: 'claude'; outcome: 'read'; saved: boolean; revision: string; default: DefaultFact }
-  | { provider: 'claude'; outcome: 'saved' | 'removed'; revision: string; default: DefaultFact }
-  | { provider: 'claude'; outcome: 'stale' }
   | {
       provider: 'claude'
       outcome: 'held'
@@ -164,7 +154,7 @@ type SubscriptionAnswer =
       verification_url: string
       user_code: string
     }
-  | { provider: 'codex'; outcome: 'connected' | 'disconnected'; default: DefaultFact }
+  | { provider: 'codex'; outcome: 'disconnected'; default: DefaultFact }
   | { provider: 'codex'; outcome: 'denied' }
   | { provider: 'codex'; outcome: 'held'; version_id: string }
   | { provider: 'codex'; outcome: 'version_limit' | 'in_use' | 'is_default' | 'not_owned' }
@@ -176,7 +166,7 @@ type SubscriptionAnswer =
       default: DefaultFact
       versions: ListedVersion[]
     }
-  // The action only ended a sign-in attempt that had expired.
+  // No login of that ID is pending: it expired, or this database replaced it.
   | { provider: 'codex'; outcome: 'expired' }
   | { provider: StatusProvider; outcome: 'busy' | 'unavailable' }
 
@@ -269,34 +259,8 @@ function keyCommand(
   return undefined
 }
 
+/** Claude's commands: check a token into a held version, list versions, delete one. */
 function claudeCommand(command: Record<string, unknown>): ClaudeCommand | undefined {
-  const revision = command.revision
-  const validRevision = typeof revision === 'string' && uuid.test(revision)
-  if (command.action === 'read' && hasExactly(command, ['provider', 'action'])) {
-    return { provider: 'claude', action: 'read' }
-  }
-  if (
-    command.action === 'remove' &&
-    validRevision &&
-    hasExactly(command, ['provider', 'action', 'revision'])
-  ) {
-    return { provider: 'claude', action: 'remove', revision }
-  }
-  const token = command.token
-  const validToken = typeof token === 'string' && CLAUDE_TOKEN_PATTERN.test(token)
-  if (
-    command.action === 'save' &&
-    validRevision &&
-    validToken &&
-    hasExactly(command, ['provider', 'action', 'revision', 'token'])
-  ) {
-    return { provider: 'claude', action: 'save', revision, token }
-  }
-  return claudeVersionCommand(command)
-}
-
-/** The version 2 commands: check a token into a held version, list versions, delete one. */
-function claudeVersionCommand(command: Record<string, unknown>): ClaudeCommand | undefined {
   if (command.kind !== 'token') {
     return undefined
   }
@@ -334,29 +298,8 @@ function claudeVersionCommand(command: Record<string, unknown>): ClaudeCommand |
   return undefined
 }
 
-const CODEX_ACTIONS = new Set<unknown>(['status', 'start', 'cancel', 'disconnect'])
-
+/** Codex's commands: the sign-in hold flow, list and delete. */
 function codexCommand(command: Record<string, unknown>): CodexCommand | undefined {
-  if (!CODEX_ACTIONS.has(command.action)) {
-    return codexVersionCommand(command)
-  }
-  const action = command.action as CodexAction
-  if (hasExactly(command, ['provider', 'action'])) {
-    return { provider: 'codex', action }
-  }
-  const loginId = command.login_id
-  if (
-    typeof loginId === 'string' &&
-    loginIdPattern.test(loginId) &&
-    hasExactly(command, ['provider', 'action', 'login_id'])
-  ) {
-    return { provider: 'codex', action, login_id: loginId }
-  }
-  return undefined
-}
-
-/** The version 2 commands: the sign-in hold flow, list and delete. */
-function codexVersionCommand(command: Record<string, unknown>): CodexCommand | undefined {
   const action = command.action
   const ownerId = command.owner_id
   const validOwner = typeof ownerId === 'string' && OWNER_ID_PATTERN.test(ownerId)
@@ -600,12 +543,9 @@ function keyAnswer(
 
 function claudeAnswer(answer: Record<string, unknown>): SubscriptionAnswer | undefined {
   const outcome = answer.outcome
-  const revision = answer.revision
-  const validRevision = typeof revision === 'string' && uuid.test(revision)
   const fact = decodeDefaultFact(answer.default)
   if (
-    (outcome === 'stale' ||
-      outcome === 'refused' ||
+    (outcome === 'refused' ||
       outcome === 'version_limit' ||
       outcome === 'in_use' ||
       outcome === 'is_default' ||
@@ -613,23 +553,6 @@ function claudeAnswer(answer: Record<string, unknown>): SubscriptionAnswer | und
     hasExactly(answer, ['provider', 'outcome'])
   ) {
     return { provider: 'claude', outcome }
-  }
-  if (
-    outcome === 'read' &&
-    validRevision &&
-    fact &&
-    typeof answer.saved === 'boolean' &&
-    hasExactly(answer, ['provider', 'outcome', 'saved', 'revision', 'default'])
-  ) {
-    return { provider: 'claude', outcome, saved: answer.saved, revision, default: fact }
-  }
-  if (
-    (outcome === 'saved' || outcome === 'removed') &&
-    validRevision &&
-    fact &&
-    hasExactly(answer, ['provider', 'outcome', 'revision', 'default'])
-  ) {
-    return { provider: 'claude', outcome, revision, default: fact }
   }
   const versionId = answer.version_id
   const validVersion = typeof versionId === 'string' && VERSION_ID_PATTERN.test(versionId)
@@ -702,7 +625,7 @@ function codexAnswer(answer: Record<string, unknown>): SubscriptionAnswer | unde
     return { provider: 'codex', outcome, kind: 'signin', default: fact, versions }
   }
   if (
-    (outcome === 'connected' || outcome === 'disconnected') &&
+    outcome === 'disconnected' &&
     fact &&
     hasExactly(answer, ['provider', 'outcome', 'default'])
   ) {
@@ -759,9 +682,9 @@ export interface ClaudeVersionRunnerOptions {
 }
 
 /**
- * The revision today's app reads and saves at, worked out from the store's epoch and generation,
- * so any change of default makes an older revision stale. It is a name-based (version 5 style)
- * UUID, because the app's routes check revisions against the `Id` contract.
+ * The revision Claude's status answer carries, worked out from the store's epoch and generation,
+ * so any change of default changes it. It is a name-based (version 5 style) UUID, the shape the
+ * status protocol checks.
  */
 export function legacyRevision(state: StoreState) {
   const hex = createHash('sha256').update(`${state.epoch}:${state.generation}`).digest('hex')
@@ -811,44 +734,6 @@ export async function deleteVersion(
  */
 async function resumeChange(options: ClaudeVersionRunnerOptions) {
   await finishRecordedChange(options.store, { keeper: options.keeper })
-}
-
-/**
- * Today's save and remove, until PR-D removes them: a save stores the token as a version and makes
- * it the default, a remove moves the default to none. The version replaced is deleted when no
- * turn holds it, since the server's clean-up doesn't exist yet: its removal is recorded in the
- * write that moves the default, so a stopped process finishes it on its next start.
- */
-async function legacyChange(
-  options: ClaudeVersionRunnerOptions,
-  revision: string,
-  token: string | null,
-): Promise<GuestCommandAnswer> {
-  await resumeChange(options)
-  const before = await options.store.list()
-  if (legacyRevision(before) !== revision) {
-    return { provider: 'claude', outcome: 'stale' }
-  }
-  let replacement: string | null = null
-  if (token !== null) {
-    replacement = await options.store.createSecret({
-      secret: token,
-      checked: 'unchecked',
-      modelCount: null,
-    })
-  }
-  const after = await options.store.replaceDefault(replacement)
-  // The change is made: a removal the keeper can't answer stays recorded for the next change or
-  // start, and the answer still reports the save.
-  await resumeChange(options).catch((error: unknown) => {
-    log.warn({ event: 'claude_replaced_removal_unfinished', error })
-  })
-  return {
-    provider: 'claude',
-    outcome: token === null ? 'removed' : 'saved',
-    revision: legacyRevision(after),
-    default: defaultOf(after),
-  }
 }
 
 async function checkToken(
@@ -907,20 +792,6 @@ export function claudeVersionRunner(options: ClaudeVersionRunnerOptions): Comman
       return { provider: 'claude', outcome: 'unavailable' }
     }
     switch (command.action) {
-      case 'read': {
-        const listed = await options.store.list()
-        return {
-          provider: 'claude',
-          outcome: 'read',
-          saved: listed.default !== null,
-          revision: legacyRevision(listed),
-          default: defaultOf(listed),
-        }
-      }
-      case 'save':
-        return legacyChange(options, command.revision, command.token)
-      case 'remove':
-        return legacyChange(options, command.revision, null)
       case 'recheck': {
         const version_id = command.version_id
         const token = await options.store.readSecret(version_id)
@@ -969,12 +840,7 @@ async function codexActionAnswer(
     case 'version_limit':
       return { provider: 'codex', outcome: result.state }
     case 'disconnected':
-      if (result[ENDED_EXPIRED] === true) {
-        return { provider: 'codex', outcome: 'expired' }
-      }
       return { provider: 'codex', outcome: 'disconnected', default: defaultOf(await store.list()) }
-    case 'connected':
-      return { provider: 'codex', outcome: 'connected', default: defaultOf(await store.list()) }
     case 'denied':
       return { provider: 'codex', outcome: result.state }
   }
@@ -1029,9 +895,8 @@ export function codexCommandRunner(options: CodexRunnerOptions): CommandRunner {
         return { provider: 'codex', outcome }
       }
       const loginId = 'login_id' in command ? command.login_id : undefined
-      const ownerId = 'owner_id' in command ? command.owner_id : undefined
       return await codexActionAnswer(
-        await options.account.action(command.action, loginId, ownerId),
+        await options.account.action(command.action, loginId, command.owner_id),
         options.store,
       )
     } catch {

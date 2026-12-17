@@ -3067,6 +3067,42 @@ The first full CI run (on `1ed930481`) failed four `ModelPicker` tests. Their ex
 
 With every test passing, CI's Test / Frontend job still failed on its speed report: `AgentsPageSave.test.tsx`, which this PR does not touch, ran at 22.8 s and 26.5 s on runners 1.42 and 1.64 times slower than the reference, just over the scaled 15.9 s budget. Main's own run on `18905cb42` fails the same step on the same file (34.7 s at 1.82). It is recorded on #671, which tracks the frontend files at their budgets, and listed in `tooling/test-budgets/allow.json` under that issue, as TESTING.md says for a known slow file. `origin/main` (`18905cb42`) is merged into the branch; no conflict. One integration test, `provider-status.service.integration.test.ts`, failed once and passed on the re-run with the same code: the flake in #659.
 
+## 2026-12-18 — PR-D2c1: the immediate credential routes and the guest's old commands removed (task 9)
+
+PR-D2c is delivered as two pull requests. PR-D2c1 is task 9, the removal. PR-D2c2 is task 8.6, the version-bound Check again, which also removes the `refresh=true` status read and the provider-only catalogue refresh. They are separate because the removal touches the guest, the intake and the contracts but no browser behaviour, and 8.6 is a browser change with its own sequence rules (PM-7).
+
+Removed in one commit:
+
+- Intake routes `GET` and `POST /api/v1/agents/credentials/claude`, `POST /api/v1/agents/credentials/codex` and `POST /api/v1/agents/credentials/codex/status`, with their service functions, contract types, client methods and generated operations. The hold routes and `POST /api/v1/agents/providers/{provider}/check` stay.
+- Guest commands: Claude's `read`, `save` and `remove`; Codex's `status`, `start`, `cancel` and `disconnect`; their answers (`read`, `saved`, `removed`, `stale`, `connected`); the store's `replaceDefault` and `replacedRemoval`; and promotion, both in memory and as `complete_login.promote`. A sign-in now only ever completes into a held version.
+- `credential_revision_conflict` from the route layer's reload recoveries: no route answers it now.
+
+Callers found (9.1): `rg` for the four route paths, the removed client methods (`claudeCredential`, `changeClaudeCredential`, `codexSignIn`, `codexSignInStatus`), the contract names and the guest actions across `intake-server/src`, `contracts`, `frontend/src`, `e2e`, `tooling` and `docs`. Production callers were only the routes' own service and the guest runners; the browser's calls went in PR-D2b. The rest were tests (eleven intake files ported to the hold flow) and `frontend/src/lifecycle/write-gate.dom.test.ts`, which used two of the paths as arbitrary write URLs and now uses the hold routes.
+
+Departures from the plan:
+
+- **#495 stays open.** The plan listed it as fixed because its commands are replaced. The hold commands that replace them have the same limit: the guest answers `unavailable` whether or not the command took effect. Its text now names them, the `TODO(#495)` in `credential-failure.ts` stays, and the proposal and task 9's outcome are corrected.
+- **Recovery for `sign_out` and `remove_replaced` records stays**, though no command records one now. A guest carried across the upgrade could hold one, and the rollback conversion reads the same code. Its tests now write the record through `store.beginChange`. BI-011 owns removing it (design, "Risks and open decisions").
+- **Claude's status `revision` and the contract's `signing_in` state stay.** No command compares the first and no guest from this commit reports the second, but dropping either changes `bench-provider-status/2` or the provider-status contract. A guest image from before this commit still answers `signing_in` for a pending login, and the intake still decodes it.
+- **`afterSignInChange` was already gone** (PR-D2b). "No dialog marks a list itself" is held by the fake intake, which fails a test on any unrouted request, in both dialogs' scenario and sequence tests; no new assertion was needed. The close-and-reopen regression is `ChatGPTSignInDialog.test.tsx` ("reopening starts at once, under a new key, with no request for the old login").
+
+Behaviour that changes with the removal:
+
+- A pending sign-in no longer blocks a catalogue read or shows as signing in: the default version is read and listed as before while a hold's login waits.
+- `CodexAccount.action` takes the owner and refuses any action but the three hold actions.
+- A start that only cleans up an expired attempt now arises only from another database's expired login. This database's own expired login is replaced by the start.
+- Claude's `check` no longer resumes a recorded change before it runs; only `delete` does, as the hold flow did before.
+
+Limit, not fixed: a `complete_login` record an earlier build wrote with no owner is finished as a held version with no owner. Nothing names it, and no database can delete it. It needs a guest stopped between a legacy sign-in's completion and its placement, then upgraded; every guest holds test sign-ins only, so it is left to the image refresh in task 11.1.
+
+Impact check and adversarial pass (mine), before the first review round:
+
+- **Readers of what changed.** The guest command decoder (`credential-command.ts`): every removed action and answer is now refused as malformed, pinned by `credential-command.removed.test.ts` beside a valid control of each kind. The channel (`credential-command-channel.ts`) decodes answers with the same decoder, so a removed answer from an older guest is refused there too; the intake from this commit never sends the commands that produced them. The store decoder ignores the dropped `promote` key, so an older record still decodes.
+- **Siblings.** Searched `rg -n "promote|replaceDefault|replacedRemoval|startLegacy|legacyStatus|lastStatusLogin|ENDED_EXPIRED|removeReplaced|signOut\b" intake-server/src`: the only match is `legacyStatusPeer`, a test's stand-in for an older status peer. Searched the four route paths and four client methods repo-wide: no match outside this change's notes and plan.
+- **Order.** `action` now always stops a running check or catalogue read and resumes a recorded change before it performs, for every hold action, as the legacy path did; the expiry timer calls it with the login's own owner.
+- **State.** `pending` is set by `startLogin` and cleared by completion, cancel, expiry and replacement; none of those can now move the default.
+- **Tried to break:** an old client posting to a removed route (404, worker asked nothing); a legacy action sent straight to the account with and without a login pending (`codex_account_unavailable`, login untouched); a poll or cancel from another owner (refused as before); a start while another database's login is pending (refused) and expired (cleaned up, nothing started); a recorded `sign_out` and `remove_replaced` at start and at the next command (finished); a crash after each step of a hold's completion (same version answered on the next poll); an older guest answering `signing_in` (still decoded). Found nothing beyond the ownerless record above.
+
 ## Open items
 
 - \#1008 — a status stamped above the settings on screen is shown beside them (two tabs). Medium.

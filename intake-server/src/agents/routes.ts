@@ -37,7 +37,6 @@ import type { CredentialCommandContext } from './credentials/credential-commands
 const RELOAD_RECOVERY = new Set([
   'revision_conflict',
   'save_outcome_unknown',
-  'credential_revision_conflict',
   'credential_outcome_unknown',
 ])
 

@@ -449,17 +449,17 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
 
 - [x] 8.5 Run the checks above, record the demo and attach it to PR-D2.
 
-- [ ] 8.6 (PR-D2c) Check again sends the version-bound check with the method and version the card shows, and re-reads on `credential_changed`, under the rules PM-7 lists. RED tests first. `useProviderStatus.signInChanged` loses its `state` and `late` options, which have no caller after PR-D2b2.
+- [ ] 8.6 (PR-D2c2) Check again sends the version-bound check with the method and version the card shows, and re-reads on `credential_changed`, under the rules PM-7 lists. RED tests first. `useProviderStatus.signInChanged` loses its `state` and `late` options, which have no caller after PR-D2b2.
 
 ## 9. Remove the immediate credential routes and update docs
 
-- PR delivery: PR-D2c. PR-D2a delivers 9.0 first.
+- PR delivery: PR-D2c1, on its own, before task 8.6 (PR-D2c2). PR-D2a delivers 9.0 first.
 
 - Outcome:
   - The intake's credential `save`, `remove` and `disconnect` routes are gone, along with the dialogs' own catalogue marking (`afterSignInChange`). A Codex status poll completes into a hold, never into place.
   - The guest's old `save`, `remove`, `start`, `cancel`, `disconnect` and status promotion go in the same commit as the intake routes that call them, so the intake and guest from one commit always agree (design decision 10). The browser's calls to those routes went earlier, in PR-D2b. The hold-flow commands stay.
   - Docs say API keys on VM profiles live in the agent VM.
-  - \#402, #495, #496 and #502 are closed by PR-D2 (#475 is closed earlier by PR-C). #519's text is updated.
+  - \#402, #496 and #502 are closed by PR-D2 (#475 is closed earlier by PR-C). #495 stays open: the hold commands have the same limit. Its text and #519's are updated.
 
 - Scope and approach:
   - `credential-routes.ts`, `credential-commands.service.ts`, the intake contracts, `AgentsSection.tsx`'s sign-in change marking, and the guest's old command handlers.
@@ -478,15 +478,15 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
 
 - [x] 9.0 (PR-D2a) Make `page_save` required in `AgentSettingsUpdate`, so every save checks the exact revision and the whole page. `credential_changes_disabled` stays until PR-D2b. Update the intake tests that saved an unmarked or invalid page.
 
-- [ ] 9.1 List every caller of the routes and actions being removed.
+- [x] 9.1 List every caller of the routes and actions being removed.
 
-- [ ] 9.2 RED: add the removal tests.
+- [x] 9.2 RED: add the removal tests.
 
-- [ ] 9.3 GREEN: remove the routes, commands and callers, and update docs.
+- [x] 9.3 GREEN: remove the routes, commands and callers, and update docs.
 
-- [ ] 9.4 Remove the TODOs for the fixed issues, and update #519's description.
+- [x] 9.4 Remove the TODOs for the fixed issues, and update #519's description.
 
-- [ ] 9.5 Run the checks above, and record results in the PR description.
+- [x] 9.5 Run the checks above, and record results in the PR description.
 
 ## 10. App-wide readiness strip
 

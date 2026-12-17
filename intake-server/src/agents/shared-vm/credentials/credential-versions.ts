@@ -24,7 +24,7 @@ const LEGACY_ROLLED_BACK_FILE = 'rolled-back'
 const SECRET_FILE = 'secret'
 const INCOMING_PREFIX = '.incoming-'
 
-/** How a version was checked; `unchecked` is a token today's `save` stored without a check. */
+/** How a version was checked; `unchecked` is a token an earlier build stored without a check. */
 export type CheckedBy = 'provider' | 'shape_only' | 'imported' | 'unchecked'
 
 export interface VersionFacts {
@@ -48,9 +48,15 @@ export interface StoreState {
 /** The one multi-step change under way, recorded before its first effect (design decision 3). */
 export type PendingChange =
   | { op: 'import'; version_id: string }
-  /** The default signed out: retired, logged out and removed, the default moved to none. */
+  /**
+   * The default signed out: retired, logged out and removed, the default moved to none. Nothing
+   * records one now; one an earlier build left is still finished.
+   */
   | { op: 'sign_out'; version_id: string }
-  /** A version today's flow replaced as the default: retired, logged out (Codex) and removed. */
+  /**
+   * A version replaced as the default: retired, logged out (Codex) and removed. Nothing records
+   * one now; one an earlier build left is still finished.
+   */
   | { op: 'remove_replaced'; version_id: string }
   | {
       op: 'complete_login'
@@ -58,9 +64,7 @@ export type PendingChange =
       version_id: string
       /** The device code's deadline, in epoch milliseconds; the answer is kept until then. */
       expires: number
-      /** Today's flow, which makes the sign-in the default. */
-      promote: boolean
-      /** Owning database UUID for hold flows, or null for legacy promotion. */
+      /** The database that started the login, or null in a record an earlier build left. */
       owner_id: string | null
     }
 
@@ -232,10 +236,10 @@ function decodePending(value: unknown): PendingChange | null | undefined {
       : undefined
   }
   const login = decodeLogin(change)
-  if (change.op !== 'complete_login' || !login || typeof change.promote !== 'boolean') {
+  if (change.op !== 'complete_login' || !login) {
     return undefined
   }
-  return { op: 'complete_login', ...login, promote: change.promote }
+  return { op: 'complete_login', ...login }
 }
 
 function decodeCompleted(value: unknown): CompletedLogin[] | undefined {
@@ -292,14 +296,6 @@ function withDefault(state: StoreFile, versionId: string | null): StoreFile {
     return state
   }
   return { ...state, generation: state.generation + 1, default: versionId }
-}
-
-/** The removal of a default that `chosen` replaced, if it replaced one. */
-function replacedRemoval(replaced: string | null, chosen: string | null): PendingChange | null {
-  if (replaced === null || replaced === chosen) {
-    return null
-  }
-  return { op: 'remove_replaced', version_id: replaced }
 }
 
 function decodeRecord(id: string, value: unknown): VersionRecord | undefined {
@@ -420,10 +416,7 @@ export class VersionStore {
     })
   }
 
-  /**
-   * Ends a login's completion in one write: its answer is kept until its deadline, and today's flow
-   * makes it the default, recording the removal of the default it replaced as the next change.
-   */
+  /** Ends a login's completion in one write: its answer is kept until its deadline. */
   async finishLogin() {
     return this.serially(async () => {
       const state = await this.readState()
@@ -441,32 +434,7 @@ export class VersionStore {
         expires: login.expires,
         owner_id: login.owner_id,
       }
-      const chosen = login.promote ? login.version_id : state.default
-      await this.writeState({
-        ...withDefault(state, chosen),
-        pending: replacedRemoval(state.default, chosen),
-        completed: [...kept, answer],
-      })
-    })
-  }
-
-  /**
-   * Today's save and remove: `versionId`, or none, becomes the default, and the removal of the
-   * default it replaces is recorded, in one write.
-   */
-  async replaceDefault(versionId: string | null): Promise<StoreState> {
-    return this.serially(async () => {
-      const state = await this.readState()
-      this.refuseSecondChange(state)
-      if (versionId !== null && !(await this.exists(versionId))) {
-        throw new Error('unknown_version')
-      }
-      const next = { ...state, generation: state.generation + 1, default: versionId }
-      const written = await this.writeState({
-        ...next,
-        pending: replacedRemoval(state.default, versionId),
-      })
-      return publicState(written)
+      await this.writeState({ ...state, pending: null, completed: [...kept, answer] })
     })
   }
 
