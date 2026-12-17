@@ -38,7 +38,7 @@ const VITEST = {
       startTime: 2000,
       endTime: 14000,
       assertionResults: [
-        { fullName: 'renders the app', duration: 9000 },
+        { fullName: 'renders the app', duration: 12000 },
         { fullName: 'navigates', duration: 2000 },
       ],
     },
@@ -163,7 +163,7 @@ test('the per-test feature budget fails a slow feature test even when Vitest pas
   const budgets = { ...NO_BUDGETS, perTestSeconds: { feature: 5 }, enforced: ['test:feature'] }
   const result = evaluate(files, {}, budgets, [])
   assert.deepEqual(result.violations, [
-    'frontend/src/App.feature.test.tsx > renders the app: 9.00 s over the feature per-test budget of 5 s',
+    'frontend/src/App.feature.test.tsx > renders the app: 12.00 s over the feature per-test budget of 5 s',
   ])
 })
 
@@ -741,7 +741,7 @@ test('the frontend still takes its kinds from its projects and scales, and a Nod
     ],
   )
   assert.equal(result.failed, true)
-  assert.match(result.text, /App\.feature\.test\.tsx > renders the app: 9\.00 s over the feature/)
+  assert.match(result.text, /App\.feature\.test\.tsx > renders the app: 12\.00 s over the feature/)
 
   const budgets = JSON.parse(readFileSync(join(ROOT, 'tooling/test-budgets/budgets.json'), 'utf8'))
   const slowRun = Array.from({ length: 25 }, (_, index) => [`test-kit/src/f${index}.test.ts`, 2])

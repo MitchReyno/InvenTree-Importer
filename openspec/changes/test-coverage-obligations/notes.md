@@ -344,6 +344,10 @@ None yet.
 
   - **Departure from task 11.6: the file and test budgets are not changed.** Every file and test outside `allow.json` passed them with coverage on. The closest were a component file at 15.7 s of its scaled 19.4 s and a feature test at 3.8 s of 4.9 s. Twice this run's 95th percentile would loosen the unit budget from 2.6 s to 10.7 s, because the slow files already listed in `allow.json` set that percentile, so the budgets stay as they are. The frontend's reference median also stays: this run's median was 0.711 s against 0.582 s, and the scaling it gives is what absorbs the cost of measuring.
 
+- **2026-12-17T21:02+11:00, the feature tests' budget, corrected (run 50024548068, `1f9aa924f`).** Keeping every file and test budget was wrong for one of them. On the head merged with `main`, `Test / Frontend` passed all its tests and failed its speed report: two feature tests ran over the 4.9 s budget, at 4.99 s and 5.43 s, in files outside `allow.json`. That runner was slower (the frontend's median was 0.827 s against 0.711 s in the first run), and the feature tests' budget does not scale with the run's speed as the file budgets do. The merge from `main` brought only intake-server test changes, so the cause is the cost of measuring, not that merge.
+  - The budget is now 9.2 s: twice the 95th percentile of the feature tests' times in the slower of the two measured runs (4.61 s; the first run's was 3.48 s).
+  - The unit and component file budgets still stand. In both runs every file over its scaled budget was already in `allow.json`.
+
 ## Open items
 
 - The drafted core-flow list in the design is for the owner to edit before task 5.
