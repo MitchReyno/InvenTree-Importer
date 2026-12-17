@@ -1157,16 +1157,68 @@ test('an entry point owes only the test its entry names, whatever else it import
   assert.deepEqual(started.problems, [])
 
   assert.deepEqual(owed(t, files, entry('src/worker-main.test.ts')).problems, [
-    'entry-point intake-server/src/worker-main.ts: an entry point names the test that starts it: intake-server/src/worker-main.test.ts is not an integration test or a functional test',
+    'entry-point intake-server/src/worker-main.ts: an entry point names the functional test that starts it: intake-server/src/worker-main.test.ts is not a functional test',
   ])
   assert.deepEqual(
-    owed(t, files, entry('tests/agents/worker.functional.test.ts', 'intake-server/src/gone.ts'))
-      .problems,
-    ['entry-point intake-server/src/gone.ts: listed as an entry point, and is not a source file'],
+    owed(
+      t,
+      files,
+      entry('tests/agents/worker.functional.test.ts', 'intake-server/src/gone-main.ts'),
+    ).problems,
+    [
+      'entry-point intake-server/src/gone-main.ts: listed as an entry point, and is not a source file',
+    ],
   )
   assert.match(
     owed(t, files, entry('contracts/src/x.integration.test.ts')).problems[0],
     /is not a test of intake-server$/,
+  )
+})
+
+test('only a main file that a functional test starts by path is an entry point', (t) => {
+  const files = {
+    'intake-server/src/worker-main.ts': SPAWN,
+    'intake-server/src/helper.ts': SPAWN,
+    'intake-server/src/importing.functional.test.ts': TEST_OF('./worker-main.ts', 'run'),
+    'intake-server/src/starting.functional.test.ts': TEST_STARTING('./helper.ts'),
+    'intake-server/src/assembled.integration.test.ts': TEST_STARTING('./worker-main.ts'),
+  }
+  const entry = (file, test) => ({
+    entryPoints: [{ file: `intake-server/src/${file}`, test: `intake-server/src/${test}` }],
+  })
+  // An ordinary module keeps its obligations, whatever test is named.
+  const ordinary = owed(t, files, entry('helper.ts', 'starting.functional.test.ts'))
+  assert.deepEqual(ordinary.problems, [
+    'entry-point intake-server/src/helper.ts: an entry point is a main.ts or *-main.ts file',
+  ])
+  assert.equal(ordinary.byKey['src/helper.ts functional-test'].met, false)
+  assert.match(
+    owed(t, files, entry('worker-main.ts', 'importing.functional.test.ts')).problems[0],
+    /importing\.functional\.test\.ts does not name its path$/,
+  )
+  assert.match(
+    owed(t, files, entry('worker-main.ts', 'assembled.integration.test.ts')).problems[0],
+    /assembled\.integration\.test\.ts is not a functional test$/,
+  )
+})
+
+test('a test that no project of its package runs proves nothing', (t) => {
+  const files = {
+    'media-decoder/src/decoder-main.ts': LOGIC,
+    'media-decoder/src/decoder-main.functional.serial.test.ts': TEST_STARTING('./decoder-main.ts'),
+    'media-decoder/src/decoder-main.functional.test.ts': TEST_STARTING('./decoder-main.ts'),
+  }
+  const entry = (test) => ({
+    entryPoints: [{ file: 'media-decoder/src/decoder-main.ts', test: `media-decoder/src/${test}` }],
+  })
+  // The media decoder has no serial project, so nothing collects the first file.
+  assert.match(
+    owed(t, files, entry('decoder-main.functional.serial.test.ts'), 'media-decoder').problems[0],
+    /decoder-main\.functional\.serial\.test\.ts is not a functional test$/,
+  )
+  assert.deepEqual(
+    owed(t, files, entry('decoder-main.functional.test.ts'), 'media-decoder').problems,
+    [],
   )
 })
 
@@ -1233,11 +1285,11 @@ test('a register entry given twice, or naming a file of no package, is reported'
     'intake-server/src/a.integration.test.ts': TEST_OF('./things.repository.ts', 'NAMES'),
     'intake-server/src/b.integration.test.ts': TEST_OF('./things.repository.ts', 'NAMES'),
     'intake-server/src/worker-main.ts': 'export const NAMES = ["a"]\n',
-    'intake-server/src/a.functional.test.ts': TEST_OF('./worker-main.ts', 'NAMES'),
-    'intake-server/src/b.functional.test.ts': TEST_OF('./worker-main.ts', 'NAMES'),
+    'intake-server/src/a.functional.test.ts': TEST_STARTING('./worker-main.ts'),
+    'intake-server/src/b.functional.test.ts': TEST_STARTING('./worker-main.ts'),
     [GAP_LIST]: NEW_KINDS,
     [REGISTER_FILE]: registerOf({
-      transportFiles: ['contracts/src/gone.ts'],
+      transportFiles: ['contracts/src/gone.ts', 'intake-server/src/things.repository.ts'],
       entryPoints: [
         { file: 'backend/main.py', test: 'backend/tests/test_main.py' },
         entry('a.functional.test.ts'),
@@ -1254,6 +1306,7 @@ test('a register entry given twice, or naming a file of no package, is reported'
     'entry-point backend/main.py',
     'entry-point intake-server/src/worker-main.ts',
     'register-format contracts/src/gone.ts',
+    'register-format intake-server/src/things.repository.ts',
     'tested-by docs/guide.ts',
     'tested-by intake-server/src/things.repository.ts',
   ])
@@ -1326,6 +1379,17 @@ test('ten written lines in a file listed for an integration test are reported, a
   assert.deepEqual(rules(check({ root: directory })), [`stale-entry ${file}`])
 })
 
+test('ten lines taken out of a comment in a listed file are written', (t) => {
+  const file = 'intake-server/src/things.repository.ts'
+  const body = numbered(8, 'step')
+  const directory = repository(t, {
+    ...LISTED_REPOSITORY,
+    'intake-server/src/spare.ts': `${LOGIC}\n/*\nexport function more(step: (n: number) => void) {\n${body}}\n*/\n`,
+  })
+  write(directory, { [file]: grown(body), 'intake-server/src/spare.ts': LOGIC })
+  assert.deepEqual(rules(check({ root: directory })), [`listed-file-grew ${file}`])
+})
+
 test('lines moved into a listed file are not written, and a kind’s first list is not held to the rule', (t) => {
   const directory = repository(t, LISTED_REPOSITORY)
   const file = 'intake-server/src/things.repository.ts'
@@ -1382,8 +1446,40 @@ test('a rename with no edit writes nothing, and one removed line exempts no adde
   })
   git(directory, 'add', '--all')
   const written = writtenLines(directory, 'HEAD', ['a'])
-  assert.deepEqual(written.get('a/new.ts'), { lines: [], isNew: true })
+  assert.equal(written.has('a/new.ts'), false)
   assert.equal(written.get('a/one.ts').lines.length, 10)
+})
+
+test('a renamed file of one line writes nothing, and a copy that sorts before it counts in full', (t) => {
+  const directory = repository(t, {
+    'a/short.ts': "export const NAME = 'short'\n",
+    'a/old.ts': steps('renamed', 4),
+  })
+  renameSync(join(directory, 'a/short.ts'), join(directory, 'a/moved-short.ts'))
+  renameSync(join(directory, 'a/old.ts'), join(directory, 'a/renamed.ts'))
+  write(directory, { 'a/copy.ts': steps('renamed', 4) })
+  git(directory, 'add', '--all')
+  const written = writtenLines(directory, 'HEAD', ['a'])
+  const counts = Object.fromEntries([...written].map(([file, { lines }]) => [file, lines.length]))
+  // Git pairs the deleted file with one of the two identical new ones; the other is all written.
+  assert.equal(counts['a/moved-short.ts'], undefined)
+  assert.deepEqual(Object.values(counts), [6])
+})
+
+test('code taken out of a comment is written, and a comment is neither written nor moved', (t) => {
+  const body = numbered(4, 'step')
+  const directory = repository(t, {
+    'a/one.ts': 'export function one() {\n  return 1\n}\n',
+    'a/drafts.ts': `/*\n${body}*/\nexport const DRAFTS = 1\n`,
+  })
+  write(directory, {
+    'a/one.ts': `export function one() {\n${body}  return 1\n}\n`,
+    'a/drafts.ts': 'export const DRAFTS = 1\n',
+    'a/notes.ts': `// a note\n/*\n${body}*/\nexport const NOTES = 1\n`,
+  })
+  const written = writtenLines(directory, 'HEAD', ['a'])
+  assert.deepEqual(written.get('a/one.ts'), { lines: [2, 3, 4, 5], isNew: false })
+  assert.deepEqual(written.get('a/notes.ts'), { lines: [8], isNew: true })
 })
 
 // ----- the written-lines rule -----

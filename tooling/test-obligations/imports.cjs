@@ -181,14 +181,30 @@ function importGraph(root, name) {
   return { closure, importsOf, reaches }
 }
 
-/** The text of every string literal and template without substitutions in a file. */
+/**
+ * The text of every string literal and template without substitutions in a file, other than the
+ * module a statement or a call imports: an import loads a file, and does not start it.
+ */
 function stringLiterals(text, fileName) {
   const kind = /\.[cm]?tsx$/.test(fileName) ? ts.ScriptKind.TSX : undefined
-  const source = ts.createSourceFile(fileName, text, ts.ScriptTarget.Latest, false, kind)
+  const source = ts.createSourceFile(fileName, text, ts.ScriptTarget.Latest, true, kind)
   const found = []
 
+  function isModuleSpecifier(node) {
+    const parent = node.parent
+    if (ts.isImportDeclaration(parent) || ts.isExportDeclaration(parent)) {
+      return parent.moduleSpecifier === node
+    }
+    if (!ts.isCallExpression(parent) || parent.arguments[0] !== node) {
+      return false
+    }
+    const callee = parent.expression
+    const isRequire = ts.isIdentifier(callee) && callee.text === 'require'
+    return callee.kind === ts.SyntaxKind.ImportKeyword || isRequire
+  }
+
   function visit(node) {
-    if (ts.isStringLiteralLike(node)) {
+    if (ts.isStringLiteralLike(node) && !isModuleSpecifier(node)) {
       found.push(node.text)
     }
     ts.forEachChild(node, visit)

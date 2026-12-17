@@ -42,15 +42,16 @@ function existedAt(root, commit, path) {
  * lines the working tree no longer has, and the `added` runs it has gained. A removed line
  * carries its 0-based line in the old file; an added line its 1-based line in the new one, as
  * coverage reports number them. A deleted file is one removed run, and a new file one added run,
- * tracked or not.
+ * tracked or not. With `renames`, a file Git pairs with a deleted one holds only the pair's edits:
+ * its removed runs under the old path and its added runs under the new one.
  */
-function changedRuns(root, commit, paths) {
+function changedRuns(root, commit, paths, { renames = false } = {}) {
   if (paths.length === 0) {
     return new Map()
   }
   const diff = git(root, [
     'diff',
-    '--no-renames',
+    renames ? '--find-renames' : '--no-renames',
     '--no-color',
     // Whatever the developer's Git configuration says.
     '--src-prefix=a/',

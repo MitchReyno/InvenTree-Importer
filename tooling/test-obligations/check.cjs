@@ -20,7 +20,7 @@ const { PACKAGES, isInventoryFile, packageOf } = require('./inventory.cjs')
 const { carriedFiles } = require('./moved.cjs')
 const { KINDS, NOUNS, packageObligations, testName } = require('./obligations.cjs')
 const { REGISTER, readRegister } = require('./register.cjs')
-const { writtenLines } = require('./written.cjs')
+const { writtenCodeLines, writtenLines } = require('./written.cjs')
 
 const ROOT = join(__dirname, '../..')
 const GAP_LIST = 'tooling/test-obligations/gaps.txt'
@@ -35,7 +35,8 @@ function strayEntries(root, register) {
   const problems = []
   const isSource = (path) => {
     const owner = packageOf(path)
-    return owner !== null && isInventoryFile(owner.name, owner.file) && existsSync(join(root, path))
+    const isContracts = owner !== null && owner.name === 'contracts'
+    return isContracts && isInventoryFile(owner.name, owner.file) && existsSync(join(root, path))
   }
   for (const [rule, list] of [
     ['entry-point', register.entryPoints],
@@ -49,7 +50,7 @@ function strayEntries(root, register) {
     problems.push({
       rule: 'register-format',
       file,
-      message: 'listed as a transport file, and is not a source file',
+      message: 'listed as a transport file, and is not a source file of contracts',
     })
   }
   return problems
@@ -83,55 +84,6 @@ function unmetObligations(root, register) {
 
 function readList(text) {
   return text === null ? { kinds: [], entries: [], errors: [] } : parseGapList(text)
-}
-
-/** The 0-based lines of a file that hold code other than imports and re-exports of names. */
-function writtenCodeLines(text, fileName) {
-  const source = parse(text, fileName)
-  // Lines as Git counts them: the parser also breaks a line at U+2028 and U+2029.
-  const starts = [0]
-  for (let index = text.indexOf('\n'); index !== -1; index = text.indexOf('\n', index + 1)) {
-    starts.push(index + 1)
-  }
-  const lineOf = (position) => {
-    let low = 0
-    let high = starts.length - 1
-    while (low < high) {
-      const middle = Math.ceil((low + high) / 2)
-      if (starts[middle] <= position) {
-        low = middle
-      } else {
-        high = middle - 1
-      }
-    }
-    return low
-  }
-  const code = new Set()
-
-  // Tokens come from the parsed tree, so text inside a regular expression or a template is never
-  // read as a comment.
-  function visit(node) {
-    if (ts.isJSDoc(node)) {
-      return
-    }
-    if (node.getChildCount(source) > 0) {
-      node.getChildren(source).forEach(visit)
-      return
-    }
-    if (node.getText(source).trim() === '') {
-      return
-    }
-    for (let line = lineOf(node.getStart(source)); line <= lineOf(node.getEnd()); line += 1) {
-      code.add(line)
-    }
-  }
-
-  for (const statement of source.statements) {
-    if (!ts.isImportDeclaration(statement) && !ts.isExportDeclaration(statement)) {
-      visit(statement)
-    }
-  }
-  return code
 }
 
 /** A file's lines of code, in order, without imports, re-exports of names and comments. */
@@ -228,7 +180,7 @@ function survey({ root = ROOT, comparison: mode = 'merge-base' }) {
     }
     const written = writtenCode(root, comparison.commit, [...new Set(held.map(({ file }) => file))])
     return held
-      .map((entry) => ({ ...entry, lines: written.get(entry.file) ?? 0 }))
+      .map((entry) => ({ ...entry, lines: written.get(entry.file) }))
       .filter(({ lines }) => lines >= LISTED_FILE_LINES)
   }
 
@@ -248,21 +200,13 @@ function survey({ root = ROOT, comparison: mode = 'merge-base' }) {
 }
 
 /**
- * How many lines of code a change wrote in each of the given files: added, not moved, and not an
- * import, a re-export of names, a comment or a blank line.
+ * How many lines of code a change wrote in each of the given files. The whole change is read, so
+ * that a run moved in from another file is seen as a move.
  */
 function writtenCode(root, commit, files) {
-  const counts = new Map()
-  // The whole change is read, so that a run moved in from another file is seen as a move.
   const everywhere = Object.values(PACKAGES).map(({ directory }) => directory)
-  for (const [file, { lines }] of writtenLines(root, commit, everywhere)) {
-    if (!files.includes(file)) {
-      continue
-    }
-    const code = writtenCodeLines(readFileSync(join(root, file), 'utf8'), file)
-    counts.set(file, lines.filter((line) => code.has(line - 1)).length)
-  }
-  return counts
+  const written = writtenLines(root, commit, everywhere)
+  return new Map(files.map((file) => [file, written.get(file)?.lines.length ?? 0]))
 }
 
 function check(options = {}) {

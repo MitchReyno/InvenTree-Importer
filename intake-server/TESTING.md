@@ -90,7 +90,7 @@ The root guide's [trigger table](../TESTING.md#where-an-integration-or-functiona
 - A file that runs SQL owes an integration test: a `*.repository.ts` file, a file that calls `.query(`, and a file that imports `queryDatabase`, `executeDatabaseQuery`, `transaction` or a helper the register lists from `src/db/`. A service that takes a client and only calls repository functions does not; the repository does.
 - A route module (`routes.ts`, `*-routes.ts`) owes an integration test that assembles the app. A file that imports the workflow SDK at run time owes an integration test.
 - A file that imports `node:child_process` or `node:worker_threads` at run time owes a functional test.
-- A process's main file is an entry point. It is listed in `tooling/test-obligations/register.json` with the functional test that starts it, and owes nothing else.
+- A process's main file (`main.ts`, `*-main.ts`) is an entry point once it is listed in `tooling/test-obligations/register.json` with the functional test that starts it by path. It then owes nothing else.
 
 Put the test beside the file and name it for it, or add a `tested-by` entry naming the test that reaches it. A file with neither today is on the gap list; a change that writes ten or more lines in it adds the test.
 

@@ -405,6 +405,20 @@ None yet.
   - Not fixed, recorded in the design's risks: a helper reached through a namespace import or `import()`; a register list that goes stale; a file missing from a measured report.
   - Checks on the working tree: `pnpm test:tooling` 56 of 56 files, 0 failed (before the last trims of unused exports and the path test; the two changed test files were rerun after them: 117 pass, 0 fail); `.github/scripts/test_ci_paths.py` 71 OK (10 skipped); `pnpm test:obligations` exit 0; `pnpm lint:tooling`, `pnpm lint:tests`, `pnpm lint:unused`, `pnpm lint:markdown` and `pnpm format:check` passed.
 
+- **2026-12-17T22:04+11:00, review round 1 (GPT-6.2 Sol, `9a2c2b893`).** The reviewer confirmed the reports' package-relative `SF:` paths and the Coverage job's step id, output names and first-parent checkout by reading. Four blocking findings and two minor, all fixed:
+  1. A rename could count unchanged lines as written: a renamed file under three lines went through the move threshold, and a copy that sorts first could take a renamed file's removed lines. Fix: the written-lines diff lets Git pair renames, so only a pair's edits are read.
+  2. A test that no project of its package runs could prove an obligation, such as a `.functional.serial.test.ts` file in the media decoder. Fix: integration and functional proof asks which project runs the file, as unit proof already did.
+  3. An ordinary module could take the entry-point exemption, and a transport file could be listed outside `contracts`. Fix: an entry point is a `main.ts` or `*-main.ts` file whose functional test names its path in a string other than an import; a transport file is a source file of `contracts`. All fourteen registered entry points already meet this.
+  4. Code taken out of a comment counted as moved, so ten activated query lines escaped rule 4. Fix: only code is compared on both sides, in rule 4 and the written-lines rule alike, which is rule 3's source-side rule.
+  5. Minor: a local run reads a report left by a failed `pnpm coverage` as measured. The guide and the code now say so.
+  6. Minor: a violation under ten lines printed only the 80 percent rule. It now prints the allowance it was held to.
+
+- **2026-12-17T23:17+11:00, impact check and adversarial pass on the round 1 fixes (by the author).**
+  - Readers: `changedRuns` pairs renames only when asked; `removedRuns`, which rule 3 reads, still asks for none, and its tests pass unchanged. `writtenCodeLines` moved to `written.cjs` and `check.cjs` imports it. `stringLiterals` has one reader, reach by starting; the gap list is unchanged on the real tree (1120 entries), so no obligation was being met by an import specifier alone.
+  - Siblings, by `grep -n "writtenLines(" tooling/test-obligations`: rule 4 and the written-lines command are the two callers, and both get the rename and code-only rules from the one function.
+  - Tried: my first regressions for finding 4 uncommented code in place, by deleting only the delimiters. No rule sees that, because the diff adds no line. It is recorded as an accepted limit in the design, and the regressions take the code out of a comment in another place. An entry point whose functional test only imports it: refused, after import specifiers stopped counting as named paths. The main-file check ran after the exemption was granted in my first fix; it now runs before.
+  - Checks on the working tree: `pnpm test:tooling` 56 of 56 files, 0 failed; the checker's tests 85 pass, 0 fail; `pnpm test:obligations` exit 0; `pnpm lint:tooling`, `pnpm lint:unused`, `pnpm lint:markdown` and `pnpm format:check` passed.
+
 ## Open items
 
 - The drafted core-flow list in the design is for the owner to edit before task 5.

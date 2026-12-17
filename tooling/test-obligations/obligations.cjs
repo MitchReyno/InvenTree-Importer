@@ -6,11 +6,10 @@
 const { existsSync, readFileSync } = require('node:fs')
 const { basename, dirname, join } = require('node:path')
 
-const { testKind } = require('../test-placement/test-kind.cjs')
 const { classOf } = require('./classify.cjs')
 const { importGraph, namesPath, stringLiterals } = require('./imports.cjs')
 const { PACKAGES, inventory, packageOf, sourceTree } = require('./inventory.cjs')
-const { isUnitLevelTest } = require('./levels.cjs')
+const { isUnitLevelTest, projectOfTest } = require('./levels.cjs')
 const { OWED, triggerReader } = require('./triggers.cjs')
 
 // The kinds of test a file can owe, with the words for each in a message.
@@ -31,12 +30,15 @@ const SUFFIXES = {
   'functional-test': '.functional',
 }
 
-// The placement kinds that prove an integration or functional obligation. A frontend file owes
-// neither.
-const PROVING_KINDS = {
+// The projects whose tests prove an integration or functional obligation. A file no such project
+// of its package runs proves nothing, whatever its name says. A frontend file owes neither.
+const PROVING_PROJECTS = {
   'integration-test': ['integration'],
-  'functional-test': ['functional', 'serial'],
+  'functional-test': ['functional', 'functional-serial'],
 }
+
+// A process's main file, which is all an entry point may be.
+const MAIN_FILE = /(?:^|[/-])main\.ts$/
 
 const TEST_FILE = /\.test\.tsx?$/
 
@@ -80,7 +82,7 @@ function provesKind(name, test, kind) {
   if (kind === 'unit-test') {
     return isUnitLevelTest(name, test)
   }
-  return name !== 'frontend' && PROVING_KINDS[kind].includes(testKind(name, test))
+  return name !== 'frontend' && PROVING_PROJECTS[kind].includes(projectOfTest(name, test))
 }
 
 /**
@@ -113,7 +115,7 @@ function reachReader(root, name) {
     return graph.reaches(test, file) || (kind === 'functional-test' && starts(test, file))
   }
 
-  return { reaches }
+  return { reaches, starts }
 }
 
 /** Why a file's tests do not meet its obligation of a kind, in one line. */
@@ -175,17 +177,27 @@ function packageObligations(root, name, register) {
       report('entry-point', entry.file, 'listed as an entry point twice. Keep one test')
       continue
     }
+    if (!MAIN_FILE.test(file)) {
+      report('entry-point', entry.file, 'an entry point is a main.ts or *-main.ts file')
+      continue
+    }
     entries.set(file, entry.test)
     if (!known.has(file)) {
       report('entry-point', entry.file, 'listed as an entry point, and is not a source file')
       continue
     }
-    const problem = linkProblem(root, name, reach, { file, test: entry.test }, [
-      'integration-test',
-      'functional-test',
-    ])
+    const link = { file, test: entry.test }
+    const problem =
+      linkProblem(root, name, reach, link, ['functional-test']) ??
+      (reach.starts(packageOf(entry.test).file, file)
+        ? null
+        : `${entry.test} does not name its path`)
     if (problem !== null) {
-      report('entry-point', entry.file, `an entry point names the test that starts it: ${problem}`)
+      report(
+        'entry-point',
+        entry.file,
+        `an entry point names the functional test that starts it: ${problem}`,
+      )
     }
   }
 

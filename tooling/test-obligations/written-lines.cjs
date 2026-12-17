@@ -47,8 +47,9 @@ function lineHits(text) {
 }
 
 /**
- * Reads each suite's unit-level report. `measured` holds the collector's verdicts by suite; with
- * none, a suite is measured when its report exists, which is what `pnpm coverage` leaves.
+ * Reads each suite's unit-level report. `measured` holds the collector's verdicts by suite. With
+ * none, a suite is measured when its report exists: `pnpm coverage` leaves one after a failed run
+ * too, so a local reading is only as good as that run.
  */
 function unitReports(coverage, measured) {
   const reports = new Map()
@@ -101,6 +102,13 @@ function passes(lines, covered) {
 
 const percent = (covered, lines) => `${((covered / lines) * 100).toFixed(1)}%`
 
+/** The rule a count of written lines is held to, in words. */
+function ruleFor(lines) {
+  return lines < SMALL_CHANGE_LINES
+    ? `under ${SMALL_CHANGE_LINES} lines, at most ${SMALL_CHANGE_UNCOVERED} may be left`
+    : `the rule is ${MIN_WRITTEN_PERCENT}%`
+}
+
 /** Line numbers as ranges: `3-5, 9`. */
 function rangesOf(lines) {
   const ranges = []
@@ -124,7 +132,7 @@ function violationsOf(files, lines, covered) {
     violations.push({
       rule: 'written-lines',
       file: '(pull request)',
-      message: `unit tests run ${covered} of the ${lines} lines this change writes (${percent(covered, lines)}); the rule is ${MIN_WRITTEN_PERCENT}%. Not run: ${notRun.join('; ')}`,
+      message: `unit tests run ${covered} of the ${lines} lines this change writes (${percent(covered, lines)}); ${ruleFor(lines)}. Not run: ${notRun.join('; ')}`,
     })
   }
   for (const file of files.filter((candidate) => candidate.isNew)) {
@@ -132,7 +140,7 @@ function violationsOf(files, lines, covered) {
       violations.push({
         rule: 'written-lines-new-file',
         file: file.file,
-        message: `unit tests run ${file.covered} of the ${file.lines} lines of this new file (${percent(file.covered, file.lines)}); the rule is ${MIN_WRITTEN_PERCENT}%. Not run: ${rangesOf(file.uncovered)}`,
+        message: `unit tests run ${file.covered} of the ${file.lines} lines of this new file (${percent(file.covered, file.lines)}); ${ruleFor(file.lines)}. Not run: ${rangesOf(file.uncovered)}`,
       })
     }
   }
