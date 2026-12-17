@@ -1,5 +1,4 @@
-import assert from 'node:assert/strict'
-import { test } from 'vitest'
+import { assert, test } from 'vitest'
 import { createRequire } from 'node:module'
 
 const { clientPolicies } = createRequire(import.meta.url)('../../scripts/generate.cjs')
@@ -54,7 +53,7 @@ test('JSON operations require registered runtime schemas and explicit bounded po
     /client_operation_policy_required/,
   )
   const checked = { ...operation, 'x-intake-client': { timeoutMs: 10000, errorMode: 'typed' } }
-  assert.equal(clientPolicies({ '/invented': { put: checked } }).length, 1)
+  assert.strictEqual(clientPolicies({ '/invented': { put: checked } }).length, 1)
   assert.throws(
     () =>
       clientPolicies({

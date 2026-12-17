@@ -1,5 +1,4 @@
-import { test } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test } from 'vitest'
 import {
   StockDetailError,
   lotStockSelections,
@@ -22,7 +21,21 @@ function own(entry: Omit<CaptureStockDetailsDto['lots'][number], 'lot_id'>) {
 }
 
 function refused(run: () => unknown, code: string) {
-  assert.throws(run, (error) => error instanceof StockDetailError && error.code === code)
+  {
+    let thrown: unknown = undefined
+    let didThrow = false
+    try {
+      run()
+    } catch (error) {
+      didThrow = true
+      thrown = error
+    }
+    assert.strictEqual(didThrow, true)
+    assert.strictEqual(
+      ((error) => error instanceof StockDetailError && error.code === code)(thrown),
+      true,
+    )
+  }
 }
 
 test('a lot stock edit names the value each field was edited from', () => {

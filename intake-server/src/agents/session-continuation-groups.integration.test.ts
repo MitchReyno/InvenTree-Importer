@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { afterAll, test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, afterAll, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import {
   type CaptureSnapshotDto,
@@ -105,7 +104,7 @@ describe('session-continuation-groups', () => {
         visible_count: (observation.visible_count ?? 0) + 10,
       },
     })
-    assert.equal(edited.status, 200, JSON.stringify(edited.value))
+    assert.strictEqual(edited.status, 200, JSON.stringify(edited.value))
   }
 
   /** The driver a group's turn ends with each outcome. */
@@ -187,7 +186,7 @@ describe('session-continuation-groups', () => {
         `/batches/${batchId}/processing/${leaving.job_id}/cancellation`,
         { expected_revision: revision, attempt_id: current_attempt_id ?? undefined },
       )
-      assert.equal(cancelled.status, 200, JSON.stringify(cancelled.value))
+      assert.strictEqual(cancelled.status, 200, JSON.stringify(cancelled.value))
       assert.deepEqual(
         (cancelled.value as { attempt_ids: string[] }).attempt_ids,
         current_attempt_id ? [current_attempt_id] : [],
@@ -369,8 +368,8 @@ describe('session-continuation-groups', () => {
       'a lot Match holds messages the session through a lot still in it',
       { ...LIVE, outcome: 'interrupted', held: [0], viewer: 0 },
       (c) => {
-        assert.equal(c.action, 'message')
-        assert.equal(c.lot?.standing, 'held')
+        assert.strictEqual(c.action, 'message')
+        assert.strictEqual(c.lot?.standing, 'held')
         assert.ok(c.lot?.via)
       },
     ],
@@ -429,7 +428,7 @@ describe('session-continuation-groups', () => {
       'a queued group whose pending lots can no longer run reads as idle, so a message wakes it',
       { ...LIVE, outcome: 'queued', edited: [1], held: [0], viewer: 1, archived: true },
       (c) => {
-        assert.equal(c.action, 'message')
+        assert.strictEqual(c.action, 'message')
         assert.deepEqual(c.needs, ['unarchive'])
         // Its taken message waits for the edited lot's identity, not for Match or Inventory.
         assert.deepEqual(c.waits_for, ['identity'])
@@ -479,11 +478,11 @@ describe('session-continuation-groups', () => {
         { step_id: 'packing', value: { kind: 'choice', option_id: 'reel' } },
       ],
     })
-    assert.equal(answered.status, 200, JSON.stringify(answered.value))
+    assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
     const checked = await fixture.http(`/batches/${batchId}/match/checks`, {
       lot_ids: [lot.lot_id],
     })
-    assert.equal(checked.status, 202, JSON.stringify(checked.value))
+    assert.strictEqual(checked.status, 202, JSON.stringify(checked.value))
     const unread = async () => {
       const rows = await fixture.db.pool.query<{ unread: boolean }>(
         `SELECT EXISTS (SELECT 1 FROM agent_session_inbox x
@@ -496,38 +495,38 @@ describe('session-continuation-groups', () => {
     }
     const read = () => readContinuation(fixture, batchId, lot.job_id, attemptId, 'answered lot')
     const held = await read()
-    assert.equal(held.lot?.standing, 'held')
+    assert.strictEqual(held.lot?.standing, 'held')
     assert.deepEqual(held.needs, ['resume_agents'])
-    assert.equal(await unread(), true)
+    assert.strictEqual(await unread(), true)
 
     // Match clears the lot, but the batch is still paused: nothing reads the answer.
     await settleClear(fixture)
     const cleared = await read()
     assert.deepEqual(cleared.needs, ['resume_agents'])
-    assert.equal(cleared.lot, undefined)
-    assert.equal(cleared.waits_for, undefined)
+    assert.strictEqual(cleared.lot, undefined)
+    assert.strictEqual(cleared.waits_for, undefined)
     const { enqueued, scheduler } = recordingScheduler()
     await wakePendingSessions(fixture.runner.pool, fixture.config, scheduler)
-    assert.equal(enqueued.includes(attemptId), false)
+    assert.strictEqual(enqueued.includes(attemptId), false)
     let ran = false
     // A paused claim leaves the session queued without a turn.
-    assert.equal(
+    assert.strictEqual(
       await runner.claim(attemptId, async () => {
         ran = true
       }),
       'queued',
     )
-    assert.equal(ran, false)
-    assert.equal(await unread(), true)
+    assert.strictEqual(ran, false)
+    assert.strictEqual(await unread(), true)
 
     // Resume: the sweep wakes the group, and its turn reads the answer.
     await setBatchPause(fixture.api.pool, fixture.config, batchId, false)
     const resumed = recordingScheduler()
     await wakePendingSessions(fixture.runner.pool, fixture.config, resumed.scheduler)
-    assert.equal(resumed.enqueued.includes(attemptId), true)
-    assert.equal(await sessionState(fixture, attemptId), 'queued')
+    assert.strictEqual(resumed.enqueued.includes(attemptId), true)
+    assert.strictEqual(await sessionState(fixture, attemptId), 'queued')
     await runner.claim(attemptId, syntheticSessionDriver)
-    assert.equal(await unread(), false)
+    assert.strictEqual(await unread(), false)
   })
 
   test("a peer's turn after Resume leaves an answer unread on a lot a Capture edit took out of delivery", async (t) => {
@@ -556,14 +555,17 @@ describe('session-continuation-groups', () => {
         { step_id: 'packing', value: { kind: 'choice', option_id: 'reel' } },
       ],
     })
-    assert.equal(answered.status, 200, JSON.stringify(answered.value))
+    assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
     await editLotEvidence(fixture, batchId, lot.lot_id)
-    assert.equal(await send(fixture, batchId, peer.job_id, attemptId, 'From the peer'), 'accepted')
+    assert.strictEqual(
+      await send(fixture, batchId, peer.job_id, attemptId, 'From the peer'),
+      'accepted',
+    )
     // TODO(#542): the answering lot's continuation names only Resume, not the broken identity.
     await setBatchPause(fixture.api.pool, fixture.config, batchId, false)
     const { enqueued, scheduler } = recordingScheduler()
     await wakePendingSessions(fixture.runner.pool, fixture.config, scheduler)
-    assert.equal(enqueued.includes(attemptId), true, 'Resume wakes the group')
+    assert.strictEqual(enqueued.includes(attemptId), true, 'Resume wakes the group')
     const texts: string[] = []
     let ran = false
     await runner.claim(attemptId, async (session) => {
@@ -573,7 +575,7 @@ describe('session-continuation-groups', () => {
         session.onDelivered(item.seq)
       }
     })
-    assert.equal(ran, true, "the peer's message starts a turn")
+    assert.strictEqual(ran, true, "the peer's message starts a turn")
     assert.ok(
       texts.some((text) => text.includes('From the peer')),
       'the turn reads the peer',
@@ -585,7 +587,7 @@ describe('session-continuation-groups', () => {
                                 WHERE session_lineage_id=$1), 0)) AS unread`,
       [lot.job_id],
     )
-    assert.equal(unread.rows[0].unread, true, 'the answer is still unread')
+    assert.strictEqual(unread.rows[0].unread, true, 'the answer is still unread')
   })
 
   test("a failure's details give the advice the viewing lot's history gives, and only for its lots", async (t) => {
@@ -623,21 +625,21 @@ describe('session-continuation-groups', () => {
     const checked = await fixture.http(`/batches/${batchId}/match/checks`, {
       lot_ids: [anchor.lot_id],
     })
-    assert.equal(checked.status, 202, JSON.stringify(checked.value))
+    assert.strictEqual(checked.status, 202, JSON.stringify(checked.value))
     const heldPeer = await historyFailure(peer.job_id)
     const fromAnchor = await historyFailure(anchor.job_id)
     // Match holds the anchor, so the two lots' advice differs.
-    assert.notEqual(heldPeer.recovery, fromAnchor.recovery)
+    assert.notStrictEqual(heldPeer.recovery, fromAnchor.recovery)
     const peerDetails = await details(peer.job_id)
-    assert.equal(peerDetails.status, 200, JSON.stringify(peerDetails.value))
-    assert.equal((peerDetails.value as { recovery: string }).recovery, heldPeer.recovery)
+    assert.strictEqual(peerDetails.status, 200, JSON.stringify(peerDetails.value))
+    assert.strictEqual((peerDetails.value as { recovery: string }).recovery, heldPeer.recovery)
     const ownDetails = await details()
-    assert.equal((ownDetails.value as { recovery: string }).recovery, fromAnchor.recovery)
+    assert.strictEqual((ownDetails.value as { recovery: string }).recovery, fromAnchor.recovery)
     // A job the session doesn't serve isn't a view of it.
     const other = await fixture.db.pool.query<{ id: string }>(
       `SELECT id FROM processing_job WHERE batch_id=$1 AND stage <> 'research' LIMIT 1`,
       [batchId],
     )
-    assert.equal((await details(other.rows[0].id)).status, 404)
+    assert.strictEqual((await details(other.rows[0].id)).status, 404)
   })
 })

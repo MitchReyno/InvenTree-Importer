@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
+import { assert, expect, test, describe } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
-import assert from 'node:assert/strict'
 import pg from 'pg'
 import { RawOutputConnection } from './storage.service.ts'
 
@@ -29,11 +28,10 @@ describe('raw-output-storage.raw-output-connection-open', () => {
       return Promise.resolve()
     } as typeof end
 
-    await assert.rejects(
-      RawOutputConnection.open('postgres://unused@localhost/x', until),
+    await expect(RawOutputConnection.open('postgres://unused@localhost/x', until)).rejects.toThrow(
       /deadline/,
     )
     await new Promise((resolve) => setImmediate(resolve))
-    assert.equal(ended, 1)
+    assert.strictEqual(ended, 1)
   })
 })

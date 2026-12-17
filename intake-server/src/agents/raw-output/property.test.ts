@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import { performance } from 'node:perf_hooks'
 import type { RawOutputCaptureDto } from '@invimport/contracts'
 import { executedTuples, runs } from '@invimport/test-kit'
@@ -515,7 +514,7 @@ describe('raw-output-property', () => {
         }
         for (let at = 0; at <= kept.text.length; at += 1) {
           const before = decodedFully(raw.slice(0, startOf(kept, at)))
-          assert.equal(
+          assert.strictEqual(
             before,
             kept.text.slice(0, at),
             `seed ${seed}, ${JSON.stringify(raw)}, at ${at}`,

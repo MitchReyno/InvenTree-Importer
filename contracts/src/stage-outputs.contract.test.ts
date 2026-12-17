@@ -1,5 +1,4 @@
-import { test } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test } from 'vitest'
 import { validate } from './index.ts'
 
 const id = (n: number) => `5a1e2f30-41bc-4d7e-a9f0-${n.toString(16).padStart(12, '0')}`

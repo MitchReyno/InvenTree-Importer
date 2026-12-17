@@ -1,5 +1,4 @@
-import { test } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test } from 'vitest'
 import {
   RecordEditError,
   applyRecordChange,
@@ -126,12 +125,26 @@ const change = (
 ): RecordChangeDto => ({ kind: 'record', target, operation })
 
 function refused(run: () => unknown, code: string, partId?: string) {
-  assert.throws(run, (error: unknown) => {
-    assert.ok(error instanceof RecordEditError)
-    assert.equal(error.code, code)
-    assert.equal(error.partId, partId)
-    return true
-  })
+  {
+    let thrown: unknown = undefined
+    let didThrow = false
+    try {
+      run()
+    } catch (error) {
+      didThrow = true
+      thrown = error
+    }
+    assert.strictEqual(didThrow, true)
+    assert.strictEqual(
+      ((error: unknown) => {
+        assert.ok(error instanceof RecordEditError)
+        assert.strictEqual(error.code, code)
+        assert.strictEqual(error.partId, partId)
+        return true
+      })(thrown),
+      true,
+    )
+  }
 }
 
 test('record changes are part of the capture edit contract', () => {
@@ -182,10 +195,10 @@ test('mapping a company changes only that role on every Part using it', () => {
     ),
   )
   assert.deepEqual([...result.specs.keys()], [partA, partB])
-  assert.equal(result.specs.get(partA)!.supplier!.company.pk, '602')
-  assert.equal(result.specs.get(partA)!.supplier!.sku, 'S-1')
-  assert.equal(pkOf(result.specs.get(partA)!.manufacturer!.company), '12')
-  assert.equal(result.specs.get(partB)!.supplier!.company.pk, '602')
+  assert.strictEqual(result.specs.get(partA)!.supplier!.company.pk, '602')
+  assert.strictEqual(result.specs.get(partA)!.supplier!.sku, 'S-1')
+  assert.strictEqual(pkOf(result.specs.get(partA)!.manufacturer!.company), '12')
+  assert.strictEqual(result.specs.get(partB)!.supplier!.company.pk, '602')
 })
 
 test('mapping a company to one observed without that role, or not observed, is refused', () => {
@@ -250,7 +263,7 @@ test('a template maps batch-wide with a category mapping per affected category',
       .parameters.map((item) => [pkOf(item.template), pkOf(item.category_mapping)]),
     [['202', '313']],
   )
-  assert.equal(result.specs.get(partB)!.parameters[0].value, 'Ceramic')
+  assert.strictEqual(result.specs.get(partB)!.parameters[0].value, 'Ceramic')
 })
 
 test('a template mapping that omits a Part’s category names that Part, unless it is excluded', () => {
@@ -297,8 +310,8 @@ test('changing a category needs every parameter mapped or dropped', () => {
       drop_parameters: [],
     }),
   )
-  assert.equal(pkOf(mapped.specs.get(partA)!.category), '82')
-  assert.equal(pkOf(mapped.specs.get(partA)!.parameters[0].category_mapping), '312')
+  assert.strictEqual(pkOf(mapped.specs.get(partA)!.category), '82')
+  assert.strictEqual(pkOf(mapped.specs.get(partA)!.parameters[0].category_mapping), '312')
   const dropped = applyRecordChange(
     batch,
     change(target, {
@@ -331,7 +344,7 @@ test('a Part’s name, tags and description change on that Part alone; clearing 
   const target = { kind: 'part' as const, part_subject_id: partA }
   const named = applyRecordChange(batch, change(target, { op: 'set_name', value: 'Resistor' }))
   assert.deepEqual(named.partIds, [partA])
-  assert.equal(named.specs.get(partA)!.name, 'Resistor')
+  assert.strictEqual(named.specs.get(partA)!.name, 'Resistor')
   const tagged = applyRecordChange(
     batch,
     change(target, { op: 'set_tags', tags: ['THT', 'Bin 4'] }),
@@ -341,7 +354,7 @@ test('a Part’s name, tags and description change on that Part alone; clearing 
     batch,
     change(target, { op: 'set_description', value: '1/4 W' }),
   )
-  assert.equal(described.specs.get(partA)!.description, '1/4 W')
+  assert.strictEqual(described.specs.get(partA)!.description, '1/4 W')
   const withDescription = {
     ...batch,
     parts: [
@@ -353,8 +366,8 @@ test('a Part’s name, tags and description change on that Part alone; clearing 
     withDescription,
     change(target, { op: 'set_description', value: null }),
   )
-  assert.equal('description' in cleared.specs.get(partA)!, false)
-  assert.equal(JSON.stringify(cleared.specs.get(partA)), JSON.stringify(specA))
+  assert.strictEqual('description' in cleared.specs.get(partA)!, false)
+  assert.strictEqual(JSON.stringify(cleared.specs.get(partA)), JSON.stringify(specA))
 })
 
 test('parameters are added, edited and removed on one Part', () => {
@@ -370,7 +383,7 @@ test('parameters are added, edited and removed on one Part', () => {
       },
     ),
   )
-  assert.equal(edited.specs.get(partA)!.parameters[0].value, 'Metal film')
+  assert.strictEqual(edited.specs.get(partA)!.parameters[0].value, 'Metal film')
   const added = applyRecordChange(
     batch,
     change(
@@ -422,7 +435,7 @@ test('manufacturer and supplier parts change once on their Part', () => {
   )
   assert.deepEqual(sku.partIds, [partA])
   assert.deepEqual(sku.lotIds, [id(101), id(102)])
-  assert.equal(sku.specs.get(partA)!.supplier!.sku, 'S-9')
+  assert.strictEqual(sku.specs.get(partA)!.supplier!.sku, 'S-9')
   const mpn = applyRecordChange(
     batch,
     change(

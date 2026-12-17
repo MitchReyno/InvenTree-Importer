@@ -1,10 +1,13 @@
-import assert from 'node:assert/strict'
-import { test, vi } from 'vitest'
+import { assert, expect, test, vi } from 'vitest'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
 import { processingClient, IntakeRequestError } from '../generated/client.ts'
 import { CLIENT_LEVEL, READ_LEVEL, validate } from './index.ts'
-import type { ProcessingAnswerDto, ProcessingStartDto } from './processing.ts'
+import type {
+  ProcessingAnswerDto,
+  ProcessingStartDto,
+  ProcessingSnapshotDto,
+} from './processing.ts'
 
 const id = '10000000-0000-4000-8000-000000000001'
 const revision = '9007199254740993'
@@ -33,7 +36,7 @@ function json(value: unknown, status = 200) {
 
 test('processing methods preserve exact paths, scalars, provenance, keys and headers', async () => {
   const calls: { url: string; init: RequestInit }[] = []
-  const snapshot = {
+  const snapshot: ProcessingSnapshotDto = {
     runner_status: 'fixture_only',
     batch_id: id,
     capture_revision: revision,
@@ -87,9 +90,9 @@ test('processing methods preserve exact paths, scalars, provenance, keys and hea
     [2, cancellation],
     [3, answer],
   ] as const) {
-    assert.equal(calls[index].init.method, 'POST')
-    assert.equal(calls[index].init.redirect, 'error')
-    assert.equal(calls[index].init.body, JSON.stringify(input))
+    assert.strictEqual(calls[index].init.method, 'POST')
+    assert.strictEqual(calls[index].init.redirect, 'error')
+    assert.strictEqual(calls[index].init.body, JSON.stringify(input))
     assert.deepEqual(calls[index].init.headers, {
       'content-type': 'application/json',
       'idempotency-key': id,
@@ -106,26 +109,24 @@ test('processing rejects malformed input and private response fields without ret
     sends++
     return json({ ...receipt, channel_secret: 'forbidden' })
   })
-  await assert.rejects(
+  await expect(
     client.start(
       id,
       { ...start, expected_capture_revision: 2 } as unknown as ProcessingStartDto,
       id,
     ),
-    /invalid_contract/,
-  )
-  await assert.rejects(
+  ).rejects.toThrow(/invalid_contract/)
+  await expect(
     client.answer(
       id,
       id,
       { ...answer, value: { kind: 'quantity', value: '1e3', basis: 'counted' } },
       id,
     ),
-    /invalid_contract/,
-  )
-  assert.equal(sends, 0)
-  await assert.rejects(client.start(id, start, id), /invalid_contract/)
-  assert.equal(sends, 1)
+  ).rejects.toThrow(/invalid_contract/)
+  assert.strictEqual(sends, 0)
+  await expect(client.start(id, start, id)).rejects.toThrow(/invalid_contract/)
+  assert.strictEqual(sends, 1)
 })
 
 test('processing surfaces validated 409 and 412 failures and bounded operation deadlines', async () => {
@@ -148,14 +149,14 @@ test('processing surfaces validated 409 and 412 failures and bounded operation d
         status,
       )
     })
-    await assert.rejects(
-      client.answer(id, id, answer, id),
-      (error) =>
-        error instanceof IntakeRequestError &&
-        error.status === status &&
-        error.code === 'stale_question',
+    await expect(client.answer(id, id, answer, id)).rejects.toSatisfy(
+      (value) =>
+        ((error) =>
+          error instanceof IntakeRequestError &&
+          error.status === status &&
+          error.code === 'stale_question')(value) === true,
     )
-    assert.equal(sends, 1)
+    assert.strictEqual(sends, 1)
   }
   const client = processingClient('http://127.0.0.1:4310', '', async () => json(receipt))
   await client.cancel(id, id, { expected_revision: revision, attempt_id: id }, id)
@@ -199,7 +200,7 @@ test('Activity rejects missing occupancy flags and private cross-context facts',
     { jobs: [], lane_occupied: true, truncated: false, other_context_job_id: id },
   ]) {
     const client = processingClient('http://127.0.0.1:4310', '', async () => json(payload))
-    await assert.rejects(client.activity(), /invalid_contract/)
+    await expect(client.activity()).rejects.toThrow(/invalid_contract/)
   }
 })
 
@@ -245,25 +246,25 @@ test('research receipts require the additive proposal and exact runner profile',
 
 test('validated Processing reads expose receipt identity without private broker content', async () => {
   const proposal = {
-    schema_version: 'bench-intake-proposal/3',
+    schema_version: 'bench-intake-proposal/3' as const,
     subject_id: id,
     summary: 'Synthetic source-bound result.',
-    sources: [{ kind: 'research_receipt', receipt_id: id, sha256: 'b'.repeat(64) }],
+    sources: [{ kind: 'research_receipt' as const, receipt_id: id, sha256: 'b'.repeat(64) }],
   }
   const job = {
     id,
     subject_id: id,
-    stage: 'research',
+    stage: 'research' as const,
     revision,
-    state: 'ready',
+    state: 'ready' as const,
     attempt_id: id,
     input_sha256: 'a'.repeat(64),
     attempt_number: '1',
-    qualification: 'fixture_only',
+    qualification: 'fixture_only' as const,
     proposals: [{ id, message_id: id, value: proposal }],
     questions: [],
   }
-  const snapshot = {
+  const snapshot: ProcessingSnapshotDto = {
     runner_status: 'fixture_only',
     batch_id: id,
     capture_revision: revision,
@@ -282,6 +283,6 @@ test('validated Processing reads expose receipt identity without private broker 
     const invalidClient = processingClient('http://127.0.0.1:4310', 'owned-csrf', async () =>
       json(invalid),
     )
-    await assert.rejects(() => invalidClient.read(id))
+    await expect(() => invalidClient.read(id)).rejects.toThrow()
   }
 })

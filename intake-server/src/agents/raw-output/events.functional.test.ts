@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
+import { assert, test, describe } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
-import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { closeSync, openSync, read, write, writeFileSync } from 'node:fs'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
@@ -69,8 +68,8 @@ describe('raw-output-events', () => {
     const sink = sinkOf(held.writer)
     sink.emit('raw_output_queue_full', { dropped: 3 })
     const [record] = held.lines.map((line) => JSON.parse(line) as Record<string, unknown>)
-    assert.equal(typeof record.time, 'string')
-    assert.partialDeepStrictEqual(record, {
+    assert.strictEqual(typeof record.time, 'string')
+    assert.containSubset(record, {
       level: 'warn',
       role: 'vm-guest',
       event: 'raw_output_queue_full',
@@ -112,7 +111,7 @@ describe('raw-output-events', () => {
     const sink = sinkOf(held.writer)
     emit(sink, 'first')
     emit(sink, 'second')
-    assert.equal(held.inFlight, 1)
+    assert.strictEqual(held.inFlight, 1)
     assert.deepEqual(events(held.lines), [{ event: 'first' }])
     await held.drain()
     assert.deepEqual(events(held.lines), [{ event: 'first' }, { event: 'second' }])
@@ -129,7 +128,7 @@ describe('raw-output-events', () => {
     const dropped = emitted - RAW_OUTPUT_EVENT_CAPACITY
     await held.drain()
     const written = events(held.lines)
-    assert.equal(written.length, RAW_OUTPUT_EVENT_CAPACITY + 1)
+    assert.strictEqual(written.length, RAW_OUTPUT_EVENT_CAPACITY + 1)
     assert.deepEqual(
       written.filter((event) => event.event === 'raw_output_events_dropped'),
       [{ event: 'raw_output_events_dropped', dropped }],
@@ -173,7 +172,7 @@ describe('raw-output-events', () => {
     const file = join(root, 'turn.txt')
     writeFileSync(file, 'turn data')
     const started = performance.now()
-    assert.equal(await readFile(file, 'utf8'), 'turn data')
+    assert.strictEqual(await readFile(file, 'utf8'), 'turn data')
     let ticks = 0
     await new Promise<void>((resolve) => {
       const tick = () => {
@@ -187,7 +186,7 @@ describe('raw-output-events', () => {
       setImmediate(tick)
     })
     assert.ok(performance.now() - started < 1000)
-    assert.equal(inFlight, 1, 'a write is blocked')
+    assert.strictEqual(inFlight, 1, 'a write is blocked')
     sink.close()
     // Drain the pipe so the blocked write can finish before the descriptors close.
     const buffer = Buffer.alloc(256 * 1024)
@@ -215,7 +214,7 @@ describe('raw-output-events', () => {
     const reported = written
       .filter((event) => event.event === 'raw_output_events_dropped')
       .reduce((sum, event) => sum + Number(event.dropped), 0)
-    assert.equal(reported, 2)
+    assert.strictEqual(reported, 2)
     assert.deepEqual(
       written.filter((event) => event.event === 'kept'),
       [{ event: 'kept' }],
@@ -230,11 +229,11 @@ describe('raw-output-events', () => {
     })
     emit(sink, 'refused')
     await sleep(50)
-    assert.equal(attempts, 1)
+    assert.strictEqual(attempts, 1)
     emit(sink, 'next')
     await sleep(50)
     // The new event is tried once; the report of both waits for a write that succeeds.
-    assert.equal(attempts, 2)
+    assert.strictEqual(attempts, 2)
   })
 
   test('once a write succeeds again, the dropped count follows it', async () => {
@@ -285,7 +284,7 @@ describe('raw-output-events', () => {
       const pair =
         kinds[index - 1] === 'raw_output_events_dropped' &&
         kinds[index] === 'raw_output_events_dropped'
-      assert.equal(pair, false, `two reports in a row at ${index}`)
+      assert.strictEqual(pair, false, `two reports in a row at ${index}`)
     }
     assert.ok(kinds.filter((kind) => kind === 'e').length >= 15)
   })

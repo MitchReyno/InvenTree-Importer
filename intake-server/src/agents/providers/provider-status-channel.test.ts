@@ -1,8 +1,7 @@
 import { systemClock } from '#/time/clock.ts'
 import { manualClock, useSystemClock, useClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
+import { assert, test, describe } from 'vitest'
 import { deferred } from '@invimport/test-kit'
-import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import { createHmac } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
@@ -11,6 +10,7 @@ import {
   REPLY_MARGIN_MS,
   requestProviderStatus,
   serveProviderStatusRequests,
+  type DisplayProviderStatuses,
   STATUS_REPLY_CHANNEL,
   STATUS_REQUEST_CHANNEL,
 } from './provider-status-channel.ts'
@@ -55,7 +55,7 @@ describe('provider-status-channel', () => {
     test(`a request whose ${phase} phase stalls or fails ends within its deadline`, async () => {
       const { pool, released } = stallingPool(phase)
       const started = Date.now()
-      assert.equal(await requestProviderStatus(pool, binding, 300), undefined)
+      assert.strictEqual(await requestProviderStatus(pool, binding, 300), undefined)
       const elapsed = Date.now() - started
       assert.ok(elapsed < 450, `took ${elapsed} ms`)
       if (phase === 'connect' || phase === 'refused') {
@@ -73,7 +73,7 @@ describe('provider-status-channel', () => {
     await new Promise((resolve) => setTimeout(resolve, 50))
     client.emit('error', new Error('terminated'))
     const started = Date.now()
-    assert.equal(await waiting, undefined)
+    assert.strictEqual(await waiting, undefined)
     assert.ok(Date.now() - started < 300)
     assert.deepEqual(released, [true])
   })
@@ -91,7 +91,7 @@ describe('provider-status-channel', () => {
 
   test('a reply arrives, then a stalled UNLISTEN closes the connection within the budget', async () => {
     const checkedAt = '2026-11-24T00:10:58.000Z'
-    const status = {
+    const status: DisplayProviderStatuses = {
       claude: { state: 'not_saved', checked_at: checkedAt },
       codex: { state: 'signed_in', checked_at: checkedAt, refreshing: false },
     }
@@ -249,11 +249,11 @@ describe('provider-status-channel', () => {
     // The wall clock steps back an hour; the window still ends 5 s later by the monotonic clock.
     wall -= 3_600_000
     monotonic = 4999
-    assert.equal((await source(false)).readAt, first.readAt)
+    assert.strictEqual((await source(false)).readAt, first.readAt)
     monotonic = 5000
     const next = await source(false)
-    assert.notEqual(next.readAt, first.readAt)
-    assert.equal(next.readAt.getTime(), wall)
+    assert.notStrictEqual(next.readAt, first.readAt)
+    assert.strictEqual(next.readAt.getTime(), wall)
   })
 
   const checkedAt = '2026-11-24T00:10:58.000Z'

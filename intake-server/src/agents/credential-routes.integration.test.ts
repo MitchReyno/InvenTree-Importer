@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, type TestContext, describe } from 'vitest'
+import { assert, expect, test, type TestContext, describe } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
-import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { request } from 'node:http'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -129,7 +128,7 @@ describe('credential-routes', () => {
         headers,
         payload: { authentication, version_id },
       })
-      assert.equal(response.statusCode, 200)
+      assert.strictEqual(response.statusCode, 200)
       return (await app.inject({ url: '/api/v1/agents/readiness', headers })).json()
     }
     assert.deepEqual(await check(), {
@@ -178,13 +177,16 @@ describe('credential-routes', () => {
         headers,
         payload: { authentication: method, version_id: id },
       })
-    assert.equal((await check('subscription', version_id)).statusCode, 409)
-    assert.equal((await check(authentication, 'b'.repeat(32))).json().code, 'credential_changed')
-    assert.equal(sent.length, 0)
+    assert.strictEqual((await check('subscription', version_id)).statusCode, 409)
+    assert.strictEqual(
+      (await check(authentication, 'b'.repeat(32))).json().code,
+      'credential_changed',
+    )
+    assert.strictEqual(sent.length, 0)
     const answer = await check(authentication, version_id)
-    assert.equal(answer.statusCode, 200)
+    assert.strictEqual(answer.statusCode, 200)
     assert.deepEqual(answer.json(), { provider, authentication, version_id, result: 'refused' })
-    assert.equal(sent.length, 1)
+    assert.strictEqual(sent.length, 1)
     const requests = await fixture.db.pool.query(
       'SELECT version_id FROM agent_vm_model_catalog WHERE refresh_requested_at IS NOT NULL',
     )
@@ -274,11 +276,11 @@ describe('credential-routes', () => {
     }
     const check = () => app.inject({ method: 'POST', url, headers, payload })
     const first = await check()
-    assert.equal(first.statusCode, 200)
-    assert.equal(first.json().hold_id, version)
-    assert.equal(first.json().model_count, 7)
+    assert.strictEqual(first.statusCode, 200)
+    assert.strictEqual(first.json().hold_id, version)
+    assert.strictEqual(first.json().model_count, 7)
     assert.deepEqual((await check()).json(), first.json())
-    assert.equal(sent.length, 1)
+    assert.strictEqual(sent.length, 1)
     const ownerId = (
       await fixture.db.pool.query<{ owner_id: string }>(
         'SELECT owner_id FROM agent_credential_owner',
@@ -294,8 +296,8 @@ describe('credential-routes', () => {
     const list = await app.inject({ url, headers })
     assert.deepEqual(list.json(), { holds: [first.json()] })
     const stored = await fixture.db.pool.query('SELECT * FROM agent_credential_hold')
-    assert.equal(stored.rows.length, 1)
-    assert.equal(stored.rows[0].state, 'held')
+    assert.strictEqual(stored.rows.length, 1)
+    assert.strictEqual(stored.rows[0].state, 'held')
     assert.ok(!JSON.stringify([first.json(), stored.rows]).includes(payload.key))
     const released = await app.inject({
       method: 'POST',
@@ -303,13 +305,13 @@ describe('credential-routes', () => {
       headers,
       payload: { hold_id: version, idempotency_key: randomUUID() },
     })
-    assert.equal(released.statusCode, 200)
-    assert.equal(
+    assert.strictEqual(released.statusCode, 200)
+    assert.strictEqual(
       (await fixture.db.pool.query('SELECT state FROM agent_credential_hold')).rows[0].state,
       'released',
     )
     assert.deepEqual((await app.inject({ url, headers })).json(), { holds: [] })
-    assert.equal(sent.length, 1)
+    assert.strictEqual(sent.length, 1)
   })
 
   test('checks refuse bad shapes, refusals and outdated guests without recording holds', async (t) => {
@@ -335,19 +337,19 @@ describe('credential-routes', () => {
         },
       })
     const wrong = await check('sk-ant-api03-wrong-credential-type')
-    assert.equal(wrong.statusCode, 400)
-    assert.equal(sent.length, 0)
+    assert.strictEqual(wrong.statusCode, 400)
+    assert.strictEqual(sent.length, 0)
     const token = 'sk-ant-oat01-check-fixture-only'
     for (const [status, code] of [
       [503, 'credential_guest_outdated'],
       [422, 'credential_refused'],
     ]) {
       const answer = await check(token)
-      assert.equal(answer.statusCode, status)
-      assert.equal(answer.json().code, code)
+      assert.strictEqual(answer.statusCode, status)
+      assert.strictEqual(answer.json().code, code)
       assert.ok(!answer.body.includes(token))
     }
-    assert.equal(sent.length, 2)
+    assert.strictEqual(sent.length, 2)
     assert.deepEqual((await fixture.db.pool.query('SELECT * FROM agent_credential_hold')).rows, [])
     assert.deepEqual(
       (
@@ -393,23 +395,26 @@ describe('credential-routes', () => {
       })
     const firstKey = randomUUID()
     const first = await check(firstKey)
-    assert.equal(first.statusCode, 200)
+    assert.strictEqual(first.statusCode, 200)
     for (let i = 1; i < 4; i++) {
-      assert.equal((await check(randomUUID())).statusCode, 200)
+      assert.strictEqual((await check(randomUUID())).statusCode, 200)
     }
     assert.deepEqual((await check(firstKey)).json(), first.json())
-    assert.equal((await check(firstKey, 'sk-proj-different-key')).json().code, 'payload_conflict')
-    assert.equal((await check(randomUUID())).json().code, 'credential_hold_limit')
-    assert.equal(sent.length, 4)
+    assert.strictEqual(
+      (await check(firstKey, 'sk-proj-different-key')).json().code,
+      'payload_conflict',
+    )
+    assert.strictEqual((await check(randomUUID())).json().code, 'credential_hold_limit')
+    assert.strictEqual(sent.length, 4)
     await fixture.db.pool.query(
       "UPDATE agent_credential_hold SET checked_at=now()-interval '2 hours',expires_at=now()-interval '1 hour' WHERE version_id=$1",
       [first.json().hold_id],
     )
-    assert.equal((await check(randomUUID())).statusCode, 200)
+    assert.strictEqual((await check(randomUUID())).statusCode, 200)
     const list = (await app.inject({ url, headers })).json()
-    assert.equal(list.holds.length, 4)
+    assert.strictEqual(list.holds.length, 4)
     assert.ok(!JSON.stringify(list).includes(first.json().hold_id))
-    assert.equal(sent.length, 5)
+    assert.strictEqual(sent.length, 5)
   })
 
   test('Codex completion reuses one hold across polls and never retains a device code', async (t) => {
@@ -449,11 +454,11 @@ describe('credential-routes', () => {
         headers,
         payload: { login_id: loginId, idempotency_key: randomUUID() },
       })
-    assert.equal((await poll()).json().user_code, pending.user_code)
+    assert.strictEqual((await poll()).json().user_code, pending.user_code)
     const held = (await poll()).json()
-    assert.equal(held.state, 'held')
-    assert.equal(held.hold.hold_id, version)
-    assert.equal(held.hold.authentication, 'subscription')
+    assert.strictEqual(held.state, 'held')
+    assert.strictEqual(held.hold.hold_id, version)
+    assert.strictEqual(held.hold.authentication, 'subscription')
     assert.deepEqual((await poll()).json(), held)
     assert.deepEqual(
       sent.map((s) => s.command.action),
@@ -462,9 +467,9 @@ describe('credential-routes', () => {
     const receipts = await fixture.db.pool.query(
       "SELECT response_bytes FROM idempotency_record WHERE action='agent_credential'",
     )
-    assert.equal(receipts.rows.length, 1)
+    assert.strictEqual(receipts.rows.length, 1)
     assert.ok(!receipts.rows[0].response_bytes.toString().includes(pending.user_code))
-    assert.equal(
+    assert.strictEqual(
       (await fixture.db.pool.query('SELECT * FROM agent_credential_hold')).rows.length,
       1,
     )
@@ -479,16 +484,16 @@ describe('credential-routes', () => {
       headers,
       payload: { action: 'start', idempotency_key: randomUUID() },
     })
-    assert.equal(fifth.json().code, 'credential_hold_limit')
-    assert.equal(sent.length, 4)
+    assert.strictEqual(fifth.json().code, 'credential_hold_limit')
+    assert.strictEqual(sent.length, 4)
     const release = await app.inject({
       method: 'POST',
       url: '/api/v1/agents/credentials/holds/release',
       headers,
       payload: { hold_id: version, idempotency_key: randomUUID() },
     })
-    assert.equal(release.statusCode, 200)
-    assert.equal((await poll()).json().code, 'credential_hold_unavailable')
+    assert.strictEqual(release.statusCode, 200)
+    assert.strictEqual((await poll()).json().code, 'credential_hold_unavailable')
   })
 
   test("Claude's revision read is a GET that asks the guest and changes nothing", async (t) => {
@@ -500,7 +505,7 @@ describe('credential-routes', () => {
       default: { version_id: 'a'.repeat(32), epoch: 'e'.repeat(32), generation: 1 },
     }))
     const read = await app.inject({ url: '/api/v1/agents/credentials/claude', headers: host })
-    assert.equal(read.statusCode, 200)
+    assert.strictEqual(read.statusCode, 200)
     assert.deepEqual(read.json(), { saved: true, revision })
     assert.deepEqual(sent, [
       { command: { provider: 'claude', action: 'read' }, dispatchKey: null, budgetMs: 15_000 },
@@ -516,14 +521,14 @@ describe('credential-routes', () => {
       url: '/api/v1/agents/credentials/codex/status',
       headers: host,
     })
-    assert.equal(asGet.statusCode, 404)
+    assert.strictEqual(asGet.statusCode, 404)
     const noCsrf = await app.inject({
       method: 'POST',
       url: '/api/v1/agents/credentials/codex/status',
       headers: { ...host, origin: config.origin, ...clientLevel },
       payload: body,
     })
-    assert.equal(noCsrf.statusCode, 403)
+    assert.strictEqual(noCsrf.statusCode, 403)
     const headers = await commandHeaders(app)
     const foreign = await app.inject({
       method: 'POST',
@@ -531,8 +536,8 @@ describe('credential-routes', () => {
       headers: { ...headers, origin: 'http://127.0.0.1:9999' },
       payload: body,
     })
-    assert.equal(foreign.statusCode, 403)
-    assert.equal(sent.length, 0)
+    assert.strictEqual(foreign.statusCode, 403)
+    assert.strictEqual(sent.length, 0)
 
     // The database stand-in fails any use, so a 200 here means no receipt was read or written.
     const polled = await app.inject({
@@ -541,7 +546,7 @@ describe('credential-routes', () => {
       headers,
       payload: body,
     })
-    assert.equal(polled.statusCode, 200)
+    assert.strictEqual(polled.statusCode, 200)
     assert.deepEqual(polled.json(), {
       state: 'pending',
       login_id: loginId,
@@ -579,17 +584,17 @@ describe('credential-routes', () => {
         headers,
         payload: { idempotency_key: randomUUID() },
       })
-      assert.equal(refused.statusCode, status)
-      assert.equal(refused.json().code, code)
+      assert.strictEqual(refused.statusCode, status)
+      assert.strictEqual(refused.json().code, code)
     }
   })
 
   test('a profile without agent sessions refuses at once, asking no worker', async (t) => {
     const { app, sent } = server(t, async () => pending, { ...processing, profileId: undefined })
     const read = await app.inject({ url: '/api/v1/agents/credentials/claude', headers: host })
-    assert.equal(read.statusCode, 503)
-    assert.equal(read.json().code, 'credential_not_configured')
-    assert.equal(sent.length, 0)
+    assert.strictEqual(read.statusCode, 503)
+    assert.strictEqual(read.json().code, 'credential_not_configured')
+    assert.strictEqual(sent.length, 0)
   })
 
   test('a missing or short channel secret refuses at once, so nothing is sealed or sent', async (t) => {
@@ -606,9 +611,9 @@ describe('credential-routes', () => {
           token: 'sk-ant-oat01-unsealed-sentinel-token',
         },
       })
-      assert.equal(saved.statusCode, 503)
-      assert.equal(saved.json().code, 'credential_not_configured')
-      assert.equal(sent.length, 0)
+      assert.strictEqual(saved.statusCode, 503)
+      assert.strictEqual(saved.json().code, 'credential_not_configured')
+      assert.strictEqual(sent.length, 0)
     }
   })
 
@@ -624,11 +629,11 @@ describe('credential-routes', () => {
     const { page_save: _page, ...unmarked } = marked
     const put = (payload: object) =>
       app.inject({ method: 'PUT', url: '/api/v1/agent-settings', headers, payload })
-    assert.equal((await put(unmarked)).statusCode, 400)
-    assert.equal((await fixture.db.pool.query('SELECT 1 FROM agent_settings')).rowCount, 0)
+    assert.strictEqual((await put(unmarked)).statusCode, 400)
+    assert.strictEqual((await fixture.db.pool.query('SELECT 1 FROM agent_settings')).rowCount, 0)
     const saved = await put(marked)
-    assert.equal(saved.statusCode, 200)
-    assert.equal(saved.json().revision, '1')
+    assert.strictEqual(saved.statusCode, 200)
+    assert.strictEqual(saved.json().revision, '1')
   })
 
   test('a request whose deadline has passed before sending is refused unsent', async () => {
@@ -644,10 +649,12 @@ describe('credential-routes', () => {
       },
       locks: commandLocks(noDatabase),
     }
-    await assert.rejects(readClaudeCredential(context, performance.now() - 1), {
+    await expect(readClaudeCredential(context, performance.now() - 1)).rejects.toMatchObject({
       code: 'credential_unavailable',
     })
-    await assert.rejects(pollCodexSignIn(context, { idempotency_key: randomUUID() }, 0), {
+    await expect(
+      pollCodexSignIn(context, { idempotency_key: randomUUID() }, 0),
+    ).rejects.toMatchObject({
       code: 'credential_unavailable',
     })
     assert.deepEqual(sent, [])
@@ -662,9 +669,9 @@ describe('credential-routes', () => {
       headers: await commandHeaders(app),
       payload: { idempotency_key: randomUUID(), action: 'save', revision, token: apiKey },
     })
-    assert.equal(refused.statusCode, 400)
+    assert.strictEqual(refused.statusCode, 400)
     assert.ok(!refused.body.includes(apiKey))
-    assert.equal(sent.length, 0)
+    assert.strictEqual(sent.length, 0)
   })
 
   test(
@@ -706,7 +713,7 @@ describe('credential-routes', () => {
         sending.on('error', reject)
         sending.end(body)
       })
-      assert.equal(response.status, 200)
+      assert.strictEqual(response.status, 200)
       assert.deepEqual(JSON.parse(response.text), { state: 'connected' })
     },
   )

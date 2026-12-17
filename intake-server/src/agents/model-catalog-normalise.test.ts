@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { test, describe } from 'vitest'
+import { assert, expect, test, describe } from 'vitest'
 import {
   CatalogReadError,
   isProviderAnswer,
@@ -30,31 +29,45 @@ describe('model-catalog-normalise', () => {
   const codexLive = fixture('codex-model-list-0.166.0.json')
 
   function refusedAs(run: () => unknown, code: string) {
-    assert.throws(run, (error) => error instanceof CatalogReadError && error.code === code)
+    {
+      let thrown: unknown = undefined
+      let didThrow = false
+      try {
+        run()
+      } catch (error) {
+        didThrow = true
+        thrown = error
+      }
+      assert.strictEqual(didThrow, true)
+      assert.strictEqual(
+        ((error) => error instanceof CatalogReadError && error.code === code)(thrown),
+        true,
+      )
+    }
   }
 
   test('Claude Code 2.1.319: aliases fold into the exact models, 4.x sit in Older', () => {
     const models = claudeCliModels(claudeLive.models)
     // 14 entries, of which `default` and the four short aliases name models listed once.
-    assert.equal(models.length, 13)
+    assert.strictEqual(models.length, 13)
     const byId = new Map(models.map((model) => [model.id, model]))
-    assert.equal(new Set(models.map((model) => model.id)).size, 13)
+    assert.strictEqual(new Set(models.map((model) => model.id)).size, 13)
     // The exact entry's name wins over the alias's "Default (recommended)".
-    assert.equal(byId.get('claude-fable-5-2')?.name, 'Fable 5.2')
-    assert.equal(byId.get('claude-fable-5-2')?.default, true)
-    assert.equal(models.filter((model) => model.default).length, 1)
+    assert.strictEqual(byId.get('claude-fable-5-2')?.name, 'Fable 5.2')
+    assert.strictEqual(byId.get('claude-fable-5-2')?.default, true)
+    assert.strictEqual(models.filter((model) => model.default).length, 1)
     // An alias with no exact entry keeps its own versioned name.
-    assert.equal(byId.get('claude-opus-5-5')?.name, 'Opus 5.5')
-    assert.equal(byId.get('claude-sonnet-5-5')?.name, 'Sonnet 5.5')
+    assert.strictEqual(byId.get('claude-opus-5-5')?.name, 'Opus 5.5')
+    assert.strictEqual(byId.get('claude-sonnet-5-5')?.name, 'Sonnet 5.5')
     assert.deepEqual(byId.get('claude-sonnet-4-6')?.efforts, ['low', 'medium', 'high', 'max'])
-    assert.equal(byId.get('claude-sonnet-4-6')?.older, true)
+    assert.strictEqual(byId.get('claude-sonnet-4-6')?.older, true)
     // Haiku 4.5 takes no effort.
     assert.deepEqual(byId.get('claude-haiku-4-5-20251001')?.efforts, [])
-    assert.equal(byId.get('claude-haiku-4-5-20251001')?.older, true)
-    assert.equal(byId.get('claude-sonnet-5')?.older, false)
+    assert.strictEqual(byId.get('claude-haiku-4-5-20251001')?.older, true)
+    assert.strictEqual(byId.get('claude-sonnet-5')?.older, false)
     for (const model of models) {
-      assert.equal(model.default_effort, null)
-      assert.equal(model.usable, null)
+      assert.strictEqual(model.default_effort, null)
+      assert.strictEqual(model.usable, null)
     }
     assert.deepEqual(
       models.filter((model) => model.older).map((model) => model.id),
@@ -72,13 +85,24 @@ describe('model-catalog-normalise', () => {
     // With the network refused, 2.1.319 answers only its built-in aliases, none by exact ID.
     refusedAs(() => claudeCliModels(claudeOffline.models), 'unavailable')
     // Not the provider's own answer, so the worker keeps a record of it.
-    assert.throws(
-      () => claudeCliModels(claudeOffline.models),
-      (error) =>
-        !isProviderAnswer(error) &&
-        error instanceof CatalogReadError &&
-        error.context?.claude_cli_models === 'aliases_only',
-    )
+    {
+      let thrown: unknown = undefined
+      let didThrow = false
+      try {
+        ;(() => claudeCliModels(claudeOffline.models))()
+      } catch (error) {
+        didThrow = true
+        thrown = error
+      }
+      assert.strictEqual(didThrow, true)
+      assert.strictEqual(
+        ((error) =>
+          !isProviderAnswer(error) &&
+          error instanceof CatalogReadError &&
+          error.context?.claude_cli_models === 'aliases_only')(thrown),
+        true,
+      )
+    }
   })
 
   const VERSION_A = 'a1'.repeat(16)
@@ -139,9 +163,10 @@ describe('model-catalog-normalise', () => {
     const models = (claudeOffline.models as Record<string, unknown>[]).map((entry) =>
       entry.value === 'default' ? { ...entry, displayName: 'x'.repeat(81) } : entry,
     )
-    await assert.rejects(
-      guestClaude(models).read(AbortSignal.timeout(5_000)),
-      (error) => error instanceof CatalogReadError && error.code === 'malformed',
+    await expect(guestClaude(models).read(AbortSignal.timeout(5_000))).rejects.toSatisfy(
+      (value) =>
+        ((error) => error instanceof CatalogReadError && error.code === 'malformed')(value) ===
+        true,
     )
   })
 
@@ -149,9 +174,10 @@ describe('model-catalog-normalise', () => {
     const models = (claudeOffline.models as Record<string, unknown>[]).map((entry) =>
       entry.value === 'opus' ? { ...entry, resolvedModel: 'opus[1m]' } : entry,
     )
-    await assert.rejects(
-      guestClaude(models).read(AbortSignal.timeout(5_000)),
-      (error) => error instanceof CatalogReadError && error.code === 'malformed',
+    await expect(guestClaude(models).read(AbortSignal.timeout(5_000))).rejects.toSatisfy(
+      (value) =>
+        ((error) => error instanceof CatalogReadError && error.code === 'malformed')(value) ===
+        true,
     )
   })
 
@@ -159,9 +185,10 @@ describe('model-catalog-normalise', () => {
     // A lone `default` alias is named by its ID once folded, here past the name limit.
     const id = `claude-${'x'.repeat(86)}`
     const models = [{ value: 'default', resolvedModel: id, displayName: 'Default' }]
-    await assert.rejects(
-      guestClaude(models).read(AbortSignal.timeout(5_000)),
-      (error) => error instanceof CatalogReadError && error.code === 'malformed',
+    await expect(guestClaude(models).read(AbortSignal.timeout(5_000))).rejects.toSatisfy(
+      (value) =>
+        ((error) => error instanceof CatalogReadError && error.code === 'malformed')(value) ===
+        true,
     )
   })
 
@@ -177,14 +204,18 @@ describe('model-catalog-normalise', () => {
   })
 
   test('only the worker finds a list not listed: a guest failure saying so is refused', async () => {
-    assert.throws(() => guestCatalogAnswer({ model_catalog_failure: 'not_listed' }), {
-      message: 'invalid_model_catalog',
-    })
+    expect(() => guestCatalogAnswer({ model_catalog_failure: 'not_listed' })).toThrow(
+      expect.objectContaining({
+        message: 'invalid_model_catalog',
+      }),
+    )
     const guest = fakeGuest(() => ({ kind: 'failure', failure: 'not_listed' }))
     const reader = guestReader(guest.catalog, 'codex')
     const malformed = (error: unknown) =>
       error instanceof CatalogReadError && error.code === 'malformed'
-    await assert.rejects(reader.read(AbortSignal.timeout(5_000)), malformed)
+    await expect(reader.read(AbortSignal.timeout(5_000))).rejects.toSatisfy(
+      (value) => malformed(value) === true,
+    )
   })
 
   test('a version 2 catalogue answer names its version and source, with exact keys', () => {
@@ -202,13 +233,17 @@ describe('model-catalog-normalise', () => {
       { version_id: VERSION_A, cli_version: null, raw: [] },
     ]
     for (const answer of refused) {
-      assert.throws(() => guestCatalogAnswer({ model_catalog: answer }), {
-        message: 'invalid_model_catalog',
-      })
+      expect(() => guestCatalogAnswer({ model_catalog: answer })).toThrow(
+        expect.objectContaining({
+          message: 'invalid_model_catalog',
+        }),
+      )
     }
-    assert.throws(() => guestCatalogAnswer({ model_catalog_generation: VERSION_A }), {
-      message: 'invalid_model_catalog',
-    })
+    expect(() => guestCatalogAnswer({ model_catalog_generation: VERSION_A })).toThrow(
+      expect.objectContaining({
+        message: 'invalid_model_catalog',
+      }),
+    )
   })
 
   test('an invalid alias-only reply is malformed, not the setup-token state', async () => {
@@ -216,18 +251,20 @@ describe('model-catalog-normalise', () => {
       ...entry,
       displayName: 'x'.repeat(81),
     }))
-    await assert.rejects(
-      guestClaude(long).read(AbortSignal.timeout(5_000)),
-      (error) => error instanceof CatalogReadError && error.code === 'malformed',
+    await expect(guestClaude(long).read(AbortSignal.timeout(5_000))).rejects.toSatisfy(
+      (value) =>
+        ((error) => error instanceof CatalogReadError && error.code === 'malformed')(value) ===
+        true,
     )
   })
 
   test('a guest Claude reply with no usable entry stays unavailable, not the setup-token state', async () => {
     const discarded = [{ value: 'opus[1m]', displayName: 'Opus (1M context)' }]
     for (const raw of [[], discarded]) {
-      await assert.rejects(
-        guestClaude(raw).read(AbortSignal.timeout(5_000)),
-        (error) => error instanceof CatalogReadError && error.code === 'unavailable',
+      await expect(guestClaude(raw).read(AbortSignal.timeout(5_000))).rejects.toSatisfy(
+        (value) =>
+          ((error) => error instanceof CatalogReadError && error.code === 'unavailable')(value) ===
+          true,
       )
     }
   })
@@ -268,7 +305,7 @@ describe('model-catalog-normalise', () => {
       source: 'api',
       models: claudeApiModels([page]),
     })
-    assert.equal(await reader.generation(AbortSignal.timeout(5_000)), VERSION_A)
+    assert.strictEqual(await reader.generation(AbortSignal.timeout(5_000)), VERSION_A)
 
     // Codex asks for its sign-in kind's default.
     const codex = fakeGuest((versionId) => ({
@@ -277,8 +314,8 @@ describe('model-catalog-normalise', () => {
     }))
     const codexRead = await guestReader(codex.catalog, 'codex').read(AbortSignal.timeout(5_000))
     assert.deepEqual(codex.commands, [{ provider: 'codex', action: 'list', kind: 'signin' }])
-    assert.equal(codexRead.generation, VERSION_A)
-    assert.equal(codexRead.source, 'cli')
+    assert.strictEqual(codexRead.generation, VERSION_A)
+    assert.strictEqual(codexRead.source, 'cli')
     assert.deepEqual(codexRead.models, codexModels([codexLive]))
     const ids = [codexRead.models[0]!.id]
     const keyed = fakeGuest(
@@ -305,22 +342,26 @@ describe('model-catalog-normalise', () => {
       kind: 'read',
       read: { versionId, source: 'api', cliVersion: null, raw: [page] },
     }))
-    await assert.rejects(
+    await expect(
       guestReader(codexApi.catalog, 'codex').read(AbortSignal.timeout(5_000)),
-      (error) => error instanceof CatalogReadError && error.code === 'malformed',
+    ).rejects.toSatisfy(
+      (value) =>
+        ((error) => error instanceof CatalogReadError && error.code === 'malformed')(value) ===
+        true,
     )
   })
 
   test('with no default a guest read is signed out and asks the catalogue for nothing', async () => {
     const guest = fakeGuest(() => assert.fail('no catalogue request'), null)
     const reader = guestReader(guest.catalog, 'claude')
-    await assert.rejects(
-      reader.read(AbortSignal.timeout(5_000)),
-      (error) => error instanceof CatalogReadError && error.code === 'signed_out',
+    await expect(reader.read(AbortSignal.timeout(5_000))).rejects.toSatisfy(
+      (value) =>
+        ((error) => error instanceof CatalogReadError && error.code === 'signed_out')(value) ===
+        true,
     )
     assert.deepEqual(guest.asked, [])
     // A sign-out is a generation of its own, so the list read before it is marked stale.
-    assert.equal(await reader.generation(AbortSignal.timeout(5_000)), 'signed-out')
+    assert.strictEqual(await reader.generation(AbortSignal.timeout(5_000)), 'signed-out')
   })
 
   test("a guest list that can't name the default fails the read, as the reason it gives", async () => {
@@ -336,8 +377,12 @@ describe('model-catalog-normalise', () => {
       const guest = fakeGuest(() => assert.fail('no catalogue request'), VERSION_A, answer)
       const reader = guestReader(guest.catalog, 'claude')
       const failed = (error: unknown) => error instanceof CatalogReadError && error.code === code
-      await assert.rejects(reader.read(AbortSignal.timeout(5_000)), failed, answer.outcome)
-      await assert.rejects(reader.generation(AbortSignal.timeout(5_000)), failed, answer.outcome)
+      await expect(reader.read(AbortSignal.timeout(5_000)), answer.outcome).rejects.toSatisfy(
+        (value) => failed(value) === true,
+      )
+      await expect(reader.generation(AbortSignal.timeout(5_000)), answer.outcome).rejects.toSatisfy(
+        (value) => failed(value) === true,
+      )
       assert.deepEqual(guest.asked, [])
     }
   })
@@ -406,7 +451,7 @@ describe('model-catalog-normalise', () => {
     const data = [...(codexLive.data as unknown[])]
     data[1] = hidden
     const models = codexModels([{ data, nextCursor: null }])
-    assert.equal(models.length, 9)
+    assert.strictEqual(models.length, 9)
     assert.ok(!models.some((model) => model.id === 'gpt-6.2-astra'))
     const sol = models[0]
     assert.deepEqual(sol, {
@@ -434,8 +479,8 @@ describe('model-catalog-normalise', () => {
       { data: data.slice(0, 4), nextCursor: 'next' },
       { data: data.slice(4), nextCursor: null },
     ])
-    assert.equal(models.length, 10)
-    assert.equal(models[4].id, 'gpt-6-astra')
+    assert.strictEqual(models.length, 10)
+    assert.strictEqual(models[4].id, 'gpt-6-astra')
   })
 
   test('with an API key, each Codex model says whether the key may use it', () => {
@@ -447,9 +492,9 @@ describe('model-catalog-normalise', () => {
       ],
     })
     const models = codexModels([codexLive], usable)
-    assert.equal(models.find((model) => model.id === 'gpt-6.2-sol')?.usable, true)
-    assert.equal(models.find((model) => model.id === 'gpt-6-luna')?.usable, true)
-    assert.equal(models.find((model) => model.id === 'gpt-6.1-terra')?.usable, false)
+    assert.strictEqual(models.find((model) => model.id === 'gpt-6.2-sol')?.usable, true)
+    assert.strictEqual(models.find((model) => model.id === 'gpt-6-luna')?.usable, true)
+    assert.strictEqual(models.find((model) => model.id === 'gpt-6.1-terra')?.usable, false)
     refusedAs(() => openAiModelIds({ data: 'x' }), 'malformed')
   })
 

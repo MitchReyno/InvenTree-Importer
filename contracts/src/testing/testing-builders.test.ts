@@ -1,5 +1,4 @@
-import { test } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { Type } from '@sinclair/typebox'
 import {
@@ -60,7 +59,7 @@ test('every builder returns a value its contract accepts', () => {
     jobs: [processingJob()],
   }))
   const capture = nextCapture(lots, { events: 1 })
-  assert.equal(processing.cursor.sequence, '4')
+  assert.strictEqual(processing.cursor.sequence, '4')
   assert.deepEqual(processing.cursor, capture.cursor)
   validate('CaptureSnapshot', capture)
   validate('ProcessingSnapshot', processing)
@@ -105,7 +104,7 @@ test('a Part edit raises the batch and the Part under one event, and the step ow
     parts: [{ id: partId, label: '1N4148 diode', revision: '1', choice: { mode: 'unset' } }],
   }))
   const after = nextCapture(withPart, { events: 1, batch: 1, parts: { [partId]: 1 } })
-  assert.equal(after.parts[0].revision, '2')
+  assert.strictEqual(after.parts[0].revision, '2')
   assert.throws(
     () =>
       nextCapture(withPart, { events: 1, batch: 1 }, (read) => ({
@@ -122,7 +121,7 @@ test('a Part edit raises the batch and the Part under one event, and the step ow
 
 test('a batch created at another time dates its creation note with it', () => {
   const at = '2026-12-01T09:30:00.000Z'
-  assert.equal(captureSnapshot({ updated_at: at }).notes[0].created_at, at)
+  assert.strictEqual(captureSnapshot({ updated_at: at }).notes[0].created_at, at)
 })
 
 test('a note a step writes is dated with the step, as one transaction writes both', () => {
@@ -136,7 +135,7 @@ test('a note a step writes is dated with the step, as one transaction writes bot
         captureNote({ id: testId('e', 1), subject_id: TEST_IDS.lot, created_at }),
       ],
     }))
-  assert.equal(add('2026-11-02T00:05:00.000Z').notes.length, 2)
+  assert.strictEqual(add('2026-11-02T00:05:00.000Z').notes.length, 2)
   assert.throws(() => add('2026-11-02T00:00:00.000Z'), /capture_step_note_time/)
 })
 
@@ -156,7 +155,7 @@ test('a step over several commits keeps each note at its own time between the tw
         }),
       ],
     }))
-  assert.equal(twice('2026-11-02T00:03:00.000Z').notes.length, 3)
+  assert.strictEqual(twice('2026-11-02T00:03:00.000Z').notes.length, 3)
   assert.throws(() => twice('2026-11-02T00:06:00.000Z'), /capture_step_note_time/)
   assert.throws(() => twice('not-a-date'), /created_at not-a-date/)
 })
@@ -367,7 +366,10 @@ test('a step raise held in a Map is refused, not read as no raise', () => {
     () => nextCapture(before, { events: 1, lots: new Map([[lot.id, 1]]) as never }),
     /CaptureStep refuses the built value: \/lots is not JSON data/,
   )
-  assert.equal(nextCapture(before, { events: 1, lots: { [lot.id]: 1 } }).lots[0].revision, '2')
+  assert.strictEqual(
+    nextCapture(before, { events: 1, lots: { [lot.id]: 1 } }).lots[0].revision,
+    '2',
+  )
 })
 
 test('an array subclass or a cycle in a checked input is refused at its path', () => {
@@ -507,7 +509,21 @@ test('a builder refuses an overrides or options argument that is not an object',
     ['Bootstrap', () => bootstrapReply(new Date() as never)],
   ]
   for (const [label, build] of refusals) {
-    assert.throws(build, new RegExp(`^Error: ${label} refuses the built value: / is not an object`))
+    ;(() => {
+      const nodeErrorPattern = new RegExp(
+        `^Error: ${label} refuses the built value: / is not an object`,
+      )
+      let thrown: unknown = undefined
+      let didThrow = false
+      try {
+        build()
+      } catch (error) {
+        didThrow = true
+        thrown = error
+      }
+      assert.strictEqual(didThrow, true)
+      assert.match(String(thrown), nodeErrorPattern)
+    })()
   }
   assert.throws(() => liveReady(null as never), /LiveReads refuses the built value/)
   assert.throws(() => liveChanged(capture, null as never), /LiveTopics refuses the built value/)
@@ -640,7 +656,7 @@ test('a time nested anywhere in a snapshot is checked', () => {
 })
 
 test('a part builder counts string length in code points, as the contracts do', () => {
-  assert.equal(captureLot({ label: '🧪'.repeat(129) }).label.length, 258)
+  assert.strictEqual(captureLot({ label: '🧪'.repeat(129) }).label.length, 258)
   assert.throws(() => captureLot({ label: '🧪'.repeat(257) }), /\/label/)
 })
 
@@ -656,7 +672,7 @@ test('a note or snapshot built directly refuses a time the repository would not 
 
 test('a snapshot refuses a note another actor wrote, as the repository writes the batch actor', () => {
   const actor = testId('7', 1)
-  assert.equal(captureSnapshot({ actor_id: actor }).notes[0].actor_id, actor)
+  assert.strictEqual(captureSnapshot({ actor_id: actor }).notes[0].actor_id, actor)
   assert.throws(
     () => captureSnapshot({ notes: [captureNote({ actor_id: actor })] }),
     /notes .* actor_id/,
@@ -677,9 +693,9 @@ test('a snapshot refuses lots at the creation revision, as the server never publ
 
 test('lots get distinct contribution keys, and a snapshot refuses a repeated one', () => {
   const [a, b] = twoLots().lots
-  assert.notEqual(a.contribution_key, b.contribution_key)
-  assert.equal(captureLot().contribution_key, TEST_IDS.contribution)
-  assert.notEqual(
+  assert.notStrictEqual(a.contribution_key, b.contribution_key)
+  assert.strictEqual(captureLot().contribution_key, TEST_IDS.contribution)
+  assert.notStrictEqual(
     captureLot({ id: testId('a', 1) }).contribution_key,
     captureLot({ id: testId('b', 1) }).contribution_key,
   )
@@ -721,9 +737,9 @@ test('an event advances the cursor by one, however many revisions the same step 
   const before = twoLots()
   const after = nextCapture(before, { events: 1, batch: 1, lots: { [lotA]: 1, [lotB]: 1 } })
 
-  assert.equal(after.cursor.stream_id, before.cursor.stream_id)
-  assert.equal(BigInt(after.cursor.sequence), BigInt(before.cursor.sequence) + 1n)
-  assert.equal(BigInt(after.revision), BigInt(before.revision) + 1n)
+  assert.strictEqual(after.cursor.stream_id, before.cursor.stream_id)
+  assert.strictEqual(BigInt(after.cursor.sequence), BigInt(before.cursor.sequence) + 1n)
+  assert.strictEqual(BigInt(after.revision), BigInt(before.revision) + 1n)
   assert.deepEqual(
     after.lots.map((lot) => BigInt(lot.revision)),
     before.lots.map((lot) => BigInt(lot.revision) + 1n),
@@ -734,13 +750,13 @@ test('revisions advance independently of the cursor', () => {
   const before = twoLots()
 
   const eventsOnly = nextCapture(before, { events: 2 })
-  assert.equal(BigInt(eventsOnly.cursor.sequence), BigInt(before.cursor.sequence) + 2n)
-  assert.equal(eventsOnly.revision, before.revision)
+  assert.strictEqual(BigInt(eventsOnly.cursor.sequence), BigInt(before.cursor.sequence) + 2n)
+  assert.strictEqual(eventsOnly.revision, before.revision)
   assert.deepEqual(eventsOnly.lots, before.lots)
 
   const oneLot = nextCapture(before, { events: 1, batch: 1, lots: { [lotB]: 1 } })
-  assert.equal(oneLot.lots[0].revision, before.lots[0].revision)
-  assert.equal(BigInt(oneLot.lots[1].revision), BigInt(before.lots[1].revision) + 1n)
+  assert.strictEqual(oneLot.lots[0].revision, before.lots[0].revision)
+  assert.strictEqual(BigInt(oneLot.lots[1].revision), BigInt(before.lots[1].revision) + 1n)
 
   const job = processingJob()
   const processing = processingSnapshot(before, { jobs: [job] })
@@ -748,10 +764,10 @@ test('revisions advance independently of the cursor', () => {
     ...read,
     jobs: read.jobs.map((each) => ({ ...each, attempt_number: '2' })),
   }))
-  assert.equal(BigInt(replaced.cursor.sequence), BigInt(processing.cursor.sequence) + 1n)
-  assert.equal(BigInt(replaced.jobs[0].revision), BigInt(job.revision) + 1n)
-  assert.equal(replaced.jobs[0].attempt_number, '2')
-  assert.equal(replaced.capture_revision, processing.capture_revision)
+  assert.strictEqual(BigInt(replaced.cursor.sequence), BigInt(processing.cursor.sequence) + 1n)
+  assert.strictEqual(BigInt(replaced.jobs[0].revision), BigInt(job.revision) + 1n)
+  assert.strictEqual(replaced.jobs[0].attempt_number, '2')
+  assert.strictEqual(replaced.capture_revision, processing.capture_revision)
 })
 
 test('a Processing read refuses a job on a subject the batch does not hold', () => {
@@ -770,7 +786,7 @@ test('a Processing step that edits Capture takes the Capture read after the same
     title: 'Answered',
   }))
   const answered = nextProcessing(processing, { events: 2, jobs: { [TEST_IDS.job]: 1 }, capture })
-  assert.equal(answered.capture_revision, capture.revision)
+  assert.strictEqual(answered.capture_revision, capture.revision)
   assert.deepEqual(answered.cursor, capture.cursor)
   assert.throws(() => nextProcessing(processing, { events: 1, capture }), /processing_step_capture/)
   assert.throws(
@@ -799,7 +815,7 @@ test('a Processing step refuses a queue with no event, a Capture read that rewin
     ...nextCapture(lots, { events: 1 }),
     revision: String(BigInt(lots.revision) - 1n),
   }
-  assert.notEqual(rewound.revision, '1')
+  assert.notStrictEqual(rewound.revision, '1')
   assert.throws(
     () => nextProcessing(processing, { events: 1, capture: rewound }),
     /processing_step_capture/,
@@ -824,7 +840,7 @@ test('a Processing step refuses a queue with no event, a Capture read that rewin
       jobs: read.jobs.map((job) => ({ ...job, state: 'superseded' as const, can_cancel: false })),
     })),
   )
-  assert.equal(
+  assert.strictEqual(
     processingProblem(processingSnapshot(lots), archived),
     "batch, revision and cursor are not the Capture read's",
   )
@@ -861,7 +877,7 @@ test('an unclaimed job may keep questions from an earlier attempt', () => {
     proposals: [],
     questions: [question],
   }
-  assert.equal(jobsProblem([waiting]), undefined)
+  assert.strictEqual(jobsProblem([waiting]), undefined)
 })
 
 test('a Capture step compares content, not key order, and a new observation needs an event', () => {
@@ -1053,7 +1069,7 @@ test('a new attempt on a job raises the job under an event', () => {
     /processing_step_attempt_unraised/,
   )
   const replaced = nextProcessing(failed, { events: 1, jobs: { [TEST_IDS.job]: 1 } }, retry)
-  assert.equal(replaced.jobs[0].attempt_id, testId('3', 9))
+  assert.strictEqual(replaced.jobs[0].attempt_id, testId('3', 9))
 })
 
 test('a step owns revisions and the cursor: a change that sets one, or a step naming an unknown subject, throws', () => {
@@ -1096,9 +1112,9 @@ test('Records come from projectRecords, so an empty batch still counts each reco
 test('a live frame names the cursor of the read it reports', () => {
   const after = nextCapture(twoLots(), { events: 1, batch: 1 })
   const frame = liveChanged(after, ['capture'])
-  assert.equal(frame.type, 'changed')
+  assert.strictEqual(frame.type, 'changed')
   assert.ok(frame.type === 'changed')
-  assert.equal(frame.batch_id, after.id)
+  assert.strictEqual(frame.batch_id, after.id)
   assert.deepEqual({ stream_id: frame.stream_id, sequence: frame.sequence }, after.cursor)
 
   const ready = liveReady([after], { truncated: true })

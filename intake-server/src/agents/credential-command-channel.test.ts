@@ -1,8 +1,7 @@
 import { systemClock } from '#/time/clock.ts'
 import { manualClock, useSystemClock, useClock } from '#test/support/clocks.ts'
-import { test, describe, vi } from 'vitest'
+import { assert, test, describe, vi } from 'vitest'
 import { deferred } from '@invimport/test-kit'
-import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -99,12 +98,15 @@ describe('credential-command-channel', () => {
     const opened = openMessage(binding, 'request', payload)
     assert.deepEqual(opened, { header: sealedHeader, body: { command: save } })
     // A request cannot pass as a reply, nor open under another secret or scope.
-    assert.equal(openMessage(binding, 'reply', payload), undefined)
-    assert.equal(
+    assert.strictEqual(openMessage(binding, 'reply', payload), undefined)
+    assert.strictEqual(
       openMessage({ ...binding, channelSecret: 'another-secret' }, 'request', payload),
       undefined,
     )
-    assert.equal(openMessage({ ...binding, actorId: randomUUID() }, 'request', payload), undefined)
+    assert.strictEqual(
+      openMessage({ ...binding, actorId: randomUUID() }, 'request', payload),
+      undefined,
+    )
 
     // Moving the sealed body under a changed header fails authentication.
     const message = JSON.parse(payload) as Record<string, string>
@@ -118,7 +120,7 @@ describe('credential-command-channel', () => {
         ...message,
         h: JSON.stringify({ ...sealedHeader, ...change }),
       })
-      assert.equal(openMessage(binding, 'request', moved), undefined, JSON.stringify(change))
+      assert.strictEqual(openMessage(binding, 'request', moved), undefined, JSON.stringify(change))
     }
   })
 
@@ -144,7 +146,7 @@ describe('credential-command-channel', () => {
       notify(first)
       notify(first)
       await settle()
-      assert.equal(runs.length, 1)
+      assert.strictEqual(runs.length, 1)
 
       // The listening connection fails; the worker listens again on a new one.
       first.emit('error', new Error('terminated'))
@@ -155,10 +157,10 @@ describe('credential-command-channel', () => {
       await settle()
       notify(clients.at(-1)!)
       await settle()
-      assert.equal(runs.length, 1)
+      assert.strictEqual(runs.length, 1)
       // One reply went out, sealed and without the token.
       const replies = sent.filter((message) => message.channel === COMMAND_REPLY_CHANNEL)
-      assert.equal(replies.length, 1)
+      assert.strictEqual(replies.length, 1)
       assert.ok(!replies[0].payload.includes(token))
     } finally {
       await status.close()
@@ -181,7 +183,7 @@ describe('credential-command-channel', () => {
 
     commands.receive(replayed)
     await settle()
-    assert.equal(runs.length, 1)
+    assert.strictEqual(runs.length, 1)
     // Past its expiry, another message prunes it from the accepted set.
     wall = start + 2000
     commands.receive(
@@ -190,12 +192,12 @@ describe('credential-command-channel', () => {
       }),
     )
     await settle()
-    assert.equal(runs.length, 2)
+    assert.strictEqual(runs.length, 2)
     // The wall clock steps back to before the first expiry.
     wall = start
     commands.receive(replayed)
     await settle()
-    assert.equal(runs.length, 2)
+    assert.strictEqual(runs.length, 2)
     await commands.close()
   })
 
@@ -217,15 +219,15 @@ describe('credential-command-channel', () => {
     const again = header({ dispatch_key: key })
     commands.receive(sealMessage(binding, again, { command: poll }))
     await settle()
-    assert.equal(runs.length, 1)
+    assert.strictEqual(runs.length, 1)
 
     const reply = sent.map((message) => openMessage(binding, 'reply', message.payload)).at(-1)
-    assert.equal(reply?.header.id, again.id)
+    assert.strictEqual(reply?.header.id, again.id)
     assert.deepEqual(reply?.body, { answer: { provider: 'codex', outcome: 'already_dispatched' } })
     // The next poll has its own key and reaches the guest.
     commands.receive(sealMessage(binding, header(), { command: poll }))
     await settle()
-    assert.equal(runs.length, 2)
+    assert.strictEqual(runs.length, 2)
     await commands.close()
   })
 
@@ -247,11 +249,11 @@ describe('credential-command-channel', () => {
     commands.receive(sealMessage(binding, second, { command: save }))
     await settle()
     const busy = openMessage(binding, 'reply', sent.at(-1)!.payload)
-    assert.equal(busy?.header.id, second.id)
+    assert.strictEqual(busy?.header.id, second.id)
     assert.deepEqual(busy?.body, { answer: { provider: 'claude', outcome: 'busy' } })
     release()
     await commands.close()
-    assert.equal(runs.length, 1)
+    assert.strictEqual(runs.length, 1)
   })
 
   test('a request past its deadline, or too far ahead, is not run', async () => {
@@ -269,7 +271,7 @@ describe('credential-command-channel', () => {
       sealMessage(binding, header(), { command: { ...save, token: 'sk-ant-api03-x' } }),
     )
     await settle()
-    assert.equal(runs.length, 0)
+    assert.strictEqual(runs.length, 0)
     await commands.close()
   })
 
@@ -326,7 +328,7 @@ describe('credential-command-channel', () => {
       const late = client.send(save, randomUUID(), 300)
       await settle()
       const lateRequest = openMessage(binding, 'request', send.sent[1].payload)!
-      assert.equal(await late, undefined)
+      assert.strictEqual(await late, undefined)
       assert.ok(Date.now() - started < 600)
       const lateReply = sealMessage(
         binding,
@@ -372,7 +374,7 @@ describe('credential-command-channel', () => {
     ])
     const client = credentialCommandClient(listen.pool, sendPool, binding)
     try {
-      assert.equal(await client.send(save, randomUUID(), 300), undefined)
+      assert.strictEqual(await client.send(save, randomUUID(), 300), undefined)
     } finally {
       await client.close()
     }
@@ -417,7 +419,7 @@ describe('credential-command-channel', () => {
         revision,
         default: noDefault,
       })
-      assert.equal(attempts, 2)
+      assert.strictEqual(attempts, 2)
     } finally {
       await client.close()
     }
@@ -428,7 +430,7 @@ describe('credential-command-channel', () => {
       const weak = { ...binding, channelSecret }
       assert.throws(() => sealMessage(weak, header(), { command: save }), /processing_channel/)
       const sealed = sealMessage(binding, header(), { command: save })
-      assert.equal(openMessage(weak, 'request', sealed), undefined)
+      assert.strictEqual(openMessage(weak, 'request', sealed), undefined)
     }
   })
 
@@ -441,7 +443,7 @@ describe('credential-command-channel', () => {
         provider: 'claude',
         outcome: 'not_sent',
       })
-      assert.equal(send.sent.length, 0)
+      assert.strictEqual(send.sent.length, 0)
     } finally {
       await client.close()
     }
@@ -452,7 +454,7 @@ describe('credential-command-channel', () => {
       provider: 'claude',
       outcome: 'not_sent',
     })
-    assert.equal(send.sent.length, 0)
+    assert.strictEqual(send.sent.length, 0)
   })
 
   async function flushMicrotasks(turns = 8) {

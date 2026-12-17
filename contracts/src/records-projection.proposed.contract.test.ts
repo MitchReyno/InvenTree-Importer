@@ -1,5 +1,4 @@
-import { test } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test } from 'vitest'
 import {
   applyRecordChange,
   projectRecords,
@@ -268,15 +267,15 @@ test('Research’s current values fill an agent-made Part as proposed values, ea
   })
   const part = byKey(result, `part:${crystalPart}`)
   // The Part has no spec yet, so nothing is written until the operator confirms.
-  assert.equal(part.state, 'choose')
+  assert.strictEqual(part.state, 'choose')
   const values = part.proposed_values ?? []
   const frequency = values.find((value) => value.field === 'parameter')!
-  assert.equal(frequency.value, '16 MHz')
-  assert.equal(frequency.label, 'Frequency')
-  assert.equal(frequency.step, 'research')
-  assert.equal(frequency.proposal_id, id(710))
-  assert.equal(frequency.source_kind, 'distributor_page')
-  assert.equal(frequency.state, 'proposed')
+  assert.strictEqual(frequency.value, '16 MHz')
+  assert.strictEqual(frequency.label, 'Frequency')
+  assert.strictEqual(frequency.step, 'research')
+  assert.strictEqual(frequency.proposal_id, id(710))
+  assert.strictEqual(frequency.source_kind, 'distributor_page')
+  assert.strictEqual(frequency.state, 'proposed')
   assert.deepEqual(
     values.map((value) => [value.field, value.value]),
     [
@@ -309,7 +308,7 @@ test('Research’s current values fill an agent-made Part as proposed values, ea
       },
     },
   })
-  assert.equal(frequency.confirm, null)
+  assert.strictEqual(frequency.confirm, null)
   assert.match(frequency.blocked ?? '', /Confirm all/)
 })
 
@@ -366,7 +365,7 @@ test('confirming makes a proposed value the Part’s own, still credited to the 
     proposal_id: id(710),
     source_kind: 'distributor_page',
   })
-  assert.equal(
+  assert.strictEqual(
     byKey(result, `part:${crystalPart}`).fields.find((f) => f.name === 'category')?.origin.kind,
     'step',
   )
@@ -385,21 +384,21 @@ test('a proposal never overwrites the operator’s value: it shows beside it as 
     processing: processing([job(701, diodeLots[0], 'research', [proposal(720, differing)])]),
   })
   const part = byKey(result, `part:${diodePart}`)
-  assert.equal(part.fields.find((field) => field.name === 'name')?.value, 'Switching diode')
+  assert.strictEqual(part.fields.find((field) => field.name === 'name')?.value, 'Switching diode')
   const name = part.proposed_values?.find((value) => value.field === 'name')
-  assert.equal(name?.state, 'suggestion')
+  assert.strictEqual(name?.state, 'suggestion')
   assert.deepEqual(name?.confirm, {
     kind: 'record',
     target: { kind: 'part', part_subject_id: diodePart },
     operation: { op: 'set_name', value: 'Fast switching diode SOD-123' },
   })
   // The MPN agrees with the operator's, so nothing is proposed for it.
-  assert.equal(
+  assert.strictEqual(
     part.proposed_values?.some((value) => value.field === 'mpn'),
     false,
   )
   // Confirm all fills only what the operator hasn't set, so it changes nothing here.
-  assert.equal(part.confirm_all, undefined)
+  assert.strictEqual(part.confirm_all, undefined)
 })
 
 test('a confirmed MPN differing from the lot’s merged identity is flagged as an identity correction', () => {
@@ -421,8 +420,8 @@ test('a confirmed MPN differing from the lot’s merged identity is flagged as a
   const mpn = byKey(result, `part:${diodePart}`).proposed_values?.find(
     (value) => value.field === 'mpn',
   )
-  assert.equal(mpn?.state, 'suggestion')
-  assert.equal(mpn?.identity_correction, true)
+  assert.strictEqual(mpn?.state, 'suggestion')
+  assert.strictEqual(mpn?.identity_correction, true)
   assert.deepEqual(mpn?.confirm, {
     kind: 'record',
     target: { kind: 'manufacturer_part', part_subject_id: diodePart },
@@ -461,10 +460,10 @@ test('the merged identity proposes an MPN with the observed company its maker na
   const mpn = byKey(result, `part:${diodePart}`).proposed_values?.find(
     (value) => value.field === 'mpn',
   )
-  assert.equal(mpn?.step, 'research')
-  assert.equal(mpn?.via, 'match')
-  assert.equal(mpn?.proposal_id, id(730))
-  assert.equal(mpn?.identity_correction, undefined)
+  assert.strictEqual(mpn?.step, 'research')
+  assert.strictEqual(mpn?.via, 'match')
+  assert.strictEqual(mpn?.proposal_id, id(730))
+  assert.strictEqual(mpn?.identity_correction, undefined)
   assert.deepEqual(mpn?.confirm, {
     kind: 'record',
     target: { kind: 'manufacturer_part', part_subject_id: diodePart },
@@ -499,8 +498,8 @@ test('a stale proposal and a retained /6 proposal fill no proposed value', () =>
       processing: processing([job(700, crystalLot, 'research', proposals)]),
     })
     const part = byKey(result, `part:${crystalPart}`)
-    assert.equal(part.proposed_values, undefined)
-    assert.equal(part.confirm_all, undefined)
+    assert.strictEqual(part.proposed_values, undefined)
+    assert.strictEqual(part.confirm_all, undefined)
   }
 })
 
@@ -516,7 +515,7 @@ test('Examine’s estimate is a proposed quantity tied to its identity, withdraw
     origin: { kind: 'estimate', step: 'examine', proposal_id: id(740) },
   })
   const proposed = stock.proposed_values?.find((value) => value.field === 'quantity')
-  assert.equal(proposed?.step, 'examine')
+  assert.strictEqual(proposed?.step, 'examine')
   assert.deepEqual(proposed?.confirm, {
     kind: 'lot',
     id: crystalLot,
@@ -532,8 +531,8 @@ test('Examine’s estimate is a proposed quantity tied to its identity, withdraw
     value: null,
     origin: { kind: 'operator' },
   })
-  assert.equal(withdrawn.decision?.code, 'quantity_required')
-  assert.equal(withdrawn.proposed_values, undefined)
+  assert.strictEqual(withdrawn.decision?.code, 'quantity_required')
+  assert.strictEqual(withdrawn.proposed_values, undefined)
 })
 
 test('an edited lot’s identified label shows as a suggestion to confirm', () => {
@@ -545,9 +544,9 @@ test('an edited lot’s identified label shows as a suggestion to confirm', () =
     ]),
   })
   const label = byKey(result, `stock_item:${diodeLots[1]}`).proposed_values?.[0]
-  assert.equal(label?.field, 'label')
-  assert.equal(label?.state, 'suggestion')
-  assert.equal(label?.step, 'research')
+  assert.strictEqual(label?.field, 'label')
+  assert.strictEqual(label?.state, 'suggestion')
+  assert.strictEqual(label?.step, 'research')
   assert.deepEqual(label?.confirm, {
     kind: 'lot',
     id: diodeLots[1],
@@ -561,7 +560,7 @@ test('an existing-Part target shows its decision, and a confirmed Part image is 
     partImages: [{ lotId: stockedLot, versionId: id(783) }],
   })
   const part = byKey(result, `part:${stockedPart}`)
-  assert.equal(part.state, 'exists')
+  assert.strictEqual(part.state, 'exists')
   assert.deepEqual(part.match_target, { decision: 'add_stock', part_pk: '144', name: 'RES-0144' })
   assert.deepEqual(part.fills, [
     {
@@ -571,7 +570,7 @@ test('an existing-Part target shows its decision, and a confirmed Part image is 
       detail: 'One approval sets the confirmed image on RES-0144.',
     },
   ])
-  assert.equal(part.unsupported, undefined)
+  assert.strictEqual(part.unsupported, undefined)
 
   const unconfirmed = byKey(
     project({
@@ -579,7 +578,7 @@ test('an existing-Part target shows its decision, and a confirmed Part image is 
     }),
     `part:${stockedPart}`,
   )
-  assert.equal(unconfirmed.fills?.[0].state, 'needs_confirmation')
+  assert.strictEqual(unconfirmed.fills?.[0].state, 'needs_confirmation')
 })
 
 test('a confirmed datasheet fills what’s missing, while a description change stays not supported yet', () => {
@@ -634,9 +633,9 @@ test('a /7 batch proposes its matched Part’s stock location with its reason, a
       ),
     ]),
   })
-  assert.equal(result.pipeline, 'match')
+  assert.strictEqual(result.pipeline, 'match')
   const proposed = byKey(result, 'location:proposed:44')
-  assert.equal(proposed.state, 'choose')
+  assert.strictEqual(proposed.state, 'choose')
   assert.deepEqual(proposed.lot_ids, [stockedLot])
   assert.deepEqual(proposed.mapped, { model: 'location', pk: '44' })
   assert.deepEqual(proposed.location_proposal, {
@@ -662,12 +661,12 @@ test('a /7 batch proposes its matched Part’s stock location with its reason, a
       ),
     ]),
   })
-  assert.equal(
+  assert.strictEqual(
     kept.records.some((record) => record.key === 'location:proposed:44'),
     false,
   )
   // An earlier batch has no Match read, so it keeps the Inventory step's ask box.
-  assert.equal(project({}).pipeline, undefined)
+  assert.strictEqual(project({}).pipeline, undefined)
 })
 
 test('an agent-made lot with no Part yet gets a proposed Part, which Confirm all starts and links', () => {
@@ -680,16 +679,16 @@ test('an agent-made lot with no Part yet gets a proposed Part, which Confirm all
     processing: processing([job(700, crystalLot, 'research', [proposal(710, crystalResearch)])]),
   })
   const proposed = byKey(result, `part:proposed:${crystalLot}`)
-  assert.equal(proposed.label, 'HC-49 16 MHz crystal')
-  assert.equal(proposed.state, 'choose')
+  assert.strictEqual(proposed.label, 'HC-49 16 MHz crystal')
+  assert.strictEqual(proposed.state, 'choose')
   assert.deepEqual(proposed.lot_ids, [crystalLot])
-  assert.equal(proposed.confirm_all?.kind, 'start_part')
+  assert.strictEqual(proposed.confirm_all?.kind, 'start_part')
   assert.deepEqual(
     proposed.confirm_all?.kind === 'start_part' ? proposed.confirm_all.lot_ids : null,
     [crystalLot],
   )
   // Without typed outputs there is nothing to propose, and no record.
-  assert.equal(
+  assert.strictEqual(
     project({ capture: unlinked }).records.some((record) =>
       record.key.startsWith('part:proposed:'),
     ),
@@ -756,8 +755,8 @@ test('a fill-what’s-missing lot lists each missing key parameter, ready once t
     }),
     `part:${fillPart}`,
   ).fills!
-  assert.equal(confirmed[0].state, 'needs_confirmation')
-  assert.equal(confirmed[1].state, 'ready')
+  assert.strictEqual(confirmed[0].state, 'needs_confirmation')
+  assert.strictEqual(confirmed[1].state, 'ready')
   assert.deepEqual(confirmed[1].confirmed, { value: '2 KB', source: { kind: 'operator' } })
 })
 
@@ -865,10 +864,10 @@ test('a Match decision for another Part than the record’s is never shown on it
   })
   const part = byKey(result, `part:${stockedPart}`)
   assert.deepEqual(part.mapped, { model: 'part', pk: '144' })
-  assert.equal(part.match_target, undefined)
-  assert.equal(part.fills, undefined)
+  assert.strictEqual(part.match_target, undefined)
+  assert.strictEqual(part.fills, undefined)
   // Nor are that Part's stock locations proposed for the lot.
-  assert.equal(
+  assert.strictEqual(
     result.records.some((record) => record.key === 'location:proposed:44'),
     false,
   )
@@ -940,14 +939,14 @@ test('different confirmed crops for one target require a choice; the same crop i
     const image = byKey(result, `part:${fillPart}`).fills?.find(
       (fill) => fill.kind === 'part_image',
     )
-    assert.equal(image?.state, same ? 'ready' : 'needs_confirmation')
+    assert.strictEqual(image?.state, same ? 'ready' : 'needs_confirmation')
     if (!same) assert.match(image!.detail, /different photos/)
   }
 })
 
 test('confirming a value over one naming a draft carries the value it replaces', () => {
-  const draftMaker = { draft_id: id(950), kind: 'manufacturer' }
-  const draftLink = { draft_id: id(951), kind: 'category_parameter' }
+  const draftMaker = { draft_id: id(950), kind: 'manufacturer' as const }
+  const draftLink = { draft_id: id(951), kind: 'category_parameter' as const }
   const drafted = {
     ...diodeSpec,
     parameters: [

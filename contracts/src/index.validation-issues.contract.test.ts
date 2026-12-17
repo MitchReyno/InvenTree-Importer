@@ -1,5 +1,4 @@
-import { test } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test } from 'vitest'
 import { validationIssues, validate } from './index.ts'
 
 const source = {
@@ -23,7 +22,19 @@ test('contract diagnostics name a missing nested field and preserve validate sem
   assert.ok(
     issues.some((issue) => issue.path === '/proposal/quantity/value' && issue.rule === 'required'),
   )
-  assert.throws(() => validate('SessionProposeArgs', value), /^Error: invalid_contract$/)
+  ;(() => {
+    const nodeErrorPattern = /^Error: invalid_contract$/
+    let thrown: unknown = undefined
+    let didThrow = false
+    try {
+      ;(() => validate('SessionProposeArgs', value))()
+    } catch (error) {
+      didThrow = true
+      thrown = error
+    }
+    assert.strictEqual(didThrow, true)
+    assert.match(String(thrown), nodeErrorPattern)
+  })()
   const fixed = { proposal: { ...value.proposal, quantity: { value: '20', status: 'estimated' } } }
   assert.deepEqual(validationIssues('SessionProposeArgs', fixed), [])
   assert.ok(
@@ -40,5 +51,5 @@ test('diagnostics never echo values or unknown property names and stay bounded',
   const issues = validationIssues('SessionProposeArgs', input)
   assert.ok(issues.length > 0 && issues.length <= 8)
   assert.ok(Buffer.byteLength(JSON.stringify(issues)) <= 2048)
-  assert.equal(JSON.stringify(issues).includes(secret), false)
+  assert.strictEqual(JSON.stringify(issues).includes(secret), false)
 })

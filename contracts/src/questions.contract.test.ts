@@ -1,5 +1,4 @@
-import { test } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test } from 'vitest'
 import {
   LEGACY_QUESTION_STEP_ID,
   questionView,
@@ -301,8 +300,8 @@ test('the read model sends each question once, in its version, and questionView 
   validate('ProcessingQuestion', runner)
 
   const view = questionView(stepped as ProcessingQuestionDto)
-  assert.equal(view.version, 2)
-  assert.equal(view.title, 'Same Part, count and place')
+  assert.strictEqual(view.version, 2)
+  assert.strictEqual(view.title, 'Same Part, count and place')
   assert.deepEqual(
     view.steps.map((step) => [step.id, step.answer.kind, step.assumption]),
     [
@@ -312,9 +311,9 @@ test('the read model sends each question once, in its version, and questionView 
     ],
   )
   const { title: _title, ...untitled } = stepped
-  assert.equal(questionView(untitled as ProcessingQuestionDto).title, 'Which part is it?')
+  assert.strictEqual(questionView(untitled as ProcessingQuestionDto).title, 'Which part is it?')
   // A one-step question is labelled by its prompt, even with a title.
-  assert.equal(
+  assert.strictEqual(
     questionView({ ...stepped, steps: [textStep] } as ProcessingQuestionDto).title,
     'Where does it go?',
   )
@@ -336,9 +335,9 @@ test('the read model sends each question once, in its version, and questionView 
     ],
   })
   const runnerView = questionView(runner as ProcessingQuestionDto)
-  assert.equal(runnerView.steps[0].answer.kind, 'text')
+  assert.strictEqual(runnerView.steps[0].answer.kind, 'text')
   // An earlier runner question recorded no assumption, and the view doesn't invent one.
-  assert.equal(runnerView.steps[0].assumption, null)
+  assert.strictEqual(runnerView.steps[0].assumption, null)
 })
 
 test('an invalid answer may name its step, and the client keeps it on the error', async () => {
@@ -359,21 +358,22 @@ test('an invalid answer may name its step, and the client keeps it on the error'
     schema_version: 'bench-intake-answer/2',
     steps: [{ step_id: 'left', value: { kind: 'number', value: '380', basis: 'counted' } }],
   }
-  await assert.rejects(
-    client.answer(id(1), id(8), input, id(9)),
-    (error) =>
-      error instanceof IntakeRequestError &&
-      error.status === 422 &&
-      error.code === 'invalid_answer' &&
-      error.stepId === 'left',
+  await expect(client.answer(id(1), id(8), input, id(9))).rejects.toSatisfy(
+    (value) =>
+      ((error) =>
+        error instanceof IntakeRequestError &&
+        error.status === 422 &&
+        error.code === 'invalid_answer' &&
+        error.stepId === 'left')(value) === true,
   )
   const { step_id: _step, ...unnamed } = body
   const plain = processingClient('http://127.0.0.1:4310', '', async () =>
     Response.json(unnamed, { status: 422 }),
   )
-  await assert.rejects(
-    plain.answer(id(1), id(8), input, id(9)),
-    (error) => error instanceof IntakeRequestError && error.stepId === undefined,
+  await expect(plain.answer(id(1), id(8), input, id(9))).rejects.toSatisfy(
+    (value) =>
+      ((error) => error instanceof IntakeRequestError && error.stepId === undefined)(value) ===
+      true,
   )
 })
 
