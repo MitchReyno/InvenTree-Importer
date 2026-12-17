@@ -149,13 +149,13 @@ Every implementation bundle requires exact-head independent review, selected gre
 
 - Risks and decisions: `media/dispatcher-client.ts` replaces three `AbortSignal.timeout` calls and one 500 ms retry `setTimeout`; ensure every `timeoutSignal` cancels on full response completion/error.
 
-- [ ] 4.1 Convert `media/dispatcher-client.ts`, rewrite `media/dispatcher-client.test.ts` to use `manualClock` (eliminating real 500 ms retry waits), and remove it from `tooling/test-budgets/allow.json`.
+- [x] 4.1 Convert `media/dispatcher-client.ts`, rewrite `media/dispatcher-client.test.ts` to use `manualClock` (eliminating real 500 ms retry waits), and remove it from `tooling/test-budgets/allow.json`.
 
-- [ ] 4.2 Convert `media/decoder-admission.ts`, `media/decoder-cleanup.ts`, `media/decoder-dispatcher.ts` (converting its global reservation timer and verifying its 1 socket `.setTimeout` entry in `socketTimeouts`), `media/docker-decoder.ts`, `media/drain.ts`, `media/figure-render-consumer.ts`, `media/local-dispatcher-main.ts` (`every`) and `media/local-launcher.ts`.
+- [x] 4.2 Convert `media/decoder-admission.ts`, `media/decoder-cleanup.ts`, `media/decoder-dispatcher.ts` (converting its global reservation timer and verifying its 1 socket `.setTimeout` entry in `socketTimeouts`), `media/docker-decoder.ts`, `media/drain.ts`, `media/figure-render-consumer.ts`, `media/local-dispatcher-main.ts` (`every`) and `media/local-launcher.ts`.
 
-- [ ] 4.3 Convert `research/adapter.ts`, `research/broker.ts`, `research/child-transport.ts` and `research/source-fetch.ts`.
+- [x] 4.3 Convert `research/adapter.ts`, `research/broker.ts`, `research/child-transport.ts` and `research/source-fetch.ts`.
 
-- [ ] 4.4 Delist all 13 files from `legacyTimers` and run conversion checks, mutation check, and affected media/research integration and functional files individually.
+- [x] 4.4 Delist all 13 files from `legacyTimers` and run conversion checks, mutation check, and affected media/research integration and functional files individually.
 
 ## 5. Agent sessions, raw output, tools and channels
 

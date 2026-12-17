@@ -1,3 +1,4 @@
+import { timeoutSignal } from '#/time/clock.ts'
 import {
   Id,
   validate,
@@ -162,42 +163,43 @@ export function researchBroker(dependencies: ResearchBrokerDependencies): Resear
   }
 
   async function call(tool: string, args: unknown, callId: string, cancellation: AbortSignal) {
-    const signal = AbortSignal.any([
-      lifetime.signal,
-      cancellation,
-      AbortSignal.timeout(MAX_RESEARCH_REQUEST_MS),
-    ])
-    assertResearchActive(signal)
-    if (!Id.pattern || !new RegExp(Id.pattern).test(callId)) {
-      refuseResearch('research_protocol_invalid')
-    }
-    validToolArguments(tool, args)
-    const fingerprint = canonical({ tool, args })
-    if (Buffer.byteLength(fingerprint) > MAX_RESEARCH_FRAME_BYTES) {
-      refuseResearch('research_capacity')
-    }
-    const prior = completed.get(callId)
-    if (prior) {
-      if (prior.fingerprint !== fingerprint) {
+    const requestTimeout = timeoutSignal(MAX_RESEARCH_REQUEST_MS)
+    const signal = AbortSignal.any([lifetime.signal, cancellation, requestTimeout.signal])
+    try {
+      assertResearchActive(signal)
+      if (!Id.pattern || !new RegExp(Id.pattern).test(callId)) {
         refuseResearch('research_protocol_invalid')
       }
-      await access.ensureCurrent(signal)
-      return structuredClone(prior.result)
-    }
-    if (inFlight || calls >= MAX_RESEARCH_TOOL_CALLS) {
-      refuseResearch('research_capacity')
-    }
-    inFlight = true
-    calls += 1
-    try {
-      await access.ensureCurrent(signal)
-      const result = await awaitResearchResult(perform(tool, args, callId, signal), signal)
-      await access.ensureCurrent(signal)
-      assertResearchActive(signal)
-      completed.set(callId, { fingerprint, result: structuredClone(result) })
-      return result
+      validToolArguments(tool, args)
+      const fingerprint = canonical({ tool, args })
+      if (Buffer.byteLength(fingerprint) > MAX_RESEARCH_FRAME_BYTES) {
+        refuseResearch('research_capacity')
+      }
+      const prior = completed.get(callId)
+      if (prior) {
+        if (prior.fingerprint !== fingerprint) {
+          refuseResearch('research_protocol_invalid')
+        }
+        await access.ensureCurrent(signal)
+        return structuredClone(prior.result)
+      }
+      if (inFlight || calls >= MAX_RESEARCH_TOOL_CALLS) {
+        refuseResearch('research_capacity')
+      }
+      inFlight = true
+      calls += 1
+      try {
+        await access.ensureCurrent(signal)
+        const result = await awaitResearchResult(perform(tool, args, callId, signal), signal)
+        await access.ensureCurrent(signal)
+        assertResearchActive(signal)
+        completed.set(callId, { fingerprint, result: structuredClone(result) })
+        return result
+      } finally {
+        inFlight = false
+      }
     } finally {
-      inFlight = false
+      requestTimeout.cancel()
     }
   }
 
