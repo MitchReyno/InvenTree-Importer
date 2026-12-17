@@ -174,7 +174,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Prerequisites: Task 2.
 
-- Acceptance: the check refuses a flow test that does not exist, one of a kind that cannot prove its side, a process flow proved only by an integration test, a spec directory named by no flow and no reason, a flow or a side that the comparison commit had and this tree does not unless it is in `retired` with a reason and a replacement, and a flow side added to the gap list after this task. A pull request that only adds a directory under `openspec/specs/` fails the static job until the register names it. `openspec instructions design` on a scratch change shows the flow rule, which accepts an existing flow test as evidence. The apply guide says an unplanned functional test needs no plan update.
+- Acceptance: the check refuses a flow test that does not exist, one of a kind that cannot prove its side, a process flow proved only by an integration test, a spec directory named by no flow and no reason, a flow or a side that the comparison commit had and this tree does not unless it is in `retiredFlows` with a reason and a replacement, and a flow side added to the gap list after this task. A pull request that only adds a directory under `openspec/specs/` is reported by the static job until the register names it, and fails it once task 6 makes the job binding. `openspec instructions design` on a scratch change shows the flow rule, which accepts an existing flow test as evidence. The apply guide says an unplanned functional test needs no plan update.
 
 - TDD approach: RED on fixtures for each register rule; then GREEN. The guide and template edits are verified by the instruction output and the OpenSpec checks.
 
@@ -182,17 +182,17 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: mapping tests to flows is a judgement. Each mapping is listed in the pull request body for the owner and the reviewer to read.
 
-- [ ] 5.1 Take the flow list as it stands in the design, with the owner's edits, and map each side to existing tests by reading them. Record sides with no test.
+- [x] 5.1 Take the flow list as it stands in the design, with the owner's edits, and map each side to existing tests by reading them. Record sides with no test.
 
-- [ ] 5.2 RED: write the register's tests.
+- [x] 5.2 RED: write the register's tests.
 
-- [ ] 5.3 GREEN: add the register and its check, and write the flow sides with no test to the gap list.
+- [x] 5.3 GREEN: add the register and its check, and write the flow sides with no test to the gap list.
 
-- [ ] 5.4 Add the flow rule to the planning guide, apply guide, templates and schema instructions, and try it on a scratch change.
+- [x] 5.4 Add the flow rule to the planning guide, apply guide, templates and schema instructions, and try it on a scratch change.
 
-- [ ] 5.5 Write the "Core flows" section of the root guide and check it against the register.
+- [x] 5.5 Write the "Core flows" section of the root guide and check it against the register.
 
-- [ ] 5.6 Run the verification commands.
+- [x] 5.6 Run the verification commands.
 
 ## 6. The static job fails and is required
 

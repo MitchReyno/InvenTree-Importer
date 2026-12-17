@@ -18,6 +18,8 @@ Implement pending checkboxes in dependency order without unrelated scope growth.
 
 Use regression-first tests and real-boundary verification as planned; existing coverage and characterization tests can establish behavior-preserving changes. Do not delete work to manufacture a red test, disable tests, suppress failures or introduce skips to pass a gate.
 
+Add a functional test the plan did not name when it would catch something no lower test can. It needs no plan update: say in the pull request body what was added and why. A new [core flow](../../../../TESTING.md#core-flows), or a new side of one, arrives with its flow test and its entry in `tooling/test-obligations/register.json`.
+
 Distinguish pre-existing or environment-gated skips from a changed-boundary gap. Report unavailable environments, synthetic evidence and untested boundaries honestly, and never label an unverified acceptance criterion as passed. A synthetic child process, fake inventory target or schema check proves only its exercised boundary. Use the owning project's declared commands and required checks rather than appending generic language-agnostic flags blindly.
 
 Reconcile material discoveries into the plan within authorized scope before continuing. A meaningful scope, compatibility or product decision requires the user; a routine correction does not require another permission round. Reassess repeated failures and report the actual blocker without a fixed three-attempt rule that abandons recoverable work.

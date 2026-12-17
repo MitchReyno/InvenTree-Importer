@@ -184,18 +184,18 @@ A core flow is a path a person or operator takes through a public entry point th
 - In the frontend, a feature test.
 - Across both, an end-to-end journey. It counts for both sides.
 
-The register is one checked-in file with an entry per flow: an ID, a name, the spec capabilities it comes from, whether it has a server side, a UI side and a process boundary, and the test files that prove each side. The checker holds that:
+The register is one checked-in file, `tooling/test-obligations/register.json`, with an entry per flow in its `flows` list: an ID, a name, the spec capabilities it comes from, whether it crosses a process, and for each side it has (`server`, `ui`) the test files that prove it. A flow that crosses a process has a server side. The checker holds that:
 
 - each named test exists and has a kind that can prove that side;
 - a side with no test is on the gap list, and nowhere else. A side is never added to the gap list after task 5 writes it: a new flow, or a new side of one, arrives with its test;
-- every directory under `openspec/specs/` is named by at least one flow or by the register's list of capabilities that hold no flow, with a reason. A new spec therefore fails the check until someone decides which it is;
-- against the comparison commit, no flow ID and no side of a flow has gone. A flow that is really retired or merged moves to the register's `retired` list with a reason and the ID that replaces it, which the reviewer reads.
+- every directory under `openspec/specs/` is named by at least one flow or by the register's `specsWithoutFlow` list, with a reason, and not by both. A new spec therefore fails the check until someone decides which it is;
+- against the comparison commit, no flow ID, no side of a flow and no process mark has gone. A flow that is really retired or merged moves to the register's `retiredFlows` list with a reason and the ID that replaces it, and with the side or `process` when only that went. The reviewer reads the reason.
 
-It cannot hold that the test exercises the flow. Review does, as it does for the placement register's reasons.
+It cannot hold that the test exercises the flow, or that an integration test assembles the app. Review does, as it does for the placement register's reasons. A flow test that is skipped without an environment variable, as the real-VM tests are, still counts.
 
 Rejected: generating the flows from spec scenarios. There are 1,564 scenarios, most of them rules of one screen or one function, which unit and component tests own.
 
-The first draft, from the main specs. The owner edits this list; task 5 builds the register from it and maps the existing tests.
+The first draft, from the main specs. Task 5 built the register from it and mapped the existing tests; the register is the list from then on, and the owner edits it there.
 
 | ID                        | Flow                                                                                                                                                                                        | Specs                                                                          | Server | UI  | Process |
 | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ | ------ | --- | ------- |
@@ -221,7 +221,7 @@ The first draft, from the main specs. The owner edits this list; task 5 builds t
 | `agent-web-tools`         | VM web tools run under the sealed web setting and the egress rules                                                                                                                          | `shared-vm-execution`, `processing-agent-sessions`                             | Yes    | No  | Yes     |
 | `processing-match`        | Search the inventory by strong keys, ask the match question and record the decision                                                                                                         | `processing-match`, `inventory-target-protection`                              | Yes    | Yes | Yes     |
 | `processing-research`     | A research session reads sources through the broker within its budget, leaving receipts                                                                                                     | `research-broker`                                                              | Yes    | No  | Yes     |
-| `processing-images`       | The Images stage proposes crops and logos through the app's image tools                                                                                                                     | `processing-agent-sessions`, `processing-workspace`                            | Yes    | Yes | Yes     |
+| `processing-images`       | The Images stage proposes crops through the app's image tools                                                                                                                               | `processing-agent-sessions`, `processing-workspace`                            | Yes    | Yes | Yes     |
 | `processing-rework`       | An answer, an edit or removed evidence supersedes values and reworks only what relied on them                                                                                               | `processing-stage-pipeline`, `processing-lot-forming`                          | Yes    | Yes | Yes     |
 | `agents-overview`         | List sessions across batches and recover a failed one                                                                                                                                       | `agents-overview`                                                              | Yes    | Yes | No      |
 | `review-lots-records`     | Review lots and records, edit a record, steer the proposing step and exclude a lot                                                                                                          | `review-records`, `review-workspace`                                           | Yes    | Yes | No      |
@@ -366,4 +366,5 @@ To back out, remove the job from the required checks. The lists and guides are i
 - **A moved piece under three lines does not carry its gap.** Extracting a one-line function from a listed file into a new file means writing its test. The threshold is what stops common short lines from counting as moves.
 - **Moved code is compared with indentation stripped.** A change inside a multi-line template literal that only re-indents it still counts as the same code, so that file carries its gap although its text changed. Code taken from both sides of a line that stays behind, such as a re-export, is two runs, and each must reach three lines. In that case the new file gets a test.
 - **The reporting job waits on `Changed paths`.** `ci.yml` calls the lint workflow after that job, so when it fails the report is skipped. That job is a required check, so the pull request is already blocked.
-- **Open for the owner:** the drafted flow list, and the two branch-protection changes in tasks 6 and 8.
+- **Accepted limit: a named flow test may prove only part of its flow.** Task 5's mapping names tests that reach the flow's entry point and its durable result, and several leave part of the description unproved: an agent's proposal injected in process, a refusal proved only by a unit test, a real-VM test that runs only when paired. The pull request lists each. Tightening them is the uplift's work.
+- **Open for the owner:** the flow list and its mapping in the register, and the two branch-protection changes in tasks 6 and 8.

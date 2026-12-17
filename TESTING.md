@@ -37,7 +37,7 @@ Each package file says how the kind shows in a path or a file name.
 
 ## What a change ships
 
-Status: the **Lint / Test obligations** job reports the test-file rules and fails nothing yet: it runs `pnpm test:obligations --report-only`. Run locally without that flag, the command exits 1 on a violation. The **Coverage** job reports [the written-lines rule](#written-lines-are-covered) on a pull request and fails nothing on it either. The rule for core flows is still to come.
+Status: the **Lint / Test obligations** job reports the test-file rules and [the core flows](#core-flows), and fails nothing yet: it runs `pnpm test:obligations --report-only`. Run locally without that flag, the command exits 1 on a violation. The **Coverage** job reports [the written-lines rule](#written-lines-are-covered) on a pull request and fails nothing on it either.
 
 **Every source file with logic has a unit test beside it.** A source file is a `.ts` or `.tsx` file under a package's `src`, other than tests, declaration files, the frontend's `src/test/`, `src/test-setup.ts` and generated code. Coverage counts the same files: `tooling/test-obligations/inventory.cjs` is the one list. The four Node packages' coverage configs import it. The frontend's config repeats its globs, because the image that builds the UI holds no `tooling/`, and a tooling test fails when the two differ, so change both together.
 
@@ -65,7 +65,7 @@ A unit test is **beside** a source file when all of these hold:
 | `test-kit`      | `unit`                          | `integration`                  | `src/owned.test.ts`, on the built-in runner, which still counts as a unit test beside `owned.ts` |
 | `intake-server` | `unit`                          | `policy`                       | `integration` and `functional`                                                                   |
 
-**The gap list.** A file that owes a test it does not have today is on `tooling/test-obligations/gaps.txt`: one line per file and the kind it owes (`unit-test`, `integration-test` or `functional-test`), sorted, under a header that names every kind the checker knows. It holds no figures.
+**The gap list.** A file that owes a test it does not have today is on `tooling/test-obligations/gaps.txt`: one line per file and the kind it owes (`unit-test`, `integration-test` or `functional-test`), sorted, under a header that names every kind the checker knows. It also holds the [core flows](#core-flows) with a side no test proves, as `flows/<id>` with `server-flow-test` or `ui-flow-test`, and those entries follow their own rule. It holds no figures.
 
 1. A file that owes a test and is not on the list has the test.
 2. An entry for a file that is gone, or that no longer owes what the entry says, is stale and is a violation.
@@ -100,12 +100,13 @@ A test **reaches** a file when the file is among its run-time imports, followed 
 
 **The register**, `tooling/test-obligations/register.json`, holds what the checker cannot read from the code. Its lists are sorted, and it is kept by hand:
 
-| List             | Holds                                                                                                                                                                                                                                    |
-| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `entryPoints`    | A process's main file (`main.ts` or `*-main.ts`) and the functional test that starts it by naming its path. An entry point owes that test and nothing else: no unit test, and no test for its triggers. An ordinary module cannot be one |
-| `testedBy`       | A file, the kind it owes and the test that proves it                                                                                                                                                                                     |
-| `queryHelpers`   | Functions of the intake server's `src/db/` that run a statement, besides the three built in. Add a new one here, or the files that call it are not marked                                                                                |
-| `transportFiles` | `contracts`' hand-written transport files. Only a source file of `contracts` may be listed                                                                                                                                               |
+| List                                        | Holds                                                                                                                                                                                                                                    |
+| ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `entryPoints`                               | A process's main file (`main.ts` or `*-main.ts`) and the functional test that starts it by naming its path. An entry point owes that test and nothing else: no unit test, and no test for its triggers. An ordinary module cannot be one |
+| `testedBy`                                  | A file, the kind it owes and the test that proves it                                                                                                                                                                                     |
+| `queryHelpers`                              | Functions of the intake server's `src/db/` that run a statement, besides the three built in. Add a new one here, or the files that call it are not marked                                                                                |
+| `transportFiles`                            | `contracts`' hand-written transport files. Only a source file of `contracts` may be listed                                                                                                                                               |
+| `flows`, `retiredFlows`, `specsWithoutFlow` | The [core flows](#core-flows), below                                                                                                                                                                                                     |
 
 The check fails on a register entry that does not hold: an entry point or a `tested-by` entry whose test is missing, of the wrong kind or does not reach the file; a `tested-by` entry for a file that does not owe that kind; and an obligation that is both on the gap list and in `testedBy`.
 
@@ -116,6 +117,52 @@ The check fails on a register entry that does not hold: an entry point or a `tes
 - A clock or a timer: use the installed test clock ([time in tests](intake-server/TESTING.md#time-in-tests)).
 
 Do not fake the seam in those tests. A fake of the filesystem or of a socket proves the fake.
+
+### Core flows
+
+A core flow is a path a person or an operator takes through a public entry point that ends in a durable result: a row, a file, a write to the inventory, or a state another process acts on. Creating a batch is one. So is applying an approved plan. A rule of one screen or one function is not: unit and component tests own those.
+
+Each flow is an entry in the register's `flows` list:
+
+```json
+{
+  "id": "capture-archive-resume",
+  "name": "Archive a batch and resume it",
+  "specs": ["capture-records"],
+  "process": false,
+  "server": [
+    "intake-server/src/capture/capture.integration.test.ts",
+    "intake-server/src/inbox/inbox.functional.test.ts"
+  ],
+  "ui": ["frontend/src/App.capture-review.feature.test.tsx"]
+}
+```
+
+A flow has a `server` list, a `ui` list or both: the sides it has. Each list names the **flow tests** that prove that side, and a flow test is a test at the entry point:
+
+| Side     | Proved by                                                                                                                                                                                                |
+| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `server` | An intake-server integration test that assembles the app and goes through its routes, an intake-server functional test, or an end-to-end journey (a `.spec.ts` or `.test.ts` file under `e2e/journeys/`) |
+| `ui`     | A frontend feature test (`*.feature.test.tsx`) or an end-to-end journey                                                                                                                                  |
+
+`process: true` marks a flow that crosses a process: a worker, the decoder, the agent VM, a child. Such a flow has a server side, and that side needs a functional test among those it names, because an integration test starts no process. A flow that comes to cross a process names its functional test in that change, even when its server side was on the gap list.
+
+The check holds that:
+
+- every named test exists and is of a kind that can prove its side;
+- a side that names no test is on the gap list, as `flows/<id> server-flow-test` or `flows/<id> ui-flow-test`. The change that added the register wrote those entries, and none is added afterwards: a new flow, or a new side of one, arrives with its test. `pnpm test:obligations --update` removes an entry once the side names a test;
+- every directory under `openspec/specs/` is named by a flow's `specs`, or by `specsWithoutFlow` with the reason it holds no flow. So a new spec fails the check until someone decides which it is;
+- against [the comparison commit](#what-a-change-ships), no flow, no side of a flow and no `process` mark has gone. One that is really retired or merged goes in `retiredFlows`, with a `reason` and the flow that `replacedBy` it, and with a `side` (`server`, `ui` or `process`) when only that went. The reviewer reads the reason, which may not be blank. A comparison register that cannot be read is a violation, since nothing can be held against it.
+
+The check cannot tell whether a test exercises its flow, or whether an integration test assembles the app. Review does. A test may be named although it proves only part of its flow; say which part is unproved in the pull request that names it.
+
+**When you add or change a flow:**
+
+1. A change that makes a new flow adds its entry and its flow test in the same pull request. Keep `flows` sorted by `id`, and each list of tests sorted.
+2. A change to a flow's behaviour extends one of its flow tests, or names in its plan the flow test that already exercises the changed behaviour.
+3. A new spec directory gets a flow, joins an existing flow's `specs`, or goes in `specsWithoutFlow` with a reason.
+
+A plan's design names each flow it touches and the evidence for it; [the planning guide](openspec/schemas/bench-intake/guides/planning.md#proportional-design-assessment) has the rule. Implementation may add a functional test the plan did not name, and needs no plan update for it.
 
 ### Written lines are covered
 
