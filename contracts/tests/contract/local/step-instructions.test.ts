@@ -1,5 +1,4 @@
-import { test } from 'vitest'
-import assert from 'node:assert/strict'
+import { expect, test } from 'vitest'
 import { validate } from '../../../src/index.ts'
 
 const id = (n: number) => `7c3e1d04-92ab-4f6e-b81d-${n.toString(16).padStart(12, '0')}`
@@ -44,7 +43,9 @@ test('settings carry each agent step’s instructions; Inventory and empty text 
     { ...update, stage_instructions: { research: null } },
     { ...update, stage_instructions: { research: 'x'.repeat(2001) } },
   ]) {
-    assert.throws(() => validate('AgentSettingsUpdate', body), { message: 'invalid_contract' })
+    expect(() => validate('AgentSettingsUpdate', body)).toThrow(
+      expect.objectContaining({ message: 'invalid_contract' }),
+    )
   }
 })
 
@@ -76,11 +77,10 @@ test('a /6 input seals its step’s instructions or none, at most 1,000 characte
   validate('ProcessingInputV6', { ...lotInput, stage_instructions: 'Group reels by label.' })
   validate('ProcessingInputV6', { ...lotInput, stage_instructions: ASTRAL.repeat(1000) })
   for (const text of ['', 'x'.repeat(1001), ASTRAL.repeat(1001), 3]) {
-    assert.throws(
+    expect(
       () => validate('ProcessingInputV6', { ...lotInput, stage_instructions: text }),
-      { message: 'invalid_contract' },
       String(text).slice(0, 12),
-    )
+    ).toThrow(expect.objectContaining({ message: 'invalid_contract' }))
   }
 })
 
@@ -119,6 +119,8 @@ test('a brief’s step guidance is the operator’s, for a step, within the limi
     { ...guidance, text: 'x'.repeat(1001) },
     { ...guidance, extra: true },
   ]) {
-    assert.throws(() => validate('SessionBrief', brief([entry])), { message: 'invalid_contract' })
+    expect(() => validate('SessionBrief', brief([entry]))).toThrow(
+      expect.objectContaining({ message: 'invalid_contract' }),
+    )
   }
 })

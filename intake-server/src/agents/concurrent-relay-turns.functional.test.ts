@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
+import { assert, test, describe } from 'vitest'
 import type { TestHooks } from '@invimport/test-kit'
-import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
@@ -265,7 +264,7 @@ exit 2
       const firstTurn = run(first)
       await started(root, first)
       // The relay carries one turn, so the second's wait ends with no free connection.
-      assert.equal(await run(second), 'queued')
+      assert.strictEqual(await run(second), 'queued')
       assert.deepEqual(await sessionRow(fixture, second), {
         session_state: 'queued',
         turn_count: '0',
@@ -273,9 +272,9 @@ exit 2
       assert.deepEqual(await failureCodes(fixture, second), [])
       const held = await heldSlots(fixture)
       assert.ok(!held.some((slot) => slot.attempt_id === second), JSON.stringify(held))
-      assert.equal(await firstTurn, 'finished')
+      assert.strictEqual(await firstTurn, 'finished')
       // Once the first has ended, the requeued session runs.
-      assert.equal(await run(second), 'finished')
+      assert.strictEqual(await run(second), 'finished')
       assert.deepEqual(await sessionRow(fixture, second), {
         session_state: 'finished',
         turn_count: '1',
@@ -289,10 +288,10 @@ exit 2
     await relayConnected(port)
     // ...and long after, it has started no guest.
     await new Promise((settle) => setTimeout(settle, 3_000))
-    assert.equal(await launches(root), 0)
+    assert.strictEqual(await launches(root), 0)
     // The relay was connected all along: a turn gets a guest started for it.
-    assert.equal(await run(sessions[0]), 'finished')
-    assert.equal(await launches(root), 1)
+    assert.strictEqual(await run(sessions[0]), 'finished')
+    assert.strictEqual(await launches(root), 1)
   })
 
   test(
@@ -307,15 +306,15 @@ exit 2
       const [first, second] = sessions
       const firstTurn = run(first)
       await started(root, first)
-      assert.equal(await run(second), 'queued')
+      assert.strictEqual(await run(second), 'queued')
       assert.deepEqual(await sessionRow(fixture, second), {
         session_state: 'queued',
         turn_count: '0',
       })
       assert.deepEqual(await failureCodes(fixture, second), [])
-      assert.equal((await turnLog(root)).get(second), undefined)
-      assert.equal(await firstTurn, 'finished')
-      assert.equal(await run(second), 'finished')
+      assert.strictEqual((await turnLog(root)).get(second), undefined)
+      assert.strictEqual(await firstTurn, 'finished')
+      assert.strictEqual(await run(second), 'finished')
     },
   )
 
@@ -332,7 +331,7 @@ exit 2
         .sort((x, y) => x.start! - y.start!)
       // The second's guest was started only once the first's provider was admitted...
       const started = await launchTimes(root)
-      assert.equal(started.length, 2)
+      assert.strictEqual(started.length, 2)
       assert.ok(started[1] >= a.admitted!, JSON.stringify({ a, b, started }))
       assert.ok(b.start! >= a.admitted!, JSON.stringify({ a, b }))
       // ...and they still overlapped.

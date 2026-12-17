@@ -1,5 +1,4 @@
-import assert from 'node:assert/strict'
-import { test } from 'vitest'
+import { assert, expect, test } from 'vitest'
 import { agentsClient } from '../../../generated/client.ts'
 import { validate } from '../../../src/index.ts'
 import { PROVIDER_STATUS_UNKNOWN_REASONS, type ProviderStatusDto } from '../../../src/agents.ts'
@@ -81,7 +80,9 @@ test('each provider reads as one of its states, or unknown with a listed reason'
     { claude: status.claude, codex: status.codex },
   ]
   for (const value of refused) {
-    assert.throws(() => validate('ProviderStatus', value), { message: 'invalid_contract' })
+    expect(() => validate('ProviderStatus', value)).toThrow(
+      expect.objectContaining({ message: 'invalid_contract' }),
+    )
   }
 })
 
@@ -92,26 +93,24 @@ test('a provider status carries no token, account, key or credential revision', 
     { email: 'operator@example.com' },
     { key: 'a'.repeat(64) },
   ]) {
-    assert.throws(
-      () => validate('ProviderStatus', { ...status, claude: { ...status.claude, ...extra } }),
-      { message: 'invalid_contract' },
-    )
-    assert.throws(
-      () => validate('ProviderStatus', { ...status, codex: { ...status.codex, ...extra } }),
-      { message: 'invalid_contract' },
-    )
-    assert.throws(() => validate('ProviderStatus', { ...status, ...extra }), {
-      message: 'invalid_contract',
-    })
-  }
-  assert.throws(
-    () =>
-      validate('ProviderStatus', {
-        ...status,
-        claude: { ...status.claude, last_sign_in_failure: { ...failure, summary: 'private' } },
+    expect(() =>
+      validate('ProviderStatus', { ...status, claude: { ...status.claude, ...extra } }),
+    ).toThrow(expect.objectContaining({ message: 'invalid_contract' }))
+    expect(() =>
+      validate('ProviderStatus', { ...status, codex: { ...status.codex, ...extra } }),
+    ).toThrow(expect.objectContaining({ message: 'invalid_contract' }))
+    expect(() => validate('ProviderStatus', { ...status, ...extra })).toThrow(
+      expect.objectContaining({
+        message: 'invalid_contract',
       }),
-    { message: 'invalid_contract' },
-  )
+    )
+  }
+  expect(() =>
+    validate('ProviderStatus', {
+      ...status,
+      claude: { ...status.claude, last_sign_in_failure: { ...failure, summary: 'private' } },
+    }),
+  ).toThrow(expect.objectContaining({ message: 'invalid_contract' }))
 })
 
 test('the agents client reads provider status and refuses an answer with a secret in it', async () => {
@@ -132,5 +131,5 @@ test('the agents client reads provider status and refuses an answer with a secre
     'http://127.0.0.1:1/api/v1/agents/provider-status?refresh=true',
   ])
   answer = { ...status, codex: { ...status.codex, token: 'sentinel' } }
-  await assert.rejects(client.providerStatus())
+  await expect(client.providerStatus()).rejects.toThrow()
 })

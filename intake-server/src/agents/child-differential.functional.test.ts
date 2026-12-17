@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe, vi } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe, vi } from 'vitest'
 import { spawn as spawnReal } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { EventEmitter } from 'node:events'

@@ -1,7 +1,6 @@
 import { modelCatalogWorker } from './worker.service.ts'
-import { describe, test } from 'vitest'
+import { assert, describe, test } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
-import assert from 'node:assert/strict'
 import { processingFixture } from '#test/support/processing.ts'
 import { observeDefault } from '../credentials/credential-default.service.ts'
 import { readModelCatalog } from './api.service.ts'
@@ -61,22 +60,22 @@ describe('vm-catalog', () => {
     const refresh = () =>
       refreshModelCatalog(fixture.api.pool, fixture.config, { provider: 'claude' })
     const read = async () => (await readModelCatalog(fixture.api.pool, fixture.config)).claude
-    assert.equal((await refresh()).stale_sign_in, false)
-    assert.equal((await read()).state, 'reading')
+    assert.strictEqual((await refresh()).stale_sign_in, false)
+    assert.strictEqual((await read()).state, 'reading')
     await worker.pass()
     await worker.idle()
     const failed = await read()
-    assert.equal(failed.failure, 'guest_outdated')
-    assert.notEqual(failed.state, 'reading')
-    assert.equal(failed.builtin, true)
+    assert.strictEqual(failed.failure, 'guest_outdated')
+    assert.notStrictEqual(failed.state, 'reading')
+    assert.strictEqual(failed.builtin, true)
 
     outdated = false
     await refresh()
     await worker.pass()
     await worker.idle()
     const current = await read()
-    assert.equal(current.state, 'current')
-    assert.equal(current.failure, null)
+    assert.strictEqual(current.state, 'current')
+    assert.strictEqual(current.failure, null)
     assert.deepEqual(current.models, [listed])
   })
 
@@ -127,20 +126,20 @@ describe('vm-catalog', () => {
     release()
     await Promise.all([first, ...burst])
     await worker.idle()
-    assert.equal(asked, 2)
-    assert.equal(await state(), 'never_read')
+    assert.strictEqual(asked, 2)
+    assert.strictEqual(await state(), 'never_read')
 
     busy = true
     await refresh()
     await worker.pass()
     await worker.idle()
-    assert.equal(asked, 3)
-    assert.equal(await state(), 'reading')
+    assert.strictEqual(asked, 3)
+    assert.strictEqual(await state(), 'reading')
     busy = false
     await worker.pass()
     await worker.idle()
-    assert.equal(asked, 4)
-    assert.equal(await state(), 'never_read')
+    assert.strictEqual(asked, 4)
+    assert.strictEqual(await state(), 'never_read')
   })
 
   test('a worker closed during a discovery starts no other', async (t) => {
@@ -176,7 +175,7 @@ describe('vm-catalog', () => {
     await worker.close()
     await Promise.all([first, later])
     await worker.idle()
-    assert.equal(asked, 1)
+    assert.strictEqual(asked, 1)
   })
 
   test('a discovery outstanding or failed shows over an observed default', async (t) => {
@@ -217,20 +216,20 @@ describe('vm-catalog', () => {
     }
     // The guest reported no sign-in.
     await observeDefault(pool, kind, { epoch: a, generation: 0, version_id: null }, order)
-    assert.equal((await round()).failure, 'signed_out')
+    assert.strictEqual((await round()).failure, 'signed_out')
 
     await refreshModelCatalog(fixture.api.pool, fixture.config, { provider: 'claude' })
-    assert.equal((await round()).state, 'reading')
+    assert.strictEqual((await round()).state, 'reading')
     answer = 'outdated'
     const failed = await round()
-    assert.equal(failed.failure, 'guest_outdated')
-    assert.notEqual(failed.state, 'reading')
+    assert.strictEqual(failed.failure, 'guest_outdated')
+    assert.notStrictEqual(failed.state, 'reading')
 
     answer = 'none'
     await refreshModelCatalog(fixture.api.pool, fixture.config, { provider: 'claude' })
     const settled = await round()
-    assert.equal(settled.failure, 'signed_out')
-    assert.notEqual(settled.state, 'reading')
+    assert.strictEqual(settled.failure, 'signed_out')
+    assert.notStrictEqual(settled.state, 'reading')
   })
 
   test('the synthetic guest profile keeps its lists by scope, whatever default was observed', async (t) => {
@@ -242,9 +241,12 @@ describe('vm-catalog', () => {
     await refreshModelCatalog(fixture.api.pool, fixture.config, { provider: 'claude' })
     const count = async (table: string) =>
       (await fixture.db.pool.query(`SELECT 1 FROM ${table}`)).rowCount
-    assert.equal(await count('agent_vm_model_catalog'), 0)
-    assert.equal(await count('agent_model_catalog'), 1)
-    assert.equal((await readModelCatalog(fixture.api.pool, fixture.config)).claude.state, 'reading')
+    assert.strictEqual(await count('agent_vm_model_catalog'), 0)
+    assert.strictEqual(await count('agent_model_catalog'), 1)
+    assert.strictEqual(
+      (await readModelCatalog(fixture.api.pool, fixture.config)).claude.state,
+      'reading',
+    )
   })
 
   test('an invalidating refresh has the worker observe the changed default, and the earlier list is marked', async (t) => {
@@ -285,7 +287,7 @@ describe('vm-catalog', () => {
     await worker.pass()
     await worker.idle()
     const read = async () => (await readModelCatalog(fixture.api.pool, fixture.config)).claude
-    assert.equal((await read()).state, 'current')
+    assert.strictEqual((await read()).state, 'current')
 
     // The guest replaced the sign-in and its answer was lost: only the dialog's invalidation says so.
     unreadable = true
@@ -294,16 +296,16 @@ describe('vm-catalog', () => {
       provider: 'claude',
       invalidate: true,
     })
-    assert.equal(receipt.stale_sign_in, true)
+    assert.strictEqual(receipt.stale_sign_in, true)
     // Marked at once, and while the guest is too busy to say what its default is now.
-    assert.equal((await read()).state, 'stale_sign_in')
+    assert.strictEqual((await read()).state, 'stale_sign_in')
     await worker.pass()
     await worker.idle()
-    assert.equal((await read()).state, 'stale_sign_in')
+    assert.strictEqual((await read()).state, 'stale_sign_in')
     busy = false
     await worker.pass()
     await worker.idle()
-    assert.equal((await read()).state, 'stale_sign_in')
+    assert.strictEqual((await read()).state, 'stale_sign_in')
   })
 
   test('an invalidation stays unconfirmed through a failed discovery, and a retry asks the guest again', async (t) => {
@@ -344,8 +346,8 @@ describe('vm-catalog', () => {
       return (await readModelCatalog(fixture.api.pool, fixture.config)).claude
     }
     await observeDefault(pool, kind, { epoch: a, generation: 1, version_id: a }, 1n)
-    assert.equal((await round()).state, 'current')
-    assert.equal(reads, 1)
+    assert.strictEqual((await round()).state, 'current')
+    assert.strictEqual(reads, 1)
 
     outdated = true
     await refreshModelCatalog(fixture.api.pool, fixture.config, {
@@ -353,9 +355,9 @@ describe('vm-catalog', () => {
       invalidate: true,
     })
     // The discovery fails and answers its request; the earlier version's list is not read again.
-    assert.equal((await round()).state, 'stale_sign_in')
-    assert.equal((await round()).state, 'stale_sign_in')
-    assert.equal(reads, 1)
+    assert.strictEqual((await round()).state, 'stale_sign_in')
+    assert.strictEqual((await round()).state, 'stale_sign_in')
+    assert.strictEqual(reads, 1)
 
     // Try again, with no invalidation of its own, still goes to the guest first.
     outdated = false
@@ -363,10 +365,10 @@ describe('vm-catalog', () => {
     const receipt = await refreshModelCatalog(fixture.api.pool, fixture.config, {
       provider: 'claude',
     })
-    assert.equal(receipt.stale_sign_in, true)
-    assert.equal((await round()).state, 'current')
-    assert.equal(asked, before + 1)
-    assert.equal(reads, 2)
+    assert.strictEqual(receipt.stale_sign_in, true)
+    assert.strictEqual((await round()).state, 'current')
+    assert.strictEqual(asked, before + 1)
+    assert.strictEqual(reads, 2)
   })
 
   test('a stop during the write that starts a discovery asks the guest nothing', async (t) => {
@@ -396,8 +398,8 @@ describe('vm-catalog', () => {
     const row = await fixture.db.pool.query(
       'SELECT refresh_requested_at, reading_since FROM agent_model_catalog',
     )
-    assert.notEqual(row.rows[0].refresh_requested_at, null)
-    assert.equal(row.rows[0].reading_since, null)
+    assert.notStrictEqual(row.rows[0].refresh_requested_at, null)
+    assert.strictEqual(row.rows[0].reading_since, null)
   })
 
   test("an unconfirmed invalidation is retried at the poll's pace, also while the guest is busy", async (t) => {
@@ -441,29 +443,29 @@ describe('vm-catalog', () => {
       return (await readModelCatalog(fixture.api.pool, fixture.config)).claude
     }
     await observeDefault(pool, kind, { epoch: a, generation: 1, version_id: a }, 1n)
-    assert.equal((await round()).state, 'current')
+    assert.strictEqual((await round()).state, 'current')
 
     answer = 'outdated'
     await refreshModelCatalog(fixture.api.pool, fixture.config, { ...kind, invalidate: true })
     await round()
-    assert.equal(asked, 1)
+    assert.strictEqual(asked, 1)
     // The supervisor's rounds come every half second; the guest is asked once a poll interval.
     answer = 'busy'
     monotonic += 500
     await round()
-    assert.equal(asked, 1)
+    assert.strictEqual(asked, 1)
     monotonic += 60_000
     await round()
-    assert.equal(asked, 2)
+    assert.strictEqual(asked, 2)
     monotonic += 500
     await round()
     monotonic += 500
-    assert.equal((await round()).state, 'stale_sign_in')
-    assert.equal(asked, 2)
+    assert.strictEqual((await round()).state, 'stale_sign_in')
+    assert.strictEqual(asked, 2)
     answer = 'ok'
     monotonic += 60_000
-    assert.equal((await round()).state, 'current')
-    assert.equal(asked, 3)
+    assert.strictEqual((await round()).state, 'current')
+    assert.strictEqual(asked, 3)
   })
 
   test('observing the default again does not hide a failed discovery', async (t) => {
@@ -494,10 +496,10 @@ describe('vm-catalog', () => {
     await worker.pass()
     await worker.idle()
     const read = async () => (await readModelCatalog(fixture.api.pool, fixture.config)).claude
-    assert.equal((await read()).failure, 'guest_outdated')
+    assert.strictEqual((await read()).failure, 'guest_outdated')
     // Provider status, on its own connection, reports the same signed-out default later.
     await observeDefault(pool, kind, signedOut, 2n)
-    assert.equal((await read()).failure, 'guest_outdated')
+    assert.strictEqual((await read()).failure, 'guest_outdated')
   })
 
   test('a failure the host route left on the scope is not shown over a VM list', async (t) => {
@@ -519,8 +521,8 @@ describe('vm-catalog', () => {
     const host = await beginCatalogRead(pool, fixture.config, kind, 'host', new Date())
     await recordCatalogFailure(pool, fixture.config, kind, 'unavailable', host, new Date())
     const shown = (await readModelCatalog(fixture.api.pool, fixture.config)).claude
-    assert.equal(shown.state, 'current')
-    assert.equal(shown.failure, null)
+    assert.strictEqual(shown.state, 'current')
+    assert.strictEqual(shown.failure, null)
   })
 
   test('the worker reads all selected methods even with a fresh list for a different version', async (t) => {
@@ -598,24 +600,24 @@ describe('vm-catalog', () => {
     await select(a, 1)
     const first = await start(a)
     await settleVersionRead(pool, first, { ...good, models: [model] })
-    assert.equal((await current()).state, 'current')
+    assert.strictEqual((await current()).state, 'current')
     const late = await start(a)
     await select(b, 2)
-    assert.equal((await current()).state, 'stale_sign_in')
+    assert.strictEqual((await current()).state, 'stale_sign_in')
     await settleVersionRead(pool, await start(b), { failure: 'timeout' })
-    assert.equal((await current()).failure, 'timeout')
+    assert.strictEqual((await current()).failure, 'timeout')
     assert.deepEqual((await current()).models, [model])
     await settleVersionRead(pool, await start(b), { failure: 'not_listed' })
     await settleVersionRead(pool, late, { failure: 'unavailable' })
-    assert.equal((await current()).state, 'not_listed')
-    assert.equal((await current()).builtin, true)
+    assert.strictEqual((await current()).state, 'not_listed')
+    assert.strictEqual((await current()).builtin, true)
     await settleVersionRead(pool, await start(b), {
       ...good,
       models: [{ ...model, id: 'claude-sonnet-5-5' }],
     })
     await settleVersionRead(pool, await start(b), { failure: 'timeout' })
-    assert.equal((await current()).models[0]?.id, 'claude-sonnet-5-5')
-    assert.equal((await current()).state, 'failed')
+    assert.strictEqual((await current()).models[0]?.id, 'claude-sonnet-5-5')
+    assert.strictEqual((await current()).state, 'failed')
   })
 
   test('worker startup clears stale version reading_since and null selection projects signed_out', async (t) => {
@@ -638,8 +640,8 @@ describe('vm-catalog', () => {
     // Observed default of null with no earlier list reads as signed_out.
     await observeDefault(pool, kind, { epoch: a, generation: 0, version_id: null }, 1n)
     const emptySignedOut = await read()
-    assert.equal(emptySignedOut.failure, 'signed_out')
-    assert.equal(emptySignedOut.builtin, true)
+    assert.strictEqual(emptySignedOut.failure, 'signed_out')
+    assert.strictEqual(emptySignedOut.builtin, true)
 
     // Store a fresh list for version a, then simulate a worker crash mid-re-read (reading_since set).
     await observeDefault(pool, kind, { epoch: a, generation: 1, version_id: a }, 2n)
@@ -651,7 +653,7 @@ describe('vm-catalog', () => {
       models: [model],
     })
     await beginVersionRead(pool, { ...kind, version_id: a }, new Date())
-    assert.equal((await read()).state, 'reading')
+    assert.strictEqual((await read()).state, 'reading')
 
     // A restarted worker clears stale reading_since before its first version pass.
     const worker = modelCatalogWorker({
@@ -670,13 +672,13 @@ describe('vm-catalog', () => {
     testCleanup(t).after(() => worker.close())
     await worker.pass()
     await worker.idle()
-    assert.equal((await read()).state, 'current')
+    assert.strictEqual((await read()).state, 'current')
 
     // Moving observed default to null preserves the earlier list while reporting signed_out.
     await observeDefault(pool, kind, { epoch: a, generation: 2, version_id: null }, 3n)
     const staleSignedOut = await read()
-    assert.equal(staleSignedOut.failure, 'signed_out')
-    assert.equal(staleSignedOut.state, 'stale_sign_in')
+    assert.strictEqual(staleSignedOut.failure, 'signed_out')
+    assert.strictEqual(staleSignedOut.state, 'stale_sign_in')
     assert.deepEqual(staleSignedOut.models, [model])
   })
 })

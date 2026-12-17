@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe, vi } from 'vitest'
+import { assert, expect, test, describe, vi } from 'vitest'
 import { testCleanup, type TestHooks } from '@invimport/test-kit'
-import assert from 'node:assert/strict'
 import { tmpdir } from 'node:os'
 import { existsSync } from 'node:fs'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
@@ -128,9 +127,9 @@ describe('agent-child-lifecycle', () => {
    */
   async function refusedWithoutWrite(send: () => Promise<void>, code: RegExp, log: string[]) {
     const before = writeCalls(log)
-    await assert.rejects(within(send()), code)
+    await expect(within(send())).rejects.toThrow(code)
     await delay(50)
-    assert.equal(writeCalls(log), before, log.join(', '))
+    assert.strictEqual(writeCalls(log), before, log.join(', '))
   }
 
   const inputOf = (child: AgentChild) =>
@@ -199,7 +198,7 @@ describe('agent-child-lifecycle', () => {
       () => (done = true),
     )
     await delay(ms)
-    assert.equal(done, false, `${what} settled early`)
+    assert.strictEqual(done, false, `${what} settled early`)
   }
 
   /** A temporary directory for release markers, removed after the test. */
@@ -287,7 +286,7 @@ describe('agent-child-lifecycle', () => {
       await release('late')
       assert.deepEqual(await readAll(child, 1), { frames: [{ late: true }], ended: 'end' })
       assert.ok(log.indexOf('line {"late":true}') > log.indexOf('exit'), log.join(', '))
-      assert.equal(child.killedForMemory, false)
+      assert.strictEqual(child.killedForMemory, false)
     } finally {
       await child.close()
     }
@@ -373,7 +372,7 @@ describe('agent-child-lifecycle', () => {
       assert.deepEqual(await finalAtClose(body, log, 17, release, first), {
         frame: { loggedIn: true },
       })
-      assert.equal(await within(body.next()), undefined)
+      assert.strictEqual(await within(body.next()), undefined)
     } finally {
       await body.close()
     }
@@ -461,7 +460,7 @@ describe('agent-child-lifecycle', () => {
         // Nothing is read until the refusal, so the queue holds every frame.
         await until(() => log.includes('ended early'), `the refusal of ${script}`)
         const { ended } = await readAll(child, 10)
-        assert.equal(ended, code, script)
+        assert.strictEqual(ended, code, script)
         if (refusal) {
           assert.ok(log.includes(refusal), `${script}: ${log.join(', ')}`)
         }
@@ -485,7 +484,7 @@ describe('agent-child-lifecycle', () => {
     )
     try {
       assert.deepEqual(await readAll(child, 0), { frames: [], ended: 'agent_process_unavailable' })
-      await assert.rejects(child.send({ type: 'user' }), /agent_process_unavailable/)
+      await expect(child.send({ type: 'user' })).rejects.toThrow(/agent_process_unavailable/)
     } finally {
       await child.close()
     }
@@ -504,12 +503,14 @@ describe('agent-child-lifecycle', () => {
     })
     const controller = new AbortController()
     controller.abort()
-    assert.throws(() => spawned('', { signal: controller.signal }), { name: 'AbortError' })
-    assert.equal(spawn.mock.calls.length, 0)
+    expect(() => spawned('', { signal: controller.signal })).toThrow(
+      expect.objectContaining({ name: 'AbortError' }),
+    )
+    assert.strictEqual(spawn.mock.calls.length, 0)
     // The control: the same turn not cancelled reaches the boundary once.
     const started = spawned('')
     await started.close()
-    assert.equal(spawn.mock.calls.length, 1)
+    assert.strictEqual(spawn.mock.calls.length, 1)
   })
 
   test('a turn cancelled before any output stays cancelled, and output after it is discarded', async (t) => {
@@ -553,8 +554,8 @@ describe('agent-child-lifecycle', () => {
       // No close: the 250 ms escalation after the failure kills the group on its own.
       await until(() => log.includes('exit'), 'the escalation kill')
       assert.deepEqual(groupKills, ['SIGTERM', 'SIGKILL'])
-      assert.equal(child.killedForMemory, false)
-      await assert.rejects(within(child.next()), /agent_cancelled/)
+      assert.strictEqual(child.killedForMemory, false)
+      await expect(within(child.next())).rejects.toThrow(/agent_cancelled/)
     } finally {
       vi.restoreAllMocks()
       await child.close()
@@ -590,7 +591,7 @@ describe('agent-child-lifecycle', () => {
       assert.deepEqual(groupKills, ['SIGTERM', 'SIGKILL'], 'killed more than once')
       vi.useRealTimers()
       await until(() => log.includes('exit'), 'the escalation kill')
-      await assert.rejects(within(child.next()), /agent_cancelled/)
+      await expect(within(child.next())).rejects.toThrow(/agent_cancelled/)
     } finally {
       vi.restoreAllMocks()
       vi.useRealTimers()
@@ -624,7 +625,7 @@ describe('agent-child-lifecycle', () => {
       ])
       // The first frame was queued, and the turn not yet failed, when the second line was recorded.
       assert.deepEqual(await within(inner!), { a: 1 })
-      await assert.rejects(within(child.next()), /agent_protocol_invalid/)
+      await expect(within(child.next())).rejects.toThrow(/agent_protocol_invalid/)
     } finally {
       await child.close()
     }
@@ -643,9 +644,9 @@ describe('agent-child-lifecycle', () => {
     )
     try {
       const { frames, ended } = await readAll(child, 20_000)
-      assert.equal(ended, 'end')
-      assert.equal(frames.length, 20_000)
-      assert.equal(log.filter((entry) => entry === 'line {}').length, 20_000)
+      assert.strictEqual(ended, 'end')
+      assert.strictEqual(frames.length, 20_000)
+      assert.strictEqual(log.filter((entry) => entry === 'line {}').length, 20_000)
       // At least one chunk carried thousands of lines, as a pipe delivers a single write.
       assert.ok(Math.max(...chunks) >= 16 * 1024, `chunks: ${chunks.join(', ')}`)
     } finally {
@@ -743,7 +744,7 @@ describe('agent-child-lifecycle', () => {
           // The stopped CLI's own exit reports another early end after these.
           assert.deepEqual(log.slice(0, each.log.length), each.log)
           assert.ok(!each.absent || !log.includes(each.absent), log.join(', '))
-          await assert.rejects(within(child.next()), each.code)
+          await expect(within(child.next())).rejects.toThrow(each.code)
         } finally {
           await child.close()
         }
@@ -871,7 +872,7 @@ describe('agent-child-lifecycle', () => {
             code === 0 ? output.clean : output.failed,
             `${output.name}, exit ${code}`,
           )
-          assert.equal(child.killedForMemory, false)
+          assert.strictEqual(child.killedForMemory, false)
         } finally {
           await child.close()
         }
@@ -927,7 +928,7 @@ describe('agent-child-lifecycle', () => {
       await within(child.close(), 5000)
       assert.ok(groupKills >= 4, `${groupKills} kills`)
       assert.ok(Date.now() - started < 2000)
-      assert.equal(groupThere(pid), false)
+      assert.strictEqual(groupThere(pid), false)
     } finally {
       vi.restoreAllMocks()
       await child.close()
@@ -943,13 +944,13 @@ describe('agent-child-lifecycle', () => {
         target < 0 ? true : kill(target, signal),
       )
       const started = Date.now()
-      await assert.rejects(within(child.close(), 5000), ResearchReapPendingError)
+      await expect(within(child.close(), 5000)).rejects.toThrow(ResearchReapPendingError)
       assert.ok(Date.now() - started >= 2000, `${Date.now() - started} ms`)
     } finally {
       vi.restoreAllMocks()
       await child.close()
     }
-    assert.equal(groupThere(pid), false)
+    assert.strictEqual(groupThere(pid), false)
   })
 
   test('a send after the output has closed, and after close, is refused without a write', async () => {
@@ -963,7 +964,7 @@ describe('agent-child-lifecycle', () => {
       await child.close()
     }
     await refusedWithoutWrite(() => child.send({ type: 'user' }), /agent_input_closed/, log)
-    assert.equal(writeCalls(log), 0, log.join(', '))
+    assert.strictEqual(writeCalls(log), 0, log.join(', '))
   })
 
   // TODAY'S REFUSED WRITE: task 5 changes the next two cases for the Claude adapter's operator
@@ -996,7 +997,7 @@ describe('agent-child-lifecycle', () => {
     } finally {
       await child.close()
     }
-    await assert.rejects(child.next(), /agent_input_closed/)
+    await expect(child.next()).rejects.toThrow(/agent_input_closed/)
   })
 
   test('today a write refused by a CLI that fails keeps the closed input, not the process failure', async (t) => {
@@ -1023,8 +1024,8 @@ describe('agent-child-lifecycle', () => {
     } finally {
       await child.close()
     }
-    assert.equal(child.killedForMemory, false)
-    await assert.rejects(child.next(), /agent_input_closed/)
+    assert.strictEqual(child.killedForMemory, false)
+    await expect(child.next()).rejects.toThrow(/agent_input_closed/)
   })
 
   test('a write refused by a CLI the kernel then kills for memory reports the memory exit at close', async (t) => {
@@ -1051,13 +1052,13 @@ describe('agent-child-lifecycle', () => {
       )
       await until(() => log.includes('exit'), 'the exit')
       assertRefusedInFlight(log)
-      assert.equal(child.killedForMemory, true)
+      assert.strictEqual(child.killedForMemory, true)
       // Between the exit and the held close the refusal stands.
-      await assert.rejects(within(child.next()), /agent_input_closed/)
+      await expect(within(child.next())).rejects.toThrow(/agent_input_closed/)
       assert.ok(!log.includes('close'), log.join(', '))
       await release('close')
       await until(() => log.includes('close'), 'the close')
-      await assert.rejects(within(child.next()), /agent_memory_exhausted/)
+      await expect(within(child.next())).rejects.toThrow(/agent_memory_exhausted/)
     } finally {
       vi.restoreAllMocks()
       await child.close()
@@ -1074,7 +1075,7 @@ describe('agent-child-lifecycle', () => {
     )
     try {
       await until(() => log.includes('exit'), 'the exit')
-      await assert.rejects(within(child.send({ type: 'user' })), /agent_input_closed/)
+      await expect(within(child.send({ type: 'user' }))).rejects.toThrow(/agent_input_closed/)
       // The contrast to the refusals without a write: here the write is called, then refused.
       const call = log.indexOf('write call')
       assert.ok(call !== -1 && call < log.indexOf('write ERR_STREAM_DESTROYED'), log.join(', '))
@@ -1154,7 +1155,7 @@ describe('agent-child-lifecycle', () => {
       clock.set(clock.now + 1000)
       assert.deepEqual(await within(child.next()), { ready: true })
       assert.deepEqual(await within(child.next()), { last: true })
-      await assert.rejects(within(child.next(), 500), /agent_memory_exhausted/)
+      await expect(within(child.next(), 500)).rejects.toThrow(/agent_memory_exhausted/)
     } finally {
       vi.restoreAllMocks()
       vi.useRealTimers()
@@ -1179,7 +1180,7 @@ describe('agent-child-lifecycle', () => {
       await release('late')
       await until(() => log.includes('discarded 9'), 'the late output')
       assert.deepEqual(await within(child.next()), { ready: true })
-      await assert.rejects(within(child.next(), 500), /agent_memory_exhausted/)
+      await expect(within(child.next(), 500)).rejects.toThrow(/agent_memory_exhausted/)
     } finally {
       vi.restoreAllMocks()
       vi.useRealTimers()
@@ -1209,7 +1210,7 @@ describe('agent-child-lifecycle', () => {
       await release('late')
       await until(() => refused() === bytes, 'the late error output')
       assert.deepEqual(await within(child.next()), { ready: true })
-      await assert.rejects(within(child.next(), 500), /agent_memory_exhausted/)
+      await expect(within(child.next(), 500)).rejects.toThrow(/agent_memory_exhausted/)
     } finally {
       vi.restoreAllMocks()
       vi.useRealTimers()
@@ -1258,10 +1259,10 @@ describe('agent-child-lifecycle', () => {
       // The 200 ms timer fires a millisecond short of the deadline: the read keeps waiting.
       clock.set(exit + 199)
       vi.advanceTimersByTime(200)
-      assert.equal(await settled(pending), false)
+      assert.strictEqual(await settled(pending), false)
       clock.set(exit + 200)
       vi.advanceTimersByTime(1)
-      await assert.rejects(within(pending, 500), /agent_memory_exhausted/)
+      await expect(within(pending, 500)).rejects.toThrow(/agent_memory_exhausted/)
     } finally {
       vi.restoreAllMocks()
       vi.useRealTimers()
@@ -1330,13 +1331,13 @@ describe('agent-child-lifecycle', () => {
       await until(() => log.includes('line {"queued":true}'), 'the queued frame')
       controller.abort()
       await until(() => child.exited, 'the exit')
-      assert.equal(child.killedForMemory, true)
+      assert.strictEqual(child.killedForMemory, true)
       assert.deepEqual(await readAll(child, 0), { frames: [], ended: 'agent_cancelled' })
       await refusedWithoutWrite(() => child.send({ type: 'user' }), /agent_cancelled/, log)
     } finally {
       await child.close()
     }
-    await assert.rejects(child.next(), /agent_cancelled/)
+    await expect(child.next()).rejects.toThrow(/agent_cancelled/)
   })
 
   test("a cancellation or a refused output during a memory exit's drain wins over the memory exit", async (t) => {

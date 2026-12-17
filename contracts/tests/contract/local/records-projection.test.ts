@@ -1,5 +1,4 @@
-import { test } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test } from 'vitest'
 import {
   projectRecords,
   validate,
@@ -164,8 +163,8 @@ const of = (records: BatchRecordDto[], type: BatchRecordDto['type']) =>
 test('records come from capture state and validate against the contract', () => {
   const result = projectRecords({ capture, processing: undefined, lotGroups: null })
   validate('BatchRecords', result)
-  assert.equal(result.batch_id, id(1))
-  assert.equal(result.revision, '7')
+  assert.strictEqual(result.batch_id, id(1))
+  assert.strictEqual(result.revision, '7')
 
   assert.deepEqual(
     of(result.records, 'part').map((record) => [record.label, record.state, record.lot_ids]),
@@ -177,12 +176,12 @@ test('records come from capture state and validate against the contract', () => 
     ],
   )
   const undecided = of(result.records, 'part')[2]
-  assert.equal(undecided.decision?.code, 'part_choice_required')
-  assert.equal(undecided.target, null)
+  assert.strictEqual(undecided.decision?.code, 'part_choice_required')
+  assert.strictEqual(undecided.target, null)
 
   const [category] = of(result.records, 'category')
-  assert.equal(category.state, 'exists')
-  assert.equal(category.label, 'Resistors')
+  assert.strictEqual(category.state, 'exists')
+  assert.strictEqual(category.label, 'Resistors')
   assert.deepEqual(category.part_ids, [partA, partB])
 
   assert.deepEqual(
@@ -240,7 +239,7 @@ test('stock items and locations follow active lots; a lot with no location needs
       ['No location', 'choose', [id(102)]],
     ],
   )
-  assert.equal(of(result.records, 'location')[1].decision?.code, 'location_required')
+  assert.strictEqual(of(result.records, 'location')[1].decision?.code, 'location_required')
 })
 
 test('an excluded lot has no records; a Part only it used is left out too', () => {
@@ -258,19 +257,19 @@ test('an excluded lot has no records; a Part only it used is left out too', () =
     ['Lot 1', 'Lot 4', 'Lot 5'],
   )
   // Part B's only lot is excluded, so neither it nor its own records are listed.
-  assert.equal(
+  assert.strictEqual(
     result.records.some(
       (record) => record.part_ids.includes(partB) && record.part_ids.length === 1,
     ),
     false,
   )
-  assert.equal(
+  assert.strictEqual(
     result.records.some((record) => record.key === `part:${partB}`),
     false,
   )
   // Part A keeps Lot 1 alone.
   const partLots = of(result.records, 'part').map((record) => record.lot_ids)
-  assert.equal(
+  assert.strictEqual(
     partLots.some((lots) => lots.includes(id(103))),
     false,
   )
@@ -341,8 +340,8 @@ test('a new default location whose parent is no longer observed needs a decision
   } as unknown as CaptureSnapshotDto
   const result = projectRecords({ capture: withDraft, processing: undefined, lotGroups: null })
   const draft = of(result.records, 'location').find((record) => record.label === 'Shelf B')
-  assert.equal(draft?.state, 'choose')
-  assert.equal(draft?.decision?.code, 'location_draft_parent_invalid')
+  assert.strictEqual(draft?.state, 'choose')
+  assert.strictEqual(draft?.decision?.code, 'location_draft_parent_invalid')
   assert.deepEqual(
     result.counts.find((item) => item.type === 'location'),
     { type: 'location', new: 0, existing: 1, decide: 1 },
@@ -358,9 +357,9 @@ test('a stock item with no exact quantity needs a decision', () => {
   } as unknown as CaptureSnapshotDto
   const result = projectRecords({ capture: unsetQuantity, processing: undefined, lotGroups: null })
   const item = of(result.records, 'stock_item').find((record) => record.label === 'Lot 2')
-  assert.equal(item?.state, 'choose')
-  assert.equal(item?.decision?.code, 'quantity_required')
-  assert.equal(of(result.records, 'stock_item')[0].state, 'new')
+  assert.strictEqual(item?.state, 'choose')
+  assert.strictEqual(item?.decision?.code, 'quantity_required')
+  assert.strictEqual(of(result.records, 'stock_item')[0].state, 'new')
 })
 
 test('a lot with no Part needs one, ahead of its quantity', () => {
@@ -372,8 +371,8 @@ test('a lot with no Part needs one, ahead of its quantity', () => {
   } as unknown as CaptureSnapshotDto
   const result = projectRecords({ capture: noPart, processing: undefined, lotGroups: null })
   const item = of(result.records, 'stock_item').find((record) => record.label === 'Lot 2')
-  assert.equal(item?.state, 'choose')
-  assert.equal(item?.decision?.code, 'part_choice_required')
+  assert.strictEqual(item?.state, 'choose')
+  assert.strictEqual(item?.decision?.code, 'part_choice_required')
 })
 
 test('locations waiting on evidence groups are a decision with a reason', () => {
@@ -385,8 +384,8 @@ test('locations waiting on evidence groups are a decision with a reason', () => 
   const waiting = of(result.records, 'location').find(
     (record) => record.key === 'location:unavailable',
   )
-  assert.equal(waiting?.state, 'choose')
-  assert.equal(waiting?.decision?.code, 'location_groups_unavailable')
+  assert.strictEqual(waiting?.state, 'choose')
+  assert.strictEqual(waiting?.decision?.code, 'location_groups_unavailable')
 })
 
 test('an AI lot taking the batch quantity shows its estimate and needs it accepted', () => {
@@ -401,8 +400,8 @@ test('an AI lot taking the batch quantity shows its estimate and needs it accept
   } as unknown as CaptureSnapshotDto
   const result = projectRecords({ capture: estimated, processing: undefined, lotGroups: null })
   const item = of(result.records, 'stock_item').find((record) => record.label === 'Lot 2')
-  assert.equal(item?.state, 'choose')
-  assert.equal(item?.decision?.code, 'quantity_required')
+  assert.strictEqual(item?.state, 'choose')
+  assert.strictEqual(item?.decision?.code, 'quantity_required')
   assert.deepEqual(item?.fields, [
     { name: 'quantity', value: '12', origin: { kind: 'estimate', step: 'examine' } },
   ])
@@ -419,7 +418,7 @@ test('an AI lot with no estimate asks for an exact quantity, not to accept one',
   } as unknown as CaptureSnapshotDto
   const result = projectRecords({ capture: unestimated, processing: undefined, lotGroups: null })
   const item = of(result.records, 'stock_item').find((record) => record.label === 'Lot 2')
-  assert.equal(item?.decision?.detail, 'Set an exact quantity for this lot.')
+  assert.strictEqual(item?.decision?.detail, 'Set an exact quantity for this lot.')
   assert.deepEqual(item?.fields, [{ name: 'quantity', value: null, origin: { kind: 'operator' } }])
 })
 
@@ -432,7 +431,7 @@ test('a lot whose Part is missing names no Part', () => {
   } as unknown as CaptureSnapshotDto
   const result = projectRecords({ capture: missing, processing: undefined, lotGroups: null })
   const item = of(result.records, 'stock_item').find((record) => record.label === 'Lot 2')
-  assert.equal(item?.decision?.code, 'part_choice_required')
+  assert.strictEqual(item?.decision?.code, 'part_choice_required')
   assert.deepEqual(item?.part_ids, [])
 })
 
@@ -500,7 +499,7 @@ test('a Part whose choice was cleared needs a decision', () => {
     processing: undefined,
     lotGroups: null,
   })
-  assert.equal(result.records.find((record) => record.type === 'part')?.state, 'choose')
+  assert.strictEqual(result.records.find((record) => record.type === 'part')?.state, 'choose')
 })
 
 test('a field shows the step of any proposal it still matches, whatever their order', () => {
@@ -523,8 +522,8 @@ test('a field shows the step of any proposal it still matches, whatever their or
     lotGroups: null,
   })
   const part = of(result.records, 'part')[0]
-  assert.equal(part.fields.find((field) => field.name === 'tags')?.origin.kind, 'step')
-  assert.equal(part.fields.find((field) => field.name === 'category')?.origin.kind, 'step')
+  assert.strictEqual(part.fields.find((field) => field.name === 'tags')?.origin.kind, 'step')
+  assert.strictEqual(part.fields.find((field) => field.name === 'category')?.origin.kind, 'step')
 })
 
 test('a batch at the subject limit with every Part full stays within the contract', () => {
@@ -555,7 +554,7 @@ test('a batch at the subject limit with every Part full stays within the contrac
     processing: undefined,
     lotGroups: null,
   })
-  assert.equal(result.records.length, 10200)
+  assert.strictEqual(result.records.length, 10200)
   validate('BatchRecords', result)
 })
 
@@ -570,7 +569,7 @@ test('a stock item that takes the batch quantity shows it', () => {
     lotGroups: null,
   })
   const stock = result.records.find((record) => record.type === 'stock_item')!
-  assert.equal(stock.fields.find((field) => field.name === 'quantity')?.value, '10')
+  assert.strictEqual(stock.fields.find((field) => field.name === 'quantity')?.value, '10')
 })
 
 test('a Part’s field also shows the step when a proposal about one of its lots matches', () => {
@@ -670,9 +669,9 @@ test('a proposed new manufacturer is a decision, with a likely existing match by
   })
   validate('BatchRecords', result)
   const gct = of(result.records, 'company').find((record) => record.proposed?.name === 'GCT')
-  assert.equal(gct?.key, `company:proposed:manufacturer:${partB}`)
-  assert.equal(gct?.state, 'choose')
-  assert.equal(gct?.decision?.code, 'company_proposed_new')
+  assert.strictEqual(gct?.key, `company:proposed:manufacturer:${partB}`)
+  assert.strictEqual(gct?.state, 'choose')
+  assert.strictEqual(gct?.decision?.code, 'company_proposed_new')
   assert.deepEqual(gct?.part_ids, [partB])
   assert.deepEqual(gct?.proposed, {
     role: 'manufacturer',
@@ -690,7 +689,7 @@ test('a proposed new manufacturer is a decision, with a likely existing match by
       why: 'Its initials are GCT',
     },
   })
-  assert.equal(result.counts.find((count) => count.type === 'company')?.decide, 1)
+  assert.strictEqual(result.counts.find((count) => count.type === 'company')?.decide, 1)
 })
 
 test('a proposed new company has no likely match without a rule that finds one', () => {
@@ -705,7 +704,7 @@ test('a proposed new company has no likely match without a rule that finds one',
     }),
     lotGroups: null,
   })
-  assert.equal(
+  assert.strictEqual(
     of(result.records, 'company').find((record) => record.proposed?.name === 'Acme Reels')?.proposed
       ?.likely,
     null,
@@ -724,7 +723,7 @@ test('a role the Part already has is not asked about again', () => {
     }),
     lotGroups: null,
   })
-  assert.equal(
+  assert.strictEqual(
     of(result.records, 'company').some((record) => record.proposed?.name === 'GCT'),
     false,
   )
@@ -786,7 +785,7 @@ test('values the executor cannot create are listed on the Part as not supported 
       nearest: 'Record the price in InvenTree after approval.',
     },
   ])
-  assert.equal(
+  assert.strictEqual(
     of(result.records, 'part').find((record) => record.key === `part:${partA}`)?.unsupported,
     undefined,
   )
@@ -824,7 +823,7 @@ test('every value the shared assessment cannot apply is listed, never dropped', 
   })
   validate('BatchRecords', result)
   // Part D is matched in InvenTree, so the new manufacturer is listed rather than decided.
-  assert.equal(
+  assert.strictEqual(
     of(result.records, 'company').some((record) => record.proposed?.name === 'GCT'),
     false,
   )
@@ -893,7 +892,7 @@ test('a Part already matched in InvenTree, or still unset, gets no company decis
       }),
       lotGroups: null,
     })
-    assert.equal(
+    assert.strictEqual(
       of(result.records, 'company').some((record) => record.proposed?.name === 'GCT'),
       false,
     )
@@ -933,10 +932,10 @@ test('names keep their identity in any script, and an empty match is no match', 
       }).records,
       'company',
     ).find((record) => record.proposed)?.proposed?.likely?.label ?? null
-  assert.equal(likely('村田製作所'), '村田製作所')
-  assert.equal(likely('東芝'), null)
-  assert.equal(likely('ADI'), null)
-  assert.equal(likely('Murata'), 'Murata Manufacturing')
+  assert.strictEqual(likely('村田製作所'), '村田製作所')
+  assert.strictEqual(likely('東芝'), null)
+  assert.strictEqual(likely('ADI'), null)
+  assert.strictEqual(likely('Murata'), 'Murata Manufacturing')
 })
 
 test('a current proposal wins over a superseded one', () => {
@@ -1008,7 +1007,7 @@ test('a superseded catalogue no longer counts once a current job has proposed', 
     } as unknown as ProcessingSnapshotDto,
     lotGroups: null,
   })
-  assert.equal(
+  assert.strictEqual(
     of(result.records, 'company').some((record) => record.proposed),
     false,
   )
@@ -1052,7 +1051,7 @@ test('a stale catalogue gives way to the current one from the same job', () => {
     ],
   } as unknown as ProcessingSnapshotDto
   const result = projectRecords({ capture: withGct, processing, lotGroups: null })
-  assert.equal(
+  assert.strictEqual(
     of(result.records, 'company').some((record) => record.proposed?.name === 'GCT'),
     false,
   )
@@ -1121,7 +1120,7 @@ test('a record that already exists in the target names the record it maps to', (
     pk: ref(913, 'location').pk,
   })
   // A Part the batch creates is not in the target yet.
-  assert.equal(mapped(`part:${partA}`), undefined)
+  assert.strictEqual(mapped(`part:${partA}`), undefined)
 })
 
 test('existing values come back per mapped record, or say why they could not be read', () => {
@@ -1231,7 +1230,7 @@ test('a parameter keeps the values it was not given and why, and a Part names th
     { template_pk: '202', name: 'Power', reason: 'Not in the datasheet pages read.' },
   ])
   // A Part whose proposal names no missing template carries none.
-  assert.equal(
+  assert.strictEqual(
     result.records.find((record) => record.key === `part:${partB}`)?.required_missing,
     undefined,
   )
@@ -1255,7 +1254,7 @@ test('a Part names at most 32 missing templates, however many its proposals list
   })
   validate('BatchRecords', result)
   const part = result.records.find((record) => record.key === `part:${partA}`)
-  assert.equal(part?.required_missing?.length, 32)
+  assert.strictEqual(part?.required_missing?.length, 32)
 })
 
 test("a proposal may keep a value's alternatives and the templates its category still needs", () => {
@@ -1338,8 +1337,8 @@ test('a new Part says which existing Part it did not reuse and why its category 
   // Without either, the Part carries neither.
   const plain = projectRecords({ capture, processing, lotGroups: null })
   const bare = plain.records.find((record) => record.key === `part:${partA}`)
-  assert.equal(bare?.reuse, undefined)
-  assert.equal(bare?.category_reason, undefined)
+  assert.strictEqual(bare?.reuse, undefined)
+  assert.strictEqual(bare?.category_reason, undefined)
 })
 
 test('a category the Part has moved away from gives no reasoning for the one it has now', () => {
@@ -1357,7 +1356,7 @@ test('a category the Part has moved away from gives no reasoning for the one it 
     processing: said as unknown as ProcessingSnapshotDto,
     lotGroups: null,
   })
-  assert.equal(
+  assert.strictEqual(
     result.records.find((record) => record.key === `part:${partA}`)?.category_reason,
     undefined,
   )
@@ -1406,10 +1405,10 @@ test('with catalogue creation, a Part being created offers new records as drafts
       template: ref(903, 'parameter_template'),
     },
   ])
-  assert.equal(part?.unsupported, undefined)
+  assert.strictEqual(part?.unsupported, undefined)
   const gct = of(result.records, 'company').find((record) => record.proposed?.name === 'GCT')
-  assert.equal(gct?.proposed?.can_create, true)
-  assert.equal(
+  assert.strictEqual(gct?.proposed?.can_create, true)
+  assert.strictEqual(
     gct?.decision?.detail,
     'Use an existing company, pick another, or create GCT as a new manufacturer.',
   )
@@ -1428,8 +1427,8 @@ test('without catalogue creation, a new manufacturer decision says this deployme
     lotGroups: null,
   })
   const gct = of(result.records, 'company').find((record) => record.proposed?.name === 'GCT')
-  assert.equal(gct?.proposed?.can_create, undefined)
-  assert.equal(
+  assert.strictEqual(gct?.proposed?.can_create, undefined)
+  assert.strictEqual(
     gct?.decision?.detail,
     'This deployment can’t create manufacturers: that needs the fifth effects version, which isn’t provisioned yet. Use an existing company or pick another.',
   )
@@ -1520,11 +1519,14 @@ test('every draft is a new record, named as new, and says this deployment doesn�
       ],
     ],
   )
-  assert.equal(byKey.get(`category:draft:${id(950)}`)?.catalogue_unapplied, true)
+  assert.strictEqual(byKey.get(`category:draft:${id(950)}`)?.catalogue_unapplied, true)
   const part = byKey.get(`part:${partB}`)!
-  assert.equal(part.fields?.find((field) => field.name === 'category')?.value, 'Thin film (new)')
+  assert.strictEqual(
+    part.fields?.find((field) => field.name === 'category')?.value,
+    'Thin film (new)',
+  )
   // Without catalogue creation the proposal's new category stays listed as unsupported.
-  assert.equal(
+  assert.strictEqual(
     part.unsupported?.some((item) => item.field === 'category'),
     true,
   )
@@ -1534,7 +1536,7 @@ test('every draft is a new record, named as new, and says this deployment doesn�
     part_subject_id: partB,
     template_draft_id: id(951),
   })
-  assert.equal(parameter?.label, 'Tolerance (new): 1%')
+  assert.strictEqual(parameter?.label, 'Tolerance (new): 1%')
 })
 
 test('with catalogue creation, a value the Part already takes from a draft is not offered again', () => {
@@ -1548,9 +1550,9 @@ test('with catalogue creation, a value the Part already takes from a draft is no
     catalogueCreation: true,
   })
   const part = of(result.records, 'part').find((record) => record.key === `part:${partB}`)
-  assert.equal(part?.draft_offers, undefined)
-  assert.equal(part?.unsupported, undefined)
-  assert.equal(
+  assert.strictEqual(part?.draft_offers, undefined)
+  assert.strictEqual(part?.unsupported, undefined)
+  assert.strictEqual(
     result.records.find((record) => record.key === `category:draft:${id(950)}`)
       ?.catalogue_unapplied,
     undefined,

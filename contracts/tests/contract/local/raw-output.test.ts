@@ -1,5 +1,4 @@
-import { test } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test } from 'vitest'
 import {
   assertRawOutputCapture,
   conforms,
@@ -62,7 +61,12 @@ for (const [stream, limit] of [
       ['\u0001', 6],
     ] as const) {
       const fits = Math.floor(limit / size)
-      assert.doesNotThrow(() => assertRawOutputCapture(filled(stream, unit, fits)), `${unit} fits`)
+      assert.doesNotThrow(
+        () => assertRawOutputCapture(filled(stream, unit, fits)),
+        undefined,
+        undefined,
+        `${unit} fits`,
+      )
       assert.throws(
         () => assertRawOutputCapture(filled(stream, unit, fits + 1)),
         /invalid_raw_output/,
@@ -119,9 +123,9 @@ test('a turn list carries metadata and availability, never text', () => {
   }
   assert.ok(conforms('RawOutputTurnList', list))
   const withText = { ...list, turns: [{ ...available, stdout: 'printed' }] }
-  assert.equal(conforms('RawOutputTurnList', withText), false)
+  assert.strictEqual(conforms('RawOutputTurnList', withText), false)
   const unavailableWithMeta = { ...list, turns: [{ turn: '1', available: false, meta }] }
-  assert.equal(conforms('RawOutputTurnList', unavailableWithMeta), false)
+  assert.strictEqual(conforms('RawOutputTurnList', unavailableWithMeta), false)
 })
 
 test('a turn list holds at most the newest 50 turns, numbered from 1', () => {
@@ -129,17 +133,17 @@ test('a turn list holds at most the newest 50 turns, numbered from 1', () => {
     turn: String(index + 1),
     available: false,
   }))
-  assert.equal(conforms('RawOutputTurnList', { turn_count: '51', turns }), false)
+  assert.strictEqual(conforms('RawOutputTurnList', { turn_count: '51', turns }), false)
   assert.ok(conforms('RawOutputTurnList', { turn_count: '51', turns: turns.slice(1) }))
   const zero = { turn_count: '1', turns: [{ turn: '0', available: false }] }
-  assert.equal(conforms('RawOutputTurnList', zero), false)
+  assert.strictEqual(conforms('RawOutputTurnList', zero), false)
   assert.ok(conforms('RawOutputTurnList', { turn_count: '0', turns: [] }))
 })
 
 test("a turn read is either unavailable or the turn's text with its metadata", () => {
   assert.ok(conforms('RawOutputTurn', { turn: '1', available: false }))
   assert.ok(conforms('RawOutputTurn', { ...available, stdout: 'printed', stderr: '' }))
-  assert.equal(conforms('RawOutputTurn', available), false)
+  assert.strictEqual(conforms('RawOutputTurn', available), false)
   const capture = { stdout: 'printed', stderr: '' }
-  assert.equal(conforms('RawOutputTurn', { ...available, ...capture, extra: 1 }), false)
+  assert.strictEqual(conforms('RawOutputTurn', { ...available, ...capture, extra: 1 }), false)
 })

@@ -1,5 +1,4 @@
-import { test } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test } from 'vitest'
 import { validate } from '../../../src/index.ts'
 import { attentionClient } from '../../../src/client.ts'
 
@@ -110,7 +109,12 @@ test('batch attention says whether the batch is paused and counts its live lots 
   })
   for (const field of ['lots', 'paused'] as const) {
     const { [field]: _omitted, ...without } = attention.processing
-    assert.throws(() => validate('BatchAttention', { ...attention, processing: without }), field)
+    assert.throws(
+      () => validate('BatchAttention', { ...attention, processing: without }),
+      undefined,
+      undefined,
+      field,
+    )
   }
   for (const field of ['waiting', 'queued', 'ready_lots'] as const) {
     const { [field]: _omitted, ...without } = none
@@ -120,6 +124,8 @@ test('batch attention says whether the batch is paused and counts its live lots 
           ...attention,
           processing: { ...attention.processing, steps: { ...noSteps, images: without } },
         }),
+      undefined,
+      undefined,
       field,
     )
   }

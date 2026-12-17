@@ -1,8 +1,7 @@
 import { systemClock } from '#/time/clock.ts'
 import { useSystemClock, withClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
+import { assert, expect, test, describe } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
-import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -252,7 +251,7 @@ exec sleep 600
       // The token is the new default version, which turns mount.
       const chosen = (await versions.list()).default
       assert.ok(chosen)
-      assert.equal(await readFile(join(versions.path(chosen), 'secret'), 'utf8'), token)
+      assert.strictEqual(await readFile(join(versions.path(chosen), 'secret'), 'utf8'), token)
     },
   )
 
@@ -308,16 +307,16 @@ exec sleep 600
       await frames.send({
         provider: { providerSessionId: 'fixture-session', actualModel: 'haiku' },
       })
-      assert.equal((await frames.read()).ok, true)
+      assert.strictEqual((await frames.read()).ok, true)
       await frames.send({
         failure: 'agent_login_required',
         provider_error: { kind: 'authentication_failed', result: null, http_status: 401 },
       })
       // Login required waits for the operator; its diagnostic keeps the provider's refusal.
-      assert.equal(await session, 'waiting_for_login')
+      assert.strictEqual(await session, 'waiting_for_login')
       const lines = await lastSignInFailures(fixture.api.pool, fixture.config)
-      assert.equal(lines.claude?.attempt_id, attempt)
-      assert.equal(lines.codex, null)
+      assert.strictEqual(lines.claude?.attempt_id, attempt)
+      assert.strictEqual(lines.codex, null)
     },
   )
 
@@ -386,10 +385,10 @@ exec sleep 600
           await delay(1000)
         }
       }
-      assert.equal(state, 'not_saved')
-      assert.equal(exited, false)
+      assert.strictEqual(state, 'not_saved')
+      assert.strictEqual(exited, false)
       const stubborn = Number(await readFile(join(sockets, 'stubborn.pid'), 'utf8'))
-      assert.throws(() => process.kill(stubborn, 0), { code: 'ESRCH' })
+      expect(() => process.kill(stubborn, 0)).toThrow(expect.objectContaining({ code: 'ESRCH' }))
     },
   )
 
@@ -518,7 +517,7 @@ exec sleep 600
         '-e',
         ECHO_SERVICE,
       ])
-      assert.equal(started.code, 0, started.stderr)
+      assert.strictEqual(started.code, 0, started.stderr)
       testCleanup(t).after(() => docker(['rm', '-f', name]))
       for (let i = 0; i < 50; i++) {
         if ((await docker(['logs', name])).stdout.includes('listening')) {
@@ -529,8 +528,8 @@ exec sleep 600
 
       // The relay's pump, run in the service's container, reaches it.
       const relayed = await docker(['exec', '-i', name, 'node', '-e', pump, socketPath], 'ping')
-      assert.equal(relayed.stderr.trim(), 'ready')
-      assert.equal(relayed.stdout, 'echo:ping')
+      assert.strictEqual(relayed.stderr.trim(), 'ready')
+      assert.strictEqual(relayed.stdout, 'echo:ping')
 
       // Another container on the same engine, and this host, have no such socket.
       const other = await docker([
@@ -544,7 +543,7 @@ exec sleep 600
         PROBE,
         socketPath,
       ])
-      assert.equal(other.stdout.trim(), 'refused ENOENT')
+      assert.strictEqual(other.stdout.trim(), 'refused ENOENT')
       const host = await new Promise<string>((resolve) => {
         const socket = connectNet(socketPath)
         socket.once('connect', () => {
@@ -553,7 +552,7 @@ exec sleep 600
         })
         socket.once('error', (error: NodeJS.ErrnoException) => resolve('refused ' + error.code))
       })
-      assert.equal(host, 'refused ENOENT')
+      assert.strictEqual(host, 'refused ENOENT')
     },
   )
 })

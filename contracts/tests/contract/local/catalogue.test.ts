@@ -1,5 +1,4 @@
-import assert from 'node:assert/strict'
-import { test, vi } from 'vitest'
+import { assert, expect, test, vi } from 'vitest'
 import { catalogueClient } from '../../../generated/client.ts'
 
 const batch = '10000000-0000-4000-8000-000000000001'
@@ -55,11 +54,10 @@ async function abortOpenSearch(abort: AbortController, signal?: AbortSignal) {
       }
     })
   })
-  await assert.rejects(
-    client.search(batch, 'location', 'Drawer 4', signal),
-    (error) => error === reason,
+  await expect(client.search(batch, 'location', 'Drawer 4', signal)).rejects.toSatisfy(
+    (value) => ((error) => error === reason)(value) === true,
   )
-  assert.equal(sends, 1)
+  assert.strictEqual(sends, 1)
 }
 
 /** Runs `body` as a browser without `AbortSignal.any` would, then restores it. */
@@ -82,7 +80,7 @@ test('aborting a catalogue search ends its request with the caller’s reason, o
 
 test('without AbortSignal.any a caller’s abort still ends the request', async () => {
   await withoutAbortSignalAny(async () => {
-    assert.equal(typeof AbortSignal.any, 'undefined')
+    assert.strictEqual(typeof AbortSignal.any, 'undefined')
     const caller = new AbortController()
     await abortOpenSearch(caller, caller.signal)
   })
@@ -103,7 +101,7 @@ test('catalogue client fails closed on unexpected fields, numeric PKs and over-l
   ]
   for (const body of invalid) {
     const client = catalogueClient('http://127.0.0.1:4310', 'csrf', async () => json(body))
-    await assert.rejects(client.search(batch, 'location', 'Drawer 4'))
+    await expect(client.search(batch, 'location', 'Drawer 4')).rejects.toThrow()
   }
   const candidates = catalogueClient('http://127.0.0.1:4310', 'csrf', async () =>
     json({
@@ -115,5 +113,5 @@ test('catalogue client fails closed on unexpected fields, numeric PKs and over-l
       coverage: { loaded: 1, total: 1, truncated: false },
     }),
   )
-  assert.equal((await candidates.candidates(batch, 'supplier')).candidates[0].name, 'Mouser')
+  assert.strictEqual((await candidates.candidates(batch, 'supplier')).candidates[0].name, 'Mouser')
 })

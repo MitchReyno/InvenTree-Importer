@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, type TestContext, describe } from 'vitest'
+import { assert, expect, test, type TestContext, describe } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
-import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -90,13 +89,13 @@ describe('raw-output-reads', () => {
 
   async function list(fixture: Fixture, attempt: string) {
     const read = await fixture.http(`/agent-sessions/${attempt}/raw-output`)
-    assert.equal(read.status, 200)
+    assert.strictEqual(read.status, 200)
     return read.value as RawOutputTurnListDto
   }
 
   async function turn(fixture: Fixture, attempt: string, number: string) {
     const read = await fixture.http(`/agent-sessions/${attempt}/raw-output/${number}`)
-    assert.equal(read.status, 200)
+    assert.strictEqual(read.status, 200)
     return read.value as RawOutputTurnDto
   }
 
@@ -108,8 +107,8 @@ describe('raw-output-reads', () => {
 
     const read = await list(fixture, attempt)
 
-    assert.equal(read.turn_count, '3')
-    assert.equal(read.failure_turn, undefined)
+    assert.strictEqual(read.turn_count, '3')
+    assert.strictEqual(read.failure_turn, undefined)
     assert.deepEqual(
       read.turns.map((item) => [item.turn, item.available]),
       [
@@ -121,10 +120,10 @@ describe('raw-output-reads', () => {
     const newest = read.turns[0]
     assert.ok(newest.available)
     assert.deepEqual(newest.meta, META)
-    assert.equal(newest.provider, 'claude')
-    assert.equal(newest.settled_state, 'failed')
+    assert.strictEqual(newest.provider, 'claude')
+    assert.strictEqual(newest.settled_state, 'failed')
     assert.ok(!Number.isNaN(Date.parse(newest.captured_at)))
-    assert.equal(JSON.stringify(read).includes('stdout 3'), false)
+    assert.strictEqual(JSON.stringify(read).includes('stdout 3'), false)
   })
 
   test("the list never selects a row's text, so a malformed capture still lists", async (t) => {
@@ -142,7 +141,7 @@ describe('raw-output-reads', () => {
     )
     assert.ok(statements.length > 0)
     for (const statement of statements) {
-      assert.doesNotMatch(statement, /\bcapture\b/i)
+      assert.notMatch(statement, /\bcapture\b/i)
     }
     assert.deepEqual(await turn(fixture, attempt, '1'), { turn: '1', available: false })
   })
@@ -155,8 +154,8 @@ describe('raw-output-reads', () => {
     const read = await turn(fixture, attempt, '2')
 
     assert.ok(read.available)
-    assert.equal(read.stdout, 'stdout 2')
-    assert.equal(read.stderr, 'err 2')
+    assert.strictEqual(read.stdout, 'stdout 2')
+    assert.strictEqual(read.stderr, 'err 2')
     assert.deepEqual(read.meta, META)
     assert.deepEqual(await turn(fixture, attempt, '1'), { turn: '1', available: false })
   })
@@ -206,10 +205,10 @@ describe('raw-output-reads', () => {
 
     const read = await list(fixture, attempt)
 
-    assert.equal(read.turn_count, '51')
-    assert.equal(read.turns.length, 50)
-    assert.equal(read.turns[0].turn, '51')
-    assert.equal(read.turns.at(-1)?.turn, '2')
+    assert.strictEqual(read.turn_count, '51')
+    assert.strictEqual(read.turns.length, 50)
+    assert.strictEqual(read.turns[0].turn, '51')
+    assert.strictEqual(read.turns.at(-1)?.turn, '2')
     const oldest = await turn(fixture, attempt, '1')
     assert.ok(oldest.available)
   })
@@ -220,19 +219,17 @@ describe('raw-output-reads', () => {
     await store(fixture, attempt, 2)
 
     for (const path of [`${attempt}/raw-output/0`, `${attempt}/raw-output/3`]) {
-      assert.equal((await fixture.http(`/agent-sessions/${path}`)).status, 404, path)
+      assert.strictEqual((await fixture.http(`/agent-sessions/${path}`)).status, 404, path)
     }
     const unknown = randomUUID()
-    assert.equal((await fixture.http(`/agent-sessions/${unknown}/raw-output`)).status, 404)
-    assert.equal((await fixture.http(`/agent-sessions/${unknown}/raw-output/1`)).status, 404)
+    assert.strictEqual((await fixture.http(`/agent-sessions/${unknown}/raw-output`)).status, 404)
+    assert.strictEqual((await fixture.http(`/agent-sessions/${unknown}/raw-output/1`)).status, 404)
     for (const field of ['actorId', 'targetId', 'targetContextId'] as const) {
       const other = { ...fixture.config, [field]: randomUUID() }
-      await assert.rejects(
-        readRawOutputList(fixture.api.pool, other, attempt),
+      await expect(readRawOutputList(fixture.api.pool, other, attempt)).rejects.toThrow(
         /raw_output_not_found/,
       )
-      await assert.rejects(
-        readRawOutputTurn(fixture.api.pool, other, attempt, 2n),
+      await expect(readRawOutputTurn(fixture.api.pool, other, attempt, 2n)).rejects.toThrow(
         /raw_output_not_found/,
       )
     }
@@ -250,7 +247,7 @@ describe('raw-output-reads', () => {
       `${attempt}/raw-output/one`,
       `${attempt}/raw-output/99999999999999999999`,
     ]) {
-      assert.equal((await fixture.http(`/agent-sessions/${path}`)).status, 400, path)
+      assert.strictEqual((await fixture.http(`/agent-sessions/${path}`)).status, 400, path)
     }
   })
 
@@ -271,14 +268,14 @@ describe('raw-output-reads', () => {
           },
         },
       } as unknown as SessionRunnerDeps
-      assert.equal(
+      assert.strictEqual(
         await runSessionTurn(deps, session.attempt, new AbortController().signal),
         'failed',
       )
 
       // The failed turn is current, and has no record.
       const failed = await list(fixture, session.attempt)
-      assert.equal(failed.failure_turn, '1')
+      assert.strictEqual(failed.failure_turn, '1')
       assert.deepEqual(failed.turns, [{ turn: '1', available: false }])
 
       await fixture.db.pool.query(
@@ -286,7 +283,11 @@ describe('raw-output-reads', () => {
         [session.attempt],
       )
       const later = await list(fixture, session.attempt)
-      assert.equal(later.failure_turn, undefined, "An earlier turn's failure is not the default")
+      assert.strictEqual(
+        later.failure_turn,
+        undefined,
+        "An earlier turn's failure is not the default",
+      )
     } finally {
       await rm(root, { recursive: true, force: true })
     }
@@ -351,14 +352,14 @@ describe('raw-output-reads', () => {
       state: 'failed',
       capture,
     })
-    assert.equal(stored, 'stored')
+    assert.strictEqual(stored, 'stored')
 
     const read = await turn(fixture, attempt, '1')
 
     assert.ok(read.available)
     assert.match(read.stdout, /quota canary-7f3a exceeded for token \[redacted: CANARY_SECRET\]/)
-    assert.equal(JSON.stringify(read).includes(secret), false)
-    assert.equal(read.meta.redactions, 1)
+    assert.strictEqual(JSON.stringify(read).includes(secret), false)
+    assert.strictEqual(read.meta.redactions, 1)
   })
 
   test('rows the writer would never store read as unavailable, never as an error', async (t) => {
@@ -416,8 +417,8 @@ describe('raw-output-reads', () => {
     const read = await turn(fixture, attempt, '1')
 
     assert.ok(read.available)
-    assert.equal(read.stdout, stdout)
-    assert.equal(read.stderr, stderr)
+    assert.strictEqual(read.stdout, stdout)
+    assert.strictEqual(read.stderr, stderr)
   })
 
   test("an older guest's full 64 KiB of NUL stderr reads whole", async (t) => {
@@ -430,7 +431,7 @@ describe('raw-output-reads', () => {
     const read = await turn(fixture, attempt, '1')
 
     assert.ok(read.available)
-    assert.equal(read.stderr, stderr)
+    assert.strictEqual(read.stderr, stderr)
   })
 
   test('the cutoff is 14 days of elapsed time', async (t) => {
@@ -474,9 +475,9 @@ describe('raw-output-reads', () => {
       )
 
       const elapsed = new Date(Date.parse(clock) - 336 * 60 * 60 * 1000)
-      assert.equal(result.rows[0].cutoff.toISOString(), elapsed.toISOString())
+      assert.strictEqual(result.rows[0].cutoff.toISOString(), elapsed.toISOString())
       // Calendar days would keep a record an hour longer here.
-      assert.notEqual(result.rows[0].calendar.toISOString(), elapsed.toISOString())
+      assert.notStrictEqual(result.rows[0].calendar.toISOString(), elapsed.toISOString())
     } finally {
       // Released before the fixture's own cleanup, which waits for its clients.
       client.release()

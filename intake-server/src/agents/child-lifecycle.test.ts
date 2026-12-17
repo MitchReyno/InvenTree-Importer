@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import {
   initialLifecycle,
   MEMORY_EXIT_DRAIN_MS,
@@ -84,10 +83,10 @@ describe('child-lifecycle', () => {
     const state = fresh()
     assert.deepEqual(state.process, { kind: 'running' })
     assert.deepEqual(state.output, { kind: 'open' })
-    assert.equal(state.failure, undefined)
-    assert.equal(state.stopping, false)
-    assert.equal(state.killSent, false)
-    assert.equal(state.oomKillsAtStart, 0)
+    assert.strictEqual(state.failure, undefined)
+    assert.strictEqual(state.stopping, false)
+    assert.strictEqual(state.killSent, false)
+    assert.strictEqual(state.oomKillsAtStart, 0)
   })
 
   test('the spawn of the provider CLI is reported as its start and changes nothing else', () => {
@@ -98,12 +97,12 @@ describe('child-lifecycle', () => {
   })
 
   test('the out-of-memory count is sampled only for a SIGKILL the app did not send, with a count at start', () => {
-    assert.equal(needsOomSample(fresh(), 'SIGKILL'), true)
-    assert.equal(needsOomSample(fresh(), 'SIGTERM'), false)
-    assert.equal(needsOomSample(fresh(), null), false)
-    assert.equal(needsOomSample(fresh('lines', false), 'SIGKILL'), false)
+    assert.strictEqual(needsOomSample(fresh(), 'SIGKILL'), true)
+    assert.strictEqual(needsOomSample(fresh(), 'SIGTERM'), false)
+    assert.strictEqual(needsOomSample(fresh(), null), false)
+    assert.strictEqual(needsOomSample(fresh('lines', false), 'SIGKILL'), false)
     const killed = run(fresh(), [{ kind: 'reapTick', force: true }]).state
-    assert.equal(needsOomSample(killed, 'SIGKILL'), false)
+    assert.strictEqual(needsOomSample(killed, 'SIGKILL'), false)
   })
 
   test('an exit records how the CLI ended, and an early end only when it failed', () => {
@@ -114,7 +113,7 @@ describe('child-lifecycle', () => {
     const failed = transition(fresh(), { kind: 'exit', code: 1, signal: null }, T0)
     assert.deepEqual(failed.state.process, { kind: 'exited', forMemory: false })
     assert.deepEqual(kinds(failed.effects), ['recordEndedEarly'])
-    assert.equal(failed.state.failure, undefined, 'the failure is decided at close')
+    assert.strictEqual(failed.state.failure, undefined, 'the failure is decided at close')
     const signalled = transition(fresh(), { kind: 'exit', code: null, signal: 'SIGTERM' }, T0)
     assert.deepEqual(kinds(signalled.effects), ['recordEndedEarly'])
   })
@@ -173,7 +172,7 @@ describe('child-lifecycle', () => {
     const failed = run(fresh(), [{ kind: 'abort' }]).state
     const result = run(failed, [memoryExit])
     assert.deepEqual(result.state.process, { kind: 'exited', forMemory: true })
-    assert.equal(failureCode(result.state), 'agent_cancelled')
+    assert.strictEqual(failureCode(result.state), 'agent_cancelled')
     assert.deepEqual(kinds(result.effects), ['recordEndedEarly', 'followUp', 'followUp'])
   })
 
@@ -213,7 +212,7 @@ describe('child-lifecycle', () => {
     const closed = transition(result.state, { kind: 'outputClosed', code: 0 }, T0)
     assert.deepEqual(closed.effects, [{ kind: 'wake' }])
     assert.deepEqual(closed.state.output, { kind: 'closed', code: 0 })
-    assert.equal(
+    assert.strictEqual(
       closed.state.stream.buffer.length,
       7,
       'kept, so the read reports a truncated frame',
@@ -229,8 +228,8 @@ describe('child-lifecycle', () => {
       { kind: 'enqueue', frame: { ok: true }, bytes: 0 },
       { kind: 'wake' },
     ])
-    assert.equal(parsed.state.stream.buffer.length, 0)
-    assert.equal(parsed.state.failure, undefined)
+    assert.strictEqual(parsed.state.stream.buffer.length, 0)
+    assert.strictEqual(parsed.state.failure, undefined)
     const accented = run(fresh('json'), [stdout(Buffer.from([0x22, 0xc3, 0xa9, 0x22]))]).state
     assert.deepEqual(run(accented, [{ kind: 'close', code: 0 }]).effects[0], {
       kind: 'enqueue',
@@ -241,18 +240,18 @@ describe('child-lifecycle', () => {
       const invalid = run(fresh('json'), [stdout(raw)]).state
       const refused = run(invalid, [{ kind: 'close', code: 0 }])
       assert.deepEqual(kinds(taken(refused.effects)), ['wake'])
-      assert.equal(failureCode(refused.state), 'agent_protocol_invalid')
-      assert.equal(refused.state.stopping, false, 'the group has already closed its output')
+      assert.strictEqual(failureCode(refused.state), 'agent_protocol_invalid')
+      assert.strictEqual(refused.state.stopping, false, 'the group has already closed its output')
     }
     // The body is parsed before the exit code is classified: a malformed body is invalid output
     // whatever the exit, and a valid one still fails a non-zero exit.
     const malformed = run(fresh('json'), [stdout('{"ok":')]).state
-    assert.equal(
+    assert.strictEqual(
       failureCode(run(malformed, [{ kind: 'close', code: 1 }]).state),
       'agent_protocol_invalid',
     )
     const validFailed = run(body, [{ kind: 'close', code: 1 }])
-    assert.equal(failureCode(validFailed.state), 'agent_process_failed')
+    assert.strictEqual(failureCode(validFailed.state), 'agent_process_failed')
     const afterFailure = run(fresh('json'), [stdout('{}'), { kind: 'abort' }]).state
     assert.deepEqual(kinds(taken(run(afterFailure, [{ kind: 'close', code: 0 }]).effects)), [
       'wake',
@@ -284,7 +283,7 @@ describe('child-lifecycle', () => {
     for (const [name, before, code, expected] of cases) {
       const state = run(fresh(), before).state
       const closed = run(state, [{ kind: 'close', code }]).state
-      assert.equal(failureCode(closed), expected, name)
+      assert.strictEqual(failureCode(closed), expected, name)
     }
   })
 
@@ -306,9 +305,9 @@ describe('child-lifecycle', () => {
     assert.deepEqual(result.effects[4], { kind: 'enqueue', frame: { a: 1 }, bytes: 7 })
     assert.deepEqual(result.effects[7], { kind: 'enqueue', frame: { b: 2 }, bytes: 7 })
     const accepted = result.effects[3] as Extract<ChildEffect, { kind: 'recordAccepted' }>
-    assert.equal(accepted.line.toString(), '{"a":1}')
-    assert.equal(result.state.stream.buffer.toString(), '{"c"')
-    assert.equal(result.state.stream.outputBytes, 21)
+    assert.strictEqual(accepted.line.toString(), '{"a":1}')
+    assert.strictEqual(result.state.stream.buffer.toString(), '{"c"')
+    assert.strictEqual(result.state.stream.outputBytes, 21)
     const rest = run(result.state, [stdout(':3}\n')])
     assert.deepEqual(rest.effects[4], { kind: 'enqueue', frame: { c: 3 }, bytes: 7 })
   })
@@ -324,12 +323,12 @@ describe('child-lifecycle', () => {
     assert.deepEqual(chunk.state, fresh())
     const counted = transition(chunk.state, { kind: 'stdoutCounted', bytes: bytesOf }, T0)
     assert.deepEqual(kinds(counted.effects), ['takeLine'])
-    assert.equal(counted.state.stream.outputBytes, 13)
+    assert.strictEqual(counted.state.stream.outputBytes, 13)
     const first = transition(counted.state, { kind: 'stdoutLine', queuedBytes: 0 }, T0)
     assert.deepEqual(kinds(first.effects), ['recordAccepted', 'enqueue', 'takeLine'])
     // A read from inside the first line's report finds no failure, and the rest still buffered.
-    assert.equal(first.state.failure, undefined)
-    assert.equal(first.state.stream.buffer.toString(), 'nope\n')
+    assert.strictEqual(first.state.failure, undefined)
+    assert.strictEqual(first.state.stream.buffer.toString(), 'nope\n')
     const second = transition(first.state, { kind: 'stdoutLine', queuedBytes: 7 }, T0)
     assert.deepEqual(second.effects, [
       { kind: 'recordInvalidLine', bytes: 4 },
@@ -338,8 +337,8 @@ describe('child-lifecycle', () => {
         event: { kind: 'reject', code: 'agent_protocol_invalid', dropBuffer: false },
       },
     ])
-    assert.equal(second.state.failure, undefined, 'stored only after the report has run')
-    assert.equal(
+    assert.strictEqual(second.state.failure, undefined, 'stored only after the report has run')
+    assert.strictEqual(
       failureCode(run(first.state, [{ kind: 'stdoutLine', queuedBytes: 7 }]).state),
       'agent_protocol_invalid',
     )
@@ -357,7 +356,7 @@ describe('child-lifecycle', () => {
       'enqueue',
       'wake',
     ])
-    assert.equal(failureCode(counted.state), 'agent_cancelled')
+    assert.strictEqual(failureCode(counted.state), 'agent_cancelled')
     // From the first line's report: the second line is the partial line, and is not taken.
     const first = run(fresh(), [stdout('{"a":1}\n')]).state
     const withRest = { ...first, stream: { ...first.stream, buffer: bytes('{"b":2}\n') } }
@@ -369,28 +368,28 @@ describe('child-lifecycle', () => {
     )
     // From an output-limit refusal's report: the cancellation is the failure.
     const refused = transition(fresh(), { kind: 'stdoutCounted', bytes: Buffer.alloc(65) }, T0)
-    assert.equal(refused.state.failure, undefined)
+    assert.strictEqual(refused.state.failure, undefined)
     const both = run(refused.state, [
       { kind: 'abort' },
       { kind: 'reject', code: 'agent_output_capacity', dropBuffer: false },
     ])
-    assert.equal(failureCode(both.state), 'agent_cancelled')
+    assert.strictEqual(failureCode(both.state), 'agent_cancelled')
     // From a failure's own early-end report: the failure is not stored yet, so the cancellation is.
     const reported = transition(fresh(), { kind: 'inputError' }, T0)
-    assert.equal(reported.state.failure, undefined)
+    assert.strictEqual(reported.state.failure, undefined)
     const inner = run(reported.state, [
       { kind: 'abort' },
       { kind: 'rejected', code: 'agent_input_closed' },
     ])
-    assert.equal(failureCode(inner.state), 'agent_cancelled')
+    assert.strictEqual(failureCode(inner.state), 'agent_cancelled')
     // The escalation is armed once, by the first failure stored.
-    assert.equal(kinds(inner.effects).filter((kind) => kind === 'armEscalation').length, 1)
+    assert.strictEqual(kinds(inner.effects).filter((kind) => kind === 'armEscalation').length, 1)
   })
 
   test('json output is only buffered until the close, and wakes no reader', () => {
     const result = run(fresh('json'), [stdout('{"a":\n1}')])
     assert.deepEqual(taken(result.effects), [{ kind: 'recordRead', bytes: 8 }])
-    assert.equal(result.state.stream.buffer.toString(), '{"a":\n1}')
+    assert.strictEqual(result.state.stream.buffer.toString(), '{"a":\n1}')
   })
 
   test('output after a failure, or past the drain deadline, is discarded and counted', () => {
@@ -471,9 +470,9 @@ describe('child-lifecycle', () => {
       const effects = taken(result.effects)
       assert.deepEqual(effects.slice(0, reported.length), reported, name)
       assert.deepEqual(kinds(effects.slice(reported.length)), FAIL, name)
-      assert.equal(failureCode(result.state), code, name)
-      assert.equal(result.state.stream.buffer.length, 0, name)
-      assert.equal(result.state.stopping, true, name)
+      assert.strictEqual(failureCode(result.state), code, name)
+      assert.strictEqual(result.state.stream.buffer.length, 0, name)
+      assert.strictEqual(result.state.stopping, true, name)
     }
   })
 
@@ -505,13 +504,13 @@ describe('child-lifecycle', () => {
     assert.deepEqual(accepted.effects, [
       { kind: 'recordStderr', chunk: bytes('oops'), accepted: true },
     ])
-    assert.equal(accepted.state.stream.errorBytes, 4)
+    assert.strictEqual(accepted.state.stream.errorBytes, 4)
     const failed = run(fresh(), [{ kind: 'abort' }]).state
     const afterFailure = transition(failed, { kind: 'stderr', chunk: bytes('oops') }, T0)
     assert.deepEqual(afterFailure.effects, [
       { kind: 'recordStderr', chunk: bytes('oops'), accepted: false },
     ])
-    assert.equal(afterFailure.state.stream.errorBytes, 4)
+    assert.strictEqual(afterFailure.state.stream.errorBytes, 4)
     const draining = run(fresh(), [memoryExit]).state
     const late = transition(
       draining,
@@ -521,12 +520,12 @@ describe('child-lifecycle', () => {
     assert.deepEqual(late.effects, [
       { kind: 'recordStderr', chunk: bytes('oops'), accepted: false },
     ])
-    assert.equal(late.state.stream.errorBytes, 0)
+    assert.strictEqual(late.state.stream.errorBytes, 0)
     const big = Buffer.alloc(128 * 1024 + 1)
     const over = run(fresh(), [{ kind: 'stderr', chunk: big }])
     assert.deepEqual(kinds(taken(over.effects)), ['recordStderr', ...FAIL])
-    assert.equal((over.effects[0] as { accepted: boolean }).accepted, false)
-    assert.equal(failureCode(over.state), 'agent_output_capacity')
+    assert.strictEqual((over.effects[0] as { accepted: boolean }).accepted, false)
+    assert.strictEqual(failureCode(over.state), 'agent_output_capacity')
   })
 
   test('each failure event fails the turn with its own code, and the first failure wins', () => {
@@ -537,12 +536,12 @@ describe('child-lifecycle', () => {
     ]
     for (const [event, code] of events) {
       const first = run(fresh(), [event])
-      assert.equal(failureCode(first.state), code)
+      assert.strictEqual(failureCode(first.state), code)
       assert.deepEqual(kinds(taken(first.effects)), FAIL)
       const original = first.state.failure
       for (const [later] of events) {
         const again = run(first.state, [later])
-        assert.equal(again.state.failure, original, 'the same failure, not a copy')
+        assert.strictEqual(again.state.failure, original, 'the same failure, not a copy')
         // The group is stopped again, but the escalation is armed once.
         assert.deepEqual(kinds(taken(again.effects)), [
           'recordEndedEarly',
@@ -561,8 +560,8 @@ describe('child-lifecycle', () => {
       assert.ok(kinds(result.effects).includes('discardQueued'))
       const closed = run(result.state, [{ kind: 'close', code: null }], T0 + 20).state
       const step = readStep(closed, false, T0 + 20)
-      assert.equal(step.kind, 'failure')
-      assert.notEqual(step.kind === 'failure' && step.error.code, 'agent_memory_exhausted')
+      assert.strictEqual(step.kind, 'failure')
+      assert.notStrictEqual(step.kind === 'failure' && step.error.code, 'agent_memory_exhausted')
     }
   })
 
@@ -577,16 +576,16 @@ describe('child-lifecycle', () => {
     const failed = run(fresh(), [{ kind: 'abort' }]).state
     const due = transition(failed, { kind: 'escalationDue', groupAlive: true }, T0)
     assert.deepEqual(kinds(due.effects), ['killGroup'])
-    assert.equal(due.state.killSent, true)
+    assert.strictEqual(due.state.killSent, true)
     const gone = transition(failed, { kind: 'escalationDue', groupAlive: false }, T0)
     assert.deepEqual(gone.effects, [])
-    assert.equal(gone.state.killSent, false)
+    assert.strictEqual(gone.state.killSent, false)
     const tick = transition(fresh(), { kind: 'reapTick', force: true }, T0)
     assert.deepEqual(kinds(tick.effects), ['killGroup'])
-    assert.equal(tick.state.killSent, true)
+    assert.strictEqual(tick.state.killSent, true)
     const early = transition(fresh(), { kind: 'reapTick', force: false }, T0)
     assert.deepEqual(early.effects, [])
-    assert.equal(early.state.killSent, false)
+    assert.strictEqual(early.state.killSent, false)
     // A failure's `stopping` never suppresses the reap's kills.
     assert.deepEqual(kinds(transition(failed, { kind: 'reapTick', force: true }, T0).effects), [
       'killGroup',
@@ -596,7 +595,7 @@ describe('child-lifecycle', () => {
   test('a close request stops the group, and reports an early end while the output is open', () => {
     const open = transition(fresh(), { kind: 'closeRequested' }, T0)
     assert.deepEqual(kinds(open.effects), ['recordEndedEarly', 'terminateGroup'])
-    assert.equal(open.state.stopping, false, 'the close arms no escalation')
+    assert.strictEqual(open.state.stopping, false, 'the close arms no escalation')
     const closed = run(fresh(), [{ kind: 'close', code: 0 }]).state
     assert.deepEqual(kinds(transition(closed, { kind: 'closeRequested' }, T0).effects), [
       'terminateGroup',
@@ -604,20 +603,20 @@ describe('child-lifecycle', () => {
   })
 
   test('a send rethrows the failure, and is refused once the output closed or the CLI exited for memory', () => {
-    assert.equal(sendCheck(fresh()), undefined)
-    assert.equal(
+    assert.strictEqual(sendCheck(fresh()), undefined)
+    assert.strictEqual(
       sendCheck(run(fresh(), [{ kind: 'exit', code: 0, signal: null }]).state),
       undefined,
     )
     const failed = run(fresh(), [{ kind: 'abort' }]).state
-    assert.equal(sendCheck(failed), failed.failure)
-    assert.equal(
+    assert.strictEqual(sendCheck(failed), failed.failure)
+    assert.strictEqual(
       sendCheck(run(fresh(), [{ kind: 'close', code: 0 }]).state)?.code,
       'agent_input_closed',
     )
-    assert.equal(sendCheck(run(fresh(), [memoryExit]).state)?.code, 'agent_input_closed')
+    assert.strictEqual(sendCheck(run(fresh(), [memoryExit]).state)?.code, 'agent_input_closed')
     const refusedThenMemory = run(fresh(), [{ kind: 'spawnError' }, memoryExit]).state
-    assert.equal(sendCheck(refusedThenMemory)?.code, 'agent_process_unavailable')
+    assert.strictEqual(sendCheck(refusedThenMemory)?.code, 'agent_process_unavailable')
   })
 
   test('a read takes the failure first, then queued frames, then the memory exit once drained, then the end', () => {
@@ -630,10 +629,13 @@ describe('child-lifecycle', () => {
     assert.deepEqual(readStep(draining, true, deadline + 5), { kind: 'frame' })
     assert.deepEqual(readStep(draining, false, deadline - 1), { kind: 'wait' })
     const drained = readStep(draining, false, deadline)
-    assert.equal(drained.kind === 'failure' && drained.error.code, 'agent_memory_exhausted')
+    assert.strictEqual(drained.kind === 'failure' && drained.error.code, 'agent_memory_exhausted')
     const closedForMemory = run(draining, [{ kind: 'close', code: null }]).state
     const closedStep = readStep(closedForMemory, false, T0)
-    assert.equal(closedStep.kind === 'failure' && closedStep.error.code, 'agent_memory_exhausted')
+    assert.strictEqual(
+      closedStep.kind === 'failure' && closedStep.error.code,
+      'agent_memory_exhausted',
+    )
     const exitedClean = run(fresh(), [{ kind: 'exit', code: 0, signal: null }]).state
     assert.deepEqual(readStep(exitedClean, false, deadline + 1000), { kind: 'wait' })
     assert.deepEqual(readStep(run(fresh(), [{ kind: 'close', code: 0 }]).state, false, T0), {
@@ -641,7 +643,7 @@ describe('child-lifecycle', () => {
     })
     const truncated = run(fresh(), [stdout('{"a"'), { kind: 'close', code: 0 }]).state
     const truncatedStep = readStep(truncated, false, T0)
-    assert.equal(
+    assert.strictEqual(
       truncatedStep.kind === 'failure' && truncatedStep.error.code,
       'agent_truncated_frame',
     )
@@ -652,23 +654,26 @@ describe('child-lifecycle', () => {
     ] as [string, ChildEvent[], string][]) {
       const state = run(fresh(), [stdout('{"a"'), ...events]).state
       const step = readStep(state, false, T0)
-      assert.equal(step.kind === 'failure' && step.error.code, code, name)
+      assert.strictEqual(step.kind === 'failure' && step.error.code, code, name)
     }
     const failedExit = run(fresh(), [stdout('{"a":1}\n'), { kind: 'close', code: 1 }]).state
     const failedStep = readStep(failedExit, true, T0)
-    assert.equal(failedStep.kind === 'failure' && failedStep.error.code, 'agent_process_failed')
+    assert.strictEqual(
+      failedStep.kind === 'failure' && failedStep.error.code,
+      'agent_process_failed',
+    )
   })
 
   test('nextLine takes one whole line, skipping empty ones, with the limits in their order', () => {
     const first = nextLine(bytes('\n{"a":1}\n"é"\n[1'), LIMITS, 0)
-    assert.equal(first.kind === 'line' && JSON.stringify(first.frame), '{"a":1}')
-    assert.equal(first.kind === 'line' && first.rest.toString(), '"é"\n[1')
+    assert.strictEqual(first.kind === 'line' && JSON.stringify(first.frame), '{"a":1}')
+    assert.strictEqual(first.kind === 'line' && first.rest.toString(), '"é"\n[1')
     const second = nextLine(bytes('"é"\n[1'), LIMITS, 7)
-    assert.equal(second.kind === 'line' && second.frame, 'é')
+    assert.strictEqual(second.kind === 'line' && second.frame, 'é')
     assert.deepEqual(nextLine(bytes('[1'), LIMITS, 0), { kind: 'none', rest: bytes('[1') })
     // The frame limit before decoding: an oversized line that is not UTF-8 is over the limit.
     const oversized = nextLine(Buffer.from([...Array(20).fill(0xff), 0x0a]), LIMITS, 0)
-    assert.equal(oversized.kind === 'refused' && oversized.code, 'agent_frame_capacity')
+    assert.strictEqual(oversized.kind === 'refused' && oversized.code, 'agent_frame_capacity')
     assert.deepEqual(oversized.kind === 'refused' && oversized.report, {
       kind: 'recordRefused',
       bytes: 21,
@@ -676,9 +681,12 @@ describe('child-lifecycle', () => {
     })
     // Decoding before the queue limit, and the queue limit before parsing.
     const invalidFirst = nextLine(Buffer.from([0x22, 0xff, 0x22, 0x0a]), LIMITS, 32)
-    assert.equal(invalidFirst.kind === 'refused' && invalidFirst.code, 'agent_protocol_invalid')
+    assert.strictEqual(
+      invalidFirst.kind === 'refused' && invalidFirst.code,
+      'agent_protocol_invalid',
+    )
     const queueFirst = nextLine(bytes('nope\n'), LIMITS, 32)
-    assert.equal(queueFirst.kind === 'refused' && queueFirst.code, 'agent_output_capacity')
+    assert.strictEqual(queueFirst.kind === 'refused' && queueFirst.code, 'agent_output_capacity')
   })
 
   test('the output limit is checked before the chunk is buffered', () => {
@@ -686,7 +694,7 @@ describe('child-lifecycle', () => {
     const over = run({ ...state, stream: { ...state.stream, outputBytes: 60 } }, [
       stdout('}\n{}\n'),
     ])
-    assert.equal(failureCode(over.state), 'agent_output_capacity')
+    assert.strictEqual(failureCode(over.state), 'agent_output_capacity')
     assert.ok(!kinds(over.effects).includes('takeLine'))
     assert.deepEqual(taken(over.effects).slice(1, 3), [
       { kind: 'recordRefused', bytes: 5, reason: 'output limit' },
@@ -931,12 +939,12 @@ describe('child-lifecycle', () => {
           const step = readStep(state, queue.length > 0, now)
           trail.push(`${now - T0}: read ${where} -> ${step.kind}`)
           if (state.failure) {
-            assert.equal(step.kind, 'failure', `seed ${seed}: a read past the failure`)
+            assert.strictEqual(step.kind, 'failure', `seed ${seed}: a read past the failure`)
           } else if (queue.length) {
-            assert.equal(step.kind, 'frame', `seed ${seed}: a queued frame not read first`)
+            assert.strictEqual(step.kind, 'frame', `seed ${seed}: a queued frame not read first`)
             queue.shift()
           } else {
-            assert.notEqual(step.kind, 'frame', `seed ${seed}: a frame from an empty queue`)
+            assert.notStrictEqual(step.kind, 'frame', `seed ${seed}: a frame from an empty queue`)
           }
         }
         /**
@@ -1012,6 +1020,6 @@ describe('child-lifecycle', () => {
       { kind: 'close', code: null },
     ]).state
     assert.ok(state.failure instanceof NativeSessionError)
-    assert.equal(state.failure.code, 'agent_memory_exhausted')
+    assert.strictEqual(state.failure.code, 'agent_memory_exhausted')
   })
 })

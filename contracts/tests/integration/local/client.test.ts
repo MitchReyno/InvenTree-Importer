@@ -1,5 +1,4 @@
-import assert from 'node:assert/strict'
-import { test, vi } from 'vitest'
+import { assert, expect, test, vi } from 'vitest'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
 import {
@@ -49,10 +48,10 @@ test('typed client keeps encoded root paths, exact scalars and the URL/init inje
   }
   const client = captureClient('http://127.0.0.1:4310/base-path', 'csrf-fixture', transport)
   assert.deepEqual(await client.read('packet/é?x=#'), snapshot)
-  assert.equal(calls[0].url, 'http://127.0.0.1:4310/api/v1/batches/packet%2F%C3%A9%3Fx%3D%23')
-  assert.equal(calls[0].init.method, 'GET')
-  assert.equal(calls[0].init.redirect, 'error')
-  assert.equal(calls[0].init.body, undefined)
+  assert.strictEqual(calls[0].url, 'http://127.0.0.1:4310/api/v1/batches/packet%2F%C3%A9%3Fx%3D%23')
+  assert.strictEqual(calls[0].init.method, 'GET')
+  assert.strictEqual(calls[0].init.redirect, 'error')
+  assert.strictEqual(calls[0].init.body, undefined)
   // Reads name the client level too; only writes are refused for an unsupported one.
   assert.deepEqual(calls[0].init.headers, {
     'x-intake-client-level': String(CLIENT_LEVEL),
@@ -68,9 +67,9 @@ test('typed client keeps encoded root paths, exact scalars and the URL/init inje
     },
   }
   assert.deepEqual(await client.edit(id, change, key), snapshot)
-  assert.equal(calls[1].url, `http://127.0.0.1:4310/api/v1/batches/${id}/edits`)
-  assert.equal(calls[1].init.method, 'POST')
-  assert.equal(calls[1].init.body, JSON.stringify(change))
+  assert.strictEqual(calls[1].url, `http://127.0.0.1:4310/api/v1/batches/${id}/edits`)
+  assert.strictEqual(calls[1].init.method, 'POST')
+  assert.strictEqual(calls[1].init.body, JSON.stringify(change))
   assert.deepEqual(calls[1].init.headers, {
     'content-type': 'application/json',
     'idempotency-key': key,
@@ -87,8 +86,8 @@ test('request validation refuses malformed commands before transport', async () 
     return json(snapshot)
   })
   const invalid = { title: 'Retained', note: '', actor_id: id }
-  await assert.rejects(client.create(invalid, key), /invalid_contract/)
-  assert.equal(sends, 0)
+  await expect(client.create(invalid, key)).rejects.toThrow(/invalid_contract/)
+  assert.strictEqual(sends, 0)
 })
 
 test('response validation rejects private fields, scalar coercion, malformed and empty bodies', async () => {
@@ -98,7 +97,7 @@ test('response validation rejects private fields, scalar coercion, malformed and
     { ...snapshot, defaults: { ...snapshot.defaults, quantity: { mode: 'set', value: '1e3' } } },
   ]) {
     const client = captureClient('http://127.0.0.1:4310', 'csrf-fixture', async () => json(invalid))
-    await assert.rejects(client.read(id), /invalid_contract/)
+    await expect(client.read(id)).rejects.toThrow(/invalid_contract/)
   }
   for (const body of ['not-json', '']) {
     const client = captureClient(
@@ -106,7 +105,7 @@ test('response validation rejects private fields, scalar coercion, malformed and
       'csrf-fixture',
       async () => new Response(body),
     )
-    await assert.rejects(client.read(id), SyntaxError)
+    await expect(client.read(id)).rejects.toThrow(SyntaxError)
   }
 })
 
@@ -120,23 +119,25 @@ test('typed error responses retain HTTP status/code, while malformed failures re
   const client = captureClient('http://127.0.0.1:4310', 'csrf-fixture', async () =>
     json(failure, 412),
   )
-  await assert.rejects(
-    client.read(id),
-    (error) =>
-      error instanceof IntakeRequestError &&
-      error.status === 412 &&
-      error.code === 'revision_conflict',
+  await expect(client.read(id)).rejects.toSatisfy(
+    (value) =>
+      ((error) =>
+        error instanceof IntakeRequestError &&
+        error.status === 412 &&
+        error.code === 'revision_conflict')(value) === true,
   )
 
   const invalid = captureClient('http://127.0.0.1:4310', 'csrf-fixture', async () =>
     json({ ...failure, diagnostic: 'private' }, 500),
   )
-  await assert.rejects(invalid.read(id), /invalid_contract/)
+  await expect(invalid.read(id)).rejects.toThrow(/invalid_contract/)
   const setup = intakeClient(
     'http://127.0.0.1:4310',
     async () => new Response('unavailable', { status: 503 }),
   )
-  await assert.rejects(setup.health(), /^Error: intake_request_failed$/)
+  await expect(setup.health()).rejects.toSatisfy((error) =>
+    /^Error: intake_request_failed$/.test(String(error)),
+  )
 })
 
 test('manual facade derives its approval path/body and preserves selected recovery keys', async () => {
@@ -154,13 +155,13 @@ test('manual facade derives its approval path/body and preserves selected recove
     expected_target_revision: '9007199254740993',
   }
   assert.deepEqual(await client.approve(approval, key), accepted)
-  assert.equal(calls[0].url, `http://127.0.0.1:4310/api/v1/preparations/${id}/approvals`)
-  assert.equal(calls[0].init.body, JSON.stringify(approval))
+  assert.strictEqual(calls[0].url, `http://127.0.0.1:4310/api/v1/preparations/${id}/approvals`)
+  assert.strictEqual(calls[0].init.body, JSON.stringify(approval))
   const recovery = { expected_run_revision: '9007199254740993', operation_keys: [id] }
   assert.deepEqual(await client.recover(id, recovery, key), accepted)
-  assert.equal(calls[1].url, `http://127.0.0.1:4310/api/v1/runs/${id}/recover`)
-  assert.equal(calls[1].init.body, JSON.stringify(recovery))
-  assert.equal(new Headers(calls[1].init.headers).get('idempotency-key'), key)
+  assert.strictEqual(calls[1].url, `http://127.0.0.1:4310/api/v1/runs/${id}/recover`)
+  assert.strictEqual(calls[1].init.body, JSON.stringify(recovery))
+  assert.strictEqual(new Headers(calls[1].init.headers).get('idempotency-key'), key)
 })
 
 test('operation deadlines remain distinct and aborts propagate without retry', async () => {
@@ -192,11 +193,10 @@ test('operation deadlines remain distinct and aborts propagate without retry', a
       controller.abort(abort)
     })
   })
-  await assert.rejects(
-    client.create({ title: 'Packet', note: '' }, key),
-    (error) => error === abort,
+  await expect(client.create({ title: 'Packet', note: '' }, key)).rejects.toSatisfy(
+    (value) => ((error) => error === abort)(value) === true,
   )
-  assert.equal(sends, 1)
+  assert.strictEqual(sends, 1)
 })
 
 test('original transport failures are not wrapped or retried', async () => {
@@ -206,11 +206,10 @@ test('original transport failures are not wrapped or retried', async () => {
     sends++
     throw failure
   })
-  await assert.rejects(
-    client.create({ title: 'Packet', note: '' }, key),
-    (error) => error === failure,
+  await expect(client.create({ title: 'Packet', note: '' }, key)).rejects.toSatisfy(
+    (value) => ((error) => error === failure)(value) === true,
   )
-  assert.equal(sends, 1)
+  assert.strictEqual(sends, 1)
 })
 
 test('actual HTTP preserves command bytes and redirect refusal never reaches the sink', async () => {
@@ -249,16 +248,16 @@ test('actual HTTP preserves command bytes and redirect refusal never reaches the
       change: { kind: 'batch' as const, title: 'é exact human title' },
     }
     assert.deepEqual(await client.edit(id, input, key), snapshot)
-    assert.equal(
+    assert.strictEqual(
       requests[0].body,
       '{"expected_revision":"9007199254740993","change":{"kind":"batch","title":"é exact human title"}}',
     )
-    assert.equal(requests[0].method, 'POST')
-    assert.equal(requests[0].headers['x-intake-csrf'], 'owned-csrf')
-    assert.equal(requests[0].headers['idempotency-key'], key)
+    assert.strictEqual(requests[0].method, 'POST')
+    assert.strictEqual(requests[0].headers['x-intake-csrf'], 'owned-csrf')
+    assert.strictEqual(requests[0].headers['idempotency-key'], key)
 
     redirect = true
-    await assert.rejects(client.read(id), TypeError)
+    await expect(client.read(id)).rejects.toThrow(TypeError)
     assert.deepEqual(
       requests.map((request) => request.path),
       [`/api/v1/batches/${id}/edits`, `/api/v1/batches/${id}`],
@@ -299,11 +298,11 @@ test('a stock_field_changed refusal keeps the fields it names', async () => {
   const client = captureClient('http://127.0.0.1:4310', 'csrf-fixture', async () =>
     json(failure, 409),
   )
-  await assert.rejects(
-    client.read(id),
-    (error) =>
-      error instanceof IntakeRequestError &&
-      error.code === 'stock_field_changed' &&
-      JSON.stringify(error.fields) === '["tags","price"]',
+  await expect(client.read(id)).rejects.toSatisfy(
+    (value) =>
+      ((error) =>
+        error instanceof IntakeRequestError &&
+        error.code === 'stock_field_changed' &&
+        JSON.stringify(error.fields) === '["tags","price"]')(value) === true,
   )
 })

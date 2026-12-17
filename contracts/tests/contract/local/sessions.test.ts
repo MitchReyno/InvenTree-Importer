@@ -1,5 +1,4 @@
-import { test } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test } from 'vitest'
 import { validate, webPageUrlAccepted } from '../../../src/index.ts'
 
 const id = (n: number) => `7c3e1d04-92ab-4f6e-b81d-${n.toString(16).padStart(12, '0')}`
@@ -299,11 +298,16 @@ test('proposal /6 may cite an agent-reported web page in its top-level sources o
 test('a web page source is an absolute http(s) URL of at most 2048 characters, without credentials', () => {
   const accepts = (url: string) => {
     validate('WebPageSource', { kind: 'web_page', url })
-    assert.equal(webPageUrlAccepted(url), true, url)
+    assert.strictEqual(webPageUrlAccepted(url), true, url)
   }
   const refuses = (url: string) => {
-    assert.throws(() => validate('WebPageSource', { kind: 'web_page', url }), url)
-    assert.equal(webPageUrlAccepted(url), false, url)
+    assert.throws(
+      () => validate('WebPageSource', { kind: 'web_page', url }),
+      undefined,
+      undefined,
+      url,
+    )
+    assert.strictEqual(webPageUrlAccepted(url), false, url)
   }
   accepts('https://example.com/datasheet.pdf?rev=2#page=3')
   accepts('http://example.com')
@@ -325,7 +329,7 @@ test('a web page source is an absolute http(s) URL of at most 2048 characters, w
   refuses('https://example.com/\nnext')
   refuses('https://exa\\mple.com/')
   // The pattern can't see an empty host; the parser can.
-  assert.equal(webPageUrlAccepted('https://:443/'), false)
+  assert.strictEqual(webPageUrlAccepted('https://:443/'), false)
   assert.throws(() => validate('WebPageSource', { ...webPage, read_at: 'yesterday' }))
   assert.throws(() => validate('WebPageSource', { ...webPage, title: '' }))
 })

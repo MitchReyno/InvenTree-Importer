@@ -1,6 +1,5 @@
-import { test, vi } from 'vitest'
+import { assert, test, vi } from 'vitest'
 import { Ajv2020 } from 'ajv/dist/2020.js'
-import assert from 'node:assert/strict'
 import { schemas, validate, validationIssues } from '../../../src/index.ts'
 import { sharedValidationSchemas } from '../../../src/validation-schemas.ts'
 

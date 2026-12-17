@@ -1,5 +1,4 @@
-import { test } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test } from 'vitest'
 import {
   assertMediaDecoderInputHeader,
   assertMediaGridOutputHeader,
@@ -62,10 +61,10 @@ test('recipe /2 carries bounded light adjustments and no marks', () => {
 
 test('a derived crop lays out at full resolution, a question view at most 2048 px', () => {
   const full = viewLayout(recipe, 'full')
-  assert.equal(full.scale, 1)
+  assert.strictEqual(full.scale, 1)
   assert.deepEqual([full.width, full.height], [1000, 3000])
   const view = viewLayout(recipe)
-  assert.equal(Math.max(view.width, view.height), 2048)
+  assert.strictEqual(Math.max(view.width, view.height), 2048)
 })
 
 test('decoder input headers accept the lit recipe and the image tool operations', () => {

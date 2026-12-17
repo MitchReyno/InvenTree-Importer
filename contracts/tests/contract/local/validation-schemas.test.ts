@@ -1,5 +1,4 @@
-import { test } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test } from 'vitest'
 import { Type } from '@sinclair/typebox'
 import { LIVE_PROTOCOL, schemas, validate } from '../../../src/index.ts'
 import { sharedValidationSchemas } from '../../../src/validation-schemas.ts'
@@ -35,9 +34,9 @@ test('repeated sub-schemas become references to one shared schema', () => {
     Second: { type: 'array', items: shared },
   })
 
-  assert.equal(rewritten.shared.length, 1)
+  assert.strictEqual(rewritten.shared.length, 1)
   const id = rewritten.shared[0].$id
-  assert.equal(id, 'urn:bench-intake:schema:1')
+  assert.strictEqual(id, 'urn:bench-intake:schema:1')
   assert.deepEqual(rewritten.schemas.First, { type: 'object', properties: { a: { $ref: id } } })
   assert.deepEqual(rewritten.schemas.Second, { type: 'array', items: { $ref: id } })
 })
@@ -111,7 +110,7 @@ test('rewritten schemas still compile under strict mode where a fragment relies 
     const validator = strict.compile(rewritten.schemas[name] as SchemaNode)
     const inline = ajv().compile(parent)
     for (const value of [{ code: 'x' }, {}, { code: 1 }, 'x', 'xyz', 'a']) {
-      assert.equal(validator(value), inline(value), `${name} for ${JSON.stringify(value)}`)
+      assert.strictEqual(validator(value), inline(value), `${name} for ${JSON.stringify(value)}`)
     }
   }
 })
@@ -126,7 +125,7 @@ test('contracts with their own ids or values JSON cannot hold are left out', () 
   })
 
   assert.deepEqual(Object.keys(rewritten.schemas).sort(), ['First', 'Second'])
-  assert.equal(rewritten.shared.length, 1)
+  assert.strictEqual(rewritten.shared.length, 1)
 })
 
 /** Compiles each schema inlined and rewritten in strict ajv and compares their results. */
@@ -142,7 +141,7 @@ function assertSameValidation(input: Record<string, unknown>, values: unknown[])
       ? strict.compile(rewritten.schemas[name] as SchemaNode)
       : inline
     for (const value of values) {
-      assert.equal(fromShared(value), inline(value), `${name} for ${JSON.stringify(value)}`)
+      assert.strictEqual(fromShared(value), inline(value), `${name} for ${JSON.stringify(value)}`)
     }
   }
   return rewritten
@@ -208,7 +207,7 @@ test('a union branch defining what a sibling member requires stays inline', () =
   // The branches stay inline; only property schemas inside them, which describe other values, are shared.
   const union = ((rewritten.schemas.A as SchemaNode).allOf as SchemaNode[])[0]
   for (const branch of union.anyOf as SchemaNode[]) {
-    assert.equal(branch.$ref, undefined)
+    assert.strictEqual(branch.$ref, undefined)
   }
 })
 
@@ -266,11 +265,11 @@ test('an inherited toJSON hook is honoured, as JSON.stringify honours it', () =>
   const input = { One: repeated([1]), Two: repeated([2]) }
   Object.defineProperty(Array.prototype, 'toJSON', { value: () => 'same', configurable: true })
   try {
-    assert.equal(sharedValidationSchemas(input).shared.length, 1)
+    assert.strictEqual(sharedValidationSchemas(input).shared.length, 1)
   } finally {
     delete (Array.prototype as { toJSON?: unknown }).toJSON
   }
-  assert.equal(sharedValidationSchemas(input).shared.length, 2)
+  assert.strictEqual(sharedValidationSchemas(input).shared.length, 2)
 })
 
 test('an inherited toJSON hook that changes a fragment is seen by every later contract', () => {
@@ -389,7 +388,7 @@ test('a shared schema under additionalProperties validates extra values the same
     { label: 'x', enabled: 1 },
     { label: 'x' },
   ])
-  assert.equal(rewritten.shared.length, 1)
+  assert.strictEqual(rewritten.shared.length, 1)
 })
 
 test('fragments with object or array constants stay inline, with their parents', () => {
@@ -408,7 +407,7 @@ test('fragments with object or array constants stay inline, with their parents',
   assert.deepEqual(rewritten.shared, [])
   // Each original keeps its own constant, which a value can match by identity.
   const own = (input.B.properties.a as { const: unknown }).const
-  assert.equal(ajv().compile(rewritten.schemas.B as SchemaNode)({ a: own }), true)
+  assert.strictEqual(ajv().compile(rewritten.schemas.B as SchemaNode)({ a: own }), true)
 })
 
 test('the corpus reaches every branch of a union in extra properties', () => {
@@ -476,9 +475,9 @@ test('validate refuses a bad digest in a retained datasheet', () => {
       isRecord(value.datasheet.version),
   )
   assert.ok(valid, 'no accepted ResearchV1 with a retained datasheet')
-  assert.equal(rejects('ResearchV1', valid), false)
+  assert.strictEqual(rejects('ResearchV1', valid), false)
   const badDigest = edit(valid, ['datasheet', 'version', 'sha256'], () => 'not-a-digest')
-  assert.equal(rejects('ResearchV1', badDigest), true)
+  assert.strictEqual(rejects('ResearchV1', badDigest), true)
 })
 
 test('expanding the shared references gives back every original contract', () => {
@@ -518,7 +517,7 @@ test('a property named $schema does not leave a contract out, a declaration does
     },
   })
   assert.deepEqual(Object.keys(rewritten.schemas).sort(), ['A', 'B'])
-  assert.equal(rewritten.shared.length, 1)
+  assert.strictEqual(rewritten.shared.length, 1)
 })
 
 test('a contract using $recursiveAnchor is left out', () => {
@@ -536,7 +535,7 @@ test('a property named dependencies does not leave a contract out', () => {
     B: { type: 'object', properties: { x: fragment } },
   })
   assert.deepEqual(Object.keys(rewritten.schemas).sort(), ['A', 'B'])
-  assert.equal(rewritten.shared.length, 1)
+  assert.strictEqual(rewritten.shared.length, 1)
 })
 
 test('the corpus accepts a value for every branch of a tuple slot', () => {

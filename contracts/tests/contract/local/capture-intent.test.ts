@@ -1,5 +1,4 @@
-import { test } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test } from 'vitest'
 import { readFileSync } from 'node:fs'
 import {
   captureIntentFromLegacy,
@@ -54,7 +53,7 @@ const batchSettings = {
 
 test('legacy snapshot baseline still validates and maps to explicit intent without inventing data', () => {
   validate('CaptureSnapshot', legacy)
-  assert.equal(legacy.settings_intent, undefined)
+  assert.strictEqual(legacy.settings_intent, undefined)
   assert.deepEqual(effectiveSettingsIntent(legacy), {
     supplier: { absent: false, selection: { mode: 'existing', reference: supplierRef } },
     order: {
@@ -258,7 +257,11 @@ test('unrelated intent saves keep retained legacy modes; only changed fields are
     current,
     'Auto alone is not legacy context',
   )
-  assert.equal(nextLegacyContext(undefined, previous, previous), undefined, 'no row is invented')
+  assert.strictEqual(
+    nextLegacyContext(undefined, previous, previous),
+    undefined,
+    'no row is invented',
+  )
   const reordered = JSON.parse(
     '{"shared_tags":{"auto":false,"manual":[]},"order":{"purchase_date":{"mode":"auto"},"reference":{"mode":"auto"}},"supplier":{"selection":{"mode":"unset"},"absent":false}}',
   )

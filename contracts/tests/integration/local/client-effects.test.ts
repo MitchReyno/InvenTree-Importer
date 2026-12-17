@@ -1,5 +1,4 @@
-import { test } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test } from 'vitest'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
 import { manualClient } from '../../../generated/client.ts'
@@ -56,14 +55,14 @@ test('actual serialized manual client keeps required null identity and rejects i
   try {
     const client = manualClient(`http://127.0.0.1:${address.port}`, 'fake-csrf')
     const workspace = await client.workspace(id)
-    assert.equal(workspace.preparations[0].effects[0].part_id, null)
-    assert.equal(
+    assert.strictEqual(workspace.preparations[0].effects[0].part_id, null)
+    assert.strictEqual(
       'part_operation_key' in workspace.preparations[0].effects[0] &&
         workspace.preparations[0].effects[0].part_operation_key,
       producer,
     )
     corrupt = true
-    await assert.rejects(client.workspace(id))
+    await expect(client.workspace(id)).rejects.toThrow()
   } finally {
     server.closeAllConnections()
     await new Promise<void>((resolve, reject) =>

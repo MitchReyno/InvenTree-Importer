@@ -3,11 +3,10 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { saveAgentPage } from '#/agents/settings.service.ts'
 import { singleProvider } from '#test/support/agent-settings.ts'
-import { describe, test } from 'vitest'
+import { assert, expect, describe, test } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
 import { systemClock } from '#/time/clock.ts'
 import { useClock } from '#test/support/clocks.ts'
-import assert from 'node:assert/strict'
 import { processingFixture } from '#test/support/processing.ts'
 import { cleanCredentialKind } from './credential-cleanup.service.ts'
 import type { CommandRunner } from './credential-command-channel.ts'
@@ -41,7 +40,7 @@ describe('credential-cleanup', () => {
         credentials: { claude: { api_key: { hold_id } } },
       })
     const expectExpired = () =>
-      assert.rejects(save('1', expired), {
+      expect(save('1', expired)).rejects.toMatchObject({
         problems: [{ field: 'credentials.claude.api_key', code: 'expired_hold' }],
       })
     const deleted: string[] = []
@@ -123,7 +122,7 @@ describe('credential-cleanup', () => {
           versions: [],
         }
       }
-      assert.equal(command.action, 'delete')
+      assert.strictEqual(command.action, 'delete')
       if (command.action !== 'delete') throw new Error('unexpected_command')
       assert.match(command.owner_id, /^[0-9a-f-]{36}$/)
       deleted.push(command.version_id)
@@ -147,7 +146,7 @@ describe('credential-cleanup', () => {
       (await read()).map((row) => row.state),
       ['deleted', 'deleted', 'deleted', 'retired', 'adopted', 'held', 'deleted'],
     )
-    assert.equal((await read())[1].expired, true)
+    assert.strictEqual((await read())[1].expired, true)
     deleted.length = 0
     await run()
     assert.deepEqual(deleted, [])
@@ -248,7 +247,7 @@ describe('credential-cleanup', () => {
           })),
         }
       }
-      assert.equal(command.action, 'delete')
+      assert.strictEqual(command.action, 'delete')
       if (command.action !== 'delete') throw new Error('unexpected_command')
       const entry = guestVersions.get(command.version_id)
       if (!entry) {
@@ -282,7 +281,7 @@ describe('credential-cleanup', () => {
     assert.ok(guestVersions.has(activeInB))
 
     await cleanCredentialKind(dbA.runner.pool, kind, guestSend)
-    assert.equal(guestVersions.has(lostFromA), false)
+    assert.strictEqual(guestVersions.has(lostFromA), false)
     assert.ok(guestVersions.has(sharedDefault))
     assert.ok(guestVersions.has(importedExtra))
     assert.ok(guestVersions.has(activeInA))
@@ -384,7 +383,7 @@ describe('credential-cleanup', () => {
     // Before 10-minute retirement grace and 1-hour lost-reply window, nothing is deleted.
     await cleanCredentialKind(dbA.runner.pool, kind, guestSend)
     const beforeGrace = (await store.list()).versions.map((v) => v.version_id)
-    assert.equal(beforeGrace.length, 5)
+    assert.strictEqual(beforeGrace.length, 5)
     assert.ok(beforeGrace.includes(vLost))
 
     // Past 10-minute retirement grace, while keeper holds vA1 in_use: A marks deleting, guest refuses.
@@ -394,7 +393,7 @@ describe('credential-cleanup', () => {
     )
     inUse.add(vA1)
     await cleanCredentialKind(dbA.runner.pool, kind, guestSend)
-    assert.equal(
+    assert.strictEqual(
       (
         await dbA.db.pool.query('SELECT state FROM agent_credential_hold WHERE version_id = $1', [
           vA1,
@@ -409,14 +408,14 @@ describe('credential-cleanup', () => {
     inUse.delete(vA1)
     nowMs += 61 * 60 * 1000
     await cleanCredentialKind(dbB.runner.pool, kind, guestSend)
-    assert.equal((await store.list()).versions.length, 5)
+    assert.strictEqual((await store.list()).versions.length, 5)
 
     // A's cleanup deletes vA1 (retired + released) and vLost (owned orphan > 1h),
     // leaving sharedDefault, vA2, and vB1 untouched.
     await cleanCredentialKind(dbA.runner.pool, kind, guestSend)
     const remaining = (await store.list()).versions.map((v) => v.version_id).sort()
     assert.deepEqual(remaining, [sharedDefault, vA2, vB1].sort())
-    assert.equal(
+    assert.strictEqual(
       (
         await dbA.db.pool.query('SELECT state FROM agent_credential_hold WHERE version_id = $1', [
           vA1,
@@ -435,7 +434,7 @@ describe('credential-cleanup', () => {
     )
     await rm(store.directory, { recursive: true, force: true })
     await cleanCredentialKind(dbA.runner.pool, kind, guestSend)
-    assert.equal(
+    assert.strictEqual(
       (
         await dbA.db.pool.query('SELECT state FROM agent_credential_hold WHERE version_id = $1', [
           vReset,

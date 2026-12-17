@@ -1,5 +1,4 @@
-import { test } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test } from 'vitest'
 import {
   projectRecords,
   validate,
@@ -158,8 +157,8 @@ test('Examine’s stock details appear as proposed values with their source, and
   )
   const condition = byField('condition')[0]
   // The label is shown; the key is what Confirm sends.
-  assert.equal(condition.value, 'Unopened')
-  assert.equal(condition.original, 'Factory sealed, unused')
+  assert.strictEqual(condition.value, 'Unopened')
+  assert.strictEqual(condition.original, 'Factory sealed, unused')
   assert.deepEqual(
     byField('stock_tags').map((value) => [value.value, value.step]),
     [
@@ -223,15 +222,15 @@ test('Confirm all sets each proposed detail as the operator’s, and the batch t
     value: '8231',
     origin: { kind: 'step', step: 'examine', proposal_id: id(740) },
   })
-  assert.equal(field('tags')?.value, 'NOS, nsn:5961-00-123-4567')
-  assert.equal(field('tags')?.origin.kind, 'step')
-  assert.equal(field('packaging')?.value, 'Tube, sealed')
+  assert.strictEqual(field('tags')?.value, 'NOS, nsn:5961-00-123-4567')
+  assert.strictEqual(field('tags')?.origin.kind, 'step')
+  assert.strictEqual(field('packaging')?.value, 'Tube, sealed')
   assert.deepEqual(field('condition'), {
     name: 'condition',
     value: 'Unopened',
     origin: { kind: 'step', step: 'examine', proposal_id: id(740) },
   })
-  assert.equal(field('status')?.value, 'Attention needed (50)')
+  assert.strictEqual(field('status')?.value, 'Attention needed (50)')
   // Only the notes remain proposed.
   assert.deepEqual(
     confirmed.proposed_values?.map((value) => value.field),
@@ -247,7 +246,7 @@ test('Confirm all leaves out a proposal that differs from a value the operator s
     processing: processing([job(702, 'examine', [proposal(740, identity)])]),
   })
   const batch = record.proposed_values?.find((value) => value.field === 'batch')
-  assert.equal(batch?.state, 'suggestion')
+  assert.strictEqual(batch?.state, 'suggestion')
   assert.deepEqual(batch?.confirm, {
     kind: 'lot',
     id: lot,
@@ -257,9 +256,9 @@ test('Confirm all leaves out a proposal that differs from a value the operator s
     },
   })
   const all = record.confirm_all as { stock: Record<string, unknown> }
-  assert.equal(all.stock.batch, undefined)
+  assert.strictEqual(all.stock.batch, undefined)
   assert.ok(all.stock.packaging)
-  assert.equal(record.fields.find((field) => field.name === 'batch')?.origin.kind, 'operator')
+  assert.strictEqual(record.fields.find((field) => field.name === 'batch')?.origin.kind, 'operator')
 })
 
 test('context tags and the lot’s notes are proposed, never effective until confirmed', () => {
@@ -314,7 +313,7 @@ test('context tags and the lot’s notes are proposed, never effective until con
       base: { notes: INHERIT },
     },
   })
-  assert.equal(
+  assert.strictEqual(
     record.fields.find((field) => field.name === 'tags'),
     undefined,
   )
@@ -366,8 +365,8 @@ test('a stale Examine output proposes no stock detail', () => {
     capture: capture(),
     processing: processing([job(702, 'examine', [proposal(740, identity, 'stale')])]),
   })
-  assert.equal(record.proposed_values, undefined)
-  assert.equal(record.confirm_all, undefined)
+  assert.strictEqual(record.proposed_values, undefined)
+  assert.strictEqual(record.confirm_all, undefined)
 })
 
 test('once the lot’s own tags are set, proposed tags are suggestions that Confirm all leaves out', () => {
@@ -391,8 +390,8 @@ test('once the lot’s own tags are set, proposed tags are suggestions that Conf
     add_tags: ['NOS'],
     base: { tags: { mode: 'set', value: ['spares'] } },
   })
-  assert.equal(stockOf(record.confirm_all ?? null)?.add_tags, undefined)
-  assert.equal(stockOf(record.confirm_all ?? null)?.tags, undefined)
+  assert.strictEqual(stockOf(record.confirm_all ?? null)?.add_tags, undefined)
+  assert.strictEqual(stockOf(record.confirm_all ?? null)?.tags, undefined)
 })
 
 test('tags past the 32 a lot holds are blocked by name, never dropped from Confirm all', () => {
@@ -404,7 +403,7 @@ test('tags past the 32 a lot holds are blocked by name, never dropped from Confi
     processing: processing([job(702, 'examine', [proposal(740, identity)])]),
   })
   const nos = record.proposed_values?.find((value) => value.value === 'NOS')
-  assert.equal(nos?.confirm, null)
+  assert.strictEqual(nos?.confirm, null)
   assert.match(nos?.blocked ?? '', /at most 32/)
 
   // Tags past the room are blocked, naming why, and Confirm all takes only those that fit.
@@ -427,7 +426,7 @@ test('tags past the 32 a lot holds are blocked by name, never dropped from Confi
   })
   const added = stockOf(crowded.confirm_all ?? null)?.add_tags ?? []
   assert.deepEqual(added.slice(0, 3), ['NOS', 'nsn:5961-00-123-4567', 'c0'])
-  assert.equal(added.length, 32)
+  assert.strictEqual(added.length, 32)
   const left = crowded.proposed_values?.filter((value) => value.confirm === null) ?? []
   assert.deepEqual(
     left.map((value) => value.value),
@@ -469,8 +468,8 @@ test('a condition Examine wrote that reads like a label but names none is not th
     ]),
   })
   const proposed = record.proposed_values?.find((value) => value.field === 'condition')
-  assert.equal(proposed?.value, 'Needs attention')
-  assert.equal(proposed?.confirm, null)
+  assert.strictEqual(proposed?.value, 'Needs attention')
+  assert.strictEqual(proposed?.confirm, null)
   assert.deepEqual(
     record.fields.find((field) => field.name === 'condition'),
     { name: 'condition', value: 'Needs attention', origin: { kind: 'operator' } },
@@ -485,7 +484,7 @@ test('a date code with a control character is refused as such, not as too long',
     ]),
   })
   const batch = record.proposed_values?.find((value) => value.field === 'batch')
-  assert.equal(batch?.confirm, null)
+  assert.strictEqual(batch?.confirm, null)
   assert.match(batch?.blocked ?? '', /control character/)
 })
 
@@ -522,14 +521,14 @@ test('the batch’s notes join the lot’s in the proposed stock notes', () => {
 
 test('a stock item says its stock details are not applied until the deployment applies them', () => {
   const unapplied = stockRecord({ capture: capture() })
-  assert.equal(unapplied.stock_details_unapplied, true)
+  assert.strictEqual(unapplied.stock_details_unapplied, true)
   const applied = projectRecords({
     capture: capture(),
     processing: undefined,
     lotGroups: null,
     stockDetails: true,
   }).records.find((record) => record.type === 'stock_item')
-  assert.equal(applied?.stock_details_unapplied, undefined)
+  assert.strictEqual(applied?.stock_details_unapplied, undefined)
 })
 
 test('a detail merged lots disagreed on says it is still to be chosen, not taken from the batch', () => {
@@ -542,7 +541,7 @@ test('a detail merged lots disagreed on says it is still to be chosen, not taken
     }),
   })
   for (const name of ['tags', 'unit_price']) {
-    assert.equal(record.fields.find((field) => field.name === name)?.value, UNDECIDED)
+    assert.strictEqual(record.fields.find((field) => field.name === name)?.value, UNDECIDED)
   }
   assert.ok(!record.fields.some((field) => field.value?.includes('spares')))
 })

@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import { rawOutputEvents } from '#/agents/raw-output-events.ts'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -223,14 +222,14 @@ describe('raw-output-storage', () => {
 
       const settled = await runTurn(fixture, attempt, frameDriver(outcome, `turn ${state}`))
 
-      assert.equal(settled, state)
+      assert.strictEqual(settled, state)
       const rows = await storedRows(fixture, attempt)
-      assert.equal(rows.length, 1)
-      assert.equal(rows[0]!.turn_count, '1')
-      assert.equal(rows[0]!.settled_state, state)
-      assert.equal(rows[0]!.provider, 'claude')
+      assert.strictEqual(rows.length, 1)
+      assert.strictEqual(rows[0]!.turn_count, '1')
+      assert.strictEqual(rows[0]!.settled_state, state)
+      assert.strictEqual(rows[0]!.provider, 'claude')
       assert.match(rows[0]!.capture, new RegExp(`turn ${state}`))
-      assert.equal(JSON.parse(rows[0]!.meta).incomplete, false)
+      assert.strictEqual(JSON.parse(rows[0]!.meta).incomplete, false)
     })
   }
 
@@ -249,7 +248,7 @@ describe('raw-output-storage', () => {
         assumption: 'None.',
       }),
     )
-    assert.equal(await runTurn(fixture, asking.attempt, asks), 'waiting_input')
+    assert.strictEqual(await runTurn(fixture, asking.attempt, asks), 'waiting_input')
 
     const messaged = await sessionIds(fixture)
     const message = randomUUID()
@@ -260,7 +259,7 @@ describe('raw-output-storage', () => {
         [message, messaged.job, `chat:${message}`, fixture.identity.actor],
       ),
     )
-    assert.equal(await runTurn(fixture, messaged.attempt, receivesMessage), 'queued')
+    assert.strictEqual(await runTurn(fixture, messaged.attempt, receivesMessage), 'queued')
 
     const cancelled = await sessionIds(fixture)
     const cancels = frameDriver(() =>
@@ -268,7 +267,7 @@ describe('raw-output-storage', () => {
         cancelled.attempt,
       ]),
     )
-    assert.equal(await runTurn(fixture, cancelled.attempt, cancels), 'cancelled')
+    assert.strictEqual(await runTurn(fixture, cancelled.attempt, cancels), 'cancelled')
 
     for (const [attempt, state] of [
       [asking.attempt, 'waiting_input'],
@@ -295,7 +294,7 @@ describe('raw-output-storage', () => {
       })
     })
 
-    assert.equal(await runTurn(fixture, attempt, timesOut), 'queued')
+    assert.strictEqual(await runTurn(fixture, attempt, timesOut), 'queued')
 
     const rows = await storedRows(fixture, attempt)
     assert.deepEqual(
@@ -318,7 +317,7 @@ describe('raw-output-storage', () => {
       'unstarted',
       false,
     )
-    assert.equal(await runTurn(fixture, unstarted, noCapacity), 'queued')
+    assert.strictEqual(await runTurn(fixture, unstarted, noCapacity), 'queued')
     assert.deepEqual(await storedRows(fixture, unstarted), [])
 
     const missing = await session(fixture)
@@ -329,7 +328,7 @@ describe('raw-output-storage', () => {
       'unstarted',
       false,
     )
-    assert.equal(await runTurn(fixture, missing, noExecutable), 'failed')
+    assert.strictEqual(await runTurn(fixture, missing, noExecutable), 'failed')
     assert.deepEqual(await storedRows(fixture, missing), [])
 
     const reaping = await session(fixture)
@@ -337,14 +336,13 @@ describe('raw-output-storage', () => {
       throw new ResearchReapPendingError({ cause: new Error('frame_over_limit') })
     })
     const log = captureLogs(t)
-    await assert.rejects(
-      runTurn(fixture, reaping, reapPending, { deps: {} }),
+    await expect(runTurn(fixture, reaping, reapPending, { deps: {} })).rejects.toThrow(
       ResearchReapPendingError,
     )
     assert.deepEqual(await storedRows(fixture, reaping), [])
     const pending = log.records.filter((record) => record.event === 'session_reap_pending')
-    assert.equal(pending.length, 1)
-    assert.partialDeepStrictEqual(pending[0], {
+    assert.strictEqual(pending.length, 1)
+    assert.containSubset(pending[0], {
       level: 'warn',
       attempt_id: reaping,
       error: { code: 'research_reap_unconfirmed', cause: { message: 'frame_over_limit' } },
@@ -354,7 +352,7 @@ describe('raw-output-storage', () => {
     const failing = frameDriver(() => {
       throw new NativeSessionError('agent_turn_failed')
     })
-    assert.equal(await runTurn(fixture, off, failing, { retention: false }), 'failed')
+    assert.strictEqual(await runTurn(fixture, off, failing, { retention: false }), 'failed')
     assert.deepEqual(await storedRows(fixture, off), [])
   })
 
@@ -393,7 +391,7 @@ describe('raw-output-storage', () => {
       state: 'failed',
       capture: capture('late'),
     })
-    assert.equal(late, 'stored')
+    assert.strictEqual(late, 'stored')
     const ahead = await retainRawOutput(fixture.runner.pool, {
       attemptId: attempt,
       turn: 3n,
@@ -401,7 +399,7 @@ describe('raw-output-storage', () => {
       state: 'failed',
       capture: capture('ahead'),
     })
-    assert.equal(ahead, 'not_current')
+    assert.strictEqual(ahead, 'not_current')
     assert.deepEqual(
       (await storedRows(fixture, attempt)).map((row) => row.turn_count),
       ['1'],
@@ -428,10 +426,10 @@ describe('raw-output-storage', () => {
       state: 'failed',
       capture: capture('again'),
     })
-    assert.equal(again, 'duplicate')
+    assert.strictEqual(again, 'duplicate')
     const rows = await storedRows(fixture, attempt)
-    assert.equal(rows.length, 1)
-    assert.doesNotMatch(rows[0]!.capture, /again/)
+    assert.strictEqual(rows.length, 1)
+    assert.notMatch(rows[0]!.capture, /again/)
   })
 
   test('a settlement replayed after a fence refusal stores one row', async (t) => {
@@ -489,7 +487,7 @@ describe('raw-output-storage', () => {
       lock.owner.release(true)
     }
 
-    assert.equal(outcome.result, 'failed')
+    assert.strictEqual(outcome.result, 'failed')
     assert.ok(refusals.length > 0, 'the settlement was never refused')
     const rows = await storedRows(fixture, attempt)
     assert.deepEqual(
@@ -512,7 +510,7 @@ describe('raw-output-storage', () => {
         capture: capture(CANARY),
       }),
     )
-    assert.equal(result, 'not_current')
+    assert.strictEqual(result, 'not_current')
     assert.ok(!written.includes(CANARY))
   })
 
@@ -530,7 +528,7 @@ describe('raw-output-storage', () => {
         capture: invalid,
       }),
     )
-    assert.equal(result, 'invalid')
+    assert.strictEqual(result, 'invalid')
     assert.match(written, /"event":"raw_output_store_refused"/)
     assert.deepEqual(await storedRows(fixture, attempt), [])
   })
@@ -553,7 +551,7 @@ describe('raw-output-storage', () => {
       bytes_read: stderr.length,
       bytes_kept: stderr.length,
     }
-    assert.equal(
+    assert.strictEqual(
       await retainRawOutput(fixture.runner.pool, {
         attemptId: attempt,
         turn: 1n,
@@ -608,17 +606,16 @@ describe('raw-output-storage', () => {
         state: 'failed',
         capture: capture(CANARY),
       })
-      assert.equal(stored, 'stored')
+      assert.strictEqual(stored, 'stored')
       // The same parameterized insert, unguarded, refused by the key alone.
-      await assert.rejects(
+      await expect(
         logged.query(
           `INSERT INTO agent_session_raw_output
            (attempt_id, turn_count, provider, settled_state, meta, capture)
          VALUES ($1, 1, 'claude', 'failed', '{}', $2)`,
           [attempt, CANARY],
         ),
-        { code: '23505' },
-      )
+      ).rejects.toMatchObject({ code: '23505' })
     }).finally(() => logged.end())
 
     assert.ok(!written.includes(CANARY))
@@ -651,7 +648,7 @@ describe('raw-output-storage', () => {
       state: 'failed',
       capture: capture(CANARY),
     }).finally(() => logging.end())
-    assert.equal(skipped, 'parameter_logging')
+    assert.strictEqual(skipped, 'parameter_logging')
     assert.deepEqual(await storedRows(fixture, attempt), [])
   })
 
@@ -690,11 +687,11 @@ describe('raw-output-storage', () => {
     await blocker.query('ROLLBACK')
     blocker.release()
 
-    assert.equal(settled, 'failed')
+    assert.strictEqual(settled, 'failed')
     const slots = await fixture.db.pool.query('SELECT 1 FROM agent_slot WHERE attempt_id=$1', [
       attempt,
     ])
-    assert.equal(slots.rowCount, 0)
+    assert.strictEqual(slots.rowCount, 0)
     assert.deepEqual(await storedRows(fixture, attempt), [])
     // The capture's 500 ms wait plus the 2 s store deadline, with room for a slow machine.
     assert.ok(elapsed < 6_000, `took ${elapsed} ms`)
@@ -727,7 +724,7 @@ describe('raw-output-storage', () => {
     await blocker.query('ROLLBACK')
     blocker.release()
 
-    assert.equal(result, 'unavailable')
+    assert.strictEqual(result, 'unavailable')
     // Within the 2 s deadline, not the check's 1.4 s plus a fresh 1 s lock wait.
     assert.ok(elapsed < 2300, `took ${elapsed} ms`)
   })
@@ -757,14 +754,14 @@ describe('raw-output-storage', () => {
       state: 'failed',
       capture: capture(CANARY),
     }).finally(() => explained.end())
-    assert.equal(result, 'parameter_logging')
+    assert.strictEqual(result, 'parameter_logging')
     assert.deepEqual(await storedRows(fixture, attempt), [])
   })
 
   test('a loaded plan logger is refused even switched off, and the worker then stores nothing', async (t) => {
     const fixture = await processingFixture()
     testCleanup(t).after(() => fixture.dispose())
-    assert.equal(await rawOutputRetentionAllowed(fixture.runner.pool), true)
+    assert.strictEqual(await rawOutputRetentionAllowed(fixture.runner.pool), true)
     // Switched off now, but a reload could switch it on in a running session.
     await fixture.db.pool.query(
       `ALTER ROLE ${fixture.runner.name} SET session_preload_libraries = 'auto_explain';
@@ -772,7 +769,7 @@ describe('raw-output-storage', () => {
     )
     const loaded = new pg.Pool({ connectionString: fixture.runner.url, max: 1 })
     try {
-      assert.equal(await rawOutputRetentionAllowed(loaded), false)
+      assert.strictEqual(await rawOutputRetentionAllowed(loaded), false)
     } finally {
       await loaded.end()
     }
@@ -820,7 +817,7 @@ describe('raw-output-storage', () => {
         },
       },
     )
-    assert.equal(result, 'stored')
+    assert.strictEqual(result, 'stored')
   })
 
   test('no statement is sent once the deadline has passed or shutdown began', async (t) => {
@@ -867,7 +864,7 @@ describe('raw-output-storage', () => {
         },
       },
     )
-    assert.equal(late, 'unavailable')
+    assert.strictEqual(late, 'unavailable')
     assert.ok(!sent.some((text) => text.includes('INSERT')), sent.join('\n'))
 
     sent.length = 0
@@ -884,7 +881,7 @@ describe('raw-output-storage', () => {
         },
       },
     )
-    assert.equal(stopped, 'unavailable')
+    assert.strictEqual(stopped, 'unavailable')
     assert.ok(!sent.some((text) => text.includes('INSERT')), sent.join('\n'))
     assert.deepEqual(await storedRows(fixture, attempt), [])
   })
@@ -896,16 +893,16 @@ describe('raw-output-storage', () => {
     const held = await single.connect()
     try {
       const started = performance.now()
-      assert.equal(await rawOutputRetentionAllowed(single), false)
+      assert.strictEqual(await rawOutputRetentionAllowed(single), false)
       assert.ok(performance.now() - started < 3_000)
       // The connection-limit check, run before the worker dispatches, is bounded the same way.
       const probed = performance.now()
-      assert.equal(await rawOutputConnectionAvailable(single), false)
+      assert.strictEqual(await rawOutputConnectionAvailable(single), false)
       assert.ok(performance.now() - probed < 3_000)
       const shutdown = new AbortController()
       shutdown.abort()
-      assert.equal(await rawOutputRetentionAllowed(single, shutdown.signal), false)
-      assert.equal(await rawOutputConnectionAvailable(single, shutdown.signal), false)
+      assert.strictEqual(await rawOutputRetentionAllowed(single, shutdown.signal), false)
+      assert.strictEqual(await rawOutputConnectionAvailable(single, shutdown.signal), false)
     } finally {
       held.release()
       await single.end()
@@ -994,7 +991,7 @@ describe('raw-output-storage', () => {
           const claimed = await claim
           const rows = await storedRows(fixture, ids.attempt)
           // Whatever lands between the statements, the turn that ran keeps its one record.
-          assert.equal(result, 'stored', context)
+          assert.strictEqual(result, 'stored', context)
           assert.deepEqual(
             rows.map((row) => row.turn_count),
             ['1'],
@@ -1017,7 +1014,7 @@ describe('raw-output-storage', () => {
       `SELECT conname FROM pg_constraint
       WHERE conrelid = 'agent_session_raw_output'::regclass AND contype = 'c'`,
     )
-    assert.equal(checks.rowCount, 0)
+    assert.strictEqual(checks.rowCount, 0)
   })
 
   // 3.2.6 Grants.
@@ -1025,13 +1022,14 @@ describe('raw-output-storage', () => {
   test('the runner may store and sweep records but never read their text; the API may read them', async (t) => {
     const fixture = await processingFixture()
     testCleanup(t).after(() => fixture.dispose())
-    await assert.rejects(
+    await expect(
       fixture.runner.pool.query('SELECT capture FROM agent_session_raw_output'),
-      {
-        code: '42501',
-      },
-    )
-    await assert.rejects(fixture.runner.pool.query('SELECT meta FROM agent_session_raw_output'), {
+    ).rejects.toMatchObject({
+      code: '42501',
+    })
+    await expect(
+      fixture.runner.pool.query('SELECT meta FROM agent_session_raw_output'),
+    ).rejects.toMatchObject({
       code: '42501',
     })
     await fixture.runner.pool.query(
@@ -1039,12 +1037,11 @@ describe('raw-output-storage', () => {
     )
     await fixture.runner.pool.query('DELETE FROM agent_session_raw_output WHERE false')
     await fixture.api.pool.query('SELECT meta, capture FROM agent_session_raw_output')
-    await assert.rejects(
+    await expect(
       fixture.api.pool.query('DELETE FROM agent_session_raw_output WHERE false'),
-      {
-        code: '42501',
-      },
-    )
+    ).rejects.toMatchObject({
+      code: '42501',
+    })
   })
 
   // 3.2.7 The sweep and the cap.
@@ -1075,9 +1072,15 @@ describe('raw-output-storage', () => {
     await seedRows(fixture, attempt, [20, 19, 18, 16, 15, 13, 0])
     const signal = new AbortController().signal
 
-    assert.equal(await sweepRawOutput(fixture.runner.pool, signal, { batches: 1, batchSize: 2 }), 2)
+    assert.strictEqual(
+      await sweepRawOutput(fixture.runner.pool, signal, { batches: 1, batchSize: 2 }),
+      2,
+    )
     assert.deepEqual(await turnsLeft(fixture, attempt), [3, 4, 5, 6, 7])
-    assert.equal(await sweepRawOutput(fixture.runner.pool, signal, { batches: 5, batchSize: 2 }), 3)
+    assert.strictEqual(
+      await sweepRawOutput(fixture.runner.pool, signal, { batches: 5, batchSize: 2 }),
+      3,
+    )
     assert.deepEqual(await turnsLeft(fixture, attempt), [6, 7])
   })
 
@@ -1089,8 +1092,11 @@ describe('raw-output-storage', () => {
     const stopped = new AbortController()
     stopped.abort()
 
-    assert.equal(await sweepRawOutput(fixture.runner.pool, stopped.signal, { batchSize: 1 }), 0)
-    assert.equal((await turnsLeft(fixture, attempt)).length, 3)
+    assert.strictEqual(
+      await sweepRawOutput(fixture.runner.pool, stopped.signal, { batchSize: 1 }),
+      0,
+    )
+    assert.strictEqual((await turnsLeft(fixture, attempt)).length, 3)
 
     const running = new AbortController()
     const sweep = startRawOutputSweep(fixture.runner.pool, running.signal, { intervalMs: 60_000 })
@@ -1119,7 +1125,7 @@ describe('raw-output-storage', () => {
     } finally {
       await busy.end()
     }
-    assert.equal((await turnsLeft(fixture, attempt)).length, 1)
+    assert.strictEqual((await turnsLeft(fixture, attempt)).length, 1)
   })
 
   /** Whether the store's insert is waiting on a lock, read outside any open transaction. */
@@ -1152,7 +1158,7 @@ describe('raw-output-storage', () => {
       await blocker.query('BEGIN')
       await blocker.query('LOCK TABLE agent_session_raw_output IN ACCESS EXCLUSIVE MODE')
       // The turn returns once settled, before its store has even reached the table.
-      assert.equal(await runTurn(fixture, first, failing, deps), 'failed')
+      assert.strictEqual(await runTurn(fixture, first, failing, deps), 'failed')
       let waiting = false
       for (let tries = 0; tries < 100 && !waiting; tries += 1) {
         waiting = await insertWaiting(fixture)
@@ -1160,14 +1166,14 @@ describe('raw-output-storage', () => {
           await sleep(20)
         }
       }
-      assert.equal(waiting, true)
+      assert.strictEqual(waiting, true)
       // Another turn claims and settles on the turns' pool while that store is still waiting.
-      assert.equal(await runTurn(fixture, second, failing, deps), 'failed')
-      assert.equal(await insertWaiting(fixture), true)
+      assert.strictEqual(await runTurn(fixture, second, failing, deps), 'failed')
+      assert.strictEqual(await insertWaiting(fixture), true)
       await blocker.query('ROLLBACK')
       await writer.idle()
       // The first store gave up on the lock or got in as it was released; the second ran after it.
-      assert.equal((await storedRows(fixture, second)).length, 1)
+      assert.strictEqual((await storedRows(fixture, second)).length, 1)
     } finally {
       await blocker.query('ROLLBACK').catch(() => undefined)
       blocker.release()
@@ -1204,7 +1210,7 @@ describe('raw-output-storage', () => {
     writer.enqueue({ row: row(attempts[0]!), capture: held })
     writer.enqueue({ row: row(attempts[1]!), capture: Promise.resolve(capture('queued')) })
     // A turn asks first, and finalizes no record the writer would drop.
-    assert.equal(writer.accepts(), false)
+    assert.strictEqual(writer.accepts(), false)
     writer.enqueue({ row: row(attempts[2]!), capture: Promise.resolve(capture('dropped')) })
     release(capture('held'))
     await writer.idle()
@@ -1214,12 +1220,12 @@ describe('raw-output-storage', () => {
       ),
       [1, 1, 0],
     )
-    assert.equal(writer.accepts(), true)
+    assert.strictEqual(writer.accepts(), true)
     await writer.close()
-    assert.equal(writer.accepts(), false)
+    assert.strictEqual(writer.accepts(), false)
     writer.enqueue({ row: row(attempts[2]!), capture: Promise.resolve(capture('late')) })
     await writer.idle()
-    assert.equal((await storedRows(fixture, attempts[2]!)).length, 0)
+    assert.strictEqual((await storedRows(fixture, attempts[2]!)).length, 0)
     shutdown.abort()
   })
 
@@ -1241,7 +1247,7 @@ describe('raw-output-storage', () => {
       void client.query(`SET ROLE ${unlimited}`)
     })
     try {
-      assert.equal(await rawOutputConnectionAvailable(pool), false)
+      assert.strictEqual(await rawOutputConnectionAvailable(pool), false)
     } finally {
       await pool.end()
       await fixture.db.pool.query(`DROP ROLE ${login}`)
@@ -1304,7 +1310,7 @@ describe('raw-output-storage', () => {
           await sleep(50)
         }
       }
-      assert.equal(blocked, true)
+      assert.strictEqual(blocked, true)
       const started = performance.now()
       shutdown.abort()
       await sweep.close()
@@ -1320,13 +1326,13 @@ describe('raw-output-storage', () => {
         )
         stillWaiting = waiting.rowCount ?? 0
       }
-      assert.equal(stillWaiting, 0)
+      assert.strictEqual(stillWaiting, 0)
       assert.ok(performance.now() - launched < SWEEP_LOCK_WAIT_MS - 1000)
     } finally {
       await blocker.query('ROLLBACK')
       blocker.release()
     }
-    assert.equal((await turnsLeft(fixture, attempt)).length, 1)
+    assert.strictEqual((await turnsLeft(fixture, attempt)).length, 1)
   })
 
   test('at the row cap a store is skipped, and stored again once the sweep frees room', async (t) => {
@@ -1353,11 +1359,11 @@ describe('raw-output-storage', () => {
     const { result, written } = await capturingStderr(() =>
       retainRawOutput(fixture.runner.pool, row, { cap: 2 }),
     )
-    assert.equal(result, 'storage_full')
+    assert.strictEqual(result, 'storage_full')
     assert.match(written, /"event":"raw_output_storage_full"/)
 
     await sweepRawOutput(fixture.runner.pool, new AbortController().signal)
-    assert.equal(await retainRawOutput(fixture.runner.pool, row, { cap: 2 }), 'stored')
+    assert.strictEqual(await retainRawOutput(fixture.runner.pool, row, { cap: 2 }), 'stored')
     assert.deepEqual(await turnsLeft(fixture, attempt), [1])
   })
 
@@ -1387,7 +1393,7 @@ describe('raw-output-storage', () => {
     const kept = await restored.pool.query(
       'SELECT count(*)::int AS n FROM agent_session_raw_output',
     )
-    assert.equal(kept.rows[0].n, 0)
+    assert.strictEqual(kept.rows[0].n, 0)
     const sessions = await restored.pool.query('SELECT count(*)::int AS n FROM agent_session')
     assert.ok(sessions.rows[0].n > 0)
   })

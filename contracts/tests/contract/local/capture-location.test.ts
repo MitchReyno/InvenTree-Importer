@@ -1,5 +1,4 @@
-import { test } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test } from 'vitest'
 import {
   lotLocationGroups,
   resolveLotLocation,
@@ -175,7 +174,7 @@ test('group membership comes from linked evidence, deduplicated and ordered', ()
   ])
   assert.deepEqual(map.get(id(101)), [groupX, groupY])
   assert.deepEqual(map.get(id(102)), [groupY])
-  assert.equal(map.has(id(103)), false)
+  assert.strictEqual(map.has(id(103)), false)
 })
 
 test('a cleared shared-Part location stops group and batch fallback', () => {

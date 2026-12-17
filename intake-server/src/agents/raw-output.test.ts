@@ -1,7 +1,6 @@
 import { useClock, useSystemClock } from '#test/support/clocks.ts'
 import { systemClock } from '#/time/clock.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import { homedir } from 'node:os'
 import { performance } from 'node:perf_hooks'
 import type { RawOutputCaptureDto } from '@invimport/contracts'
@@ -152,7 +151,7 @@ describe('raw-output', () => {
     const record = await finish(rec)
     const kept = lines(record)
     const gap = kept.findIndex((text) => text.startsWith('[raw-output:'))
-    assert.equal(gap, 64)
+    assert.strictEqual(gap, 64)
     assert.deepEqual(
       kept.slice(0, 64).map((text) => JSON.parse(text).seq),
       Array.from({ length: 64 }, (_, n) => n),
@@ -170,7 +169,7 @@ describe('raw-output', () => {
     }
     const record = await finish(rec)
     const kept = lines(record)
-    assert.equal(
+    assert.strictEqual(
       kept.findIndex((text) => text.startsWith('[raw-output:')),
       63,
     )
@@ -202,16 +201,16 @@ describe('raw-output', () => {
       tail,
       Array.from({ length: tailLines }, (_, n) => count - tailLines + n),
     )
-    assert.equal(
+    assert.strictEqual(
       kept[gapAt],
       `[raw-output: ${count - headLines - tailLines} lines, ${record.stdout.bytes_omitted} bytes omitted]`,
     )
     assert.ok(stored(kept.slice(0, gapAt).join('\n')) <= 64 * KIB)
     assert.ok(stored(kept.slice(gapAt).join('\n')) <= 512 * KIB)
-    assert.equal(record.stdout.lines_read, count)
-    assert.equal(record.stdout.bytes_read, count * (size + 1))
-    assert.equal(record.stdout.lines_omitted, count - headLines - tailLines)
-    assert.equal(record.stdout.bytes_omitted, record.stdout.lines_omitted * size)
+    assert.strictEqual(record.stdout.lines_read, count)
+    assert.strictEqual(record.stdout.bytes_read, count * (size + 1))
+    assert.strictEqual(record.stdout.lines_omitted, count - headLines - tailLines)
+    assert.strictEqual(record.stdout.bytes_omitted, record.stdout.lines_omitted * size)
   })
 
   test('a first line larger than the head goes to the tail, kept whole when it fits there', async () => {
@@ -220,7 +219,7 @@ describe('raw-output', () => {
     // The live head holds nothing over its budget; the ring counts the line instead.
     assert.ok((Reflect.get(rec, 'headBytes') as number) <= RAW_OUTPUT_LIMITS.headBytes)
     const record = await finish(rec)
-    assert.equal(JSON.parse(lines(record)[0]!).text.length, 70 * KIB)
+    assert.strictEqual(JSON.parse(lines(record)[0]!).text.length, 70 * KIB)
   })
 
   test('a 70 KiB first line leaves no head, and the tail keeps the newest lines that fit', async () => {
@@ -251,7 +250,7 @@ describe('raw-output', () => {
       subtype: 'status',
       items: Array.from({ length: 60_000 }, () => 'word'),
     })
-    assert.equal(Reflect.get(rec, 'headBytes'), 0)
+    assert.strictEqual(Reflect.get(rec, 'headBytes'), 0)
     const record = await finish(rec)
     assert.ok(record.stdout.bytes_kept <= RAW_OUTPUT_LIMITS.tailBytes)
     assert.match(record.stdout.text, /\[raw-output: line cut, \d+ bytes before the cut\]$/)
@@ -279,7 +278,7 @@ describe('raw-output', () => {
     assert.ok(record.stderr.bytes_kept <= 64 * KIB)
     assert.ok(!record.stderr.text.includes('�'))
     assert.match(record.stderr.text, /^\[raw-output: \d+ bytes omitted\]\n€/)
-    assert.equal(record.stderr.bytes_read, 90 * KIB)
+    assert.strictEqual(record.stderr.bytes_read, 90 * KIB)
   })
 
   for (const ending of ['a stdout refusal', 'cancellation'] as const) {
@@ -306,7 +305,7 @@ describe('raw-output', () => {
     err(rec, 'Authorization: Bearer abcdefgh')
     err(rec, 'ijklmnop1234\n')
     const record = await finish(rec)
-    assert.equal(
+    assert.strictEqual(
       record.stderr.text,
       'token [redacted: anthropic key] rejected\nAuthorization: [redacted: authorization]',
     )
@@ -330,7 +329,7 @@ describe('raw-output', () => {
     rec.endedEarly()
     const record = await finish(rec)
     assert.match(record.stderr.text, /^line one\n\[raw-output: cut: 18 bytes\]$/)
-    assert.equal(record.stderr.bytes_refused, CANARY.opaque.length - 18)
+    assert.strictEqual(record.stderr.bytes_refused, CANARY.opaque.length - 18)
     noCanary(record, CANARY.opaque)
   })
 
@@ -343,12 +342,12 @@ describe('raw-output', () => {
     err(rec, `escaped ${JSON.stringify(quoted).slice(1, 12)}`)
     err(rec, `${JSON.stringify(quoted).slice(12, -1)} and plain ${quoted}\n`)
     const record = await finish(rec)
-    assert.equal(JSON.parse(lines(record)[0]!).text, 'value [redacted: DB_PASSWORD] here')
-    assert.equal(
+    assert.strictEqual(JSON.parse(lines(record)[0]!).text, 'value [redacted: DB_PASSWORD] here')
+    assert.strictEqual(
       record.stderr.text,
       'escaped [redacted: DB_PASSWORD] and plain [redacted: DB_PASSWORD]\n',
     )
-    assert.equal(record.redactions, 3)
+    assert.strictEqual(record.redactions, 3)
   })
 
   test('a capability used as a property name is redacted', async () => {
@@ -405,11 +404,11 @@ describe('raw-output', () => {
     })
     err(rec, `sk-ant-api03-patternOnlyCanary0123 and ${CANARY.jwt}\n`)
     const record = await finish(rec)
-    assert.equal(
+    assert.strictEqual(
       JSON.parse(lines(record)[0]!).text,
       'key [redacted: api key] jwt [redacted: jwt] header [redacted: authorization]',
     )
-    assert.equal(record.stderr.text, '[redacted: anthropic key] and [redacted: jwt]\n')
+    assert.strictEqual(record.stderr.text, '[redacted: anthropic key] and [redacted: jwt]\n')
   })
 
   // 1.2.4 Base64.
@@ -427,9 +426,9 @@ describe('raw-output', () => {
     )
     const record = await finish(rec)
     const content = JSON.parse(lines(record)[0]!).message.content[0].content
-    assert.equal(content[0].source.data, `[base64: ${image.length} bytes]`)
-    assert.equal(content[0].source.media_type, 'image/png')
-    assert.equal(content[1].text, short)
+    assert.strictEqual(content[0].source.data, `[base64: ${image.length} bytes]`)
+    assert.strictEqual(content[0].source.media_type, 'image/png')
+    assert.strictEqual(content[1].text, short)
   })
 
   // 1.2.5 Reasoning.
@@ -463,7 +462,7 @@ describe('raw-output', () => {
       },
       { type: 'redacted_thinking', data: '[encrypted reasoning: 19 bytes]' },
     ])
-    assert.equal(assistant.message.content[2].text, 'Reading the label now.')
+    assert.strictEqual(assistant.message.content[2].text, 'Reading the label now.')
     assert.deepEqual(delta.event.delta, {
       type: 'thinking_delta',
       thinking: '[reasoning: 22 bytes]',
@@ -502,15 +501,15 @@ describe('raw-output', () => {
     }
     const record = await finish(rec)
     const kept = lines(record).map((text) => JSON.parse(text))
-    assert.equal(kept[0].result.userAgent, codex.initialized.result.userAgent)
+    assert.strictEqual(kept[0].result.userAgent, codex.initialized.result.userAgent)
     assert.deepEqual(kept[1].params.item, codex.reasoningStarted.params.item)
-    assert.equal(kept[2].params.delta, '[reasoning: 17 bytes]')
-    assert.equal(kept[2].params.itemId, 'rs_1')
-    assert.equal(kept[3].params.delta, '[reasoning: 3 bytes]')
+    assert.strictEqual(kept[2].params.delta, '[reasoning: 17 bytes]')
+    assert.strictEqual(kept[2].params.itemId, 'rs_1')
+    assert.strictEqual(kept[3].params.delta, '[reasoning: 3 bytes]')
     assert.deepEqual(kept[4].params, codex.partAdded.params)
     assert.deepEqual(kept[5].params.item, codex.reasoningCompleted.params.item)
     // A message delta is a fragment; the completed item carries the text.
-    assert.equal(kept[6].params.delta, '[text: 5 bytes]')
+    assert.strictEqual(kept[6].params.delta, '[text: 5 bytes]')
     assert.deepEqual(kept[7].params.turn, codex.turnCompleted.params.turn)
   })
 
@@ -550,7 +549,7 @@ describe('raw-output', () => {
       assert.ok(!record.stdout.text.includes(token.slice(0, 10)))
     }
     const thinking = JSON.parse(lines(claudeRecord)[0]!).message.content[0].thinking
-    assert.equal(
+    assert.strictEqual(
       thinking,
       'check [redacted: INTAKE_TOOL_CAPABILITY] first. Authorization: [redacted: authorization]',
     )
@@ -630,8 +629,8 @@ describe('raw-output', () => {
     const [kept, marked] = lines(record).map(
       (text) => JSON.parse(text).params.item.aggregatedOutput as string,
     )
-    assert.equal(kept, item(short))
-    assert.equal(JSON.parse(marked).encrypted_content, `[base64: ${long.length} bytes]`)
+    assert.strictEqual(kept, item(short))
+    assert.strictEqual(JSON.parse(marked).encrypted_content, `[base64: ${long.length} bytes]`)
   })
 
   test('reasoning in tool output and replies is kept, whole, cut, sorted or escaped', async () => {
@@ -766,7 +765,7 @@ describe('raw-output', () => {
     const kept = lines(record)
     assert.match(kept[0]!, /^\[raw-output: frame not inspected, \d+ bytes\]$/)
     assert.match(kept[1]!, /^\[raw-output: frame not inspected, \d+ bytes\]$/)
-    assert.equal(kept[2], '[raw-output: line not valid JSON, 19 bytes]')
+    assert.strictEqual(kept[2], '[raw-output: line not valid JSON, 19 bytes]')
   })
 
   test('an unrecognized layout keeps a fixed marker and nothing of its type or method', async () => {
@@ -774,7 +773,7 @@ describe('raw-output', () => {
     line(rec, codex.unknownMethod)
     line(rec, { method: 'secretMethodCanary/x', params: {} })
     const record = await finish(rec)
-    assert.equal(lines(record).length, 2)
+    assert.strictEqual(lines(record).length, 2)
     for (const text of lines(record)) {
       assert.match(text, /^\[raw-output: unrecognized frame, \d+ bytes\]$/)
     }
@@ -799,8 +798,11 @@ describe('raw-output', () => {
     })
     line(rec, claude.toolResult([{ type: 'tool_reference', tool_name: 'reply' }]))
     const record = await finish(rec)
-    assert.equal(JSON.parse(lines(record)[0]!).message.content[0].caller.type, 'direct')
-    assert.equal(JSON.parse(lines(record)[1]!).message.content[0].content[0].tool_name, 'reply')
+    assert.strictEqual(JSON.parse(lines(record)[0]!).message.content[0].caller.type, 'direct')
+    assert.strictEqual(
+      JSON.parse(lines(record)[1]!).message.content[0].content[0].tool_name,
+      'reply',
+    )
   })
 
   test('a Claude frame with an unknown content block or type is unrecognized', async () => {
@@ -840,12 +842,12 @@ describe('raw-output', () => {
     line(rec, { type: 'system', subtype: 'status', text: CANARY.opaque })
     err(rec, `${CANARY.opaque}\n`)
     const record = await finish(rec)
-    assert.equal(reads, 0)
-    assert.equal(record.withheld, 'credentials_unestablished')
-    assert.equal(record.stdout.text, '')
-    assert.equal(record.stderr.text, '')
+    assert.strictEqual(reads, 0)
+    assert.strictEqual(record.withheld, 'credentials_unestablished')
+    assert.strictEqual(record.stdout.text, '')
+    assert.strictEqual(record.stderr.text, '')
     assert.ok(record.stdout.bytes_read > 0)
-    assert.equal(record.stderr.bytes_read, CANARY.opaque.length + 1)
+    assert.strictEqual(record.stderr.bytes_read, CANARY.opaque.length + 1)
     noCanary(record, CANARY.opaque)
   })
 
@@ -870,7 +872,7 @@ describe('raw-output', () => {
       }
       const record = await finish(rec)
       noCanary(record, CANARY.oauth, saved, unseen)
-      assert.equal(record.incomplete, false)
+      assert.strictEqual(record.incomplete, false)
     })
   }
 
@@ -890,8 +892,8 @@ describe('raw-output', () => {
       })
       err(rec, `${CANARY.oauth} and sk-ant-oat01-neverRead0123456789\n`)
       const record = await finish(rec)
-      assert.equal(record.incomplete, true)
-      assert.equal(
+      assert.strictEqual(record.incomplete, true)
+      assert.strictEqual(
         record.stderr.text,
         '[redacted: CLAUDE_CODE_OAUTH_TOKEN] and [redacted: anthropic key]\n',
       )
@@ -917,8 +919,8 @@ describe('raw-output', () => {
     line(rec, claude.init)
     err(rec, `open ${HOME}/sessions/x failed; ${HOME}-other kept\n`)
     const record = await finish(rec)
-    assert.equal(JSON.parse(lines(record)[0]!).cwd, '~/sessions/provider/sessions/job-1')
-    assert.equal(record.stderr.text, `open ~/sessions/x failed; ${HOME}-other kept\n`)
+    assert.strictEqual(JSON.parse(lines(record)[0]!).cwd, '~/sessions/provider/sessions/job-1')
+    assert.strictEqual(record.stderr.text, `open ~/sessions/x failed; ${HOME}-other kept\n`)
   })
 
   // 1.2.9 Capture failure.
@@ -942,12 +944,12 @@ describe('raw-output', () => {
     )
     rec.stdoutLine(Buffer.from('{"type":"system","subtype":"status"}'), counted)
     line(rec, claude.result)
-    assert.equal(reads, 0)
+    assert.strictEqual(reads, 0)
     const record = await finish(rec)
-    assert.equal(record.incomplete, false)
-    assert.equal(JSON.parse(lines(record)[0]!).subtype, 'success')
-    assert.equal(JSON.parse(lines(record)[1]!).subtype, 'status')
-    assert.equal(record.stdout.lines_read, 3)
+    assert.strictEqual(record.incomplete, false)
+    assert.strictEqual(JSON.parse(lines(record)[0]!).subtype, 'success')
+    assert.strictEqual(JSON.parse(lines(record)[1]!).subtype, 'status')
+    assert.strictEqual(record.stdout.lines_read, 3)
   })
 
   // 1.2.10 Tool output.
@@ -969,7 +971,7 @@ describe('raw-output', () => {
     const excerpt = 'I should check the label first, then compare the datasheet.'
     line(rec, claude.toolResult(excerpt))
     const record = await finish(rec)
-    assert.equal(JSON.parse(lines(record)[0]!).message.content[0].content, excerpt)
+    assert.strictEqual(JSON.parse(lines(record)[0]!).message.content[0].content, excerpt)
   })
 
   // Budgets and the sink.
@@ -999,7 +1001,7 @@ describe('raw-output', () => {
     const started = performance.now()
     const { text, small, charged } = counted(frame)
     assert.ok(performance.now() - started < RAW_OUTPUT_LIMITS.finalizeMs)
-    assert.equal(small - baseline.small, 2 * 1000)
+    assert.strictEqual(small - baseline.small, 2 * 1000)
     assert.ok(charged <= RAW_OUTPUT_LIMITS.workBytes)
     assert.match(
       JSON.parse(text).message.content[0].content,
@@ -1021,8 +1023,8 @@ describe('raw-output', () => {
     rec.stdoutLine(one.subarray(0, 1), { type: 'system' })
     const ring = rec['ring'] as { kind: string; raw?: Buffer }[]
     for (const entry of ring.filter((item) => item.raw)) {
-      assert.equal(entry.raw!.buffer.byteLength, entry.raw!.length)
-      assert.equal(entry.raw!.byteOffset, 0)
+      assert.strictEqual(entry.raw!.buffer.byteLength, entry.raw!.length)
+      assert.strictEqual(entry.raw!.byteOffset, 0)
     }
   })
 
@@ -1032,13 +1034,13 @@ describe('raw-output', () => {
       route: { kind: 'text' },
       secrets: [],
     })
-    assert.equal(
+    assert.strictEqual(
       await unstarted.finalize(new AbortController().signal, performance.now() + 1000),
       undefined,
     )
     const late = recorder()
     line(late, claude.result)
-    assert.equal(
+    assert.strictEqual(
       await late.finalize(new AbortController().signal, performance.now() - 1),
       undefined,
     )
@@ -1058,7 +1060,7 @@ describe('raw-output', () => {
     }
     const record = await rec.finalize(new AbortController().signal, Number.MAX_SAFE_INTEGER)
     assert.ok(record)
-    assert.equal(record.incomplete, true)
+    assert.strictEqual(record.incomplete, true)
     assert.ok(lines(record).some((text) => /^\[raw-output: frame not inspected/.test(text)))
   })
 
@@ -1073,10 +1075,10 @@ describe('raw-output', () => {
       return original(...args)
     }
     sink.collect(rec)
-    assert.equal(finalized, false)
+    assert.strictEqual(finalized, false)
     const record = await sink.take()
-    assert.equal(finalized, true)
-    assert.equal(JSON.parse(record!.stdout.text).type, 'result')
+    assert.strictEqual(finalized, true)
+    assert.strictEqual(JSON.parse(record!.stdout.text).type, 'result')
   })
 
   test('a stalled capture is given up after the wait, and discard drops it', async () => {
@@ -1085,14 +1087,14 @@ describe('raw-output', () => {
     line(rec, claude.result)
     sink.collect(rec)
     const started = performance.now()
-    assert.equal(await sink.take(100), undefined)
+    assert.strictEqual(await sink.take(100), undefined)
     assert.ok(performance.now() - started < 400)
     const dropped = new RawOutputSink(performance.now() + 60_000)
     const other = recorder()
     line(other, claude.result)
     dropped.collect(other)
     dropped.discard()
-    assert.equal(await dropped.take(), undefined)
+    assert.strictEqual(await dropped.take(), undefined)
   })
 
   test('fixture stderr of both CLIs is kept as written', async () => {
@@ -1103,7 +1105,7 @@ describe('raw-output', () => {
       const rec = recorder({ provider })
       err(rec, text)
       const record = await finish(rec)
-      assert.equal(record.stderr.text, text)
+      assert.strictEqual(record.stderr.text, text)
     }
   })
 
@@ -1156,7 +1158,7 @@ describe('raw-output', () => {
     const started = performance.now()
     const record = await finish(rec)
     assert.ok(performance.now() - started < 200)
-    assert.equal(record.stderr.bytes_read, 120 * KIB + 1)
+    assert.strictEqual(record.stderr.bytes_read, 120 * KIB + 1)
   })
 
   // TODO(#931): the wait deadline also rejects this record, so the cutoff comparison is not proved.
@@ -1171,7 +1173,7 @@ describe('raw-output', () => {
       },
     } as unknown as RawOutputRecorder
     sink.collect(late)
-    assert.equal(await sink.take(), undefined)
+    assert.strictEqual(await sink.take(), undefined)
   })
 
   test('the final store read is bounded by the cutoff and cancelled by a discard', async () => {
@@ -1191,7 +1193,7 @@ describe('raw-output', () => {
     const stop = new AbortController()
     const finishing = rec.finalize(stop.signal, performance.now() + 50)
     stop.abort()
-    assert.equal(await finishing, undefined)
+    assert.strictEqual(await finishing, undefined)
     assert.ok(given >= 0 && given <= 50)
     assert.ok(cancelled)
   })
@@ -1207,7 +1209,7 @@ describe('raw-output', () => {
     const ring = Reflect.get(rec, 'ring') as { kind: string }[]
     const first = Reflect.get(rec, 'ringFirst') as number
     const count = Reflect.get(rec, 'ringCount') as number
-    assert.equal(ring[(first + count - 1) % RAW_OUTPUT_LIMITS.ringLines]!.kind, 'sized')
+    assert.strictEqual(ring[(first + count - 1) % RAW_OUTPUT_LIMITS.ringLines]!.kind, 'sized')
     const record = await finish(rec)
     assert.match(lines(record).at(-1)!, /^\[raw-output: frame not inspected, \d+ bytes\]$/)
   })
@@ -1217,7 +1219,7 @@ describe('raw-output', () => {
     err(rec, `a ${HOME}/x b /Users/runtime/y c ${HOME.replaceAll('/', '\\/')}\\/z\n`)
     const record = await finish(rec)
     // Escapes are undone before redaction, so the escaped path is shown decoded.
-    assert.equal(record.stderr.text, 'a ~/x b ~/y c ~/z\n')
+    assert.strictEqual(record.stderr.text, 'a ~/x b ~/y c ~/z\n')
   })
 
   test('a session turn without HOME still shows the runtime home as ~', async () => {
@@ -1230,7 +1232,7 @@ describe('raw-output', () => {
     rec.providerStarted()
     err(rec, `open ${homedir()}/x\n`)
     const record = await finish(rec)
-    assert.equal(record.stderr.text, 'open ~/x\n')
+    assert.strictEqual(record.stderr.text, 'open ~/x\n')
   })
 
   // Review round 2 regressions.
@@ -1250,7 +1252,7 @@ describe('raw-output', () => {
     err(rec, `Authorization: Bearer ${CANARY.opaque}suffixPart99\n`)
     const record = await finish(rec)
     assert.ok(!record.stdout.text.includes('suffixPart99'))
-    assert.equal(record.stderr.text, 'Authorization: [redacted: SECRET_X]')
+    assert.strictEqual(record.stderr.text, 'Authorization: [redacted: SECRET_X]')
   })
 
   test('the early-output cut stays linear with overlapping known values', async () => {
@@ -1277,7 +1279,7 @@ describe('raw-output', () => {
       },
     } as unknown as RawOutputRecorder
     sink.collect(blocking)
-    assert.equal(await sink.take(10), undefined)
+    assert.strictEqual(await sink.take(10), undefined)
   })
 
   test('work stops at the first refused charge', () => {
@@ -1302,7 +1304,7 @@ describe('raw-output', () => {
     const text = frameText('claude', frame, 100, new Redactor([], []), budget)
     assert.match(text, /^\[raw-output: frame not inspected, 100 bytes\]$/)
     assert.ok(refused)
-    assert.equal(afterRefusal, 0)
+    assert.strictEqual(afterRefusal, 0)
   })
 
   // Review round 3 regressions.
@@ -1318,7 +1320,7 @@ describe('raw-output', () => {
     err(rec, 'x abcdefghij-canary-klmnop y\n')
     const record = await finish(rec)
     assert.ok(!record.stdout.text.includes('klmnop'))
-    assert.equal(record.stderr.text, 'x [redacted: SECRET_A] y\n')
+    assert.strictEqual(record.stderr.text, 'x [redacted: SECRET_A] y\n')
   })
 
   test('Codex tool-output deltas keep only their size', async () => {
@@ -1407,9 +1409,9 @@ describe('raw-output', () => {
     const original = rec.finalize.bind(rec)
     rec.finalize = async (...args) => (built = await original(...args))
     sink.collect(rec)
-    assert.equal(await sink.take(30), undefined)
+    assert.strictEqual(await sink.take(30), undefined)
     await new Promise((resolve) => setTimeout(resolve, 50))
-    assert.equal(built, undefined, 'finalization ran to the end past the wait')
+    assert.strictEqual(built, undefined, 'finalization ran to the end past the wait')
   })
 
   test('a preview reaching past a token prefix is withheld', async () => {
@@ -1460,11 +1462,11 @@ describe('raw-output', () => {
     for (let round = 0; round < 3000; round += 1) {
       const form = word(1 + Math.floor(next() * 12))
       const text = word(Math.floor(next() * 20))
-      assert.equal(partialEnding(form, text), naive(form, text), JSON.stringify([form, text]))
+      assert.strictEqual(partialEnding(form, text), naive(form, text), JSON.stringify([form, text]))
     }
     const long = 'a'.repeat(200_000)
     const started = performance.now()
-    assert.equal(partialEnding(`${long}b`, long), long.length)
+    assert.strictEqual(partialEnding(`${long}b`, long), long.length)
     assert.ok(performance.now() - started < 200)
   })
 
@@ -1545,9 +1547,9 @@ describe('raw-output', () => {
     }
     sink.collect(rec)
     await new Promise((resolve) => setTimeout(resolve, 20))
-    assert.equal(finalized, false)
+    assert.strictEqual(finalized, false)
     assert.ok(await sink.take())
-    assert.equal(finalized, true)
+    assert.strictEqual(finalized, true)
   })
 
   test('a credential written just after a colon-form colour code is redacted', async () => {
@@ -1566,15 +1568,15 @@ describe('raw-output', () => {
     line(rec, claude.result)
     sink.collect(rec)
     const first = sink.take()
-    assert.equal(await sink.take(), undefined)
+    assert.strictEqual(await sink.take(), undefined)
     assert.ok(await first)
     sink.collect(rec)
-    assert.equal(await sink.take(), undefined)
+    assert.strictEqual(await sink.take(), undefined)
 
     const dropped = new RawOutputSink(performance.now() + 60_000)
     dropped.collect(rec)
     dropped.discard()
-    assert.equal((dropped as unknown as { recorder?: unknown }).recorder, undefined)
+    assert.strictEqual((dropped as unknown as { recorder?: unknown }).recorder, undefined)
   })
 
   test('a bearer token behind colour codes is redacted, however the codes are damaged', async () => {
@@ -1613,7 +1615,7 @@ describe('raw-output', () => {
     const started = performance.now()
     const spans = bearerSpans(text)
     assert.ok(performance.now() - started < 1000)
-    assert.equal(spans.at(-1)![1], text.length)
+    assert.strictEqual(spans.at(-1)![1], text.length)
     assert.ok(spans.every(([start, end]) => start < end))
   })
 
@@ -1630,7 +1632,7 @@ describe('raw-output', () => {
       assert.ok(!(record.stdout.text + record.stderr.text).includes(letter.repeat(8)), letter)
     }
     assert.ok(record.stdout.text.includes('kept'))
-    assert.equal(record.stderr.text.match(/kept/g)?.length, 2)
+    assert.strictEqual(record.stderr.text.match(/kept/g)?.length, 2)
   })
 
   test('reach spans over long padding after many Bearer words are found in one pass', () => {
@@ -1638,7 +1640,7 @@ describe('raw-output', () => {
     const started = performance.now()
     const spans = bearerSpans(text)
     assert.ok(performance.now() - started < 1000)
-    assert.equal(spans.at(-1)![1], text.length)
+    assert.strictEqual(spans.at(-1)![1], text.length)
   })
 
   // PR-E task 7.1: nothing but bounded copying and counting while the turn runs.
@@ -1660,11 +1662,11 @@ describe('raw-output', () => {
         .map((text) => JSON.parse(text).seq),
       [1],
     )
-    assert.equal(record.stdout.lines_read, 2)
-    assert.equal(record.stdout.lines_omitted, 1)
+    assert.strictEqual(record.stdout.lines_read, 2)
+    assert.strictEqual(record.stdout.lines_omitted, 1)
     assert.match(record.stdout.text, /1 lines, 200 bytes omitted/)
-    assert.equal(record.stderr.text, 'kept before the cutoff\n')
-    assert.equal(record.stderr.bytes_refused, utf8('after the cutoff\n'))
+    assert.strictEqual(record.stderr.text, 'kept before the cutoff\n')
+    assert.strictEqual(record.stderr.bytes_refused, utf8('after the cutoff\n'))
   })
 
   test('a large head frame that becomes a short marker leaves the small lines after it in the record', async () => {
@@ -1676,7 +1678,7 @@ describe('raw-output', () => {
     line(rec, sized(300, 3))
     const record = await finish(rec)
     const kept = lines(record)
-    assert.equal(JSON.parse(kept[0]!).seq, 1)
+    assert.strictEqual(JSON.parse(kept[0]!).seq, 1)
     assert.match(kept[1]!, /\[base64: \d+ bytes\]/)
     assert.deepEqual(
       kept.slice(2).map((text) => JSON.parse(text).seq),
@@ -1718,7 +1720,7 @@ describe('raw-output', () => {
     setImmediate(tick)
     const records = await Promise.all([finish(first), finish(second)])
     ticking = false
-    assert.equal(records.length, 2)
+    assert.strictEqual(records.length, 2)
     // Units of about a millisecond each wait for their own turn, so other callbacks run between.
     assert.ok(ticks >= 2, `finalization gave the loop only ${ticks} turns`)
   })
@@ -1753,9 +1755,9 @@ describe('raw-output', () => {
     line(rec, { type: 'system', subtype: 'status', text: `capability ${CANARY.capability}` })
     // The tap's work while the turn runs is a copy; the redactor hasn't run yet.
     const redactor = Reflect.get(rec, 'redactor') as Redactor
-    assert.equal(redactor.replacements, 0)
+    assert.strictEqual(redactor.replacements, 0)
     const record = await finish(rec)
-    assert.equal(record.redactions, 1)
+    assert.strictEqual(record.redactions, 1)
     noCanary(record, CANARY.capability)
   })
 
@@ -1775,7 +1777,7 @@ describe('raw-output', () => {
     line(rec, sized(200, 2))
     const record = await rec.finalize(new AbortController().signal, 1_000)
     assert.ok(record)
-    assert.equal(record.stdout.lines_omitted, 1)
+    assert.strictEqual(record.stdout.lines_omitted, 1)
   })
 
   test('the ring releases evicted lines at once and keeps at most its byte limit', async () => {
@@ -1791,13 +1793,13 @@ describe('raw-output', () => {
     const ring = Reflect.get(rec, 'ring') as ({ kind: string; raw?: Buffer } | undefined)[]
     const retained = ring.reduce((sum, entry) => sum + (entry?.raw?.length ?? 0), 0)
     assert.ok(retained <= RAW_OUTPUT_LIMITS.ringBytes, `${retained} bytes still referenced`)
-    assert.equal(ring.length, RAW_OUTPUT_LIMITS.ringLines)
+    assert.strictEqual(ring.length, RAW_OUTPUT_LIMITS.ringLines)
     for (let seq = 0; seq < 3 * RAW_OUTPUT_LIMITS.ringLines; seq += 1) {
       line(rec, { type: 'system', subtype: 'status', seq })
     }
-    assert.equal(ring.length, RAW_OUTPUT_LIMITS.ringLines)
+    assert.strictEqual(ring.length, RAW_OUTPUT_LIMITS.ringLines)
     const record = await finish(rec)
-    assert.equal(JSON.parse(lines(record).at(-1)!).seq, 3 * RAW_OUTPUT_LIMITS.ringLines - 1)
+    assert.strictEqual(JSON.parse(lines(record).at(-1)!).seq, 3 * RAW_OUTPUT_LIMITS.ringLines - 1)
   })
 
   test('the leak check finds no line before its slicer lets it run', async () => {
@@ -1817,8 +1819,8 @@ describe('raw-output', () => {
         slice: () => Promise<boolean>,
       ) => Promise<string[] | undefined>
       // A slicer that refuses at once: nothing of the text may be scanned.
-      assert.equal(await checkedLines.call(rec, text, async () => false), undefined)
-      assert.equal(scans, 0)
+      assert.strictEqual(await checkedLines.call(rec, text, async () => false), undefined)
+      assert.strictEqual(scans, 0)
     } finally {
       String.prototype.indexOf = indexOf
     }
@@ -1842,7 +1844,7 @@ describe('raw-output', () => {
       assert.ok(!text.includes(letter.repeat(8)), letter)
     }
     assert.ok(record.stdout.text.includes('kept'))
-    assert.equal(record.stderr.text.match(/kept/g)?.length, 4)
+    assert.strictEqual(record.stderr.text.match(/kept/g)?.length, 4)
   })
 
   test('a unicode-escaped control sequence quoted again keeps its final letter', async () => {
@@ -2027,7 +2029,7 @@ describe('raw-output', () => {
   test('stderr keeps its newest lines when large image echoes spend the work budget', async () => {
     const rec = recorder()
     const image = Buffer.alloc(675 * KIB, 7).toString('base64')
-    assert.equal(image.length, 900 * KIB)
+    assert.strictEqual(image.length, 900 * KIB)
     for (let n = 0; n < 12; n += 1) {
       line(
         rec,
@@ -2045,7 +2047,7 @@ describe('raw-output', () => {
     const record = await finish(rec)
     const kept = record.stderr.text.split('\n')
     assert.match(kept[0]!, /^\[raw-output: \d+ bytes omitted\]$/)
-    assert.equal(kept.at(-2), stderrLines.at(-1))
+    assert.strictEqual(kept.at(-2), stderrLines.at(-1))
     assert.ok(stored(record.stderr.text) <= 64 * KIB)
   })
 
@@ -2153,7 +2155,7 @@ describe('raw-output', () => {
       ).join('')
       const label = `round ${round}: ${JSON.stringify(text)}`
       assert.deepEqual(jwtSpans(text), jwtSpansScanned(text), label)
-      assert.equal(redactor.leaks(text), leaksScanned(redactor, text), label)
+      assert.strictEqual(redactor.leaks(text), leaksScanned(redactor, text), label)
     }
   })
 })

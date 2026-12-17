@@ -1,5 +1,4 @@
-import { test } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test } from 'vitest'
 import { strictJson, attributionJson, canonical } from '../../../src/json.ts'
 
 test('evidence parser shares structural guards while strict scalar and canonical authority remain unchanged', () => {
@@ -7,8 +6,8 @@ test('evidence parser shares structural guards while strict scalar and canonical
   assert.throws(() => strictJson(input), /unsafe_json_number/)
   const evidence = attributionJson(input)
   assert.ok(Array.isArray(evidence))
-  assert.equal(evidence[0].pk, '9007199254740993')
-  assert.equal(evidence[3].pk, 17)
+  assert.strictEqual(evidence[0].pk, '9007199254740993')
+  assert.strictEqual(evidence[3].pk, 17)
   assert.throws(() => canonical(evidence), /exact_string_scalars/)
   for (const malformed of [
     '{"pk":"17","p\\u006b":"18"}',

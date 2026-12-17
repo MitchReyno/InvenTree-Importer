@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { validate, type ProcessingReceiptDto } from '@invimport/contracts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { strictJson } from '@invimport/contracts/json'
 import { processingFixture } from '#test/support/processing.ts'
@@ -45,10 +44,9 @@ describe('agents', () => {
         stages: ['reading'],
       } as const
       const request = { ...start, subject_ids: [...start.subject_ids], stages: [...start.stages] }
-      await assert.rejects(
+      await expect(
         startProcessing(fixture.api.pool, fixture.config, capture.batch.id, randomUUID(), request),
-        { message: 'agent_default_required' },
-      )
+      ).rejects.toMatchObject({ message: 'agent_default_required' })
       await saveAgentSettings(
         fixture.api.pool,
         fixture.config,
@@ -74,7 +72,7 @@ describe('agents', () => {
           selection: second,
         }),
       )
-      await assert.rejects(
+      await expect(
         saveAgentSettings(
           fixture.api.pool,
           fixture.config,
@@ -83,12 +81,11 @@ describe('agents', () => {
             selection: first,
           }),
         ),
-        { message: 'revision_conflict' },
-      )
+      ).rejects.toMatchObject({ message: 'revision_conflict' })
       let history = await listAgentSessions(fixture.api.pool, fixture.config)
-      assert.equal(history.sessions.length, 1)
+      assert.strictEqual(history.sessions.length, 1)
       assert.deepEqual(history.sessions[0].selection, first)
-      assert.equal(history.sessions[0].settings_revision, '1')
+      assert.strictEqual(history.sessions[0].settings_revision, '1')
       const retained = await fixture.db.pool.query(
         'SELECT workflow_id,payload_bytes FROM command WHERE id=(SELECT command_id FROM processing_attempt WHERE id=$1)',
         [queued.attempt_ids[0]],
@@ -103,12 +100,14 @@ describe('agents', () => {
       )
       assert.ok(claimed)
       const manifest = claimed.manifest
-      assert.equal(manifest.schema_version, 'bench-intake-input/4')
-      await assert.rejects(acquireAgentSupervisor(fixture.runner.pool, fixture.config, {}), {
+      assert.strictEqual(manifest.schema_version, 'bench-intake-input/4')
+      await expect(
+        acquireAgentSupervisor(fixture.runner.pool, fixture.config, {}),
+      ).rejects.toMatchObject({
         message: 'agent_reap_confirmation_required',
       })
       history = await listAgentSessions(fixture.api.pool, fixture.config)
-      assert.equal(history.sessions[0].occupies_lane, true)
+      assert.strictEqual(history.sessions[0].occupies_lane, true)
       await acceptEnvelope(fixture.runner.pool, fixture.config, claimed.channelToken, {
         schema_version: 'bench-intake-runner/4',
         job_id: claimed.payload.job_id,
@@ -122,8 +121,8 @@ describe('agents', () => {
         payload: { state: 'failed' },
       })
       history = await listAgentSessions(fixture.api.pool, fixture.config)
-      assert.equal(history.sessions[0].state, 'failed')
-      assert.equal(history.sessions[0].occupies_lane, false)
+      assert.strictEqual(history.sessions[0].state, 'failed')
+      assert.strictEqual(history.sessions[0].occupies_lane, false)
       const next = receipt(
         await startProcessing(
           fixture.api.pool,
@@ -133,17 +132,17 @@ describe('agents', () => {
           request,
         ),
       )
-      assert.notEqual(next.attempt_ids[0], queued.attempt_ids[0])
+      assert.notStrictEqual(next.attempt_ids[0], queued.attempt_ids[0])
       history = await listAgentSessions(fixture.api.pool, fixture.config)
       assert.deepEqual(history.sessions[0].selection, second)
       // The restart is the same job's second attempt, so it folds the first under one row.
-      assert.equal(history.sessions.length, 1)
-      assert.equal(history.sessions[0].attempt_number, 2)
+      assert.strictEqual(history.sessions.length, 1)
+      assert.strictEqual(history.sessions[0].attempt_number, 2)
       assert.deepEqual(
         history.sessions[0].earlier_attempts.map((attempt) => [attempt.attempt_id, attempt.state]),
         [[queued.attempt_ids[0], 'failed']],
       )
-      assert.equal(
+      assert.strictEqual(
         (await listAgentSessions(fixture.api.pool, { ...fixture.config, actorId: randomUUID() }))
           .sessions.length,
         0,
@@ -152,21 +151,21 @@ describe('agents', () => {
         await readAgentSettings(fixture.api.pool, { ...fixture.config, actorId: randomUUID() }),
         unsavedAgentSettings(),
       )
-      await assert.rejects(
+      await expect(
         listAgentSessions(
           fixture.api.pool,
           { ...fixture.config, actorId: randomUUID() },
           { before: queued.attempt_ids[0] },
         ),
-        { message: 'invalid_session_cursor' },
-      )
-      await assert.rejects(
+      ).rejects.toMatchObject({ message: 'invalid_session_cursor' })
+      await expect(
         fixture.runner.pool.query("UPDATE agent_settings SET model='forbidden'"),
-        {
-          code: '42501',
-        },
-      )
-      await assert.rejects(fixture.api.pool.query("UPDATE agent_session SET progress='settled'"), {
+      ).rejects.toMatchObject({
+        code: '42501',
+      })
+      await expect(
+        fixture.api.pool.query("UPDATE agent_session SET progress='settled'"),
+      ).rejects.toMatchObject({
         code: '42501',
       })
     } finally {
@@ -179,7 +178,9 @@ describe('agents', () => {
     try {
       const { owner } = await acquireAgentSupervisor(fixture.runner.pool, fixture.config, {})
       try {
-        await assert.rejects(acquireAgentSupervisor(fixture.runner.pool, fixture.config, {}), {
+        await expect(
+          acquireAgentSupervisor(fixture.runner.pool, fixture.config, {}),
+        ).rejects.toMatchObject({
           message: 'agent_supervisor_already_running',
         })
       } finally {
@@ -223,13 +224,13 @@ describe('agents', () => {
       }
       // Fifty-three attempts of one job would have spanned two attempt pages; they are one row.
       const newest = await listAgentSessions(fixture.api.pool, fixture.config)
-      assert.equal(newest.sessions.length, 1)
-      assert.equal(newest.next_before, null)
+      assert.strictEqual(newest.sessions.length, 1)
+      assert.strictEqual(newest.next_before, null)
       // native-agent/1 runs one-shot attempts, not sessions.
-      assert.equal(newest.sessions_supported, false)
+      assert.strictEqual(newest.sessions_supported, false)
       const [row] = newest.sessions
-      assert.equal(row.attempt_number, 53)
-      assert.equal(row.earlier_attempt_count, 52)
+      assert.strictEqual(row.attempt_number, 53)
+      assert.strictEqual(row.earlier_attempt_count, 52)
       assert.deepEqual(
         row.earlier_attempts.map((attempt) => attempt.number),
         Array.from({ length: 20 }, (_, index) => 52 - index),
@@ -239,13 +240,12 @@ describe('agents', () => {
       assert.ok(
         all.every((attempt, index) => index === 0 || attempt.queued_at <= all[index - 1].queued_at),
       )
-      await assert.rejects(
+      await expect(
         fixture.db.pool.query(
           "UPDATE agent_session SET queued_at=queued_at + interval '1 second' WHERE attempt_id=$1",
           [all[0].attempt_id],
         ),
-        /agent_session_identity_immutable/,
-      )
+      ).rejects.toThrow(/agent_session_identity_immutable/)
     } finally {
       await fixture.dispose()
     }
@@ -295,7 +295,7 @@ describe('agents', () => {
         'processing/4',
       )
       assert.ok(claimed)
-      assert.equal(claimed.manifest.schema_version, 'bench-intake-input/4')
+      assert.strictEqual(claimed.manifest.schema_version, 'bench-intake-input/4')
       const intentId = automationNoteId(capture.batch.id)
       assert.ok(claimed.manifest.notes.some((note) => note.id === intentId))
       const prompt = await stageNativePrompt(
@@ -309,7 +309,7 @@ describe('agents', () => {
         source.kind === 'note' ? [source.note_id] : [],
       )
       assert.ok(cited.length > 0, 'real notes remain citable')
-      assert.equal(cited.includes(intentId), false)
+      assert.strictEqual(cited.includes(intentId), false)
       assert.ok(prompt.text.includes(intentId), 'the request is still visible as context')
     } finally {
       await fixture.dispose()

@@ -1,5 +1,4 @@
-import assert from 'node:assert/strict'
-import { test } from 'vitest'
+import { assert, expect, test } from 'vitest'
 import { agentsClient, IntakeRequestError } from '../../../generated/client.ts'
 import { validate } from '../../../src/index.ts'
 import type { AgentSettingsDto, AgentSettingsUpdateDto } from '../../../src/agents.ts'
@@ -45,10 +44,14 @@ function clientAnswering(response: () => Response) {
 
 test('a settings update carries its save ID, and one without it is refused before sending', async () => {
   const { save_id: _saveId, ...withoutId } = update
-  assert.throws(() => validate('AgentSettingsUpdate', withoutId), { message: 'invalid_contract' })
-  assert.throws(() => validate('AgentSettingsUpdate', { ...update, save_id: 'not-a-uuid' }), {
-    message: 'invalid_contract',
-  })
+  expect(() => validate('AgentSettingsUpdate', withoutId)).toThrow(
+    expect.objectContaining({ message: 'invalid_contract' }),
+  )
+  expect(() => validate('AgentSettingsUpdate', { ...update, save_id: 'not-a-uuid' })).toThrow(
+    expect.objectContaining({
+      message: 'invalid_contract',
+    }),
+  )
   const { sent, client } = clientAnswering(() => json({ ...fields, revision: '5' }))
   assert.deepEqual(await client.saveSettings(update), { ...fields, revision: '5' })
   assert.deepEqual(sent, [update])
@@ -66,9 +69,11 @@ test('lots per session take 1 to 20 for each stage, in settings and in a save', 
     { research: 2.5, images: 8 },
     { research: 5 },
   ]) {
-    assert.throws(() => validate('AgentSettingsUpdate', { ...update, lots_per_session }), {
-      message: 'invalid_contract',
-    })
+    expect(() => validate('AgentSettingsUpdate', { ...update, lots_per_session })).toThrow(
+      expect.objectContaining({
+        message: 'invalid_contract',
+      }),
+    )
   }
 })
 
@@ -77,13 +82,14 @@ test('a save answers with the saved settings or, for a resend that already appli
   const { client } = clientAnswering(() => json(replay))
   assert.deepEqual(await client.saveSettings(update), replay)
   // A receipt is never mistaken for settings, nor settings for a receipt.
-  assert.throws(() => validate('AgentSettingsSaveResult', { ...replay, revision: '0' }), {
-    message: 'invalid_contract',
-  })
-  assert.throws(
-    () => validate('AgentSettingsSaveResult', { ...fields, revision: '5', replayed: true }),
-    { message: 'invalid_contract' },
+  expect(() => validate('AgentSettingsSaveResult', { ...replay, revision: '0' })).toThrow(
+    expect.objectContaining({
+      message: 'invalid_contract',
+    }),
   )
+  expect(() =>
+    validate('AgentSettingsSaveResult', { ...fields, revision: '5', replayed: true }),
+  ).toThrow(expect.objectContaining({ message: 'invalid_contract' }))
 })
 
 test('a save the server cannot confirm is a typed error, apart from a conflict', async () => {
@@ -102,12 +108,15 @@ test('a save the server cannot confirm is a typed error, apart from a conflict',
         status,
       ),
     )
-    await assert.rejects(client.saveSettings(update), (error: unknown) => {
-      assert.ok(error instanceof IntakeRequestError)
-      assert.equal(error.code, code)
-      assert.equal(error.status, status)
-      return true
-    })
+    await expect(client.saveSettings(update)).rejects.toSatisfy(
+      (value) =>
+        ((error: unknown) => {
+          assert.ok(error instanceof IntakeRequestError)
+          assert.strictEqual(error.code, code)
+          assert.strictEqual(error.status, status)
+          return true
+        })(value) === true,
+    )
   }
 })
 
@@ -119,11 +128,10 @@ test('a selection seals an effort or none, and an effort of the wrong shape is r
   validate('AgentSelection', { ...selection, effort: 'x_high-2' })
   validate('AgentSelection', { ...selection, effort: 'a'.repeat(32) })
   for (const effort of ['', 'High', '2high', 'very high', 'a'.repeat(33), 'high\n', null, 3]) {
-    assert.throws(
+    expect(
       () => validate('AgentSelection', { ...selection, effort }),
-      { message: 'invalid_contract' },
       JSON.stringify(effort),
-    )
+    ).toThrow(expect.objectContaining({ message: 'invalid_contract' }))
   }
 })
 
@@ -131,7 +139,9 @@ test('a settings update is marked as a whole-page save, and any other marking is
   validate('AgentSettingsUpdate', update)
   const { page_save: _page, ...unmarked } = update
   for (const body of [unmarked, { ...update, page_save: 2 }, { ...update, page_save: true }]) {
-    assert.throws(() => validate('AgentSettingsUpdate', body), { message: 'invalid_contract' })
+    expect(() => validate('AgentSettingsUpdate', body)).toThrow(
+      expect.objectContaining({ message: 'invalid_contract' }),
+    )
   }
 })
 
@@ -164,9 +174,11 @@ test('settings with step and provider efforts round-trip, and a bad effort is re
   }
   for (const body of [badStep, badProvider]) {
     const refused = clientAnswering(() => json({ ...saved, revision: '5' }))
-    await assert.rejects(refused.client.saveSettings(body as AgentSettingsUpdateDto), {
-      message: 'invalid_contract',
-    })
+    await expect(refused.client.saveSettings(body as AgentSettingsUpdateDto)).rejects.toMatchObject(
+      {
+        message: 'invalid_contract',
+      },
+    )
     assert.deepEqual(refused.sent, [])
   }
 })

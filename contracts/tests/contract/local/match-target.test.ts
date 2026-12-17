@@ -1,5 +1,4 @@
-import assert from 'node:assert/strict'
-import { test } from 'vitest'
+import { assert, test } from 'vitest'
 import { targetAgrees, type DecidedTarget, type ResolvedTarget } from '../../../src/match-target.ts'
 
 test('a lot’s resolved target agrees with its Match outcome by one rule', () => {
@@ -20,6 +19,6 @@ test('a lot’s resolved target agrees with its Match outcome by one rule', () =
     ['clear verdict against a Part in Capture', { kind: 'clear' }, existing('144'), false],
   ]
   for (const [name, decision, resolved, agrees] of cases) {
-    assert.equal(targetAgrees(decision, resolved), agrees, name)
+    assert.strictEqual(targetAgrees(decision, resolved), agrees, name)
   }
 })

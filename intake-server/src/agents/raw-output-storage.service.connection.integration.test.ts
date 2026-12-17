@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, type TestContext, describe } from 'vitest'
+import { assert, expect, test, type TestContext, describe } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
-import assert from 'node:assert/strict'
 import { rawOutputEvents } from '#/agents/raw-output-events.ts'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -103,10 +102,10 @@ describe('raw-output-connection', () => {
       for (let count = 0; count < 3; count += 1) {
         held.push(await pool.connect())
       }
-      assert.equal(await rawOutputConnectionAvailable(pool), true)
+      assert.strictEqual(await rawOutputConnectionAvailable(pool), true)
       // All five in use, the check's own included: none to spare.
       held.push(await pool.connect())
-      assert.equal(await rawOutputConnectionAvailable(pool), false)
+      assert.strictEqual(await rawOutputConnectionAvailable(pool), false)
       held.pop()!.release()
     } finally {
       for (const client of held.splice(0)) {
@@ -124,7 +123,7 @@ describe('raw-output-connection', () => {
         held.push(await roomPool.connect())
       }
       // The check's own connection makes four of four: none to spare.
-      assert.equal(await rawOutputConnectionAvailable(roomPool), false)
+      assert.strictEqual(await rawOutputConnectionAvailable(roomPool), false)
       // Another role's session, which this role can't see in pg_stat_activity, counts too.
       held.pop()!.release()
       const other = new URL(fixture.runner.url)
@@ -134,13 +133,13 @@ describe('raw-output-connection', () => {
       const otherClient = new pg.Client({ connectionString: other.toString() })
       await otherClient.connect()
       try {
-        assert.equal(await rawOutputConnectionAvailable(roomPool), false)
+        assert.strictEqual(await rawOutputConnectionAvailable(roomPool), false)
       } finally {
         await otherClient.end()
       }
       held.push(await roomPool.connect())
       await fixture.db.pool.query(`ALTER DATABASE "${database}_room" CONNECTION LIMIT 5`)
-      assert.equal(await rawOutputConnectionAvailable(roomPool), true)
+      assert.strictEqual(await rawOutputConnectionAvailable(roomPool), true)
     } finally {
       for (const client of held) {
         client.release()
@@ -167,16 +166,16 @@ describe('raw-output-connection', () => {
       assert.ok(pid)
       // An idle disconnect, as the server sees it.
       await fixture.db.pool.query('SELECT pg_terminate_backend($1)', [pid])
-      await assert.rejects(waiting, RawOutputUnavailable)
+      await expect(waiting).rejects.toThrow(RawOutputUnavailable)
       lease.release()
-      await assert.rejects(connection.connect(), RawOutputUnavailable)
+      await expect(connection.connect()).rejects.toThrow(RawOutputUnavailable)
       await sleep(200)
     })
     await connection.close()
-    assert.equal(connection.available, false)
-    assert.equal(lost, 1)
+    assert.strictEqual(connection.available, false)
+    assert.strictEqual(lost, 1)
     assert.deepEqual(await rawOutputBackends(fixture), [])
-    assert.equal(logged.filter((line) => line.includes('raw_output_disabled')).length, 1)
+    assert.strictEqual(logged.filter((line) => line.includes('raw_output_disabled')).length, 1)
   })
 
   test('a store cut at its deadline ends raw output, and a sweep queued before it never dials', async (t) => {
@@ -204,15 +203,15 @@ describe('raw-output-connection', () => {
       )
       // Queued behind the store, before the cut.
       const sweep = sweepRawOutput(connection, new AbortController().signal)
-      assert.equal(await store, 'unavailable')
-      await assert.rejects(sweep, RawOutputUnavailable)
+      assert.strictEqual(await store, 'unavailable')
+      await expect(sweep).rejects.toThrow(RawOutputUnavailable)
       await sleep(300)
       watching = false
       await watch
-      assert.equal(connection.available, false)
-      await assert.rejects(connection.connect(), RawOutputUnavailable)
+      assert.strictEqual(connection.available, false)
+      await expect(connection.connect()).rejects.toThrow(RawOutputUnavailable)
       // Raw output never had more than its one backend.
-      assert.equal(seen.size, 1)
+      assert.strictEqual(seen.size, 1)
     } finally {
       await blocker.query('ROLLBACK').catch(() => undefined)
       blocker.release()

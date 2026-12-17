@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, type TestContext, describe } from 'vitest'
+import { assert, test, type TestContext, describe } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
-import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import { processingFixture } from '#test/support/processing.ts'
@@ -201,14 +200,14 @@ describe('credential-commands', () => {
     // Block the lookup before sending, then block a separate checkout after acknowledgement.
     const occupied = await context.pool.connect()
     try {
-      assert.equal(
+      assert.strictEqual(
         await refusal(changeClaudeCredential(context, body, performance.now() + 150)),
         'credential_unavailable',
       )
     } finally {
       occupied.release()
     }
-    assert.equal(guest.store.generation, 0)
+    assert.strictEqual(guest.store.generation, 0)
     let release = () => {}
     const blocked = {
       ...context,
@@ -222,14 +221,14 @@ describe('credential-commands', () => {
       },
     }
     try {
-      assert.equal(
+      assert.strictEqual(
         await refusal(changeClaudeCredential(blocked, body, performance.now() + 3400)),
         'credential_outcome_unknown',
       )
     } finally {
       release()
     }
-    assert.equal(guest.store.generation, 1)
+    assert.strictEqual(guest.store.generation, 1)
     await context.pool.query('SELECT 1')
     assert.deepEqual(await receipts(fixture), [])
   })
@@ -250,7 +249,7 @@ describe('credential-commands', () => {
       await blocker.query('BEGIN')
       await blocker.query('LOCK TABLE idempotency_record IN SHARE MODE')
       const deadline = performance.now() + 3500
-      assert.equal(
+      assert.strictEqual(
         await refusal(changeClaudeCredential(context, body, deadline)),
         'credential_outcome_unknown',
       )
@@ -259,8 +258,8 @@ describe('credential-commands', () => {
       await blocker.query('ROLLBACK')
       blocker.release()
     }
-    assert.equal(guestCalls.length, 1)
-    assert.equal(guest.store.generation, 1)
+    assert.strictEqual(guestCalls.length, 1)
+    assert.strictEqual(guest.store.generation, 1)
     // A conflicting lock waits for the abandoned transaction to finish before inspecting rows.
     const fence = await fixture.db.pool.connect()
     try {
@@ -292,10 +291,10 @@ describe('credential-commands', () => {
       const body = { idempotency_key: key, action: 'save' as const, revision: read.revision, token }
       const saved = await changeClaudeCredential(context, body)
       assert.deepEqual(saved, { outcome: 'saved', revision: guest.store.revision })
-      assert.equal(guest.store.token, token)
+      assert.strictEqual(guest.store.token, token)
 
       const kept = await receipts(fixture)
-      assert.equal(kept.length, 1)
+      assert.strictEqual(kept.length, 1)
       assert.ok(!kept[0].semantic.includes(token))
       assert.ok(!kept[0].response.includes(token))
       assert.match(kept[0].semantic, /"token_sha256":"[0-9a-f]{64}"/)
@@ -309,11 +308,14 @@ describe('credential-commands', () => {
       // The replay returns the remembered outcome without asking the guest.
       const calls = guestCalls.length
       assert.deepEqual(await changeClaudeCredential(context, body), saved)
-      assert.equal(guestCalls.length, calls)
+      assert.strictEqual(guestCalls.length, calls)
       // The same key with another token is a conflict, and also asks nothing.
       const changed = { ...body, token: token + '-other' }
-      assert.equal(await refusal(changeClaudeCredential(context, changed)), 'payload_conflict')
-      assert.equal(guestCalls.length, calls)
+      assert.strictEqual(
+        await refusal(changeClaudeCredential(context, changed)),
+        'payload_conflict',
+      )
+      assert.strictEqual(guestCalls.length, calls)
     },
   )
 
@@ -346,13 +348,13 @@ describe('credential-commands', () => {
         revision,
         token,
       })
-      assert.equal(await refusal(stale), 'credential_revision_conflict')
+      assert.strictEqual(await refusal(stale), 'credential_revision_conflict')
       const busy = changeClaudeCredential(context, {
         idempotency_key: randomUUID(),
         action: 'remove',
         revision,
       })
-      assert.equal(await refusal(busy), 'credential_busy')
+      assert.strictEqual(await refusal(busy), 'credential_busy')
       // The guest may have saved before its answer was lost.
       const lost = changeClaudeCredential(context, {
         idempotency_key: randomUUID(),
@@ -360,16 +362,16 @@ describe('credential-commands', () => {
         revision,
         token,
       })
-      assert.equal(await refusal(lost), 'credential_outcome_unknown')
+      assert.strictEqual(await refusal(lost), 'credential_outcome_unknown')
       // A start or a disconnect that only ended an expired attempt did nothing asked of it.
-      assert.equal(await refusal(start()), 'codex_sign_in_expired')
-      assert.equal(await refusal(start()), 'codex_already_signed_in')
+      assert.strictEqual(await refusal(start()), 'codex_sign_in_expired')
+      assert.strictEqual(await refusal(start()), 'codex_already_signed_in')
       const disconnect = changeCodexSignIn(context, {
         idempotency_key: randomUUID(),
         action: 'disconnect',
       })
-      assert.equal(await refusal(disconnect), 'codex_sign_in_expired')
-      assert.equal(
+      assert.strictEqual(await refusal(disconnect), 'codex_sign_in_expired')
+      assert.strictEqual(
         await refusal(
           changeCodexSignIn(context, {
             idempotency_key: randomUUID(),
@@ -399,10 +401,10 @@ describe('credential-commands', () => {
       verification_url: device.verification_url,
     })
     const kept = await receipts(fixture)
-    assert.equal(kept.length, 1)
+    assert.strictEqual(kept.length, 1)
     assert.ok(!kept[0].response.includes(device.user_code))
     assert.deepEqual(await changeCodexSignIn(context, body), started)
-    assert.equal(guestCalls.length, 1)
+    assert.strictEqual(guestCalls.length, 1)
   })
 
   test(
@@ -428,11 +430,11 @@ describe('credential-commands', () => {
         token,
       }
 
-      assert.equal(
+      assert.strictEqual(
         await refusal(changeClaudeCredential(context, body)),
         'credential_outcome_unknown',
       )
-      assert.equal(guest.store.token, token)
+      assert.strictEqual(guest.store.token, token)
       assert.deepEqual(await receipts(fixture), [])
       // Until the late answer is dropped, the worker is still running that command.
       await delay(1500)
@@ -440,15 +442,15 @@ describe('credential-commands', () => {
       loseAnswers = false
       const read = await readClaudeCredential(context)
       assert.deepEqual(read, { saved: true, revision: guest.store.revision })
-      assert.notEqual(read.revision, before)
+      assert.notStrictEqual(read.revision, before)
 
       // The same key, sent again as a new message, does not reach the guest and is not success.
       const calls = guestCalls.length
-      assert.equal(
+      assert.strictEqual(
         await refusal(changeClaudeCredential(context, body)),
         'credential_command_dispatched',
       )
-      assert.equal(guestCalls.length, calls)
+      assert.strictEqual(guestCalls.length, calls)
       assert.deepEqual(await receipts(fixture), [])
     },
   )
@@ -487,7 +489,7 @@ describe('credential-commands', () => {
       )
       await holding
       // The same process: the in-process set refuses, as the reentrant session lock would not.
-      assert.equal(
+      assert.strictEqual(
         await refusal(changeClaudeCredential(context, body)),
         'credential_command_in_progress',
       )
@@ -498,19 +500,19 @@ describe('credential-commands', () => {
         await other.locks.close()
         await otherLocks.close()
       })
-      assert.equal(
+      assert.strictEqual(
         await refusal(changeClaudeCredential(other, body)),
         'credential_command_in_progress',
       )
-      assert.equal(guestCalls.length, 0)
+      assert.strictEqual(guestCalls.length, 0)
 
       release()
       const saved = await first
-      assert.equal(saved.outcome, 'saved')
-      assert.equal(guestCalls.length, 1)
+      assert.strictEqual(saved.outcome, 'saved')
+      assert.strictEqual(guestCalls.length, 1)
       // Once the receipt is in, the other process replays it without the guest.
       assert.deepEqual(await changeClaudeCredential(other, body), saved)
-      assert.equal(guestCalls.length, 1)
+      assert.strictEqual(guestCalls.length, 1)
     },
   )
 
@@ -526,14 +528,17 @@ describe('credential-commands', () => {
       }))
       const poll = { idempotency_key: randomUUID(), login_id: loginId }
       assert.deepEqual(await pollCodexSignIn(context, poll), { state: 'pending', ...device })
-      assert.equal(await refusal(pollCodexSignIn(context, poll)), 'credential_command_dispatched')
-      assert.equal(guestCalls.length, 1)
+      assert.strictEqual(
+        await refusal(pollCodexSignIn(context, poll)),
+        'credential_command_dispatched',
+      )
+      assert.strictEqual(guestCalls.length, 1)
       // The next poll has a new key.
-      assert.equal(
+      assert.strictEqual(
         (await pollCodexSignIn(context, { ...poll, idempotency_key: randomUUID() })).state,
         'pending',
       )
-      assert.equal(guestCalls.length, 2)
+      assert.strictEqual(guestCalls.length, 2)
       assert.deepEqual(await receipts(fixture), [])
     },
   )

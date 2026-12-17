@@ -1,5 +1,4 @@
-import assert from 'node:assert/strict'
-import { test, vi } from 'vitest'
+import { assert, expect, test, vi } from 'vitest'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
 import { processingClient, IntakeRequestError } from '../../../generated/client.ts'
@@ -87,9 +86,9 @@ test('processing methods preserve exact paths, scalars, provenance, keys and hea
     [2, cancellation],
     [3, answer],
   ] as const) {
-    assert.equal(calls[index].init.method, 'POST')
-    assert.equal(calls[index].init.redirect, 'error')
-    assert.equal(calls[index].init.body, JSON.stringify(input))
+    assert.strictEqual(calls[index].init.method, 'POST')
+    assert.strictEqual(calls[index].init.redirect, 'error')
+    assert.strictEqual(calls[index].init.body, JSON.stringify(input))
     assert.deepEqual(calls[index].init.headers, {
       'content-type': 'application/json',
       'idempotency-key': id,
@@ -106,26 +105,24 @@ test('processing rejects malformed input and private response fields without ret
     sends++
     return json({ ...receipt, channel_secret: 'forbidden' })
   })
-  await assert.rejects(
+  await expect(
     client.start(
       id,
       { ...start, expected_capture_revision: 2 } as unknown as ProcessingStartDto,
       id,
     ),
-    /invalid_contract/,
-  )
-  await assert.rejects(
+  ).rejects.toThrow(/invalid_contract/)
+  await expect(
     client.answer(
       id,
       id,
       { ...answer, value: { kind: 'quantity', value: '1e3', basis: 'counted' } },
       id,
     ),
-    /invalid_contract/,
-  )
-  assert.equal(sends, 0)
-  await assert.rejects(client.start(id, start, id), /invalid_contract/)
-  assert.equal(sends, 1)
+  ).rejects.toThrow(/invalid_contract/)
+  assert.strictEqual(sends, 0)
+  await expect(client.start(id, start, id)).rejects.toThrow(/invalid_contract/)
+  assert.strictEqual(sends, 1)
 })
 
 test('processing surfaces validated 409 and 412 failures and bounded operation deadlines', async () => {
@@ -148,14 +145,14 @@ test('processing surfaces validated 409 and 412 failures and bounded operation d
         status,
       )
     })
-    await assert.rejects(
-      client.answer(id, id, answer, id),
-      (error) =>
-        error instanceof IntakeRequestError &&
-        error.status === status &&
-        error.code === 'stale_question',
+    await expect(client.answer(id, id, answer, id)).rejects.toSatisfy(
+      (value) =>
+        ((error) =>
+          error instanceof IntakeRequestError &&
+          error.status === status &&
+          error.code === 'stale_question')(value) === true,
     )
-    assert.equal(sends, 1)
+    assert.strictEqual(sends, 1)
   }
   const client = processingClient('http://127.0.0.1:4310', '', async () => json(receipt))
   await client.cancel(id, id, { expected_revision: revision, attempt_id: id }, id)
@@ -199,7 +196,7 @@ test('Activity rejects missing occupancy flags and private cross-context facts',
     { jobs: [], lane_occupied: true, truncated: false, other_context_job_id: id },
   ]) {
     const client = processingClient('http://127.0.0.1:4310', '', async () => json(payload))
-    await assert.rejects(client.activity(), /invalid_contract/)
+    await expect(client.activity()).rejects.toThrow(/invalid_contract/)
   }
 })
 
@@ -282,6 +279,6 @@ test('validated Processing reads expose receipt identity without private broker 
     const invalidClient = processingClient('http://127.0.0.1:4310', 'owned-csrf', async () =>
       json(invalid),
     )
-    await assert.rejects(() => invalidClient.read(id))
+    await expect(() => invalidClient.read(id)).rejects.toThrow()
   }
 })

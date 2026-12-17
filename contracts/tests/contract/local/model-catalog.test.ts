@@ -1,5 +1,4 @@
-import assert from 'node:assert/strict'
-import { test } from 'vitest'
+import { assert, test } from 'vitest'
 import { agentsClient } from '../../../generated/client.ts'
 import { validate, validationIssues } from '../../../src/index.ts'
 import {
@@ -78,7 +77,7 @@ test('the built-in lists are valid entries with no effort levels', () => {
 
 test('the catalogue limits refuse oversized and malformed entries', () => {
   const issues = (model: unknown) => validationIssues('AgentCatalogModel', model).length
-  assert.equal(issues(opus), 0)
+  assert.strictEqual(issues(opus), 0)
   // The model ID check refuses `[`, as a saved model does.
   assert.ok(issues({ ...opus, id: 'opus[1m]' }))
   assert.ok(issues({ ...opus, name: '' }))

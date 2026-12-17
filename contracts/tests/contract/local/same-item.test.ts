@@ -1,5 +1,4 @@
-import { test } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test } from 'vitest'
 import {
   lotItemCount,
   possibleDuplicates,
@@ -50,7 +49,12 @@ test('an observation is marked as the same item as another, and the mark is clea
     { kind: 'observation_same_item', observation_id: id(2) },
     { kind: 'observation_same_item', observation_id: 'x', same_as: id(1) },
   ]) {
-    assert.throws(() => validate('CaptureEdit', edit(change)), JSON.stringify(change))
+    assert.throws(
+      () => validate('CaptureEdit', edit(change)),
+      undefined,
+      undefined,
+      JSON.stringify(change),
+    )
   }
 })
 
@@ -67,28 +71,28 @@ test('a lot counts each physical item once, and stays uncounted when no observat
   const again = observation(2, 200, { same_item_as: id(1) })
   const other = observation(3, 50)
   const elsewhere = { ...observation(4, 999), lot_id: id(91) }
-  assert.equal(lotItemCount([bag, other, elsewhere], lot), 250)
-  assert.equal(lotItemCount([bag, { ...again, same_item_as: undefined }, other], lot), 450)
-  assert.equal(lotItemCount([bag, again, other, elsewhere], lot), 250)
+  assert.strictEqual(lotItemCount([bag, other, elsewhere], lot), 250)
+  assert.strictEqual(lotItemCount([bag, { ...again, same_item_as: undefined }, other], lot), 450)
+  assert.strictEqual(lotItemCount([bag, again, other, elsewhere], lot), 250)
   // A marked group counts its largest count once, whichever row carries it.
-  assert.equal(
+  assert.strictEqual(
     lotItemCount([observation(1, null), observation(2, 30, { same_item_as: id(1) })], lot),
     30,
   )
-  assert.equal(lotItemCount([observation(1, null)], lot), null)
-  assert.equal(lotItemCount([{ ...bag, status: 'suggested' }], lot), null)
+  assert.strictEqual(lotItemCount([observation(1, null)], lot), null)
+  assert.strictEqual(lotItemCount([{ ...bag, status: 'suggested' }], lot), null)
 })
 
 test('observations of one lot with the same markings are possible duplicates until marked as one item', () => {
   const marked = (n: number, markings: string[], extra = {}) =>
     observation(n, 200, { readings: { markings }, ...extra })
-  assert.equal(possibleDuplicates([marked(1, ['1N4148']), marked(2, [' 1n4148 '])]), 1)
-  assert.equal(
+  assert.strictEqual(possibleDuplicates([marked(1, ['1N4148']), marked(2, [' 1n4148 '])]), 1)
+  assert.strictEqual(
     possibleDuplicates([marked(1, ['1N4148']), marked(2, ['1N4148'], { same_item_as: id(1) })]),
     0,
   )
   // Different lots, different markings, no markings or a suggestion are not duplicates.
-  assert.equal(
+  assert.strictEqual(
     possibleDuplicates([
       marked(1, ['1N4148']),
       { ...marked(2, ['1N4148']), lot_id: id(91) },
@@ -99,7 +103,7 @@ test('observations of one lot with the same markings are possible duplicates unt
     ]),
     0,
   )
-  assert.equal(
+  assert.strictEqual(
     possibleDuplicates([marked(1, ['A', 'B']), marked(2, ['B', 'A']), marked(3, ['a', 'b'])]),
     2,
   )
