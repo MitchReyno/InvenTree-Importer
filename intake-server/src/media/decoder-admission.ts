@@ -1,7 +1,6 @@
-import { clock } from '#/time/clock.ts'
+import { clock, sleep } from '#/time/clock.ts'
 import { reserveLocalDecoder } from './local-launcher.ts'
 import { AsyncLocalStorage } from 'node:async_hooks'
-import { setTimeout as delay } from 'node:timers/promises'
 import {
   DecoderDispatcherBusyError,
   reserveDispatcher,
@@ -65,7 +64,7 @@ export async function withWaitingAdmission<T>(
     if (clock.now() >= deadline) {
       throw new DecoderDispatcherBusyError()
     }
-    await delay(Math.min(250, Math.max(0, deadline - clock.now())))
+    await sleep(Math.min(250, Math.max(0, deadline - clock.now())))
   }
 }
 
