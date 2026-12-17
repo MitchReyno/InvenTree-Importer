@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
+import { assert, expect, test, describe } from 'vitest'
 import { testCleanup, type TestHooks } from '@invimport/test-kit'
-import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { createServer, type IncomingMessage } from 'node:http'
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm } from 'node:fs/promises'
@@ -297,12 +296,12 @@ describe('stage-profile-vm', () => {
       { timeout: 60000 },
       async (t) => {
         const { manifest, seen, outcome, failures } = await pairedStageTurn(t, { web })
-        assert.equal(manifest.schema_version, 'bench-intake-input/7')
-        assert.equal(manifest.profile_id, 'shared-vm-agent/4')
+        assert.strictEqual(manifest.schema_version, 'bench-intake-input/7')
+        assert.strictEqual(manifest.profile_id, 'shared-vm-agent/4')
         assert.deepEqual(manifest.web, { public_pages: web, prefer_datasheets: web })
         assert.deepEqual(failures, [])
-        assert.equal(outcome, 'done')
-        assert.equal(seen.length, 1)
+        assert.strictEqual(outcome, 'done')
+        assert.strictEqual(seen.length, 1)
         assert.deepEqual(seen[0].policy, {
           version: 2,
           route: 'claude',
@@ -332,15 +331,15 @@ describe('stage-profile-vm', () => {
               evidence_id: photo.evidence,
               version_id: photo.version,
             })) as { structuredContent: { ok: boolean; view_seq?: string } }
-            assert.equal(fetched.structuredContent.ok, true, JSON.stringify(fetched))
+            assert.strictEqual(fetched.structuredContent.ok, true, JSON.stringify(fetched))
             assert.ok(fetched.structuredContent.view_seq)
             await call('read_guide', {})
           }),
       })
       assert.deepEqual(turn.failures, [])
-      assert.equal(turn.outcome, 'done')
+      assert.strictEqual(turn.outcome, 'done')
       const next = turn.forwarded.find((request) => request.tool === 'read_guide')
-      assert.equal(next?.releases, 1, JSON.stringify(turn.forwarded))
+      assert.strictEqual(next?.releases, 1, JSON.stringify(turn.forwarded))
     },
   )
 
@@ -359,11 +358,11 @@ describe('stage-profile-vm', () => {
             await call('read_guide', {})
           }),
       })
-      assert.equal(turn.outcome, 'done')
+      assert.strictEqual(turn.outcome, 'done')
       const next = turn.forwarded.find((request) => request.tool === 'read_guide')
       // Not yet released when it passed, so a citation then would have been refused.
-      assert.equal(next?.releases, 0, JSON.stringify(turn.forwarded))
-      assert.equal(await turn.settledReleases(), 1)
+      assert.strictEqual(next?.releases, 0, JSON.stringify(turn.forwarded))
+      assert.strictEqual(await turn.settledReleases(), 1)
     },
   )
 
@@ -381,12 +380,12 @@ describe('stage-profile-vm', () => {
             await call('read_guide', {})
           }),
       })
-      assert.equal(turn.outcome, 'done')
-      assert.equal(await turn.settledReleases(), 0)
+      assert.strictEqual(turn.outcome, 'done')
+      assert.strictEqual(await turn.settledReleases(), 0)
       const failed = turn.log.records.filter((record) => record.event === 'vm_view_release_failed')
-      assert.equal(failed.length, 1, JSON.stringify(turn.log.records))
-      assert.equal(failed[0].level, 'warn')
-      assert.equal(failed[0].attempt_id, turn.attempt)
+      assert.strictEqual(failed.length, 1, JSON.stringify(turn.log.records))
+      assert.strictEqual(failed[0].level, 'warn')
+      assert.strictEqual(failed[0].attempt_id, turn.attempt)
       assert.match(JSON.stringify(failed[0].error), /release_write_lost/)
     },
   )
@@ -407,18 +406,17 @@ describe('stage-profile-vm', () => {
         },
         runNative: (photo, request) =>
           provider(request, async (call) => {
-            await assert.rejects(
+            await expect(
               call('fetch_evidence', { evidence_id: photo.evidence, version_id: photo.version }),
-              /proxy_status_502/,
-            )
+            ).rejects.toThrow(/proxy_status_502/)
             // The turn goes on, and its next request isn't held for a release that never comes.
             await call('read_guide', {})
           }),
       })
-      assert.equal(turn.outcome, 'done')
+      assert.strictEqual(turn.outcome, 'done')
       assert.ok(turn.forwarded.some((request) => request.tool === 'read_guide'))
-      assert.equal(await turn.views(), 1)
-      assert.equal(await turn.settledReleases(), 0)
+      assert.strictEqual(await turn.views(), 1)
+      assert.strictEqual(await turn.settledReleases(), 0)
     },
   )
 
@@ -440,20 +438,20 @@ describe('stage-profile-vm', () => {
         },
         runNative: (photo, request) =>
           provider(request, async (call) => {
-            await assert.rejects(
+            await expect(
               call(
                 'fetch_evidence',
                 { evidence_id: photo.evidence, version_id: photo.version },
                 gaveUp.signal,
               ),
-            )
+            ).rejects.toThrow()
             await call('read_guide', {})
           }),
       })
-      assert.equal(turn.outcome, 'done')
-      assert.equal(turn.forwarded[0]?.tool, 'fetch_evidence', JSON.stringify(turn.forwarded))
-      assert.equal(await turn.views(), 1)
-      assert.equal(await turn.settledReleases(), 0)
+      assert.strictEqual(turn.outcome, 'done')
+      assert.strictEqual(turn.forwarded[0]?.tool, 'fetch_evidence', JSON.stringify(turn.forwarded))
+      assert.strictEqual(await turn.views(), 1)
+      assert.strictEqual(await turn.settledReleases(), 0)
     },
   )
 
@@ -505,7 +503,7 @@ describe('stage-profile-vm', () => {
       JSON.parse(command.payload_bytes.toString('utf8')),
       AbortSignal.timeout(30000),
     )
-    assert.equal(ran, 1)
+    assert.strictEqual(ran, 1)
   })
 
   async function researchTurnOnVm(t: TestHooks, hold: boolean | 'locked') {
@@ -593,21 +591,21 @@ describe('stage-profile-vm', () => {
     { timeout: 120000 },
     async (t) => {
       const held = await researchTurnOnVm(t, true)
-      assert.equal(held.sent, 0)
-      assert.equal(held.settled, 'queued')
+      assert.strictEqual(held.sent, 0)
+      assert.strictEqual(held.settled, 'queued')
       assert.deepEqual(held.row, { session_state: 'queued', turn_count: '0' })
 
       // A Match writer holding the lot's row: the gate never waits on it, so it can't deadlock with
       // a writer that locks lots in another order; the turn goes back unsent.
       const locked = await researchTurnOnVm(t, 'locked')
-      assert.equal(locked.sent, 0)
-      assert.equal(locked.settled, 'queued')
+      assert.strictEqual(locked.sent, 0)
+      assert.strictEqual(locked.settled, 'queued')
       assert.deepEqual(locked.row, { session_state: 'queued', turn_count: '0' })
 
       // The control: without the hold the same turn reaches the provider.
       const control = await researchTurnOnVm(t, false)
-      assert.equal(control.sent, 1)
-      assert.equal(control.settled, 'finished')
+      assert.strictEqual(control.sent, 1)
+      assert.strictEqual(control.settled, 'finished')
     },
   )
 })

@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 // The synthetic lead's seeded sequences of Review events, and the sequences they found failing.
-import { afterAll, test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, afterAll, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { executedTuples, runs, sha256Hex } from '@invimport/test-kit'
 import { check, fc } from '@invimport/test-kit/sequence'
@@ -814,11 +813,11 @@ describe('synthetic-lead.sequence', () => {
       await deliver(later, 'Photo a: LED 0603 red ×9')
       await toggle(later, true)
       await toggle(later, false)
-      assert.equal(estimates().at(-1), '9')
+      assert.strictEqual(estimates().at(-1), '9')
 
       await toggle(counted, false)
 
-      assert.equal(estimates().at(-1), '9')
+      assert.strictEqual(estimates().at(-1), '9')
       assert.deepEqual(world.violations, [])
     })
   })
@@ -851,7 +850,7 @@ describe('synthetic-lead.sequence', () => {
       await toggle(older, false)
       await toggle(newer, false)
 
-      assert.equal(estimates().at(-1), '9')
+      assert.strictEqual(estimates().at(-1), '9')
       assert.deepEqual(world.violations, [])
     })
   })
@@ -881,13 +880,13 @@ describe('synthetic-lead.sequence', () => {
       await turn([])
       await deliver(crystal, 'Photo a: Crystal 16 MHz ×7')
       const crystalWrites = () => log.filter((line) => line.startsWith('  → crystal')).length
-      assert.equal(crystalWrites(), 2)
+      assert.strictEqual(crystalWrites(), 2)
 
       await toggle(sealed, true)
-      assert.equal(crystalWrites(), 2)
+      assert.strictEqual(crystalWrites(), 2)
       await toggle(sealed, false)
 
-      assert.equal(crystalWrites(), 4)
+      assert.strictEqual(crystalWrites(), 4)
       assert.deepEqual([...world.violations, ...world.settledViolations()], [])
     })
   })
@@ -973,7 +972,7 @@ describe('synthetic-lead.sequence', () => {
       }
       await turn([])
 
-      assert.equal(identities(), 2)
+      assert.strictEqual(identities(), 2)
       assert.deepEqual(estimates(), ['9', '9'])
       assert.deepEqual([...world.violations, ...world.settledViolations()], [])
     })
@@ -1006,9 +1005,9 @@ describe('synthetic-lead.sequence', () => {
       }
       await turn([])
 
-      assert.equal(stage, 'done')
+      assert.strictEqual(stage, 'done')
       assert.ok(!estimates().includes('5'), `estimates written: ${estimates().join(', ')}`)
-      assert.equal(estimates().at(-1), '9')
+      assert.strictEqual(estimates().at(-1), '9')
     })
   })
 
@@ -1042,9 +1041,9 @@ describe('synthetic-lead.sequence', () => {
       }
       await turn([])
 
-      assert.equal(stage, 'done')
+      assert.strictEqual(stage, 'done')
       assert.ok(!estimates().includes('5'), log.join('\n'))
-      assert.equal(estimates().at(-1), '9')
+      assert.strictEqual(estimates().at(-1), '9')
     })
   })
 
@@ -1056,9 +1055,9 @@ describe('synthetic-lead.sequence', () => {
       const identities = () => log.filter((line) => line.includes('→ identity')).length
       // The identity is accepted and the estimate fails, so the lot does not settle.
       world.inject('estimate')
-      await assert.rejects(turn([]), /synthetic_estimate_refused/)
+      await expect(turn([])).rejects.toThrow(/synthetic_estimate_refused/)
       world.inject(undefined)
-      assert.equal(identities(), 1)
+      assert.strictEqual(identities(), 1)
       assert.deepEqual(estimates(), [])
 
       // The retry's opening read sees the newer photo removed; Undo lands before the next read.
@@ -1074,7 +1073,7 @@ describe('synthetic-lead.sequence', () => {
       }
       await turn([])
 
-      assert.equal(identities(), 2, log.join('\n'))
+      assert.strictEqual(identities(), 2, log.join('\n'))
       assert.deepEqual(estimates(), ['9'])
       assert.deepEqual([...world.violations, ...world.settledViolations()], [])
     })

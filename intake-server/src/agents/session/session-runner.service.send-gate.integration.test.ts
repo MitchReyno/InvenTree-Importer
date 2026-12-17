@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, type TestContext, describe } from 'vitest'
+import { assert, test, type TestContext, describe } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
-import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -116,17 +115,17 @@ describe('send-gate-sequence', () => {
           const landed = [beforeChild, beforeSend].filter((event) => event !== 'none')
           const detail = `${sequence}: sent=${sent} settled=${settled} attempt=${attempt}`
           if (!landed.length) {
-            assert.equal(sent, 1, detail)
+            assert.strictEqual(sent, 1, detail)
             continue
           }
           // Anything that landed before the send stops it.
-          assert.equal(sent, 0, detail)
+          assert.strictEqual(sent, 0, detail)
           if (landed.includes('cancel')) {
-            assert.equal(attempt, 'cancelled', detail)
+            assert.strictEqual(attempt, 'cancelled', detail)
           } else {
             // A Match hold or a writer holding the row puts the turn back, unsent.
-            assert.equal(settled, 'queued', detail)
-            assert.equal(attempt, 'queued', detail)
+            assert.strictEqual(settled, 'queued', detail)
+            assert.strictEqual(attempt, 'queued', detail)
           }
         }
       }
@@ -202,10 +201,10 @@ describe('send-gate-sequence', () => {
         const { sent, attempt } = await gatedLeadTurn(t, beforeChild, beforeSend)
         const detail = `beforeChild=${beforeChild} beforeSend=${beforeSend}: sent=${sent} attempt=${attempt}`
         if (beforeChild === 'none' && beforeSend === 'none') {
-          assert.equal(sent, 1, detail)
+          assert.strictEqual(sent, 1, detail)
         } else {
-          assert.equal(sent, 0, detail)
-          assert.equal(attempt, 'cancelled', detail)
+          assert.strictEqual(sent, 0, detail)
+          assert.strictEqual(attempt, 'cancelled', detail)
         }
       }
     }
@@ -257,7 +256,7 @@ describe('send-gate-sequence', () => {
     }
     await runSessionTurn(deps as never, research.attempt_id!, AbortSignal.timeout(30000))
     // The edit can't change what the send decided until the frame has gone; then it commits.
-    assert.equal(raced, 'waiting')
+    assert.strictEqual(raced, 'waiting')
     await edit
   })
 
@@ -307,15 +306,15 @@ describe('send-gate-sequence', () => {
         },
       },
     }
-    assert.equal(
+    assert.strictEqual(
       await runSessionTurn(deps as never, lead.attempt_id, AbortSignal.timeout(30000)),
       'queued',
     )
     assert.ok(openings[0].includes(removed.evidence))
-    assert.equal(sent, 0)
+    assert.strictEqual(sent, 0)
     // Claimed again, the opening leaves the removed photo out.
     await runSessionTurn(deps as never, lead.attempt_id, AbortSignal.timeout(30000))
-    assert.equal(sent, 1)
+    assert.strictEqual(sent, 1)
     assert.ok(!openings[1].includes(removed.evidence))
   })
 
@@ -354,11 +353,11 @@ describe('send-gate-sequence', () => {
         },
       },
     }
-    assert.equal(
+    assert.strictEqual(
       await runSessionTurn(deps as never, research.attempt_id!, AbortSignal.timeout(30000)),
       'queued',
     )
-    assert.equal(sent, 0)
+    assert.strictEqual(sent, 0)
     const mounted = async () =>
       (
         await fixture.db.pool.query<{ version_id: string }>(
@@ -369,7 +368,7 @@ describe('send-gate-sequence', () => {
     // The turn put back mounted nothing a provider saw, and its number is used again.
     assert.deepEqual(await mounted(), [])
     await runSessionTurn(deps as never, research.attempt_id!, AbortSignal.timeout(30000))
-    assert.equal(sent, 1)
+    assert.strictEqual(sent, 1)
     assert.deepEqual(prompts, [0, 1])
     assert.deepEqual(await mounted(), ['2'.repeat(32)])
   })
@@ -413,11 +412,11 @@ describe('send-gate-sequence', () => {
       },
     }
     const settled = await runSessionTurn(deps as never, lead.attempt_id, AbortSignal.timeout(30000))
-    assert.equal(sent, 0)
-    assert.equal(settled, 'queued')
+    assert.strictEqual(sent, 0)
+    assert.strictEqual(settled, 'queued')
     const slots = await fixture.db.pool.query('SELECT 1 FROM agent_slot WHERE attempt_id=$1', [
       lead.attempt_id,
     ])
-    assert.equal(slots.rowCount, 0)
+    assert.strictEqual(slots.rowCount, 0)
   })
 })

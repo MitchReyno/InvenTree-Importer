@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdtemp, realpath, rm } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -181,7 +180,7 @@ describe('session-photo-views', () => {
 
       const output = await tools.fetch_evidence(token, { ...args, page: 1, region })
       const sent = delivered(output)
-      assert.equal(output.images?.length, 1)
+      assert.strictEqual(output.images?.length, 1)
       const bytes = Buffer.from(output.images![0]!.base64, 'base64')
       // The fixture's region is 16 × 12 preview pixels, small enough to be sent at its own size.
       const decoded = await sharp(bytes).metadata()
@@ -190,11 +189,11 @@ describe('session-photo-views', () => {
       // Then the run's budget is spent: the refused fetch is not a view.
       context.imageBudget.set(capabilityRun(token), SESSION_IMAGE_BUDGET_BYTES)
       const exhausted = await tools.fetch_evidence(token, args)
-      assert.equal(exhausted.images, undefined)
+      assert.strictEqual(exhausted.images, undefined)
       assert.ok(exhausted.result.ok && exhausted.result.delivered === undefined)
 
       const views = await photoViews(fixture, session.attempt)
-      assert.equal(views.length, 1)
+      assert.strictEqual(views.length, 1)
       assert.deepEqual(views[0]!.payload, {
         evidence_id: args.evidence_id,
         version_id: args.version_id,
@@ -212,14 +211,14 @@ describe('session-photo-views', () => {
         [16, 12, `image/${decoded.format}`, sha256Hex(bytes)],
       )
       const events = await sessionChangedEvents(fixture, capture.batch.id)
-      assert.equal(events.length, before.length + 1)
-      assert.equal(events.at(-1)!.xmin, views[0]!.xmin, 'one transaction wrote both')
+      assert.strictEqual(events.length, before.length + 1)
+      assert.strictEqual(events.at(-1)!.xmin, views[0]!.xmin, 'one transaction wrote both')
 
       // The history read decodes it.
       const read = await fixture.http(
         `/batches/${capture.batch.id}/processing/${session.job}/history`,
       )
-      assert.equal(read.status, 200)
+      assert.strictEqual(read.status, 200)
       validate('SessionHistory', read.value)
       const entries = (read.value as SessionHistoryDto).entries
       assert.deepEqual(
@@ -340,17 +339,23 @@ describe('session-photo-views', () => {
 
         const output = await sessionTools({ ...context, pool }).fetch_evidence(token, args)
         validate('SessionToolResult', output.result)
-        assert.equal(raced, true, 'the race ran after encoding and reservation')
-        assert.equal(output.result.ok, false)
-        assert.equal(output.images, undefined)
-        assert.equal(
+        assert.strictEqual(raced, true, 'the race ran after encoding and reservation')
+        assert.strictEqual(output.result.ok, false)
+        assert.strictEqual(output.images, undefined)
+        assert.strictEqual(
           !output.result.ok && output.result.error,
           name === 'removal' ? 'media_evidence_removed' : 'capability_refused',
         )
-        assert.equal((await photoViews(fixture, session.attempt)).length, 0)
-        assert.equal((await sessionChangedEvents(fixture, capture.batch.id)).length, before.length)
-        assert.equal(context.imageBudget.get(run) ?? 0, 0)
-        assert.equal(context.deliveredMedia.get(session.job)?.has(args.version_id) ?? false, false)
+        assert.strictEqual((await photoViews(fixture, session.attempt)).length, 0)
+        assert.strictEqual(
+          (await sessionChangedEvents(fixture, capture.batch.id)).length,
+          before.length,
+        )
+        assert.strictEqual(context.imageBudget.get(run) ?? 0, 0)
+        assert.strictEqual(
+          context.deliveredMedia.get(session.job)?.has(args.version_id) ?? false,
+          false,
+        )
       })
     })
   }
@@ -427,14 +432,20 @@ describe('session-photo-views', () => {
 
       const output = await sessionTools({ ...context, pool }).fetch_evidence(token, args)
       await competitor
-      assert.equal(capabilityLive, true, 'the capability was live while the fetch waited')
+      assert.strictEqual(capabilityLive, true, 'the capability was live while the fetch waited')
       validate('SessionToolResult', output.result)
-      assert.equal(!output.result.ok && output.result.error, 'capability_refused')
-      assert.equal(output.images, undefined)
-      assert.equal((await photoViews(fixture, session.attempt)).length, 0)
-      assert.equal((await sessionChangedEvents(fixture, capture.batch.id)).length, before.length)
-      assert.equal(context.imageBudget.get(run) ?? 0, 0)
-      assert.equal(context.deliveredMedia.get(session.job)?.has(args.version_id) ?? false, false)
+      assert.strictEqual(!output.result.ok && output.result.error, 'capability_refused')
+      assert.strictEqual(output.images, undefined)
+      assert.strictEqual((await photoViews(fixture, session.attempt)).length, 0)
+      assert.strictEqual(
+        (await sessionChangedEvents(fixture, capture.batch.id)).length,
+        before.length,
+      )
+      assert.strictEqual(context.imageBudget.get(run) ?? 0, 0)
+      assert.strictEqual(
+        context.deliveredMedia.get(session.job)?.has(args.version_id) ?? false,
+        false,
+      )
     })
   })
 
@@ -476,12 +487,12 @@ describe('session-photo-views', () => {
       })
 
       const output = await sessionTools({ ...context, pool }).fetch_evidence(token, args)
-      assert.equal(removalDoneWhileOpen, false, 'the removal was blocked by the open fetch')
+      assert.strictEqual(removalDoneWhileOpen, false, 'the removal was blocked by the open fetch')
       delivered(output)
-      assert.equal(output.images?.length, 1)
-      assert.equal((await photoViews(fixture, session.attempt)).length, 1)
+      assert.strictEqual(output.images?.length, 1)
+      assert.strictEqual((await photoViews(fixture, session.attempt)).length, 1)
       await removal
-      assert.equal(removalDone, true)
+      assert.strictEqual(removalDone, true)
     })
   })
 
@@ -495,12 +506,12 @@ describe('session-photo-views', () => {
           [output.result.ok, !output.result.ok && output.result.error],
           [false, 'outcome_uncertain'],
         )
-        assert.equal(output.images, undefined)
+        assert.strictEqual(output.images, undefined)
         assert.ok((lost.imageBudget.get(capabilityRun(token)) ?? 0) > 0, 'reservation kept')
-        assert.equal(lost.deliveredMedia.size, 0, 'a withheld image is not delivered')
+        assert.strictEqual(lost.deliveredMedia.size, 0, 'a withheld image is not delivered')
         // The handler can't tell the two apart; a view exists only if the commit went through.
         const views = await photoViews(fixture, session.attempt)
-        assert.equal(views.length, outcome === 'committed' ? 1 : 0)
+        assert.strictEqual(views.length, outcome === 'committed' ? 1 : 0)
       })
     })
   }
@@ -538,10 +549,12 @@ describe('session-photo-views', () => {
           },
         }),
       }
-      await assert.rejects(sessionTools(failing).fetch_evidence(token, args), /event_insert_failed/)
-      assert.equal(failing.imageBudget.get(capabilityRun(token)) ?? 0, 0)
-      assert.equal((await photoViews(fixture, session.attempt)).length, 0)
-      assert.equal(failing.deliveredMedia.size, 0)
+      await expect(sessionTools(failing).fetch_evidence(token, args)).rejects.toThrow(
+        /event_insert_failed/,
+      )
+      assert.strictEqual(failing.imageBudget.get(capabilityRun(token)) ?? 0, 0)
+      assert.strictEqual((await photoViews(fixture, session.attempt)).length, 0)
+      assert.strictEqual(failing.deliveredMedia.size, 0)
     })
   })
 
@@ -572,7 +585,7 @@ describe('session-photo-views', () => {
       try {
         const result = await client.callTool({ name: 'fetch_evidence', arguments: args })
         const content = result.content as { type: string }[]
-        assert.equal(result.isError, true)
+        assert.strictEqual(result.isError, true)
         assert.deepEqual(
           content.map((item) => item.type),
           ['text'],
@@ -582,10 +595,10 @@ describe('session-photo-views', () => {
           message: string
           pending_inbox: number
         }
-        assert.equal(structured.error, 'outcome_uncertain')
-        assert.equal(structured.pending_inbox, 1)
-        assert.doesNotMatch(structured.message, /changed nothing/)
-        assert.equal((await photoViews(fixture, session.attempt)).length, 1)
+        assert.strictEqual(structured.error, 'outcome_uncertain')
+        assert.strictEqual(structured.pending_inbox, 1)
+        assert.notMatch(structured.message, /changed nothing/)
+        assert.strictEqual((await photoViews(fixture, session.attempt)).length, 1)
       } finally {
         await client.close()
         await server.close()
@@ -653,7 +666,7 @@ describe('session-photo-views', () => {
       for (const [label, args] of refusals) {
         const refused = await tools.propose(token, args)
         validate('SessionToolResult', refused.result)
-        assert.equal(!refused.result.ok && refused.result.error, 'validation_failed', label)
+        assert.strictEqual(!refused.result.ok && refused.result.error, 'validation_failed', label)
         assert.ok(
           !refused.result.ok &&
             refused.result.issues?.some((issue) => issue.path === '/proposal/sources/0/url'),
@@ -666,7 +679,7 @@ describe('session-photo-views', () => {
           relies_on: { fields: ['identity'], sources: [webPage] },
         },
       })
-      assert.equal(!inReliance.result.ok && inReliance.result.error, 'validation_failed')
+      assert.strictEqual(!inReliance.result.ok && inReliance.result.error, 'validation_failed')
       const catalogue = (source: unknown) => ({
         catalogue: {
           category: null,
@@ -678,7 +691,7 @@ describe('session-photo-views', () => {
       })
       validate('SessionProposeArgs', v6([noteSource], catalogue(noteSource)))
       const inCatalogue = await tools.propose(token, v6([noteSource], catalogue(webPage)))
-      assert.equal(!inCatalogue.result.ok && inCatalogue.result.error, 'validation_failed')
+      assert.strictEqual(!inCatalogue.result.ok && inCatalogue.result.error, 'validation_failed')
       // `/5` stays exact.
       const v5 = await tools.propose(token, {
         proposal: {
@@ -686,13 +699,13 @@ describe('session-photo-views', () => {
           schema_version: 'bench-intake-proposal/5',
         },
       })
-      assert.equal(!v5.result.ok && v5.result.error, 'validation_failed')
+      assert.strictEqual(!v5.result.ok && v5.result.error, 'validation_failed')
       assert.deepEqual(await storedCounts(fixture, session.attempt, capture.batch.id), before)
 
       // A web page doesn't excuse the other sources: the pinned photo was never fetched.
       const mixed = await tools.propose(token, v6([webPage, setup.mediaSource]))
       validate('SessionToolResult', mixed.result)
-      assert.equal(!mixed.result.ok && mixed.result.error, 'source_not_delivered')
+      assert.strictEqual(!mixed.result.ok && mixed.result.error, 'source_not_delivered')
       assert.deepEqual(await storedCounts(fixture, session.attempt, capture.batch.id), before)
 
       // Nothing was fetched or delivered, and a web page alone is still accepted.
@@ -727,7 +740,7 @@ describe('session-photo-views', () => {
             },
           },
         })
-        assert.equal((v5.structuredContent as { ok: boolean }).ok, true)
+        assert.strictEqual((v5.structuredContent as { ok: boolean }).ok, true)
         const page = {
           kind: 'web_page',
           url: datasheet,
@@ -738,14 +751,14 @@ describe('session-photo-views', () => {
           name: 'propose',
           arguments: v6([noteSource, page]),
         })
-        assert.equal((published.structuredContent as { ok: boolean }).ok, true)
+        assert.strictEqual((published.structuredContent as { ok: boolean }).ok, true)
       } finally {
         await client.close()
         await server.close()
       }
 
       const snapshot = await fixture.http(`/batches/${capture.batch.id}/processing`)
-      assert.equal(snapshot.status, 200)
+      assert.strictEqual(snapshot.status, 200)
       validate('ProcessingSnapshot', snapshot.value)
       const job = (
         snapshot.value as {
@@ -766,7 +779,7 @@ describe('session-photo-views', () => {
         v6Read.value.sources.map((source) => source.kind),
         ['note', 'web_page'],
       )
-      assert.equal(v6Read.value.sources[1]!.url, datasheet)
+      assert.strictEqual(v6Read.value.sources[1]!.url, datasheet)
     })
   })
 
@@ -786,7 +799,7 @@ describe('session-photo-views', () => {
 
       const refused = await sessionTools(context).propose(token, args)
       validate('SessionToolResult', refused.result)
-      assert.equal(!refused.result.ok && refused.result.error, 'validation_failed')
+      assert.strictEqual(!refused.result.ok && refused.result.error, 'validation_failed')
       assert.match(!refused.result.ok ? refused.result.message : '', /32768-byte limit/)
       assert.deepEqual(await storedCounts(fixture, session.attempt, capture.batch.id), before)
     })

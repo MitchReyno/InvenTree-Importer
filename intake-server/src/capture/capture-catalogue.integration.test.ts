@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import {
   createServer as createHttpServer,
@@ -184,7 +183,7 @@ describe('capture-catalogue', () => {
     try {
       const batch = (await http('/batches', { title: 'Catalogue', note: '' })).value
       const searched = await http(`/batches/${batch.id}/catalogue/location?q=Drawer%204`)
-      assert.equal(searched.status, 200)
+      assert.strictEqual(searched.status, 200)
       validate('CatalogueSearch', searched.value)
       assert.deepEqual(
         searched.value.results.map((record: { pk: string; path: string }) => [
@@ -203,7 +202,7 @@ describe('capture-catalogue', () => {
       const typo = await http(`/batches/${batch.id}/catalogue/location?q=Incomming`)
       assert.deepEqual(typo.value.results, [], 'strict upstream search omits the typo')
       const snapshot = await http(`/batches/${batch.id}/catalogue/location/candidates`)
-      assert.equal(snapshot.status, 200)
+      assert.strictEqual(snapshot.status, 200)
       validate('CatalogueCandidates', snapshot.value)
       assert.ok(
         snapshot.value.candidates.some(
@@ -214,20 +213,20 @@ describe('capture-catalogue', () => {
       assert.deepEqual(snapshot.value.coverage, { loaded: 3, total: 3, truncated: false })
 
       const exact = await http(`/batches/${batch.id}/catalogue/supplier?q=7`)
-      assert.equal(exact.value.exact_id.status, 'found')
-      assert.equal(exact.value.exact_id.record.pk, '7')
+      assert.strictEqual(exact.value.exact_id.status, 'found')
+      assert.strictEqual(exact.value.exact_id.record.pk, '7')
       // Selection binds only through the existing observation command.
       const observed = await http(`/batches/${batch.id}/observations`, {
         model: 'company',
         pk: '7',
       })
-      assert.equal(observed.status, 201)
+      assert.strictEqual(observed.status, 201)
       assert.deepEqual(observed.value.mapping, {
         kind: 'company',
         manufacturer: false,
         supplier: true,
       })
-      assert.equal(sink.hits.length, 0, 'upstream next links are never followed')
+      assert.strictEqual(sink.hits.length, 0, 'upstream next links are never followed')
 
       const hitsBefore = target.hits.length
       const refusedBeforeTraffic: Array<[string, number]> = [
@@ -238,9 +237,9 @@ describe('capture-catalogue', () => {
         [`/batches/${batch.id}/catalogue/location`, 400],
       ]
       for (const [path, status] of refusedBeforeTraffic) {
-        assert.equal((await http(path)).status, status, path)
+        assert.strictEqual((await http(path)).status, status, path)
       }
-      assert.equal(target.hits.length, hitsBefore, 'refusals send no target request')
+      assert.strictEqual(target.hits.length, hitsBefore, 'refusals send no target request')
 
       for (const [failure, code] of [
         ['redirect', 'catalogue_unavailable'],
@@ -249,10 +248,10 @@ describe('capture-catalogue', () => {
       ] as const) {
         mode = failure
         const refused = await http(`/batches/${batch.id}/catalogue/location?q=Drawer`)
-        assert.equal(refused.status, 503, failure)
-        assert.equal(refused.value.code, code)
+        assert.strictEqual(refused.status, 503, failure)
+        assert.strictEqual(refused.value.code, code)
       }
-      assert.equal(sink.hits.length, 0, 'the redirect sink was never reached')
+      assert.strictEqual(sink.hits.length, 0, 'the redirect sink was never reached')
 
       // A target-context rotation while the read is in flight makes its result unusable.
       mode = 'rotate'
@@ -270,12 +269,19 @@ describe('capture-catalogue', () => {
         rotate = undefined
       }
       const rotated = await http(`/batches/${batch.id}/catalogue/location?q=Drawer`)
-      assert.equal(rotated.status, 409)
-      assert.equal(rotated.value.code, 'target_context_changed')
+      assert.strictEqual(rotated.status, 409)
+      assert.strictEqual(rotated.value.code, 'target_context_changed')
       mode = 'normal'
       const rotatedHits = target.hits.length
-      assert.equal((await http(`/batches/${batch.id}/catalogue/location?q=Drawer`)).status, 409)
-      assert.equal(target.hits.length, rotatedHits, 'a stale context is refused before traffic')
+      assert.strictEqual(
+        (await http(`/batches/${batch.id}/catalogue/location?q=Drawer`)).status,
+        409,
+      )
+      assert.strictEqual(
+        target.hits.length,
+        rotatedHits,
+        'a stale context is refused before traffic',
+      )
     } finally {
       await app.close()
       await runtime.close()
@@ -323,8 +329,8 @@ describe('capture-catalogue', () => {
       const unconfigured = await fetch(
         `${config.origin}/api/v1/batches/${batch.id}/catalogue/supplier?q=Mouser`,
       )
-      assert.equal(unconfigured.status, 503)
-      assert.equal((await unconfigured.json()).code, 'catalogue_unavailable')
+      assert.strictEqual(unconfigured.status, 503)
+      assert.strictEqual((await unconfigured.json()).code, 'catalogue_unavailable')
       await post(`/batches/${batch.id}/edits`, {
         expected_revision: batch.revision,
         change: { kind: 'batch', archived: true },
@@ -332,8 +338,8 @@ describe('capture-catalogue', () => {
       const archived = await fetch(
         `${config.origin}/api/v1/batches/${batch.id}/catalogue/supplier/candidates`,
       )
-      assert.equal(archived.status, 409)
-      assert.equal(target.hits.length, 0)
+      assert.strictEqual(archived.status, 409)
+      assert.strictEqual(target.hits.length, 0)
     } finally {
       await app.close()
       await target.close()

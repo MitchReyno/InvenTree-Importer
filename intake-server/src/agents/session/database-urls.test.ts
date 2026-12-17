@@ -1,5 +1,4 @@
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import { localDatabaseUrl, schedulerDatabaseUrl } from '#/agents/session/database-urls.ts'
 
 describe('database-urls', () => {
@@ -9,7 +8,7 @@ describe('database-urls', () => {
       'postgres://bench@localhost/scheduler.demo',
       'postgres://bench@[::1]/scheduler%20demo',
     ]) {
-      assert.equal(schedulerDatabaseUrl(url), url)
+      assert.strictEqual(schedulerDatabaseUrl(url), url)
     }
   })
 

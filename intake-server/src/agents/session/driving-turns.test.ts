@@ -1,5 +1,4 @@
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import { drivingTurns } from '#/agents/session/driving-turns.ts'
 
 describe('driving-turns', () => {
@@ -18,10 +17,10 @@ describe('driving-turns', () => {
     tracker.track('attempt-b', Promise.resolve())
     finishFirst()
     await first
-    assert.equal(tracker.drivingAttemptIds().has('attempt-a'), true)
-    assert.equal(tracker.drivingAttemptIds().has('attempt-b'), false)
+    assert.strictEqual(tracker.drivingAttemptIds().has('attempt-a'), true)
+    assert.strictEqual(tracker.drivingAttemptIds().has('attempt-b'), false)
     finishSecond()
     await second
-    assert.equal(tracker.drivingAttemptIds().has('attempt-a'), false)
+    assert.strictEqual(tracker.drivingAttemptIds().has('attempt-a'), false)
   })
 })
