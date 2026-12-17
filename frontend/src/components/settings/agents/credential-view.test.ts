@@ -27,6 +27,7 @@ function view(inputs: Partial<CredentialInputs>) {
     draft: null,
     applied: undefined,
     sent: null,
+    sending: false,
     status: undefined,
     failed: false,
     ...inputs,
@@ -192,6 +193,17 @@ describe('a change a save of unknown outcome carries', () => {
 
   test('a change made after the save was sent can', () => {
     expect(view({ draft: held('b'), sent: held('a') }).undoable).toBe(true)
+  })
+
+  test('a change carried by a save that got no answer is unconfirmed, not unsaved', () => {
+    expect(view({ draft: held('a'), sent: held('a') }).unconfirmed).toBe(true)
+    expect(view({ draft: REMOVE, sent: REMOVE, status: true }).unconfirmed).toBe(true)
+    // While the request is out it is still simply unsaved, and so is a change drafted since.
+    expect(view({ draft: held('a'), sent: held('a'), sending: true }).unconfirmed).toBe(false)
+    expect(view({ draft: held('b'), sent: held('a') }).unconfirmed).toBe(false)
+    expect(view({ draft: held('a'), sent: null }).unconfirmed).toBe(false)
+    // Once the save is known to have applied, nothing is pending.
+    expect(view({ draft: held('a'), applied: held('a') }).unconfirmed).toBe(false)
     expect(view({ draft: REMOVE, sent: null, status: true }).undoable).toBe(true)
     expect(view({ draft: held('a'), sent: null }).undoable).toBe(true)
   })

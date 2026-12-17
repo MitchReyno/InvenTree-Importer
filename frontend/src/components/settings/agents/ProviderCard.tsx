@@ -73,7 +73,7 @@ export function ProviderCard({
   const { form, edited, credential: credentialNow } = useAgentsPageDraft()
   const { setValue } = form
   const settings = form.watch(`providers.${provider}`)
-  const { pending, hold } = credentialNow(provider, settings.authentication)
+  const { pending, hold, unconfirmed } = credentialNow(provider, settings.authentication)
   const noun = credentialNoun(provider, settings.authentication)
   const label = PROVIDER_LABEL[provider]
   const statusId = `${provider}-card-status`
@@ -153,19 +153,25 @@ export function ProviderCard({
               }
               detail={
                 <>
-                  {pending === 'replace' && hold && (
+                  {unconfirmed && (
+                    <p>
+                      This change was sent with a save that isn’t confirmed yet. It may already be
+                      in use.
+                    </p>
+                  )}
+                  {!unconfirmed && pending === 'replace' && hold && (
                     <p>
                       A new {noun}, checked <EventTime at={hold.checked_at} />, replaces what is in
                       place when you save the page. Until then sessions keep using the current one.
                     </p>
                   )}
-                  {pending === 'add' && hold && (
+                  {!unconfirmed && pending === 'add' && hold && (
                     <p>
                       A new {noun}, checked <EventTime at={hold.checked_at} />, is put in use when
                       you save the page.
                     </p>
                   )}
-                  {pending === 'remove' && (
+                  {!unconfirmed && pending === 'remove' && (
                     <p>
                       {noun === 'sign-in'
                         ? 'Codex signs out when you save the page. Until then sessions keep using the current sign-in.'
@@ -210,8 +216,19 @@ export function ProviderCard({
             <FieldProblem
               keys={[`credentials.${provider}.subscription`, `credentials.${provider}.api_key`]}
             />
-            {hold && <Note>New {noun} · unsaved</Note>}
-            {pending === 'remove' && (
+            {hold && (
+              <Note>
+                {unconfirmed ? `New ${noun} · save not confirmed` : `New ${noun} · unsaved`}
+              </Note>
+            )}
+            {pending === 'remove' && unconfirmed && (
+              <Note>
+                {noun === 'sign-in'
+                  ? 'Sign-out · save not confirmed'
+                  : 'Removal · save not confirmed'}
+              </Note>
+            )}
+            {pending === 'remove' && !unconfirmed && (
               <Note>{noun === 'sign-in' ? 'Signs out on save' : 'Removed on save'}</Note>
             )}
             {!byKey && status.refreshing && <Note>Checking…</Note>}

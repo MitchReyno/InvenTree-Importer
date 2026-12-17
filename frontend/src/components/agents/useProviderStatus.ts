@@ -493,6 +493,7 @@ export function useProviderStatus(client: StatusSource, settingsRevision?: strin
   const stamp = query.isError ? undefined : held?.status.credentials?.settings_revision
   // The one freshness decision: the pill, the key and each credential's presence all follow it.
   const behind = stamp !== undefined && BigInt(stamp) < BigInt(needed)
+  // TODO(#1008): a status stamped above the settings on screen is shown beside them.
   // The settings on screen are older than a save told of: nothing is shown beside them until
   // they are read, so no part of a card runs ahead of another.
   const settingsBehind =

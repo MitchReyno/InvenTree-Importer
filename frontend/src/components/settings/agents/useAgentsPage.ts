@@ -274,6 +274,7 @@ export function useAgentsPage({
       draft: values.credentials[provider][method],
       applied: appliedUnread ? unsettled : undefined,
       sent: appliedUnread ? null : unsettled,
+      sending: status.kind === 'saving',
       status: credentialStatus.inPlace(provider, method),
       failed: credentialStatus.failed,
     })

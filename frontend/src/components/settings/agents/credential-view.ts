@@ -9,6 +9,8 @@ export type CredentialInputs = {
   applied: CredentialDraft | null | undefined
   /** What a save whose outcome is still unknown carries for it, if anything. */
   sent: CredentialDraft | null
+  /** That save's request is still out: its answer has not failed or gone missing yet. */
+  sending: boolean
   /**
    * Whether the agent VM's status says one is in use. Undefined unless that status is at least as
    * new as the settings the page knows of: an older one, a failed read and none are all unknown.
@@ -34,6 +36,11 @@ export type CredentialView = {
    * save may have applied it, and sending it again would.
    */
   undoable: boolean
+  /**
+   * A save that got no answer carries the pending change: it may already be in use, so the card
+   * doesn't call it unsaved.
+   */
+  unconfirmed: boolean
 }
 
 export function sameCredential(one: CredentialDraft | null, other: CredentialDraft | null) {
@@ -57,7 +64,7 @@ function inPlace({ status }: CredentialInputs): CredentialView['inPlace'] {
  * the agent VM's status. A change that save carried is no longer pending.
  */
 export function credentialView(inputs: CredentialInputs): CredentialView {
-  const { draft, applied, sent, failed } = inputs
+  const { draft, applied, sent, sending, failed } = inputs
   const carried = applied !== undefined && sameCredential(draft, applied)
   const change = carried ? null : draft
   const now = inPlace(inputs)
@@ -69,13 +76,16 @@ export function credentialView(inputs: CredentialInputs): CredentialView {
     pending = 'remove'
   }
 
+  const carriedUnsettled = pending !== 'none' && sent !== null && sameCredential(draft, sent)
+
   return {
     inPlace: now,
     pending,
     failed,
     hold,
     drafted: draft?.kind === 'hold' ? draft.hold.hold_id : null,
-    undoable: pending !== 'none' && !(sent !== null && sameCredential(draft, sent)),
+    undoable: pending !== 'none' && !carriedUnsettled,
+    unconfirmed: carriedUnsettled && !sending,
   }
 }
 

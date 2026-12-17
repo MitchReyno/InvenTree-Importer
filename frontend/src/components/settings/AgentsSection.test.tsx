@@ -1082,7 +1082,7 @@ describe('a credential a dialog checks waits in the page’s draft', () => {
     const bar = within(screen.getByRole('region', { name: 'Unsaved changes' }))
     await bar.findByRole('button', { name: 'Try again' })
 
-    expect(row.getByText('Signs out on save')).toBeVisible()
+    expect(row.getByText('Sign-out · save not confirmed')).toBeVisible()
     expect(row.queryByRole('button', { name: 'Undo the sign-out' })).not.toBeInTheDocument()
   })
 
@@ -1260,7 +1260,7 @@ describe('a credential a dialog checks waits in the page’s draft', () => {
     await useKey(`${API_KEY}2`)
     fireEvent.click(row.getByRole('button', { name: 'Undo the new key' }))
 
-    expect(row.getByText('New key · unsaved')).toBeVisible()
+    expect(row.getByText('New key · save not confirmed')).toBeVisible()
     expect(row.queryByRole('button', { name: 'Undo the new key' })).not.toBeInTheDocument()
     await waitFor(() =>
       expect(
@@ -1310,6 +1310,37 @@ describe('a credential a dialog checks waits in the page’s draft', () => {
     api.settings.mockResolvedValue(withKeyMethod('8'))
     fireEvent.click(bar.getByRole('button', { name: 'Reload' }))
     await waitFor(() => expectCard('Claude', 'Key saved'))
+  })
+
+  test('a key whose save got no answer, once the settings and status show it saved, is not called unsaved', async () => {
+    const api = client()
+    api.providerStatus.mockResolvedValue(providerStatus({ credentials: versionsInUse('refused') }))
+    await renderAgents(api)
+    const row = credentialRow('Claude')
+    fireEvent.click(
+      within(screen.getByRole('group', { name: 'Claude' })).getByRole('button', {
+        name: 'API key',
+      }),
+    )
+    checks.push(held(1))
+    fireEvent.click(await row.findByRole('button', { name: 'Replace API key…' }))
+    await useKey(API_KEY)
+
+    // The save applies and its answer is lost; the reads that follow show what it left.
+    api.saveSettings.mockRejectedValueOnce(new TypeError('network_failed'))
+    api.settings.mockResolvedValue(withKeyMethod('8'))
+    api.providerStatus.mockResolvedValue(
+      providerStatus({ credentials: versionsInUse('saved', '8') }),
+    )
+    await saved(() => expect(api.saveSettings).toHaveBeenCalledTimes(1))
+    const bar = within(screen.getByRole('region', { name: 'Unsaved changes' }))
+    await bar.findByRole('button', { name: 'Try again' })
+    // As this tab's own live notice does: the settings are read again, and then the status.
+    fireEvent.click(screen.getByText('Read settings again'))
+
+    await waitFor(() => expectCard('Claude', 'Key saved'))
+    expect(row.getByText('New key · save not confirmed')).toBeVisible()
+    expect(row.queryByText('New key · unsaved')).not.toBeInTheDocument()
   })
 
   test('a replayed save shows nothing of the key until its settings are read: pill and note agree', async () => {

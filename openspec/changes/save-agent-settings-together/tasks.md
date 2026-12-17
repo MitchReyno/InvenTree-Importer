@@ -742,6 +742,7 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
   - [x] 18.10.5 Review round 16: the freshness decision moves into `useProviderStatus` (pill, key status and presence all follow it); the revision needed is kept per scope across mounts and raised by save answers and revision refusals; a removal on record outranks the worker's answer in the pill.
   - [x] 18.10.6 Review round 17: a replay's answer reports its revision and starts the reads at once; Save's changed-elsewhere check reads the revision needed, and a refusal after leaving has the settings read again; a plain status read already out is waited for, not replaced.
   - [x] 18.10.7 Review round 18, option A: the cards show a credential's state only when the settings read and the status read are both at least as new as the revision needed; a plain status read counts for a revision only when its own answer is adopted.
+  - [x] 18.10.8 Review round 19: a change carried by a save that got no answer is shown as "save not confirmed" (`unconfirmed` in the credential view); the two-tab case where a status runs ahead of the settings is known issue #1008.
 
 ## 19. Read the model list again by hand
 

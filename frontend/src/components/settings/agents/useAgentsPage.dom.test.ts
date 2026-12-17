@@ -166,7 +166,9 @@ async function run(seed: number, steps: number) {
     // The settings shown must be as new as every revision reported, and the status as new as both.
     const settingsCurrent = BigInt(shown.revision) >= BigInt(raised)
 
-    return settingsCurrent && landed !== undefined && BigInt(landed.revision) >= BigInt(raised)
+    return (
+      settingsCurrent && landed !== undefined && BigInt(landed.revision) >= BigInt(shown.revision)
+    )
   }
 
   // The key change the unsettled save carries, as its request named it.
