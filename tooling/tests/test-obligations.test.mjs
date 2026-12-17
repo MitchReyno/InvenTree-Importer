@@ -1305,17 +1305,15 @@ test('the check reports the register’s faults, a missing integration test and 
   })
   const result = check({ root: directory })
   assert.deepEqual(rules(result), [
-    // The fixture's first commit holds the same faulty register.
-    `comparison-register ${REGISTER_FILE}`,
     'no-functional-test intake-server/src/spawn.ts',
     'no-integration-test intake-server/src/things/routes.ts',
     `register-format ${REGISTER_FILE}`,
   ])
   assert.match(
-    result.violations[2].message,
+    result.violations[1].message,
     /^no integration test beside it\. Add routes\.integration\.test\.ts beside it, or a tested-by entry in tooling\/test-obligations\/register\.json naming the integration test that reaches it$/,
   )
-  assert.match(result.violations[1].message, /Add spawn\.functional\.test\.ts beside it/)
+  assert.match(result.violations[0].message, /Add spawn\.functional\.test\.ts beside it/)
 })
 
 test('a register entry given twice, or naming a file of no package, is reported', (t) => {

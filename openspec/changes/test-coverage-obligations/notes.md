@@ -494,6 +494,16 @@ None yet.
   - Tried: a stale header with flows at the comparison; a process mark gained with and without a functional test and with a gap; a nested journey and a directory named as one; a blank reason in each list; a malformed comparison register. Each is a test.
   - Checks on the working tree: `pnpm test:tooling` 57 of 57 files, 0 failed; the two checker test files 116 pass, 0 fail; `pnpm test:obligations` exit 0; `pnpm test:openspec`, `pnpm lint:tooling`, `pnpm lint:unused`, `pnpm lint:markdown` and `pnpm format:check` passed.
 
+- **2026-12-18T01:20+11:00, PR-D review round 2 (GPT-6.2 Sol, `27ded0d69`).** All six round 1 fixes were confirmed, with the first seeding checked against a first-parent comparison and one that predates the register. One blocking finding, the same class as round 1's first (what the comparison is trusted for): a stale gap line at the comparison, for a side that had its tests, let a change empty that side with the line unchanged. Fixed: a flow side keeps its gap only when the comparison's register held that side with no test.
+  - Minor, fixed: a path with `..` in it could name a file outside the journeys' directory, and a link counted as a test, so a flow test is now a plain path to a regular file; a list this checker does not know in the comparison's register stopped the flow comparison, and no longer does; task 5's acceptance text said the static job fails, which it does from task 6.
+
+- **2026-12-18T01:24+11:00, impact check and adversarial pass on the round 2 fixes (by the author).**
+  - The shared rule for the comparison, now in one place in `survey`: its register is used only when its flow lists read cleanly, a gap is inherited only for what that register shows was unproved, and first entries are written only when it held no flow.
+  - Readers: `wasHeld` replaces the bare key test in `allowedAmong`, its only reader; file kinds are unchanged. `flowFindings` is called a second time on the comparison's register to list its unproved sides; it reads the current tree for test files, which the unmet list does not depend on.
+  - The older fixture that briefly expected a `comparison-register` line is back to its first form, since an unknown list no longer faults the comparison.
+  - Tried: a stale comparison gap for a proved side, then emptied (refused); a `..` path; a comparison register with an unknown list and a removed flow (reported). Each is a test.
+  - Checks on the working tree: `pnpm test:tooling` 57 of 57 files, 0 failed; the two checker test files 119 pass, 0 fail; `pnpm test:obligations` exit 0; `pnpm lint:tooling`, `pnpm lint:unused`, `pnpm lint:markdown` and `pnpm format:check` passed.
+
 ## Open items
 
 - The drafted core-flow list in the design is for the owner to edit before task 5.

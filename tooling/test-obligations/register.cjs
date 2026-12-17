@@ -10,6 +10,8 @@ const { join } = require('node:path')
 
 const REGISTER = 'tooling/test-obligations/register.json'
 
+const UNKNOWN_LIST = 'is not a list the checker knows'
+
 const FLOW_SIDES = ['server', 'ui']
 const RETIRED_SIDES = [...FLOW_SIDES, 'process']
 const FLOW_ID = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
@@ -133,7 +135,7 @@ function parseRegister(text) {
   }
   const errors = Object.keys(parsed)
     .filter((name) => !Object.hasOwn(LISTS, name))
-    .map((name) => `${name} is not a list the checker knows`)
+    .map((name) => `${name} ${UNKNOWN_LIST}`)
   const register = {}
   for (const [name, shape] of Object.entries(LISTS)) {
     const items = Object.hasOwn(parsed, name) ? parsed[name] : []
@@ -151,4 +153,4 @@ function readRegister(root) {
   return existsSync(path) ? parseRegister(readFileSync(path, 'utf8')) : { ...EMPTY, errors: [] }
 }
 
-module.exports = { FLOW_SIDES, REGISTER, parseRegister, readRegister }
+module.exports = { FLOW_SIDES, REGISTER, UNKNOWN_LIST, parseRegister, readRegister }

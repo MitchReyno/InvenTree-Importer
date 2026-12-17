@@ -174,7 +174,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Prerequisites: Task 2.
 
-- Acceptance: the check refuses a flow test that does not exist, one of a kind that cannot prove its side, a process flow proved only by an integration test, a spec directory named by no flow and no reason, a flow or a side that the comparison commit had and this tree does not unless it is in `retired` with a reason and a replacement, and a flow side added to the gap list after this task. A pull request that only adds a directory under `openspec/specs/` fails the static job until the register names it. `openspec instructions design` on a scratch change shows the flow rule, which accepts an existing flow test as evidence. The apply guide says an unplanned functional test needs no plan update.
+- Acceptance: the check refuses a flow test that does not exist, one of a kind that cannot prove its side, a process flow proved only by an integration test, a spec directory named by no flow and no reason, a flow or a side that the comparison commit had and this tree does not unless it is in `retiredFlows` with a reason and a replacement, and a flow side added to the gap list after this task. A pull request that only adds a directory under `openspec/specs/` is reported by the static job until the register names it, and fails it once task 6 makes the job binding. `openspec instructions design` on a scratch change shows the flow rule, which accepts an existing flow test as evidence. The apply guide says an unplanned functional test needs no plan update.
 
 - TDD approach: RED on fixtures for each register rule; then GREEN. The guide and template edits are verified by the instruction output and the OpenSpec checks.
 

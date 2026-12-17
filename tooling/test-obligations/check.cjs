@@ -27,7 +27,7 @@ const { formatGapList, keyOf, parseGapList } = require('./gap-list.cjs')
 const { PACKAGES, isInventoryFile, packageOf } = require('./inventory.cjs')
 const { carriedFiles } = require('./moved.cjs')
 const { KINDS: FILE_KINDS, NOUNS, packageObligations, testName } = require('./obligations.cjs')
-const { REGISTER, parseRegister, readRegister } = require('./register.cjs')
+const { REGISTER, UNKNOWN_LIST, parseRegister, readRegister } = require('./register.cjs')
 const { codeView, writtenLines } = require('./written.cjs')
 
 const ROOT = join(__dirname, '../..')
@@ -159,18 +159,27 @@ function survey({ root = ROOT, comparison: mode = 'merge-base' }) {
     ? parseRegister(fileAt(root, comparison.commit, REGISTER) ?? '{}')
     : null
   // A comparison register with a fault is not an empty one: nothing can be held against it.
-  const isBaseSound = baseRegister !== null && baseRegister.errors.length === 0
+  // A list this checker does not know says nothing about the comparison's flows.
+  const baseFaults = (baseRegister?.errors ?? []).filter((error) => !error.endsWith(UNKNOWN_LIST))
+  const isBaseSound = baseRegister !== null && baseFaults.length === 0
   if (baseRegister !== null && !isBaseSound) {
     problems.push({
       rule: 'comparison-register',
       file: REGISTER,
-      message: `the comparison's register cannot be read, so its flows were not compared: ${baseRegister.errors[0]}`,
+      message: `the comparison's register cannot be read, so its flows were not compared: ${baseFaults[0]}`,
     })
   }
   const flows = flowFindings(root, register, isBaseSound ? baseRegister : null)
   problems.push(...flows.problems)
   // The first flow sides are written against a comparison that held no flow.
   const isBeforeFlows = isBaseSound && baseRegister.flows.length === 0
+  // A flow side keeps its gap only when the comparison held that side with no test.
+  const baseSides = new Set(
+    isBaseSound ? flowFindings(root, baseRegister, null).unmet.map(keyOf) : [],
+  )
+  const wasHeld = (entry) =>
+    baseKeys.has(keyOf(entry)) &&
+    (FILE_KINDS.includes(entry.kind) || !isBaseSound || baseSides.has(keyOf(entry)))
   for (const side of flows.unmet) {
     unmet.set(keyOf(side), side)
   }
@@ -187,7 +196,7 @@ function survey({ root = ROOT, comparison: mode = 'merge-base' }) {
     }
     const isFirstOfKind = ({ kind }) =>
       !base.kinds.includes(kind) && (FILE_KINDS.includes(kind) || isBeforeFlows)
-    const kept = entries.filter((entry) => baseKeys.has(keyOf(entry)) || isFirstOfKind(entry))
+    const kept = entries.filter((entry) => wasHeld(entry) || isFirstOfKind(entry))
     const keptKeys = new Set(kept.map(keyOf))
     // A flow's side is never carried by moved code: it arrives with its test.
     const candidates = entries.filter(

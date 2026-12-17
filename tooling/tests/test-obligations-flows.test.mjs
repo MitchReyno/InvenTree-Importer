@@ -188,6 +188,14 @@ test('a journey is any file the journeys’ runner collects, and a directory is 
   assert.deepEqual(found(directory), [`flow-test capture-create-batch: ${folder} does not exist`])
 })
 
+test('a flow test is named by a plain path from the root', (t) => {
+  const around = 'e2e/journeys/../journeys/capture.spec.ts'
+  const flows = [{ ...CREATE, ui: [around] }, PIPELINE]
+  assert.deepEqual(found(registered(t, { ...HELD, flows })), [
+    `flow-test capture-create-batch: ${around} is not a plain path from the repository's root`,
+  ])
+})
+
 test('a flow that comes to cross a process names a functional test, gap or no gap', (t) => {
   const SERVER_GAP = 'flows/capture-create-batch server-flow-test'
   const unproved = { ...CREATE, server: [] }
@@ -313,6 +321,13 @@ test('a comparison register that cannot be read is reported, and is not an empty
   assert.deepEqual(rules(directory), [`comparison-register ${REGISTER}`])
 })
 
+test('a list the checker does not know in the comparison register does not hide a removed flow', (t) => {
+  const directory = registered(t, { ...HELD, later: [] })
+  const reasons = [{ spec: 'capture-records', reason: 'None.' }, ...NO_FLOW]
+  write(directory, { [REGISTER]: registerOf({ flows: [PIPELINE], specsWithoutFlow: reasons }) })
+  assert.deepEqual(rules(directory), ['flow-removed capture-create-batch'])
+})
+
 // ----- sides with no test -----
 
 const UNPROVED = { ...CREATE, ui: [] }
@@ -364,6 +379,12 @@ test('a stale header does not reopen the list to flow sides once the comparison 
   write(directory, { [REGISTER]: registerOf({ ...HELD, flows: [UNPROVED, PIPELINE] }) })
   assert.deepEqual(update({ root: directory }), { added: 0, removed: 0 })
   assert.deepEqual(rules(directory), ['no-ui-flow-test flows/capture-create-batch'])
+})
+
+test('a gap the comparison listed for a side that had its test does not cover emptying it', (t) => {
+  const directory = registered(t, HELD, [GAP])
+  write(directory, { [REGISTER]: registerOf({ ...HELD, flows: [UNPROVED, PIPELINE] }) })
+  assert.deepEqual(rules(directory), ['new-entry flows/capture-create-batch'])
 })
 
 // ----- this repository -----
