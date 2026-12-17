@@ -113,23 +113,14 @@ exec sleep 600
           }),
         )
       })
+      // No sign-in is in use, so Codex reads as signed out with no account process.
       const signins = new VersionStore(join(root, 'codex-versions', 'signin'))
       const account = new CodexAccount(signins, () => ({
         initialize: async () => {},
         close: async () => {},
         connected: async () => false,
-        request: async () => ({
-          type: 'chatgptDeviceCode',
-          loginId: 'be8d5568-670e-4618-a98a-557c7c7862d0',
-          verificationUrl: 'https://auth.openai.com/codex/device',
-          userCode: 'ABCD-1234',
-        }),
+        request: async () => ({}),
       }))
-      await account.action('start')
-      // Ends the pending login and its expiry timer.
-      own(async () => {
-        await account.action('cancel', 'be8d5568-670e-4618-a98a-557c7c7862d0')
-      })
       const guestPair = join(root, 'bench-guest')
       for (const [provider, read] of [
         ['claude', claudeStatusReader(tokens)],
@@ -174,7 +165,7 @@ exec sleep 600
         // The route reuses a read for 5 s; the relays connect within a few seconds.
         await delay(1000)
       }
-      assert.ok(status?.claude.state === 'saved' && status.codex.state === 'signing_in')
+      assert.ok(status?.claude.state === 'saved' && status.codex.state === 'signed_out')
       assert.deepEqual(status.claude, {
         state: 'saved',
         saved_at: '2026-11-23T22:00:00.000Z',
@@ -182,7 +173,7 @@ exec sleep 600
         last_sign_in_failure: null,
       })
       assert.deepEqual(status.codex, {
-        state: 'signing_in',
+        state: 'signed_out',
         checked_at: status.codex.checked_at,
         refreshing: false,
         last_sign_in_failure: null,
@@ -196,7 +187,7 @@ exec sleep 600
   )
 
   test(
-    "a credential command crosses the relay's own command connection and saves the token",
+    "a credential command crosses the relay's own command connection and holds the token",
     { timeout: 120000 },
     async (t) => {
       // Short: a Unix socket path is limited to about 100 bytes.
@@ -233,25 +224,37 @@ exec sleep 600
         'INTAKE_VM_CLAUDE_SUBSCRIPTION',
       )
 
-      let read: Awaited<ReturnType<typeof bridge.credentialCommand>> | undefined
+      // Until the relay's command connection is up.
+      let listed: Awaited<ReturnType<typeof bridge.credentialCommand>> | undefined
       for (let i = 0; i < 60; i++) {
-        read = await bridge.credentialCommand({ provider: 'claude', action: 'read' }, 2000)
-        if (read.outcome === 'read') {
+        listed = await bridge.credentialCommand(
+          { provider: 'claude', action: 'list', kind: 'token' },
+          2000,
+        )
+        if (listed.outcome === 'versions') {
           break
         }
         await delay(500)
       }
-      assert.ok(read?.outcome === 'read', JSON.stringify(read))
+      assert.ok(listed?.outcome === 'versions', JSON.stringify(listed))
       const token = 'sk-ant-oat01-relay-command-sentinel'
-      const saved = await bridge.credentialCommand(
-        { provider: 'claude', action: 'save', revision: read.revision, token },
+      const held = await bridge.credentialCommand(
+        {
+          provider: 'claude',
+          action: 'check',
+          kind: 'token',
+          token,
+          owner_id: '11111111-1111-4111-8111-111111111111',
+        },
         5000,
       )
-      assert.ok(saved.outcome === 'saved', JSON.stringify(saved))
-      // The token is the new default version, which turns mount.
-      const chosen = (await versions.list()).default
-      assert.ok(chosen)
-      assert.strictEqual(await readFile(join(versions.path(chosen), 'secret'), 'utf8'), token)
+      assert.ok(held.outcome === 'held' && 'version_id' in held, JSON.stringify(held))
+      // The token is kept as a held version, and nothing is put in use.
+      assert.strictEqual(
+        await readFile(join(versions.path(held.version_id), 'secret'), 'utf8'),
+        token,
+      )
+      assert.strictEqual((await versions.list()).default, null)
     },
   )
 

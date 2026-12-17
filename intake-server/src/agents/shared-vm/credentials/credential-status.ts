@@ -13,7 +13,7 @@ import { log } from '#/events/log.ts'
 
 /**
  * Claude's answer from its token versions: about the version asked for, or the default. The
- * revision is today's app's, so its save and remove still compare against it.
+ * revision is part of the status protocol; no command compares against it.
  */
 export function claudeStatusReader(tokens: VersionStore): StatusReader {
   return async (_signal, _refresh, versionId): Promise<GuestProviderStatus> => {
@@ -47,7 +47,6 @@ export function codexStatusReader(account: CodexAccount, signins: VersionStore):
     switch (status.state) {
       case 'signed_in':
       case 'signed_out':
-      case 'signing_in':
         return {
           provider: 'codex',
           state: status.state,

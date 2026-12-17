@@ -456,32 +456,12 @@ export const CREDENTIAL_SOCKET_MARGIN_MS = 5_000
 /** The browser gives up this long after the API's connection would. */
 export const CREDENTIAL_CLIENT_MARGIN_MS = 5_000
 
-/**
- * Whether a Claude subscription token is saved in the agent VM, and the store's revision, which a
- * save or remove must name. Never the token.
- */
-export const ClaudeCredential = object({ saved: Type.Boolean(), revision: Id })
 /** A subscription token's shape; API keys are refused. */
 export const CLAUDE_TOKEN_PATTERN = '^sk-ant-oat01-[A-Za-z0-9_-]{10,2048}$'
 /** A Claude Console API key's shape. */
 export const CLAUDE_API_KEY_PATTERN = '^sk-ant-api03-[A-Za-z0-9_-]{10,2048}$'
 /** An OpenAI API key's shape: any `sk-` key that is not Anthropic's. */
 export const OPENAI_API_KEY_PATTERN = '^sk-(?!ant-)[A-Za-z0-9_-]{10,2048}$'
-/** Saves or removes the token at `revision`. A changed revision writes nothing. */
-export const ClaudeCredentialChange = Type.Union([
-  object({
-    idempotency_key: Id,
-    action: Type.Literal('save'),
-    revision: Id,
-    token: Type.String({ pattern: CLAUDE_TOKEN_PATTERN }),
-  }),
-  object({ idempotency_key: Id, action: Type.Literal('remove'), revision: Id }),
-])
-/** The guest's acknowledgement: the revision the change made. */
-export const ClaudeCredentialChangeResult = object({
-  outcome: Type.Union([Type.Literal('saved'), Type.Literal('removed')]),
-  revision: Id,
-})
 /** A ChatGPT device sign-in's id, as the guest's Codex reports it. */
 const CodexLoginId = Type.String({ pattern: '^[a-fA-F0-9-]{36}$' })
 const verificationUrl = Type.String({ pattern: '^https://', maxLength: 2048 })
@@ -543,7 +523,7 @@ export type CredentialCheckDto = Static<typeof CredentialCheck>
 export type CredentialHoldDto = Static<typeof CredentialHold>
 export type CredentialReleaseDto = Static<typeof CredentialRelease>
 export type CredentialReleasedDto = Static<typeof CredentialReleased>
-/** Starts, cancels or ends a ChatGPT sign-in. Each click has its own key. */
+/** Starts or cancels a ChatGPT sign-in. Each click has its own key. */
 export const CodexHoldCommand = Type.Union([
   object({ action: Type.Literal('start'), idempotency_key: Id }),
   object({ action: Type.Literal('cancel'), idempotency_key: Id, login_id: CodexLoginId }),
@@ -562,11 +542,6 @@ export const CodexHoldStatus = Type.Union([
 export type CodexHoldCommandDto = Static<typeof CodexHoldCommand>
 export type CodexHoldPollDto = Static<typeof CodexHoldPoll>
 export type CodexHoldStatusDto = Static<typeof CodexHoldStatus>
-export const CodexSignInCommand = Type.Union([
-  object({ idempotency_key: Id, action: Type.Literal('start') }),
-  object({ idempotency_key: Id, action: Type.Literal('cancel'), login_id: CodexLoginId }),
-  object({ idempotency_key: Id, action: Type.Literal('disconnect') }),
-])
 /**
  * The guest's acknowledgement. A started sign-in carries no user code: the dialog reads it from
  * the status poll, so a retained answer never holds one.
@@ -578,29 +553,6 @@ export const CodexSignInCommandResult = Type.Union([
     verification_url: verificationUrl,
   }),
   object({ state: Type.Literal('disconnected'), login_id: Type.Optional(CodexLoginId) }),
-])
-/**
- * One status poll of the sign-in dialog. It can complete an approved sign-in or end an expired
- * one, so it is a command with its own key, sent once; the next poll uses a new key.
- */
-export const CodexSignInPoll = object({
-  idempotency_key: Id,
-  login_id: Type.Optional(CodexLoginId),
-})
-export const CodexSignInStatus = Type.Union([
-  object({
-    state: Type.Literal('pending'),
-    login_id: CodexLoginId,
-    verification_url: verificationUrl,
-    user_code: Type.String({ minLength: 1, maxLength: 64 }),
-  }),
-  object({
-    state: Type.Union([
-      Type.Literal('connected'),
-      Type.Literal('disconnected'),
-      Type.Literal('denied'),
-    ]),
-  }),
 ])
 export const NativeAgentResult = object({
   proposal: Type.Union([ProcessingProposalV2, Type.Null()]),
@@ -636,16 +588,10 @@ export const agentSchemas = {
   CredentialHolds,
   CredentialRelease,
   CredentialReleased,
-  ClaudeCredential,
-  ClaudeCredentialChange,
-  ClaudeCredentialChangeResult,
   CodexHoldCommand,
   CodexHoldPoll,
   CodexHoldStatus,
-  CodexSignInCommand,
   CodexSignInCommandResult,
-  CodexSignInPoll,
-  CodexSignInStatus,
 }
 export type InstructionDeliveryDto = Static<typeof InstructionDelivery>
 export type AgentPauseUpdateDto = Static<typeof AgentPauseUpdate>
@@ -670,10 +616,4 @@ export type CodexProviderStatusDto = Static<typeof CodexProviderStatus>
 export type ProviderStatusDto = Static<typeof ProviderStatus>
 export type ProviderSignInFailuresDto = Static<typeof ProviderSignInFailures>
 export type ProviderStatusQueryDto = Static<typeof ProviderStatusQuery>
-export type ClaudeCredentialDto = Static<typeof ClaudeCredential>
-export type ClaudeCredentialChangeDto = Static<typeof ClaudeCredentialChange>
-export type ClaudeCredentialChangeResultDto = Static<typeof ClaudeCredentialChangeResult>
-export type CodexSignInCommandDto = Static<typeof CodexSignInCommand>
 export type CodexSignInCommandResultDto = Static<typeof CodexSignInCommandResult>
-export type CodexSignInPollDto = Static<typeof CodexSignInPoll>
-export type CodexSignInStatusDto = Static<typeof CodexSignInStatus>

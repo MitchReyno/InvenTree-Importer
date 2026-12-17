@@ -34,9 +34,28 @@ describe('credential-command-channel', () => {
     channelSecret: 'channel-secret-for-the-credential-command-tests',
   }
   const token = 'sk-ant-oat01-channel-sentinel-token'
-  const revision = '20000000-0000-4000-8000-000000000001'
-  const save: CredentialCommand = { provider: 'claude', action: 'save', revision, token }
-  const poll: CredentialCommand = { provider: 'codex', action: 'status' }
+  const ownerId = '30000000-0000-4000-8000-000000000001'
+  const versionId = 'a'.repeat(32)
+  const check: CredentialCommand = {
+    provider: 'claude',
+    action: 'check',
+    kind: 'token',
+    token,
+    owner_id: ownerId,
+  }
+  const poll: CredentialCommand = {
+    provider: 'codex',
+    action: 'poll_sign_in_hold',
+    login_id: 'be8d5568-670e-4618-a98a-557c7c7862d0',
+    owner_id: ownerId,
+  }
+  const heldAnswer = {
+    provider: 'claude',
+    outcome: 'held',
+    version_id: versionId,
+    model_count: 3,
+    checked: 'provider',
+  } as const
 
   function header(overrides: Partial<CommandHeader> = {}): CommandHeader {
     return {
@@ -68,7 +87,9 @@ describe('credential-command-channel', () => {
     return { pool, sent, clients }
   }
 
-  function recordingRunner(answer: WorkerCommandAnswer = { provider: 'claude', outcome: 'stale' }) {
+  function recordingRunner(
+    answer: WorkerCommandAnswer = { provider: 'claude', outcome: 'refused' },
+  ) {
     const runs: CredentialCommand[] = []
     const run: CommandRunner = async (command) => {
       runs.push(command)
@@ -84,11 +105,10 @@ describe('credential-command-channel', () => {
   }
 
   /** The guest default a version 2 answer reports: none, in a fresh store. */
-  const noDefault = { version_id: null, epoch: 'e'.repeat(32), generation: 0 }
 
   test('a sealed command carries no plaintext token, and opens only as itself', () => {
     const sealedHeader = header()
-    const payload = sealMessage(binding, sealedHeader, { command: save })
+    const payload = sealMessage(binding, sealedHeader, { command: check })
     assert.ok(!payload.includes(token))
     assert.ok(!payload.includes('oat01'))
     assert.ok(
@@ -96,7 +116,7 @@ describe('credential-command-channel', () => {
     )
 
     const opened = openMessage(binding, 'request', payload)
-    assert.deepEqual(opened, { header: sealedHeader, body: { command: save } })
+    assert.deepEqual(opened, { header: sealedHeader, body: { command: check } })
     // A request cannot pass as a reply, nor open under another secret or scope.
     assert.strictEqual(openMessage(binding, 'reply', payload), undefined)
     assert.strictEqual(
@@ -137,7 +157,7 @@ describe('credential-command-channel', () => {
       { [COMMAND_REQUEST_CHANNEL]: commands.receive },
     )
     try {
-      const payload = sealMessage(binding, header(), { command: save })
+      const payload = sealMessage(binding, header(), { command: check })
       const notify = (client: EventEmitter) =>
         client.emit('notification', { channel: COMMAND_REQUEST_CHANNEL, payload })
 
@@ -241,12 +261,12 @@ describe('credential-command-channel', () => {
     const commands = credentialCommandServer(pool, binding, async (command) => {
       runs.push(command)
       await held
-      return { provider: 'claude', outcome: 'saved', revision, default: noDefault }
+      return heldAnswer
     })
-    commands.receive(sealMessage(binding, header(), { command: save }))
+    commands.receive(sealMessage(binding, header(), { command: check }))
     await settle()
     const second = header()
-    commands.receive(sealMessage(binding, second, { command: save }))
+    commands.receive(sealMessage(binding, second, { command: check }))
     await settle()
     const busy = openMessage(binding, 'reply', sent.at(-1)!.payload)
     assert.strictEqual(busy?.header.id, second.id)
@@ -261,14 +281,14 @@ describe('credential-command-channel', () => {
     const { runs, run } = recordingRunner()
     const commands = credentialCommandServer(pool, binding, run)
     commands.receive(
-      sealMessage(binding, header({ expires_at: Date.now() - 1 }), { command: save }),
+      sealMessage(binding, header({ expires_at: Date.now() - 1 }), { command: check }),
     )
     commands.receive(
-      sealMessage(binding, header({ expires_at: Date.now() + 10 * 60_000 }), { command: save }),
+      sealMessage(binding, header({ expires_at: Date.now() + 10 * 60_000 }), { command: check }),
     )
     // A body that isn't a command the guest would accept.
     commands.receive(
-      sealMessage(binding, header(), { command: { ...save, token: 'sk-ant-api03-x' } }),
+      sealMessage(binding, header(), { command: { ...check, token: 'sk-ant-api03-x' } }),
     )
     await settle()
     assert.strictEqual(runs.length, 0)
@@ -286,7 +306,7 @@ describe('credential-command-channel', () => {
     const send = notifyingPool()
     const client = credentialCommandClient(listen.pool, send.pool, binding)
     try {
-      const answering = client.send(save, randomUUID(), 2000)
+      const answering = client.send(check, randomUUID(), 2000)
       await settle()
       const request = openMessage(binding, 'request', send.sent[0].payload)
       assert.ok(request)
@@ -296,21 +316,21 @@ describe('credential-command-channel', () => {
         binding,
         { ...request.header, kind: 'reply', id: randomUUID() },
         {
-          answer: { provider: 'claude', outcome: 'stale' },
+          answer: { provider: 'claude', outcome: 'refused' },
         },
       )
       const leaking = sealMessage(
         binding,
         { ...request.header, kind: 'reply' },
         {
-          answer: { provider: 'claude', outcome: 'saved', revision, token, default: noDefault },
+          answer: { ...heldAnswer, token },
         },
       )
       const reply = sealMessage(
         binding,
         { ...request.header, kind: 'reply' },
         {
-          answer: { provider: 'claude', outcome: 'saved', revision, default: noDefault },
+          answer: heldAnswer,
         },
       )
       for (const payload of [other, leaking, reply]) {
@@ -318,14 +338,15 @@ describe('credential-command-channel', () => {
       }
       assert.deepEqual(await answering, {
         provider: 'claude',
-        outcome: 'saved',
-        revision,
-        default: noDefault,
+        outcome: 'held',
+        version_id: versionId,
+        model_count: 3,
+        checked: 'provider',
       })
 
       // No reply in time is no answer: the guest may or may not have acted.
       const started = Date.now()
-      const late = client.send(save, randomUUID(), 300)
+      const late = client.send(check, randomUUID(), 300)
       await settle()
       const lateRequest = openMessage(binding, 'request', send.sent[1].payload)!
       assert.strictEqual(await late, undefined)
@@ -334,7 +355,7 @@ describe('credential-command-channel', () => {
         binding,
         { ...lateRequest.header, kind: 'reply' },
         {
-          answer: { provider: 'claude', outcome: 'saved', revision, default: noDefault },
+          answer: heldAnswer,
         },
       )
       listen.listeners[0].emit('notification', {
@@ -361,7 +382,7 @@ describe('credential-command-channel', () => {
           const reply = sealMessage(
             binding,
             { ...request.header, kind: 'reply' },
-            { answer: { provider: 'claude', outcome: 'saved', revision, default: noDefault } },
+            { answer: heldAnswer },
           )
           late = 1000
           listen.listeners[0].emit('notification', {
@@ -374,7 +395,7 @@ describe('credential-command-channel', () => {
     ])
     const client = credentialCommandClient(listen.pool, sendPool, binding)
     try {
-      assert.strictEqual(await client.send(save, randomUUID(), 300), undefined)
+      assert.strictEqual(await client.send(check, randomUUID(), 300), undefined)
     } finally {
       await client.close()
     }
@@ -400,7 +421,7 @@ describe('credential-command-channel', () => {
     const send = notifyingPool()
     const client = credentialCommandClient(listenPool, send.pool, binding)
     try {
-      const answering = client.send(save, randomUUID(), 5000)
+      const answering = client.send(check, randomUUID(), 5000)
       while (send.sent.length === 0) {
         await delay(20)
       }
@@ -409,15 +430,16 @@ describe('credential-command-channel', () => {
         binding,
         { ...request.header, kind: 'reply' },
         {
-          answer: { provider: 'claude', outcome: 'saved', revision, default: noDefault },
+          answer: heldAnswer,
         },
       )
       listeners[0].emit('notification', { channel: COMMAND_REPLY_CHANNEL, payload: reply })
       assert.deepEqual(await answering, {
         provider: 'claude',
-        outcome: 'saved',
-        revision,
-        default: noDefault,
+        outcome: 'held',
+        version_id: versionId,
+        model_count: 3,
+        checked: 'provider',
       })
       assert.strictEqual(attempts, 2)
     } finally {
@@ -428,8 +450,8 @@ describe('credential-command-channel', () => {
   test('no key comes from a missing or short secret, so nothing is sealed under a known key', () => {
     for (const channelSecret of ['', 'too-short']) {
       const weak = { ...binding, channelSecret }
-      assert.throws(() => sealMessage(weak, header(), { command: save }), /processing_channel/)
-      const sealed = sealMessage(binding, header(), { command: save })
+      assert.throws(() => sealMessage(weak, header(), { command: check }), /processing_channel/)
+      const sealed = sealMessage(binding, header(), { command: check })
       assert.strictEqual(openMessage(weak, 'request', sealed), undefined)
     }
   })
@@ -439,7 +461,7 @@ describe('credential-command-channel', () => {
     const send = notifyingPool()
     const client = credentialCommandClient(listen.pool, send.pool, binding)
     try {
-      assert.deepEqual(await client.send(save, randomUUID(), 2000, () => false), {
+      assert.deepEqual(await client.send(check, randomUUID(), 2000, () => false), {
         provider: 'claude',
         outcome: 'not_sent',
       })
@@ -450,7 +472,7 @@ describe('credential-command-channel', () => {
     // The listener never becomes ready, so the deadline passes before anything is published.
     const never = { connect: () => new Promise(() => {}) } as unknown as Pool
     const waiting = credentialCommandClient(never, send.pool, binding)
-    assert.deepEqual(await waiting.send(save, randomUUID(), 100), {
+    assert.deepEqual(await waiting.send(check, randomUUID(), 100), {
       provider: 'claude',
       outcome: 'not_sent',
     })
@@ -574,7 +596,7 @@ describe('credential-command-channel', () => {
     const latePool = { connect: () => Promise.resolve(lateClient) } as unknown as Pool
     const lateCommandClient = credentialCommandClient(listen.pool, latePool, binding)
     try {
-      const sending = lateCommandClient.send(save, randomUUID(), 300)
+      const sending = lateCommandClient.send(check, randomUUID(), 300)
       await flushMicrotasks()
       assert.equal(lateSends, 1)
       // Cross deadline before timer fires while pg_notify is still in flight.
@@ -605,7 +627,7 @@ describe('credential-command-channel', () => {
     const timelyPool = { connect: () => Promise.resolve(timelyClient) } as unknown as Pool
     const timelyCommandClient = credentialCommandClient(listen.pool, timelyPool, binding)
     try {
-      const sending = timelyCommandClient.send(save, randomUUID(), 300)
+      const sending = timelyCommandClient.send(check, randomUUID(), 300)
       await flushMicrotasks()
       assert.equal(timelySends, 1)
       manual.stepNow(299)
@@ -616,7 +638,7 @@ describe('credential-command-channel', () => {
       const reply = sealMessage(
         binding,
         { ...request.header, kind: 'reply' },
-        { answer: { provider: 'claude', outcome: 'saved', revision, default: noDefault } },
+        { answer: heldAnswer },
       )
       listen.listeners.at(-1)!.emit('notification', {
         channel: COMMAND_REPLY_CHANNEL,
@@ -624,9 +646,10 @@ describe('credential-command-channel', () => {
       })
       assert.deepEqual(await sending, {
         provider: 'claude',
-        outcome: 'saved',
-        revision,
-        default: noDefault,
+        outcome: 'held',
+        version_id: versionId,
+        model_count: 3,
+        checked: 'provider',
       })
     } finally {
       await timelyCommandClient.close()

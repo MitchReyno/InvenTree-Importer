@@ -7,9 +7,6 @@ import type {
   CodexHoldPollDto,
   CredentialCheckDto,
   CredentialReleaseDto,
-  ClaudeCredentialChangeDto,
-  CodexSignInCommandDto,
-  CodexSignInPollDto,
 } from './agents.ts'
 import type { AgentModelCatalogRefreshDto } from './agent-model-catalog.ts'
 import { successfulData } from './client-policy.ts'
@@ -95,17 +92,6 @@ export function agentsClient(baseUrl: string, csrfToken: string, transport: type
       successfulData(client.POST('/api/v1/agents/credentials/holds', { body: input })),
     releaseCredential: (input: CredentialReleaseDto) =>
       successfulData(client.POST('/api/v1/agents/credentials/holds/release', { body: input })),
-    /** Whether a Claude token is saved, and the revision a save or remove must name. */
-    claudeCredential: () => successfulData(client.GET('/api/v1/agents/credentials/claude')),
-    /** Saves or removes the Claude token at a revision; a changed revision writes nothing. */
-    changeClaudeCredential: (input: ClaudeCredentialChangeDto) =>
-      successfulData(client.POST('/api/v1/agents/credentials/claude', { body: input })),
-    /** Starts, cancels or ends a ChatGPT sign-in. */
-    codexSignIn: (input: CodexSignInCommandDto) =>
-      successfulData(client.POST('/api/v1/agents/credentials/codex', { body: input })),
-    /** One sign-in status poll; it can complete or end the sign-in, so each has its own key. */
-    codexSignInStatus: (input: CodexSignInPollDto) =>
-      successfulData(client.POST('/api/v1/agents/credentials/codex/status', { body: input })),
     /** Each provider's latest session sign-in failure, from stored state; it probes nothing. */
     signInFailures: () => successfulData(client.GET('/api/v1/agents/sign-in-failures')),
     /** Each provider's model list for its current authentication, or the built-in list. */

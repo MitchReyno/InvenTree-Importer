@@ -1,7 +1,8 @@
 import { checkProvider } from '#/agents/providers/provider-check.service.ts'
 import { requestCleanup } from './credential-cleanup.service.ts'
-// The credential command routes. They use the same Origin and CSRF gate as every other command
-// (`api/server.ts`); the dialogs need no management key.
+// The credential command routes: a version's check, and the holds a dialog makes and releases.
+// They use the same Origin and CSRF gate as every other command (`api/server.ts`); the dialogs
+// need no management key. Nothing here puts a credential in use: a page save does.
 import {
   checkCredential,
   listHolds,
@@ -19,19 +20,9 @@ import {
   type ProviderCheckDto,
   type CredentialCheckDto,
   type CredentialReleaseDto,
-  type ClaudeCredentialChangeDto,
-  type CodexSignInCommandDto,
-  type CodexSignInPollDto,
 } from '@invimport/contracts'
 import type { StatusProvider } from '#/agents/shared-vm/provider-status.ts'
-import {
-  changeClaudeCredential,
-  changeCodexSignIn,
-  pollCodexSignIn,
-  readClaudeCredential,
-  commandDeadline,
-  type CredentialCommandContext,
-} from './credential-commands.service.ts'
+import { commandDeadline, type CredentialCommandContext } from './credential-commands.service.ts'
 
 /**
  * Keeps this request's connection open past the server's 10 s inactivity limit, which would drop
@@ -127,61 +118,6 @@ export function registerCredentialRoutes(
     (request, reply) => {
       holdConnection(request, reply, 'codex')
       return pollCodexHold(context, request.body, commandDeadline('codex'))
-    },
-  )
-  // A read that changes nothing: whether a token is saved, and the revision to save with.
-  scope.get(
-    '/api/v1/agents/credentials/claude',
-    { schema: { response: { 200: schemas.ClaudeCredential } } },
-    (request, reply) => {
-      holdConnection(request, reply, 'claude')
-      return readClaudeCredential(context, commandDeadline('claude'))
-    },
-  )
-  scope.post<{ Body: ClaudeCredentialChangeDto }>(
-    '/api/v1/agents/credentials/claude',
-    {
-      schema: {
-        body: schemas.ClaudeCredentialChange,
-        response: { 200: schemas.ClaudeCredentialChangeResult },
-      },
-    },
-    (request, reply) => {
-      holdConnection(request, reply, 'claude')
-      return changeClaudeCredential(context, request.body, commandDeadline('claude')).finally(() =>
-        invalidateStatus?.(),
-      )
-    },
-  )
-  scope.post<{ Body: CodexSignInCommandDto }>(
-    '/api/v1/agents/credentials/codex',
-    {
-      schema: {
-        body: schemas.CodexSignInCommand,
-        response: { 200: schemas.CodexSignInCommandResult },
-      },
-    },
-    (request, reply) => {
-      holdConnection(request, reply, 'codex')
-      return changeCodexSignIn(context, request.body, commandDeadline('codex')).finally(() =>
-        invalidateStatus?.(),
-      )
-    },
-  )
-  // A POST, not a GET: a poll can complete or end a sign-in.
-  scope.post<{ Body: CodexSignInPollDto }>(
-    '/api/v1/agents/credentials/codex/status',
-    {
-      schema: {
-        body: schemas.CodexSignInPoll,
-        response: { 200: schemas.CodexSignInStatus },
-      },
-    },
-    (request, reply) => {
-      holdConnection(request, reply, 'codex')
-      return pollCodexSignIn(context, request.body, commandDeadline('codex')).finally(() =>
-        invalidateStatus?.(),
-      )
     },
   )
 }

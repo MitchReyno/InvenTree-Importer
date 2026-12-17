@@ -216,7 +216,7 @@ Only an authorized Settings save choosing a checked version SHALL be able to set
 
 ### Requirement: ChatGPT sign-in for the runner
 
-Agent Settings SHALL support a runner-owned Codex device-code sign-in through the intake API. The operator SHALL see the verification URL and temporary user code, polling or receiving status until completion, expiry, cancellation or the sign-in dialog closing. A completed sign-in SHALL be held, not put in use, until a page save chooses it. A sign-in MAY be held while another account is signed in. Closing the dialog SHALL ask the guest once, through the intake API, to cancel a login still pending. Starting a held sign-in (`start_sign_in_hold`) while a held sign-in's login that this database started is still pending SHALL ask the provider to cancel that login, abandon it and its staging home whether or not the provider answers, and start the new one, so a cancel that never arrived leaves nothing that blocks the next sign-in or that the read-only status reports as signing in indefinitely. A start SHALL NOT end a login another database started, nor one today's dialog started; it is refused, and that login is unchanged. Sign out SHALL be a held change made by a page save. Browser and application storage SHALL receive no provider access or refresh token.
+Agent Settings SHALL support a runner-owned Codex device-code sign-in through the intake API. The operator SHALL see the verification URL and temporary user code, polling or receiving status until completion, expiry, cancellation or the sign-in dialog closing. A completed sign-in SHALL be held, not put in use, until a page save chooses it. A sign-in MAY be held while another account is signed in. Closing the dialog SHALL ask the guest once, through the intake API, to cancel a login still pending. Starting a held sign-in (`start_sign_in_hold`) while a held sign-in's login that this database started is still pending SHALL ask the provider to cancel that login, abandon it and its staging home whether or not the provider answers, and start the new one, so a cancel that never arrived leaves nothing that blocks the next sign-in or that the read-only status reports as signing in indefinitely. A start SHALL NOT end a live login another database started; it is refused, and that login is unchanged. A start that finds another database's login expired SHALL clean that login up and start nothing. Sign out SHALL be a held change made by a page save. Browser and application storage SHALL receive no provider access or refresh token.
 
 #### Scenario: Approve from a different device
 
@@ -258,11 +258,11 @@ Agent Settings SHALL support a runner-owned Codex device-code sign-in through th
 - **WHEN** this database starts a sign-in
 - **THEN** the start is refused and the other database's login is unchanged
 
-#### Scenario: A login today's dialog started
+#### Scenario: Another database's expired login
 
-- **GIVEN** a device login that today's sign-in dialog started is pending
-- **WHEN** the same database starts a held sign-in
-- **THEN** the start is refused and that login is unchanged
+- **GIVEN** a device login another database started on the same agent VM has expired and has not yet been cleaned up
+- **WHEN** this database starts a sign-in
+- **THEN** the expired login is cancelled and abandoned, no sign-in starts, and the answer is not success
 
 #### Scenario: Sign out on save
 
@@ -352,8 +352,8 @@ The intake server SHALL be the only component that asks a guest to check, confir
 
 #### Scenario: Start cleans up an expired attempt
 
-- **GIVEN** a Codex login that has expired and has not yet been cleaned up
-- **WHEN** an authorized start reaches the guest
+- **GIVEN** a Codex login another database started that has expired and has not yet been cleaned up
+- **WHEN** an authorized start from this database reaches the guest
 - **THEN** the expired attempt is cleaned up, no new sign-in starts, the answer is not success, and nothing is remembered as a started login
 
 #### Scenario: Same key after the guest was called
@@ -372,7 +372,7 @@ The intake server SHALL be the only component that asks a guest to check, confir
 
 - **GIVEN** a credential command the server has already completed
 - **WHEN** the same idempotency key is presented again with the same payload
-- **THEN** the server returns the remembered outcome (a hold ID, a Claude revision, or the Codex state and login id), does not call the guest again, and the remembered record contains no token or key
+- **THEN** the server returns the remembered outcome (a hold ID, or the Codex state and login id), does not call the guest again, and the remembered record contains no token or key
 
 #### Scenario: Older guest image
 
@@ -404,7 +404,7 @@ The intake server SHALL be able to read each VM provider's sign-in status withou
 
 - whether a Claude subscription token is stored (with its revision, and its save time where recorded);
 - whether a Claude or OpenAI API key is stored, with its save time and its last check's time and outcome;
-- whether Codex has a committed ChatGPT account or a sign-in in progress.
+- whether Codex has a committed ChatGPT account. A pending sign-in is reported to its dialog's polls, not here; the `signing_in` state stays in the answer's shape for a guest image from before this change.
 
 Each known state SHALL say when it was checked. Held credentials SHALL NOT appear as stored. The answer SHALL carry no token, account identifier, key or pairing material.
 

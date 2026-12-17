@@ -16,7 +16,7 @@ import { convertForRollback } from './credential-rollback.ts'
 import type { CredentialProcessPaths } from './credential-process.ts'
 import { prepareClaude, prepareCodex } from './credential-start.ts'
 import { CodexAccount, type AccountRpc } from './codex-login.ts'
-import { claudeVersionRunner, legacyRevision, type RetireClient } from './credential-command.ts'
+import { claudeVersionRunner, type RetireClient } from './credential-command.ts'
 import type { KeeperRetry } from './credential-intent.ts'
 
 useSystemClock()
@@ -28,6 +28,9 @@ describe('shared-vm-credential-intent', () => {
   const olderToken = 'sk-ant-oat01-intent-changed-on-older'
 
   class Crash extends Error {}
+
+  const owner = '11111111-1111-4111-8111-111111111111'
+  const otherOwner = '22222222-2222-4222-8222-222222222222'
 
   /** Throws after the Nth step while armed, and at every step after that, as a stopped process. */
   function crashAfter(n: number) {
@@ -413,7 +416,7 @@ describe('shared-vm-credential-intent', () => {
     })
   })
 
-  test("today's Codex disconnect, stopped anywhere, finishes on the next start", async (context) => {
+  test('a recorded Codex sign-out, stopped anywhere while it finishes, finishes on the next start', async (context) => {
     const steps = await everyStop(context, async (t, crash) => {
       const g = await guest(t)
       const codex = fakeCodex()
@@ -424,10 +427,14 @@ describe('shared-vm-credential-intent', () => {
         { checked: 'provider', modelCount: null, contentHash: 'signed-in' },
       )
       await setup.setDefault(signedIn)
+      await setup.beginChange({ op: 'sign_out', version_id: signedIn })
 
       const stopped = g.store('signin', crash.checkpoint)
       const account = new CodexAccount(stopped, codex.factory, { keeper: keeper.client })
-      const finished = await runStopped(crash, () => account.action('disconnect'))
+      // Any command finishes a recorded change first; this one then finds no login to cancel.
+      const finished = await runStopped(crash, () =>
+        account.action('cancel_sign_in_hold', loginId, owner),
+      )
       const restarted = g.store('signin')
       const fresh = new CodexAccount(restarted, codex.factory, { keeper: keeper.client })
       await startCodex(g, restarted, fresh, keeper)
@@ -443,89 +450,64 @@ describe('shared-vm-credential-intent', () => {
     assert.ok(steps >= 6, `only ${steps} steps`)
   })
 
-  for (const promote of [false, true]) {
-    const flow = promote ? "today's sign-in" : 'A sign-in hold'
-    test(`${flow} completing, stopped anywhere, answers the same version after a restart`, async (context) => {
-      const steps = await everyStop(context, async (t, crash) => {
-        const g = await guest(t)
-        const codex = fakeCodex()
-        const keeper = turnKeeper()
-        const setup = g.store('signin')
-        const stopped = g.store('signin', crash.checkpoint)
-        const owner = '11111111-1111-4111-8111-111111111111'
-        const otherOwner = '22222222-2222-4222-8222-222222222222'
-        const account = new CodexAccount(stopped, codex.factory, { keeper: keeper.client })
-        await account.action(
-          promote ? 'start' : 'start_sign_in_hold',
-          undefined,
-          promote ? undefined : owner,
-        )
-        const staged = (await readdir(setup.directory)).filter((name) =>
-          name.startsWith('.incoming-'),
-        )
-        assert.strictEqual(staged.length, 1)
-        const reserved = staged[0]!.slice('.incoming-'.length)
-        // Another sign-in is the default by the time the login completes: a hold leaves it, and
-        // today's flow replaces it and removes it.
-        const earlier = await setup.create(
-          async (home) => writeFile(join(home, 'auth.json'), '{"signed":"earlier"}'),
-          { checked: 'provider', modelCount: null, contentHash: 'earlier' },
-        )
-        await setup.setDefault(earlier)
-        codex.state.completion = { loginId, success: true }
+  test('a sign-in hold completing, stopped anywhere, answers the same version after a restart', async (context) => {
+    const steps = await everyStop(context, async (t, crash) => {
+      const g = await guest(t)
+      const codex = fakeCodex()
+      const keeper = turnKeeper()
+      const setup = g.store('signin')
+      const stopped = g.store('signin', crash.checkpoint)
+      const account = new CodexAccount(stopped, codex.factory, { keeper: keeper.client })
+      await account.action('start_sign_in_hold', undefined, owner)
+      const staged = (await readdir(setup.directory)).filter((name) =>
+        name.startsWith('.incoming-'),
+      )
+      assert.strictEqual(staged.length, 1)
+      const reserved = staged[0]!.slice('.incoming-'.length)
+      // Another sign-in is the default by the time the login completes, and the hold leaves it.
+      const earlier = await setup.create(
+        async (home) => writeFile(join(home, 'auth.json'), '{"signed":"earlier"}'),
+        { checked: 'provider', modelCount: null, contentHash: 'earlier' },
+      )
+      await setup.setDefault(earlier)
+      codex.state.completion = { loginId, success: true }
 
-        let answer: Awaited<ReturnType<CodexAccount['action']>> | undefined
-        const finished = await runStopped(crash, async () => {
-          answer = await account.action(
-            promote ? 'status' : 'poll_sign_in_hold',
-            loginId,
-            promote ? undefined : owner,
-          )
-        })
-        const restarted = g.store('signin')
-        const fresh = new CodexAccount(restarted, codex.factory, { keeper: keeper.client })
-        await startCodex(g, restarted, fresh, keeper)
-
-        // Every stop is after the completion was recorded, so every one answers the same version.
-        const listed = await restarted.list()
-        const placed = listed.versions.map((version) => version.version_id)
-        assert.ok(!keeper.retired.has(listed.default!))
-        if (promote) {
-          assert.deepEqual(placed, [reserved])
-          assert.strictEqual(listed.default, reserved)
-          assert.ok(!existsSync(restarted.path(earlier)))
-          assert.ok(!keeper.retired.has(earlier))
-          assert.deepEqual(await fresh.action('status', loginId), { state: 'connected' })
-          if (finished) {
-            assert.deepEqual(answer, { state: 'connected' })
-          }
-        } else {
-          assert.deepEqual(placed.sort(), [earlier, reserved].sort())
-          assert.strictEqual(listed.default, earlier)
-          const saved = listed.versions.find((version) => version.version_id === reserved)
-          assert.strictEqual(saved?.owner_id, owner)
-          const expected = { state: 'held' as const, versionId: reserved }
-          assert.deepEqual(await fresh.action('poll_sign_in_hold', loginId, owner), expected)
-          assert.deepEqual(await fresh.action('poll_sign_in_hold', loginId, otherOwner), {
-            state: 'expired',
-          })
-          if (finished) {
-            assert.deepEqual(answer, expected)
-          }
-        }
-        for (const file of await everyFile(g.root)) {
-          assert.notMatch(await readFile(file, 'utf8').catch(() => ''), new RegExp(userCode))
-        }
-        assert.deepEqual(
-          (await readdir(restarted.directory)).filter((name) => name.startsWith('.incoming-')),
-          [],
-        )
-        await assertNoChangeRecorded(restarted)
-        return finished
+      let answer: Awaited<ReturnType<CodexAccount['action']>> | undefined
+      const finished = await runStopped(crash, async () => {
+        answer = await account.action('poll_sign_in_hold', loginId, owner)
       })
-      assert.ok(steps >= (promote ? 8 : 4), `only ${steps} steps`)
+      const restarted = g.store('signin')
+      const fresh = new CodexAccount(restarted, codex.factory, { keeper: keeper.client })
+      await startCodex(g, restarted, fresh, keeper)
+
+      // Every stop is after the completion was recorded, so every one answers the same version.
+      const listed = await restarted.list()
+      const placed = listed.versions.map((version) => version.version_id)
+      assert.ok(!keeper.retired.has(listed.default!))
+      assert.deepEqual(placed.sort(), [earlier, reserved].sort())
+      assert.strictEqual(listed.default, earlier)
+      const saved = listed.versions.find((version) => version.version_id === reserved)
+      assert.strictEqual(saved?.owner_id, owner)
+      const expected = { state: 'held' as const, versionId: reserved }
+      assert.deepEqual(await fresh.action('poll_sign_in_hold', loginId, owner), expected)
+      assert.deepEqual(await fresh.action('poll_sign_in_hold', loginId, otherOwner), {
+        state: 'expired',
+      })
+      if (finished) {
+        assert.deepEqual(answer, expected)
+      }
+      for (const file of await everyFile(g.root)) {
+        assert.notMatch(await readFile(file, 'utf8').catch(() => ''), new RegExp(userCode))
+      }
+      assert.deepEqual(
+        (await readdir(restarted.directory)).filter((name) => name.startsWith('.incoming-')),
+        [],
+      )
+      await assertNoChangeRecorded(restarted)
+      return finished
     })
-  }
+    assert.ok(steps >= 4, `only ${steps} steps`)
+  })
 
   test('a login recorded before its staging home was swept is placed, not answered expired', async (t) => {
     const g = await guest(t)
@@ -534,7 +516,6 @@ describe('shared-vm-credential-intent', () => {
     // Stopped right after the completion was recorded.
     const crash = crashAfter(1)
     const stopped = g.store('signin', crash.checkpoint)
-    const owner = '11111111-1111-4111-8111-111111111111'
     const account = new CodexAccount(stopped, codex.factory, { keeper: keeper.client })
     await account.action('start_sign_in_hold', undefined, owner)
     codex.state.completion = { loginId, success: true }
@@ -572,10 +553,7 @@ describe('shared-vm-credential-intent', () => {
       { checked: 'provider', modelCount: null, contentHash: 'held' },
     )
     await setup.setDefault(held)
-    const crash = crashAfter(1)
-    const stopped = g.store('signin', crash.checkpoint)
-    const account = new CodexAccount(stopped, codex.factory, { keeper: keeper.client })
-    assert.strictEqual(await runStopped(crash, () => account.action('disconnect')), false)
+    await setup.beginChange({ op: 'sign_out', version_id: held })
 
     // A turn starts on the default before the process comes back.
     keeper.inUse.add(held)
@@ -590,8 +568,6 @@ describe('shared-vm-credential-intent', () => {
     assert.strictEqual((await restarted.intent()).pending?.op, 'sign_out')
     // Settings shows the sign-out asked for, not a sign-in the next turn will lose.
     assert.deepEqual(await fresh.readStatus(), { state: 'signed_out', ageMs: 0, refreshing: false })
-    assert.deepEqual(await fresh.action('status'), { state: 'disconnected' })
-    const owner = '11111111-1111-4111-8111-111111111111'
     await expect(fresh.action('start_sign_in_hold', undefined, owner)).rejects.toThrow()
 
     keeper.inUse.delete(held)
@@ -655,11 +631,9 @@ describe('shared-vm-credential-intent', () => {
       { checked: 'provider', modelCount: null, contentHash: 'kept' },
     )
     await setup.setDefault(kept)
-    // Stopped after the keeper retired it.
-    const crash = crashAfter(2)
-    const stopped = g.store('signin', crash.checkpoint)
-    const account = new CodexAccount(stopped, codex.factory, { keeper: keeper.client })
-    assert.strictEqual(await runStopped(crash, () => account.action('disconnect')), false)
+    await setup.beginChange({ op: 'sign_out', version_id: kept })
+    // As a stop after the keeper retired it leaves it.
+    assert.strictEqual(await keeper.client.retire(kept), 'retired')
     assert.ok(keeper.retired.has(kept))
 
     codex.state.logoutFails = true
@@ -685,13 +659,21 @@ describe('shared-vm-credential-intent', () => {
     await assertNoChangeRecorded(restarted)
   })
 
-  test("today's Claude save replacing a token, stopped anywhere, leaves no retired default and removes the replaced one", async (context) => {
+  test('a recorded removal of a replaced Claude token, stopped anywhere while it finishes, leaves no retired default and removes it', async (context) => {
     const steps = await everyStop(context, async (t, crash) => {
       const g = await guest(t)
       const keeper = turnKeeper()
       saveLegacyToken(g.paths.claudeStore, firstToken)
       await startClaude(g, g.store('token'), keeper)
-      const replaced = (await g.store('token').list()).default!
+      const setup = g.store('token')
+      const replaced = (await setup.list()).default!
+      const chosen = await setup.createSecret({
+        secret: olderToken,
+        checked: 'provider',
+        modelCount: 1,
+      })
+      await setup.setDefault(chosen)
+      await setup.beginChange({ op: 'remove_replaced', version_id: replaced })
 
       const stopped = g.store('token', crash.checkpoint)
       const run = claudeVersionRunner({
@@ -699,30 +681,30 @@ describe('shared-vm-credential-intent', () => {
         check: async () => ({ outcome: 'unavailable' }),
         keeper: keeper.client,
       })
-      const revision = legacyRevision(await stopped.list())
+      // A delete finishes a recorded change first; the version it names does not exist.
       const finished = await runStopped(crash, () =>
-        run({ provider: 'claude', action: 'save', revision, token: olderToken }),
+        run({
+          provider: 'claude',
+          action: 'delete',
+          kind: 'token',
+          version_id: 'f'.repeat(32),
+          owner_id: owner,
+        }),
       )
       const restarted = g.store('token')
       await startClaude(g, restarted, keeper)
 
       const listed = await restarted.list()
-      const chosen = listed.default!
+      assert.strictEqual(listed.default, chosen)
       assert.ok(!keeper.retired.has(chosen))
-      const secret = await restarted.readSecret(chosen)
-      if (secret === olderToken) {
-        assert.ok(!listed.versions.some((version) => version.version_id === replaced))
-        assert.ok(!existsSync(restarted.path(replaced)))
-      } else {
-        // Stopped before the default moved: the save never answered, and nothing was removed.
-        assert.strictEqual(secret, firstToken)
-        assert.ok(!finished)
-      }
+      assert.strictEqual(await restarted.readSecret(chosen), olderToken)
+      assert.ok(!listed.versions.some((version) => version.version_id === replaced))
+      assert.ok(!existsSync(restarted.path(replaced)))
       assert.ok(!keeper.retired.has(replaced))
       await assertNoChangeRecorded(restarted)
       return finished
     })
-    assert.ok(steps >= 6, `only ${steps} steps`)
+    assert.ok(steps >= 2, `only ${steps} steps`)
   })
 
   describe('an import reuses a version with the same content only once the keeper has released it', () => {
