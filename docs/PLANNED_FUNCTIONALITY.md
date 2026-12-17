@@ -734,10 +734,10 @@ Fifty-three intake-server files, 27 of them in `agents`, read the time directly 
 Fifty-five intake-server deadlines are measured on the wall clock, so a clock step can stretch or cut a wait; #481 is one of them. BI-055 injects every time read but leaves each on the clock it uses, and leaves timers on the real timer functions, so a manual clock controls readings and not when timers fire. This item extends `Clock.after` with `{ unref }` and `sleep`/`every`/`timeoutSignal` helpers, adds an ESLint timer rule with an independent shrinking `legacyTimers` list, moves deadlines to the monotonic reading and timers onto `clock` one budget at a time, and accelerates the five slowest timer-bound tests (three `allow.json` unit files plus `concurrent-relay-turns` and `stale-slots`).
 
 - Change: `monotonic-deadlines-and-clock-timers`
-- Status: In progress — plan merged (#942); PR-A in progress on `refactor/monotonic-deadlines-and-clock-timers-rule`.
+- Status: Done — plan merged in #942; PR-A to PR-G merged in #943, #981, #980, #990, #997, #992 and #1004, fixing #481. Deadlines are on the monotonic reading, timers are on `clock`, and the `legacyTimers` list is gone. The change is archived (no spec deltas). Open known issues from it: #993, #996, #998, #999, #1000, #1001, #1002 and #1003 (Low).
 - Size: L — 60 `legacyTimers` files on `main` (re-scanned after BI-063) plus 9 audited socket/server `.setTimeout` calls across 4 files and \~55 wall-clock deadline reads across `intake-server/src`, in seven delivery PRs (PR-A to PR-G) and an archive PR (PR-Z).
 - Prerequisites: [BI-055](../openspec/changes/archive/2026-12-15-inject-the-clock/), satisfied (archived in #935).
-- OpenSpec: [monotonic-deadlines-and-clock-timers](../openspec/changes/monotonic-deadlines-and-clock-timers/)
+- OpenSpec: [monotonic-deadlines-and-clock-timers](../openspec/changes/archive/2026-12-17-monotonic-deadlines-and-clock-timers/)
 
 #### BI-065 — Intake-server logging through Pino
 
