@@ -348,9 +348,67 @@ None yet.
   - The budget is now 9.2 s: twice the 95th percentile of the feature tests' times in the slower of the two measured runs (4.61 s; the first run's was 3.48 s).
   - The unit and component file budgets still stand. In both runs every file over its scaled budget was already in `allow.json`.
 
+- **2026-12-17T21:53+11:00, task 11.7, the run on `main`.** PR-I's own push to `main` (run 50031813383, `c873e3407`) was cancelled by the next merge four minutes later, so its Coverage job never ran: the limit the design already records. The next run on `main` (50032622112, `13278a2dd`) passed. Its Coverage job ran on the push with the frontend not selected: three part artifacts downloaded, `Test / Packages and tooling`, `Intake Tests / Unit` and `Intake Tests / Policy` handed on `success`, the frontend's levels were listed as not run, the eight measured levels were uploaded and Coveralls build 83761827 closed.
+
+### Tasks 3 and 4, PR-C: triggers, the register and written lines
+
+- **2026-12-17T21:53+11:00, task 3.1, what each trigger marks on `main` (`c873e3407`).** The intake server has 655 source files.
+
+  | Trigger                 | Files | How they were checked                                                                                                                                                                                |
+  | ----------------------- | ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+  | SQL                     | 213   | 111 are `*.repository.ts`. Of the rest, 53 call `.query(` outside a repository; the sample read was all real statements (`GRANT`, `SET LOCAL`, `LISTEN` and `pg_notify`). The others import a helper |
+  | Route module            | 13    | `routes.ts` eleven times and `credential-routes.ts` twice. No other file name holds `routes`                                                                                                         |
+  | Workflow SDK            | 5     | Five more files import it for a type only, and are not marked                                                                                                                                        |
+  | Process or worker       | 12    | Eleven import `node:child_process`; `claude-token-reader.ts` imports `node:worker_threads`                                                                                                           |
+  | Transport (`contracts`) | 2     | The register's two files                                                                                                                                                                             |
+
+  For misses, every exported function of `src/db/` was listed with its run-time importers: 43 functions. Every `*.repository.ts` file is marked, `capture/observations.repository.ts` among them.
+
+- **The SQL rule chosen.** A file is marked when it is a repository by name, calls `.query(` as a member call, or binds a query helper by name in a static import from a file under `src/db/`. The helpers are `queryDatabase`, `executeDatabaseQuery` and `transaction`, plus the four the register lists because they run statements of their own around a caller's work: `appendEvent`, `idempotent`, `retainedResponse` and `applyGrantPlan`. They add seven files.
+  - The design's row also said "the query builder or `transaction`". No file calls `.transaction(` as a member, and the builder is made in one place, `src/db/database.ts`, and reached only through `queryDatabase`. So the helper import covers both, and the design's row now says so.
+  - Not helpers: `database`, `prewarm`, `relax`, `restoreIdleExpiry`, `closeClient`, `discardClient` and `cancelRunningStatement` open, close or cancel connections and run no statement. `storableText`, `inStreamOrder` and `requiredPrivileges` are pure.
+  - Not marked, by the rule: a service that takes a client and only calls functions of the `src/db/` repositories, such as `execution/authority.service.ts`. The repository holds the SQL and is marked.
+  - The workflow and process triggers read every run-time import, `import()` and `require()` of a literal included. The helper rule reads named static imports only; the limit is in the design.
+
+- **Entry points.** Fourteen main files are registered, each with a functional test that reaches it: thirteen in the intake server and the media decoder's `decoder-main.ts`. `session-worker-main.ts` is reached only by path, from `tests/agents/session-worker.functional.test.ts`. Nine main files that no integration or functional test reaches are not registered and stay on the gap list: `agents/shared-vm/catalog-main.ts`, `credential-main.ts` and `rollback-main.ts`, `dev/fake-main.ts`, `dev/processing-main.ts`, `media/dispatcher-main.ts`, `operations/main.ts`, `migrate-main.ts` and `retained-apply-main.ts`.
+
+- **The first entries of the new kinds.** `--update` wrote 209 `integration-test` and 8 `functional-test` entries, allowed because the comparison's header does not name those kinds. Seventeen integration and four functional obligations are already met by a test beside the file. The 14 entry points left the `unit-test` list, which is now 903. The list holds 1120 entries.
+  - `contracts`' two transport files are not on it: the register links both to `client.integration.test.ts`, the loopback test that reaches them through the generated client.
+
+- **Departures from the plan.**
+  - The tests of tasks 3 and 4 were written after the code they test, not before it. Each rule was then seen to fail: four of the first new tests failed and found one defect (rule 4 read only the listed files' diff, so lines moved in from another file counted as written), and the three mutation runs below fail the check.
+  - `tested-by` also meets a unit obligation, as the design's class section says; task 3's text names only the two new kinds.
+  - The Coverage job gains a frozen workspace install on pull requests, because the written-lines checker reads source with the TypeScript parser. It still runs no test. The three written-lines steps are `continue-on-error` until task 7 activates the rule.
+  - The diff reader now also reads files Git does not track yet, so a local run sees a new file before it is staged.
+  - A register entry that names a file of no package, a transport file that is not a source file, and a file or obligation listed twice are reported. The plan did not list these.
+
+- **Mutation runs (task 3.5), in a scratch clone with this change as its base.** A new `intake-server/src/mutation/routes.ts` with no test: `no-integration-test`, exit 1. A `tested-by` entry pointing `observations.repository.ts` at the unit test `capture/catalogue.test.ts`: `tested-by` ("is not an integration test") and `gap-and-tested-by`, exit 1. Eight `client.query` lines in a new ten-line function in `observations.repository.ts`: `listed-file-grew` ("writes 10 lines"), exit 1; with seven, nine lines and exit 0.
+
+- **2026-12-17T21:55+11:00, scope and bar for PR-C's review.**
+  - Scope: trigger detection and its controls; reach by import and by starting; the register and its rules (entry points, `tested-by`, query helpers, transport files); the two new gap kinds, their first entries and rule 4; the written-lines rule, its command and its steps in the Coverage job; the two guides.
+  - Non-goals: the core-flow register (task 5); failing a job on either part (tasks 6 and 7); measuring the integration and functional tiers (task 9); writing the tests the gap list names (BI-067).
+  - Bar: a finding blocks only when this repository, CI or a planned task hits it. A wrong verdict on a file or a diff shape this repository has, or that a pull request would ordinarily make, blocks. Wording, speed and weak-test findings do not.
+
+- **2026-12-17T21:55+11:00, pre-review impact check and adversarial pass (made by the author, on the working tree before the first commit).**
+  - What the change does: reads four triggers from each intake file and a list of transport files; walks import closures and path strings from tests; reads a hand-kept register; enrols two gap kinds; counts written code lines in listed files; joins a diff to unit-level `DA` records; adds three reporting steps and a deeper checkout to the Coverage job.
+  - Readers of what changed, by search (`pnpm impact report`, then `grep -rn "test-obligations" .github tooling package.json`): `check.cjs` is run by `package.json` and `lint.yml`; `comparison.cjs`'s `removedRuns` is read by `check.cjs` and now derives from `changedRuns`, with the same result for tracked files and no entry for an untracked one; `imports.cjs`'s `importGraph` gained `closure` and keeps `reaches`; `.github/scripts/test_ci_paths.py` now also asserts that `triggers.cjs`, `written-lines.cjs` and `register.json` select both test jobs; `coverage.test.cjs` asserted that the Coverage job names no event and no `pnpm`, and both assertions were narrowed to what still holds (three event conditions, and only the frozen install).
+  - Siblings: the three kinds go through one `packageObligations`, so a rule for one kind cannot miss another. The two commands parse `--comparison` against the same `MODES`.
+  - Tried, and found:
+    - Two `tested-by` entries for one obligation, or one entry point listed twice with different tests: the later silently replaced the earlier. Now reported.
+    - A register entry naming a file of no package (a typo, a backend path), and a transport file that does not exist: read by no package, so never checked. Now reported.
+    - `await import('node:child_process')` and `require('node:worker_threads')`: not seen by the first version, which read static imports only. The module triggers now read every run-time import. The same text inside a string, as `claude-token-reader.ts` holds, is not counted.
+    - An untracked link to a directory under a package: the new untracked-file read would have thrown. Only regular files are read.
+    - Lines moved into a listed file from another file: counted as written by rule 4's first version. It now reads the whole change.
+    - A test path holding `..`: refused.
+    - A copied function that sorts before a renamed file: the copy takes the removed run and the rename counts as written. Each removed run is matched once, in path order, as the design says; the fixture was wrong and was corrected.
+  - Tried, and held: a type-only import of the driver, the SDK or `node:child_process`; `query` as a free function or a property; a route-like name (`subroutes.ts`); a helper of the same name from outside `src/db/`; an integration test that only names a path; a unit test named as an integration `tested-by`; an unmeasured suite beside a failing measured one; a verdict of measured with no report (stops, and exits 0 only with `--report-only`); nine and ten lines either side of rule 4 and of the small-change allowance.
+  - Not fixed, recorded in the design's risks: a helper reached through a namespace import or `import()`; a register list that goes stale; a file missing from a measured report.
+  - Checks on the working tree: `pnpm test:tooling` 56 of 56 files, 0 failed (before the last trims of unused exports and the path test; the two changed test files were rerun after them: 117 pass, 0 fail); `.github/scripts/test_ci_paths.py` 71 OK (10 skipped); `pnpm test:obligations` exit 0; `pnpm lint:tooling`, `pnpm lint:tests`, `pnpm lint:unused`, `pnpm lint:markdown` and `pnpm format:check` passed.
+
 ## Open items
 
 - The drafted core-flow list in the design is for the owner to edit before task 5.
+- Rule 4 starts to apply to other branches once PR-C merges: a branch that writes ten or more lines in a file listed for an integration or functional test is reported by `Lint / Test obligations`, which fails nothing until task 6.
 - Whether `add-test-coverage` task 4 merges while this change is active decides whether task 9 is delivered here or moves to BI-067.
 - Holding old code's coverage, and making the integration-level measures bind, are BI-067's.
 - [#962](https://github.com/MitchReyno/InvenTree-Importer/issues/962): coverage leaves out source a test runs only in a child process, which is why functional tests are held by the flow register and not measured.

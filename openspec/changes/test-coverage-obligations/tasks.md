@@ -130,15 +130,15 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: the trigger can miss a file that runs SQL through a helper nobody listed, or mark one that only builds SQL text. Step 3.1 checks both directions.
 
-- [ ] 3.1 List the files each trigger marks on `main`. Read a sample of each for false matches. For misses, list every exported function of `src/db/` and every `*.repository.ts` file and check each is marked. Record the counts and the rule chosen.
+- [x] 3.1 List the files each trigger marks on `main`. Read a sample of each for false matches. For misses, list every exported function of `src/db/` and every `*.repository.ts` file and check each is marked. Record the counts and the rule chosen.
 
-- [ ] 3.2 RED: write the trigger, reach, register and `tested-by` tests.
+- [x] 3.2 RED: write the trigger, reach, register and `tested-by` tests.
 
-- [ ] 3.3 GREEN: add detection, both kinds of reach and the register, enrol the new kinds and write their first gap entries.
+- [x] 3.3 GREEN: add detection, both kinds of reach and the register, enrol the new kinds and write their first gap entries.
 
-- [ ] 3.4 Write the trigger table and the "use the real seam in a unit test" list in the guides.
+- [x] 3.4 Write the trigger table and the "use the real seam in a unit test" list in the guides.
 
-- [ ] 3.5 Run the mutation checks and the verification commands.
+- [x] 3.5 Run the mutation checks and the verification commands.
 
 ## 4. Written lines
 
@@ -158,9 +158,9 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: lcov has no record for a line with no statement. Only lines with a record count, in both halves of the fraction.
 
-- [ ] 4.1 RED: write the written-lines tests, with the duplicate-line, copied-code, reindented-move, new-file, two-package and other-level controls, and the workflow test for the checker's step in the Coverage job.
+- [x] 4.1 RED: write the written-lines tests, with the duplicate-line, copied-code, reindented-move, new-file, two-package and other-level controls, and the workflow test for the checker's step in the Coverage job.
 
-- [ ] 4.2 GREEN: implement the rule and add the checker's step and its summary to the Coverage job.
+- [x] 4.2 GREEN: implement the rule and add the checker's step and its summary to the Coverage job.
 
 - [ ] 4.3 Prove it on the pull request with the scratch commit, and record the output in the pull request body.
 
@@ -348,7 +348,7 @@ After PR-Z merges into `main`, read and follow `openspec/schemas/bench-intake/gu
 
 - [x] 11.6 Read the first CI run with coverage on, set the elapsed gates from it, and record the figures in `notes.md`. The feature tests' budget was set from a second run; the unit and component file budgets were read and kept. The notes say why.
 
-- [ ] 11.7 Read the Coverage job's summary and the Coveralls build on the pull request, and on `main` after the merge.
+- [x] 11.7 Read the Coverage job's summary and the Coveralls build on the pull request, and on `main` after the merge.
 
 ## Delivery evidence and lifecycle follow-up
 

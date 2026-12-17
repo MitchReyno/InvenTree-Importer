@@ -796,12 +796,14 @@ test('one Coverage job gathers every measuring job’s reports and result, and r
     coverage,
     /if: >-\n {6}\$\{\{ !cancelled\(\) && github\.event\.pull_request\.draft != true\n/,
   )
-  assert.doesNotMatch(coverage, /github\.event_name/)
+  // Only the written-lines steps ask which event it is: a push to main has no diff to judge.
+  assert.equal(coverage.split('github.event_name').length - 1, 3)
   assert.match(
     coverage,
     /uses: actions\/download-artifact@v7\n {8}id: download\n {8}continue-on-error: true\n {8}with:\n {10}pattern: coverage-part-\*\n {10}path: coverage\n {10}merge-multiple: true\n/,
   )
-  assert.doesNotMatch(coverage, /pnpm|vitest|--test\b/)
+  // The install is for the written-lines checker, which parses source.
+  assert.doesNotMatch(coverage, /vitest|--test\b|pnpm (?!install --frozen-lockfile\n)/)
   assert.equal(ci.split('uses: coverallsapp/github-action@').length - 1, 11)
 
   for (const [name, { file, id, called, output }] of Object.entries(MEASURING_JOBS)) {

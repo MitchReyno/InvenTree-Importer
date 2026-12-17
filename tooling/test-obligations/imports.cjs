@@ -4,7 +4,7 @@
 // files of its package.
 
 const { existsSync, readFileSync, statSync } = require('node:fs')
-const { dirname, join, normalize } = require('node:path')
+const { basename, dirname, join, normalize } = require('node:path')
 
 const ts = require('typescript')
 
@@ -162,7 +162,53 @@ function importGraph(root, name) {
     return false
   }
 
-  return { importsOf, reaches }
+  /** Every file of the package that `from` loads at run time, directly or through others. */
+  function closure(from) {
+    const seen = new Set([from])
+    const queue = [from]
+    while (queue.length > 0) {
+      for (const next of importsOf(queue.pop())) {
+        if (!seen.has(next)) {
+          seen.add(next)
+          queue.push(next)
+        }
+      }
+    }
+    seen.delete(from)
+    return seen
+  }
+
+  return { closure, importsOf, reaches }
 }
 
-module.exports = { importGraph, resolveImport, runtimeImports }
+/** The text of every string literal and template without substitutions in a file. */
+function stringLiterals(text, fileName) {
+  const kind = /\.[cm]?tsx$/.test(fileName) ? ts.ScriptKind.TSX : undefined
+  const source = ts.createSourceFile(fileName, text, ts.ScriptTarget.Latest, false, kind)
+  const found = []
+
+  function visit(node) {
+    if (ts.isStringLiteralLike(node)) {
+      found.push(node.text)
+    }
+    ts.forEachChild(node, visit)
+  }
+
+  visit(source)
+  return found
+}
+
+/**
+ * Whether a string in `fromFile` names the package-relative `target` as a path: relative to the
+ * file that holds the string, as `new URL('./worker-main.ts', import.meta.url)` does, or
+ * relative to the package.
+ */
+function namesPath(fromFile, literal, target) {
+  if (!literal.endsWith(basename(target))) {
+    return false
+  }
+  const slashed = (path) => normalize(path).split('\\').join('/')
+  return slashed(join(dirname(fromFile), literal)) === target || slashed(literal) === target
+}
+
+module.exports = { importGraph, namesPath, resolveImport, runtimeImports, stringLiterals }

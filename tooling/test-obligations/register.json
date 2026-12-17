@@ -1,0 +1,74 @@
+{
+  "queryHelpers": ["appendEvent", "applyGrantPlan", "idempotent", "retainedResponse"],
+  "transportFiles": ["contracts/src/client-policy.ts", "contracts/src/client-runtime.ts"],
+  "entryPoints": [
+    {
+      "file": "intake-server/src/agents/session/session-worker-main.ts",
+      "test": "intake-server/tests/agents/session-worker.functional.test.ts"
+    },
+    {
+      "file": "intake-server/src/agents/shared-vm/guest-main.ts",
+      "test": "intake-server/src/agents/shared-vm/guest-main.functional.test.ts"
+    },
+    {
+      "file": "intake-server/src/agents/worker-main.ts",
+      "test": "intake-server/src/agents/worker-main.functional.test.ts"
+    },
+    {
+      "file": "intake-server/src/dev/media-main.ts",
+      "test": "intake-server/src/media/figure-renders.functional.test.ts"
+    },
+    {
+      "file": "intake-server/src/execution/worker-main.ts",
+      "test": "intake-server/src/execution/executor.functional.test.ts"
+    },
+    {
+      "file": "intake-server/src/main.ts",
+      "test": "intake-server/tests/app/startup.functional.test.ts"
+    },
+    {
+      "file": "intake-server/src/media/gc-main.ts",
+      "test": "intake-server/src/media/media.functional.test.ts"
+    },
+    {
+      "file": "intake-server/src/media/local-dispatcher-main.ts",
+      "test": "intake-server/src/media/media.functional.test.ts"
+    },
+    {
+      "file": "intake-server/src/media/render-worker-main.ts",
+      "test": "intake-server/src/media/figure-renders.functional.test.ts"
+    },
+    {
+      "file": "intake-server/src/media/worker-main.ts",
+      "test": "intake-server/src/media/media-admission.functional.test.ts"
+    },
+    {
+      "file": "intake-server/src/operations/designate-main.ts",
+      "test": "intake-server/tests/execution/designation.functional.test.ts"
+    },
+    {
+      "file": "intake-server/src/operations/effects-activation-main.ts",
+      "test": "intake-server/src/operations/effects-activation-main.functional.test.ts"
+    },
+    {
+      "file": "intake-server/src/review/runner-main.ts",
+      "test": "intake-server/src/review/manual-runner.functional.test.ts"
+    },
+    {
+      "file": "media-decoder/src/decoder-main.ts",
+      "test": "media-decoder/src/decoder-main.functional.test.ts"
+    }
+  ],
+  "testedBy": [
+    {
+      "file": "contracts/src/client-policy.ts",
+      "kind": "integration-test",
+      "test": "contracts/src/client.integration.test.ts"
+    },
+    {
+      "file": "contracts/src/client-runtime.ts",
+      "kind": "integration-test",
+      "test": "contracts/src/client.integration.test.ts"
+    }
+  ]
+}

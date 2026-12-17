@@ -103,6 +103,9 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
+        with:
+          # The commit under test and its first parent, which the written-lines rule compares with.
+          fetch-depth: 2
       - uses: actions/setup-node@v6
         with:
           node-version-file: .node-version
@@ -135,6 +138,31 @@ jobs:
           --selected "frontend=$SELECTED_FRONTEND" --selected "intake=$SELECTED_INTAKE"
           --job "frontend=$FRONTEND" --job "packages=$PACKAGES"
           --job "intake-unit=$INTAKE_UNIT" --job "intake-policy=$INTAKE_POLICY"
+      # The written-lines rule reads a pull request's diff, so a push to main has none to judge. It
+      # reads source with the TypeScript parser, hence the install. The steps report and fail
+      # nothing: the rule is not active yet.
+      - uses: pnpm/action-setup@v5
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        continue-on-error: true
+      - name: Frozen workspace install
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        continue-on-error: true
+        run: pnpm install --frozen-lockfile
+      - name: Report the lines the pull request writes
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        continue-on-error: true
+        env:
+          FRONTEND_UNIT: ${{ steps.gather.outputs.frontend-unit }}
+          CONTRACTS_UNIT: ${{ steps.gather.outputs.contracts-unit }}
+          TEST_KIT_UNIT: ${{ steps.gather.outputs.test-kit-unit }}
+          MEDIA_DECODER_UNIT: ${{ steps.gather.outputs.media-decoder-unit }}
+          INTAKE_SERVER_UNIT: ${{ steps.gather.outputs.intake-server-unit }}
+        run: >-
+          node tooling/test-obligations/written-lines.cjs --coverage coverage --report-only
+          --comparison first-parent --summary-file "$GITHUB_STEP_SUMMARY"
+          --measured "frontend=$FRONTEND_UNIT" --measured "contracts=$CONTRACTS_UNIT"
+          --measured "test-kit=$TEST_KIT_UNIT" --measured "media-decoder=$MEDIA_DECODER_UNIT"
+          --measured "intake-server=$INTAKE_SERVER_UNIT"
       - name: Upload frontend unit-level coverage to Coveralls
         if: ${{ !cancelled() && steps.gather.outputs.frontend-unit == 'true' }}
         continue-on-error: true

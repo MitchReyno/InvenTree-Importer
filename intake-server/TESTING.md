@@ -83,6 +83,19 @@ Each test file runs in its own process, so a file's clock reaches no other file.
 
 The files the VM smoke tests mount over an app image (`tests/support/processing.ts`, `tests/support/vm-smoke-world.ts` and the `vm-mounted` tests) call the server with its current signatures, so the image must be built from the same checkout as the tests. An image built while those functions took a logger or a clock fails on its first call.
 
+## Which files owe an integration or functional test
+
+The root guide's [trigger table](../TESTING.md#where-an-integration-or-functional-test-is-required) is the rule, and `pnpm test:obligations` checks it. In this package:
+
+- A file that runs SQL owes an integration test: a `*.repository.ts` file, a file that calls `.query(`, and a file that imports `queryDatabase`, `executeDatabaseQuery`, `transaction` or a helper the register lists from `src/db/`. A service that takes a client and only calls repository functions does not; the repository does.
+- A route module (`routes.ts`, `*-routes.ts`) owes an integration test that assembles the app. A file that imports the workflow SDK at run time owes an integration test.
+- A file that imports `node:child_process` or `node:worker_threads` at run time owes a functional test.
+- A process's main file is an entry point. It is listed in `tooling/test-obligations/register.json` with the functional test that starts it, and owes nothing else.
+
+Put the test beside the file and name it for it, or add a `tested-by` entry naming the test that reaches it. A file with neither today is on the gap list; a change that writes ten or more lines in it adds the test.
+
+A protocol client, filesystem behaviour and timers are not triggers. Test them in a unit test with the real thing: a loopback listener, temporary files and the installed clock.
+
 ## Distinct test tiers
 
 Every intake-server test script runs with a default test-runner timeout of 60 seconds, for cases and hooks alike. A test with no `timeout` option gets it and a finite `timeout` replaces it, so a test stalled on asynchronous work fails with its name. It is not a process or suite deadline: it cannot interrupt blocked synchronous code or stop a child process the test started.
