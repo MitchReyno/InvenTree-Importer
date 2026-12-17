@@ -131,11 +131,36 @@ export function AgentsSection({
     focused.current = subsection
   }, [subsection, ready, routeFromScroll, beforeScroll])
 
+  // The revisions this page's saves produced: any other one the read moves to was saved elsewhere.
+  const ownRevisions = useRef(new Set<string>())
+  const seenRevision = useRef<string | undefined>(undefined)
+  const readRevision = loaded ? loaded.revision : undefined
+  const statusAfterChange = useRef(providerStatus.credentialsSaved)
+  useEffect(() => {
+    statusAfterChange.current = providerStatus.credentialsSaved
+  })
+  // Syncs the agent VM's status with the server's settings: a revision saved elsewhere may have
+  // changed which credentials are in use, so the cards wait for a status read made after it.
+  useEffect(() => {
+    if (readRevision === undefined) {
+      return
+    }
+    const opened = seenRevision.current === undefined
+    const moved = seenRevision.current !== readRevision
+    seenRevision.current = readRevision
+    if (!opened && moved && !ownRevisions.current.has(readRevision)) {
+      statusAfterChange.current(PROVIDERS)
+    }
+  }, [readRevision])
+
   /**
    * Reads what a confirmed save changes: Start fresh's eligibility, which list each sign-in has,
    * and the status of each provider whose credential it put in place or removed.
    */
-  function readAfterSave(changes: readonly ChangeKey[]) {
+  function readAfterSave(changes: readonly ChangeKey[], revision: string | null) {
+    if (revision !== null) {
+      ownRevisions.current.add(revision)
+    }
     invalidateStartFreshReads(queryClient, scope)
     const credentialChanged = PROVIDERS.filter((provider) =>
       changes.some((key) => key.startsWith(`credentials.${provider}.`)),
@@ -223,6 +248,7 @@ export function AgentsSection({
       credentialStatus={(provider, method) => ({
         inPlace: providerStatus.inPlace[provider][method],
         reading: providerStatus.inPlace[provider].reading,
+        unread: providerStatus.inPlace[provider].unread,
       })}
       publish={publish}
       onSaved={readAfterSave}

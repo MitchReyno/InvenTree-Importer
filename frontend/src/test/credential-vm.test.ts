@@ -150,16 +150,17 @@ test('a completed login answers with its hold again, until that hold is released
   expect(vm.pollLogin(next.login_id)).toEqual({ state: 'disconnected' })
 })
 
-test('a declined login is denied, and a start that finds a run-out login only ends it', () => {
+test('a declined login is denied, and a start replaces a run-out login as it does a live one', () => {
   const { vm, pass } = clocked()
   const { login_id: login } = vm.startLogin('s1')
   vm.operator('declined')
   expect(vm.pollLogin(login)).toEqual({ state: 'denied' })
 
-  vm.startLogin('s2')
+  const { login_id: ranOut } = vm.startLogin('s2')
   pass(LOGIN_LIFETIME_MS)
-  expect(refusalOf(() => vm.startLogin('s3'))).toBe('409 codex_sign_in_expired')
-  expect(refusalOf(() => vm.startLogin('s4'))).toBeUndefined()
+  const { login_id: next } = vm.startLogin('s3')
+  expect(next).not.toBe(ranOut)
+  expect(vm.pollLogin(next)).toMatchObject({ state: 'pending' })
 })
 
 test('a save adopts the hold it names, which then is in use and no longer a hold', () => {

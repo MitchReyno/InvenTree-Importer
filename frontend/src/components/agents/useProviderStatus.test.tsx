@@ -552,6 +552,33 @@ test('a refused key says when the VM found it refused', async () => {
   expect(latest.current.keys.claude.refusedAt).toBe(CHECKED_AT)
 })
 
+test('a saved credential stays unread through its failed read, until a read answers', async () => {
+  const failing = deferred<ProviderStatusDto>()
+  const next = deferred<ProviderStatusDto>()
+  const providerStatus = vi
+    .fn<(options?: { refresh?: boolean }) => Promise<ProviderStatusDto>>()
+    .mockResolvedValueOnce(statusWithVersions('refused'))
+    .mockReturnValueOnce(failing.promise)
+    .mockReturnValue(next.promise)
+  const { latest } = renderStatus(providerStatus)
+  await waitFor(() => expect(latest.current.inPlace.claude.api_key).toBe(true))
+  expect(latest.current.inPlace.claude.unread).toBe(false)
+
+  act(() => latest.current.credentialsSaved(['claude']))
+  await waitFor(() => expect(latest.current.inPlace.claude.reading).toBe(true))
+  expect(latest.current.inPlace.claude.unread).toBe(true)
+  failing.reject(new Error('offline'))
+
+  // The failed read ends the wait, and leaves what the status says older than the save.
+  await waitFor(() => expect(latest.current.inPlace.claude.reading).toBe(false))
+  expect(latest.current.inPlace.claude.unread).toBe(true)
+  expect(latest.current.inPlace.codex.unread).toBe(false)
+
+  act(() => void latest.current.checkAgain())
+  next.resolve(statusWithVersions('refused'))
+  await waitFor(() => expect(latest.current.inPlace.claude.unread).toBe(false))
+})
+
 test('a token a dialog just saved says nothing of the key: after a failed read the key waits for the next', async () => {
   const next = deferred<ProviderStatusDto>()
   const providerStatus = vi

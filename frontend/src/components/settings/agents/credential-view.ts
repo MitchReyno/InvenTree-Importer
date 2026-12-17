@@ -7,10 +7,16 @@ export type CredentialInputs = {
   draft: CredentialDraft | null
   /** What a save known to have applied carried for it; undefined with no such save unread. */
   applied: CredentialDraft | null | undefined
+  /** What a save whose outcome is still unknown carries for it, if anything. */
+  sent: CredentialDraft | null
+  /** What this page's confirmed saves last did to it, with no change elsewhere known since. */
+  confirmed: CredentialDraft['kind'] | undefined
   /** Whether the agent VM's status says one is in use; undefined while unread or failed. */
   status: boolean | undefined
-  /** A save changed the provider's credentials, and no status read newer than it has landed. */
+  /** A save changed the provider's credentials and its status read is still out. */
   reading: boolean
+  /** No status read since such a save has answered: one is out, or the last one failed. */
+  unread: boolean
 }
 
 /** The one answer every part of the page shows for a credential. */
@@ -23,6 +29,11 @@ export type CredentialView = {
   hold: HeldCredential | null
   /** The hold the draft names, pending or already applied: a dialog never releases it. */
   drafted: string | null
+  /**
+   * The pending change can be taken back. A change a save of unknown outcome carries can't: that
+   * save may have applied it, and sending it again would.
+   */
+  undoable: boolean
 }
 
 export function sameCredential(one: CredentialDraft | null, other: CredentialDraft | null) {
@@ -34,16 +45,18 @@ export function sameCredential(one: CredentialDraft | null, other: CredentialDra
 }
 
 /**
- * While a save's status read is out, the last status is from before it: only what that save is
- * known to have done to this credential says what is in place.
+ * Until a status read since the save has answered, the last status is from before it: only what
+ * the page's saves are known to have done to this credential says what is in place.
  */
-function inPlace({ applied, status, reading }: CredentialInputs): CredentialView['inPlace'] {
-  if (reading) {
-    if (applied?.kind === 'hold') {
+function inPlace(inputs: CredentialInputs): CredentialView['inPlace'] {
+  const { applied, confirmed, status, unread } = inputs
+  if (unread) {
+    const known = applied?.kind ?? confirmed
+    if (known === 'hold') {
       return 'yes'
     }
 
-    return applied?.kind === 'remove' ? 'no' : 'unknown'
+    return known === 'remove' ? 'no' : 'unknown'
   }
   if (status === undefined) {
     return 'unknown'
@@ -57,7 +70,7 @@ function inPlace({ applied, status, reading }: CredentialInputs): CredentialView
  * the agent VM's status. A change that save carried is no longer pending.
  */
 export function credentialView(inputs: CredentialInputs): CredentialView {
-  const { draft, applied, reading } = inputs
+  const { draft, applied, sent, reading } = inputs
   const carried = applied !== undefined && sameCredential(draft, applied)
   const change = carried ? null : draft
   const now = inPlace(inputs)
@@ -75,6 +88,7 @@ export function credentialView(inputs: CredentialInputs): CredentialView {
     reading,
     hold,
     drafted: draft?.kind === 'hold' ? draft.hold.hold_id : null,
+    undoable: pending !== 'none' && !(sent !== null && sameCredential(draft, sent)),
   }
 }
 
@@ -125,8 +139,13 @@ export function credentialButton(view: CredentialView, subject: Subject): Creden
 
 /**
  * Whether a dialog offers to remove the credential: one in place with no change drafted, or the
- * drafted one. A removal already drafted is taken back on the card.
+ * drafted one while it can still be taken back. A removal already drafted is taken back on the
+ * card.
  */
 export function removable(view: CredentialView) {
-  return view.hold !== null || (view.pending === 'none' && view.inPlace === 'yes')
+  if (view.hold !== null) {
+    return view.undoable
+  }
+
+  return view.pending === 'none' && view.inPlace === 'yes'
 }

@@ -69,6 +69,8 @@ const reach = {
   sawUndo: false,
   sawButtonWait: false,
   sawStatusFail: false,
+  sawUnreadAfterFail: false,
+  sawSentNotUndoable: false,
 }
 
 function generator(seed: number) {
@@ -132,6 +134,14 @@ async function run(seed: number, steps: number) {
   let reading = false
   // What a save the page was told of did to the key, until a status read since has ended.
   let unread: 'put' | 'removed' | null = null
+  // No status read since a save or a change elsewhere has answered, as `useProviderStatus` says.
+  let unreadStatus = false
+  // The revisions the page's own saves produced, and the last one the section saw, as
+  // `AgentsSection` keeps them to read the status afresh after a save elsewhere.
+  const ownRevisions = new Set<string>()
+  let toldRevision = server.saved.revision
+  // The key change the unsettled save carries, as its request named it.
+  let sentKey: { hold_id: string } | { remove: true } | null = null
   // What a request broke, noted where it was seen and asserted outside the client the hook calls.
   const broken: string[] = []
   // Saves the browser gave up on, which the server may still apply.
@@ -165,6 +175,7 @@ async function run(seed: number, steps: number) {
         }
       }
       seen.push(request.save_id)
+      sentKey = request.credentials?.claude?.api_key ?? null
       frozenAt = clock
     }
     const before = server.saved
@@ -216,16 +227,23 @@ async function run(seed: number, steps: number) {
         presence: () => 'unknown',
         credentialStatus: (provider, method) =>
           provider === 'claude' && method === 'api_key'
-            ? { inPlace: statusRead, reading }
-            : { inPlace: vm.inUse(provider, method) !== null, reading: false },
+            ? { inPlace: statusRead, reading, unread: unreadStatus }
+            : { inPlace: vm.inUse(provider, method) !== null, reading: false, unread: false },
         publish: (settings) => {
           queueMicrotask(() => act(() => show(settings)))
         },
         // As `AgentsSection.readAfterSave`: a save that changed a credential starts a fresh read.
-        onSaved: (changes) => {
+        onSaved: (changes, revision) => {
+          if (revision !== null) {
+            ownRevisions.add(revision)
+          }
           if (changes.includes('credentials.claude.api_key')) {
             reading = true
-            unread = vm.inUse('claude', 'api_key') === null ? 'removed' : 'put'
+            unreadStatus = true
+            // Only a save proven to be the newest says what is in place.
+            const proven = revision !== null && server.saved.revision === revision
+            const inUse = vm.inUse('claude', 'api_key') === null ? 'removed' : 'put'
+            unread = proven ? inUse : null
           }
         },
         onSavedAfterLeaving: () => undefined,
@@ -278,19 +296,42 @@ async function run(seed: number, steps: number) {
         }
       }
     }
-    if (unread === null) {
-      return
-    }
     const view = credential('claude', 'api_key')
     const button = credentialButton(view, KEY_SUBJECT)
-    reach.sawButtonWait ||= button.does === 'wait'
-    expect(button.does, `the button acts on a status read before the save; ${where}`).toBe('wait')
-    expect(view.inPlace, `shows the key as before the save; ${where}`).not.toBe(
-      unread === 'put' ? 'no' : 'yes',
-    )
+    if (reading) {
+      reach.sawButtonWait = true
+      expect(button.does, `the button acts while a status read is out; ${where}`).toBe('wait')
+    }
+    if (unread !== null) {
+      reach.sawUnreadAfterFail ||= !reading
+      expect(view.inPlace, `shows the key as before the save; ${where}`).not.toBe(
+        unread === 'put' ? 'no' : 'yes',
+      )
+    }
+    // A change the unsettled save carries may already be saved: it can't be taken back.
+    const draft = page().values.credentials.claude.api_key
+    const carried =
+      sentKey !== null &&
+      draft !== null &&
+      ('remove' in sentKey
+        ? draft.kind === 'remove'
+        : draft.kind === 'hold' && draft.hold.hold_id === sentKey.hold_id)
+    if (page().unsettled && page().status.kind !== 'savedUnread' && carried) {
+      reach.sawSentNotUndoable = true
+      expect(view.undoable, `Undo offered for a change a sent save carries; ${where}`).toBe(false)
+    }
   }
 
   function check() {
+    // A revision saved elsewhere has the section read the status afresh, as its Effect does.
+    if (shown.revision !== toldRevision) {
+      toldRevision = shown.revision
+      if (!ownRevisions.has(shown.revision)) {
+        reading = true
+        unreadStatus = true
+        unread = null
+      }
+    }
     // The status model's values reach the page at its next render.
     hook.rerender({ loaded: shown })
     const { status, changes, announced, unsettled, leaving, problems, values } = page()
@@ -413,14 +454,17 @@ async function run(seed: number, steps: number) {
     reach.sawStatusFail ||= !lands
     statusRead = lands ? vm.inUse('claude', 'api_key') !== null : undefined
     reading = false
-    unread = null
+    if (lands) {
+      unreadStatus = false
+      unread = null
+    }
     act(() => hook.rerender({ loaded: shown }))
   }
 
   /** The operator takes back the key change its card shows pending, as the card's Undo does. */
   function undoKey() {
     const before = page()
-    if (before.credential('claude', 'api_key').pending === 'none') {
+    if (!before.credential('claude', 'api_key').undoable) {
       return
     }
     const others = before.changes
@@ -830,6 +874,13 @@ async function run(seed: number, steps: number) {
           offered.push(...Array.from({ length: 8 }, () => () => press('save the rest')))
         }
       }
+      if (unread !== null) {
+        // Rare otherwise: the read after a confirmed key save fails, or lands.
+        offered.push(
+          ...Array.from({ length: 6 }, () => () => readStatus(false)),
+          ...Array.from({ length: 3 }, () => () => readStatus(true)),
+        )
+      }
       if (random() < 0.1) {
         log.push('prune')
         server.prune()
@@ -859,7 +910,7 @@ function pageWithLostSave() {
         client: server.client as unknown as Parameters<typeof useAgentsPage>[0]['client'],
         loaded,
         presence: () => 'unknown',
-        credentialStatus: () => ({ inPlace: undefined, reading: false }),
+        credentialStatus: () => ({ inPlace: undefined, reading: false, unread: false }),
         publish: (settings) => {
           queueMicrotask(() => act(() => hook.rerender({ loaded: settings })))
         },
@@ -956,5 +1007,7 @@ test('random sequences of edits, saves, lost answers, refusals and other tabs ke
     sawUndo: true,
     sawButtonWait: true,
     sawStatusFail: true,
+    sawUnreadAfterFail: true,
+    sawSentNotUndoable: true,
   })
 }, 300_000)

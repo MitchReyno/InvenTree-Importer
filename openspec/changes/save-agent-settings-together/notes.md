@@ -2734,3 +2734,59 @@ Mutants, each run once and restored from a copy: the view ignoring `reading` (ki
 **Left weak, on purpose (non-blocking):** the dialog's sequence test does not itself require the one cancel at close; the hand-written tests do. The page sequence test did not catch the second mutant. Both go in the Testing known issue filed at this PR's merge, with the route-level gap carried from #977.
 
 **Checks on the working tree before the commit:** `pnpm typecheck`, `lint:frontend`, `lint:unused`, `lint:tests`, `lint:readability`: pass. `pnpm test:frontend`: 306 files; 3,293 passed and 10 failed on a machine at load average 36, nine of them 5-second timeouts in unrelated files; the tenth was a wording pin this task changed. After the fix the nine files passed alone (226 tests).
+
+## 2026-12-17 — PR-D2b2: review round 14, the rule its findings share, and the pass before round 15
+
+**Round 14** reviewed `f02aac134` and found four blocking problems.
+
+| # | Finding                                                                                                                                     | Fix                                                                                                                                                                                                             |
+| - | ------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1 | Undo was offered for a credential change that a save of unknown outcome carried. Try again then applied a change the card no longer showed. | The view takes what that save carries (`sent`) and answers `undoable`. The card's Undo and the dialogs' offers to drop a drafted credential follow it. A change drafted after the save was sent keeps its Undo. |
+| 2 | After settings saved elsewhere were read, the cards still acted on the credential status from before them.                                  | When the settings read moves to a revision this page did not save, `AgentsSection` asks for a fresh status read for both providers, and the buttons wait for it.                                                |
+| 3 | After a confirmed save of a new sign-in, a failed status read made the button offer to sign in again.                                       | The status hook reports `unread` until a read answers. While unread, the view answers from what the page's confirmed saves last did (`confirmed`).                                                              |
+| 4 | A start sent by a closed dialog could reach the guest after the reopened dialog's start and replace its login.                              | Starts go out one at a time: a new start waits for the earlier one's answer, for at most 30 seconds.                                                                                                            |
+
+Its non-blocking points are fixed in the same commit: the page sequence test keeps its rule through a failed status read; the dialog sequence test requires the cancel at close; the test model's start replaces a run-out login as the guest does (`performPending` reaches `replaceLogin` before its expiry check); and Cancel sign-in now says "Stopped waiting for that sign-in."
+
+**Not converging by cases, so fixed by rule.** Findings 1 to 3 are the class rounds 5, 8, 10 and 13 found: a part of the page decided from a status read older than something the page already knew. Decision 12 now states the rule (what the page's own saves established stands until a status read that answered after them says otherwise) and the view takes every input the rule needs: `applied`, `sent`, `confirmed`, `reading`, `unread`. Finding 4 is decision 13's class (two requests for one login passing each other); its rule is now a rule of the dialog's sequence test, not one more case. Mitch is told in the PR and the session report.
+
+**Departures from the plan.**
+
+- Finding 4's reviewer suggested an ordered attempt identity kept by the guest. That needs a guest change and another image refresh, out of proportion here. The browser sends starts one at a time instead. Two tabs can still pass each other; the replaced dialog then reads its next poll as expired and offers a new code, as decision 13 already says.
+- The start out is module state of `useChatGPTSignIn`, not React or query state. The dialog that sent it has unmounted by the time the next one needs it, and the tests render the dialog without the app's providers. The module owns it, clears it when the start settles, and exports a reset for tests.
+- `AgentsSection` syncs the status read with the settings revision in an Effect. The revision arrives from the live socket's refetch, not from an event in this component, so there is no handler to do it in. The Effect names the two systems, is guarded against running twice, and reads its callback through a ref.
+
+**Impact check of the fixes.**
+
+Searches (over `frontend/src` and `frontend/tests`, test files left out) and what each match needed:
+
+| Search                       | Matches                                                                                                             | Follows the fix?                                                                                                                                     |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `credentialStatus[=:(]`      | `AgentsSection.tsx` (the one caller), `AgentsPage.tsx` and `useAgentsPage.ts` (types, one reader)                   | Yes: the caller passes `unread`; the type requires it, so a missed caller fails the typecheck.                                                       |
+| `onSaved[=:]`                | `AgentsSection.tsx`, `AgentsPage.tsx`, `useAgentsPage.ts`; the Processing workspace's own `onSaved` is another prop | Yes: all three call sites in `useAgentsPage.ts` pass the revision (null when the save can't be proven).                                              |
+| `\.reading\b\|\.unread\b`    | `credential-view.ts` (button), `useProviderStatus.ts`, `AgentsSection.tsx`                                          | Yes: `reading` still only makes the button wait; `unread` only chooses between the status and `confirmed`.                                           |
+| `pending [!=]== 'none'`      | Four in `credential-view.ts`                                                                                        | Yes: Undo and the dialogs' drop offers moved to `undoable`; the other three are the button and `keepsCredential`, which a sent save does not change. |
+| `sendStart\|action: 'start'` | `useChatGPTSignIn.ts` only (the others are inventory rounds)                                                        | Yes: one start path, and both its first send and its busy resends go through the one gate.                                                           |
+| `credentialsSaved`           | `AgentsSection.tsx` (after a save, and now after a revision saved elsewhere), `useProviderStatus.ts`                | Yes.                                                                                                                                                 |
+
+- *Readers:* `CardCredential` and `CardCredentialDialog` read `undoable`; `credentialButton` and `removable` are the only readers of `inPlace` outside tests. `providerStatus.inPlace` has one reader, `AgentsSection`.
+- *Siblings:* the model lists can also be stale after a credential change elsewhere. They are keyed by credential version and are task 19's (Read again), so this fix leaves them. The token and key dialog has no start to serialize.
+- *Order:* the revision a save produced is recorded (`ownRevisions`) in `onSaved`, before the published settings reach the Effect, so the page's own save is never taken for one made elsewhere. If the live notice of the page's own save is read before the save's answer, the Effect asks for one extra fresh status read; the buttons wait a moment longer and nothing else changes.
+- *Set and cleared:* three new browser-side fields, each with a row in `design.md`'s state table: `ownCredentials` (hook state, gone on leaving the page), `Settling.unread` (query cache, kept across leaving, cleared by the next read that answers) and `startOut` (module state, cleared when its start settles). After leaving and returning, `confirmed` is gone; the status is read on return, and if that read fails too the card is in the same state as a page opened with no status.
+
+**Adversarial pass (mine).** Tried, by test unless said:
+
+- Undo and the dialogs' drop offers with a save unsettled, for a sign-out, a new sign-in and a new key; then a change drafted after the save was sent (kept its Undo);
+- a failed status read after a confirmed save that put a credential in place, and one that removed it, with each last status value (the view table), and in the page with a ChatGPT sign-in (the button signs out);
+- a save elsewhere between this page's save and its status read (`confirmed` dropped, since its revision is no longer the newest);
+- the settings read moving to a revision saved elsewhere, with a sign-in in place (the button waits, a fresh read is sent, and it answers);
+- a reopened dialog while the closed one's start is out: answered late, failed, and never answered (the new start goes after 30 seconds);
+- by reading: a start refused as busy after its dialog closed ends within one retry interval, so a reopened dialog waits at most 2 seconds for it; two waiting starts cannot both be alive, since only one dialog is open.
+
+Found and fixed while doing it: no request times out by itself, so the first version of the gate could wait for ever on a start that never answered (now bounded, with a test); the page sequence test almost never reached a failed status read after a proven key save, so that step is now offered more often while one is unread.
+
+The page sequence test must now also reach, at `TEST_PROFILE=ci`, a failed read after a proven save and an unsettled save that carries the draft's key change. The dialog's sequence test checks eight rules: the two new ones are one start at a time and the cancel at close.
+
+Mutants, each run once and restored from a copy, all killed: no wait for the start out (the dialog's sequence test and a hand-written test); no cancel at close (the sequence test); a sent change still undoable (the page sequence test, the view table, a page test); `confirmed` ignored (the view table, a page test); no status read after a revision saved elsewhere (a page test); a failed read not left unread (the status hook's test).
+
+**Left for the Testing known issue filed at merge:** the page sequence test does not itself kill the `confirmed` mutant, because its rule is that the view never shows the pre-save state, and "unknown" satisfies it. The view table and the page test do.

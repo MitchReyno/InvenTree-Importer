@@ -1013,6 +1013,40 @@ describe('a credential a dialog checks waits in the page’s draft', () => {
     await waitFor(() => expect(signIn).not.toHaveAttribute('aria-disabled', 'true'))
   })
 
+  test('a sign-out a save of unknown outcome carries can’t be undone until the save settles', async () => {
+    const api = client()
+    api.providerStatus.mockResolvedValue(providerStatus({ codex: codex('signed_in') }))
+    await renderAgents(api)
+    const row = credentialRow('Codex')
+    fireEvent.click(await row.findByRole('button', { name: 'Sign out' }))
+    expect(row.getByRole('button', { name: 'Undo the sign-out' })).toBeVisible()
+    // The save may have applied: its answer is lost, and so is the read that would say.
+    api.saveSettings.mockRejectedValueOnce(new TypeError('network_failed'))
+    api.settings.mockRejectedValueOnce(new TypeError('network_failed'))
+    await saved(() => expect(api.saveSettings).toHaveBeenCalledTimes(1))
+    const bar = within(screen.getByRole('region', { name: 'Unsaved changes' }))
+    await bar.findByRole('button', { name: 'Try again' })
+
+    expect(row.getByText('Signs out on save')).toBeVisible()
+    expect(row.queryByRole('button', { name: 'Undo the sign-out' })).not.toBeInTheDocument()
+  })
+
+  test('a saved sign-in stands through a failed status read: the button signs out, not in again', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const api = await renderAgents()
+    await waitFor(() => expectCard('Codex', 'Not signed in'))
+    const row = credentialRow('Codex')
+    fireEvent.click(row.getByRole('button', { name: 'Sign in to ChatGPT…' }))
+    const dialog = within(await screen.findByRole('dialog', { name: /Sign in to ChatGPT/ }))
+    fireEvent.click(await dialog.findByRole('button', { name: 'Use this sign-in' }))
+    api.providerStatus.mockRejectedValue(new IntakeRequestError(503, 'unavailable'))
+    await saved(() => expect(api.saveSettings).toHaveBeenCalledTimes(1))
+
+    const button = await row.findByRole('button', { name: 'Sign out' })
+    await waitFor(() => expect(button).not.toHaveAttribute('aria-disabled', 'true'))
+    expect(row.queryByRole('button', { name: 'Sign in to ChatGPT…' })).not.toBeInTheDocument()
+  })
+
   test('a first sign-in only drafted can be removed from the draft, keeping the page’s other edits', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     const api = await renderAgents()
@@ -1694,6 +1728,31 @@ test('leaving and returning while the message shows opens the form on the newer 
 
   await waitFor(() => expect(claudeSwitch()).not.toBeChecked())
   expect(screen.queryByText(MESSAGE)).not.toBeInTheDocument()
+})
+
+test('settings saved elsewhere have the cards wait for a status read made after them', async () => {
+  const api = client()
+  api.settings.mockResolvedValueOnce(initial).mockResolvedValue({ ...initial, revision: '9' })
+  api.providerStatus.mockResolvedValue(providerStatus({ codex: codex('signed_in') }))
+  await renderAgents(api)
+  const row = within(screen.getByRole('group', { name: 'Codex' }))
+  await row.findByRole('button', { name: 'Sign out' })
+  const fresh = deferred<ProviderStatusDto>()
+  api.providerStatus.mockReturnValue(fresh.promise)
+  const before = api.providerStatus.mock.calls.length
+
+  fireEvent.click(screen.getByRole('button', { name: 'Read settings again' }))
+
+  // The other save may have signed Codex out: the status from before it offers nothing.
+  const button = await row.findByRole('button', { name: 'Sign in to ChatGPT…' })
+  await waitFor(() =>
+    expect(button).toHaveAccessibleDescription('Reading the sign-in status after the save.'),
+  )
+  expect(api.providerStatus.mock.calls.slice(before)).toContainEqual([
+    expect.objectContaining({ refresh: true }),
+  ])
+  await act(async () => fresh.resolve(providerStatus({ codex: codex('signed_out') })))
+  await waitFor(() => expect(button).not.toHaveAttribute('aria-disabled', 'true'))
 })
 
 test('an untouched page follows a newer read', async () => {

@@ -15,10 +15,10 @@ import { credentialVm, holdRouteReply } from '#/test/credential-vm'
 import { deferred } from '#/test/deferred'
 import { render } from '#/test/render'
 import { ChatGPTSignInDialog } from './ChatGPTSignInDialog'
-import { POLL_MS } from './useChatGPTSignIn'
+import { forgetStartOut, POLL_MS, START_WAIT_MS } from './useChatGPTSignIn'
 
 /*
- * Six rules, checked over random sequences of polls, approvals, declines, lost answers, Cancel
+ * Eight rules, checked over random sequences of polls, approvals, declines, lost answers, Cancel
  * sign-in, new codes, Use, closing and reopening. The server is the shared model in
  * `#/test/credential-vm`, which cites the intake-server code each of its answers follows.
  *
@@ -30,6 +30,10 @@ import { POLL_MS } from './useChatGPTSignIn'
  *    one cancel of its close and one release for each sign-in an answer hands it.
  * 5. Each sign-in an answer told it is held gets one release, unless it is the one handed over.
  * 6. Every start is a new one, under a new key.
+ * 7. A start is sent only once every earlier start has its answer, or has gone `START_WAIT_MS`
+ *    without one: the guest replaces the pending login with each start it receives, so one
+ *    overtaken on the way would lose its login.
+ * 8. Closing a dialog that shows a code cancels that code's login.
  *
  * A login left pending is the guest's to end: the next start replaces it, or its code expires.
  */
@@ -51,6 +55,8 @@ type Sent = {
   path: string
   body: Record<string, unknown>
   answer: ReturnType<typeof deferred<Response>>
+  /** When it was sent, on the test's clock. */
+  at: number
 }
 
 beforeEach(() => {
@@ -63,6 +69,8 @@ afterEach(() => {
 
 async function run(seed: number, steps: number) {
   const random = generator(seed)
+  // Each run is its own browser: no start is out when it begins.
+  forgetStartOut()
 
   const pick = <T,>(items: readonly T[]) => items[Math.floor(random() * items.length)] as T
 
@@ -74,6 +82,9 @@ async function run(seed: number, steps: number) {
   const toldHeld = new Set<string>()
   const lostReleases = new Set<string>()
   const cancelled = new Set<string>()
+  /** The login whose code the open dialog shows, and those a close had to cancel. */
+  let lastTold: string | undefined
+  const closedOver: string[] = []
   /** The key of the one release each sign-in gets. */
   const releases = new Map<string, string>()
   const keys = new Set<string>()
@@ -133,6 +144,7 @@ async function run(seed: number, steps: number) {
       path: call?.path ?? '',
       body: call?.body ?? {},
       answer: deferred<Response>(),
+      at: Date.now(),
     }
     const named = sent.path === RELEASE ? undefined : sent.body.login_id
     if (named !== undefined && !told.has(String(named))) {
@@ -142,6 +154,13 @@ async function run(seed: number, steps: number) {
       broken.push('released the sign-in it handed over')
     }
     noteSent(sent)
+
+    const unanswered = (other: Sent) =>
+      other.body.action === 'start' && Date.now() - other.at < START_WAIT_MS
+
+    if (sent.body.action === 'start' && out.some(unanswered)) {
+      broken.push('a start sent while another start had no answer')
+    }
     out.push(sent)
 
     return sent.answer.promise
@@ -209,6 +228,7 @@ async function run(seed: number, steps: number) {
   function noteTold(sent: Sent, response: Response, body: Record<string, unknown>) {
     if (sent.body.action === 'start' && response.ok) {
       told.add(String(body.login_id))
+      lastTold = String(body.login_id)
     }
     if (sent.path === CODEX_HOLD_STATUS && body.state === 'held') {
       toldHeld.add((body.hold as CredentialHoldDto).hold_id)
@@ -232,6 +252,9 @@ async function run(seed: number, steps: number) {
     const button = screen.queryByRole('button', { name })
     if (button) {
       log.push(`press ${name}`)
+      if (name === 'Close' && lastTold && screen.queryByLabelText('Sign-in code')) {
+        closedOver.push(lastTold)
+      }
       fireEvent.click(button)
     }
   }
@@ -264,6 +287,11 @@ async function run(seed: number, steps: number) {
   function check() {
     const where = `seed ${seed}: ${log.join(' → ')}`
     expect(broken, where).toEqual([])
+    for (const login of closedOver) {
+      expect(cancelled.has(login), `closed over login ${login} without a cancel; ${where}`).toBe(
+        true,
+      )
+    }
     if (used) {
       expect(
         vm.holdState(used.hold_id),

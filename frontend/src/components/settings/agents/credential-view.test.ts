@@ -26,9 +26,12 @@ function view(inputs: Partial<CredentialInputs>) {
   return credentialView({
     draft: null,
     applied: undefined,
+    sent: null,
+    confirmed: undefined,
     status: undefined,
     reading: false,
     ...inputs,
+    unread: inputs.unread ?? inputs.reading ?? false,
   })
 }
 
@@ -170,3 +173,51 @@ test.each([
     expect(removable(view(inputs))).toBe(removes)
   },
 )
+
+describe('a status read that failed after a save', () => {
+  test.each([
+    { confirmed: 'hold', inPlace: 'yes' },
+    { confirmed: 'remove', inPlace: 'no' },
+    { confirmed: undefined, inPlace: 'unknown' },
+  ] as const)(
+    'what the save did still stands: $confirmed is $inPlace',
+    ({ confirmed, inPlace }) => {
+      // The failed read left no status, or an old one: neither is used.
+      for (const status of [undefined, true, false]) {
+        expect(view({ confirmed, status, unread: true }).inPlace).toBe(inPlace)
+      }
+    },
+  )
+
+  test('a sign-in the save put in place is offered for sign-out, not for a second sign-in', () => {
+    const saved = view({ confirmed: 'hold', unread: true })
+    expect(
+      credentialButton(saved, { provider: 'codex', method: 'subscription', host: false }),
+    ).toEqual({ does: 'sign_out' })
+  })
+
+  test('a status read that answers is used again', () => {
+    expect(view({ confirmed: 'hold', status: false }).inPlace).toBe('no')
+  })
+})
+
+describe('a change a save of unknown outcome carries', () => {
+  test('can’t be taken back, on the card or in its dialog', () => {
+    const carried = view({ draft: held('a'), sent: held('a') })
+    expect(carried.pending).toBe('add')
+    expect(carried.undoable).toBe(false)
+    expect(removable(carried)).toBe(false)
+    const signOut = view({ draft: REMOVE, sent: REMOVE, status: true })
+    expect(signOut.undoable).toBe(false)
+  })
+
+  test('a change made after the save was sent can', () => {
+    expect(view({ draft: held('b'), sent: held('a') }).undoable).toBe(true)
+    expect(view({ draft: REMOVE, sent: null, status: true }).undoable).toBe(true)
+    expect(view({ draft: held('a'), sent: null }).undoable).toBe(true)
+  })
+
+  test('nothing pending has nothing to take back', () => {
+    expect(view({ draft: null, sent: held('a') }).undoable).toBe(false)
+  })
+})

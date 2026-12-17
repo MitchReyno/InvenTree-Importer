@@ -45,6 +45,19 @@ async function whenFree<T>(call: () => Promise<T>, wanted: () => boolean): Promi
   }
 }
 
+/** How long a new start waits for an earlier one's answer. */
+export const START_WAIT_MS = 30_000
+
+// The start still out, whichever dialog sent it. The guest replaces the pending login with each
+// start it receives, so a start sent before an earlier one answered could be overtaken by it and
+// lose its login to a dialog that has closed.
+let startOut: Promise<unknown> | null = null
+
+/** Forgets a start left unanswered, between tests. */
+export function forgetStartOut() {
+  startOut = null
+}
+
 export type SignInState =
   | { phase: 'idle' }
   | { phase: 'starting' }
@@ -158,21 +171,34 @@ export function useChatGPTSignIn({ client, inDraft }: Options) {
     const mine = {}
     starting.current = mine
     setState({ phase: 'starting' })
-    // A dialog React mounts twice in development closes the first mount before this runs.
+    // A dialog React mounts twice in development closes the first mount before this runs. An
+    // earlier dialog's start is answered first, so this one's login is the one that stands.
     await Promise.resolve()
+    if (startOut !== null) {
+      // No request times out by itself, so one that never answers is waited for only so long.
+      await Promise.race([startOut.catch(() => undefined), wait(START_WAIT_MS)])
+    }
     if (starting.current !== mine) {
       return
     }
     let started: Awaited<ReturnType<typeof sendStart>>
+    const sending = whenFree(sendStart, () => starting.current === mine)
+    startOut = sending
     try {
-      started = await whenFree(sendStart, () => starting.current === mine)
+      started = await sending
     } catch (error) {
+      if (startOut === sending) {
+        startOut = null
+      }
       if (starting.current === mine) {
         starting.current = null
         setState({ phase: 'ended', text: failureText(error) })
       }
 
       return
+    }
+    if (startOut === sending) {
+      startOut = null
     }
     if (starting.current !== mine) {
       // Closed meanwhile: nobody saw its code, and the next start replaces its login.
@@ -275,7 +301,7 @@ export function useChatGPTSignIn({ client, inDraft }: Options) {
     }
     sendCancel(shown.current)
     shown.current = null
-    setState({ phase: 'ended', text: 'The sign-in was cancelled.' })
+    setState({ phase: 'ended', text: 'Stopped waiting for that sign-in.' })
   }
 
   /** Hands the held sign-in to the draft, which holds it from here on. */

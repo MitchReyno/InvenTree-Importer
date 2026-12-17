@@ -73,6 +73,8 @@ export type CredentialsInPlace = {
   api_key: boolean | undefined
   /** A save changed the provider's credential and its fresh read is still out: the rest is old. */
   reading: boolean
+  /** No status read since that save has answered: its read is out, or the last read failed. */
+  unread: boolean
   version: { subscription: VersionInUse; api_key: VersionInUse }
 }
 
@@ -90,9 +92,16 @@ type KnownState = Exclude<ProviderState, 'unknown'>
 /**
  * A sign-in change the card shows until the run of reads its own fresh read starts has an
  * answer, or a read fails. `freshAt` identifies that run; once `settled`, the entry stays only as
- * history for late dialog answers.
+ * history for late dialog answers. `unread`: a failed read ended the wait, and none has answered
+ * since.
  */
-type Settling = { at: number; state?: KnownState; freshAt: number; settled: boolean }
+type Settling = {
+  at: number
+  state?: KnownState
+  freshAt: number
+  settled: boolean
+  unread?: boolean
+}
 
 type SettlingState = {
   changes: Partial<Record<AgentProviderId, Settling>>
@@ -252,6 +261,20 @@ export function useProviderStatus(client: StatusSource) {
     })
   }
 
+  /** A read that was not overtaken answered: a change whose own read failed is read now. */
+  function settleUnread() {
+    updateSettling((current) => {
+      const changes = { ...current.changes }
+      for (const provider of ['claude', 'codex'] as const) {
+        const change = changes[provider]
+        if (change?.unread) {
+          changes[provider] = { ...change, unread: false }
+        }
+      }
+      return { ...current, changes }
+    })
+  }
+
   /**
    * A failed read ends the wait for every change asked for up to `generation`, the newest fresh
    * read asked for when it was sent, and the run it was in.
@@ -262,7 +285,7 @@ export function useProviderStatus(client: StatusSource) {
       for (const provider of ['claude', 'codex'] as const) {
         const change = changes[provider]
         if (change && !change.settled && change.freshAt <= generation) {
-          changes[provider] = { ...change, settled: true }
+          changes[provider] = { ...change, settled: true, unread: true }
         }
       }
       return { ...current, changes }
@@ -312,6 +335,7 @@ export function useProviderStatus(client: StatusSource) {
         return freshAt === undefined ? asStanding({ read }) : read
       }
       settleBy(read)
+      settleUnread()
       return read
     } catch (error) {
       if (overtakenRead()) {
@@ -564,11 +588,13 @@ export function useProviderStatus(client: StatusSource) {
   function inPlace(provider: AgentProviderId): CredentialsInPlace {
     const change = changeShown(provider)
     const reading = change !== undefined && change.state === undefined
+    const unread = reading || settling.changes[provider]?.unread === true
     if (query.isError || !read) {
       return {
         subscription: undefined,
         api_key: undefined,
         reading,
+        unread,
         version: { subscription: undefined, api_key: undefined },
       }
     }
@@ -582,6 +608,7 @@ export function useProviderStatus(client: StatusSource) {
       subscription,
       api_key: inUse ? inUse.api_key.version_id !== null : undefined,
       reading,
+      unread,
       version: { subscription: inUse?.subscription, api_key: inUse?.api_key.version_id },
     }
   }

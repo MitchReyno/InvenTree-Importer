@@ -209,7 +209,8 @@ export function credentialVm({ now = () => Date.now(), inUse = {} }: Options = {
 
     /**
      * `codexHoldCommand` start: one login at a time, and a start replaces this database's pending
-     * one (`performPending`, `replaceLogin` in the guest's `codex-login.ts`; `codexAcknowledgement`).
+     * one, run out or not (`performPending` reaches `replaceLogin` before its expiry check, in the
+     * guest's `codex-login.ts`; `codexAcknowledgement`).
      */
     startLogin(key: string) {
       return once(
@@ -217,10 +218,7 @@ export function credentialVm({ now = () => Date.now(), inUse = {} }: Options = {
         key,
         () => checkCapacity({ provider: 'codex', authentication: 'subscription' }),
         () => {
-          if (endExpired()) {
-            // A start that only ended an expired attempt started nothing.
-            throw refusal('codex_sign_in_expired', 409)
-          }
+          // Replaced before its expiry is looked at: this database's login, run out or not.
           logins += 1
           pending = { id: loginId(logins), operator: 'waiting', expires: now() + LOGIN_LIFETIME_MS }
 

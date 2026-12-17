@@ -107,7 +107,7 @@ export function CardCredential({ client, provider, host }: Props) {
         {host === true && hostLabel}
         {host !== true && (offer.does === 'sign_out' ? 'Sign out' : label)}
       </Button>
-      {view.pending !== 'none' && (
+      {view.undoable && (
         <Button
           size="sm"
           variant="link"

@@ -730,6 +730,8 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
 
 - [x] 18.6 The four credential dialogs show their instructions as the Screens boards "Claude Authentication Modals" and "Codex Authentication Modals" do (asked for by Mitch on 2026-12-17): the numbered steps and the note above the input or around the device code, with the boards' wording. Compare each dialog with its board in the demo, and keep the boards' check-then-save wording out: this change's dialogs check and then offer "Use this …".
 
+- [x] 18.8 Review round 14's findings, fixed by rule (decisions 12 and 13): `undoable`, `confirmed` and `unread` in the view; a fresh status read after a revision saved elsewhere; sign-in starts sent one at a time. `notes.md` has the findings, the impact check and the pass.
+
 ## 19. Read the model list again by hand
 
 - PR delivery: its own pull request, PR-D2b5, after PR-D2b2.
