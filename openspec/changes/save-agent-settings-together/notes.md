@@ -2923,6 +2923,13 @@ One blocking finding, and two that are not.
 
 **Adversarial pass.** Tried: the request still out (note stays "unsaved"); a second key drafted over the carried one (the new draft is "unsaved", and Undo returns to the carried key, shown "save not confirmed"); a carried removal; the save later known applied (nothing pending); Try again answered (note goes). Two mutants each failed a test and were restored from a copy: never unconfirmed; unconfirmed while still sending.
 
+**Confirming rounds (GPT-6.2 Sol, 86913dfde and 960d31fa5).**
+
+- On 86913dfde: pressing Try again put the note back to "unsaved" while the retry was out, because a retry counted as a first send. The page now remembers that the unsettled save already ended once with no answer (`answerMissed`), and a retry or Reload does not undo it. Fixed in 960d31fa5; the regression also opens the help and holds the retry's answer open.
+- On 960d31fa5: once the retry's receipt arrives the save is confirmed, yet the note said "save not confirmed" until the settings read finished; and `answerMissed` had no row in the state table. The receipt now sets `appliedAt` on the open page at once, so the carried change stops being pending while the page stays busy, and the state table has the row. Round 18 had suggested the same use of the receipt; the pair rule covers the pill, and this covers the note.
+
+Mutants, each failed a test and restored from a copy: a retry treated as a first send; the receipt not marking the save applied.
+
 ## Open items
 
 - \#1008 — a status stamped above the settings on screen is shown beside them (two tabs). Medium.

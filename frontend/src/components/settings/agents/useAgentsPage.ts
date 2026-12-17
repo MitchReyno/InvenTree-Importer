@@ -648,6 +648,11 @@ export function useAgentsPage({
     const outcome = await send(sent.request, resend, (revision) => {
       onRevisionKnown(revision)
       saved()
+      if (mounted.current && pending.current === sent) {
+        // Known to have applied from here: what it carried is no longer pending, though the page
+        // stays busy until its settings are read.
+        setAppliedAt(revision)
+      }
     })
     sending.current = false
     // Before anything else reads the status: what it says may now be from older settings.

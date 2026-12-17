@@ -1347,10 +1347,20 @@ describe('a credential a dialog checks waits in the page’s draft', () => {
     expect(screen.queryByText(/Until then sessions keep using/)).not.toBeInTheDocument()
 
     // Try again, its answer held open: the earlier missing answer still stands.
-    api.saveSettings.mockReturnValueOnce(deferred<AgentSettingsDto>().promise)
+    const retry = deferred<AgentSettingsDto>()
+    api.saveSettings.mockReturnValueOnce(retry.promise)
     fireEvent.click(bar.getByRole('button', { name: 'Try again' }))
     await waitFor(() => expect(api.saveSettings).toHaveBeenCalledTimes(2))
     expect(row.getByText('New key · save not confirmed')).toBeVisible()
+    expect(row.queryByText('New key · unsaved')).not.toBeInTheDocument()
+
+    // The receipt confirms the save; the read of the settings it left is still out.
+    api.settings.mockReturnValueOnce(deferred<AgentSettingsDto>().promise)
+    const { save_id } = api.saveSettings.mock.calls[1][0]
+    await act(async () => retry.resolve({ save_id, revision: '8', replayed: true } as never))
+    await waitFor(() =>
+      expect(row.queryByText('New key · save not confirmed')).not.toBeInTheDocument(),
+    )
     expect(row.queryByText('New key · unsaved')).not.toBeInTheDocument()
   })
 
