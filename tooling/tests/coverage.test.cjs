@@ -480,7 +480,7 @@ test('the summary opens by naming each unit level that was not measured, and why
       [
         '### Coverage',
         '',
-        'Unit level not measured, so the written-lines rule leaves it out: frontend (its tests failed), contracts (its job was cancelled), test-kit (the changed paths did not select it), media-decoder (it left no report), intake-server (its job has no result).',
+        'Unit level not measured, so the written-lines rule leaves it out: frontend (its job failed), contracts (its job was cancelled), test-kit (the changed paths did not select it), media-decoder (it left no report), intake-server (its job has no result).',
         '',
         '| Suite | Level | Tests | Files | Lines | Functions | Branches |',
       ].join('\n'),
@@ -490,6 +490,18 @@ test('the summary opens by naming each unit level that was not measured, and why
 
   const measured = renderSummary([result('contracts', 'unit', 'passed', TOTALS)], {})
   assert.doesNotMatch(measured, /not measured/)
+
+  // A job that passed is not blamed for a download that failed, and a level with several parts
+  // names the ones that left nothing.
+  const passed = [
+    result('contracts', 'unit', 'passed', null, []),
+    result('frontend', 'unit', 'passed', null, ['unit-dom']),
+  ]
+  assert.match(
+    renderSummary(passed, {}, { downloaded: false }),
+    /out: contracts \(the reports were not all downloaded\), frontend \(the reports were not all downloaded\)\.\n/,
+  )
+  assert.match(renderSummary(passed.slice(1), {}), /out: frontend \(no report from unit-dom\)\.\n/)
 })
 
 test('levels whose tests did not pass, that left no report, or that did not run are named', () => {

@@ -528,6 +528,13 @@ None yet.
   - Tried: the gather step failing before or after it writes its outputs (empty or `false` verdicts, so the checker judges nothing and the gather step's failure stands); a download that failed (every verdict false); a failed written-lines step followed by the Coveralls and artifact steps (each has `!cancelled()`, so they still run); a push to `main` (the three steps are skipped by their condition); a suite the paths did not select (named in the note, left out by the checker); the note when every unit level was measured (absent, a test).
   - Known and left: the note names an unselected suite on every pull request that touches only one group, which is most of them. It is one line.
 
+- **2026-12-18T02:26+11:00, PR-F review round 1 (GPT-6.2 Sol, `fe98b3aae`).** The reviewer traced each way the job reaches the written-lines step and found the job's result right in every one. Two blocking findings, both about the note's reasons, fixed with tests:
+  1. After a failed download every level is withheld, and the note said a passing level "left no report". It now says the reports were not all downloaded, and a level with several parts names the ones that left nothing.
+  2. A job can fail outside its tests (a build, a typecheck, a later step), and the note said "its tests failed". It now says "its job failed", as the task does.
+  - Minor, fixed: the guide said the job passes when no level was measured, which other failures can override; the workflow's comment on the job; the workflow test now holds that the setup and install steps exist, in order.
+
+- **2026-12-18T02:26+11:00, impact check on the round 1 fixes (by the author).** `renderSummary` takes the download's outcome as a third argument with a default; its callers are the collector's `main`, which passes it, and `pnpm coverage` in `run.cjs`, which downloads nothing and keeps the default. Sibling text: the table's own "No report from" line below it is unchanged and still names parts. Tried: a passed level with every part and a failed download; a passed level missing one part of several; a passed level missing its only part.
+
 ## Open items
 
 - The drafted core-flow list in the design is for the owner to edit before task 5.

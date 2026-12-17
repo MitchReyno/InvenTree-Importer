@@ -174,7 +174,7 @@ Of the lines a pull request writes in source files, at least 80 percent are run 
 - Left out: test files, entry points, and every file with a SQL, route or workflow trigger, whatever else it does. Only a database or an assembled app runs most of their lines, and that tier is not measured. A file whose only trigger is starting a process counts, and so do `contracts`' transport files.
 - A suite whose unit level was not measured is left out and named. The rule still applies to the others.
 
-The Coverage job runs it on a pull request, over the reports the test jobs published, and names the uncovered lines by file on its summary. A violation in a measured unit level fails the job. When a unit level was not measured, the summary opens by naming it and why: its tests failed, its job was cancelled, the changed paths did not select it, or it left no report. The job then judges the levels that were measured, and passes when none was. It does not run on a push to `main`. To run it locally after `pnpm coverage`, with the change committed or not: `node tooling/test-obligations/written-lines.cjs --coverage coverage`. A local run takes a suite as measured when its report exists, and `pnpm coverage` leaves a report after a failed run too, so read the result only after a run that passed.
+The Coverage job runs it on a pull request, over the reports the test jobs published, and names the uncovered lines by file on its summary. A violation in a measured unit level fails the job. When a unit level was not measured, the summary opens by naming it and why: its job failed or was cancelled, the changed paths did not select it, its job has no result, it left no report, or the reports were not all downloaded. The rule then judges the levels that were measured, and has nothing to fail on when none was. The job can still fail for [its other reasons](#coverage). It does not run on a push to `main`. To run it locally after `pnpm coverage`, with the change committed or not: `node tooling/test-obligations/written-lines.cjs --coverage coverage`. A local run takes a suite as measured when its report exists, and `pnpm coverage` leaves a report after a failed run too, so read the result only after a run that passed.
 
 **The report of under-covered files.** After `pnpm coverage`, or with a CI run's `coverage-report` artifact unpacked into `coverage/`, `pnpm test:obligations --coverage coverage` lists, for each suite and level, the files under 80 percent of lines or 70 percent of branches. Nothing fails on it.
 
@@ -291,7 +291,7 @@ What the figures leave out:
 
 - Every package counts [its source files](#what-a-change-ships), loaded or not, so a file no test loads counts with no line run. Fixture modules under `src`, other than the frontend's `src/test/`, are counted. Only the package's Vitest runs are measured, not a file kept on the built-in runner such as the test kit's `src/owned.test.ts`, and not code a test runs in a child process, such as the media decoder's `src/decoder-main.ts`.
 - The intake server's integration and functional tests, contracts' `deep` test, the Python backend, the end-to-end journeys and the tooling tests are not measured.
-- No figure fails a check yet. [The written-lines rule](#written-lines-are-covered) is reported on pull requests.
+- No coverage figure fails a check. [The written-lines rule](#written-lines-are-covered) fails the Coverage job on a pull request.
 
 ## Commands
 

@@ -2201,7 +2201,10 @@ test('the Coverage job checks the written lines of a pull request, and fails on 
   )
   // The checker's exit code is the step's, and so is its install's: a checker that could not
   // start must not read as a pass.
-  const install = job.slice(job.indexOf('uses: pnpm/action-setup@'), report)
+  const setup = job.indexOf('uses: pnpm/action-setup@')
+  const frozen = job.indexOf('run: pnpm install --frozen-lockfile\n')
+  assert.ok(gather < setup && setup < frozen && frozen < report)
+  const install = job.slice(setup, report)
   assert.doesNotMatch(`${install}${step}`, /continue-on-error|--report-only|\|\| true/)
   const command = step.slice(step.indexOf('run: >-')).replace(/\s+/g, ' ')
   assert.ok(

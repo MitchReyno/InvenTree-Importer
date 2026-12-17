@@ -88,7 +88,8 @@ jobs:
   # The one coverage job. The test jobs measure coverage as they run; this gathers their reports,
   # prints the table and sends each suite's level to Coveralls. It runs no tests, and it is not a
   # required check. It runs whatever the test jobs' results were, so a failing suite is reported
-  # as such, and it fails only when the reports and the results disagree: a job that passed
+  # as such. It fails when a pull request breaks the written-lines rule in a measured unit level,
+  # when that check could not run, and when the reports and the results disagree: a job that passed
   # left no report, a selected job has no result, or a job said not to have run left one. A level
   # is uploaded only when its tests passed and its report is whole; any other keeps its Coveralls
   # figures from an earlier build. A Coveralls step that fails does not fail the job. See
