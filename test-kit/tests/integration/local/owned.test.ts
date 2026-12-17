@@ -1,7 +1,6 @@
-import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { test, type TestContext } from 'vitest'
+import { assert, expect, test, type TestContext } from 'vitest'
 
 import { killedGroup } from '../../../src/owned.ts'
 
@@ -27,7 +26,7 @@ test('a released process group is killed and its leader has exited', async (t) =
   const release = killedGroup(child)
   await once(child, 'spawn')
   await release()
-  assert.equal(child.signalCode, 'SIGKILL')
+  assert.strictEqual(child.signalCode, 'SIGKILL')
 })
 
 test('a group that already exited releases at once', async () => {
@@ -43,5 +42,5 @@ test('a group whose leader does not exit in time fails its release', async (t) =
   await once(child, 'spawn')
   // Hides the exit from the helper, registered last; the fallback's own observer still sees it.
   child.removeListener('exit', child.listeners('exit').at(-1) as () => void)
-  await assert.rejects(release(), { message: `group_not_reaped:${child.pid}` })
+  await expect(release()).rejects.toMatchObject({ message: `group_not_reaped:${child.pid}` })
 })

@@ -1,5 +1,4 @@
-import { test } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test } from 'vitest'
 import { readFile } from 'node:fs/promises'
 import sharp from 'sharp'
 import { sha256Hex } from '@invimport/test-kit'
@@ -137,12 +136,12 @@ function correlation(left: Float64Array, right: Float64Array) {
 test('degraded logos rank their maker first, as the script ranks them', async () => {
   const fixtures = await parityFixtures()
   for (const fixture of fixtures.logos) {
-    assert.equal(fixture.top[0], fixture.id, `the script ranks ${fixture.query} correctly`)
+    assert.strictEqual(fixture.top[0], fixture.id, `the script ranks ${fixture.query} correctly`)
     const result = await matchLogo(await logoInput(await fixtureBytes(fixture.query)))
-    assert.equal(result.state, 'ready')
-    assert.equal(result.toolchain, MEDIA_TOOLCHAIN)
-    assert.equal(result.candidates.length, 5)
-    assert.equal(
+    assert.strictEqual(result.state, 'ready')
+    assert.strictEqual(result.toolchain, MEDIA_TOOLCHAIN)
+    assert.strictEqual(result.candidates.length, 5)
+    assert.strictEqual(
       result.candidates[0].id,
       fixture.id,
       `${fixture.query} ranked ${result.candidates.map((item) => item.id).join(',')}`,
@@ -163,15 +162,15 @@ test('a mark photographed sideways matches once the view turns it upright', asyn
     .png()
     .toBuffer()
   const result = await matchLogo(await logoInput(sideways, { quarter_turns: 3 }))
-  assert.equal(result.state, 'ready')
-  assert.equal(result.candidates[0].id, fixture.id)
+  assert.strictEqual(result.state, 'ready')
+  assert.strictEqual(result.candidates[0].id, fixture.id)
 })
 
 test('candidates carry their maker and the sheet shows the query and each candidate', async () => {
   const fixtures = await parityFixtures()
   const [fixture] = fixtures.logos
   const result = await matchLogo(await logoInput(await fixtureBytes(fixture.query), {}, 7))
-  assert.equal(result.state, 'ready')
+  assert.strictEqual(result.state, 'ready')
   const index = JSON.parse(await readFile(new URL('index.json', LOGO_SET_DIRECTORY), 'utf8')) as {
     id: string
     manufacturer: string
@@ -191,13 +190,13 @@ test('candidates carry their maker and the sheet shows the query and each candid
   const { columns, cellWidth, cellHeight } = SHEET_GEOMETRY
   const rows = Math.ceil((7 + 1) / columns)
   const sheet = await sharp(result.sheet.bytes).metadata()
-  assert.equal(sheet.format, 'png')
+  assert.strictEqual(sheet.format, 'png')
   assert.deepEqual([sheet.width, sheet.height], [columns * cellWidth, rows * cellHeight])
   assert.deepEqual([result.sheet.width, result.sheet.height], [sheet.width, sheet.height])
 
   // Every occupied tile shows a mark, a yellow title and, for a candidate, its maker in light grey,
   // and each candidate's mark is its own ranked logo rather than another's.
-  assert.equal(result.candidates.length, 7, 'every requested candidate is returned')
+  assert.strictEqual(result.candidates.length, 7, 'every requested candidate is returned')
   const sheetRaster = await sheetPixels(result.sheet.bytes)
   for (let tile = 0; tile <= result.candidates.length; tile++) {
     assert.ok(countIn(sheetRaster, tile, [5, 100], isMarkInk) > 30, `tile ${tile} shows a mark`)
@@ -221,7 +220,7 @@ test('candidates carry their maker and the sheet shows the query and each candid
     const shown = markShape(tileGrey(sheetRaster, index + 1))
     const correlations = references.map((reference) => correlation(shown, reference))
     const best = correlations.indexOf(Math.max(...correlations))
-    assert.equal(best, index, `tile ${index + 1} shows ${candidate.id}`)
+    assert.strictEqual(best, index, `tile ${index + 1} shows ${candidate.id}`)
   }
 })
 
@@ -232,7 +231,7 @@ test('a blank region has no candidates', async () => {
     .png()
     .toBuffer()
   const result = await matchLogo(await logoInput(blank))
-  assert.equal(result.state, 'ready')
+  assert.strictEqual(result.state, 'ready')
   assert.deepEqual(result.candidates, [])
 })
 
@@ -251,7 +250,7 @@ test('a reference matched against itself scores at most 1, within the output con
     .toBuffer()
   const result = await matchLogo(await logoInput(bytes, {}, 3))
   assert.ok(result.state === 'ready')
-  assert.equal(result.candidates[0].id, 'motorola1')
+  assert.strictEqual(result.candidates[0].id, 'motorola1')
   const { sheet, ...header } = result
   assertMediaLogoMatchOutputHeader({
     ...header,
@@ -281,7 +280,7 @@ test('an elongated mark is matched within a bounded working size', async () => {
     .toBuffer()
   const result = await matchLogo(await logoInput(bytes))
   assert.ok(result.state === 'ready', `state ${result.state}`)
-  assert.equal(result.candidates.length, 5, 'the stripes have a shape to compare')
+  assert.strictEqual(result.candidates.length, 5, 'the stripes have a shape to compare')
 })
 
 test('a small tilt is straightened by the view before matching', async () => {
@@ -298,7 +297,7 @@ test('a small tilt is straightened by the view before matching', async () => {
   assert.ok(
     straightened.state === 'ready' && leftTilted.state === 'ready' && reference.state === 'ready',
   )
-  assert.equal(straightened.candidates[0].id, fixture.id)
+  assert.strictEqual(straightened.candidates[0].id, fixture.id)
   assert.ok(
     straightened.candidates[0].score >
       leftTilted.candidates.find((item) => item.id === fixture.id)!.score,

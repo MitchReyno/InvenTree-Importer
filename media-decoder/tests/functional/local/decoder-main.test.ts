@@ -1,5 +1,4 @@
-import { test } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test } from 'vitest'
 import { spawn } from 'node:child_process'
 import zlib from 'node:zlib'
 import { fileURLToPath } from 'node:url'
@@ -43,7 +42,7 @@ async function runDecoder(header: unknown, bytes: Buffer) {
 /** Runs the container entry point on an already framed request that must succeed. */
 async function runFrame(input: Buffer) {
   const { code, output: result, errors } = await spawnDecoder(input)
-  assert.equal(code, 0, errors)
+  assert.strictEqual(code, 0, errors)
   const headerEnd = result.indexOf(10)
   return {
     header: JSON.parse(result.subarray(0, headerEnd).toString('utf8')) as Record<string, unknown>,
@@ -53,8 +52,8 @@ async function runFrame(input: Buffer) {
 
 /** The single image after the header matches the size and digest the header gives it. */
 function assertOneImage(body: Buffer, image: { byte_size: number; digest: string }) {
-  assert.equal(body.length, image.byte_size)
-  assert.equal(sha256Hex(body), image.digest)
+  assert.strictEqual(body.length, image.byte_size)
+  assert.strictEqual(sha256Hex(body), image.digest)
 }
 
 async function benchPage() {
@@ -65,7 +64,7 @@ async function benchPage() {
     digest: sha256Hex(original),
     bytes: original,
   })
-  assert.equal(decoded.state, 'ready')
+  assert.strictEqual(decoded.state, 'ready')
   return { page: decoded.pages[0], originalDigest: sha256Hex(original) }
 }
 
@@ -105,7 +104,7 @@ test('the entry point frames a preview of crops on two distinct pages', async ()
     height: size.height,
     byte_size: bytes.length,
   })
-  assert.notEqual(card.length, page.bytes.length)
+  assert.notStrictEqual(card.length, page.bytes.length)
   const { header, body } = await runDecoder(
     {
       version: 'media-preview/1',
@@ -183,7 +182,7 @@ test('the entry point frames a grid and a logo match', async () => {
   )
   assertMediaLogoMatchOutputHeader(match.header)
   assert.ok(match.header.state === 'ready')
-  assert.equal(match.header.candidates[0].id, fixtures.logos[0].id)
+  assert.strictEqual(match.header.candidates[0].id, fixtures.logos[0].id)
   assertOneImage(match.body, match.header.sheet)
 })
 
@@ -204,8 +203,8 @@ test('a failed operation writes its header alone', async () => {
     page.bytes,
   )
   assertMediaGridOutputHeader(header)
-  assert.equal(header.state, 'malformed')
-  assert.equal(body.length, 0)
+  assert.strictEqual(header.state, 'malformed')
+  assert.strictEqual(body.length, 0)
 })
 
 test('a header that is not valid UTF-8 is refused, not repaired', async () => {
@@ -231,9 +230,9 @@ test('a header that is not valid UTF-8 is refused, not repaired', async () => {
   const invalid = Buffer.from(valid)
   invalid[at + 1] = 0x28
   const refused = await spawnDecoder(Buffer.concat([invalid, page.bytes]))
-  assert.notEqual(refused.code, 0)
+  assert.notStrictEqual(refused.code, 0)
   assert.match(refused.errors, /invalid_decoder_header/)
-  assert.equal(refused.output.length, 0)
+  assert.strictEqual(refused.output.length, 0)
 })
 
 test('a header starting with a byte order mark is refused', async () => {
@@ -255,8 +254,8 @@ test('a header starting with a byte order mark is refused', async () => {
     page.bytes,
   ])
   const refused = await spawnDecoder(marked)
-  assert.notEqual(refused.code, 0)
-  assert.equal(refused.output.length, 0)
+  assert.notStrictEqual(refused.code, 0)
+  assert.strictEqual(refused.output.length, 0)
 })
 
 /** Recipe /2 on the bench resistor: a quarter turn, -3.5° and every light adjustment. */
@@ -268,7 +267,7 @@ async function litRecipe() {
     digest: sha256Hex(original),
     bytes: original,
   })
-  assert.equal(decoded.state, 'ready')
+  assert.strictEqual(decoded.state, 'ready')
   const page = decoded.pages[0]
   const recipe = {
     ...recipeForCrop(
@@ -315,7 +314,7 @@ test('the entry point derives a recipe /2 crop through media-decode/1, with its 
     bytes: original,
     recipe,
   })
-  assert.equal(expected.state, 'ready')
+  assert.strictEqual(expected.state, 'ready')
   const [expectedPage] = expected.pages
   assert.deepEqual(
     expectedPage.renditions.map((rendition) => rendition.size),
@@ -326,12 +325,12 @@ test('the entry point derives a recipe /2 crop through media-decode/1, with its 
     original,
   )
   assertMediaOutputHeader(header)
-  assert.equal(header.state, 'ready')
+  assert.strictEqual(header.state, 'ready')
   assert.ok('pages' in header)
-  assert.equal(header.pages.length, 1)
+  assert.strictEqual(header.pages.length, 1)
   const [described] = header.pages
   assert.deepEqual([described.width, described.height], [2400, 1600])
-  assert.equal(described.digest, sha256Hex(expectedPage.bytes))
+  assert.strictEqual(described.digest, sha256Hex(expectedPage.bytes))
   assert.ok(body.subarray(0, described.byte_size).equals(expectedPage.bytes))
   // The crop's renditions follow it in header order, and the last one ends the body.
   assert.deepEqual(
@@ -343,11 +342,11 @@ test('the entry point derives a recipe /2 crop through media-decode/1, with its 
     const wanted: { width: number; height: number; bytes: Buffer } = expectedPage.renditions[index]
     const end: number = offset + rendition.byte_size
     assert.deepEqual([rendition.width, rendition.height], [wanted.width, wanted.height])
-    assert.equal(rendition.digest, sha256Hex(wanted.bytes))
+    assert.strictEqual(rendition.digest, sha256Hex(wanted.bytes))
     assert.ok(body.subarray(offset, end).equals(wanted.bytes))
     offset = end
   }
-  assert.equal(offset, body.length)
+  assert.strictEqual(offset, body.length)
 })
 
 test('the entry point renders a recipe /2 view through media-view/1, with no preview', async () => {
@@ -365,10 +364,10 @@ test('the entry point renders a recipe /2 view through media-view/1, with no pre
   const { header, body } = await runDecoder(input, page.bytes)
   assertMediaViewOutputHeader(header)
   assert.ok(header.state === 'ready')
-  assert.equal(header.preview, null)
-  assert.equal(header.view.digest, sha256Hex(expected.view.bytes))
-  assert.equal(header.thumb.digest, sha256Hex(expected.thumb.bytes))
-  assert.equal(body.length, header.view.byte_size + header.thumb.byte_size)
+  assert.strictEqual(header.preview, null)
+  assert.strictEqual(header.view.digest, sha256Hex(expected.view.bytes))
+  assert.strictEqual(header.thumb.digest, sha256Hex(expected.thumb.bytes))
+  assert.strictEqual(body.length, header.view.byte_size + header.thumb.byte_size)
   assert.ok(body.subarray(0, header.view.byte_size).equals(expected.view.bytes))
   assert.ok(body.subarray(header.view.byte_size).equals(expected.thumb.bytes))
 })
@@ -391,7 +390,7 @@ async function pngOfSize(size: number) {
   crc.writeUInt32BE(zlib.crc32(Buffer.concat([type, data])))
   const chunk = Buffer.concat([length, type, data, crc])
   const png = Buffer.concat([base.subarray(0, afterHeader), chunk, base.subarray(afterHeader)])
-  assert.equal(png.length, size)
+  assert.strictEqual(png.length, size)
   return png
 }
 
@@ -428,23 +427,23 @@ test('a preview frame may be 64 MiB plus 8 KiB, header and newline included, wit
   const fullPage = await pngOfSize(PAGE_BUDGET_BYTES)
   // An 8,191-byte header, its newline and a 64 MiB page: exactly the frame budget.
   const atLimit = previewFrame([fullPage], 8191)
-  assert.equal(atLimit.length, PAGE_BUDGET_BYTES + 8192)
+  assert.strictEqual(atLimit.length, PAGE_BUDGET_BYTES + 8192)
   const accepted = await runFrame(atLimit)
   assertMediaPreviewOutputHeader(accepted.header)
-  assert.equal(accepted.header.state, 'ready')
+  assert.strictEqual(accepted.header.state, 'ready')
 
   // The same page under an 8,192-byte header is one byte over the frame.
   const overFrame = await spawnDecoder(previewFrame([fullPage], 8192))
-  assert.notEqual(overFrame.code, 0)
-  assert.equal(overFrame.output.length, 0)
+  assert.notStrictEqual(overFrame.code, 0)
+  assert.strictEqual(overFrame.output.length, 0)
   assert.match(overFrame.errors, /decoder_input_limit/)
 
   // Two pages one byte over 64 MiB together are refused, though each fits and so does the frame.
   const half = PAGE_BUDGET_BYTES / 2
   const pages = [await pngOfSize(half + 1), await pngOfSize(half)]
   const overPages = await spawnDecoder(previewFrame(pages, null))
-  assert.notEqual(overPages.code, 0)
-  assert.equal(overPages.output.length, 0)
-  assert.doesNotMatch(overPages.errors, /decoder_input_limit/)
+  assert.notStrictEqual(overPages.code, 0)
+  assert.strictEqual(overPages.output.length, 0)
+  assert.notMatch(overPages.errors, /decoder_input_limit/)
   assert.match(overPages.errors, /invalid_decode_input/)
 })

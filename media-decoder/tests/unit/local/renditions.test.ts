@@ -1,5 +1,4 @@
-import { test } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test } from 'vitest'
 import sharp from 'sharp'
 import { sha256Hex } from '@invimport/test-kit'
 import {
@@ -13,7 +12,7 @@ import type { DecodeInput } from '../../../src/decoder-protocol.ts'
 /** Reads a rendition's size with sharp, independently of the server's WebP header parser. */
 async function webpSize(bytes: Buffer) {
   const metadata = await sharp(bytes).metadata()
-  assert.equal(metadata.format, 'webp')
+  assert.strictEqual(metadata.format, 'webp')
   return { width: metadata.width, height: metadata.height }
 }
 
@@ -65,8 +64,8 @@ test('rendition dimensions scale the long edge, round the short edge and never u
   assert.deepEqual(renditionDimensions(1000, 101, 'thumb'), { width: 320, height: 32 })
   assert.deepEqual(renditionDimensions(10000, 101, 'view'), { width: 2048, height: 21 })
   assert.deepEqual(renditionDimensions(10000, 1, 'thumb'), { width: 320, height: 1 })
-  assert.equal(renditionDimensions(320, 100, 'thumb'), null)
-  assert.equal(renditionDimensions(1, 1, 'thumb'), null)
+  assert.strictEqual(renditionDimensions(320, 100, 'thumb'), null)
+  assert.strictEqual(renditionDimensions(1, 1, 'thumb'), null)
   assert.deepEqual(expectedRenditionSizes(800, 600), ['thumb'])
   assert.deepEqual(expectedRenditionSizes(4032, 3024), ['thumb', 'card', 'view'])
   assert.deepEqual(expectedRenditionSizes(300, 200), [])
@@ -75,8 +74,8 @@ test('rendition dimensions scale the long edge, round the short edge and never u
 test('a photo decodes to its unchanged full page plus WebP renditions of exact dimensions', async () => {
   const bytes = await photo(1200, 900, 6)
   const result = await decode(input(bytes))
-  assert.equal(result.state, 'ready')
-  assert.equal(result.toolchain, MEDIA_TOOLCHAIN)
+  assert.strictEqual(result.state, 'ready')
+  assert.strictEqual(result.toolchain, MEDIA_TOOLCHAIN)
   const [page] = result.pages
   // EXIF orientation 6 is a quarter turn: the full page is upright and still a PNG.
   assert.deepEqual([page.width, page.height], [900, 1200])
@@ -110,13 +109,13 @@ test('a small source has no renditions', async () => {
     .png()
     .toBuffer()
   const result = await decode(input(bytes))
-  assert.equal(result.state, 'ready')
+  assert.strictEqual(result.state, 'ready')
   assert.deepEqual(result.pages[0].renditions, [])
 })
 
 test('each page of a multi-page PDF gets its own renditions', async () => {
   const result = await decode(input(pdf(3, 900, 600)))
-  assert.equal(result.state, 'ready')
+  assert.strictEqual(result.state, 'ready')
   assert.deepEqual(
     result.pages.map((page) => [page.page, page.renditions.map((item) => item.size)]),
     [
@@ -143,7 +142,7 @@ test('a documentary crop is sized from the crop output, not the source page', as
     quarter_turns: 1 as const,
   }
   const result = await decode(input(bytes, recipe))
-  assert.equal(result.state, 'ready')
+  assert.strictEqual(result.state, 'ready')
   const [page] = result.pages
   assert.deepEqual([page.width, page.height], [400, 500])
   assert.deepEqual(
@@ -155,15 +154,18 @@ test('a documentary crop is sized from the crop output, not the source page', as
 test('renditions share the total output budget and report it as a limit', async () => {
   const bytes = await photo(1200, 900)
   const [page] = (await decode(input(bytes))).pages
-  await assert.rejects(
-    rendered([page], page.bytes.length + 10),
-    (error) => error instanceof LimitError && error.message === 'total_output_limit',
+  await expect(rendered([page], page.bytes.length + 10)).rejects.toSatisfy(
+    (value) =>
+      ((error) => error instanceof LimitError && error.message === 'total_output_limit')(value) ===
+      true,
   )
 })
 
 test('an encoder failure is not a limit, so the worker records it as interrupted', async () => {
   const broken = { page: 1, width: 2000, height: 1000, bytes: Buffer.from('not an image') }
-  await assert.rejects(rendered([broken]), (error) => !(error instanceof LimitError))
+  await expect(rendered([broken])).rejects.toSatisfy(
+    (value) => ((error) => !(error instanceof LimitError))(value) === true,
+  )
 })
 
 test('a retained page is malformed only on positive evidence; other failures propagate', async () => {
@@ -184,14 +186,13 @@ test('a retained page is malformed only on positive evidence; other failures pro
     ready.renditions.map((item) => item.size),
     ['thumb', 'card'],
   )
-  assert.equal((await renderRetained(input(page, 1199))).state, 'malformed')
+  assert.strictEqual((await renderRetained(input(page, 1199))).state, 'malformed')
   const notPng = await sharp(page).jpeg().toBuffer()
-  assert.equal((await renderRetained(input(notPng))).state, 'malformed')
+  assert.strictEqual((await renderRetained(input(notPng))).state, 'malformed')
   // An unexpected inspection failure is not evidence about the bytes.
-  await assert.rejects(
+  await expect(
     renderRetained(input(page), async () => {
       throw new Error('vips_out_of_memory')
     }),
-    /vips_out_of_memory/,
-  )
+  ).rejects.toThrow(/vips_out_of_memory/)
 })

@@ -1,5 +1,4 @@
-import { test } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test } from 'vitest'
 import sharp from 'sharp'
 import { sha256Hex } from '@invimport/test-kit'
 import { createCanvas } from '@napi-rs/canvas'
@@ -122,7 +121,7 @@ interface Raster {
 
 async function rgb(bytes: Buffer, format: 'webp' | 'png'): Promise<Raster> {
   const metadata = await sharp(bytes).metadata()
-  assert.equal(metadata.format, format)
+  assert.strictEqual(metadata.format, format)
   const { data, info } = await sharp(bytes)
     .removeAlpha()
     .raw()
@@ -155,8 +154,8 @@ function assertColour(actual: Colour, expected: Colour, where: string) {
 
 async function ready(input: ViewInput) {
   const result = await renderView(input)
-  assert.equal(result.state, 'ready')
-  assert.equal(result.toolchain, MEDIA_TOOLCHAIN)
+  assert.strictEqual(result.state, 'ready')
+  assert.strictEqual(result.toolchain, MEDIA_TOOLCHAIN)
   return result
 }
 
@@ -184,7 +183,7 @@ test('a photo view cuts its region and is sized like the shared layout', async (
   assertColour(at(view, 0.25, 0.75), BLUE, 'bottom left')
   assertColour(at(view, 0.75, 0.75), YELLOW, 'bottom right')
   assertColour(at(thumb, 0.25, 0.25), RED, 'thumbnail top left')
-  assert.equal(result.preview, null)
+  assert.strictEqual(result.preview, null)
 })
 
 test('a region within one quadrant shows only that quadrant', async () => {
@@ -277,7 +276,7 @@ test('a PDF page view cuts the decoded page like a photo', async () => {
     digest: sha256Hex(onePagePdf(900, 600)),
     bytes: onePagePdf(900, 600),
   })
-  assert.equal(decoded.state, 'ready')
+  assert.strictEqual(decoded.state, 'ready')
   const [page] = decoded.pages
   assert.deepEqual([page.width, page.height], [900, 600])
   // The region straddles the blue half's right edge at x = 450.
@@ -341,7 +340,7 @@ test('the marked preview differs from the view only where the marks are', async 
 })
 
 test('a label is an amber pill with dark text drawn in the bundled font', async () => {
-  assert.equal(markFont(), MARK_FONT_FAMILY)
+  assert.strictEqual(markFont(), MARK_FONT_FAMILY)
   const page = await quadrantPage()
   const viewRecipe = recipe(
     { width: PAGE_WIDTH, height: PAGE_HEIGHT },
@@ -443,7 +442,7 @@ test('a label in a wide, short view fits its height, and a hairline view still r
   // their glyphs are drawn.
   const measure = createCanvas(1, 1).getContext('2d')
   measure.font = `40px "${markFont()}"`
-  assert.equal(measure.measureText('8').width, measure.measureText('1').width)
+  assert.strictEqual(measure.measureText('8').width, measure.measureText('1').width)
   const hairline = recipe(
     { width: PAGE_WIDTH, height: PAGE_HEIGHT },
     { region: { x: 600, y: 0, width: 4, height: 800 } },
@@ -477,7 +476,7 @@ test('empty marks still give a preview; null marks give none', async () => {
     { width: PAGE_WIDTH, height: PAGE_HEIGHT },
     { region: { x: 0, y: 0, width: 300, height: 200 } },
   )
-  assert.equal((await ready(viewInput(page, viewRecipe))).preview, null)
+  assert.strictEqual((await ready(viewInput(page, viewRecipe))).preview, null)
   assert.ok((await ready(viewInput(page, viewRecipe, []))).preview)
 })
 
@@ -510,7 +509,7 @@ test('bytes that do not match their digest are refused before rendering', async 
     { region: { x: 0, y: 0, width: 300, height: 200 } },
   )
   const input = { ...viewInput(page, viewRecipe), digest: 'b'.repeat(64) }
-  await assert.rejects(renderView(input), /invalid_decode_input/)
+  await expect(renderView(input)).rejects.toThrow(/invalid_decode_input/)
 })
 
 test('a whole-page view of a page at the page pixel limit renders, its margin included', async () => {
@@ -557,7 +556,7 @@ test('a lit recipe /2 view is its full-resolution lit crop, sized like the share
   const layout = viewLayout(lit)
   const view = await rgb(result.view.bytes, 'webp')
   assert.deepEqual([view.width, view.height], [layout.width, layout.height])
-  assert.equal(result.preview, null)
+  assert.strictEqual(result.preview, null)
 
   const crop = await renderLitCrop({ bytes: page, width: PAGE_WIDTH, height: PAGE_HEIGHT }, lit)
   assert.ok(crop.state === 'rendered')

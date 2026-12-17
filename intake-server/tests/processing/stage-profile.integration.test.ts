@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import { createHash, randomUUID } from 'node:crypto'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import { validate } from '@invimport/contracts'
@@ -95,7 +94,7 @@ describe('stage-profile', () => {
   }
 
   function stageInput(manifest: SessionInputDto): ProcessingInputV7Dto {
-    assert.equal(manifest.schema_version, 'bench-intake-input/7')
+    assert.strictEqual(manifest.schema_version, 'bench-intake-input/7')
     return manifest as ProcessingInputV7Dto
   }
 
@@ -241,14 +240,14 @@ describe('stage-profile', () => {
       instruction_digest: Buffer
     }>("SELECT * FROM processing_profile WHERE id='shared-vm-agent/4'")
     const row = profile.rows[0]
-    assert.equal(row.handler_version, 'processing/5')
-    assert.equal(row.tool_profile_version, 'native-session-stage-tools/1')
-    assert.equal(row.qualification, 'native_unverified')
+    assert.strictEqual(row.handler_version, 'processing/5')
+    assert.strictEqual(row.tool_profile_version, 'native-session-stage-tools/1')
+    assert.strictEqual(row.qualification, 'native_unverified')
     const policy = sessionProfiles['shared-vm-agent/4']
-    assert.equal(policy.instructionVersion, 'shared-vm-agent/4')
-    assert.equal(policy.toolProfileVersion, 'native-session-stage-tools/1')
-    assert.equal(row.instruction_digest.toString('hex'), policy.instructionDigest)
-    assert.equal(sha256Hex(row.instruction_bytes), policy.instructionDigest)
+    assert.strictEqual(policy.instructionVersion, 'shared-vm-agent/4')
+    assert.strictEqual(policy.toolProfileVersion, 'native-session-stage-tools/1')
+    assert.strictEqual(row.instruction_digest.toString('hex'), policy.instructionDigest)
+    assert.strictEqual(sha256Hex(row.instruction_bytes), policy.instructionDigest)
     const base = row.instruction_bytes.toString('utf8')
     assert.match(base, /Weigh facts in this order/)
     assert.match(base, /Attach pictures in figures only when seeing the item helps/)
@@ -259,7 +258,7 @@ describe('stage-profile', () => {
        WHERE profile_id='shared-vm-agent/4' AND stage=$1`,
         [stage],
       )
-      assert.equal(packs.rows[0].digest, stagePacks['shared-vm-agent/4']![stage])
+      assert.strictEqual(packs.rows[0].digest, stagePacks['shared-vm-agent/4']![stage])
     }
     assert.match(await packText(fixture, 'shared-vm-agent/4', 'examine'), /examine-identity\/1/)
     assert.match(
@@ -292,7 +291,7 @@ describe('stage-profile', () => {
     }
     // The sections both stages read are the same text.
     for (const section of ['logos', 'logo-look-alikes', 'same-part']) {
-      assert.equal(
+      assert.strictEqual(
         guides.examine.find((item) => item.section === section)!.text,
         guides.research.find((item) => item.section === section)!.text,
       )
@@ -308,40 +307,43 @@ describe('stage-profile', () => {
       )
     }
 
-    await assert.rejects(
+    await expect(
       fixture.db.pool.query(
         "UPDATE processing_stage_guide SET title='Changed' WHERE profile_id='shared-vm-agent/4'",
       ),
-    )
-    await assert.rejects(
+    ).rejects.toThrow()
+    await expect(
       fixture.db.pool.query(
         "DELETE FROM processing_stage_instructions WHERE profile_id='shared-vm-agent/4'",
       ),
-    )
+    ).rejects.toThrow()
     // Earlier profiles keep their rows.
     const earlier = await fixture.db.pool.query<{ digest: string }>(
       "SELECT encode(instruction_digest,'hex') AS digest FROM processing_profile WHERE id='shared-vm-agent/3'",
     )
-    assert.equal(earlier.rows[0].digest, sessionProfiles['shared-vm-agent/3'].instructionDigest)
+    assert.strictEqual(
+      earlier.rows[0].digest,
+      sessionProfiles['shared-vm-agent/3'].instructionDigest,
+    )
   })
 
   test('a /4 session seals its stage pack under the switch, and the claim checks it', async (t) => {
     const batch = await formedBatch(t, { stageInputs: true, profileId: 'shared-vm-agent/4' })
     const { fixture, leadAttempt } = batch
     const lead = stageInput((await sealedInput(fixture, leadAttempt)).manifest)
-    assert.equal(lead.profile_id, 'shared-vm-agent/4')
-    assert.equal(lead.instruction_version, 'shared-vm-agent/4')
-    assert.equal(lead.tool_profile_version, 'native-session-stage-tools/1')
-    assert.equal(lead.stage_instructions_sha256, stagePacks['shared-vm-agent/4']!.examine)
+    assert.strictEqual(lead.profile_id, 'shared-vm-agent/4')
+    assert.strictEqual(lead.instruction_version, 'shared-vm-agent/4')
+    assert.strictEqual(lead.tool_profile_version, 'native-session-stage-tools/1')
+    assert.strictEqual(lead.stage_instructions_sha256, stagePacks['shared-vm-agent/4']!.examine)
 
     const seen: { instructions: string; tools: string[] }[] = []
     const deps = { ...batch.deps, drivers: { 'shared-vm-agent/4': recording(seen) } }
     const { row: research } = await successorOf(batch, 'led 0603 red', 'research')
     const sealed = stageInput((await sealedInput(fixture, research.attempt_id)).manifest)
-    assert.equal(sealed.stage_instructions_sha256, stagePacks['shared-vm-agent/4']!.research)
+    assert.strictEqual(sealed.stage_instructions_sha256, stagePacks['shared-vm-agent/4']!.research)
     await runSessionTurn(deps, research.attempt_id, new AbortController().signal)
     const base = await profileText(fixture, 'shared-vm-agent/4')
-    assert.equal(
+    assert.strictEqual(
       seen[0].instructions,
       `${base}\n\n${await packText(fixture, 'shared-vm-agent/4', 'research')}`,
     )
@@ -367,10 +369,9 @@ describe('stage-profile', () => {
     await fixture.db.pool.query(
       'ALTER TABLE processing_input ENABLE TRIGGER processing_input_immutable',
     )
-    await assert.rejects(
+    await expect(
       runSessionTurn(batch.deps, images.attempt_id, new AbortController().signal),
-      /agent_input_invalid/,
-    )
+    ).rejects.toThrow(/agent_input_invalid/)
   })
 
   test('the VM stage profile seals /7 independently of the synthetic route and refuses a /6 attempt', async (t) => {
@@ -393,7 +394,7 @@ describe('stage-profile', () => {
           capture.batch.id,
         ])
       ).rowCount
-    await assert.rejects(
+    await expect(
       transaction(fixture.writer.pool, async (client) => {
         const snapshot = (await captureInTransaction(client, fixture.config, capture.batch.id))
           .snapshot
@@ -407,14 +408,13 @@ describe('stage-profile', () => {
           media,
         )
       }),
-      /unsupported_processing_profile/,
-    )
-    assert.equal(fixture.config.syntheticRoute, 'bridge')
+    ).rejects.toThrow(/unsupported_processing_profile/)
+    assert.strictEqual(fixture.config.syntheticRoute, 'bridge')
     const created = await triggerExamine(fixture.writer.pool, fixture.config, {
       quietMs: 0,
     })
-    assert.equal(created.created.length, 1)
-    assert.equal(await jobs(), 1)
+    assert.strictEqual(created.created.length, 1)
+    assert.strictEqual(await jobs(), 1)
   })
 
   test('a /4 opening leaves the sealed rules to its packs; synthetic /7 keeps them', async (t) => {
@@ -429,7 +429,7 @@ describe('stage-profile', () => {
     const stageLead = (await sealedInput(stage.fixture, stage.leadAttempt)).manifest
     const stageOpening = openingText(stageLead, 0, false, stage.leadAttempt)
     for (const rule of sealedRules) {
-      assert.equal(stageOpening.includes(rule), false, rule)
+      assert.strictEqual(stageOpening.includes(rule), false, rule)
     }
     for (const line of kept) {
       assert.ok(stageOpening.includes(line), line)
@@ -439,7 +439,7 @@ describe('stage-profile', () => {
       const { row } = await successorOf(stage, 'led 0603 red', stageName)
       const lot = (await sealedInput(stage.fixture, row.attempt_id)).manifest
       const opening = openingText(lot, 0, false, row.attempt_id)
-      assert.equal(opening.includes('publish proposals with propose'), false, stageName)
+      assert.strictEqual(opening.includes('publish proposals with propose'), false, stageName)
       assert.ok(opening.includes('Your brief is in brief'), stageName)
     }
     const syntheticLead = (await sealedInput(synthetic.fixture, synthetic.leadAttempt)).manifest
@@ -469,7 +469,7 @@ describe('stage-profile', () => {
       assert.ok((await toolNames(imager)).includes('read_guide'))
 
       const listed = await call(lead, 'read_guide', {})
-      assert.equal(listed.ok, true)
+      assert.strictEqual(listed.ok, true)
       assert.deepEqual(
         listed.sections!.map((item) => item.section),
         EXAMINE_GUIDE,
@@ -477,7 +477,7 @@ describe('stage-profile', () => {
       assert.ok(listed.sections!.every((item) => item.title.length > 0))
 
       const lookAlikes = await call(lead, 'read_guide', { section: 'logo-look-alikes' })
-      assert.equal(
+      assert.strictEqual(
         lookAlikes.section!.text,
         examineGuide.find((item) => item.section === 'logo-look-alikes')!.text,
       )
@@ -485,14 +485,14 @@ describe('stage-profile', () => {
       // Two Research sessions of the profile read the same text, and it is Examine's too.
       const first = await call(researcher, 'read_guide', { section: 'logo-look-alikes' })
       const second = await call(peer, 'read_guide', { section: 'logo-look-alikes' })
-      assert.equal(first.section!.text, lookAlikes.section!.text)
-      assert.equal(second.section!.text, first.section!.text)
+      assert.strictEqual(first.section!.text, lookAlikes.section!.text)
+      assert.strictEqual(second.section!.text, first.section!.text)
 
       // A section of another stage's guide, or none at all, is a correctable refusal.
       const crop = await call(lead, 'read_guide', { section: 'framing' })
-      assert.equal(crop.ok, false)
-      assert.equal(crop.error, 'validation_failed')
-      assert.equal((await call(imager, 'read_guide', { section: 'framing' })).ok, true)
+      assert.strictEqual(crop.ok, false)
+      assert.strictEqual(crop.error, 'validation_failed')
+      assert.strictEqual((await call(imager, 'read_guide', { section: 'framing' })).ok, true)
 
       // A section added after the profile was sealed stops the guide being served at all.
       await fixture.db.pool.query(
@@ -502,10 +502,10 @@ describe('stage-profile', () => {
       )
       for (const args of [{}, { section: 'extra' }, { section: 'logos' }]) {
         const refused = await call(lead, 'read_guide', args)
-        assert.equal(refused.ok, false)
-        assert.equal(refused.error, 'tool_failed')
+        assert.strictEqual(refused.ok, false)
+        assert.strictEqual(refused.error, 'tool_failed')
       }
-      assert.equal((await call(researcher, 'read_guide', { section: 'logos' })).ok, true)
+      assert.strictEqual((await call(researcher, 'read_guide', { section: 'logos' })).ok, true)
     })
   })
 
@@ -515,8 +515,8 @@ describe('stage-profile', () => {
     const token = await running(legacy.fixture, row.attempt_id)
     await withClients(async (open) => {
       const names = await toolNames(await open(legacy.deps.toolUrl, token))
-      assert.equal(names.includes('read_guide'), false)
-      assert.equal(names.includes('read_vocabulary'), false)
+      assert.strictEqual(names.includes('read_guide'), false)
+      assert.strictEqual(names.includes('read_vocabulary'), false)
     })
   })
 
@@ -531,19 +531,19 @@ describe('stage-profile', () => {
     const leadToken = await running(fixture, leadAttempt)
     await withClients(async (open) => {
       const researcher = await open(deps.toolUrl, researchToken)
-      assert.equal(
+      assert.strictEqual(
         (await toolNames(await open(deps.toolUrl, imagesToken))).includes('read_vocabulary'),
         false,
       )
-      assert.equal(
+      assert.strictEqual(
         (await toolNames(await open(deps.toolUrl, leadToken))).includes('read_vocabulary'),
         false,
       )
 
       const all = await call(researcher, 'read_vocabulary', {})
-      assert.equal(all.ok, true)
-      assert.equal(all.vocabulary!.total, 4)
-      assert.equal(all.vocabulary!.next_page_token, undefined)
+      assert.strictEqual(all.ok, true)
+      assert.strictEqual(all.vocabulary!.total, 4)
+      assert.strictEqual(all.vocabulary!.next_page_token, undefined)
       const category = all.vocabulary!.entries.find(
         (entry) => entry.reference.model === 'category',
       )!
@@ -553,8 +553,8 @@ describe('stage-profile', () => {
         model: 'category',
         pk: '12',
       })
-      assert.equal(category.label, 'Diodes')
-      assert.equal(
+      assert.strictEqual(category.label, 'Diodes')
+      assert.strictEqual(
         all.vocabulary!.entries.some((entry) => (entry.reference.model as string) === 'part'),
         false,
       )
@@ -588,26 +588,26 @@ describe('stage-profile', () => {
         })),
       )
       const first = await call(researcher, 'read_vocabulary', { kind: 'category' })
-      assert.equal(first.vocabulary!.total, 61)
-      assert.equal(first.vocabulary!.entries.length, 50)
+      assert.strictEqual(first.vocabulary!.total, 61)
+      assert.strictEqual(first.vocabulary!.entries.length, 50)
       const token = first.vocabulary!.next_page_token!
       assert.ok(token)
       const second = await call(researcher, 'read_vocabulary', {
         kind: 'category',
         page_token: token,
       })
-      assert.equal(second.vocabulary!.entries.length, 11)
-      assert.equal(second.vocabulary!.next_page_token, undefined)
+      assert.strictEqual(second.vocabulary!.entries.length, 11)
+      assert.strictEqual(second.vocabulary!.next_page_token, undefined)
       const labels = [...first.vocabulary!.entries, ...second.vocabulary!.entries].map(
         (entry) => entry.label,
       )
-      assert.equal(new Set(labels).size, 61)
+      assert.strictEqual(new Set(labels).size, 61)
       const mismatched = await call(researcher, 'read_vocabulary', {
         kind: 'company',
         page_token: token,
       })
-      assert.equal(mismatched.ok, false)
-      assert.equal(mismatched.error, 'validation_failed')
+      assert.strictEqual(mismatched.ok, false)
+      assert.strictEqual(mismatched.error, 'validation_failed')
 
       // A record that sorts before the page boundary, added between pages, makes the token stale
       // rather than repeat or skip an entry.
@@ -618,8 +618,8 @@ describe('stage-profile', () => {
         kind: 'category',
         page_token: token,
       })
-      assert.equal(stale.ok, false)
-      assert.equal(stale.error, 'stale')
+      assert.strictEqual(stale.ok, false)
+      assert.strictEqual(stale.error, 'stale')
     })
   })
 
@@ -661,16 +661,16 @@ describe('stage-profile', () => {
         )
       }
       // A search is literal text, not a pattern.
-      assert.equal(
+      assert.strictEqual(
         (await call(researcher, 'read_vocabulary', { search: '.*' })).vocabulary!.total,
         0,
       )
       const plugs = await call(researcher, 'read_vocabulary', { search })
-      assert.equal(plugs.vocabulary!.total, 51)
+      assert.strictEqual(plugs.vocabulary!.total, 51)
       const next = plugs.vocabulary!.next_page_token!
       const rest = await call(researcher, 'read_vocabulary', { search, page_token: next })
-      assert.equal(rest.ok, true)
-      assert.equal(rest.vocabulary!.entries.length, 1)
+      assert.strictEqual(rest.ok, true)
+      assert.strictEqual(rest.vocabulary!.entries.length, 1)
       // Another spelling of the same cursor, with its keys reordered, is not a token the tool issued.
       const cursor = JSON.parse(Buffer.from(next, 'base64url').toString('utf8')) as Record<
         string,
@@ -681,16 +681,16 @@ describe('stage-profile', () => {
         'utf8',
       ).toString('base64url')
       const respelled = await call(researcher, 'read_vocabulary', { search, page_token: reordered })
-      assert.equal(respelled.ok, false)
-      assert.equal(respelled.error, 'validation_failed')
+      assert.strictEqual(respelled.ok, false)
+      assert.strictEqual(respelled.error, 'validation_failed')
       // An offset the tool didn't issue, inside the list or past it, is refused, not served.
       for (const offset of [1, 100]) {
         const forged = await call(researcher, 'read_vocabulary', {
           search,
           page_token: withOffset(next, offset),
         })
-        assert.equal(forged.ok, false, String(offset))
-        assert.equal(forged.error, 'validation_failed', String(offset))
+        assert.strictEqual(forged.ok, false, String(offset))
+        assert.strictEqual(forged.error, 'validation_failed', String(offset))
       }
     })
   })
@@ -716,7 +716,10 @@ describe('stage-profile', () => {
     const { row: research } = await successorOf(batch, 'led 0603 red', 'research')
     const { row: images } = await successorOf(batch, 'led 0603 red', 'images')
     const sealed = stageInput((await sealedInput(fixture, research.attempt_id)).manifest)
-    assert.equal(sealed.brief.sections.find((section) => section.name === 'vocabulary')!.count, 4)
+    assert.strictEqual(
+      sealed.brief.sections.find((section) => section.name === 'vocabulary')!.count,
+      4,
+    )
     assert.deepEqual(labels(await sealedEntries(research.attempt_id)), [
       'Diodes',
       'Diodes Incorporated',
@@ -736,6 +739,9 @@ describe('stage-profile', () => {
       return assembleBrief(client, fixture.config, capture.snapshot, briefScope(sealed))
     })
     assert.ok(labels(current.entries).includes('Rectifiers'))
-    assert.equal(labels(await sealedEntries(research.attempt_id)).includes('Rectifiers'), false)
+    assert.strictEqual(
+      labels(await sealedEntries(research.attempt_id)).includes('Rectifiers'),
+      false,
+    )
   })
 })

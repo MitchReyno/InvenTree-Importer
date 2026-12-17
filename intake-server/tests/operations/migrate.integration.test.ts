@@ -1,7 +1,6 @@
-import assert from 'node:assert/strict'
 import { randomInt, randomUUID } from 'node:crypto'
 import { readdir } from 'node:fs/promises'
-import { test, type TestContext, describe } from 'vitest'
+import { assert, expect, test, type TestContext, describe } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
 import type { Pool } from 'pg'
 import { migrate } from '#/operations/migrate.service.ts'
@@ -55,7 +54,7 @@ describe('migrate', () => {
       await migrationFiles(),
     )
     // Separately migrated databases get new table OIDs; clones copy the template's.
-    assert.equal(
+    assert.strictEqual(
       await tableOid(first.pool, 'capture_batch'),
       await tableOid(second.pool, 'capture_batch'),
     )
@@ -74,13 +73,12 @@ describe('migrate', () => {
 
     const firstIds = await storeId(first.pool)
     const secondIds = await storeId(second.pool)
-    assert.equal(firstIds.length, 1)
-    assert.equal(secondIds.length, 1)
-    assert.notEqual(firstIds[0], secondIds[0])
-    await assert.rejects(
+    assert.strictEqual(firstIds.length, 1)
+    assert.strictEqual(secondIds.length, 1)
+    assert.notStrictEqual(firstIds[0], secondIds[0])
+    await expect(
       first.pool.query('UPDATE media_store_identity SET store_id = gen_random_uuid()'),
-      { code: '23000', message: 'immutable_authority' },
-    )
+    ).rejects.toMatchObject({ code: '23000', message: 'immutable_authority' })
     assert.deepEqual(await storeId(first.pool), firstIds)
   })
 
@@ -96,12 +94,12 @@ describe('migrate', () => {
     const staging = new RegExp(STALE_ALLOCATION_POLICY.stagingPattern)
     const hex = '0123456789abcdef0123456789abcdef'
 
-    assert.equal(testDatabase.test(`intake_test_${hex}`), true)
-    assert.equal(template.test(`intake_template_${hex}`), true)
-    assert.equal(staging.test(`intake_template_${hex}_b0123abcd`), true)
+    assert.strictEqual(testDatabase.test(`intake_test_${hex}`), true)
+    assert.strictEqual(template.test(`intake_template_${hex}`), true)
+    assert.strictEqual(staging.test(`intake_template_${hex}_b0123abcd`), true)
     for (const kept of [`intake_restore_${hex}`, `intake_dev_${hex}`, 'intake_dev', 'inventree']) {
       const swept = testDatabase.test(kept) || template.test(kept) || staging.test(kept)
-      assert.equal(swept, false, kept)
+      assert.strictEqual(swept, false, kept)
     }
     assert.ok(STALE_ALLOCATION_POLICY.testDatabaseHours >= 72)
   })
@@ -246,7 +244,7 @@ describe('migrate', () => {
 
       assert.deepEqual(sweep, { dropped: [invalid], failures: [], templatesSkipped: false })
       const remaining = await admin.query('SELECT 1 FROM pg_database WHERE datname = $1', [young])
-      assert.equal(remaining.rowCount, 1)
+      assert.strictEqual(remaining.rowCount, 1)
     } finally {
       await cleanup.run()
     }
@@ -267,7 +265,7 @@ describe('migrate', () => {
       await withAdvisoryLock(sweeper, String(lock), async (session) => {
         const backend = await session.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')
         sessionPid = backend.rows[0].pid
-        await assert.rejects(session.query('SELECT 1/0'), { code: '22012' })
+        await expect(session.query('SELECT 1/0')).rejects.toMatchObject({ code: '22012' })
         const holders = await observer.query<{ pid: number }>(
           `
           SELECT pid FROM pg_locks
@@ -312,7 +310,7 @@ describe('migrate', () => {
 
       assert.deepEqual(sweep, { dropped: [old], failures: [], templatesSkipped: false })
       const remaining = await admin.query('SELECT 1 FROM pg_database WHERE datname=$1', [current])
-      assert.equal(remaining.rowCount, 1)
+      assert.strictEqual(remaining.rowCount, 1)
     } finally {
       await cleanup.run()
     }
@@ -357,7 +355,7 @@ describe('migrate', () => {
 
       assert.deepEqual(sweep, { dropped: [testDatabase], failures: [], templatesSkipped: true })
       const kept = await admin.query('SELECT 1 FROM pg_database WHERE datname=$1', [template])
-      assert.equal(kept.rowCount, 1)
+      assert.strictEqual(kept.rowCount, 1)
       assert.deepEqual(disconnects, [])
     } finally {
       await cleanup.run()

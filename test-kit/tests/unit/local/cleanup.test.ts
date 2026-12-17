@@ -1,5 +1,4 @@
-import assert from 'node:assert/strict'
-import { describe, test } from 'vitest'
+import { assert, expect, describe, test } from 'vitest'
 
 import {
   cleanupScope,
@@ -24,7 +23,7 @@ describe('cleanupScope', () => {
       return 7
     })
 
-    assert.equal(result, 7)
+    assert.strictEqual(result, 7)
     assert.deepEqual(order, ['work', 'first', 'second'])
   })
 
@@ -36,7 +35,7 @@ describe('cleanupScope', () => {
       throw new Error('work failed')
     })
 
-    await assert.rejects(work, /work failed/)
+    await expect(work).rejects.toThrow(/work failed/)
     assert.deepEqual(order, ['cleaned'])
   })
 
@@ -50,7 +49,7 @@ describe('cleanupScope', () => {
       t.after(() => order.push('never'))
     })
 
-    await assert.rejects(work, /cleanup failed/)
+    await expect(work).rejects.toThrow(/cleanup failed/)
     assert.deepEqual(order, [])
   })
 
@@ -65,12 +64,15 @@ describe('cleanupScope', () => {
       throw workFailure
     })
 
-    await assert.rejects(work, (error: unknown) => {
-      assert.ok(error instanceof AggregateError)
-      assert.deepEqual(error.errors, [workFailure, cleanupFailure])
-      assert.equal(error.cause, workFailure)
-      return true
-    })
+    await expect(work).rejects.toSatisfy(
+      (value) =>
+        ((error: unknown) => {
+          assert.ok(error instanceof AggregateError)
+          assert.deepEqual(error.errors, [workFailure, cleanupFailure])
+          assert.strictEqual(error.cause, workFailure)
+          return true
+        })(value) === true,
+    )
   })
 
   test('each scope runs only its own cleanup, an inner one first', async () => {
@@ -98,7 +100,7 @@ describe('cleanupScope', () => {
       order.push('second ran')
     })
 
-    assert.equal(first, 'done')
+    assert.strictEqual(first, 'done')
     assert.deepEqual(order, ['first cleaned', 'second ran'])
   })
 
@@ -111,12 +113,15 @@ describe('cleanupScope', () => {
       throw failure
     })
 
-    await assert.rejects(step, (error: unknown) => {
-      assert.ok(error instanceof Error)
-      assert.equal(error.message, 'test_step_failed: the refusal')
-      assert.equal(error.cause, failure)
-      return true
-    })
+    await expect(step).rejects.toSatisfy(
+      (value) =>
+        ((error: unknown) => {
+          assert.ok(error instanceof Error)
+          assert.strictEqual(error.message, 'test_step_failed: the refusal')
+          assert.strictEqual(error.cause, failure)
+          return true
+        })(value) === true,
+    )
     assert.deepEqual(order, ['cleaned'])
   })
 
@@ -169,10 +174,7 @@ describe('cleanupScope', () => {
     }
 
     assert.deepEqual(order, ['the step'])
-    await assert.rejects(
-      cleanupScope(async () => {}, {}),
-      /test_cleanup_context/,
-    )
+    await expect(cleanupScope(async () => {}, {})).rejects.toThrow(/test_cleanup_context/)
   })
 })
 
@@ -259,7 +261,7 @@ describe('a scope whose test ends before its step does', () => {
 
       // Answered before the hook arrived or after it finished, never between.
       assert.notDeepEqual(order, ['late started', 'end answered', 'late done'], `depth ${depth}`)
-      assert.equal(order.length, 3, `depth ${depth}`)
+      assert.strictEqual(order.length, 3, `depth ${depth}`)
     }
   })
 

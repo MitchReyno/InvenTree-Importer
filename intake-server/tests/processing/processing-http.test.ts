@@ -1,7 +1,6 @@
-import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
-import { test, describe } from 'vitest'
+import { assert, expect, test, describe } from 'vitest'
 import {
   ProcessingFixtureHttpError,
   requestProcessingFixtureJson,
@@ -22,26 +21,27 @@ describe('processing-http', () => {
     const address = server.address()
     assert.ok(address && typeof address !== 'string')
     try {
-      await assert.rejects(
-        () =>
-          requestProcessingFixtureJson(`http://127.0.0.1:${address.port}`, '/batches', {
-            method: 'POST',
-            headers: { ...clientLevel, 'x-intake-csrf': 'fixture-private-token' },
-            body: 'fixture-private-note',
-          }),
-        (error: unknown) => {
-          assert.ok(error instanceof ProcessingFixtureHttpError)
-          assert.equal(error.phase, 'request')
-          assert.equal(error.method, 'POST')
-          assert.equal(error.path, '/batches')
-          assert.ok(error.cause instanceof TypeError)
-          assert.equal(error.message.includes('fixture-private-token'), false)
-          assert.equal(error.message.includes('fixture-private-note'), false)
-          assert.equal(error.message.includes('127.0.0.1'), false)
-          return true
-        },
+      await expect(() =>
+        requestProcessingFixtureJson(`http://127.0.0.1:${address.port}`, '/batches', {
+          method: 'POST',
+          headers: { ...clientLevel, 'x-intake-csrf': 'fixture-private-token' },
+          body: 'fixture-private-note',
+        }),
+      ).rejects.toSatisfy(
+        (value) =>
+          ((error: unknown) => {
+            assert.ok(error instanceof ProcessingFixtureHttpError)
+            assert.strictEqual(error.phase, 'request')
+            assert.strictEqual(error.method, 'POST')
+            assert.strictEqual(error.path, '/batches')
+            assert.ok(error.cause instanceof TypeError)
+            assert.strictEqual(error.message.includes('fixture-private-token'), false)
+            assert.strictEqual(error.message.includes('fixture-private-note'), false)
+            assert.strictEqual(error.message.includes('127.0.0.1'), false)
+            return true
+          })(value) === true,
       )
-      assert.equal(posts, 1)
+      assert.strictEqual(posts, 1)
     } finally {
       server.closeAllConnections()
       await new Promise<void>((resolve, reject) =>
@@ -69,25 +69,26 @@ describe('processing-http', () => {
     const address = server.address()
     assert.ok(address && typeof address !== 'string')
     try {
-      await assert.rejects(
-        () =>
-          requestProcessingFixtureJson(
-            `http://127.0.0.1:${address.port}`,
-            '/processing',
-            { method: 'POST' },
-            1000,
-          ),
-        (error: unknown) => {
-          assert.ok(error instanceof ProcessingFixtureHttpError)
-          assert.equal(error.phase, 'response_body')
-          assert.ok(error.cause instanceof Error)
-          assert.ok(['AbortError', 'TimeoutError'].includes(error.cause.name))
-          return true
-        },
+      await expect(() =>
+        requestProcessingFixtureJson(
+          `http://127.0.0.1:${address.port}`,
+          '/processing',
+          { method: 'POST' },
+          1000,
+        ),
+      ).rejects.toSatisfy(
+        (value) =>
+          ((error: unknown) => {
+            assert.ok(error instanceof ProcessingFixtureHttpError)
+            assert.strictEqual(error.phase, 'response_body')
+            assert.ok(error.cause instanceof Error)
+            assert.ok(['AbortError', 'TimeoutError'].includes(error.cause.name))
+            return true
+          })(value) === true,
       )
       await disconnected
       await new Promise<void>((resolve) => setImmediate(resolve))
-      assert.equal(posts, 1)
+      assert.strictEqual(posts, 1)
     } finally {
       server.closeAllConnections()
       await new Promise<void>((resolve, reject) =>
@@ -116,7 +117,7 @@ describe('processing-http', () => {
         { method: 'POST' },
       )
       assert.deepEqual(result, { status: 409, value: { code: 'fixture_conflict' } })
-      assert.equal(posts, 1)
+      assert.strictEqual(posts, 1)
     } finally {
       server.closeAllConnections()
       await new Promise<void>((resolve, reject) =>
