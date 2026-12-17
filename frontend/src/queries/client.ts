@@ -7,7 +7,7 @@ declare module '@tanstack/react-query' {
        * False for a read whose request has a server-side effect, such as a provider check: live
        * reconciliation and foreground recovery never start it, and only its owner refreshes it.
        * `'agent-settings'` for a read of that kind that follows the agent settings: besides its
-       * owner, only a frame saying they changed, or a new connection, refreshes it.
+       * owner, only a frame saying they changed, or a `ready`, refreshes it.
        */
       liveReconcile?: false | 'agent-settings'
     }

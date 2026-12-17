@@ -1,11 +1,12 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeAll, describe, expect, test } from 'vitest'
 import { LIVE_PROTOCOL, type AgentReadinessDto } from '@invimport/contracts'
-import { liveReady } from '@invimport/contracts/testing'
+import { liveChanged, liveReady } from '@invimport/contracts/testing'
 import App from './App'
 import {
   appServer,
   batchId,
+  editedRead,
   FakeSocket,
   fakeSockets,
   fixture,
@@ -83,23 +84,8 @@ describe('the agent readiness strip in the app shell', () => {
     },
   )
 
-  test('shows no strip when readiness can’t be read, or when agents can run', async () => {
-    const server = appServer().on('GET /api/v1/agents/readiness', () =>
-      fail(503, 'unavailable', 'wait'),
-    )
-    await open('batches')
-    await waitFor(() =>
-      expect(
-        server.intake.requests.some((request) => request.path === '/api/v1/agents/readiness'),
-      ).toBe(true),
-    )
-
-    expect(screen.queryByText(/can’t run agents|No provider can run agents/)).toBeNull()
-  })
-
-  test('a save in another tab clears the strip when its frame arrives, before the next poll', async () => {
-    let answer: AgentReadinessDto = noProvider
-    const server = appServer().on('GET /api/v1/agents/readiness', () => answer)
+  /** Opens the batch with the no-provider warning showing and the live socket connected. */
+  async function openWithWarning(server: ReturnType<typeof appServer>) {
     await open('batch')
     await stripText(/No provider can run agents\./)
 
@@ -110,15 +96,55 @@ describe('the agent readiness strip in the app shell', () => {
     const beforeReady = reads()
     socket.open()
     socket.receive(liveReady([fixture], { history_id: server.history }))
-    // Connecting reads everything again; that read still finds no provider.
+    // Connecting reads readiness again; that read still finds no provider.
     await waitFor(() => expect(reads()).toBeGreaterThan(beforeReady))
     await stripText(/No provider can run agents\./)
-    const beforeFrame = reads()
+    return { socket, reads }
+  }
+
+  test('a readiness read the server fails takes the strip away', async () => {
+    let failing = false
+    // The intake error handler's answer to an unexpected failure (`api/server.ts`).
+    const server = appServer().on('GET /api/v1/agents/readiness', () =>
+      failing ? fail(500, 'internal_error', 'none') : noProvider,
+    )
+    const { socket, reads } = await openWithWarning(server)
+    const before = reads()
+
+    failing = true
+    socket.receive({ type: 'agent_settings', protocol: LIVE_PROTOCOL, revision: '2' })
+
+    await waitFor(() => expect(reads()).toBe(before + 1))
+    await waitFor(() => expect(screen.queryByText(/No provider can run agents/)).toBeNull())
+  })
+
+  test('a save in another tab clears the strip when its frame arrives, before the next poll', async () => {
+    let answer: AgentReadinessDto = noProvider
+    const server = appServer().on('GET /api/v1/agents/readiness', () => answer)
+    const { socket, reads } = await openWithWarning(server)
+    const before = reads()
 
     answer = { state: 'ready' }
     socket.receive({ type: 'agent_settings', protocol: LIVE_PROTOCOL, revision: '2' })
 
-    await waitFor(() => expect(reads()).toBe(beforeFrame + 1))
+    await waitFor(() => expect(reads()).toBe(before + 1))
     await waitFor(() => expect(screen.queryByText(/No provider can run agents/)).toBeNull())
+  })
+
+  test('a batch’s own update starts no readiness read', async () => {
+    const server = appServer().on('GET /api/v1/agents/readiness', () => noProvider)
+    const { socket, reads } = await openWithWarning(server)
+    const before = reads()
+
+    const otherReads = () => server.intake.requests.length - reads()
+
+    const otherBefore = otherReads()
+
+    // Another client edits the batch.
+    server.batch = editedRead(server.batch, (read) => ({ ...read, title: 'Edited elsewhere' }))
+    socket.receive(liveChanged(server.batch, ['capture']))
+
+    await waitFor(() => expect(otherReads()).toBeGreaterThan(otherBefore))
+    expect(reads()).toBe(before)
   })
 })

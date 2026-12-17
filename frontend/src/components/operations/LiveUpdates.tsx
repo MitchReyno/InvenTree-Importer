@@ -164,7 +164,7 @@ export function LiveUpdates({ csrfToken, refreshBootstrap, children, showStatus 
       }
     }
 
-    // The agent settings changed, or frames about them may have been missed: a read that follows
+    // The agent settings changed, or a `ready` stands in for a frame saying so: a read that follows
     // them is dropped at once if it is out, so its earlier answer is never shown, and read again.
     const refreshSettingsReads = () => {
       for (const query of queryClient

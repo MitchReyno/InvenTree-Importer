@@ -3336,6 +3336,15 @@ Two findings called blocking and two not blocking.
 - A tab in the background: polling pauses there and `refetchOnWindowFocus` is off, so on return the next poll is up to a minute away. A save made meanwhile still reaches the tab as a frame while its socket is up, and as `ready` after a reconnect. The earlier note that the read "runs again on focus" was wrong and is corrected.
 - I left a stray empty file outside the repository through a typo in a command, and removed it.
 
+## 2026-12-18 — PR-E: review round 3 (GPT-6.2 Sol, 79d65fc1b)
+
+One finding called blocking, one not blocking.
+
+- **A `ready` on an open socket also re-reads readiness.** The server sends `ready` again when a batch joins or leaves the subscription, so creating a batch cancels and restarts the readiness read. The reviewer's failure: on a VM with a refused API key, if the cancelled request is still holding the worker's one command for that provider, the new read gets no key status, answers `ready`, and the strip is hidden until the next read. **Decision: not blocking, and not changed.** The client has to read on every `ready`: on a pass that sends `ready` the server sends no `agent_settings` frame even when the revision changed (`intake-server/src/live/routes.ts`, "A `ready` already makes the browser read everything again"), so a `ready` may be the only word of another tab's save. The failure itself is the worker contention of #1028, reached the same way by two tabs polling together; it needs a VM, a refused key and two reads overlapping, and the next read within a minute corrects it. Reading only on a connection's first `ready` would need the server to send the settings frame on a replacement pass too. Recorded on #1028 as the follow-up. The docs said a batch's live updates never start a readiness read; they now say a batch's `changed` frames don't and every `ready` does.
+- **Not blocking — the failed-read feature test used an answer the server does not send, and could pass with the read still out.** It now uses the error handler's `500 internal_error`, starts from a visible warning, and waits for the failed read before checking the strip has gone. A control test shows a batch's own update starts no readiness read while its other reads run.
+
+**Impact check.** Tests and docs only since round 2; no source file changed. The three feature tests share one helper that waits for the read a connection starts, so none can pass on that read alone.
+
 ## Open items
 
 - \#1008 — a status stamped above the settings on screen is shown beside them (two tabs). Medium.
