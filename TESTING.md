@@ -37,7 +37,7 @@ Each package file says how the kind shows in a path or a file name.
 
 ## What a change ships
 
-Status: the **Lint / Test obligations** job reports the test-file rules and [the core flows](#core-flows), and fails nothing yet: it runs `pnpm test:obligations --report-only`. Run locally without that flag, the command exits 1 on a violation. The **Coverage** job reports [the written-lines rule](#written-lines-are-covered) on a pull request and fails nothing on it either.
+Status: the **Lint / Test obligations** job checks the test-file rules and [the core flows](#core-flows), fails on a violation and is a required check. It runs `pnpm test:obligations` on every pull request, drafts included, whatever the change touches, and on every push to `main`. Its summary lists each violation with the file and what to add. Run `pnpm test:obligations` locally for the same result; `--report-only` prints it and exits 0. The **Coverage** job reports [the written-lines rule](#written-lines-are-covered) on a pull request and fails nothing on it either.
 
 **Every source file with logic has a unit test beside it.** A source file is a `.ts` or `.tsx` file under a package's `src`, other than tests, declaration files, the frontend's `src/test/`, `src/test-setup.ts` and generated code. Coverage counts the same files: `tooling/test-obligations/inventory.cjs` is the one list. The four Node packages' coverage configs import it. The frontend's config repeats its globs, because the image that builds the UI holds no `tooling/`, and a tooling test fails when the two differ, so change both together.
 

@@ -2122,7 +2122,7 @@ test('the report lists files under 80 percent of lines or 70 percent of branches
 
 // ----- the job -----
 
-test('the reporting job has no condition, reads the first parent and fails nothing', () => {
+test('the job has no condition, reads the first parent and fails on a violation', () => {
   const workflow = readFileSync(join(root, '.github/workflows/lint.yml'), 'utf8')
   const start = workflow.indexOf('\n  obligations:\n')
   assert.notEqual(start, -1)
@@ -2134,8 +2134,10 @@ test('the reporting job has no condition, reads the first parent and fails nothi
   assert.match(job, /fetch-depth: 2\n/)
   assert.match(
     job,
-    /run: pnpm test:obligations --report-only --comparison first-parent --summary-file "\$GITHUB_STEP_SUMMARY"\n/,
+    /run: pnpm test:obligations --comparison first-parent --summary-file "\$GITHUB_STEP_SUMMARY"\n/,
   )
+  // Nothing in the job may swallow the checker's exit code.
+  assert.doesNotMatch(job, /--report-only|continue-on-error|\|\| true/)
   const manifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
   assert.equal(manifest.scripts['test:obligations'], 'node tooling/test-obligations/check.cjs')
 })

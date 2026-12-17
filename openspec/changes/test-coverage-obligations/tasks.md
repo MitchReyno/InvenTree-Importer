@@ -212,11 +212,11 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: the required checks do not ask for an up-to-date branch, so a pull request can merge on a result from before a rule existed. Steps 6.1 and 6.5 find those ahead of time; if one lands, the job fails on that merge's push to `main`, where it compares with the commit's first parent, and the fix is the missing test or a revert.
 
-- [ ] 6.1 For each open pull request, drafts included, merge its head with `main` in a scratch worktree and run `pnpm test:obligations`. List those with a violation, check each violation is a true one, and tell each owning session the date and what to add.
+- [x] 6.1 For each open pull request, drafts included, merge its head with `main` in a scratch worktree and run `pnpm test:obligations`. List those with a violation, check each violation is a true one, and tell each owning session the date and what to add.
 
-- [ ] 6.2 RED: write the workflow test for the failing step.
+- [x] 6.2 RED: write the workflow test for the failing step.
 
-- [ ] 6.3 GREEN: change the job and the guide's CI text.
+- [x] 6.3 GREEN: change the job and the guide's CI text.
 
 - [ ] 6.4 Prove the failure with a scratch commit, then remove it.
 
