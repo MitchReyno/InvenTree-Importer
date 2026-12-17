@@ -238,7 +238,13 @@ Agent Settings SHALL support a runner-owned Codex device-code sign-in through th
 
 - **GIVEN** a held sign-in's device login that this database started with `start_sign_in_hold` is still pending, because its dialog's cancel never reached the guest
 - **WHEN** the operator starts a held sign-in
-- **THEN** the guest asks the provider to cancel the pending login, abandons it and its staging home, and answers with a new code, and a later poll or cancel for the old login reads as expired and leaves the new login pending
+- **THEN** the guest asks the provider to cancel the pending login, abandons it and its staging home, and answers with a new code, and a later poll or cancel for the old login, which never completed, reads as expired and leaves the new login pending
+
+#### Scenario: A completed sign-in's lost answer, with a new login pending
+
+- **GIVEN** a login that a poll completed into a held sign-in whose answer was lost, and a new login this database has since started
+- **WHEN** the completed login is polled again
+- **THEN** the guest answers the same held sign-in, and the new login stays pending
 
 #### Scenario: The provider does not cancel the replaced login
 

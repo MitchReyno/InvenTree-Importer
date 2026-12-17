@@ -20,7 +20,7 @@ A subscribed socket SHALL receive an `agent_settings` frame carrying only the ag
 
 - **GIVEN** a subscribed socket and a transaction that has written a new settings revision but not committed
 - **WHEN** the socket's pass runs
-- **THEN** no `agent_settings` frame is sent, whatever other frames the pass sends, and one is sent only after the commit
+- **THEN** no `agent_settings` frame is sent, whatever other frames the pass sends, and one is sent only by the first pass that reads the committed revision, when that pass sends no `ready`
 
 #### Scenario: A save before the first pass
 

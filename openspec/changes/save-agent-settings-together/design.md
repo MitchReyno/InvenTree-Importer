@@ -519,8 +519,8 @@ The guest allows one pending device login and refused a start while one was pend
 
 - **`start_sign_in_hold` while a held sign-in login that this database started is pending** asks the provider to cancel that login, abandons it and its staging home whether or not the provider answers, and starts the new one. The guest is the one place that always knows the pending login.
 - **A pending login of another database, or of today's dialog,** still refuses the start, so one database never ends another's sign-in.
-- **A login already completed into a version** is not pending. Its hold is released by the browser, or expires after an hour, as before.
-- **The replaced login's dialog,** if it is still open in another tab, reads its next poll as expired and offers to start again. A poll or cancel that names a login this database no longer has pending answers expired and leaves the pending one alone, so a cancel that arrives late never ends the new sign-in.
+- **A login already completed into a version** is not pending and is never replaced or abandoned. A poll that names it still answers the same version, as decision 7 requires for a lost answer, whether or not another login is pending. Its hold is released by the browser, or expires after an hour, as before.
+- **The replaced login's dialog,** if it is still open in another tab, reads its next poll as expired and offers to start again. A poll or cancel that names a login this database abandoned or replaced, and that never completed, answers expired and leaves the pending one alone, so a cancel that arrives late never ends the new sign-in.
 
 The browser then carries no clean-up duty:
 

@@ -2260,3 +2260,10 @@ Impact check, before round 3: plan text and one added test. The test file's othe
 
 Impact check, before round 4: plan text only. Read the rule against decision 8's other bullets, the 412 path (reaches the same state; the base does not move) and the failure table's rows for a save; they agree.
 
+**PR-D2b3 review round 4 (GPT-6.2-Sol, read-only, on `a664342b4`): changes requested.** No blocking finding in task 15's code. One blocking finding in the plan and one minor.
+
+1. Decision 13 said a poll for a login "no longer pending" answers expired, which read as covering a login that completed into a version, against decision 7's rule that a lost answer's next poll gets the same version. The expired answer is now limited to a login that was abandoned or replaced and never completed, and a completed login's replay is stated in decision 13, a scenario and task 16's tests. The guest code already answers a completed login before it looks at the pending one.
+2. (Minor) The uncommitted-save scenario's last clause now carries the `ready` exception.
+
+This is the fourth round whose only blocking finding is the plan text for tasks 16 to 18, which this PR does not build. Each of those tasks has its own delivery PR and review, where its plan text is read against its code. The bar for this PR from round 5 on: a plan statement blocks only if it contradicts task 15's code or would break the spec sync; other disagreements in the text for tasks 16 to 18 are fixed in the PR that builds the task.
+

@@ -596,6 +596,7 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
 
 - TDD approach, guest tests beside `shared-vm/credentials/codex-login.ts`:
   - `start_sign_in_hold` with this owner's hold login pending cancels it at the provider, removes its staging home and answers a new device code; a poll or cancel for the old login then answers expired and leaves the new one pending;
+  - a poll for a login that already completed into a version answers that version again while a new login is pending;
   - the same with the old login already approved but not yet polled: it is abandoned, and no version is made from it;
   - a pending login of another owner, and one of today's dialog, still refuse the start and are unchanged;
   - a provider cancel that fails still abandons the old login and its staging home and starts the new one;
