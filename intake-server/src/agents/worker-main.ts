@@ -1,7 +1,7 @@
 import '#/time/install.ts'
 import { DBOS, DBOSClient } from '@dbos-inc/dbos-sdk'
 import type { PoolClient } from 'pg'
-import { setTimeout as delay } from 'node:timers/promises'
+import { sleep } from '#/time/clock.ts'
 import { database } from '#/db/database.ts'
 import { devConfig, processingConfig } from '#/config.ts'
 import { compatibleSchema } from '#/operations/compatibility.service.ts'
@@ -122,7 +122,7 @@ async function main() {
     )
     while (!shutdown.signal.aborted) {
       await dispatchProcessingCommands(db.pool, scheduler, config)
-      await delay(500, undefined, { signal: shutdown.signal }).catch(() => undefined)
+      await sleep(500, { signal: shutdown.signal }).catch(() => undefined)
     }
     if (ownerLost) {
       throw new Error('agent_supervisor_lock_lost', { cause: ownerError })

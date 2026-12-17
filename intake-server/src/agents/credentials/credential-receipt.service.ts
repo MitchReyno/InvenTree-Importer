@@ -10,9 +10,11 @@ export async function beforeCredentialDeadline<T>(deadline: number, start: () =>
   if (remaining <= 0) {
     throw new ProcessingError('credential_unavailable', 503)
   }
-  let timer: NodeJS.Timeout | undefined
+  let cancelTimer: (() => void) | undefined
   const expiry = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new ProcessingError('credential_unavailable', 503)), remaining)
+    cancelTimer = clock.after(remaining, () =>
+      reject(new ProcessingError('credential_unavailable', 503)),
+    )
   })
   try {
     const value = await Promise.race([start(), expiry])
@@ -21,7 +23,7 @@ export async function beforeCredentialDeadline<T>(deadline: number, start: () =>
     }
     return value
   } finally {
-    clearTimeout(timer)
+    cancelTimer?.()
   }
 }
 

@@ -250,3 +250,21 @@
   1. Important: `inventory/transport.ts` `cancelOnBodyEnd` wrapped `withoutEcho`'s `TransformStream` output, so under multi-chunk backpressure an upstream error left the output's `reader.closed` pending and the timer armed. Extracted shared `tokenEchoScanner` and made `cancelOnBodyEnd` read directly from the original `response.body.getReader()` while scanning chunks inline when `refuseEcho` is enabled; extended `transport.test.ts` to enqueue 4 chunks for backpressure on both default and `refuseEcho` paths.
   2. Minor: `src/records/existing.test.ts` cast an incomplete object to `BatchRecordDto`. Replaced with a contract-checked mapped Part from `batchRecords(captureSnapshot(...))`.
 - **Pre-review impact check (Round 3):** Verified `withoutEcho` retains its exported signature and behavior, and ran `transport.test.ts`, `existing.test.ts`, `typecheck:intake`, `lint:readability`, and `lint:tests`.
+
+## PR-D implementation notes
+
+### Departures from the plan
+
+- **17 `legacyTimers` files delisted (15 planned + 2 BI-063 split files):** `src/agents/credentials/credential-cleanup.service.ts` and `src/agents/credentials/credential-receipt.service.ts` (split out during BI-063) were converted alongside the 15 planned files. `src/agents/credentials/credential-routes.ts` remains tracked in `socketTimeouts` (`calls: 2`).
+- **Partial fix for `#931` (`Related: #931`, not `Fixes #931`):** Updated `src/agents/credential-command-channel.test.ts`'s wall-rollback replay-fence test to use `dispatch_key: null` and removed its tracking comment; `src/agents/raw-output/raw-output.test.ts:1162` still carries the other half of `#931`.
+- **`notifyBefore` signature:** Updated to `(pool, channel, payload, localDeadline, expiresAt?, proceed?)` and updated all 4 callers (`provider-status-channel.ts`, `credential-command-channel.ts` ×2, `credential-cleanup.service.ts`).
+
+### PR-D pre-review impact check & adversarial pass
+
+- **Impact check:** Grepped all `notifyBefore` callers across `intake-server/` (4 sites, all updated to monotonic `localDeadline` with optional wall `expiresAt`), verified `credential-routes.ts` stays in `socketTimeouts`, verified `raw-output/raw-output.ts` keeps `setImmediate` and its 2 `realTime` slicer reads, verified `tools/handlers.service.ts` keeps `status()`'s PostgreSQL outbox rate-limit comparison on `clock.epochMs()`, and verified `session-runner.service.ts` leaves the cross-file `RawOutputSink` cutoff untouched for PR-E.
+- **Adversarial pass:**
+  1. Verified `rawOutputConnectionAvailable` `stepNow()` late-reply guard by temporarily removing `clock.now() < until`: `storage.service.startup-check.test.ts` failed (`true !== false`) and passed in 5 ms after restore.
+  2. Verified `notifyBefore` pre-send monotonic guard under `stepNow()` + compensating backward `stepWall()` by temporarily removing `withinLocal`: `provider-status-channel.test.ts` failed (`true !== false`) and passed after restore.
+  3. Verified `nondecreasingClock` rollback replay-fence by temporarily replacing it with raw `clock.epochMs()`: `credential-command-channel.test.ts` failed on both the `dispatch_key: null` replay-fence test (`3 !== 2`) and the post-rollback `REPLY_MARGIN_MS` test (`2 !== 1`), and passed after restore.
+  4. Verified `armDeadline` rounds up with `Math.ceil` and rearms on early-firing clocks, `serveProviderStatusRequests` coalescer bounds each waiter by its own `workDeadline` without cancelling shared reads or leaking unhandled rejections, and post-send `pg_notify` expiry governs connection cleanup only (never returning `false`/`not_sent`).
+  5. Verified `model-catalog/worker.service.ts` `lastPoll` cadence ignores both forward and backward `stepWall()` jumps in `model-catalog.functional.test.ts`.

@@ -1,6 +1,7 @@
 import { systemClock } from '#/time/clock.ts'
-import { useSystemClock, useClock } from '#test/support/clocks.ts'
+import { manualClock, useSystemClock, useClock } from '#test/support/clocks.ts'
 import { test, describe, vi } from 'vitest'
+import { deferred } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import { randomUUID } from 'node:crypto'
@@ -18,7 +19,10 @@ import {
   type CommandRunner,
   type WorkerCommandAnswer,
 } from './credentials/credential-command-channel.ts'
-import { serveProviderStatusRequests } from './providers/provider-status-channel.ts'
+import {
+  REPLY_MARGIN_MS,
+  serveProviderStatusRequests,
+} from './providers/provider-status-channel.ts'
 import type { CredentialCommand } from './shared-vm/credentials/credential-command.ts'
 
 useSystemClock()
@@ -162,7 +166,6 @@ describe('credential-command-channel', () => {
     }
   })
 
-  // TODO(#931): the replay's dispatch key also stops it, so this passes without the expiry guard.
   test('a wall clock stepped back revives no expired message', async (t) => {
     const { pool } = notifyingPool()
     const { runs, run } = recordingRunner()
@@ -170,14 +173,22 @@ describe('credential-command-channel', () => {
     useClock(t, { ...systemClock, epochMs: () => wall })
     const commands = credentialCommandServer(pool, binding, run)
     const start = wall
-    const replayed = sealMessage(binding, header({ expires_at: start + 1000 }), { command: save })
+    const replayed = sealMessage(
+      binding,
+      header({ dispatch_key: null, expires_at: start + 1000 }),
+      { command: poll },
+    )
 
     commands.receive(replayed)
     await settle()
     assert.equal(runs.length, 1)
     // Past its expiry, another message prunes it from the accepted set.
     wall = start + 2000
-    commands.receive(sealMessage(binding, header({ expires_at: wall + 1000 }), { command: save }))
+    commands.receive(
+      sealMessage(binding, header({ dispatch_key: null, expires_at: wall + 1000 }), {
+        command: poll,
+      }),
+    )
     await settle()
     assert.equal(runs.length, 2)
     // The wall clock steps back to before the first expiry.
@@ -442,5 +453,131 @@ describe('credential-command-channel', () => {
       outcome: 'not_sent',
     })
     assert.equal(send.sent.length, 0)
+  })
+
+  async function flushMicrotasks(turns = 8) {
+    for (let i = 0; i < turns; i += 1) {
+      await Promise.resolve()
+    }
+  }
+
+  test('worker floors fractional command budgets and refuses sub-1-ms work budgets', async (t) => {
+    const wall = 1_700_000_000_000
+    let readings: number[] = []
+    let fallbackNow = 0
+    useClock(t, {
+      ...systemClock,
+      epochMs: () => wall,
+      wallNow: () => new Date(wall),
+      now: () => readings.shift() ?? fallbackNow,
+    })
+    const { pool } = notifyingPool()
+    const budgets: number[] = []
+    const commands = credentialCommandServer(pool, binding, async (command, budgetMs) => {
+      budgets.push(budgetMs)
+      return { provider: command.provider, outcome: 'stale' }
+    })
+    // Fractional work budget: 13 - 0.3 = 12.7 ms left after REPLY_MARGIN_MS -> floors to 12.
+    readings = [0, 0.3]
+    fallbackNow = 0.3
+    commands.receive(
+      sealMessage(
+        binding,
+        header({
+          dispatch_key: null,
+          expires_at: wall + REPLY_MARGIN_MS + 13,
+        }),
+        { command: poll },
+      ),
+    )
+    await flushMicrotasks()
+    // Sub-1-ms work budget: 1 - 0.3 = 0.7 ms left after REPLY_MARGIN_MS -> refused before run.
+    readings = [10, 10.3]
+    fallbackNow = 10.3
+    commands.receive(
+      sealMessage(
+        binding,
+        header({
+          dispatch_key: null,
+          expires_at: wall + REPLY_MARGIN_MS + 1,
+        }),
+        { command: poll },
+      ),
+    )
+    await flushMicrotasks()
+    await commands.close()
+    assert.deepEqual(budgets, [12])
+  })
+
+  test('after a wall rollback, a fresh command inside REPLY_MARGIN_MS makes zero guest calls while one outside runs', async (t) => {
+    const manual = manualClock(1_700_000_000_000)
+    useClock(t, manual.clock)
+    const { pool } = notifyingPool()
+    const budgets: number[] = []
+    const commands = credentialCommandServer(pool, binding, async (command, budgetMs) => {
+      budgets.push(budgetMs)
+      return { provider: command.provider, outcome: 'stale' }
+    })
+    // First command advances and latches nondecreasingNow at T0 + 2000.
+    manual.advance(2000)
+    const latched = manual.clock.epochMs()
+    commands.receive(
+      sealMessage(binding, header({ dispatch_key: null, expires_at: latched + 1000 }), {
+        command: poll,
+      }),
+    )
+    await flushMicrotasks()
+    assert.equal(budgets.length, 1)
+
+    // Wall clock rolls back by 2 s; nondecreasingNow stays at `latched`.
+    manual.stepWall(-2000)
+    // Fresh command inside REPLY_MARGIN_MS of `latched`: 100 ms remaining -> < 1 ms work budget -> zero guest calls.
+    commands.receive(
+      sealMessage(binding, header({ dispatch_key: null, expires_at: latched + 100 }), {
+        command: poll,
+      }),
+    )
+    await flushMicrotasks()
+    assert.equal(budgets.length, 1)
+
+    // Valid control outside REPLY_MARGIN_MS of `latched`: 200 ms remaining -> 50 ms work budget -> runs.
+    commands.receive(
+      sealMessage(binding, header({ dispatch_key: null, expires_at: latched + 200 }), {
+        command: poll,
+      }),
+    )
+    await flushMicrotasks()
+    await commands.close()
+    assert.deepEqual(budgets, [850, 50])
+  })
+
+  test('a deferred pg_notify settling after stepNow crosses deadline returns unknown outcome with one send', async (t) => {
+    const manual = manualClock(1_700_000_000_000)
+    useClock(t, manual.clock)
+    const listen = listeningPool()
+    const notifyGate = deferred<unknown[]>()
+    let sends = 0
+    const { pool: sendPool } = fakePool([
+      {
+        match: 'pg_notify',
+        reply: () => {
+          sends += 1
+          return notifyGate.promise
+        },
+      },
+    ])
+    const client = credentialCommandClient(listen.pool, sendPool, binding)
+    try {
+      const sending = client.send(save, randomUUID(), 300)
+      await flushMicrotasks()
+      assert.equal(sends, 1)
+      // Cross deadline before timer fires while pg_notify is still in flight.
+      manual.stepNow(350)
+      notifyGate.resolve([])
+      assert.equal(await sending, undefined)
+      assert.equal(sends, 1)
+    } finally {
+      await client.close()
+    }
   })
 })

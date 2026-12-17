@@ -61,13 +61,23 @@ describe('model-catalog', () => {
     default: false,
   }
 
-  /** Installs a wall clock the test moves by hand, for the rest of the test. */
+  /** Installs a clock the test moves by hand, for the rest of the test. */
   function clock(t: TestHooks, start = '2026-11-25T22:12:00.000Z') {
     let time = new Date(start).getTime()
-    useClock(t, { ...systemClock, wallNow: () => new Date(time) })
+    let monotonic = 0
+    useClock(t, {
+      ...systemClock,
+      wallNow: () => new Date(time),
+      epochMs: () => time,
+      now: () => monotonic,
+    })
     return {
       now: () => new Date(time),
       advance(ms: number) {
+        time += ms
+        monotonic += ms
+      },
+      stepWall(ms: number) {
         time += ms
       },
     }
@@ -820,9 +830,15 @@ describe('model-catalog', () => {
     // Changed through the guest's management service, without the app's dialog.
     state.generation = 'rev-b'
     state.answers.push(new CatalogReadError('timeout'))
+    // A forward wall jump alone does not advance the monotonic generation-poll cadence.
+    time.stepWall(120_000)
+    await round(catalog)
+    assert.equal(state.reads, 1)
     time.advance(59_999)
     await round(catalog)
     assert.equal(state.reads, 1)
+    // A backward wall jump does not delay the poll once 60,000 monotonic ms elapse.
+    time.stepWall(-120_000)
     time.advance(1)
     await round(catalog)
     // The poll saw it, marked the list and read again; that reread failed.
