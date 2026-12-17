@@ -543,3 +543,10 @@ Searched non-test files under `intake-server/src`, outside `src/time/clock.ts`, 
 ### Task 8.3 open items
 
 Each open item about merged behaviour has an open known issue: #993, #996, #998, #999, #1000, #1001, #1002 and #1003. #481 was closed by PR-E.
+
+### 2026-12-17 — PR-G Review Round 1 (Codex `gpt-6.2-sol`, reviewed `7c9ec22c8`)
+
+- **Blocking (fixed) — the plan still named the deleted test as current.** `design.md` (D3's PR-G line and the verification strategy) and Task 8's outcome, scope and 8.1 named `clock-timer-legacy.test.cjs`. They now name `clock-timer-audits.test.cjs` and `timer-audits.cjs`. Mentions that describe PR-A and earlier stay, because they describe what those PRs did.
+- **Minor (fixed) — "CI runs it on every change" was too broad.** A Markdown-only change skips the TypeScript lint job. `intake-server/CODE_GUIDELINES.md` and the script's header now say that job runs it, comment-only source changes included.
+- **Minor (fixed) — Task 8.2's command was not in the PR body.** The body now gives the command and its 14 lines.
+- **Impact check:** search `git grep -n "timer-legacy\|clock-timer-legacy\|every change"` over non-archived files. The remaining matches are proposal, design and task text describing PR-A, and this file's history. Each describes an earlier PR, so no further fix applies.
