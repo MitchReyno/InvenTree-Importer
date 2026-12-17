@@ -1,7 +1,7 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
-import { parametersLogged } from '#/agents/raw-output-storage.service.ts'
+import { parametersLogged } from './storage.service.ts'
 
 useSystemClock()
 

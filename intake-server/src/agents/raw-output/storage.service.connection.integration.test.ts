@@ -2,7 +2,7 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { test, type TestContext, describe } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
-import { rawOutputEvents } from '#/agents/raw-output-events.ts'
+import { rawOutputEvents } from './events.ts'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as sleep } from 'node:timers/promises'
 import pg from 'pg'
@@ -15,7 +15,7 @@ import {
   rawOutputConnectionAvailable,
   retainRawOutput,
   sweepRawOutput,
-} from '#/agents/raw-output-storage.service.ts'
+} from './storage.service.ts'
 import { startLogCapture } from '#test/support/logs.ts'
 
 useSystemClock()

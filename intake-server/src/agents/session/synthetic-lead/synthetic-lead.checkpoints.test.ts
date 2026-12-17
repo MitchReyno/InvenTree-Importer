@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { syntheticLeadTurn } from '#/agents/session/synthetic-lead.ts'
+import { syntheticLeadTurn } from './synthetic-lead.ts'
 import {
   EMPTY_BATCH,
   LOT_PAGE,

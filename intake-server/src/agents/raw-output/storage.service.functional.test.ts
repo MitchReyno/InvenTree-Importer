@@ -1,7 +1,7 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
-import { rawOutputEvents } from '#/agents/raw-output-events.ts'
+import { rawOutputEvents } from './events.ts'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -27,9 +27,9 @@ import {
   SessionCapacityUnavailable,
   SessionResumeUnavailable,
 } from '#/agents/session/session-adapters.ts'
-import { NativeSessionError } from './failures/failure-model.ts'
+import { NativeSessionError } from '#/agents/failures/failure-model.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
-import { RawOutputRecorder } from '#/agents/raw-output.ts'
+import { RawOutputRecorder } from './raw-output.ts'
 import { executedTuples, seedsFrom, testCleanup } from '@invimport/test-kit'
 import {
   PROCESSING_CONNECTION_LIMIT,
@@ -40,7 +40,7 @@ import {
   startRawOutputSweep,
   startRawOutputWriter,
   sweepRawOutput,
-} from '#/agents/raw-output-storage.service.ts'
+} from './storage.service.ts'
 import { captureLogs, startLogCapture } from '#test/support/logs.ts'
 
 useSystemClock()

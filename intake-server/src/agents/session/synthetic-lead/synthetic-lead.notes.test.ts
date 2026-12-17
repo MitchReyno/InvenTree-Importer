@@ -4,7 +4,7 @@ import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
 import { sha256Hex } from '@invimport/test-kit'
-import { syntheticLeadTurn } from '#/agents/session/synthetic-lead.ts'
+import { syntheticLeadTurn } from './synthetic-lead.ts'
 import {
   EMPTY_BATCH,
   FETCHED,

@@ -109,15 +109,23 @@ Build the backend for the design-refresh controls that BI-014 shipped disabled, 
 Give each processing agent its own job, the context earlier stages found, and an output something actually uses.
 
 - Examine, Research and Images each get a sealed brief that weighs the operator's corrections, answers and notes first.
+
 - Each stage publishes a typed output that the server keeps within the stage's scope, and Images proposes crop recipes the app renders.
+
 - The Inventory agent is replaced by an app-side Match step. Match searches InvenTree after Examine, after Research identifies an item, and before approval, and asks the operator before spending research or photo work on a Part that may already exist.
+
 - The repository's skills become per-stage instruction packs and intake MCP tools.
+
 - Research and Images sessions each handle several lots, up to separate configurable caps per stage.
 
 - Change: `agent-stage-inputs-outputs`
+
 - Status: Done. The plan (#245), sealed briefs (#275), decoder ports (#274), brief view (#292), stage packs (#294), typed outputs (#299), Images review (#304), Match (#305), identity handling (#306), Records and approval effects (#316), the multi-lot session core and its settings (#320), the effects cutover (#328), the lot group views (#338), the VM stage profile (PR-G2a, #510) and Match within Examine and Research in the activity popover (PR-G2b, #600) have merged. Effects activation (#669) and the drain fence (#755) have merged. Fresh-batch routing (#793) has merged. Activation merged in #799. Mitch accepted the Claude and Codex live evidence on 2026-12-13. All-candidate Match pagination remains open.
+
 - Size: XL — a new input version and typed outputs, an app Match step with its own questions, identity amendments, media decoder ports that extend BI-019's shared view renderer, records and approval effects, multi-lot sessions with their caps, and a new profile with a drain, fresh-batch switch-on and live requalification.
+
 - Prerequisites: [BI-019](#bi-019--agent-interaction-improvements) (`improve-agent-interaction`) PR-B (#251), PR-D1 (#257), PR-E (#263), PR-F (#258), PR-G (#266, for multi-lot session rows) and PR-K (#272, the shared view recipe and decoder operation, before PR-E1), all satisfied. BI-017's web policy and instructions are shipped (satisfied). [BI-023](#bi-023--exact-agent-models-effort-and-step-instructions) PR-F (step instructions in multi-lot groups, #331), which PR-G2a (#510) waited for, is satisfied. The live requalification needs Mitch's go-ahead.
+
 - OpenSpec: [agent-stage-inputs-outputs](../openspec/changes/archive/2026-12-13-agent-stage-inputs-outputs/)
 
 #### BI-023 — Exact agent models, effort and step instructions
@@ -654,7 +662,7 @@ Sweep the backend, frontend, contracts, scripts and skills for unused legacy cod
 Several source folders hold 50 to 125 files directly, which makes one feature's files hard to find. This change groups them into subfolders by responsibility, starting with the frontend's processing components and the agents' shared-vm folder, then the intake server's agents, media and processing modules. Each move is a rename with import rewrites, and every test still runs with the same outcome.
 
 - Change: `group-source-folders`
-- Status: Done — the frontend move (#907), the shared-vm move (#914) and the intake module move (#927) merged on 2026-12-15, each with its before-and-after test comparison. The `agents/raw-output` and `media/decoder` groups were left in place; the change's final notes say why.
+- Status: Done — the frontend move (#907), the shared-vm move (#914) and the intake module move (#927) merged on 2026-12-15, each with its before-and-after test comparison. The `agents/raw-output` and `media/decoder` groups were left in place; the change's final notes say why. `agents/raw-output` and `agents/session/synthetic-lead` have since moved into those folders. `media/decoder` stays until smoke stops loading `decoder-runner.ts` from an older app image.
 - Size: M — three move PRs, each a mapping, an import rewrite and a before-and-after test comparison.
 - Prerequisites: None for the frontend move. The shared-vm move follows #903 of [BI-055](../openspec/changes/archive/2026-12-15-inject-the-clock/); the intake modules follow the archive of [BI-052](../openspec/changes/archive/2026-12-15-intake-services-and-repositories/).
 - OpenSpec: [group-source-folders](../openspec/changes/archive/2026-12-15-group-source-folders/)
@@ -707,7 +715,7 @@ Fifty-five intake-server deadlines are measured on the wall clock, so a clock st
 
 - Change: `monotonic-deadlines-and-clock-timers`
 - Status: Planned — proposal, design and tasks ready on `docs/monotonic-deadlines-and-clock-timers-plan`.
-- Size: L — 58 `legacyTimers` files (65 global `setTimeout`, 26 `timers/promises` `delay`, 4 `setInterval`, 19 `AbortSignal.timeout`) plus 9 audited socket/server `.setTimeout` calls across 4 files (60 files total) and ~55 wall-clock deadline reads across `intake-server/src`, in seven delivery PRs (PR-A to PR-G) and an archive PR (PR-Z).
+- Size: L — 58 `legacyTimers` files (65 global `setTimeout`, 26 `timers/promises` `delay`, 4 `setInterval`, 19 `AbortSignal.timeout`) plus 9 audited socket/server `.setTimeout` calls across 4 files (60 files total) and \~55 wall-clock deadline reads across `intake-server/src`, in seven delivery PRs (PR-A to PR-G) and an archive PR (PR-Z).
 - Prerequisites: [BI-055](../openspec/changes/archive/2026-12-15-inject-the-clock/), satisfied (archived in #935).
 - OpenSpec: [monotonic-deadlines-and-clock-timers](../openspec/changes/monotonic-deadlines-and-clock-timers/)
 

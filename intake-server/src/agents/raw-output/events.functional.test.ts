@@ -8,11 +8,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { setTimeout as sleep } from 'node:timers/promises'
-import {
-  RAW_OUTPUT_EVENT_CAPACITY,
-  RawOutputEvents,
-  type EventWriter,
-} from '#/agents/raw-output-events.ts'
+import { RAW_OUTPUT_EVENT_CAPACITY, RawOutputEvents, type EventWriter } from './events.ts'
 import { MAX_STRING_CHARS } from '#/events/log.ts'
 import { captureLogs } from '#test/support/logs.ts'
 

@@ -17,7 +17,7 @@ import {
   withinWalkLimits,
   type RawOutputProvider,
   type WorkBudget,
-} from './raw-output-frames.ts'
+} from './frames.ts'
 import {
   decodedFully,
   decodedWithStarts,
@@ -25,9 +25,9 @@ import {
   startOf,
   tooDeeplyEscaped,
   type KnownSecret,
-} from './raw-output-redaction.ts'
+} from './redaction.ts'
 
-export type { RawOutputProvider } from './raw-output-frames.ts'
+export type { RawOutputProvider } from './frames.ts'
 
 /**
  * Every bound the recorder applies, in one place. The head, tail and stderr budgets are stored

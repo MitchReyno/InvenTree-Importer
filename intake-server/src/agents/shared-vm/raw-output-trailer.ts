@@ -4,11 +4,11 @@
 import { clock } from '#/time/clock.ts'
 import type { Duplex } from 'node:stream'
 import { assertRawOutputCapture, type RawOutputCaptureDto } from '@invimport/contracts'
-import type { RawOutputSource } from '#/agents/raw-output.ts'
-import type { RawOutputProvider } from '#/agents/raw-output.ts'
+import type { RawOutputSource } from '#/agents/raw-output/raw-output.ts'
+import type { RawOutputProvider } from '#/agents/raw-output/raw-output.ts'
 import { Frames, frameLimit, parseFrame } from './frames.ts'
-import { rawOutputEvents } from '#/agents/raw-output-events.ts'
-import { nextCaptureUnit } from '#/agents/raw-output.ts'
+import { rawOutputEvents } from '#/agents/raw-output/events.ts'
+import { nextCaptureUnit } from '#/agents/raw-output/raw-output.ts'
 
 /** How long a receiver waits for the trailer after the terminal frame. */
 export const RAW_OUTPUT_TRAILER_WAIT_MS = 500

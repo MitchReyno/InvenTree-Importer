@@ -50,7 +50,7 @@
   ],
   "realTime": [
     {
-      "file": "src/agents/raw-output.ts",
+      "file": "src/agents/raw-output/raw-output.ts",
       "reads": 2,
       "reason": "the slicer yields after 1 ms of real work"
     }

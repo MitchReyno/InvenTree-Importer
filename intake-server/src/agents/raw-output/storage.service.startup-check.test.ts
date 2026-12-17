@@ -4,8 +4,8 @@ import { testCleanup } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import type { PoolClient } from 'pg'
-import { rawOutputConnectionAvailable } from '#/agents/raw-output-storage.service.ts'
-import { rawOutputEvents } from '#/agents/raw-output-events.ts'
+import { rawOutputConnectionAvailable } from './storage.service.ts'
+import { rawOutputEvents } from './events.ts'
 
 useSystemClock()
 

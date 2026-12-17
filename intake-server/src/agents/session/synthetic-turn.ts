@@ -1,6 +1,6 @@
 import { sha256 } from '#/digest.ts'
 import { evidenceNotes } from '#/capture/context-input.ts'
-import { syntheticLeadTurn } from './synthetic-lead.ts'
+import { syntheticLeadTurn } from './synthetic-lead/synthetic-lead.ts'
 import { decodeMediaInputs } from '#/media/input-manifest.ts'
 import type { SessionDriverContext } from './session-runner.service.ts'
 import type { SessionTurn } from './session-adapters.ts'

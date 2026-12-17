@@ -1,6 +1,6 @@
 import type { SessionStateDto } from '@invimport/contracts'
 import type { PoolClient } from 'pg'
-import type { RecordRow, Statements } from './model.ts'
+import type { RecordRow, Statements } from '#/agents/model.ts'
 import type { RawOutputProvider } from './raw-output.ts'
 
 /**

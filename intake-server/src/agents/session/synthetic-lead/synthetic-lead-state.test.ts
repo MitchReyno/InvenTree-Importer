@@ -11,7 +11,7 @@ import {
   savedAtOnce,
   type LeadEvent,
   type LeadState,
-} from '#/agents/session/synthetic-lead-state.ts'
+} from './synthetic-lead-state.ts'
 
 describe('synthetic-lead-state', () => {
   const OPENING = { revision: '1', originals: ['v1', 'v2'] }

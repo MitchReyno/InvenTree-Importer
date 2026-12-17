@@ -97,7 +97,7 @@ Each line is redacted by value before it is written, with the credentials the pr
 
 `withLogContext` binds `request_id`, `batch_id`, `lot_id`, `session_id` or `job_id` to every record written inside its callback and the work that callback awaits. The request recorder (`src/events/request-recorder.ts`) binds each request's ID, so a record written by a service below a route carries the response's correlation ID, and the media worker binds a command's batch. A pooled database connection is opened outside the context (`src/db/database.ts`), so it does not keep the request that first used it. Fastify logs through the same instance (`src/events/log-controller.ts`).
 
-Raw-output events are written off the event loop by their own queue (`src/agents/raw-output-events.ts`), formatted as the logger formats them. They are off until an entry point calls `rawOutputEvents.enable()`: the session worker, the guest, the credential process and the tool worker do, and the web process does not. Fixed lines another program waits for, such as a ready marker or `bench-turn-claimed`, are written by `src/events/interface-lines.ts` and are not records.
+Raw-output events are written off the event loop by their own queue (`src/agents/raw-output/events.ts`), formatted as the logger formats them. They are off until an entry point calls `rawOutputEvents.enable()`: the session worker, the guest, the credential process and the tool worker do, and the web process does not. Fixed lines another program waits for, such as a ready marker or `bench-turn-claimed`, are written by `src/events/interface-lines.ts` and are not records.
 
 ## Durable-runtime qualification boundary
 
