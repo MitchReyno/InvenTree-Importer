@@ -40,10 +40,6 @@
     "issue": 643
   },
   {
-    "file": "intake-server/src/media/dispatcher-client.test.ts",
-    "issue": 643
-  },
-  {
     "file": "intake-server/src/agents/credential-routes.integration.test.ts",
     "issue": 643
   },

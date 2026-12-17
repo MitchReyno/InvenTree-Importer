@@ -67,20 +67,7 @@
     "src/agents/shared-vm/provider-status.ts",
     "src/agents/shared-vm/raw-output-trailer.ts",
     "src/agents/shared-vm/startup-gate.ts",
-    "src/agents/shared-vm/turns/guest-turn.ts",
-    "src/media/decoder-admission.ts",
-    "src/media/decoder-cleanup.ts",
-    "src/media/decoder-dispatcher.ts",
-    "src/media/dispatcher-client.ts",
-    "src/media/docker-decoder.ts",
-    "src/media/drain.ts",
-    "src/media/figure-renders/figure-render-consumer.ts",
-    "src/media/local-dispatcher-main.ts",
-    "src/media/local-launcher.ts",
-    "src/research/adapter.ts",
-    "src/research/broker.ts",
-    "src/research/child-transport.ts",
-    "src/research/source-fetch.ts"
+    "src/agents/shared-vm/turns/guest-turn.ts"
   ],
   "realTimeTimers": [
     {

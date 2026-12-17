@@ -46,7 +46,7 @@ export function createDecoderDispatcher(
     image: string
     maintenance: boolean
     state: 'reserved' | 'active' | 'running' | 'delivered'
-    expiry?: NodeJS.Timeout
+    cancelExpiry?: () => void
   }
   const leases = new Map<Socket, Lease>()
   let lastRelease = clock.now()
@@ -66,7 +66,8 @@ export function createDecoderDispatcher(
   }
 
   function release(socket: Socket, lease: Lease) {
-    clearTimeout(lease.expiry)
+    lease.cancelExpiry?.()
+    lease.cancelExpiry = undefined
     leases.delete(socket)
     onReleased()
   }
@@ -117,7 +118,7 @@ export function createDecoderDispatcher(
             maintenance,
             state: 'reserved',
           }
-          next.expiry = setTimeout(() => socket.destroy(), 10000)
+          next.cancelExpiry = clock.after(10000, () => socket.destroy())
           leases.set(socket, next)
           socket.once('close', () => {
             if (next.state !== 'running') {
@@ -134,7 +135,8 @@ export function createDecoderDispatcher(
           length === 0 &&
           !req.headers['transfer-encoding']
         ) {
-          clearTimeout(lease.expiry)
+          lease.cancelExpiry?.()
+          lease.cancelExpiry = undefined
           lease.state = 'active'
           // A live worker owns the slot through DB claim, bounded blob staging, decode and publication.
           res.writeHead(204).end()
@@ -157,7 +159,8 @@ export function createDecoderDispatcher(
           return refuse(503)
         }
         if (lease) {
-          clearTimeout(lease.expiry)
+          lease.cancelExpiry?.()
+          lease.cancelExpiry = undefined
           lease.state = 'running'
         } else {
           legacyRunning++
