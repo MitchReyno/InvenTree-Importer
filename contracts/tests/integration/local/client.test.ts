@@ -1,4 +1,5 @@
-import { assert, expect, test, vi } from 'vitest'
+import { assert } from '@invimport/test-kit/assert'
+import { expect, test, vi } from 'vitest'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
 import {

@@ -1,5 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { assert, afterAll, test, describe } from 'vitest'
+import { assert } from '@invimport/test-kit/assert'
+import { afterAll, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import {
   type CaptureSnapshotDto,

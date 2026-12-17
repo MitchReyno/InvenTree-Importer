@@ -1,6 +1,7 @@
 import { useClock, useSystemClock } from '#test/support/clocks.ts'
 import { systemClock } from '#/time/clock.ts'
-import { assert, test, describe } from 'vitest'
+import { assert } from '@invimport/test-kit/assert'
+import { test, describe } from 'vitest'
 import { homedir } from 'node:os'
 import { performance } from 'node:perf_hooks'
 import type { RawOutputCaptureDto } from '@invimport/contracts'

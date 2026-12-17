@@ -1,5 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { assert, test, describe } from 'vitest'
+import { assert } from '@invimport/test-kit/assert'
+import { test, describe } from 'vitest'
 import type { PoolClient } from 'pg'
 import type { RawOutputCaptureDto } from '@invimport/contracts'
 import { startRawOutputWriter, type PendingRawOutput } from '#/agents/raw-output-storage.service.ts'

@@ -1,4 +1,5 @@
-import { assert, expect, test } from 'vitest'
+import { assert } from '@invimport/test-kit/assert'
+import { expect, test } from 'vitest'
 import { agentsClient, IntakeRequestError } from '../../../generated/client.ts'
 import { validate } from '../../../src/index.ts'
 import type { AgentSettingsDto, AgentSettingsUpdateDto } from '../../../src/agents.ts'

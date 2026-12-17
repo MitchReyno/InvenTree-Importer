@@ -1,5 +1,6 @@
 import type { CredentialResolution } from './credential-holds.repository.ts'
-import { assert, describe, test } from 'vitest'
+import { assert } from '@invimport/test-kit/assert'
+import { describe, test } from 'vitest'
 import { canRetire } from './credential-cleanup.service.ts'
 import type { CleanupRow } from './credential-cleanup.repository.ts'
 import { pageFacts } from '#/agents/agent-page.service.ts'

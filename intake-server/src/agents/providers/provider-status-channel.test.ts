@@ -1,6 +1,7 @@
 import { systemClock } from '#/time/clock.ts'
 import { useSystemClock, useClock } from '#test/support/clocks.ts'
-import { assert, test, describe } from 'vitest'
+import { assert } from '@invimport/test-kit/assert'
+import { test, describe } from 'vitest'
 import { EventEmitter } from 'node:events'
 import { createHmac } from 'node:crypto'
 import type { Pool } from 'pg'

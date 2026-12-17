@@ -1,6 +1,7 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { validate, type ProcessingReceiptDto } from '@invimport/contracts'
-import { assert, expect, test, describe } from 'vitest'
+import { assert } from '@invimport/test-kit/assert'
+import { expect, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { strictJson } from '@invimport/contracts/json'
 import { processingFixture } from '#test/support/processing.ts'

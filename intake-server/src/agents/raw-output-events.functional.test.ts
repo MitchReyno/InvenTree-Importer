@@ -1,5 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { assert, test, describe } from 'vitest'
+import { assert } from '@invimport/test-kit/assert'
+import { test, describe } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
 import { execFileSync } from 'node:child_process'
 import { closeSync, openSync, read, write, writeFileSync } from 'node:fs'

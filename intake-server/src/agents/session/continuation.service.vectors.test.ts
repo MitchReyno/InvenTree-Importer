@@ -1,5 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { assert, test, describe } from 'vitest'
+import { assert } from '@invimport/test-kit/assert'
+import { test, describe } from 'vitest'
 import { CONTINUATION_VECTORS, type ContinuationVectorView } from '@invimport/contracts/testing'
 import {
   decideContinuation,

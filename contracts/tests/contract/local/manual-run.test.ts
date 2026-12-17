@@ -1,4 +1,5 @@
-import { assert, test } from 'vitest'
+import { assert } from '@invimport/test-kit/assert'
+import { test } from 'vitest'
 import { validate } from '../../../src/index.ts'
 
 const id = '00000000-0000-4000-8000-000000000001'

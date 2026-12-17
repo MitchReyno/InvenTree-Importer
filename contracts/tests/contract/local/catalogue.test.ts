@@ -1,4 +1,5 @@
-import { assert, expect, test, vi } from 'vitest'
+import { assert } from '@invimport/test-kit/assert'
+import { expect, test, vi } from 'vitest'
 import { catalogueClient } from '../../../generated/client.ts'
 
 const batch = '10000000-0000-4000-8000-000000000001'

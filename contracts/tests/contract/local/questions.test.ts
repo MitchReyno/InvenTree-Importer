@@ -1,4 +1,5 @@
-import { assert, expect, test } from 'vitest'
+import { assert } from '@invimport/test-kit/assert'
+import { expect, test } from 'vitest'
 import {
   LEGACY_QUESTION_STEP_ID,
   questionView,

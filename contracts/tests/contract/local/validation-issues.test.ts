@@ -1,4 +1,5 @@
-import { assert, test } from 'vitest'
+import { assert } from '@invimport/test-kit/assert'
+import { test } from 'vitest'
 import { validationIssues, validate } from '../../../src/index.ts'
 
 const source = {

@@ -1,4 +1,5 @@
-import { assert, test } from 'vitest'
+import { assert } from '@invimport/test-kit/assert'
+import { test } from 'vitest'
 import { agentsClient } from '../../../generated/client.ts'
 import { validate, validationIssues } from '../../../src/index.ts'
 import {

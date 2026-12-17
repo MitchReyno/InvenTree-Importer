@@ -1,4 +1,5 @@
-import { assert, test, describe } from 'vitest'
+import { assert } from '@invimport/test-kit/assert'
+import { test, describe } from 'vitest'
 import type { AgentSettingsDto } from '@invimport/contracts'
 import { resolveSelection } from '#/agents/resolve-selection.ts'
 

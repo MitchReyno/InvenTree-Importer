@@ -1,4 +1,5 @@
-import { assert, expect, test } from 'vitest'
+import { assert } from '@invimport/test-kit/assert'
+import { expect, test } from 'vitest'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
 import { manualClient } from '../../../generated/client.ts'

@@ -1,4 +1,5 @@
-import { assert, test, vi } from 'vitest'
+import { assert } from '@invimport/test-kit/assert'
+import { test, vi } from 'vitest'
 import { Ajv2020 } from 'ajv/dist/2020.js'
 import { conforms, schemas, validationIssues } from '../../../src/index.ts'
 

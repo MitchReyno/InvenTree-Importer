@@ -1,5 +1,6 @@
 import { modelCatalogWorker } from './worker.service.ts'
-import { assert, describe, test } from 'vitest'
+import { assert } from '@invimport/test-kit/assert'
+import { describe, test } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
 import { processingFixture } from '#test/support/processing.ts'
 import { observeDefault } from '../credentials/credential-default.service.ts'

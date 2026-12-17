@@ -1,4 +1,5 @@
-import { assert, describe, test, vi } from 'vitest'
+import { assert } from '@invimport/test-kit/assert'
+import { describe, test, vi } from 'vitest'
 import { setImmediate } from 'node:timers/promises'
 import { systemClock } from '#/time/clock.ts'
 import { useClock } from '#test/support/clocks.ts'

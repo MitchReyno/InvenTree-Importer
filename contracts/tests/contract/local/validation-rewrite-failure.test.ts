@@ -1,4 +1,5 @@
-import { assert, test } from 'vitest'
+import { assert } from '@invimport/test-kit/assert'
+import { test } from 'vitest'
 import { schemas, validate, validationIssues } from '../../../src/index.ts'
 
 // Its own file: the registry gains the contract before this process validates anything.
