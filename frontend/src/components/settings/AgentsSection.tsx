@@ -238,6 +238,7 @@ export function AgentsSection({
       publish={publish}
       onSaved={readAfterSave}
       onCredentialConflict={providerStatus.reread}
+      onSavedAfterLeaving={() => void queryClient.invalidateQueries({ queryKey: settingsKey })}
       onDirtyChange={onDirtyChange}
     >
       {(page) => subsections(page.saved)}

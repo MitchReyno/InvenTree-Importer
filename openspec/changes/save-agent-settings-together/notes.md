@@ -2440,3 +2440,23 @@ Impact check, before review 11:
 - Order. After leaving, the settings are published before the status read starts, as on the page.
 - State. None added.
 - Tried to break, by a test: both scenarios above, and the prompt with no save sent. By reading only: the page not reopened when the save answers (the reads refresh the cache for the next visit); a newer revision already published (the guard keeps it).
+
+### PR-D2b2 review 11 (af1bdf406) and impact before review 12 (2026-12-17)
+
+GPT-6.2-Sol, read-only: changes requested, two blocking findings, one non-blocking (the proof fixture's catalogue after a credential save, for the Testing issue). Both fixed.
+
+- **1. A regression of round 10's first fix: a save answering after leaving wrote its settings into the cache, cancelling the reopened page's own read, and a cache write never opens the forms.** The abandoned branch now asks for the settings to be read again (`onSavedAfterLeaving`, which invalidates the settings query), so a page that is open gets a read it saw start. It no longer publishes.
+- **2. A start whose answer was lost, then the dialog closed, left a login no page knew, which refused a start from another tab until it expired.** Closing now queues `endUnanswered`: it sends the kept start once more under its key to learn the login, and cancels it. It does nothing while a reopened dialog has a start queued (`startsQueued`), since that start sends the kept one again itself. A start still in flight at close whose answer is then lost queues the same clean-up.
+
+Tests, each fix reverted once and restored from a copy; both fail when reverted:
+
+- Finding 1: `AgentsSection.test.tsx`, "a save that succeeds after the operator left and came back reads the status again", now with the return visit's settings read still out when the save answers, ending with the forms open.
+- Finding 2: `ChatGPTSignInDialog.test.tsx`, "closing after a start whose answer was lost sends that start again and cancels the login it began". The sequence test's rule changed from "no start with no dialog open" to "no new start with no dialog open": only a start already sent may be sent again then.
+
+Impact check, before review 12:
+
+- Readers. `onSavedAfterLeaving` is passed by `AgentsSection` and the page sequence test's harness. `startsQueued` is read by `endUnanswered` and reset by `resetCodexQueue`.
+- Siblings. `unended` and `unansweredStart` are the two things a closed dialog can leave; both are now ended at close or by the next start.
+- Order. The close's clean-up is queued after any start already queued. A reopened dialog's start decrements `startsQueued` as its entry begins, before it sends.
+- State. `startsQueued`: module state, raised when a dialog queues a start and lowered when that entry runs, whatever it then does; reset with the queue in tests.
+- Tried to break, by a test: both scenarios; "reopened while a start is still out" still sends the kept start once, as the reopened dialog's own. By reading only: the replayed start refused or lost again (the key is kept or dropped by the existing rule, and the clean-up stops: the recorded expiry limit); the replay answering a login that already ended (not pending, so nothing is cancelled); a save after leaving with no page open (the invalidation marks the cache stale for the next visit).

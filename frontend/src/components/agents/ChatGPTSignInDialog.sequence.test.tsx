@@ -84,6 +84,7 @@ async function run(seed: number, steps: number) {
   const lostReleases = new Set<string>()
   // Start keys the dialog was told can never answer.
   const spent = new Set<string>()
+  const startKeys = new Set<string>()
   let used: CredentialHoldDto | undefined
 
   /** The model's answer to one request, with what the rules note of it. */
@@ -120,8 +121,13 @@ async function run(seed: number, steps: number) {
     if (sent.path === RELEASE && used?.hold_id === sent.body.hold_id) {
       broken.push('released the sign-in it handed over')
     }
-    if (sent.body.action === 'start' && !screen.queryByRole('dialog')) {
-      broken.push('a start sent with no dialog open')
+    const startKey = sent.body.action === 'start' ? String(sent.body.idempotency_key) : undefined
+    // With no dialog open, only a start whose answer was lost is sent again, to end its login.
+    if (startKey !== undefined && !screen.queryByRole('dialog') && !startKeys.has(startKey)) {
+      broken.push('a new start sent with no dialog open')
+    }
+    if (startKey !== undefined) {
+      startKeys.add(startKey)
     }
     if (sent.body.action === 'start' && spent.has(String(sent.body.idempotency_key))) {
       broken.push('a start sent again after the server said it can never answer')

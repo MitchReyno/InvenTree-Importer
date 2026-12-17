@@ -1180,23 +1180,40 @@ describe('a credential a dialog checks waits in the page’s draft', () => {
     await openKeyDialog(api, undefined, 'refused')
     await useKey(API_KEY)
 
-    let finish: () => void = () => undefined
+    let finish: () => AgentSettingsDto = () => initial
 
     api.saveSettings.mockImplementationOnce(
       ({ expected_revision: _, ...fields }) =>
         new Promise<AgentSettingsDto>((resolve) => {
-          finish = () => resolve({ ...fields, revision: '8' } as AgentSettingsDto)
+          finish = () => {
+            const settings = { ...fields, revision: '8' } as AgentSettingsDto
+            resolve(settings)
+
+            return settings
+          }
         }),
     )
     await saved(() => expect(api.saveSettings).toHaveBeenCalledTimes(1))
     fireEvent.click(screen.getByRole('button', { name: 'Leave Agents' }))
+    // The return visit's own settings read is still out when the save answers.
+    api.settings.mockReturnValueOnce(deferred<AgentSettingsDto>().promise)
     fireEvent.click(screen.getByRole('button', { name: 'Return to Agents' }))
     await screen.findByRole('group', { name: 'Claude' })
 
     api.providerStatus.mockResolvedValue(providerStatus({ credentials: versionsInUse('saved') }))
-    await act(async () => finish())
+    await act(async () => {
+      api.settings.mockResolvedValue(finish())
+    })
 
     await waitFor(() => expectCard('Claude', 'Key saved'))
+    // The page is open for edits on a read it saw start, not left showing cached settings.
+    await waitFor(() =>
+      expect(
+        screen
+          .getByRole('textbox', { name: 'Instructions for every new batch' })
+          .closest('[inert]'),
+      ).toBeNull(),
+    )
   })
 
   test('the leave prompt names a checked key no save carries, and not one a sent save carries', async () => {

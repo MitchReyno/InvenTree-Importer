@@ -568,6 +568,18 @@ test('a login the worker stayed too busy to end is ended by the next start first
   expect(sent()).toEqual(['poll 1', 'cancel 1', 'start', 'poll 2'])
 })
 
+test('closing after a start whose answer was lost sends that start again and cancels the login it began', async () => {
+  starts.push(new TypeError('network_failed'), codexStarted(1))
+  await open()
+  expect(screen.getByRole('alert')).toHaveTextContent('The agent VM didn’t answer. Try again.')
+  press('Close')
+  await tick()
+
+  expect(sent()).toEqual(['start', 'start', 'cancel 1'])
+  const keys = startKeys()
+  expect(keys[1]).toBe(keys[0])
+})
+
 test('a start with no answer is sent again as the same start, so a login it did begin is found', async () => {
   starts.push(new TypeError('network_failed'), codexStarted(1), codexStarted(2))
   polls.push(codexEnded('denied'))

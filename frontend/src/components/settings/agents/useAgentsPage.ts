@@ -161,6 +161,8 @@ type Options = {
    * Reads what is in use again; Save waits for the read to end, however it ends.
    */
   onCredentialConflict: () => Promise<unknown>
+  /** A save applied after the page was left: the settings any page now shows are read again. */
+  onSavedAfterLeaving: () => void
   /** Reports unsaved changes to the navigation guard, with how leaving asks about them. */
   onDirtyChange: (dirty: boolean, beforeLeave?: () => Promise<boolean | 'stay'>) => void
 }
@@ -178,6 +180,7 @@ export function useAgentsPage({
   publish,
   onSaved,
   onCredentialConflict,
+  onSavedAfterLeaving,
   onDirtyChange,
 }: Options) {
   const mounted = useMountedRef()
@@ -579,11 +582,10 @@ export function useAgentsPage({
     sending.current = false
     // Leaving abandoned the save while it was in flight, and dropped the draft with it.
     if (!mounted.current || pending.current !== sent) {
-      if (outcome.kind === 'saved') {
-        publish(outcome.settings)
-      }
       if (outcome.kind === 'saved' || outcome.kind === 'savedUnread') {
-        // The page may be open again, over reads made before the save applied.
+        // The page may be open again, over reads made before the save applied. Its settings are
+        // read again, not written: only a read that page saw start opens its forms.
+        onSavedAfterLeaving()
         onSaved(sent.changes)
       }
       if (NOTHING_APPLIED.has(outcome.kind)) {

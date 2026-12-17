@@ -202,6 +202,7 @@ async function run(seed: number, steps: number) {
         },
         onSaved: () => {},
         onCredentialConflict: () => Promise.resolve(),
+        onSavedAfterLeaving: () => undefined,
         onDirtyChange: (value, beforeLeave) => {
           dirty = value
           leave = beforeLeave

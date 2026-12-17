@@ -62,11 +62,15 @@ function wait(ms: number) {
  */
 let unended: string | null = null
 
+/** Starts a dialog has queued and not yet sent; one of them sends an unanswered start again. */
+let startsQueued = 0
+
 /** Gives tests a fresh queue, so a call one test leaves pending can't hold up the next. */
 export function resetCodexQueue() {
   codexQueue = Promise.resolve()
   unansweredStart = null
   unended = null
+  startsQueued = 0
 }
 
 function refusedBusy(error: unknown) {
@@ -281,6 +285,26 @@ export function useChatGPTSignIn({ client, inDraft }: Options) {
   }
 
   /**
+   * Ends the login a start may have begun with its answer lost, once no dialog will send that
+   * start again: the same start is sent once more to learn its login, which is then cancelled.
+   * A start a later dialog already sent again is left to that dialog.
+   */
+  async function endUnanswered() {
+    if (unansweredStart === null || startsQueued > 0) {
+      return
+    }
+    let answer: Awaited<ReturnType<typeof sendStart>>
+    try {
+      answer = await sendStart()
+    } catch {
+      return
+    }
+    if (answer.state === 'pending') {
+      await cancelLogin(answer.login_id)
+    }
+  }
+
+  /**
    * Ends a login no dialog shows any more, as one entry in the queue so no start runs between its
    * steps.
    */
@@ -303,6 +327,8 @@ export function useChatGPTSignIn({ client, inDraft }: Options) {
         release(offered.current)
         offered.current = null
       }
+      // After any start already queued, which sends an unanswered one again itself.
+      void queued(endUnanswered)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- runs on open and close; reads refs only
   }, [])
@@ -320,7 +346,9 @@ export function useChatGPTSignIn({ client, inDraft }: Options) {
     setState({ phase: 'starting' })
     try {
       // One entry in the queue: a login nobody will see is cancelled before the next start runs.
+      startsQueued += 1
       const started = await queued(async () => {
+        startsQueued -= 1
         if (starting.current !== mine) {
           return null
         }
@@ -365,6 +393,9 @@ export function useChatGPTSignIn({ client, inDraft }: Options) {
       setState({ phase: 'pending', loginId: started.login_id, polling: true })
     } catch (error) {
       if (starting.current !== mine) {
+        // Closed while the start was out: nothing else may come to end what it began.
+        void queued(endUnanswered)
+
         return
       }
       starting.current = null
