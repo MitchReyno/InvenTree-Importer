@@ -242,7 +242,8 @@ export function credentialVm({ now = () => Date.now(), inUse = {} }: Options = {
         key,
         () => undefined,
         () => {
-          if (!endExpired() && pending?.id === login) {
+          // The login it names is looked at first: another login's cancel never ends this one.
+          if (pending?.id === login) {
             pending = undefined
           }
 
@@ -258,8 +259,9 @@ export function credentialVm({ now = () => Date.now(), inUse = {} }: Options = {
       if (earlier && earlier.until > now()) {
         return { state: 'held', hold: rememberSignIn(earlier.version) }
       }
-      // A poll of a login this database replaced or ended reads as expired (`performPending`).
-      if (endExpired() || pending?.id !== login) {
+      // A poll of a login this database replaced or ended reads as expired and leaves the pending
+      // one alone, run out or not; only a poll of the pending login ends it (`performPending`).
+      if (pending?.id !== login || endExpired()) {
         return { state: 'disconnected' }
       }
       if (pending.operator === 'waiting') {

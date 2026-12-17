@@ -45,9 +45,6 @@ async function whenFree<T>(call: () => Promise<T>, wanted: () => boolean): Promi
   }
 }
 
-/** How long a new start waits for an earlier one's answer. */
-export const START_WAIT_MS = 30_000
-
 // The start still out, whichever dialog sent it. The guest replaces the pending login with each
 // start it receives, so a start sent before an earlier one answered could be overtaken by it and
 // lose its login to a dialog that has closed.
@@ -174,9 +171,9 @@ export function useChatGPTSignIn({ client, inDraft }: Options) {
     // A dialog React mounts twice in development closes the first mount before this runs. An
     // earlier dialog's start is answered first, so this one's login is the one that stands.
     await Promise.resolve()
-    if (startOut !== null) {
-      // No request times out by itself, so one that never answers is waited for only so long.
-      await Promise.race([startOut.catch(() => undefined), wait(START_WAIT_MS)])
+    // Every request ends by the client's own deadline, so this wait does too.
+    while (startOut !== null) {
+      await startOut.catch(() => undefined)
     }
     if (starting.current !== mine) {
       return

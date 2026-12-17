@@ -71,6 +71,7 @@ const reach = {
   sawStatusFail: false,
   sawUnreadAfterFail: false,
   sawSentNotUndoable: false,
+  sawUndoRestore: false,
 }
 
 function generator(seed: number) {
@@ -474,13 +475,28 @@ async function run(seed: number, steps: number) {
     reach.sawUndo = true
     lastAction = 'edit'
     clock += 1
-    act(() => page().setCredential('claude', 'api_key', null))
+    // Under a save of unknown outcome, Undo goes back to the key change that save carries.
+    const unsettled = before.unsettled && before.status.kind !== 'savedUnread'
+    const carried = unsettled ? sentKey : null
+    act(() => page().undoCredential('claude', 'api_key'))
     const where = `seed ${seed} after: ${log.join(' → ')}`
-    expect(page().credential('claude', 'api_key').pending, `Undo left it pending; ${where}`).toBe(
-      'none',
-    )
+    const after = page().values.credentials.claude.api_key
+    const restored =
+      carried === null
+        ? after === null
+        : 'remove' in carried
+          ? after?.kind === 'remove'
+          : after?.kind === 'hold' && after.hold.hold_id === carried.hold_id
+    reach.sawUndoRestore ||= carried !== null
     expect(
-      page().changes.map((change) => change.key),
+      restored,
+      `Undo left ${JSON.stringify(after)}, not what the save carries; ${where}`,
+    ).toBe(true)
+    // The restored change counts as unsaved again; nothing else moves.
+    expect(
+      page()
+        .changes.map((change) => change.key)
+        .filter((key) => key !== 'credentials.claude.api_key'),
       `Undo dropped another edit; ${where}`,
     ).toEqual(others)
   }
@@ -1009,5 +1025,6 @@ test('random sequences of edits, saves, lost answers, refusals and other tabs ke
     sawStatusFail: true,
     sawUnreadAfterFail: true,
     sawSentNotUndoable: true,
+    sawUndoRestore: true,
   })
 }, 300_000)

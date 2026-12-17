@@ -433,6 +433,19 @@ export function useAgentsPage({
     edited()
   }
 
+  /**
+   * Takes back the draft's change to one credential. Under a save of unknown outcome that is the
+   * change that save carries, which Try again would still send: the draft goes back to it.
+   */
+  function undoCredential(provider: AgentProviderId, method: AgentCredentialMethod) {
+    const carried = frozen && !appliedUnread ? frozen.values.credentials[provider][method] : null
+    if (carried?.kind === 'hold') {
+      // In the draft again, so settling the save no longer releases it.
+      deferredReleases.current.delete(carried.hold.hold_id)
+    }
+    setCredential(provider, method, carried)
+  }
+
   /** Puts the page on `settings` with `draft` on top, as one reset of the form. */
   function restart(settings: AgentSettingsDto, draft: PageValues, unsettled = false) {
     setPinned(settings)
@@ -781,6 +794,7 @@ export function useAgentsPage({
     savedTimes,
     edited,
     setCredential,
+    undoCredential,
     credential,
     save: () => save(),
     saveRest,

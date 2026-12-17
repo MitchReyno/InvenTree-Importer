@@ -83,12 +83,16 @@ export function CardCredential({ client, provider, host }: Props) {
   /** Removes what is in place, on save; with nothing in place, drops the drafted credential. */
   function remove(changed: AgentCredentialMethod) {
     const inPlace = page.credential(provider, changed).inPlace === 'yes'
-    page.setCredential(provider, changed, inPlace ? { kind: 'remove' } : null)
+    if (inPlace) {
+      page.setCredential(provider, changed, { kind: 'remove' })
+    } else {
+      page.undoCredential(provider, changed)
+    }
     setOpened(null)
   }
 
   function undo() {
-    page.setCredential(provider, method, null)
+    page.undoCredential(provider, method)
     // Undo goes with the change it took back; the focus it held stays on the card.
     button.current?.focus()
   }

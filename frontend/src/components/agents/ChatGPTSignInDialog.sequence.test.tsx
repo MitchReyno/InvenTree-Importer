@@ -15,7 +15,7 @@ import { credentialVm, holdRouteReply } from '#/test/credential-vm'
 import { deferred } from '#/test/deferred'
 import { render } from '#/test/render'
 import { ChatGPTSignInDialog } from './ChatGPTSignInDialog'
-import { forgetStartOut, POLL_MS, START_WAIT_MS } from './useChatGPTSignIn'
+import { forgetStartOut, POLL_MS } from './useChatGPTSignIn'
 
 /*
  * Eight rules, checked over random sequences of polls, approvals, declines, lost answers, Cancel
@@ -30,9 +30,8 @@ import { forgetStartOut, POLL_MS, START_WAIT_MS } from './useChatGPTSignIn'
  *    one cancel of its close and one release for each sign-in an answer hands it.
  * 5. Each sign-in an answer told it is held gets one release, unless it is the one handed over.
  * 6. Every start is a new one, under a new key.
- * 7. A start is sent only once every earlier start has its answer, or has gone `START_WAIT_MS`
- *    without one: the guest replaces the pending login with each start it receives, so one
- *    overtaken on the way would lose its login.
+ * 7. A start is sent only once every earlier start has its answer: the guest replaces the pending
+ *    login with each start it receives, so one overtaken on the way would lose its login.
  * 8. Closing a dialog that shows a code cancels that code's login.
  *
  * A login left pending is the guest's to end: the next start replaces it, or its code expires.
@@ -55,8 +54,6 @@ type Sent = {
   path: string
   body: Record<string, unknown>
   answer: ReturnType<typeof deferred<Response>>
-  /** When it was sent, on the test's clock. */
-  at: number
 }
 
 beforeEach(() => {
@@ -144,7 +141,6 @@ async function run(seed: number, steps: number) {
       path: call?.path ?? '',
       body: call?.body ?? {},
       answer: deferred<Response>(),
-      at: Date.now(),
     }
     const named = sent.path === RELEASE ? undefined : sent.body.login_id
     if (named !== undefined && !told.has(String(named))) {
@@ -155,10 +151,7 @@ async function run(seed: number, steps: number) {
     }
     noteSent(sent)
 
-    const unanswered = (other: Sent) =>
-      other.body.action === 'start' && Date.now() - other.at < START_WAIT_MS
-
-    if (sent.body.action === 'start' && out.some(unanswered)) {
+    if (sent.body.action === 'start' && out.some((other) => other.body.action === 'start')) {
       broken.push('a start sent while another start had no answer')
     }
     out.push(sent)

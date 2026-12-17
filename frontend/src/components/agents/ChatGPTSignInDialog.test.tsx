@@ -21,13 +21,7 @@ import {
 import { deferred } from '#/test/deferred'
 import { render } from '#/test/render'
 import { ChatGPTSignInDialog } from './ChatGPTSignInDialog'
-import {
-  BUSY_RETRIES,
-  BUSY_RETRY_MS,
-  forgetStartOut,
-  POLL_MS,
-  START_WAIT_MS,
-} from './useChatGPTSignIn'
+import { BUSY_RETRIES, BUSY_RETRY_MS, forgetStartOut, POLL_MS } from './useChatGPTSignIn'
 
 type Reply = Response | Promise<Response> | Error
 
@@ -429,7 +423,8 @@ test('a reopened dialog starts only once the closed one’s start has answered, 
   press('Close')
   await tick()
   press('Open again')
-  await tick(POLL_MS)
+  // Longer than any wait of the dialog's own: only the answer lets the next start go.
+  await tick(120_000)
 
   // Sent now, the second start could reach the guest first and lose its login to the first.
   expect(sent()).toEqual(['start'])
@@ -437,19 +432,6 @@ test('a reopened dialog starts only once the closed one’s start has answered, 
   await tick()
 
   expect(screen.getByLabelText('Sign-in code')).toHaveTextContent('TEST-CODE')
-  expect(sent()).toEqual(['start', 'start', 'poll 2'])
-})
-
-test('a reopened dialog stops waiting for a start that never answers', async () => {
-  starts.push(deferred<Response>().promise, codexStarted(2))
-  await open()
-  press('Close')
-  await tick()
-  press('Open again')
-  await tick(START_WAIT_MS - 1)
-  expect(sent()).toEqual(['start'])
-  await tick(1)
-
   expect(sent()).toEqual(['start', 'start', 'poll 2'])
 })
 

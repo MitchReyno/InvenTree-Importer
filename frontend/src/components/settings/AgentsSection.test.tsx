@@ -1163,6 +1163,41 @@ describe('a credential a dialog checks waits in the page’s draft', () => {
     expect(await screen.findByLabelText('Subscription token')).toBeVisible()
   })
 
+  test('Undo of a key drafted over a save of unknown outcome goes back to the key that save carries', async () => {
+    const api = client()
+    api.providerStatus.mockResolvedValue(providerStatus({ credentials: versionsInUse('refused') }))
+    await renderAgents(api)
+    const row = credentialRow('Claude')
+    fireEvent.click(
+      within(screen.getByRole('group', { name: 'Claude' })).getByRole('button', {
+        name: 'API key',
+      }),
+    )
+    checks.push(held(1), held(2))
+    fireEvent.click(await row.findByRole('button', { name: 'Replace API key…' }))
+    await useKey(API_KEY)
+    api.saveSettings.mockRejectedValueOnce(new TypeError('network_failed'))
+    api.settings.mockRejectedValueOnce(new TypeError('network_failed'))
+    await saved(() => expect(api.saveSettings).toHaveBeenCalledTimes(1))
+    const bar = within(screen.getByRole('region', { name: 'Unsaved changes' }))
+    await bar.findByRole('button', { name: 'Try again' })
+
+    // A second key drafted over it can be taken back; the first, which Try again sends, can't.
+    fireEvent.click(row.getByRole('button', { name: 'Replace API key…' }))
+    await useKey(`${API_KEY}2`)
+    fireEvent.click(row.getByRole('button', { name: 'Undo the new key' }))
+
+    expect(row.getByText('New key · unsaved')).toBeVisible()
+    expect(row.queryByRole('button', { name: 'Undo the new key' })).not.toBeInTheDocument()
+    await waitFor(() =>
+      expect(
+        sentCalls(send)
+          .filter(({ path }) => path === RELEASE)
+          .map(({ body }) => body?.hold_id),
+      ).toEqual([holdId(2)]),
+    )
+  })
+
   test('a key whose save is confirmed, though its read failed, is no longer marked unsaved on the card', async () => {
     const api = client()
     api.providerStatus.mockResolvedValue(providerStatus({ credentials: versionsInUse('refused') }))

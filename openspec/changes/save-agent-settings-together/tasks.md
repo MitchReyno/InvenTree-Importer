@@ -732,6 +732,10 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
 
 - [x] 18.8 Review round 14's findings, fixed by rule (decisions 12 and 13): `undoable`, `confirmed` and `unread` in the view; a fresh status read after a revision saved elsewhere; sign-in starts sent one at a time. `notes.md` has the findings, the impact check and the pass.
 
+- [x] 18.9 Review round 15, findings 1 and 4: Undo over an unsettled save restores the change that save carries; the start gate waits for the earlier start with no bound of its own.
+
+- [ ] 18.10 Review round 15, findings 2 and 3: tie the credential status to a settings revision (design decision pending with Mitch).
+
 ## 19. Read the model list again by hand
 
 - PR delivery: its own pull request, PR-D2b5, after PR-D2b2.
