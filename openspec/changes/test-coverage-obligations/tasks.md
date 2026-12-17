@@ -244,7 +244,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [x] 7.2 GREEN: change the checker, the collector and the Coverage job.
 
-- [ ] 7.3 Prove the failing case and an unmeasured case with scratch commits, then remove them.
+- [x] 7.3 Prove the failing case and an unmeasured case with scratch commits, then remove them.
 
 - [x] 7.4 Update the guide's CI text.
 

@@ -544,6 +544,11 @@ None yet.
 
 - **2026-12-18T02:53+11:00, task 7.3, the failing case on CI.** With the pull request ready, run 50090917031 on the scratch commit `10400a5e7` (an untested function added to `test-kit/src/cleanup.ts`): the Coverage job failed with `written-lines  (pull request)  unit tests run 0 of the 6 lines this change writes (0.0%); under 10 lines, at most 2 may be left. Not run: test-kit/src/cleanup.ts 161-164, 166, 169` and exit code 1. Every test job passed, and `Lint / TypeScript` failed on the unused export, as a scratch function would.
 
+- **2026-12-18T03:09+11:00, task 7.3, the unmeasured case on CI.** Run 50094348946 on the scratch commit `abc33e97a` (the function gone, a unit test in `test-kit` that fails on purpose): `Test / Packages and tooling` failed, and the Coverage job passed. Its summary opened with `Unit level not measured, so the written-lines rule leaves it out: frontend (its job failed), contracts (its job failed), test-kit (its job failed), media-decoder (its job failed).` and the rule reported `this change writes no line that a measured unit level has a record for`.
+  - `Test / Frontend` failed in the same run with every test passing: its speed report step exited 1, the slow-runner case of known issue #671. The note's "its job failed" was the right wording for it, which is the case review round 1 raised.
+  - Not shown on CI: a violation in one suite beside an unmeasured other. The command's test holds it on a fixture; a CI proof would need a third full run with two scratch edits.
+  - The next commit removes the scratch test. `test-kit/src/cleanup.ts` was restored from a copy and matches `main`.
+
 ## Open items
 
 - The drafted core-flow list in the design is for the owner to edit before task 5.
