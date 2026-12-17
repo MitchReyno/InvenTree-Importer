@@ -1,6 +1,6 @@
 import '#/time/install.ts'
 import { DBOS, DBOSClient } from '@dbos-inc/dbos-sdk'
-import { setTimeout as delay } from 'node:timers/promises'
+import { sleep } from '#/time/clock.ts'
 import { database } from '#/db/database.ts'
 import {
   executeProcessingCommand,
@@ -66,7 +66,7 @@ async function main() {
     while (!stop.signal.aborted) {
       await dispatchProcessingCommands(db.pool, scheduler, config)
       // Aborting the wait is how the loop stops; the loop condition sees it.
-      await delay(500, undefined, { signal: stop.signal }).catch(() => undefined)
+      await sleep(500, { signal: stop.signal }).catch(() => undefined)
     }
   } finally {
     await scheduler?.destroy()

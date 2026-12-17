@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { isolatedDatabase } from '#test/support/database.ts'
-import { PROCESSING_CONNECTION_LIMIT } from '#/agents/raw-output-storage.service.ts'
+import { PROCESSING_CONNECTION_LIMIT } from '#/agents/raw-output/storage.service.ts'
 import { raiseConnectionLimit } from '#/dev/connection-limit.ts'
 
 useSystemClock()

@@ -217,6 +217,40 @@
   3. Important: `import * as timers from 'node:timers'` used exclusively for `timers.setImmediate(...)` was rejected. Allowed `ImportNamespaceSpecifier` when every runtime value reference selects `setImmediate`, with passing and failing controls.
 - **Pre-review impact check:** Verified clock tooling tests, `timer-legacy-shrinks.cjs`, `lint:tooling`, `lint:markdown`, and `format:check`.
 
+## PR-B implementation notes
+
+### Departures and additional fixes found during implementation
+
+- **Additional test files requiring `useSystemClock()` or monotonic deadline migration:** Converting `db/database.ts`, `inventory/transport.ts`, `review/match-gate.service.ts`, and `processing/match/search.service.ts` exposed additional tests that lacked a clock or passed wall-clock `Date.now() + ...` deadlines:
+  - Installed `useSystemClock()` in `src/db/database.cancel-statement.test.ts` and `src/db/database.db-prewarm.test.ts`, and imported `time/install.ts` in the three synthetic transport fixtures in `tooling/tests/test-placement.test.mjs`.
+  - Updated direct `runValidations`, `validationSearch`, and `journalledReader` calls in `src/review/match-gate.service.identity-work.integration.test.ts` (1 call) and `tests/processing/match-validation.integration.test.ts` (8 calls) from `Date.now()` to `clock.now()`.
+- **Fixed `#926`:** Rewriting `src/live/projection-gate.service.test.ts` to use `manualClock()` removed the real elapsed-time upper-bound assertions and both `#926` tracking comments (`Fixes #926`).
+- **Exported `parameterRows` in `src/review/match-gate.service.ts`:** Exported for direct unit testing of fractional and sub-1-ms monotonic remaining budgets alongside `journalledReader`.
+
+### PR-B pre-review impact check & adversarial pass
+
+- **Impact check:** Grepped all callers of `exitAfterDrainDeadline`, `runValidations`, `journalledReader`, `remoteCandidates`, `validationSearch`, `observePartTransfers`, and `parameterRows` across `intake-server/` and verified every caller agrees on monotonic `clock.now()` deadlines and cancel-function return types.
+- **Adversarial pass:**
+  1. Verified `inventory/transport.ts` `cancelOnBodyEnd` handles null-body responses, normal completion, stalled streaming bodies (default and `refuseEcho: true`), `TokenEchoError` propagation, and caller `body.cancel()`; verified premature cancellation in `request()` fails the loopback body-stall test (`TRANSPORT_MUTATION_EXIT=1`).
+  2. Verified `journalledReader.list` caps `timeoutMs ?? LIST_MAX_TIMEOUT_MS` at `remainingMs` (preventing `> 5000 ms` `matchListPath` refusal when `timeoutMs` is omitted) and writes an unavailable budget receipt with zero transport calls when the clock advances during intent commit leaving `< 1 ms`.
+  3. Verified `observePartTransfers` floors remaining monotonic budget before `inventoryBody` and cancels `response.body` when `< 1 ms` remains.
+  4. Verified `db/database.ts` `restoreIdleExpiry` keeps a native `Timeout` handle under `realTimeTimers` (`timers: 1`) that `pg-pool` clears via `clearTimeout` on checkout, and verified reintroducing a direct `setTimeout` in a delisted file (`src/drain-deadline.ts`) fails `clock/no-direct-timers`.
+
+### 2026-12-17 — PR-B Review Round 1 (Codex `gpt-6.2-sol`, reviewed `0b69b91f6`)
+
+- **Findings (0 Critical, 2 Important, 1 Minor, 0 Nitpick):**
+  1. Important: `inventory/transport.ts` `cancelOnBodyEnd` only cancelled the timeout inside `pull()`, leaving the timer armed if an upstream stream errored while the consumer was paused between reads. Observed `reader.closed` in `start()` to cancel the timer and propagate upstream errors immediately, with a `manualClock` regression for both default and `refuseEcho` paths.
+  2. Important: `records/existing.ts` `readWithin` cancelled its timer after `await Promise.race([read, expired])` without `try/finally`, leaking a referenced timer on rejected reads. Moved `cancelTimer?.()` into `finally` and added `src/records/existing.test.ts` asserting zero pending timers on rejected reads.
+  3. Minor: `header/connection-status.test.ts` only used `manual.advance()` and backward `stepWall()`, which would still pass if cache expiry reverted to wall time. Added a forward `stepWall(25_000)` across the 30 s boundary while monotonic elapsed time stays at 10 s, keeping the exact 29,999 ms / 30,000 ms and `-1` backward-step assertions.
+- **Pre-review impact check (Round 2):** Checked all `Promise.race` timer sites in PR-B (`header/connection.ts`, `processing/match/search.service.ts`, `review/match-gate.service.ts`, `review/part-attachments.service.ts`, `review/prepare-selection.service.ts`, `records/existing.ts`) — every single one now cancels its timer inside `finally`. Verified `transport.test.ts`, `existing.test.ts`, `connection-status.test.ts`, `typecheck:intake`, `lint:readability`, `lint:tests`, and `format:check`.
+
+### 2026-12-17 — PR-B Review Round 2 (Codex `gpt-6.2-sol`, reviewed `1bdc8ebd2`)
+
+- **Findings (0 Critical, 1 Important, 1 Minor, 0 Nitpick):**
+  1. Important: `inventory/transport.ts` `cancelOnBodyEnd` wrapped `withoutEcho`'s `TransformStream` output, so under multi-chunk backpressure an upstream error left the output's `reader.closed` pending and the timer armed. Extracted shared `tokenEchoScanner` and made `cancelOnBodyEnd` read directly from the original `response.body.getReader()` while scanning chunks inline when `refuseEcho` is enabled; extended `transport.test.ts` to enqueue 4 chunks for backpressure on both default and `refuseEcho` paths.
+  2. Minor: `src/records/existing.test.ts` cast an incomplete object to `BatchRecordDto`. Replaced with a contract-checked mapped Part from `batchRecords(captureSnapshot(...))`.
+- **Pre-review impact check (Round 3):** Verified `withoutEcho` retains its exported signature and behavior, and ran `transport.test.ts`, `existing.test.ts`, `typecheck:intake`, `lint:readability`, and `lint:tests`.
+
 ## PR-C implementation notes
 
 ### Departures from the plan
@@ -274,3 +308,10 @@
   1. Important (`dispatcher-client.test.ts:145`): the successful-retry test awaited `pending` directly after advancing to the third attempt, which could hang if a regression scheduled another retry while `manualClock` was paused. Unified every paused-clock settlement across all four tests through a single `settleWithoutRetry(time, pending)` helper (and unified `waitForSlotTaken(pending, time)` to fail on any unexpected non-unref timer) so the paused-clock hang class cannot recur anywhere in the file.
   2. Minor (`dispatcher-client.test.ts:318`): stalled-body fixture used chunked framing instead of `content-length` like `decoder-dispatcher.ts:32`. Updated both `dispatcher()` and the stalled-body fixture to send explicit `content-length` headers (withholding the final byte in the stalled-body test).
 - **Pre-review impact check (Round 6):** Verified every single `requestDecode` / `offer.run` await in `dispatcher-client.test.ts` routes through `settleWithoutRetry`, `waitForRetryAt`, or `waitForSlotTaken`; ran `dispatcher-client.test.ts`, `pnpm typecheck:intake`, `pnpm lint:tests`, and pre-commit hooks.
+
+### 2026-12-17 — PR-C Review Round 6 (Codex `gpt-6.2-sol`, reviewed `31987e1fc`)
+
+- **Findings (0 Critical, 0 production-code findings; 2 test-only items on `dispatcher-client.test.ts`):**
+  1. Added `withWatchdog` real-time timeout around `reserveDispatcher` and the stalled-body drain barrier so paused-clock I/O stalls fail promptly instead of waiting 60 s.
+  2. Verified `/reserve` and `/activate` carry zero-length bodies in the stalled-body mock server.
+- **Merged `origin/main` (`ea88474fc`, including PR-B `#981` and `#987`)** and verified `dispatcher-client.test.ts`, `timer-legacy-shrinks.cjs`, `typecheck:intake`, and `lint:tests`.

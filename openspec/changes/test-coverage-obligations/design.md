@@ -1,0 +1,338 @@
+# Design assessment
+
+## Context and grounding
+
+The change adds rules, a checker and two checked-in lists. It touches no product code. The pieces it builds on:
+
+- `tooling/test-placement/` lists every test file with its package, kind and tier, and keeps a checked-in register with stale-entry rules (`intake-server/tests/placement.json`). Its import walk follows support modules only (`capabilityMap`, `isSupportModule` in `check.cjs`), and it treats everything under `test-kit/src` as support.
+- `tooling/test-coverage/run.cjs` runs each suite once with coverage, all of its projects together, and reads the lcov totals. It keeps each suite's outcome in memory and writes a table for people. It exits non-zero when a suite wrote no report.
+- `coverage.yml` runs on pull requests that are not drafts, for the paths that changed, with a default shallow checkout and a 20-minute deadline per job. `lint.yml`'s TypeScript job is selected only when frontend or intake paths change. Other workflows already publish an always-reporting rollup over path-selected jobs (`intake-tests.yml`).
+- The intake server names a test's kind in its file name and puts it beside its subject. The frontend does the same with fewer kinds. `contracts`, `test-kit` and `media-decoder` name the kind by directory, under `tests/<kind>/local/`.
+- The planning schema's guides and templates under `openspec/schemas/bench-intake/` are where a rule for every plan lives.
+
+Complexity: moderate. The checker is about the size of the placement check.
+
+## Goals and constraints
+
+The outcomes are in [proposal.md](proposal.md). The constraints that shape the design:
+
+- `main` passes the check on the day it lands. Nothing in this change writes a missing test for existing code.
+- A rule an agent can follow without reading the checker: one guide section, and a failure message that says what to add and where.
+- Many sessions work at once. A checked-in list must not make their branches conflict often, and a new required check must not fail or strand their open pull requests without warning.
+- Slowness and timing failures under coverage are never a reason a pull request cannot merge.
+- Two rules the first two review rounds showed the design must hold by construction, not by a growing set of cases:
+  - **Gaps may move with code and may not be created.** The check can tell the two apart only from what it can see: the diff and one measurement. So it keeps no recorded coverage figures to compare with.
+  - **A binding check runs wherever its rule applies, and fails only on a violation it reported.** Anything else it meets, such as a skipped job, a slow suite or a timeout, is a pass with a note.
+
+## Decisions and alternatives
+
+### The source inventory
+
+The checker and the coverage runs use one list of source files. A shared module gives each package's include and exclude globs, and each package's Vitest coverage config reads the same module. A file is in the inventory exactly when coverage counts it: a `.ts` or `.tsx` file under the package's `src`, other than tests, declaration files, the frontend's `src/test/` and `src/test-setup.ts`, and generated code. `contracts/generated/` is outside `src` and outside the inventory.
+
+A test under `tooling/tests/` holds the two together: every file the checker lists is one the coverage config includes, and the reverse.
+
+### Which files owe a unit test
+
+The checker reads each inventory file with the TypeScript parser and looks only at its top-level statements:
+
+| Class        | How it is recognised                                                                                                                                                                                                              | Owes                                                                                        |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| Entry        | Listed in the register as an entry point, with the test that starts it                                                                                                                                                            | The named integration or functional test exists. No unit test, and no other trigger applies |
+| Logic        | Any top-level function or class declaration; a top-level `const` whose initializer is itself a function or arrow function; or a top-level statement that is not an import, an export, a type declaration or a `const` declaration | A unit test beside it                                                                       |
+| Declarations | Everything else: imports, exports, type declarations, and `const` declarations whose initializer is not a function                                                                                                                | No test file                                                                                |
+
+The classes are tried in that order, so a file is in exactly one. A schema built by a call is declarations even when the call takes callbacks, as `contracts/src/capture-stock.ts` does. A `const` initialized by a call with a side effect is also declarations: the rule is about syntax, and this is its accepted limit. The written-lines rule below applies to every class, so code inside such a file is still measured.
+
+A unit test is "beside" a source file when:
+
+- it is in the same directory;
+- its name is the source file's stem, then a dot, then anything, ending in `.test.ts` or `.test.tsx`;
+- the placement tooling classes it as a unit kind of its package (the "unit level" column in the table below). The kind comes from the tooling that runs the file, not from words in its name, so the intake server's `log.contract.test.ts` is a unit test and `routes.integration.test.ts` is not. A policy audit is not a unit kind: `logo-match.policy.test.ts` beside `logo-match.ts` does not meet the obligation;
+- its run-time imports reach the source file, directly or through other files of the package. An import of types only does not count.
+
+When two source files' stems match a test, the longer stem owns it. So `sessions.service.test.ts` and `sessions.service.supported.test.ts` both belong to `sessions.service.ts`.
+
+A file whose logic is tested from another test of a unit kind, with no test of its own, takes a `tested-by` entry in the register naming that test, which must reach it by a run-time import.
+
+Rejected: a hand-kept list of exempt files by category. The class is a fact about the file, and a parser can read it.
+
+Rejected: a test-file rule with no measurement. A test that never calls its subject would meet it. The written-lines rule is the measurement.
+
+### Coverage by level
+
+The coverage runner runs each suite's projects in groups, one lcov file per suite and level, and each project still runs once:
+
+| Suite           | Unit level                      | Other level                                  | Not measured                                                     |
+| --------------- | ------------------------------- | -------------------------------------------- | ---------------------------------------------------------------- |
+| `frontend`      | `unit`, `unit-dom`, `component` | `policy`, `feature`, `scripts`               | End-to-end journeys                                              |
+| `contracts`     | `unit`, `contract`              | `policy`, `integration` (loopback listeners) | `deep`                                                           |
+| `media-decoder` | `unit`                          | `policy`, `functional`                       | –                                                                |
+| `test-kit`      | `unit`                          | `integration`                                | `owned.test.ts`, on the built-in runner                          |
+| `intake-server` | `unit`                          | `policy`                                     | `integration` and `functional`, until `add-test-coverage` task 4 |
+
+The guide carries this table. `contracts`' `contract` project is a unit kind: its tests call the schemas in process. Policy audits are measured apart, so a line only an audit runs does not count as unit-tested.
+
+Coveralls still receives every level of every suite. The split by itself leaves each suite's totals as they are, which task 2 checks before anything else changes. The shared inventory then changes them once, in the four Node packages, because a source file no test loads starts to count. Task 2 records the totals on each side of that step, and the first upload from `main` after the merge is the new base. The test that holds the uploaded flags equal to the runner's suites is updated in the same task.
+
+### Written lines are covered
+
+This is the one rule that coverage decides. Of the lines a pull request writes in inventory files, at least 80 percent are run by the unit level of the file's package. It is applied twice: over the whole pull request, and over each file the pull request adds.
+
+The coverage jobs only measure. Each publishes its suites' lcov files and outcomes, and one checker, in the rollup job, joins them with the diff and applies the rule once over the pull request. So a pull request with 7 of 10 written lines covered in one package and 10 of 10 in another is judged on 17 of 20.
+
+- **Written** means added or changed, and not moved. A run of three or more consecutive added lines is a move when the same pull request removes the same run, compared with indentation stripped. Each removed run is matched once. So one removed `return null` exempts nothing, copied code is written code, and a function moved into another file or scope is not.
+- Only lines that lcov has a record for count, in both halves of the fraction. Where fewer than ten such lines are written, in the pull request or in one new file, up to two of them may be uncovered.
+- A file with a SQL, route or workflow trigger (below) is left out. Its lines are mostly statements that only a real database runs, and the integration level is not measured yet. Entry points are left out too.
+- A suite that was not measured is left out of both halves of the fraction, and the summary names it. The rule still applies to the suites that were measured: an unmeasured suite never fails the check and never hides a violation in another.
+
+So new code arrives tested at the unit level, in new files and old ones. Code that only a feature test runs does not pass, which is the measured half of "a unit test beside it".
+
+What this rule does not decide, and where that goes instead:
+
+- **Old lines that lose coverage**, because a test was deleted or weakened. The diff shows the deleted test to the reviewer, and Coveralls reports the drop against the base on the pull request. The checker does not gate it.
+- **Old code that was never covered.** The checker prints a report, per package and level, of the files under 80 percent of lines or 70 percent of branches. Nothing fails on it. It is BI-067's worklist.
+
+Rejected, after two review rounds: a checked-in list of each under-covered file's uncovered counts, with rules that a package's total may not rise and that a new entry must name the entry it came from. Each round found another way to add debt while appearing to move it (borrowing from an untouched file, a file falling under a percentage by deleting covered code), and each fix needed the base commit's measurement to tell the cases apart, which a checked-in number does not give.
+
+Rejected: measuring the base commit in the same job to compare line by line. It doubles the slowest part of a job that already runs close to its deadline under load.
+
+### The gap list
+
+Files that owe a test and do not have it today are on a checked-in gap list: a path and what it owes (`unit-test`, and later `integration-test` and `functional-test`), one line per file and kind, sorted. A file that owes two kinds has two lines. It holds no figures. Its header names the kinds it holds.
+
+The rules:
+
+1. A file that owes a test and is not on the list has the test.
+2. An entry for a file that is gone, or that no longer owes what the entry says, is stale and fails the check.
+3. Against the comparison commit (below), an entry may be new only when:
+   - its kind is one the comparison's header does not name. Only a change to the checker adds a kind, and that pull request writes the kind's first entries; a kind the checker does not know fails the check; or
+   - its file is new, and every line in it is moved, by the definition above, other than imports and re-exports of names (`export { … }`, `export … from`). An `export` that holds an expression or a declaration is code and must be moved like any other line. The source is files the comparison's list held for the same kind. A rename is the whole-file case. A split that also adds code does not qualify: the new file gets its test, or the split and the addition go in separate pull requests.
+4. A pull request that writes ten or more lines in a file listed for `integration-test` or `functional-test` removes the entry: it adds the test. This holds for every file listed for those two kinds, whether or not the written-lines rule also measures it. The SQL, route and workflow files among them are outside that rule, so without this a listed repository could keep growing untested. A file listed only for `unit-test` needs no such rule, because the written-lines rule already measures what is added to it.
+5. `pnpm test:obligations --update` removes stale entries and adds the entries rule 3 allows.
+
+So a rename or a pure split of an untested file carries its gap, because the code only moves. A new file cannot borrow a gap from a file it took nothing from, and cannot bring new code in under one. An existing file that comes to owe a test, because it gains its first function or its first SQL call, gets the test.
+
+What the list does not bound: fewer than ten written lines at a time in a file listed for an integration or functional test. That is the allowance for a small fix, and it is in the risks below.
+
+The list only changes on lines for files a pull request touches, so two branches rarely conflict.
+
+### The comparison commit
+
+Rules 3 and 4, the written-lines rule and the flow register's rule compare the tree under test with one commit:
+
+- In CI on a pull request, the job tests the merge commit, and the comparison is its first parent: the base branch's tip. The jobs fetch two commits deep so that parent is present.
+- Locally, it is the merge base with `origin/main`.
+- On a push to `main`, the static part compares with the pushed commit's first parent, which is the tip before the merge, so the same rules run on what each merge brought in. The written-lines rule does not run there: the coverage run on `main` only measures and reports.
+
+In the static part on a pull request, a comparison commit that cannot be read fails the check: that job has no slow step to excuse it.
+
+### Where an integration or functional test is required
+
+The guide states the triggers for a person. The checker detects the ones a parser can see:
+
+| Trigger                                        | Detected by                                                                                                                                                                                                                                       | Owes                                                             |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| Runs SQL (intake server)                       | The file is named `*.repository.ts`; or it calls `.query(`, the query builder or `transaction`; or it imports a query helper from `src/db/` at run time (`queryDatabase`, `executeDatabaseQuery`, `transaction` and any other the register lists) | An integration test                                              |
+| Is a route module (intake server)              | File name `routes.ts` or `*-routes.ts`                                                                                                                                                                                                            | An integration test, which assembles the app                     |
+| Defines durable workflow steps (intake server) | Run-time import of the workflow SDK                                                                                                                                                                                                               | An integration test                                              |
+| Starts a process or a worker (intake server)   | Run-time import of `node:child_process` or `node:worker_threads`                                                                                                                                                                                  | A functional test                                                |
+| Hand-written HTTP transport (`contracts`)      | The files the register lists, at first `client-runtime.ts` and `client-policy.ts`                                                                                                                                                                 | An integration test of that package, against a loopback listener |
+
+An entry point is not subject to these: it owes the one test its register entry names. So a worker's main file that imports the workflow SDK owes its functional test and nothing else.
+
+These are triggers by the guide only, because the intake rules already let a unit test use the real thing: a protocol client (a unit test with its own loopback listener), filesystem behaviour such as atomic writes and renames (a unit test with temporary files), and a clock or timer (the installed test clock). The guide says to use the real seam in those unit tests and not a fake of it.
+
+The guide also lists what falls under the SQL trigger, so an agent recognises it: row mapping for JSON columns, dates and 64-bit integers; idempotency keys; outbox and retry records; persisted queues and schedules; caches invalidated from the store; and permission checks written into a query. Migrations are not a per-file trigger: every integration test runs them when its database is made.
+
+An obligation is met in one of two ways:
+
+- a test of the right kind beside the file, named for it; or
+- a `tested-by` entry naming a test of the right kind that reaches the file.
+
+A test reaches a file in one of two ways, and the checker has its own walk for both, because the placement check's stops at support modules:
+
+- **By import.** The file is in the test's import closure: static imports and literal dynamic imports, followed through the package's own files, its generated ones included. A test that assembles the app reaches every repository the server imports, and `contracts`' loopback tests reach `client-runtime.ts` through the generated client.
+- **By starting it.** For a functional test, the test or a support module in its closure names the file's path in a string, as `session-worker.functional.test.ts` names `session-worker-main.ts`. The placement register's `vm-mounted` check already reads paths this way.
+
+Files that meet neither today go on the gap list.
+
+When the integration tier is measured (`add-test-coverage` task 4), task 9 adds it as a level and reports two things for SQL, route and workflow files: the written-lines figure on the unit and integration levels together, and whether the integration level alone runs any line of the file. Both are reports in this change. Functional tests get no line measure: a child killed by a signal writes no coverage ([#962](https://github.com/MitchReyno/InvenTree-Importer/issues/962)), and the process tier is the slowest to measure.
+
+Rejected: an import of the PostgreSQL driver as the SQL trigger. 372 of the 381 files that import it import only types.
+
+### Core flows
+
+A core flow is a path a person or operator takes through a public entry point that ends in a durable result: a row, a file, a write to the inventory, or a state another process acts on. A flow is proved by a flow test, which is a test at that entry point:
+
+- In the intake server, an integration test that assembles the app, or a functional test. A flow marked as crossing a process (a worker, the decoder, the agent VM) needs a functional one.
+- In the frontend, a feature test.
+- Across both, an end-to-end journey. It counts for both sides.
+
+The register is one checked-in file with an entry per flow: an ID, a name, the spec capabilities it comes from, whether it has a server side, a UI side and a process boundary, and the test files that prove each side. The checker holds that:
+
+- each named test exists and has a kind that can prove that side;
+- a side with no test is on the gap list, and nowhere else. A side is never added to the gap list after task 5 writes it: a new flow, or a new side of one, arrives with its test;
+- every directory under `openspec/specs/` is named by at least one flow or by the register's list of capabilities that hold no flow, with a reason. A new spec therefore fails the check until someone decides which it is;
+- against the comparison commit, no flow ID and no side of a flow has gone. A flow that is really retired or merged moves to the register's `retired` list with a reason and the ID that replaces it, which the reviewer reads.
+
+It cannot hold that the test exercises the flow. Review does, as it does for the placement register's reasons.
+
+Rejected: generating the flows from spec scenarios. There are 1,564 scenarios, most of them rules of one screen or one function, which unit and component tests own.
+
+The first draft, from the main specs. The owner edits this list; task 5 builds the register from it and maps the existing tests.
+
+| ID                        | Flow                                                                                                                                                                                        | Specs                                                                          | Server | UI  | Process |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ | ------ | --- | ------- |
+| `access-bootstrap`        | Bootstrap reports the configured development-key mode and its actor without returning the key, a request with the wrong Host or Origin is refused, and a server not set up refuses commands | `access-identity`                                                              | Yes    | Yes | No      |
+| `settings-agents`         | Change agent settings, sign in to a provider, and pick a model from the provider's list                                                                                                     | `app-settings`, `shared-vm-execution`                                          | Yes    | Yes | Yes     |
+| `settings-inventory`      | See the inventory server and its token's status in Settings, check the token, replace it with one checked before it is saved, and go back to the environment token                          | `app-settings`, `header-connection-status`                                     | Yes    | Yes | No      |
+| `connection-status`       | The header reports the inventory connection on its own schedule                                                                                                                             | `header-connection-status`                                                     | Yes    | Yes | No      |
+| `capture-create-batch`    | Create a batch that starts from the app's defaults, and change its settings                                                                                                                 | `capture-records`, `capture-batch-settings`                                    | Yes    | Yes | No      |
+| `capture-add-evidence`    | Add photos and notes, by picker, drop, paste or phone, into groups, and move evidence between groups or out of them in one atomic command                                                   | `capture-grouped-evidence`, `capture-media`                                    | Yes    | Yes | No      |
+| `capture-media-pipeline`  | A retained original is decoded and its previews and crops are made, with a busy decoder waited for                                                                                          | `capture-media`                                                                | Yes    | No  | Yes     |
+| `capture-remove-restore`  | Delete evidence and restore it, with a refusal where history must stay                                                                                                                      | `capture-grouped-evidence`, `capture-media`                                    | Yes    | Yes | No      |
+| `capture-edit-lots`       | Add, split, merge, move and bulk-edit lots under revision checks and idempotency                                                                                                            | `capture-records`                                                              | Yes    | Yes | No      |
+| `capture-proposed-values` | An agent proposes a quantity or tags from evidence, and the value stays a proposal until a person reviews it                                                                                | `capture-inference-preferences`, `review-records`                              | Yes    | Yes | Yes     |
+| `capture-references`      | Pick a location or supplier, or propose a new one                                                                                                                                           | `capture-reference-selection`                                                  | Yes    | Yes | No      |
+| `capture-archive-resume`  | Archive a batch and resume it                                                                                                                                                               | `capture-records`                                                              | Yes    | Yes | No      |
+| `processing-start`        | Start processing: the job, its attempt and its lane, with the command dispatched durably                                                                                                    | `processing-coordination`                                                      | Yes    | Yes | Yes     |
+| `processing-examine`      | The lead session forms draft lots from observations, and new evidence wakes it                                                                                                              | `processing-lot-forming`                                                       | Yes    | Yes | Yes     |
+| `processing-stages`       | Examine hands on to the later stages, which run in parallel on a stable identity                                                                                                            | `processing-stage-pipeline`                                                    | Yes    | Yes | Yes     |
+| `agent-turn`              | One agent turn on the shared VM: admission, tools, streamed status and settlement                                                                                                           | `processing-agent-sessions`, `shared-vm-execution`, `provider-runtime`         | Yes    | No  | Yes     |
+| `agent-question-answer`   | An agent asks, the operator answers step by step, and the session continues                                                                                                                 | `processing-agent-sessions`, `processing-coordination`, `processing-workspace` | Yes    | Yes | Yes     |
+| `agent-cancel-recover`    | Cancel or pause a session; shutdown settles turns in flight; startup confirms held capacity                                                                                                 | `processing-agent-sessions`, `processing-coordination`                         | Yes    | Yes | Yes     |
+| `agent-raw-output`        | A turn's raw provider output is captured, redacted, stored and read                                                                                                                         | `processing-agent-sessions`                                                    | Yes    | Yes | Yes     |
+| `agent-web-tools`         | VM web tools run under the sealed web setting and the egress rules                                                                                                                          | `shared-vm-execution`, `processing-agent-sessions`                             | Yes    | No  | Yes     |
+| `processing-match`        | Search the inventory by strong keys, ask the match question and record the decision                                                                                                         | `processing-match`, `inventory-target-protection`                              | Yes    | Yes | Yes     |
+| `processing-research`     | A research session reads sources through the broker within its budget, leaving receipts                                                                                                     | `research-broker`                                                              | Yes    | No  | Yes     |
+| `processing-images`       | The Images stage proposes crops and logos through the app's image tools                                                                                                                     | `processing-agent-sessions`, `processing-workspace`                            | Yes    | Yes | Yes     |
+| `processing-rework`       | An answer, an edit or removed evidence supersedes values and reworks only what relied on them                                                                                               | `processing-stage-pipeline`, `processing-lot-forming`                          | Yes    | Yes | Yes     |
+| `agents-overview`         | List sessions across batches and recover a failed one                                                                                                                                       | `agents-overview`                                                              | Yes    | Yes | No      |
+| `review-lots-records`     | Review lots and records, edit a record, steer the proposing step and exclude a lot                                                                                                          | `review-records`, `review-workspace`                                           | Yes    | Yes | No      |
+| `review-map`              | Draw and edit regions on the review map                                                                                                                                                     | `review-workspace`                                                             | Yes    | Yes | No      |
+| `review-dismiss-warning`  | Dismiss a warning with a reason so review can go on; the dismissal holds across a restart and lapses when the subject's facts change                                                        | `approval-preparation`, `review-records`                                       | Yes    | Yes | No      |
+| `approval-prepare`        | Prepare the selected lots: read the target, freeze the plan and report blocking issues                                                                                                      | `approval-preparation`, `processing-match`                                     | Yes    | Yes | No      |
+| `apply-run`               | Approve the exact plan and apply it: one writer, one intent per request, honest results                                                                                                     | `apply-execution`, `changes-commit`                                            | Yes    | Yes | Yes     |
+| `apply-cancel-recover`    | Cancel a run, stop on an unknown outcome, and recover the original run                                                                                                                      | `apply-execution`                                                              | Yes    | Yes | Yes     |
+| `apply-attachments`       | Images and attachments are written to the inventory and confirmed                                                                                                                           | `apply-execution`, `approval-preparation`                                      | Yes    | No  | Yes     |
+| `target-protection`       | Writes go only to an owned loopback target, sent once, with reads on the allowlist                                                                                                          | `inventory-target-protection`                                                  | Yes    | No  | No      |
+| `live-updates`            | A committed change reaches an open page, and a gap resets the page to a fresh read                                                                                                          | `live-updates`                                                                 | Yes    | Yes | No      |
+| `workflow-status`         | The header summarises the batch's work and what needs attention                                                                                                                             | `header-workflow-status`                                                       | Yes    | Yes | No      |
+| `batch-navigation`        | Move between a batch's tabs, with old links redirected                                                                                                                                      | `batch-navigation`                                                             | No     | Yes | No      |
+| `operations-maintenance`  | Migrate, refuse a mismatched schema, report readiness, drain the web process, back up and restore                                                                                           | `operations-backup-restore`                                                    | Yes    | No  | Yes     |
+| `dev-launcher`            | `pnpm dev` brings up the stack and the agent VM, and stops what it started                                                                                                                  | `development-launcher`                                                         | Yes    | No  | Yes     |
+| `vm-setup`                | `pnpm vm:setup` prepares the agent VM from a fresh clone, and running it again is safe                                                                                                      | `development-launcher`                                                         | Yes    | No  | Yes     |
+| `request-logging`         | Each request to the web process and to the tool server is recorded under that server's own request ID                                                                                       | `server-logging`                                                               | Yes    | No  | Yes     |
+
+Capabilities that hold no flow, with the reason the register records:
+
+- `ui-design-system`, `photo-framing`, `debug-mode`: rules of appearance and local preference, which component and screenshot tests own.
+- `frontend-api-access`: a rule about where requests go, which a policy test and the feature tests' transport hold.
+- `digikey-durable-import`, `durable-import-execution`, `import-demo`, `import-request-observation`, `importer-configuration`: the Python importer, which is out of scope.
+
+### Flows in plans
+
+A plan's design names, under "Verification strategy", each core flow the change touches: the flow's ID, what the change does to it, and the evidence for each side it touches. The evidence is a flow test that already exercises the changed behaviour, named, or the flow test the change adds or extends. The plan says `None` with a reason when the change touches no flow. A change that makes a new flow adds its register entry in the pull request that builds it, and the tasks name the test in that task's verification.
+
+Implementation may add a functional test the plan did not name, when it would catch something no lower test can. It needs no plan update: the pull request body says what was added and why.
+
+The rule goes in the planning guide, the apply guide, the design and tasks templates and the schema's instruction text. It binds plans written after it merges.
+
+Rejected: requiring a plan update for each unplanned functional test. It would make the cheaper choice not to add the test.
+
+### Tests beside source in the three small packages
+
+`contracts`, `test-kit` and `media-decoder` take the intake server's scheme: the kind is a suffix (`.test.ts`, `.policy.test.ts`, `.contract.test.ts`, `.integration.test.ts`, `.functional.test.ts`, the intake server's `.functional.serial.test.ts`, and `contracts`' existing `.deep.test.ts`), and a test sits by the intake rules: beside its one subject, in the closest directory holding several, or under `tests/` with a register entry when its subject is outside `src`. Task 1 places each test by reading what it asserts on; `contracts`' loopback client tests have `client-runtime.ts` and `client-policy.ts` among their subjects. Fixtures, compile-only cases and support stay under `tests/`.
+
+The placement tooling's suffix rules become shared rules for every Node package, in place of a directory scheme for three and a suffix scheme for one. The placement check stops treating every file under `test-kit/src` as support: a test file there is checked as a test, and the helpers beside it are still followed as support.
+
+The move goes first, so the gap list is first written against the final layout.
+
+### Report first, then binding
+
+The check runs in two parts:
+
+- **Static part.** Test files beside source, triggers, the registers and the gap list. It needs no coverage and runs in seconds. It is its own job, `Lint / Test obligations`, selected on every pull request whatever paths changed, drafts included. So a pull request that only adds a spec, or only edits the gap list, is checked.
+- **Coverage part.** The written-lines rule and the report of under-covered files. The coverage jobs measure and publish; the checker runs once, in the rollup job, over what they published.
+
+**What "measured" means.** The coverage runner writes a results file beside the lcov files: for each suite and level, whether it ran, whether its tests passed, whether its report is present and complete, and how many attempts it took. A suite whose tests fail, or which leaves no report, is run once more. Each attempt has its own deadline, set so that two attempts and the checker fit inside the job's 20 minutes; an attempt that passes its deadline is stopped and recorded. The checker applies the written-lines rule only to a suite whose final attempt passed with a complete report. Any other suite is unmeasured.
+
+**The result people merge on.** A rollup job, `Coverage / Obligations`, runs on every pull request event the coverage workflow does. From task 4 it reports and always passes. From task 7 it fails in exactly one case: the checker ran and reported a violation. Nothing else fails it. When the coverage jobs were skipped by path or because the pull request is a draft, or no suite was measured because a job failed or timed out, it passes and says why at the top of its summary. When some suites were measured and others were not, it judges the measured ones and names the rest. It is the only coverage job that becomes required. The coverage jobs' own results still show a failure, and a coverage run on `main` that leaves a suite unmeasured is logged as a known issue, as other speed failures are.
+
+**The order.** Each step is its own task:
+
+1. Both parts report and fail nothing (tasks 2 to 5).
+2. The static part's reports on open pull requests are read, and every session with an active change is told the date it will fail and what its own pull requests would fail on.
+3. `Lint / Test obligations` fails on a violation and is added to the required checks (task 6). Before that, the full rule set is run against every open pull request, drafts included, as it would merge today: its head merged with `main` in a scratch worktree, which takes seconds. A run already on the pull request does not count, because it may predate a rule. Each violation found is read and its owner told what to add. The job has run on every pull request event since task 2, so no pull request is left without a result when it becomes required.
+4. The rollup lands and reports the real result. It is not required (task 7).
+5. The rollup is qualified on pull requests, which is where its rule runs (task 8):
+   - The sample is at least 20 rollup runs, from at least five pull requests, in each of which the rule was applied to a measured suite. Runs that were skipped or unmeasured do not count. Each reported violation in the sample is read: all must be true ones.
+   - Every open pull request that is not a draft holds a rollup run made after task 7 merged, on its current head. One without it gets one by merging `main`, which its owning session does. The rollup is not made required while any is missing, unless the owner accepts that pull request by name. Each failing one has been told what to add.
+   - A draft needs nothing: marking it ready reruns CI on the merge with `main` as it then stands, which gives it a rollup run under the current rules.
+   - Then, with the owner's approval, the rollup is added to the required checks.
+
+The required checks do not ask for a branch to be up to date, so a pull request can merge on a result from before a rule existed. Steps 3 and 5 find those ahead of time. If one lands anyway, the static job fails on that merge's push to `main`, and the fix is the missing test or a revert. A written-lines violation merged that way is not flagged on `main`; the Coveralls report shows the drop.
+
+A rule added later reports first and is qualified the same way before it binds. Task 9's two measures stay reports in this change; making them bind belongs to BI-067.
+
+If step 5's qualification is never met, the rollup stays a report, and the cause is a known issue.
+
+Rejected: failing the rollup when a suite could not be measured, or when the results file is missing. Either would let a slow run block a merge.
+
+Rejected: making a coverage job itself required. It is skipped by path and on drafts, and a required check with no result blocks a merge.
+
+Rejected: qualifying the rollup on runs on `main`. They have no comparison commit, so they never run the written-lines rule.
+
+## State, authority and failure behavior
+
+No application state changes. The change adds checked-in files the checker reads and writes, and one file the coverage runner writes for it:
+
+| File                  | Meaning                                                                                                                                                                               | Set by                                                                                                                                 | Cleared by                                                        | Read by                            | Invariant                                                                                                                                                                   |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- | ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Gap list entry        | A source file that owes a test it does not have, or a flow side with no test                                                                                                          | Task 2, 3 or 5 writes a kind's first entries; after that `--update`, only for a new file made wholly of code moved out of listed files | `--update`, when the test exists or the file is gone              | The static part; BI-067            | Every entry names a file or flow side that exists and owes what it says; against the comparison commit, a new entry meets rule 3 and rule 4 holds; a flow side is never new |
+| Register entry        | A flow and its tests; a retired flow and its replacement; an entry point and its test; a `tested-by` link; a listed query helper or transport file; a capability with no flow and why | By hand, in the pull request that adds the flow, file or spec                                                                          | By hand, when the file goes; a flow leaves only through `retired` | The static part; plans, by flow ID | Every named file exists, has a kind that can prove what the entry claims, and reaches what it claims to test; no flow or side is missing against the comparison commit      |
+| Coverage results file | Each suite and level's final outcome in one coverage run                                                                                                                              | The coverage runner, every run                                                                                                         | The next run                                                      | The coverage part and the rollup   | Not checked in. A suite absent from it is unmeasured                                                                                                                        |
+
+Failure behaviour:
+
+- A source file the parser cannot read fails the static part with the file named.
+- A gap entry and a `tested-by` entry for the same obligation fail the check.
+- A comparison commit that cannot be read fails the static part on a pull request.
+- In the coverage part, anything short of a reported violation passes with a note, as the rollup's rule says.
+
+## Verification strategy
+
+- **Checker rules:** unit tests under `tooling/tests/`, on small fixture trees, each refusal beside a passing control:
+  - each class of file, with `capture-stock.ts`'s shape and an effectful `const` as named cases;
+  - test-name matching with the longest stem, the kind taken from the placement tooling (`log.contract.test.ts` as a unit test, a policy audit refused), and a beside test that does not import its subject or imports only its types;
+  - each gap-list rule: a stale entry, an unknown kind, a newly enrolled kind, a renamed file, a pure split, and the three cases the reviews found (a new file that holds nothing moved, a fully new repository beside an untouched listed one, and a split that also adds a query), with rule 4's ten-line threshold on each side;
+  - each trigger with a control that must not match, entry-point precedence, and both ways a test reaches a file;
+  - the written-lines arithmetic against a diff and lcov files written by hand: the per-file rule for a new file, a file covered only at the other level, a pull request spread over two packages judged as one, the small-change allowance, and controls for a duplicated line, copied code and a reindented move.
+- **The inventory:** a test that the checker's file list and each coverage config's include and exclude agree.
+- **The checker on the repository:** `pnpm test:obligations` passes on the branch that adds it, and a mutation run shows it fails: add a logic file with no test, add a test beside it that does not import it, add a gap entry by hand for a new file, delete a named flow test, remove a flow. Restore from a copy each time.
+- **The file moves:** the case lists of the three packages before and after, compared with `tooling/test-placement/case-list.cjs compare` and a mapping from old paths to new, with the deep project's cases and `owned.test.ts`'s cases included.
+- **In CI, on real pull requests:** a spec-only pull request and a draft both run `Lint / Test obligations`; the comparison commit is found; a scratch commit with an uncovered function is reported by the rollup; a suite made to exceed its attempt deadline is recorded as unmeasured and the rollup passes.
+- **Guides and templates:** `pnpm test:openspec`, the Markdown checks, and a trial `openspec instructions design` on a scratch change to see the flow rule reach an author.
+- **Core flows touched by this change:** None. It changes no product behavior.
+- Not verified locally: the integration level, which exists only in CI and only after `add-test-coverage` task 4.
+
+## Migration, rollout and recovery
+
+No data migrates. Rollout is the order above.
+
+To back out, remove the job from the required checks. The lists and guides are inert without it.
+
+## Risks and open decisions
+
+- **Lost coverage on old lines is not gated.** A deleted or weakened test passes the checker. The diff and Coveralls' comparison are the guard. This is the price of keeping no recorded figures, accepted after two rounds showed what the figures cost.
+- **A written line that only looks covered.** Coverage shows a line ran, not that anything was asserted. Review, and the guide's rule that a regression test is shown to fail, stay the guard.
+- **A class that fits badly.** The class rule is syntactic. A `const` initialized by an effectful call is declarations and owes no test file; its lines are still under the written-lines rule.
+- **A listed file that grows a little.** Fewer than ten written lines at a time in a file listed for an integration or functional test are not gated. BI-067 removes the entries.
+- **A merge on a result from before a rule.** The required checks do not ask for an up-to-date branch. The pre-activation runs in tasks 6 and 8 are the guard. The static job's run on the merge's push to `main` is the signal for the static rules; nothing flags a written-lines violation merged that way.
+- **A trigger that misses a file.** A file that runs SQL through a helper the register does not list is not marked. Task 3 lists every exported function of `src/db/` and every `*.repository.ts` file and checks each is caught.
+- **A rollup that passes without a measurement.** By design it passes when the jobs were skipped. If a push and a mark-ready together skip the jobs on a pull request that should have run them, as [#913](https://github.com/MitchReyno/InvenTree-Importer/issues/913) describes for the test jobs, the rollup passes too. This change does not fix that; the next push measures the pull request.
+- **Open pull requests when a check starts failing.** Steps 2 and 5 of the order are the mitigation.
+- **Deferred limit: no coverage rule on SQL, route and workflow files.** They are held by their test files and by reach, and task 9 only reports their figures. Owner: BI-067, which also takes task 9 itself if `add-test-coverage` task 4 has not merged when the other bundles have.
+- **Deferred limit: functional tests are held by the register, not measured.** Owner: none planned. [#962](https://github.com/MitchReyno/InvenTree-Importer/issues/962) would need fixing first.
+- **Open for the owner:** the drafted flow list, and the two branch-protection changes in tasks 6 and 8.

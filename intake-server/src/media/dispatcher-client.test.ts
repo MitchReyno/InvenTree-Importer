@@ -19,6 +19,22 @@ describe('dispatcher-client', () => {
   const image = `sha256:${'a'.repeat(64)}`
   const pinnedImagePattern = /^sha256:[0-9a-f]{64}$/
 
+  /** Real-time watchdog so a paused-clock I/O stall fails promptly instead of waiting 60 s. */
+  async function withWatchdog<T>(promise: Promise<T>, label: string, ms = 5_000): Promise<T> {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try {
+      return await Promise.race([
+        promise,
+        new Promise<never>((_resolve, reject) => {
+          timer = setTimeout(() => reject(new Error(`${label} timed out after ${ms} ms`)), ms)
+          timer.unref()
+        }),
+      ])
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+
   /** Wait until `requestDecode` has finished its I/O turn and scheduled its retry sleep at `at`. */
   async function waitForRetryAt(
     time: ReturnType<typeof manualClock>,
@@ -284,11 +300,17 @@ describe('dispatcher-client', () => {
         res.writeHead(403, { connection: 'close' }).end()
         return
       }
-      req.resume()
+      let requestBytes = 0
+      req.on('data', (chunk: Buffer) => {
+        requestBytes += chunk.length
+      })
       req.on('end', () => {
         const connection = req.socket
         const lease = leases.get(connection)
-        if (req.url === '/reserve' && !lease && leases.size === 0) {
+        const emptyBody =
+          requestBytes === 0 &&
+          (req.headers['content-length'] === undefined || req.headers['content-length'] === '0')
+        if (req.url === '/reserve' && emptyBody && !lease && leases.size === 0) {
           leases.set(connection, { token, state: 'reserved' })
           connection.once('close', () => leases.delete(connection))
           res.writeHead(200, { 'x-decoder-reservation': token, 'content-length': 0 }).end()
@@ -296,6 +318,7 @@ describe('dispatcher-client', () => {
         }
         if (
           req.url === '/activate' &&
+          emptyBody &&
           lease?.state === 'reserved' &&
           req.headers['x-decoder-reservation'] === lease.token
         ) {
@@ -330,22 +353,28 @@ describe('dispatcher-client', () => {
       await rm(root, { recursive: true, force: true })
     })
     await new Promise<void>((resolve) => server.listen(socket, resolve))
-    const offer = await reserveDispatcher(socket, image, 'decode')
+    const offer = await withWatchdog(
+      reserveDispatcher(socket, image, 'decode'),
+      'reserveDispatcher',
+    )
     assert.ok(offer)
     onTestFinished(() => offer.release())
     assert.equal(time.nextAt(), undefined)
     const pending = offer.run(Buffer.from('packet'))
-    await Promise.race([
-      bodyConsumed.promise,
-      pending.then(
-        () => {
-          throw new Error('stalled decode resolved unexpectedly')
-        },
-        (error: unknown) => {
-          throw error
-        },
-      ),
-    ])
+    await withWatchdog(
+      Promise.race([
+        bodyConsumed.promise,
+        pending.then(
+          () => {
+            throw new Error('stalled decode resolved unexpectedly')
+          },
+          (error: unknown) => {
+            throw error
+          },
+        ),
+      ]),
+      'stalled decode body drain',
+    )
     const timeoutAt = MEDIA_LIMITS.wallMilliseconds + 10_000
     assert.equal(time.nextAt(), timeoutAt)
     time.advance(timeoutAt)

@@ -16,7 +16,7 @@ import {
   type ChildLifecycle,
   type ChildLimits,
 } from './child-lifecycle.ts'
-import type { ChildOutputTap } from './raw-output.ts'
+import type { ChildOutputTap } from './raw-output/raw-output.ts'
 
 export type { ChildLimits } from './child-lifecycle.ts'
 
