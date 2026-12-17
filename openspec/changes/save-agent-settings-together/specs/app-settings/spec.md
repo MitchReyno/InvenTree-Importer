@@ -196,6 +196,12 @@ When the agent settings are saved elsewhere, a page with nothing unsaved SHALL s
 - **WHEN** Try again settles it as saved
 - **THEN** the page shows the saved settings with nothing unsaved, and says nothing about a change elsewhere
 
+#### Scenario: A newer read while the page's own save is unsettled
+
+- **GIVEN** a save from this tab whose answer was lost, and a later save from another tab
+- **WHEN** the settings read shows the later revision before Try again is chosen
+- **THEN** the page still shows its save as unsettled and says nothing about a change elsewhere until that save is settled
+
 #### Scenario: Another save follows the page's own unsettled save
 
 - **GIVEN** a save from this tab whose answer was lost, an edit made in this tab since, and a later save from another tab
@@ -300,6 +306,22 @@ Every page SHALL show a strip under the masthead when no provider can run agents
 - **GIVEN** Claude's subscription refused at its last turn, and the operator switching Claude to an API key that was saved before that turn
 - **WHEN** the page saves
 - **THEN** the strip doesn't blame the key for the subscription's refusal
+
+### Requirement: Model list read again by hand
+
+The operator SHALL be able to start a read of a provider's model list from the info popover on its card's model row and from an open model list, whether or not the last read failed. The action SHALL read "Try again" after a failed read and "Read again" otherwise, SHALL be disabled while that provider's read runs, and SHALL NOT change a chosen model, add an unsaved change or change the card's rows.
+
+#### Scenario: Refreshing a current list
+
+- **GIVEN** Claude's list read today, and unsaved changes on the page
+- **WHEN** the operator opens the model row's info popover and chooses Read again
+- **THEN** the list is read again, the popover shows the new time, the chosen model is unchanged and the Save bar counts the same changes
+
+#### Scenario: The built-in list
+
+- **GIVEN** Codex's list was never read and its read failed, so the built-in list shows
+- **WHEN** the operator chooses Try again in the popover or in the open list's note
+- **THEN** the read is started again, and a second press while it runs starts no second read
 
 ## MODIFIED Requirements
 

@@ -36,6 +36,7 @@ Complete and verify a checkbox action, then mark it checked before committing it
 | 16 | Guest behaviour | A new ChatGPT sign-in replaces this database's own pending login | Task 2 |
 | 17 | Frontend behaviour | Settings changed elsewhere ask for a reload; the conflict merge and its marks are removed | Tasks 8 and 15 |
 | 18 | Frontend behaviour | One view of each credential for the whole page, with its sequence test; the dialog's clean-up after closing is removed | Tasks 16 and 17 |
+| 19 | Frontend behaviour | Read the model list again by hand, from the card's model row and from an open list | Task 18 |
 | 12 | Sync and archive | Specs synced and change archived | Every other PR merged |
 
 Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 can also run in parallel.
@@ -604,10 +605,10 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
 
 - Verification: the guest and credential route unit tests, `pnpm test:intake`, the credential integration files that cover a Codex hold start, `pnpm lint:readability`.
 
-- [ ] 16.1 Confirm `CodexAccount.perform` and `performPending`, the expiry timer, and whether the server's start route or receipts refuse a second start.
-- [ ] 16.2 RED: add the failing tests.
-- [ ] 16.3 GREEN: implement the replacement, with the timer and staging home of the old login cleared.
-- [ ] 16.4 Update the state table's "Pending device login" row if the code differs, `intake-server/src/agents/ARCHITECTURE.md`, run the checks above, and record results in the PR description.
+- [x] 16.1 Confirm `CodexAccount.perform` and `performPending`, the expiry timer, and whether the server's start route or receipts refuse a second start.
+- [x] 16.2 RED: add the failing tests.
+- [x] 16.3 GREEN: implement the replacement, with the timer and staging home of the old login cleared.
+- [x] 16.4 Update the state table's "Pending device login" row if the code differs, `intake-server/src/agents/ARCHITECTURE.md`, run the checks above, and record results in the PR description.
 
 ## 17. Settings changed elsewhere ask for a reload
 
@@ -624,7 +625,8 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
   - a lost answer settled as saved by Try again, with the read at the receipt's revision, shows no message, and one settled as not applied with a newer revision shows it;
   - a lost answer settled as saved at revision 11 while the read shows 12: with an edit made while the save was unsettled, the edit is kept, Save is disabled and the message shows; with none, the page shows revision 12 with no message;
   - the page's own confirmed save followed by its own notice shows no message;
-  - leaving and returning while the message shows opens the form on the newer settings.
+  - leaving and returning while the message shows opens the form on the newer settings;
+  - while this page's own save is unsettled, a newer read shows no message and the unsettled state stays; the message is worked out only after Try again settles it.
 
 - Verification: the frontend checks, `useAgentsPage` and `AgentsSection` tests, and the page's sequence tests at `ci` and `deep`.
 
@@ -653,6 +655,31 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
 - [ ] 18.2 RED: add the failing unit and sequence tests.
 - [ ] 18.3 GREEN: implement `credentialView`, move every reader onto it, and remove the dialog's clean-up after closing (`unansweredStart`, `unended`, `startsQueued`, the cancel retries and the final poll).
 - [ ] 18.4 Update `frontend/ARCHITECTURE.md`, run the checks above, record the demo and results in the PR description.
+- [ ] 18.5 Card styling against the Screens board (canvas v353, asked for by Mitch on 2026-12-17), by role and computed style where a test can see it, and in the demo: a light border between a card's top strip and its body; the top strip darker and the provider name muted while the switch is off; field labels in the design system's grey uppercase label style above their controls; Default provider as a plain row under the cards, not a card of its own, with no separator line above it; the help buttons' icon as the design's info icon.
+- [ ] 18.7 The Save bar spans the whole window width, pinned to the bottom, and its text and buttons sit on the Settings page's own margins: the text lines up with the sidebar's left edge and the buttons with the content's right edge (asked for by Mitch on 2026-12-17, canvas v354). Check at a wide and a phone width.
+- [ ] 18.6 The four credential dialogs show their instructions as the Screens boards "Claude Authentication Modals" and "Codex Authentication Modals" do (asked for by Mitch on 2026-12-17): the numbered steps and the note above the input or around the device code, with the boards' wording. Compare each dialog with its board in the demo, and keep the boards' check-then-save wording out: this change's dialogs check and then offer "Use this …".
+
+## 19. Read the model list again by hand
+
+- PR delivery: its own pull request, PR-D2b5, after PR-D2b2.
+
+- Outcome: Design decision 14 (board S9, "Read the model list again"). An operator can start a model list read for a provider at any time, and retry one that failed, without opening a list first.
+
+- Prerequisites: Task 18.
+
+- TDD approach, by role and label:
+  - the model row's info popover names the list's source and time and offers Read again; after a failed read its button is amber and it offers Try again;
+  - the built-in list's note in an open list offers Try again, and a current list has a footer with its time and Read again;
+  - while a read runs the action is disabled and says Reading…, on the card and in an open list; a second press starts no second read;
+  - a read never changes a saved or drafted model, never adds to the Save bar, and works with unsaved changes;
+  - the card keeps its four rows in every one of these states.
+
+- Verification: the frontend checks, the model picker and provider card tests, and a demo recording attached to the PR.
+
+- [ ] 19.1 Confirm what today's Try again calls, whether that read can be started with no failed read, and how a read in progress is known to the card and every open list. If the server needs a change, plan it here before building.
+- [ ] 19.2 RED: add the failing tests.
+- [ ] 19.3 GREEN: implement the action in the popover, the list note and the list footer.
+- [ ] 19.4 Update `frontend/ARCHITECTURE.md`, run the checks above, record the demo and results in the PR description.
 
 ## 12. Sync specs and archive
 
