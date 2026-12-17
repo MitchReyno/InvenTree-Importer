@@ -3122,11 +3122,25 @@ Impact check of the fixes:
 - **State.** `busy` is still set and cleared in one `try`/`finally`; a refused call never sets it.
 - **Tried to break:** a legacy action with a live login and with none (refused, login untouched, in `codex-login.test.ts`); with an expired login the same first check refuses it, by reading, with no test of its own; a hold action while busy (refused as before).
 
+## 2026-12-18 — PR-D2c1: review round 2 (GPT-6.2 Sol, dea07dc56): no runtime finding, four wording findings
+
+The reviewer found no regression in the removed routes, the guest decoder, the hold flow or page-save authority. Its four findings marked blocking are all plan or architecture wording, the same class as two of round 1's, so they were fixed as one batch from a search, not one at a time, and the loop stops here under the doc-drift rule (wording-only findings do not block once the code is clean).
+
+The shared rule: every place that states what a start does with a pending login, how a version is deleted, who marks a model list, or what the status read reports must say the same thing as the code. Search used: `rg -n "today's dialog|dialogs send|signing in|sign-in in progress|Claude revision|has released" ` over the change's specs, `tasks.md`, `design.md`, `proposal.md` and both architecture files. Every match, and what was done:
+
+- `specs/shared-vm-execution/spec.md` requirement text and the scenario "A login today's dialog started": rewritten for the three cases (own login replaced, live foreign login refused, expired foreign login cleaned up with nothing started); the scenario now covers the expired foreign login. "Start cleans up an expired attempt" names the other database.
+- The same spec's receipt example dropped "a Claude revision"; the status requirement says a pending sign-in is reported to its dialog's polls, and why `signing_in` stays in the shape.
+- `tasks.md` task 16's outcome and its test list; `design.md` decision 13, the state table's pending-login row, the verification row and two passages about the immediate dialogs' invalidating refresh.
+- `intake-server/src/agents/ARCHITECTURE.md`: deletion is retire, log out, remove, release, with the keeper's `in_use` refusal; the expiry answer is qualified on clean-up succeeding; `invalidate` is described as unsent.
+- `design.md:141` ("a removal ends only after the keeper has released the version") is correct as written: release is the last step. `design.md:709`, `specs/app-settings/spec.md:436-448` and `frontend/ARCHITECTURE.md:259` describe the open dialog and are correct.
+
+Not changed: the expiry test still waits on real time for the timer's clean-up (non-blocking, Low). It is a weak-test finding of #1011's kind and is recorded there.
+
 ## Open items
 
 - \#1008 — a status stamped above the settings on screen is shown beside them (two tabs). Medium.
 - \#1010 — the leave dialog's "couldn't be read back" also shows while the read is still running. Low.
-- \#1011 — weak tests: two sequence-test mutants, the integration test's read order, the missing route test for a replaced sign-in, one fixture. Low.
+- \#1011 — weak tests: two sequence-test mutants, the integration test's read order, the missing route test for a replaced sign-in, one fixture, and the Codex expiry test's real-time wait. Low.
 - \#1013 — after an unsaved switch of sign-in method a card's model row says Reading…, though nothing is read until Save; Read again inherits it. Medium.
 - \#1015 — a refused request to read the model list again is not said. Low.
 - \#1018 — a search matching only older models puts Enter on the open older-models toggle; as on `main`. Medium.

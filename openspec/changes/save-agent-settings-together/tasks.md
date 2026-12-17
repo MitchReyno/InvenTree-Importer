@@ -650,7 +650,7 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
 
 - PR delivery: PR-D2b4.
 
-- Outcome: No pending device login of this database's own held sign-in flow can block its next sign-in (design decision 13). A pending login another database started, or one today's dialog started, still refuses the start and is unchanged.
+- Outcome: No pending device login of this database's own held sign-in flow can block its next sign-in (design decision 13). A live pending login another database started still refuses the start and is unchanged; an expired one is cleaned up by the start, which starts nothing.
 
 - Prerequisites: Task 2.
 
@@ -658,7 +658,7 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
   - `start_sign_in_hold` with this owner's hold login pending cancels it at the provider, removes its staging home and answers a new device code; a poll or cancel for the old login then answers expired and leaves the new one pending;
   - a poll for a login that already completed into a version answers that version again while a new login is pending;
   - the same with the old login already approved but not yet polled: it is abandoned, and no version is made from it;
-  - a pending login of another owner, and one of today's dialog, still refuse the start and are unchanged;
+  - a live pending login of another owner still refuses the start and is unchanged (the case for a login of the immediate dialog went with that dialog's commands in task 9);
   - a provider cancel that fails still abandons the old login and its staging home and starts the new one;
   - the server's start route: a second start under a new key reaches the guest while it remembers an earlier start (confirmed in 16.1, with a route test if anything refuses it).
 
