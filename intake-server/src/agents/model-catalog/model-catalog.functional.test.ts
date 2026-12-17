@@ -305,11 +305,14 @@ describe('model-catalog', () => {
     const runs = log.records.filter((record) =>
       String(record.event).startsWith('model_catalog_read_'),
     )
-    assert.containSubset(runs, [
+    const reads = [
       { event: 'model_catalog_read_retrying', error: { cause: { message: 'ECONNRESET' } } },
       { event: 'model_catalog_read_recovered', provider: 'claude' },
-    ])
-    assert.strictEqual(runs.length, 2)
+    ]
+    assert.strictEqual(runs.length, reads.length)
+    for (const [index, expected] of reads.entries()) {
+      assert.containSubset(runs[index], expected)
+    }
   })
 
   function recordedClaude(name: string) {
