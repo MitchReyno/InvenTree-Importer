@@ -98,37 +98,36 @@ test('focus reads the list before the minute is up, and a hidden tab reads it on
   expect(client.modelCatalog).toHaveBeenCalledTimes(3)
 })
 
-test('a sign-in change marks the list stale once the server acknowledges it, before its read lands', async () => {
+test('a save that changed a sign-in marks that list stale before its read lands, and asks the server for nothing', async () => {
   const client = source(modelCatalog())
   const { result } = mount(client)
   await advance(0)
-  const ack = deferred<Awaited<ReturnType<typeof client.refreshModelCatalog>>>()
   const held = deferred<AgentModelCatalogDto>()
-  client.refreshModelCatalog.mockReturnValue(ack.promise)
   client.modelCatalog.mockReturnValue(held.promise)
-  let settled = false
-  const changing = result.current.signInChanged('claude', 'subscription').then(() => {
-    settled = true
-  })
+  await act(() => result.current.signInsSaved(['claude']))
   await advance(0)
-  expect(settled).toBe(false)
-  expect(result.current.viewsFor().claude.state).toBe('current')
-  ack.resolve({ provider: 'claude', authentication: 'subscription', stale_sign_in: true })
-  await advance(0)
-  await act(() => changing)
-  expect(settled).toBe(true)
-  expect(client.refreshModelCatalog).toHaveBeenCalledWith({
-    provider: 'claude',
-    authentication: 'subscription',
-    invalidate: true,
-  })
+
   // The read it started is still held, and the view already shows the list as stale.
   expect(client.modelCatalog).toHaveBeenCalledTimes(2)
   expect(result.current.viewsFor().claude.state).toBe('stale_sign_in')
   expect(result.current.viewsFor().claude.warns).toBe(false)
-  held.resolve(stale)
+  expect(result.current.viewsFor().codex.state).toBe('current')
+  // The server marked the list with the save.
+  expect(client.refreshModelCatalog).not.toHaveBeenCalled()
+  held.resolve(modelCatalog())
   await advance(0)
-  expect(result.current.viewsFor().claude.state).toBe('stale_sign_in')
+  expect(result.current.viewsFor().claude.state).toBe('current')
+})
+
+test('a save that changed no sign-in leaves every list as it is', async () => {
+  const client = source(modelCatalog())
+  const { result } = mount(client)
+  await advance(0)
+  client.modelCatalog.mockReturnValue(new Promise(() => {}))
+  await act(() => result.current.signInsSaved([]))
+
+  expect(result.current.viewsFor().claude.state).toBe('current')
+  expect(result.current.viewsFor().codex.state).toBe('current')
 })
 
 test('Check again asks for a read and reads the list again', async () => {
@@ -165,51 +164,4 @@ test('a list read for another sign-in method offers nothing until the saved one�
   expect(
     result.current.viewsFor({ claude: 'api_key', codex: 'subscription' }).claude,
   ).toMatchObject({ waiting: true, warns: false })
-})
-
-test('a change to the subscription leaves an API key’s list as it is', async () => {
-  const client = source(
-    modelCatalog({ claude: providerCatalog(CLAUDE_MODELS, { authentication: 'api_key' }) }),
-  )
-  const { result } = mount(client)
-  await advance(0)
-  client.modelCatalog.mockReturnValue(new Promise(() => {}))
-  await act(() => result.current.signInChanged('claude', 'subscription'))
-  expect(client.refreshModelCatalog).toHaveBeenCalledWith({
-    provider: 'claude',
-    authentication: 'subscription',
-    invalidate: true,
-  })
-  expect(result.current.viewsFor().claude.state).toBe('current')
-})
-
-test('a refused invalidation answers false and is never sent again', async () => {
-  const client = source(modelCatalog())
-  const { result } = mount(client)
-  await advance(0)
-  client.refreshModelCatalog.mockRejectedValue(new Error('offline'))
-  let marked: boolean | undefined
-  await act(async () => {
-    marked = await result.current.signInChanged('claude', 'subscription')
-  })
-  expect(marked).toBe(false)
-  await advance(65_000)
-  expect(client.refreshModelCatalog).toHaveBeenCalledTimes(1)
-})
-
-test('after a refused invalidation the list recovers once the server’s own check publishes it', async () => {
-  const client = source(modelCatalog())
-  const { result } = mount(client)
-  await advance(0)
-  client.refreshModelCatalog.mockRejectedValue(new Error('offline'))
-  await act(() => result.current.signInChanged('claude', 'subscription'))
-  await advance(0)
-  // Within the minute the server's sign-in check marks the list, then reads it under the new one.
-  client.modelCatalog.mockResolvedValue(stale)
-  await advance(60_100)
-  expect(result.current.viewsFor().claude.state).toBe('stale_sign_in')
-  client.modelCatalog.mockResolvedValue(modelCatalog())
-  await advance(1_100)
-  expect(result.current.viewsFor().claude.state).toBe('current')
-  expect(client.refreshModelCatalog).toHaveBeenCalledTimes(1)
 })

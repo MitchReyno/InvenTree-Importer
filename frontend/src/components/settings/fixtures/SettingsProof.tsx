@@ -1,6 +1,5 @@
 import { useState } from 'react'
 import { S, sessionList, sessionRow } from '#/test/agent-sessions'
-import styled from 'styled-components'
 import type {
   AgentSettingsDto,
   AgentSettingsUpdateDto,
@@ -16,13 +15,18 @@ import { createServerQueryClient } from '#/queries/client'
 import { serverQueryKey } from '#/queries/scope'
 import { ServerStateProvider } from '#/components/query/ServerStateProvider'
 import { GlobalStyle } from '#/components/GlobalStyle'
+import { Main, PageContent } from '#/components/AppLayout'
 import { ApiClientsProvider, HeaderObservationsProvider } from '#/context'
 import { settingsSection, settingsSubsection } from '#/navigation/app-route'
 import { useNavigationGuard } from '#/navigation/useNavigationGuard'
-import { space } from '#/theme/generated/tokens'
 import type { HeaderClient } from '#/header/types'
 import { Settings } from '../Settings'
-import { fakeCodexCheck, fakeCredentialCommands, fakeProviderStatus } from './fake-runner'
+import {
+  fakeApplyCredentials,
+  fakeCodexCheck,
+  fakeCredentialCommands,
+  fakeProviderStatus,
+} from './fake-runner'
 import { fakeModelCatalog, fixtureListState, fixtureSettings } from './fake-model-catalog'
 
 const scope = {
@@ -43,19 +47,21 @@ const listState = fixtureListState()
 const models = fakeModelCatalog(listState)
 let saved: AgentSettingsDto = fixtureSettings(listState)
 
-/** An in-memory agents client; the fake VM in `fake-runner.ts` answers the sign-in dialogs. */
+/** An in-memory agents client; the fake VM in `fake-runner.ts` answers the credential dialogs. */
 const agents = {
   settings: async () => saved,
-  saveSettings: async ({
-    expected_revision,
-    save_id: _saveId,
-    page_save: _page,
-    credentials: _credentials,
-    ...fields
-  }: AgentSettingsUpdateDto) => {
+  saveSettings: async (input: AgentSettingsUpdateDto) => {
+    const {
+      expected_revision,
+      save_id: _saveId,
+      page_save: _page,
+      credentials: _credentials,
+      ...fields
+    } = input
     if (expected_revision !== saved.revision) {
       throw new IntakeRequestError(412, 'revision_conflict')
     }
+    fakeApplyCredentials(input)
     saved = { ...fields, revision: String(Number(expected_revision) + 1) }
     return saved
   },
@@ -84,7 +90,7 @@ const agents = {
       fakeCodexCheck()
     }
     await new Promise((resolve) => setTimeout(resolve, 150))
-    return fakeProviderStatus()
+    return fakeProviderStatus(saved.revision)
   },
   ...fakeCredentialCommands,
   ...models,
@@ -243,26 +249,22 @@ export function SettingsProof() {
       <GlobalStyle />
       <HeaderObservationsProvider client={header}>
         <ApiClientsProvider value={{ catalogue, batchDefaults }}>
-          <Page>
-            <Settings
-              section={settingsSection(route)}
-              subsection={settingsSubsection(route)}
-              routeFromScroll={routeFromScroll}
-              replaceSubsection={replaceSubsection}
-              onSubsectionReopened={reopenSubsection}
-              returnTo={`${batchId}/processing/overview`}
-              agents={agents}
-              onDirtyChange={onDirtyChange}
-            />
-          </Page>
+          <Main>
+            <PageContent $width="content">
+              <Settings
+                section={settingsSection(route)}
+                subsection={settingsSubsection(route)}
+                routeFromScroll={routeFromScroll}
+                replaceSubsection={replaceSubsection}
+                onSubsectionReopened={reopenSubsection}
+                returnTo={`${batchId}/processing/overview`}
+                agents={agents}
+                onDirtyChange={onDirtyChange}
+              />
+            </PageContent>
+          </Main>
         </ApiClientsProvider>
       </HeaderObservationsProvider>
     </ServerStateProvider>
   )
 }
-
-const Page = styled.main`
-  max-width: 1100px;
-  margin: 0 auto;
-  padding: ${space[12]} ${space[8]};
-`

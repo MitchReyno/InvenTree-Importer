@@ -10,17 +10,7 @@ import {
 } from '@invimport/contracts'
 import type { agentsClient } from '@invimport/contracts/client'
 import { eventTimeText } from '#/components/ui'
-import { POLL_MS, resetCodexQueue } from '#/components/agents/useChatGPTSignIn'
-import {
-  claudeChanged,
-  claudeRead,
-  codexPending,
-  codexStarted,
-  codexState,
-  credentialClient,
-  revision,
-  sentCalls,
-} from '#/test/credential-api'
+import { credentialClient, held } from '#/test/credential-api'
 import { deferred } from '#/test/deferred'
 import { render } from '#/test/render'
 import { agentSettings } from '#/test/agent-settings'
@@ -30,7 +20,7 @@ import { Settings } from './Settings'
 vi.mock('#/debug/useReadiness', () => ({ useReadiness: () => ({ data: { web: 'available' } }) }))
 
 const NOW = new Date(2026, 10, 26, 10, 0)
-const TOKEN = 'sk-ant-oat01-abcdefghijklmnop'
+const TOKEN = `sk-ant-oat01-${'a'.repeat(24)}`
 const READ_0912 = new Date(2026, 10, 26, 9, 12).toISOString()
 
 /** Both providers on; Research on Codex GPT-6.2-Sol, Images on Claude Opus 5.5 at Max. */
@@ -58,7 +48,9 @@ const receipt: AgentModelCatalogRefreshReceiptDto = {
   stale_sign_in: false,
 }
 
-/** The sign-in dialogs' replies, through a real agents client that checks each against the contract. */
+const NO_KEY = { state: 'not_saved', version_id: null, saved_at: null, checked_at: null } as const
+
+/** The credential dialogs' replies, through a real agents client that checks each against the contract. */
 let send = vi.fn<typeof fetch>()
 
 function client(saved = settings(), catalog = modelCatalog()) {
@@ -81,6 +73,13 @@ function client(saved = settings(), catalog = modelCatalog()) {
     })),
     pauseAll: vi.fn(),
     providerStatus: vi.fn(async (): Promise<ProviderStatusDto> => ({
+      // A VM profile's status carries the server's credential records, stamped with the settings
+      // revision (`intake-server/src/agents/credentials/credential-status.service.ts`).
+      credentials: {
+        settings_revision: saved.revision,
+        claude: { api_key: NO_KEY },
+        codex: { api_key: NO_KEY },
+      },
       claude: { state: 'saved', saved_at: null, checked_at: READ_0912, last_sign_in_failure: null },
       codex: {
         state: 'signed_in',
@@ -92,10 +91,10 @@ function client(saved = settings(), catalog = modelCatalog()) {
     })),
     modelCatalog: vi.fn(async (): Promise<AgentModelCatalogDto> => catalog),
     refreshModelCatalog: vi.fn(async () => receipt),
-    claudeCredential: credentials.claudeCredential,
-    changeClaudeCredential: credentials.changeClaudeCredential,
-    codexSignIn: credentials.codexSignIn,
-    codexSignInStatus: credentials.codexSignInStatus,
+    checkCredential: credentials.checkCredential,
+    releaseCredential: credentials.releaseCredential,
+    codexHoldCommand: credentials.codexHoldCommand,
+    codexHoldStatus: credentials.codexHoldStatus,
   }
 }
 
@@ -149,7 +148,6 @@ beforeEach(() => {
 })
 
 afterEach(() => {
-  resetCodexQueue()
   vi.unstubAllGlobals()
   vi.useRealTimers()
 })
@@ -422,44 +420,28 @@ test('no warning while the list is from an earlier sign-in, and the view recover
   expect(screen.getAllByText('Not offered')).not.toHaveLength(0)
 })
 
-test('the token dialog confirms only once the list is marked stale, and the card shows it at once', async () => {
+test('a token put in use by Save marks Claude’s list as from an earlier sign-in until the new one lands', async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true })
   vi.setSystemTime(NOW)
   const api = client()
-  send.mockResolvedValueOnce(claudeRead(true, 1)).mockResolvedValueOnce(claudeChanged('saved', 2))
+  send.mockResolvedValueOnce(held(1))
   await renderAgents(api)
-  const ack = deferred<AgentModelCatalogRefreshReceiptDto>()
-  const held = deferred<AgentModelCatalogDto>()
-  api.refreshModelCatalog.mockReturnValue(ack.promise)
   fireEvent.click(screen.getByRole('button', { name: 'Subscription token…' }))
   fireEvent.change(screen.getByLabelText('Subscription token'), { target: { value: TOKEN } })
-  fireEvent.click(await screen.findByRole('button', { name: 'Replace token' }))
-  await waitFor(() =>
-    expect(api.refreshModelCatalog).toHaveBeenCalledWith({
-      provider: 'claude',
-      authentication: 'subscription',
-      invalidate: true,
-    }),
-  )
-  // The dialog waits for the server to mark the list.
-  expect(screen.getByRole('dialog')).toBeVisible()
-  expect(sentCalls(send).at(-1)).toEqual({
-    method: 'POST',
-    path: '/api/v1/agents/credentials/claude',
-    body: {
-      idempotency_key: expect.any(String),
-      action: 'save',
-      revision: revision(1),
-      token: TOKEN,
-    },
-  })
-  api.modelCatalog.mockReturnValue(held.promise)
-  ack.resolve({ ...receipt, stale_sign_in: true })
-  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-  expect(
-    within(screen.getByRole('group', { name: 'Claude' })).getByText(/from an earlier sign-in/),
-  ).toBeVisible()
-  held.resolve(modelCatalog())
+  fireEvent.click(screen.getByRole('button', { name: 'Check token' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Use this token' }))
+  const claude = within(screen.getByRole('group', { name: 'Claude' }))
+  // Checked but unsaved, the token changes no list.
+  expect(claude.queryByText(/from an earlier sign-in/)).not.toBeInTheDocument()
+
+  const next = deferred<AgentModelCatalogDto>()
+  api.modelCatalog.mockReturnValue(next.promise)
+  await saved(() => expect(api.saveSettings).toHaveBeenCalledTimes(1))
+  expect(await claude.findByText(/from an earlier sign-in/)).toBeVisible()
+  // The server marks the list with the save, so the page asks it for no mark of its own.
+  expect(api.refreshModelCatalog).not.toHaveBeenCalled()
+  await act(async () => next.resolve(modelCatalog()))
+  await waitFor(() => expect(claude.queryByText(/from an earlier sign-in/)).not.toBeInTheDocument())
 })
 
 test('picking the model already chosen changes nothing, its effort included', async () => {
@@ -495,51 +477,4 @@ test('a list from an earlier sign-in never resets the effort of a model picked f
     model: 'claude-haiku-5-5',
     effort: 'max',
   })
-})
-
-test('a token saved while the server can’t mark the model list says it may be out of date', async () => {
-  vi.useFakeTimers({ shouldAdvanceTime: true })
-  vi.setSystemTime(NOW)
-  const api = client()
-  send.mockResolvedValueOnce(claudeRead(true, 1)).mockResolvedValueOnce(claudeChanged('saved', 2))
-  await renderAgents(api)
-  api.refreshModelCatalog.mockRejectedValue(new Error('offline'))
-  fireEvent.click(screen.getByRole('button', { name: 'Subscription token…' }))
-  fireEvent.change(screen.getByLabelText('Subscription token'), { target: { value: TOKEN } })
-  fireEvent.click(await screen.findByRole('button', { name: 'Replace token' }))
-  expect(
-    await screen.findByText(
-      'Token saved. Claude’s model list may be out of date for up to a minute.',
-    ),
-  ).toBeVisible()
-  expect(api.refreshModelCatalog).toHaveBeenCalledTimes(1)
-  expect(screen.getByRole('dialog')).toBeVisible()
-  expect(sentCalls(send).map(({ method }) => method)).toEqual(['GET', 'POST'])
-})
-
-test('a ChatGPT sign-in confirmed while the server can’t mark Codex’s list says it may be out of date', async () => {
-  vi.useFakeTimers({ shouldAdvanceTime: true })
-  vi.setSystemTime(NOW)
-  const api = client()
-  send
-    .mockResolvedValueOnce(codexState('disconnected'))
-    .mockResolvedValueOnce(codexStarted(1))
-    .mockResolvedValueOnce(codexPending(1))
-    .mockResolvedValueOnce(codexState('connected'))
-  await renderAgents(api)
-  api.refreshModelCatalog.mockRejectedValue(new Error('offline'))
-  fireEvent.click(screen.getByRole('button', { name: 'Sign in to ChatGPT…' }))
-  fireEvent.click(await screen.findByRole('button', { name: 'Sign in with ChatGPT' }))
-  expect(await screen.findByText('TEST-CODE')).toBeVisible()
-  await act(() => vi.advanceTimersByTimeAsync(POLL_MS))
-  expect(
-    await screen.findByText('Codex’s model list may be out of date for up to a minute.'),
-  ).toBeVisible()
-  expect(screen.getByRole('dialog')).toBeVisible()
-  // The start and the confirmed account each ask once; a refused request is not sent again.
-  const marks = api.refreshModelCatalog.mock.calls.length
-  await act(() => vi.advanceTimersByTimeAsync(POLL_MS * 3))
-  expect(api.refreshModelCatalog).toHaveBeenCalledTimes(marks)
-  const codexMark = { provider: 'codex', authentication: 'subscription', invalidate: true }
-  expect(api.refreshModelCatalog.mock.calls).toEqual(Array(marks).fill([codexMark]))
 })

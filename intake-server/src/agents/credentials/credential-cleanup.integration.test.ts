@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { saveAgentPage } from '#/agents/settings.service.ts'
+import { saveAgentSettings } from '#/agents/settings.service.ts'
 import { singleProvider } from '#test/support/agent-settings.ts'
 import { assert, expect, describe, test } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
@@ -31,7 +31,7 @@ describe('credential-cleanup', () => {
       )
     }
     const save = (expected_revision: string, hold_id: string) =>
-      saveAgentPage(fixture.api.pool, fixture.config, {
+      saveAgentSettings(fixture.api.pool, fixture.config, {
         ...singleProvider({
           expected_revision,
           selection: { provider, authentication, model: 'sonnet' },
@@ -192,7 +192,7 @@ describe('credential-cleanup', () => {
     )
 
     // Both databases adopt their own versions, moving off the shared default.
-    await saveAgentPage(dbA.api.pool, dbA.config, {
+    await saveAgentSettings(dbA.api.pool, dbA.config, {
       ...singleProvider({
         expected_revision: '0',
         selection: { provider, authentication, model: 'sonnet' },
@@ -200,7 +200,7 @@ describe('credential-cleanup', () => {
       page_save: 1,
       credentials: { claude: { api_key: { hold_id: activeInA } } },
     })
-    await saveAgentPage(dbB.api.pool, dbB.config, {
+    await saveAgentSettings(dbB.api.pool, dbB.config, {
       ...singleProvider({
         expected_revision: '0',
         selection: { provider, authentication, model: 'sonnet' },
@@ -366,7 +366,7 @@ describe('credential-cleanup', () => {
 
     const kind = { provider: 'claude', authentication: 'subscription' } as const
     const saveSub = (fixture: typeof dbA, expected_revision: string, hold_id: string) =>
-      saveAgentPage(fixture.api.pool, fixture.config, {
+      saveAgentSettings(fixture.api.pool, fixture.config, {
         ...singleProvider({
           expected_revision,
           selection: { provider: 'claude', authentication: 'subscription', model: 'sonnet' },

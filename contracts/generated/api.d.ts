@@ -37780,6 +37780,8 @@ export interface components {
         };
         ProviderStatus: {
             credentials?: {
+                /** Format: int64 */
+                settings_revision: string;
                 claude: {
                     subscription?: string | null;
                     api_key: {

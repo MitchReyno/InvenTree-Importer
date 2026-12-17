@@ -1,6 +1,8 @@
 import type { AgentProviderId, KeyStatusDto } from '@invimport/contracts'
 import type { Pool } from 'pg'
 import { transaction } from '#/db/database.ts'
+import type { CaptureBinding } from '#/capture/model.ts'
+import { agentSettingsRevision } from '#/agents/settings.service.ts'
 import type { CredentialCommandContext } from './credential-commands.service.ts'
 import { credentialResolutions } from './credential-holds.repository.ts'
 import { STATUS_REQUEST_TIMEOUT_MS } from '#/agents/providers/provider-status-channel.ts'
@@ -44,9 +46,19 @@ export async function keyObservations(pool: Pool, worker?: Worker) {
   return answers
 }
 
-export async function credentialStatus(pool: Pool, worker?: Worker) {
+/**
+ * The credentials in use, stamped with the agent-settings revision they are at least as new as.
+ * A save changes both in one transaction, so the revision is read first: a save that commits
+ * between the two reads can only make the credentials newer than the stamp, never older.
+ */
+export async function credentialStatus(pool: Pool, binding: CaptureBinding, worker?: Worker) {
   const answers = await keyObservations(pool, worker)
-  const choices = await transaction(pool, credentialResolutions)
+  const { settingsRevision, choices } = await transaction(pool, async (client) => {
+    const revision = await agentSettingsRevision(client, binding)
+    const rows = await credentialResolutions(client)
+
+    return { settingsRevision: revision, choices: rows }
+  })
 
   function project(provider: AgentProviderId) {
     const rows = choices.filter((row) => row.provider === provider)
@@ -65,5 +77,9 @@ export async function credentialStatus(pool: Pool, worker?: Worker) {
     return { subscription, api_key }
   }
 
-  return { claude: project('claude'), codex: project('codex') }
+  return {
+    settings_revision: settingsRevision,
+    claude: project('claude'),
+    codex: project('codex'),
+  }
 }

@@ -47,19 +47,27 @@ const codexChecking: ProviderStatusDto['codex'] = {
 function renderStatus(
   providerStatus: (options?: { refresh?: boolean }) => Promise<ProviderStatusDto>,
   signInFailures?: () => Promise<ProviderSignInFailuresDto>,
+  settingsRevision?: string,
 ) {
   const cache = createServerQueryClient()
-  const latest: { current?: ProviderStatusState; shown?: (value: boolean) => void } = {}
+  const latest: {
+    current?: ProviderStatusState
+    shown?: (value: boolean) => void
+    /** The agent-settings read the section shows moves to this revision. */
+    settings?: (revision: string) => void
+  } = {}
 
-  function Probe() {
-    latest.current = useProviderStatus({ providerStatus, signInFailures })
+  function Probe({ settings }: { settings?: string }) {
+    latest.current = useProviderStatus({ providerStatus, signInFailures }, settings)
     return null
   }
 
   function Host() {
     const [shown, setShown] = useState(true)
+    const [settings, setSettings] = useState(settingsRevision)
     latest.shown = setShown
-    return shown ? <Probe /> : null
+    latest.settings = setSettings
+    return shown ? <Probe settings={settings} /> : null
   }
 
   render(<Host />, { cache })
@@ -516,11 +524,15 @@ const KEY_VERSION = '82000000000040008000000000000002'
  * has no row for either method, which the server answers as `unknown` with no version
  * (`intake-server/src/agents/credentials/credential-status.service.ts`, `project`).
  */
-function statusWithVersions(key: 'saved' | 'refused' | 'unknown' = 'saved'): ProviderStatusDto {
+function statusWithVersions(
+  key: 'saved' | 'refused' | 'unknown' = 'saved',
+  settingsRevision = '7',
+): ProviderStatusDto {
   const none = { state: 'unknown', version_id: null, saved_at: null, checked_at: null } as const
   return {
     ...status('saved'),
     credentials: {
+      settings_revision: settingsRevision,
       claude: {
         subscription: TOKEN_VERSION,
         api_key: {
@@ -550,6 +562,203 @@ test('a refused key says when the VM found it refused', async () => {
 
   await waitFor(() => expect(latest.current.keys.claude.pill.word).toBe('Key rejected'))
   expect(latest.current.keys.claude.refusedAt).toBe(CHECKED_AT)
+})
+
+test('a status read under older settings than those shown is not handed out, and is read again once', async () => {
+  const next = deferred<ProviderStatusDto>()
+  const providerStatus = vi
+    .fn<(options?: { refresh?: boolean }) => Promise<ProviderStatusDto>>()
+    .mockResolvedValueOnce(statusWithVersions('saved', '7'))
+    .mockReturnValue(next.promise)
+  const { latest } = renderStatus(providerStatus, undefined, '7')
+  await waitFor(() => expect(latest.current.inPlace.claude.api_key).toBe(true))
+  expect(latest.current.claude.pill.word).toBe('Token saved')
+
+  act(() => latest.settings('8'))
+
+  // Every reader follows the one decision: presence, the key's pill and the subscription's.
+  expect(latest.current.inPlace.claude).toMatchObject({
+    api_key: undefined,
+    subscription: undefined,
+  })
+  expect(latest.current.keys.claude.pill.word).toBe('Checking…')
+  expect(latest.current.claude.pill.word).toBe('Checking…')
+  expect(latest.current.readFailed).toBe(false)
+  // One plain read is asked for, with no new provider check.
+  await waitFor(() => expect(providerStatus).toHaveBeenCalledTimes(2))
+  expect(providerStatus).toHaveBeenLastCalledWith({ credentials: true })
+
+  next.resolve(statusWithVersions('refused', '8'))
+  await waitFor(() => expect(latest.current.keys.claude.pill.word).toBe('Key rejected'))
+  expect(latest.current.inPlace.claude.api_key).toBe(true)
+  expect(providerStatus).toHaveBeenCalledTimes(2)
+})
+
+test('a revision a save told of is needed too, and is kept while the section is closed', async () => {
+  const next = deferred<ProviderStatusDto>()
+  const providerStatus = vi
+    .fn<(options?: { refresh?: boolean }) => Promise<ProviderStatusDto>>()
+    .mockResolvedValue(statusWithVersions('saved', '7'))
+  const { latest } = renderStatus(providerStatus, undefined, '7')
+  await waitFor(() => expect(latest.current.inPlace.claude.api_key).toBe(true))
+  const { settingsAt } = latest.current
+
+  // The section closes with a save still out; the save answers, and names revision 8.
+  act(() => latest.shown(false))
+  act(() => settingsAt('8'))
+  // A lower revision told later changes nothing.
+  act(() => settingsAt('6'))
+  providerStatus.mockReturnValue(next.promise)
+  act(() => latest.shown(true))
+
+  // Opened again over the settings and status from before that save: nothing is offered on them.
+  expect(latest.current.inPlace.claude.api_key).toBeUndefined()
+  expect(latest.current.claude.pill.word).toBe('Checking…')
+  // The read that opening starts is asked under revision 8: no second one is sent for it.
+  await waitFor(() => expect(providerStatus).toHaveBeenCalledTimes(2))
+  next.resolve(statusWithVersions('saved', '8'))
+  await waitFor(() => expect(providerStatus).toHaveBeenCalledTimes(2))
+  await act(async () => {})
+  // The status is new enough now, but the settings on screen are not: the pair still waits.
+  expect(latest.current.inPlace.claude.api_key).toBeUndefined()
+  expect(latest.current.claude.pill.word).toBe('Checking…')
+  act(() => latest.settings('8'))
+  await waitFor(() => expect(latest.current.inPlace.claude.api_key).toBe(true))
+  expect(providerStatus).toHaveBeenCalledTimes(2)
+})
+
+test('a read asked under the revision needed is not asked again, whatever its answer', async () => {
+  // The bound on the Effect: one plain read for each revision, even if an answer came back older.
+  const providerStatus = vi
+    .fn<(options?: { refresh?: boolean }) => Promise<ProviderStatusDto>>()
+    .mockResolvedValue(statusWithVersions('saved', '7'))
+  const { latest } = renderStatus(providerStatus, undefined, '7')
+  await waitFor(() => expect(latest.current.inPlace.claude.api_key).toBe(true))
+  const { settingsAt } = latest.current
+  act(() => latest.shown(false))
+  act(() => settingsAt('8'))
+  act(() => latest.shown(true))
+
+  await waitFor(() => expect(providerStatus).toHaveBeenCalledTimes(2))
+  await act(async () => {})
+  await act(async () => {})
+  expect(providerStatus).toHaveBeenCalledTimes(2)
+  expect(latest.current.inPlace.claude.api_key).toBeUndefined()
+})
+
+test('a read out when the revision rises is waited for, then read again once if it is older', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  const out = deferred<ProviderStatusDto>()
+  const providerStatus = vi
+    .fn<(options?: { refresh?: boolean }) => Promise<ProviderStatusDto>>()
+    .mockResolvedValueOnce(statusWithVersions('saved', '7'))
+    .mockReturnValueOnce(out.promise)
+    .mockResolvedValue(statusWithVersions('saved', '8'))
+  const { latest, cache } = renderStatus(providerStatus, undefined, '7')
+  await waitFor(() => expect(latest.current.inPlace.claude.api_key).toBe(true))
+  // A poll is out, sent under revision 7, when a save names revision 8.
+  act(
+    () =>
+      void cache.refetchQueries({
+        queryKey: serverQueryKey(fixtureScope, 'provider-status'),
+        exact: true,
+      }),
+  )
+  await waitFor(() => expect(providerStatus).toHaveBeenCalledTimes(2))
+  await act(async () => latest.current.settingsAt('8'))
+  // A replacing read would be sent within a few turns of the loop; none is.
+  await act(() => vi.advanceTimersByTimeAsync(25))
+  expect(providerStatus).toHaveBeenCalledTimes(2)
+
+  out.resolve(statusWithVersions('saved', '7'))
+  act(() => latest.settings('8'))
+  await waitFor(() => expect(latest.current.inPlace.claude.api_key).toBe(true))
+  expect(providerStatus).toHaveBeenCalledTimes(3)
+})
+
+test('a plain read discarded for a fresh read’s older answer does not count: the status is read again', async () => {
+  const fresh = deferred<ProviderStatusDto>()
+  const discarded = deferred<ProviderStatusDto>()
+  const providerStatus = vi
+    .fn<(options?: { refresh?: boolean }) => Promise<ProviderStatusDto>>()
+    .mockResolvedValueOnce(statusWithVersions('saved', '8'))
+    .mockReturnValueOnce(fresh.promise)
+    .mockReturnValueOnce(discarded.promise)
+    .mockResolvedValue(statusWithVersions('saved', '9'))
+  const { latest } = renderStatus(providerStatus, undefined, '8')
+  await waitFor(() => expect(latest.current.inPlace.claude.api_key).toBe(true))
+  // This tab's save of a credential starts a fresh read under revision 8, which stays out.
+  act(() => latest.current.credentialsSaved(['claude']))
+  await waitFor(() => expect(providerStatus).toHaveBeenCalledTimes(2))
+  // Another tab saves revision 9; the section is left and opened again over it.
+  act(() => latest.settings('9'))
+  act(() => latest.shown(false))
+  act(() => latest.shown(true))
+  await waitFor(() => expect(providerStatus).toHaveBeenCalledTimes(3))
+
+  // The fresh read answers under revision 8 and replaces the read that opening started.
+  await act(async () => fresh.resolve(statusWithVersions('saved', '8')))
+  discarded.resolve(statusWithVersions('saved', '9'))
+
+  await waitFor(() => expect(latest.current.inPlace.claude.api_key).toBe(true))
+  expect(providerStatus).toHaveBeenCalledTimes(4)
+})
+
+test('a failed read hands out nothing and says it failed', async () => {
+  const providerStatus = vi
+    .fn<(options?: { refresh?: boolean }) => Promise<ProviderStatusDto>>()
+    .mockResolvedValueOnce(statusWithVersions('saved', '7'))
+    .mockRejectedValue(new Error('offline'))
+  const { latest } = renderStatus(providerStatus, undefined, '7')
+  await waitFor(() => expect(latest.current.inPlace.claude.api_key).toBe(true))
+
+  act(() => latest.settings('8'))
+  await waitFor(() => expect(latest.current.readFailed).toBe(true))
+  expect(latest.current.inPlace.claude.api_key).toBeUndefined()
+})
+
+test('no plain read is asked for while a fresh read that will answer is out', async () => {
+  const fresh = deferred<ProviderStatusDto>()
+  const providerStatus = vi
+    .fn<(options?: { refresh?: boolean }) => Promise<ProviderStatusDto>>()
+    .mockResolvedValueOnce(statusWithVersions('saved', '7'))
+    .mockReturnValue(fresh.promise)
+  const { latest } = renderStatus(providerStatus, undefined, '7')
+  await waitFor(() => expect(latest.current.inPlace.claude.api_key).toBe(true))
+
+  act(() => {
+    latest.current.settingsAt('8')
+    latest.current.credentialsSaved(['claude'])
+    latest.settings('8')
+  })
+  await waitFor(() => expect(providerStatus).toHaveBeenCalledTimes(2))
+  expect(providerStatus).toHaveBeenLastCalledWith({ refresh: true, credentials: true })
+  fresh.resolve(statusWithVersions('saved', '8'))
+  await waitFor(() => expect(latest.current.inPlace.claude.api_key).toBe(true))
+  expect(providerStatus).toHaveBeenCalledTimes(2)
+})
+
+test('a removal on record outranks a worker answer that still says signed in', async () => {
+  // The worker's answer can come from a read that began before the save
+  // (`intake-server/src/agents/providers/provider-status-channel.ts` joins a read in flight);
+  // the removal's explicit row is read under the stamp (`credential-status.service.ts`).
+  const removed: ProviderStatusDto = {
+    ...statusWithVersions('saved', '8'),
+    codex: {
+      state: 'signed_in',
+      checked_at: CHECKED_AT,
+      refreshing: false,
+      last_sign_in_failure: null,
+    },
+  }
+  removed.credentials!.codex.subscription = null
+  removed.credentials!.claude.subscription = null
+  const { latest } = renderStatus(async () => removed, undefined, '8')
+
+  await waitFor(() => expect(latest.current.codex.pill.word).toBe('Not signed in'))
+  expect(latest.current.inPlace.codex.subscription).toBe(false)
+  expect(latest.current.claude.pill.word).not.toBe('Token saved')
+  expect(latest.current.inPlace.claude.subscription).toBe(false)
 })
 
 test('a token a dialog just saved says nothing of the key: after a failed read the key waits for the next', async () => {

@@ -23,7 +23,6 @@ import {
   lotsPerSession,
   readAgentSettings,
   saveAgentSettings,
-  saveAgentPage,
   unsavedAgentSettings,
 } from '#/agents/settings.service.ts'
 import { transaction } from '#/db/database.ts'
@@ -120,7 +119,7 @@ describe('agent-settings', () => {
     return decodeSessionInput(row.rows[0].manifest_bytes, row.rows[0].manifest_digest)
   }
 
-  test('page saves report every problem, check revision first and keep credential changes off', async (t) => {
+  test('page saves report every problem, check revision first and refuse a hold the server does not know', async (t) => {
     const fixture = await processingFixture({ profileId: 'shared-vm-agent/1', autoStart: false })
     testCleanup(t).after(() => fixture.dispose())
     const save = (input: AgentSettingsUpdateDto) =>
@@ -153,9 +152,12 @@ describe('agent-settings', () => {
     await expect(
       save({
         ...bothProviders('0'),
-        credentials: { claude: { subscription: { remove: true } } },
+        credentials: { claude: { subscription: { hold_id: 'c'.repeat(32) } } },
       }),
-    ).rejects.toMatchObject({ code: 'credential_changes_disabled' })
+    ).rejects.toMatchObject({
+      code: 'invalid_agent_settings',
+      problems: [{ field: 'credentials.claude.subscription', code: 'invalid_hold' }],
+    })
     for (const table of [
       'agent_settings',
       'agent_settings_save_receipt',
@@ -238,7 +240,9 @@ describe('agent-settings', () => {
     const { fixture, first } = await credentialPageFixture(t)
     for (const state of ['released', 'deleting', 'deleted']) {
       await fixture.db.pool.query('UPDATE agent_credential_hold SET state=$1', [state])
-      await expect(saveAgentPage(fixture.api.pool, fixture.config, first)).rejects.toMatchObject({
+      await expect(
+        saveAgentSettings(fixture.api.pool, fixture.config, first),
+      ).rejects.toMatchObject({
         problems: [{ field: 'credentials.claude.subscription', code: 'invalid_hold' }],
       })
     }
@@ -251,7 +255,7 @@ describe('agent-settings', () => {
   test('offline removal retires the selected version and blocks re-enabling without a credential', async (t) => {
     const { fixture, first } = await credentialPageFixture(t)
     const save = (input: AgentSettingsUpdateDto) =>
-      saveAgentPage(fixture.api.pool, fixture.config, input)
+      saveAgentSettings(fixture.api.pool, fixture.config, input)
     await save(first)
     const removal = bothProviders('1')
     removal.providers.claude.enabled = false
@@ -306,7 +310,7 @@ describe('agent-settings', () => {
           return key === 'connect' ? async () => lost : Reflect.get(target, key)
         },
       })
-      await expect(saveAgentPage(disconnected, fixture.config, first)).rejects.toThrow(
+      await expect(saveAgentSettings(disconnected, fixture.config, first)).rejects.toThrow(
         /connection_lost/,
       )
       const expected = outcome === 'COMMIT' ? 1 : 0
@@ -322,7 +326,7 @@ describe('agent-settings', () => {
         (await pool.query("SELECT * FROM agent_credential_hold WHERE state='adopted'")).rowCount,
         expected,
       )
-      const result = await saveAgentPage(pool, fixture.config, first)
+      const result = await saveAgentSettings(pool, fixture.config, first)
       assert.strictEqual('replayed' in result, outcome === 'COMMIT')
       assert.strictEqual(result.revision, '1')
     })
@@ -339,8 +343,8 @@ describe('agent-settings', () => {
     const pool = fixture.api.pool
     const other = { ...fixture.config, actorId }
     const saves = await Promise.all([
-      saveAgentPage(pool, fixture.config, first),
-      saveAgentPage(pool, other, second),
+      saveAgentSettings(pool, fixture.config, first),
+      saveAgentSettings(pool, other, second),
     ])
     assert.deepEqual(
       saves.map((result) => result.revision),
@@ -360,7 +364,7 @@ describe('agent-settings', () => {
     testCleanup(t).after(() => fixture.dispose())
     const pool = fixture.db.pool
     const save = (input: AgentSettingsUpdateDto) =>
-      saveAgentPage(fixture.api.pool, fixture.config, input)
+      saveAgentSettings(fixture.api.pool, fixture.config, input)
     const a = 'a'.repeat(32)
     const b = 'b'.repeat(32)
     const expired = 'e'.repeat(32)
