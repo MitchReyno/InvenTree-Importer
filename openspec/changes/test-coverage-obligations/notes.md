@@ -130,6 +130,20 @@ None yet.
   - Found and fixed in the pass: the readability lint could not parse the moved tests (no parser reached them); a unit project would have run a file whose suffix named a kind the package lacks.
   - Not changed, by decision: the intake server's own rules, scripts and projects.
 
+- **2026-12-17T15:59+11:00, review round 1 (GPT-6.2 Sol, `8e286a110`).** Bar: a finding blocks only when this repository, CI or a planned task hits it; wording, speed and weak-test findings do not block.
+  - Blocking, fixed: the decoder image (`intake-server/media-image/Dockerfile`) copies `contracts/src` and `media-decoder/src`, so it would have carried 57 test files. It now has its own ignore file, which the build script stages beside the Dockerfile; the documented `docker buildx build -f` command reads the same file. A tooling test holds every Dockerfile that copies a package's `src` to an ignore file that leaves its tests out. Checked by building the image: no `.test.ts` file inside, 83 source files.
+  - Blocking, fixed: `validation-issues.contract.test.ts` calls `validate` and `validationIssues` from `index.ts`, so it is now `index.validation-issues.contract.test.ts`.
+  - Non-blocking, fixed: a path map could send two old files to one path, where a doubled case of one could stand in for a dropped case of the other. The comparator now refuses a map under which two files of the old list end at one path.
+  - Non-blocking, fixed: three wording points in the root guide, the test kit's guide and its README.
+
+- **2026-12-17T15:59+11:00, impact check and adversarial pass on the round 1 fixes (by the author).**
+  - Readers of the decoder ignore file: `build-media-image.cjs` (CI's intake shards and the dev launcher call it) and the documented build command. The probe image has its own Dockerfile, which copies no package source.
+  - Siblings, by search: `grep -rn "contracts/src\|media-decoder/src\|test-kit/src"` over Dockerfiles, ignore files, scripts, workflows and configuration. Images: the app image (already excluded its tests) and the decoder image (now does); the media-resource fixture copies one probe file. Other matches are lint roots, the dev launcher's watch roots and the unused-code roots, which read test files in `intake-server/src` the same way already.
+  - The dev launcher rebuilds the decoder image when a file under `contracts/src` or `media-decoder/src` changes, a test included. The rebuild now finds every layer cached, so this was left as it is.
+  - Tried against the collision rule: two mapped files onto one path, and a mapped file onto a path an unmapped old file keeps. Both refused. A map that swaps two files' paths is still accepted, since no two files end at one path.
+  - The rename: nothing else names the file (searched for `validation-issues.contract`). The case lists are still equal under the updated map.
+  - Nothing new found.
+
 ## Open items
 
 - The drafted core-flow list in the design is for the owner to edit before task 5.

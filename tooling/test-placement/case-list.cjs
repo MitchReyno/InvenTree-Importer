@@ -34,7 +34,8 @@
 //
 // The path map is for a change that moves test files. It is a reviewed file, one object of
 // `"old path": "new path"`. Every old row in a mapped file is compared under its new path, so a
-// case the move dropped or doubled still shows. Each old path must be a file of the old list. The
+// case the move dropped or doubled still shows. Each old path must be a file of the old list, and
+// no two files of the old list may end at one path, which could hide a dropped case. The
 // mapping still names a file by its old path.
 
 const { readFileSync } = require('node:fs')
@@ -297,12 +298,20 @@ function pathMapErrors(paths, rows) {
     return ['the path map is not an object of old path to new path']
   }
   const files = new Set(rows.map((row) => row.file))
+  // Where each file of the old list ends up, to find two that would share a path.
+  const arrivals = new Map(
+    [...files].filter((file) => !Object.hasOwn(paths, file)).map((file) => [file, file]),
+  )
   const errors = []
   for (const [from, to] of Object.entries(paths)) {
     if (typeof to !== 'string' || to === '') {
       errors.push(`${from}: the new path is not a path`)
     } else if (!files.has(from)) {
       errors.push(`${from}: the old list has no row in this file`)
+    } else if (arrivals.has(to)) {
+      errors.push(`${from}: ${arrivals.get(to)} already ends at ${to}`)
+    } else {
+      arrivals.set(to, from)
     }
   }
   return errors

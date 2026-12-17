@@ -405,14 +405,22 @@ test('a path map that names no file of the old list, or is not paths, is an erro
   }
 })
 
-test('two old files mapped onto one path keep every case of both', () => {
+test('two old files may not end at one path, where one could stand in for the other', () => {
   const other = 'tests/unit/local/other.test.ts'
-  const before = [...PLAIN, row(['other case'], 'pass', 'case', other)]
-  const after = [...MOVED, row(['other case'], 'pass', 'case', MOVED_FILE)]
-  const result = compare(before, after, null, { [FILE]: MOVED_FILE, [other]: MOVED_FILE })
-  assert.equal(result.equal, true, result.summary)
-  const lost = compare(before, MOVED, null, { [FILE]: MOVED_FILE, [other]: MOVED_FILE })
-  assert.deepEqual(lost.missing, [`${MOVED_FILE} > other case [pass]`])
+  const twin = PLAIN.map((entry) => ({ ...entry, file: other }))
+  // The second file's cases are dropped and the first file's run twice: equal counts, one path.
+  const doubled = [...MOVED, ...MOVED]
+  const merged = compare([...PLAIN, ...twin], doubled, null, {
+    [FILE]: MOVED_FILE,
+    [other]: MOVED_FILE,
+  })
+  assert.equal(merged.equal, false)
+  assert.deepEqual(merged.errors, [`${other}: ${FILE} already ends at ${MOVED_FILE}`])
+
+  const alreadyThere = PLAIN.map((entry) => ({ ...entry, file: MOVED_FILE }))
+  const onto = compare([...PLAIN, ...alreadyThere], doubled, null, { [FILE]: MOVED_FILE })
+  assert.equal(onto.equal, false)
+  assert.deepEqual(onto.errors, [`${FILE}: ${MOVED_FILE} already ends at ${MOVED_FILE}`])
 })
 
 test('a list line that is not a row is refused with its line number', () => {
