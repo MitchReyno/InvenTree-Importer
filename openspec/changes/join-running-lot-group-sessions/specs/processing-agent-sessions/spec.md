@@ -32,7 +32,7 @@ For `/7` work, the claim SHALL place a ready Research or Images lot in an existi
 
 ### Requirement: When a session can take a lot
 
-A session SHALL take a joining lot only when all of these hold: its attempt is queued, running, waiting for the user or finished and it holds at least one active lot; the lot's mode and step text equal those the session was created with; the session has never held the lot; it has room under "Lots per session settings"; and its media and the lot's media together stay within one input's limits. A lot that no session can take SHALL go to a new session.
+A session SHALL take a joining lot only when: its attempt is queued, running, waiting for the user or finished, with an active lot; the lot's mode, step text and agent settings equal those the session was created with; it has never held the lot; it has room under "Lots per session settings"; and its sealed media with the lot's stays within one input's limits. A lot that no session can take SHALL go to a new session.
 
 #### Scenario: The session is full
 
@@ -52,11 +52,23 @@ A session SHALL take a joining lot only when all of these hold: its attempt is q
 - **WHEN** a lot queued after the edit becomes ready
 - **THEN** the lot does not join it.
 
+#### Scenario: Settings saved between lots
+
+- **GIVEN** a running Research session created with public pages on
+- **WHEN** the operator turns public pages off, or changes Research's model or effort, and another lot then becomes ready
+- **THEN** the lot does not join it, and its new session runs with the saved settings.
+
 #### Scenario: Media over the limits
 
-- **GIVEN** a session whose media, with a ready lot's media, would pass one input's limits
+- **GIVEN** a session whose sealed media, with a ready lot's media, would pass one input's limits
 - **WHEN** the lot is claimed
 - **THEN** the lot goes to another session that can take it, or to a new one.
+
+#### Scenario: A photo removed from an earlier lot
+
+- **GIVEN** a session that was sealed with lot A's photo, which the operator has since removed from A
+- **WHEN** lot B is checked against the session's media limits
+- **THEN** A's removed photo still counts, and media added to A after the session was sealed does not.
 
 #### Scenario: The session fails as the lot is claimed
 
@@ -72,7 +84,7 @@ A session SHALL take a joining lot only when all of these hold: its attempt is q
 
 ### Requirement: A session is told when a lot joins
 
-A join SHALL send the session a `lot_joined` change in a `bench-intake-revision/2` item on the session's control path, naming the lot. A running turn SHALL receive it ahead of the lot's own items, and a session that holds no slot SHALL be woken for it. The session's instructions SHALL say that a `lot_joined` lot is new work to read with `read_lot`, and that a lot already listed in the opening brief needs no second read.
+A join SHALL send the session a `lot_joined` change in a `bench-intake-revision/2` item on the session's control path, naming the lot. A running turn SHALL receive it ahead of the lot's own items. A session that holds no slot SHALL be woken for it as for its other control items, and not while its batch is paused or archived. With the notice, the session SHALL be told that the lot is new work to read with `read_lot`, and that a lot already listed in the opening brief needs no second read.
 
 #### Scenario: Told during a turn
 
@@ -82,24 +94,30 @@ A join SHALL send the session a `lot_joined` change in a `bench-intake-revision/
 
 #### Scenario: Told while idle
 
-- **GIVEN** a finished Images session holding no slot
+- **GIVEN** a finished Images session holding no slot, in a batch that is not paused
 - **WHEN** lot B joins
-- **THEN** the session is queued, and its next turn starts with `lot_joined` for B.
+- **THEN** the session is queued, and its next turn starts with `lot_joined` for B and the instruction to read it.
+
+#### Scenario: A paused batch
+
+- **GIVEN** a finished Images session in a paused batch
+- **WHEN** lot B joins
+- **THEN** the session is not queued until the batch is resumed.
 
 #### Scenario: The lot leaves before it is read
 
-- **GIVEN** lot B joined a running session and its `lot_joined` item is not yet delivered
+- **GIVEN** a session holding lot A, which lot B joined, with B's `lot_joined` item not yet delivered
 - **WHEN** B's identity is changed by Examine
 - **THEN** B is released, and the session receives `lot_joined` and then `lot_left` for B in that order.
 
 ### Requirement: A joined lot is a full member
 
-From the join, `read_lot` SHALL return the lot, the session's media tools SHALL serve the lot's media, and a proposal naming the lot SHALL be accepted, as for a lot the session was created with. The lot's media SHALL be retained for as long as the session's own.
+From the join, `read_lot`, the session's media tools and proposals SHALL treat the lot as they treat a lot the session was created with, under the same eligibility and validation. The lot's media SHALL be retained for as long as the session's own.
 
 #### Scenario: Working on a joined lot
 
-- **GIVEN** lot B joined a Research session that was created with lot A
-- **WHEN** the session reads B with `read_lot`, previews one of B's photos and proposes for B
+- **GIVEN** lot B joined a Research session that was created with lot A, and Match does not hold B
+- **WHEN** the session reads B with `read_lot`, previews a photo that only B holds and submits a valid proposal for B
 - **THEN** all three succeed.
 
 #### Scenario: A lot that never joined
@@ -113,6 +131,26 @@ From the join, `read_lot` SHALL return the lot, the session's media tools SHALL 
 - **GIVEN** lot B joined a session and was then released
 - **WHEN** the session calls `read_lot` for B
 - **THEN** it is refused.
+
+### Requirement: Session history shows a join
+
+A session's history SHALL show each lot that joined it, at the time it joined, and the joined lot's own history SHALL show the same entry. The lot's brief SHALL be dated at its join.
+
+#### Scenario: Opening the session page after a join
+
+- **GIVEN** lot B joined a Research session ten minutes after the session was created with lot A
+- **WHEN** the operator opens the session's page, or B's history
+- **THEN** both show "Lot B joined this session" at the join's time, with B's brief dated then.
+
+### Requirement: An unseen joined lot moves on when the conversation is gone
+
+When a session cannot reopen its provider conversation, a lot whose `lot_joined` notice was never delivered SHALL be released and requeued. Lots the session had been told about SHALL keep their existing handling.
+
+#### Scenario: A finished session cannot resume
+
+- **GIVEN** a finished Images session that lot B joined, whose provider conversation no longer exists
+- **WHEN** the session is resumed and settles as interrupted
+- **THEN** B is released and requeued for another session, and the session's earlier lots wait for Start fresh as before.
 
 ## MODIFIED Requirements
 
