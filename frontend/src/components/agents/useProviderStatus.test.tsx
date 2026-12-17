@@ -786,28 +786,71 @@ test('Check again checks the version the card shows, then reads the status and t
 
 test('the read after a check is not dropped for a read already out when the check answers', async () => {
   const checked = deferred<ProviderCheckResultDto>()
-  const early = deferred<ProviderStatusDto>()
+  const before = deferred<ProviderStatusDto>()
   const check = vi.fn<CheckProvider>(() => checked.promise)
   const providerStatus = vi
     .fn<() => Promise<ProviderStatusDto>>()
     .mockResolvedValueOnce(statusWithVersions('unknown'))
-    .mockReturnValueOnce(early.promise)
+    .mockResolvedValueOnce(statusWithVersions('unknown'))
+    .mockReturnValueOnce(before.promise)
     .mockResolvedValue(statusWithVersions('refused'))
-  const { latest } = await uncheckedKey(providerStatus, check)
+  const { cache, latest } = await uncheckedKey(providerStatus, check)
 
   act(() => void latest.current.checkAgain('claude', 'api_key'))
-  // The read sent with the check is still out: it can only describe the key before the check.
-  await waitFor(() => expect(providerStatus).toHaveBeenCalledTimes(2))
+  await waitFor(() => expect(check).toHaveBeenCalledTimes(1))
+  // A read sent while the check is out can only describe the key before it.
+  act(() => {
+    void cache.refetchQueries({
+      queryKey: serverQueryKey(fixtureScope, 'provider-status'),
+      exact: true,
+    })
+  })
+  await waitFor(() => expect(providerStatus).toHaveBeenCalledTimes(3))
   await act(async () => checked.resolve({ ...KEY_CHECK, provider: 'claude', result: 'refused' }))
   await waitFor(() => expect(latest.current.keys.claude.pill.word).toBe('Key rejected'))
-  expect(providerStatus).toHaveBeenCalledTimes(3)
+  expect(providerStatus).toHaveBeenCalledTimes(4)
   expect(check).toHaveBeenCalledExactlyOnceWith('claude', KEY_CHECK)
 
   await act(async () => {
-    early.resolve(statusWithVersions('unknown'))
+    before.resolve(statusWithVersions('unknown'))
     await new Promise((resolve) => setTimeout(resolve, 20))
   })
   expect(latest.current.keys.claude.pill.word).toBe('Key rejected')
+})
+
+test('the check is not sent until the status read before it has ended, and stays busy to its last read', async () => {
+  const first = deferred<ProviderStatusDto>()
+  const last = deferred<ProviderStatusDto>()
+  const check = vi.fn<CheckProvider>(async (provider, sent) => ({
+    provider,
+    ...sent,
+    result: 'accepted',
+  }))
+  const providerStatus = vi
+    .fn<() => Promise<ProviderStatusDto>>()
+    .mockResolvedValueOnce(statusWithVersions('unknown'))
+    .mockReturnValueOnce(first.promise)
+    .mockReturnValue(last.promise)
+  const { latest } = await uncheckedKey(providerStatus, check)
+
+  act(() => void latest.current.checkAgain('claude', 'api_key'))
+  await waitFor(() => expect(providerStatus).toHaveBeenCalledTimes(2))
+  // The read's look at the key and the check take the same worker slot
+  // (`credential-command-channel.ts`, `perform`), so the check waits for the read.
+  await act(() => new Promise((resolve) => setTimeout(resolve, 20)))
+  expect(check).not.toHaveBeenCalled()
+
+  await act(async () => first.resolve(statusWithVersions('unknown')))
+  await waitFor(() => expect(providerStatus).toHaveBeenCalledTimes(3))
+  expect(check).toHaveBeenCalledExactlyOnceWith('claude', KEY_CHECK)
+  // Left and opened again with the check answered and its last read still out: still busy.
+  act(() => latest.shown(false))
+  act(() => latest.shown(true))
+  await waitFor(() => expect(latest.current.checking.claude).toBe(true))
+  act(() => void latest.current.checkAgain('claude', 'api_key'))
+  await act(async () => last.resolve(statusWithVersions('saved')))
+  await waitFor(() => expect(latest.current.checking.claude).toBe(false))
+  expect(check).toHaveBeenCalledTimes(1)
 })
 
 test('a check that is out is not sent again after leaving and coming back', async () => {

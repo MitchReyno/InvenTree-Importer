@@ -523,6 +523,7 @@ export function serveProviderStatusRequests(
 
   const shared = (budgetMs: number, alone: boolean, workDeadline: number) => {
     // A read in flight may predate the credential change or check this one follows.
+    // TODO(#1026): the older read stays joinable by the read after this one.
     if (alone) {
       return read(budgetMs, true, workDeadline)
     }

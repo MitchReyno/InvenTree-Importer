@@ -198,6 +198,7 @@ export const fakeCredentialCommands = {
    * version no longer in use is refused, a ChatGPT sign-in starts its account check and answers
    * `checking`, and a key or token is checked before the answer.
    */
+  // TODO(#1027): takes no worker slot, compares the version once and asks for no list read.
   checkProvider: async (
     provider: AgentProviderId,
     check: ProviderCheckDto,

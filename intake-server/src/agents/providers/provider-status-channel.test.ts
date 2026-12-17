@@ -256,6 +256,42 @@ describe('provider-status-channel', () => {
     assert.strictEqual(next.readAt.getTime(), wall)
   })
 
+  test('an answer that couldn’t read a provider is not reused, so trying again reaches the worker', async () => {
+    const at = '2026-11-24T00:10:58.000Z'
+    let answer: DisplayProviderStatuses = {
+      claude: { state: 'not_saved', checked_at: at },
+      codex: { state: 'unknown', reason: 'vm_unreachable' },
+    }
+    let asked = 0
+    const client = Object.assign(new EventEmitter(), {
+      query: (sql: string, params?: string[]) => {
+        if (sql.includes('pg_notify')) {
+          asked++
+          const { id } = JSON.parse(params![1].slice(65)) as { id: string }
+          const payload = signedReply(id, answer)
+          setTimeout(
+            () => client.emit('notification', { channel: STATUS_REPLY_CHANNEL, payload }),
+            0,
+          )
+        }
+        return Promise.resolve({ rows: [] })
+      },
+      release: () => {},
+    })
+    const pool = { connect: () => Promise.resolve(client) } as unknown as Pool
+    const config = { ...binding, profileId: 'shared-vm-agent/3' } as unknown as ProcessingConfig
+    const source = workerStatusSource(pool, config, 5000)
+
+    assert.strictEqual((await source()).statuses?.codex.state, 'unknown')
+    // The VM is back within the window.
+    answer = { ...answer, codex: { state: 'signed_in', checked_at: at, refreshing: false } }
+    assert.strictEqual((await source()).statuses?.codex.state, 'signed_in')
+    assert.strictEqual(asked, 2)
+    // Control: a known answer is reused within the window.
+    await source()
+    assert.strictEqual(asked, 2)
+  })
+
   test('the first API read after an invalidation asks the worker to read alone, and the next is plain again', async () => {
     const status: DisplayProviderStatuses = {
       claude: { state: 'not_saved', checked_at: '2026-11-24T00:10:58.000Z' },

@@ -41,14 +41,18 @@ const NOT_CONFIGURED: DisplayProviderStatuses = {
   codex: { state: 'unknown', reason: 'not_configured' },
 }
 
-/** Whether Codex has no check running that a reader may be waiting for. */
-function codexSettled(statuses: DisplayProviderStatuses | undefined) {
-  const codex = statuses?.codex
-  if (!codex) {
-    return true
+/**
+ * Whether an answer may be given to the next reader too. One that may differ a moment later is
+ * not: no answer from the worker, a provider that couldn't be read, or a Codex check a reader
+ * may be waiting for. A profile with no VM stays as it is.
+ */
+function reusable(statuses: DisplayProviderStatuses | undefined) {
+  if (!statuses) {
+    return false
   }
-  if (codex.state === 'unknown') {
-    return codex.reason !== 'checking'
+  const { claude, codex } = statuses
+  if (claude.state === 'unknown' || codex.state === 'unknown') {
+    return claude.state === codex.state && claude.reason === 'not_configured'
   }
   return !codex.refreshing
 }
@@ -56,9 +60,9 @@ function codexSettled(statuses: DisplayProviderStatuses | undefined) {
 /**
  * Asks the session worker, at most once per cache window, with concurrent callers sharing a read.
  * The first read after `invalidate` shares no read in flight, here or in the worker, and its
- * answer is reused like any other. An answer whose Codex check hasn't finished is never reused, so
- * a client waiting for that check reads the worker each time. A profile that runs no agent
- * sessions has no worker to ask.
+ * answer is reused like any other. An answer whose Codex check hasn't finished, or that couldn't
+ * read a provider, is never reused, so a client waiting for a check or trying again reads the
+ * worker each time. A profile that runs no agent sessions has no worker to ask.
  */
 export function workerStatusSource(
   pool: Pool,
@@ -85,7 +89,7 @@ export function workerStatusSource(
         if (cached?.read !== pending) {
           return
         }
-        if (codexSettled(answer.statuses)) {
+        if (reusable(answer.statuses)) {
           // Monotonic, so a wall-clock step back never keeps a read past its window.
           cached = { read: pending, until: clock.now() + cacheMs }
         } else {

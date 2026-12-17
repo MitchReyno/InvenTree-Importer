@@ -111,7 +111,9 @@ function client() {
       ): Promise<ProviderCheckResultDto> => ({
         provider,
         ...check,
-        result: 'accepted',
+        // A ChatGPT sign-in's check runs on after the answer (`credential-command.ts`, `recheck`).
+        result:
+          provider === 'codex' && check.authentication === 'subscription' ? 'checking' : 'accepted',
       }),
     ),
     // The server answers each provider's list for its saved sign-in method.

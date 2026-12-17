@@ -452,29 +452,42 @@ export function useProviderStatus(client: StatusSource, settingsRevision?: strin
   }
 
   /**
-   * Asks the server to check one version again. A check already out for the same provider,
-   * method and version is joined, never sent twice. The server asks for that version's model
-   * list itself, so the list is only read again here. A refusal or failure is left to the status
-   * read that follows: it shows what stands for whatever is in use by then.
+   * One Check again of a version, from its first read to the read that shows its result. It is
+   * kept with the scope under the provider, method and version, so a second press, or the section
+   * left and opened again, joins it and sends no second check.
+   *
+   * The status is read first, to its end: a check can wait on a worker or VM that isn't
+   * answering, and a status read's look at a key takes the one command the worker runs for a
+   * provider, which would refuse the check as busy. The server asks for the checked version's
+   * model list itself, so the list is only read again here.
    */
-  async function sendCheck(provider: AgentProviderId, check: ProviderCheckDto) {
+  function checkThenRead(provider: AgentProviderId, check: ProviderCheckDto) {
     const send = client.checkProvider
     if (!send) {
-      return
+      return readAfresh(nextFresh())
     }
-    try {
-      await queryClient.fetchQuery({
-        queryKey: [...checkKey, provider, check.authentication, check.version_id],
-        queryFn: () => send(provider, check),
-        retry: false,
-        gcTime: 0,
-        meta: { liveReconcile: false },
-      })
-    } catch {
-      // TODO(#1023): the refusal or failure is not said on the card.
-      return
-    }
-    void queryClient.invalidateQueries({ queryKey: serverQueryKey(scope, 'model-catalog') })
+    const catalogKey = serverQueryKey(scope, 'model-catalog')
+
+    return queryClient.fetchQuery({
+      queryKey: [...checkKey, provider, check.authentication, check.version_id],
+      queryFn: async () => {
+        await readAfresh(nextFresh())
+        try {
+          await send(provider, check)
+          // A read of the list sent before the check can't say the read it started.
+          await queryClient.cancelQueries({ queryKey: catalogKey })
+          void queryClient.invalidateQueries({ queryKey: catalogKey })
+        } catch {
+          // TODO(#1023): the refusal or failure is not said on the card.
+        }
+        // Asked for only now, so its answer can't be from before the check.
+        await readAfresh(nextFresh())
+        return true
+      },
+      retry: false,
+      gcTime: 0,
+      meta: { liveReconcile: false },
+    })
   }
 
   /**
@@ -490,13 +503,11 @@ export function useProviderStatus(client: StatusSource, settingsRevision?: strin
 
     count(1)
     try {
-      if (typeof version === 'string') {
-        // Read at once too: a check can wait on a worker or VM that isn't answering.
-        void readAfresh(nextFresh())
-        await sendCheck(provider, { authentication, version_id: version })
-      }
-      // Asked for only now, so its answer can't be from before the check.
-      await readAfresh(nextFresh())
+      await (typeof version === 'string'
+        ? checkThenRead(provider, { authentication, version_id: version })
+        : readAfresh(nextFresh()))
+    } catch {
+      // Only a cancelled wait: the reads record their own failures.
     } finally {
       count(-1)
     }
@@ -550,7 +561,7 @@ export function useProviderStatus(client: StatusSource, settingsRevision?: strin
 
   // A fresh read runs under its own key, so the status read alone doesn't say a check is out.
   const fetching = query.isFetching || freshFetching
-  // Check again runs for a provider while its check is out, then while the read after it is.
+  // Check again runs for a provider while its check, reads included, is out.
   const checkingNow = {
     claude: checkOut.claude || (reading.claude > 0 && fetching),
     codex: checkOut.codex || (reading.codex > 0 && fetching),
