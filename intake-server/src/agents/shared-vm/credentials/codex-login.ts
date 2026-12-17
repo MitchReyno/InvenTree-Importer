@@ -43,6 +43,11 @@ type Login = {
 /** How long a device code stays usable, and a completed login's answer is kept. */
 const LOGIN_LIFETIME_MS = 15 * 60_000
 const AUTH_FILE = 'auth.json'
+const HOLD_ACTIONS: ReadonlySet<unknown> = new Set([
+  'start_sign_in_hold',
+  'poll_sign_in_hold',
+  'cancel_sign_in_hold',
+])
 
 const unavailable = (cause?: unknown) =>
   new Error('codex_account_unavailable', cause === undefined ? undefined : { cause })
@@ -295,7 +300,8 @@ export class CodexAccount {
    * `poll_sign_in_hold` or `cancel_sign_in_hold`. Any other action is refused.
    */
   async action(action: unknown, loginId: unknown, ownerId: string): Promise<CodexActionResult> {
-    if (this.busy) {
+    // Refused before anything is stopped or ended on its behalf.
+    if (this.busy || !HOLD_ACTIONS.has(action)) {
       throw unavailable()
     }
     this.busy = true

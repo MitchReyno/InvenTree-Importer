@@ -109,8 +109,8 @@ export async function settleLogin(
 }
 
 /**
- * Finishes the change recorded in `store`, apart from an import, which the import finishes. A
- * login's completion is placed first, which may record the removal of the default it replaced.
+ * Finishes the change recorded in `store`, apart from an import, which the import finishes: a
+ * login's completion is placed as a version, and a recorded removal is carried out.
  * A removal runs only with `effects`: the rollback conversion has no keeper, so it leaves one
  * recorded for the next start. Answers the removal's outcome, if one ran.
  */

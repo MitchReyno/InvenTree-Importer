@@ -180,8 +180,10 @@ describe('shared-vm-codex-login', () => {
     for (let i = 0; i < 100 && (await staging()).length > 0; i++) {
       await new Promise<void>((resolve) => setTimeout(resolve, 5))
     }
-    assert.deepEqual(await account.action('poll_sign_in_hold', id, owner), { state: 'expired' })
+    // The timer did it: a poll would end an expired login too.
+    assert.deepEqual(await staging(), [])
     assert.ok(codex.calls.some((call) => call.method === 'account/login/cancel'))
+    assert.deepEqual(await account.action('poll_sign_in_hold', id, owner), { state: 'expired' })
     assert.deepEqual((await store.list()).versions, [])
   })
 

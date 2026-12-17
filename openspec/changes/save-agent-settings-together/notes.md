@@ -3103,6 +3103,25 @@ Impact check and adversarial pass (mine), before the first review round:
 - **State.** `pending` is set by `startLogin` and cleared by completion, cancel, expiry and replacement; none of those can now move the default.
 - **Tried to break:** an old client posting to a removed route (404, worker asked nothing); a legacy action sent straight to the account with and without a login pending (`codex_account_unavailable`, login untouched); a poll or cancel from another owner (refused as before); a start while another database's login is pending (refused) and expired (cleaned up, nothing started); a recorded `sign_out` and `remove_replaced` at start and at the next command (finished); a crash after each step of a hold's completion (same version answered on the next poll); an older guest answering `signing_in` (still decoded). Found nothing beyond the ownerless record above.
 
+## 2026-12-18 — PR-D2c1: review round 1 (GPT-6.2 Sol, ec100f117) and the pass before round 2
+
+Three findings marked blocking, three not.
+
+- **A removed POST answers 403 or 409 before 404** for a tab with a stale CSRF token or an older client level. Not changed: the CSRF and client-level guards run before routing for every path, registered or not, so a removed route answers as any path the server has never had. An older tab is told `update_required`, which is the right answer for it. Task 9's "answer 404" is met for a current client, which the removal test pins with the worker asked nothing. Putting four dead paths ahead of the guards would be new code kept only for them.
+- **The architecture described filesystem locks Codex sign-in and turns do not take.** Fixed: the text was from before credential versions. It now says a sign-in stages its own home, a turn keeps the version it resolved, and a version is removed only once the keeper has released it. The status check's "under the shared lock" clause went with it. Searched `rg -n "shared lock|exclusive.*lock|filesystem lock" intake-server/src/agents/ARCHITECTURE.md`: no other claim about credential locks.
+- **The plan and architecture left out a start that finds another database's expired login.** Fixed in decision 13 and the architecture: the start cancels and abandons the expired login, starts nothing and is answered `codex_sign_in_expired`. The line no longer names today's dialog as an owner.
+- **The expiry test passed without the background timer** (non-blocking). Fixed: it now asserts the staging home is gone and the provider's cancel was called before it polls.
+- **A legacy action sent straight to the account with an expired login pending cleaned the login up** (non-blocking, no deployed caller). Fixed: `action` refuses anything but the three hold actions before it stops a check or a read, resumes a change or looks at the login.
+- **`finishRecordedChange`'s comment still described promotion** (non-blocking). Fixed.
+
+Impact check of the fixes:
+
+- **Readers.** `CodexAccount.action` has one production caller, `codexCommandRunner`, which passes only decoded hold actions, so the earlier refusal changes nothing it sees. The expiry timer passes `cancel_sign_in_hold`.
+- **Order.** The refusal now comes before `stopCheck`, `stopCatalogRead` and `resumeChange`: a refused call no longer stops a running check or model read, and no longer forgets checks, since it returns before the `try`. Nothing waited on that.
+- **Siblings.** `deleteVersion`, `recheck` and the status and catalogue reads take no action name. Claude's runner switches on decoded actions only.
+- **State.** `busy` is still set and cleared in one `try`/`finally`; a refused call never sets it.
+- **Tried to break:** a legacy action with a live login and with none (refused, login untouched, in `codex-login.test.ts`); with an expired login the same first check refuses it, by reading, with no test of its own; a hold action while busy (refused as before).
+
 ## Open items
 
 - \#1008 — a status stamped above the settings on screen is shown beside them (two tabs). Medium.
