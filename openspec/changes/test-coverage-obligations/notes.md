@@ -292,6 +292,21 @@ None yet.
   - What the selection rule newly refuses: a selected job reported as skipped. Each measuring job runs exactly when its group is selected and the pull request is not a draft, and the Coverage job skips itself on a draft; a test holds each job's condition and each group's input to that.
   - Tried on the real reports: every job passed exits 0 with ten `true` verdicts; an empty result for a selected job exits 1 and names it; a skipped job whose parts are present exits 1; a failed job writes `false` for its levels.
 
+- **2026-12-17T19:58+11:00, review round 2 (GPT-6.2 Sol, `86284d908`).** Every round 1 fix was confirmed, and the reviewer read the hyphenated step outputs, step-level `continue-on-error`, the merged artifact layout and `!cancelled()` against GitHub's documentation without objection. Three findings:
+  1. A report cut short by a failed download could be uploaded as measured: the collector took a part as soon as it held one whole record, and the download step is allowed to fail. This is the class round 1 found in finding 3, a level uploaded that was not a whole, passed measurement.
+  2. The switch measures whatever run it is set on, so `TEST_COVERAGE_DIR` on a package's `test` script writes one report for both levels, and `--coverage` measures with the variable unset.
+  3. `add-test-coverage`'s design still gave the separate jobs as the current design and told a maintainer to delete `coverage-main.yml` to withdraw.
+
+- **2026-12-17T20:00+11:00, two rounds found the same class, so the rule is stated and tested, not patched case by case.** The rule: a level is uploaded only when its job passed, every part is whole and the parts were all downloaded. It lives in `measured` and `uploadOutputs` in the collector. A part that ends inside a record now counts as missing, and the Coverage job tells the collector how the download went: when it failed, no level is uploaded and the job fails. One table-driven test runs each damaged case through the collector and checks the verdict.
+  - Finding 2 is not fixed, by the bar: CI and `pnpm coverage` set the variable only on one-level runs, which a test holds, and a mixed report harms nothing unless it is copied into a part's directory by hand. The guide now says the variable does not choose the tests, and the design records the limit and why refusing it was rejected.
+  - Finding 3 is fixed: both superseded sections carry a banner, and the withdrawal instructions describe the workflow as it is.
+
+- **2026-12-17T20:01+11:00, impact check and adversarial pass on the round 2 fixes (by the author).**
+  - Readers, by `git grep -n "readPart\|endsMidRecord\|uploadOutputs\|downloaded"` over `tooling/`: `readPart` is called only by `collectLevel`; `uploadOutputs` only by the collector's `main` and the tests; `run.cjs` does not pass `--download`, and the default is a successful download, so the local command is unchanged.
+  - What the whole-report rule newly refuses: a report whose last record is unfinished. Every report the five suites wrote locally still passes it, and each ends with `end_of_record` and a newline.
+  - Order: the collector still writes its verdicts before it returns, so a failed download writes ten `false` verdicts and then fails.
+  - Tried on the real reports: a contracts part cut in the middle of a record, and one cut inside its last `end_of_record`, each leave `contracts-unit=false` and exit 1 with the job passed; `--download failure` writes ten `false` verdicts and exits 1; an unknown `--download` value is refused.
+
 ## Open items
 
 - The drafted core-flow list in the design is for the owner to edit before task 5.

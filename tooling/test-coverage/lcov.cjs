@@ -46,6 +46,15 @@ function lcovTotals(text) {
   return totals
 }
 
+/** Whether a report ends inside a record, as one cut off part-way through its file does. */
+function endsMidRecord(text) {
+  const marker = 'end_of_record'
+  const last = text.lastIndexOf(marker)
+  const tail = last === -1 ? text : text.slice(last + marker.length)
+
+  return tail.split('\n').some((line) => line !== '' && line !== 'TN:')
+}
+
 /** The key and value of an lcov line: `DA:3,1` is `['DA', '3,1']`. */
 function lcovField(line) {
   const split = line.indexOf(':')
@@ -167,4 +176,4 @@ function mergedReport(texts) {
   return lines.length === 0 ? '' : `${lines.join('\n')}\n`
 }
 
-module.exports = { lcovTotals, mergedReport, mergedTotals }
+module.exports = { endsMidRecord, lcovTotals, mergedReport, mergedTotals }

@@ -6,12 +6,12 @@
 // the same functions after its own runs. See TESTING.md, "Coverage".
 //
 // Usage: node tooling/test-coverage/collect.cjs [--summary-file <path>] [--github-output <path>]
-//   --selected <group>=<true|false>... --job <name>=<result>...
+//   [--download <outcome>] --selected <group>=<true|false>... --job <name>=<result>...
 
 const { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } = require('node:fs')
 const { join } = require('node:path')
 
-const { lcovTotals, mergedReport, mergedTotals } = require('./lcov.cjs')
+const { endsMidRecord, lcovTotals, mergedReport, mergedTotals } = require('./lcov.cjs')
 const { GROUPS, JOBS, MEASURED, flagOf, measuredLevels, partDirectory } = require('./runs.cjs')
 
 const ROOT = join(__dirname, '../..')
@@ -33,7 +33,10 @@ function outcomeOfJob(result, selected) {
   return outcome === 'skipped' && selected ? 'unknown' : outcome
 }
 
-/** One run's report, or null when the run left none or one with no complete source record. */
+/**
+ * One run's report, or null when the run left none, one with no source record, or one that ends
+ * inside a record: a report cut short is not a measurement.
+ */
 function readPart(directory) {
   const report = join(directory, 'lcov.info')
   if (!existsSync(report)) {
@@ -41,7 +44,7 @@ function readPart(directory) {
   }
   const text = readFileSync(report, 'utf8')
 
-  return lcovTotals(text).files === 0 ? null : text
+  return lcovTotals(text).files === 0 || endsMidRecord(text) ? null : text
 }
 
 /**
@@ -198,12 +201,13 @@ function renderSummary(results, suiteTotals = {}) {
 /**
  * What the reports and the results disagree on always fails: a level whose tests passed and that
  * left no report, a selected job with no result, and a report from a job said not to have run.
- * A level whose tests did not pass fails only where the caller ran the tests itself: in CI the
- * test job reports that.
+ * So does a download that failed, since no report is then known to be whole. A level whose tests
+ * did not pass fails only where the caller ran the tests itself: in CI the test job reports that.
  */
-function exitCode(results, { failOnTests }) {
+function exitCode(results, { failOnTests, downloaded = true }) {
   const lost = ({ outcome, totals }) => outcome === 'passed' && totals === null
   if (
+    !downloaded ||
     results.some((result) => lost(result) || result.outcome === 'unknown' || unexplained(result))
   ) {
     return 1
@@ -218,7 +222,7 @@ function exitCode(results, { failOnTests }) {
 
 const USAGE =
   'usage: node tooling/test-coverage/collect.cjs [--summary-file <path>] [--github-output <path>]\n' +
-  '  --selected <group>=<true|false>... --job <name>=<result>...\n' +
+  '  [--download <outcome>] --selected <group>=<true|false>... --job <name>=<result>...\n' +
   `groups: ${GROUPS.join(', ')}\n` +
   `jobs: ${Object.keys(JOBS).join(', ')}\n` +
   'results: success, failure, cancelled, skipped\n'
@@ -238,11 +242,17 @@ function parseArguments(argv) {
   const results = {}
   const selected = {}
   const files = { '--summary-file': null, '--github-output': null }
+  let download = 'success'
   for (let index = 0; index < argv.length; index += 2) {
     const option = argv[index]
     const value = argv[index + 1]
     if (Object.hasOwn(files, option) && value) {
       files[option] = value
+    } else if (
+      option === '--download' &&
+      ['success', 'failure', 'cancelled', 'skipped'].includes(value)
+    ) {
+      download = value
     } else if (option === '--job' && value !== undefined) {
       const [job, result] = pair(value) ?? []
       if (!Object.hasOwn(JOBS, job ?? '') || !Object.hasOwn(OUTCOMES, result)) {
@@ -271,15 +281,26 @@ function parseArguments(argv) {
     outcomes[job] = outcomeOfJob(result, selected[JOBS[job].group])
   }
 
-  return { outcomes, summaryFile: files['--summary-file'], githubOutput: files['--github-output'] }
+  return {
+    outcomes,
+    summaryFile: files['--summary-file'],
+    githubOutput: files['--github-output'],
+    downloaded: download === 'success',
+  }
 }
 
-/** One `<flag>=true|false` line for each level, for the workflow's upload steps to read. */
-function uploadOutputs(results) {
+/**
+ * One `<flag>=true|false` line for each level, for the workflow's upload steps to read. When the
+ * reports were not all downloaded, no level is known to be whole, so none is uploaded.
+ */
+function uploadOutputs(results, { downloaded = true } = {}) {
   return results
-    .map((result) => `${flagOf(result.suite, result.level)}=${measured(result)}\n`)
+    .map((result) => `${flagOf(result.suite, result.level)}=${downloaded && measured(result)}\n`)
     .join('')
 }
+
+const NOT_DOWNLOADED =
+  'The test jobs’ reports were not all downloaded, so no level is uploaded and this job fails.\n'
 
 function main(argv) {
   let options
@@ -291,16 +312,17 @@ function main(argv) {
   }
   const outcomeOf = (suite, level) => options.outcomes[MEASURED[suite][level].job]
   const { results, suiteTotals } = collect(COVERAGE, Object.keys(MEASURED), outcomeOf)
-  const summary = renderSummary(results, suiteTotals)
+  const table = renderSummary(results, suiteTotals)
+  const summary = options.downloaded ? table : `${table}\n${NOT_DOWNLOADED}`
   process.stdout.write(`${summary}\n`)
   if (options.summaryFile) {
     appendFileSync(options.summaryFile, `${summary}\n`)
   }
   if (options.githubOutput) {
-    appendFileSync(options.githubOutput, uploadOutputs(results))
+    appendFileSync(options.githubOutput, uploadOutputs(results, options))
   }
 
-  return exitCode(results, { failOnTests: false })
+  return exitCode(results, { failOnTests: false, downloaded: options.downloaded })
 }
 
 module.exports = {

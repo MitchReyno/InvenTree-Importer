@@ -16,7 +16,12 @@ const test = require('node:test')
 const { RUNS, coveragePart } = require('../test-budgets/vitest-projects.cjs')
 const collector = require('../test-coverage/collect.cjs')
 const { COVERAGE_DIRECTORY, coverageConfig } = require('../test-coverage/config.cjs')
-const { lcovTotals, mergedReport, mergedTotals } = require('../test-coverage/lcov.cjs')
+const {
+  endsMidRecord,
+  lcovTotals,
+  mergedReport,
+  mergedTotals,
+} = require('../test-coverage/lcov.cjs')
 const { parseArguments, runArguments } = require('../test-coverage/run.cjs')
 const {
   FRONTEND_DEADLINES,
@@ -378,7 +383,13 @@ test('the Coverage job is given every measuring job’s result and each group’
     },
     summaryFile: 'out.md',
     githubOutput: 'out.txt',
+    downloaded: true,
   })
+  for (const outcome of ['failure', 'cancelled', 'skipped']) {
+    assert.equal(collector.parseArguments([...given, '--download', outcome]).downloaded, false)
+  }
+  assert.equal(collector.parseArguments([...given, '--download', 'success']).downloaded, true)
+  assert.throws(() => collector.parseArguments([...given, '--download', '']), /unknown argument/)
   assert.throws(() => collector.parseArguments(given.slice(2)), /nothing given for frontend/)
   assert.throws(() => collector.parseArguments(given.slice(0, -2)), /nothing given for intake/)
   assert.throws(() => collector.parseArguments(['--job', 'frontend=green']), /--job needs/)
@@ -530,6 +541,71 @@ test('reports and results that disagree always fail; failed tests fail only the 
   assert.equal(exitCode([passed, failed], { failOnTests: true }), 1)
   assert.equal(exitCode([failedEarly], { failOnTests: true }), 1)
 })
+
+test('a report that ends inside a record is cut short', () => {
+  for (const whole of [TWO_FILES, UNIT_LEVEL, `${UNIT_LEVEL}TN:\n`, `${UNIT_LEVEL}\n\n`]) {
+    assert.equal(endsMidRecord(whole), false)
+  }
+  // No final newline is still whole: the marker is all there.
+  assert.equal(endsMidRecord(UNIT_LEVEL.trimEnd()), false)
+  for (const cut of [
+    `${UNIT_LEVEL}TN:\nSF:src/z.ts\nDA:1,1\n`,
+    `${UNIT_LEVEL}SF:src/z.ts`,
+    `${UNIT_LEVEL}S`,
+    UNIT_LEVEL.slice(0, -5),
+    TWO_FILES.slice(0, -5),
+    'SF:src/a.ts\n',
+  ]) {
+    assert.equal(endsMidRecord(cut), true, JSON.stringify(cut.slice(-20)))
+  }
+})
+
+// The rule: a level is uploaded only when its job passed, every part is whole and the parts
+// were all downloaded. Each row damages one of those and names what the job then does.
+const WHOLE = { 'contracts/unit/tests': TWO_FILES }
+const DAMAGED = [
+  { name: 'nothing damaged', parts: WHOLE, upload: true, exit: 0 },
+  { name: 'the part is missing', parts: {}, upload: false, exit: 1 },
+  { name: 'the part is empty', parts: { 'contracts/unit/tests': 'TN:\n' }, upload: false, exit: 1 },
+  {
+    name: 'the part is cut inside a later record',
+    parts: { 'contracts/unit/tests': TWO_FILES.slice(0, TWO_FILES.lastIndexOf('LF:2')) },
+    upload: false,
+    exit: 1,
+  },
+  {
+    name: 'the part is cut inside its last marker',
+    parts: { 'contracts/unit/tests': TWO_FILES.slice(0, -5) },
+    upload: false,
+    exit: 1,
+  },
+  { name: 'the job failed', parts: WHOLE, outcome: 'failed', upload: false, exit: 0 },
+  { name: 'the job was cancelled', parts: WHOLE, outcome: 'cancelled', upload: false, exit: 0 },
+  { name: 'the job has no result', parts: WHOLE, outcome: 'unknown', upload: false, exit: 1 },
+  {
+    name: 'the job is said not to have run',
+    parts: WHOLE,
+    outcome: 'skipped',
+    upload: false,
+    exit: 1,
+  },
+  { name: 'the download failed', parts: WHOLE, downloaded: false, upload: false, exit: 1 },
+]
+
+for (const { name, parts, outcome = 'passed', downloaded = true, upload, exit } of DAMAGED) {
+  test(`a level is uploaded only when it is a whole, passed measurement: ${name}`, (t) => {
+    const directory = coverageDirectory(t, parts)
+    const { results } = collect(directory, ['contracts'], (_suite, level) =>
+      level === 'unit' ? outcome : 'skipped',
+    )
+
+    assert.equal(
+      uploadOutputs(results, { downloaded }),
+      `contracts-unit=${upload}\ncontracts-other=false\n`,
+    )
+    assert.equal(exitCode(results, { failOnTests: false, downloaded }), exit)
+  })
+}
 
 test('only a level whose tests passed and whose report is whole is uploaded', () => {
   const outputs = uploadOutputs([
@@ -701,7 +777,7 @@ test('one Coverage job gathers every measuring job’s reports and result, and r
   assert.doesNotMatch(coverage, /github\.event_name/)
   assert.match(
     coverage,
-    /uses: actions\/download-artifact@v7\n {8}continue-on-error: true\n {8}with:\n {10}pattern: coverage-part-\*\n {10}path: coverage\n {10}merge-multiple: true\n/,
+    /uses: actions\/download-artifact@v7\n {8}id: download\n {8}continue-on-error: true\n {8}with:\n {10}pattern: coverage-part-\*\n {10}path: coverage\n {10}merge-multiple: true\n/,
   )
   assert.doesNotMatch(coverage, /pnpm|vitest|--test\b/)
   assert.equal(ci.split('uses: coverallsapp/github-action@').length - 1, 11)
@@ -759,6 +835,9 @@ test('one Coverage job gathers every measuring job’s reports and result, and r
   // The upload steps read the collector's verdicts, which it writes before it exits.
   assert.match(coverage, /name: Gather the reports\n {8}id: gather\n/)
   assert.ok(coverage.includes('--github-output "$GITHUB_OUTPUT"'))
+  // A download that failed may have left a report cut short, so the collector is told.
+  assert.ok(coverage.includes('DOWNLOAD: ${{ steps.download.outcome }}\n'))
+  assert.ok(coverage.includes('--download "$DOWNLOAD"'))
   // The gathered reports are kept under a name the pattern does not match.
   assert.match(
     coverage,

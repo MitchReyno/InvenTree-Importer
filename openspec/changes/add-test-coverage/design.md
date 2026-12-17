@@ -22,6 +22,8 @@ The change is small in code and adds no architecture: one runner script, script 
 
 ### Coverage runs apart from the test jobs
 
+**Superseded, 2026-12-17.** [test-coverage-obligations](../test-coverage-obligations/design.md#coverage-in-the-test-jobs) task 11 reversed this decision at the owner's request: the test jobs measure as they run, `coverage.yml` and `coverage-main.yml` are deleted, and one `Coverage` job in `ci.yml` gathers the reports. [TESTING.md](../../../TESTING.md#coverage) describes the workflow as it is. The text below is the first design, kept for its reasoning.
+
 Coverage is measured by its own runs: locally by `pnpm coverage`, and in CI by jobs in a new `coverage.yml`. The existing jobs, scripts' default behavior, gates and budgets are untouched.
 
 Rejected: switching coverage on inside the existing jobs. It saves runner time, but the measured slowdown would move every elapsed gate and file budget, and the timing failures seen locally would land on required checks.
@@ -67,6 +69,8 @@ It parses only lcov's `LF`, `LH`, `FNF`, `FNH`, `BRF` and `BRH` lines and its `e
 The pure parts (argument parsing, the lcov totals, the table) are separate functions with unit tests in `tooling/tests/coverage.test.cjs`. The file is `.cjs`, as the guidelines require for standalone tools.
 
 ### Coveralls gets one upload per suite and one closing call
+
+**Superseded, 2026-12-17.** [test-coverage-obligations](../test-coverage-obligations/design.md#coverage-in-the-test-jobs) task 11 reversed this decision at the owner's request: the test jobs measure as they run, `coverage.yml` and `coverage-main.yml` are deleted, and one `Coverage` job in `ci.yml` gathers the reports. [TESTING.md](../../../TESTING.md#coverage) describes the workflow as it is. The text below is the first design, kept for its reasoning.
 
 `coverage.yml` is a reusable workflow with the `frontend`, `intake` and `draft` inputs the other workflows take. `ci.yml` calls it for pull requests, with the groups the changed paths select. `coverage-main.yml` calls it for every push to `main` with both groups selected, with no concurrency group, so each push has its own run and none is cancelled. `ci.yml` cannot give `main` its builds: a later push cancels its run, and a push's changed paths can select no group. Coveralls needs a build on `main` to compare a pull request with.
 
@@ -130,7 +134,7 @@ The runner's unit tests are written first. The workflow and script changes have 
 
 ## Migration, rollout and recovery
 
-No migration. Rollout is the merge of the first pull request, after the owner enables the repository at Coveralls. To withdraw, remove the `coverage` job from `ci.yml` and delete `coverage-main.yml`; nothing else depends on them.
+No migration. Rollout was the merge of the first pull request, after the owner enabled the repository at Coveralls. To withdraw coverage as it now stands, remove the `coverage` job from `ci.yml` and the `TEST_COVERAGE_DIR` settings and `coverage-part-…` uploads from `test.yml` and `intake-tests.yml`; nothing else depends on them. (`coverage-main.yml`, which the first design told a maintainer to delete, is already gone.)
 
 ## Risks and open decisions
 
