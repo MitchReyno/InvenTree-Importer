@@ -3273,7 +3273,7 @@ CI's Coverage job failed on `5c184db4d`: unit tests ran none of the six lines th
 **Adversarial pass (mine).**
 
 - A read that fails after a good answer: TanStack keeps the data, so the strip checks `isError` first. Tested.
-- A background tab: `refetchInterval` does not run in the background by default, and the read runs again on focus through the client's defaults. Not changed.
+- A background tab: `refetchInterval` does not run in the background by default. (Corrected in the round 2 entry: nothing reads on focus, so the next poll is up to a minute after the tab returns.)
 - The fixture against the server: `fakeReadiness` was compared line by line with `projectReadiness`. A sign-in never chosen counts for nothing in both, so the fixture's Codex ("Not signed in", never chosen) does not make the opening state "no provider can run". The fixture has no `signed_out` or `refused` reason; its comment says which three it has.
 - A default provider that is off: the server does not report it, and neither do the fixture and the request-targets fake.
 - Phone width: checked in a browser at 390 px. The line wraps beside the link, which stays on one line.
@@ -3307,6 +3307,34 @@ Two blocking findings and three not blocking. All five are fixed.
 - A modified click (new tab) on the link keeps the browser's behaviour: the handler returns first.
 - The link on the Providers route in the stacked layout, where the address doesn't follow scrolling: the same path, and the case the finding matters most for.
 - Mutations, each restored from a backup copy: without the cancel, "a read that looked before the save is dropped" fails; without the click handler, the link test fails; without the frame, the socket test fails. The socket test first passed without its frame, because connecting already reads again; it now waits for that read before sending the frame.
+
+## 2026-12-18 — PR-E: review round 2 (GPT-6.2 Sol, 5a18d786c), the shared rule, and the pass before round 3
+
+Two findings called blocking and two not blocking.
+
+- **Another tab's save could show a readiness answer from before it.** A `settings` frame arriving while a live refresh of the read was already out only queued another pass, so the read out could answer first and be shown until that pass replaced it.
+- **Readiness reads add to the credential worker's contention (#1028).** On a VM, readiness asks the guest for the status of a key in use, through the one command a provider the worker takes. The strip sent that on every page each minute and on every batch update.
+- **Not blocking — the save tests clear the warning on a revision change alone**, not on a replacement credential. Commented on #1011.
+- **Not blocking — the fixture's `fakeReadiness` copies the server's projection with no shared vectors.** Commented on #1027.
+
+**The class and its rule.** Round 1's second finding and round 2's first are one class: a readiness read that looked before a settings change is shown after it. The rule: *whoever learns the agent settings changed cancels the readiness read before starting another*. It now holds at both places a change is learned: the tab that saved (`readReadinessAgain`) and a tab told by a frame (`refreshSettingsReads` in `LiveUpdates`, which cancels as the frame arrives, not when its pass gets to run). A poll learns of no change and cancels nothing. Each site has a test that holds the earlier read across the change and checks its answer is never shown.
+
+**Design change.** The readiness read is now a read with a server-side effect, like the provider status: `meta.liveReconcile` gains the value `'agent-settings'`. Live reconciliation skips such a read on a batch update, a lost connection and a return to the foreground, and refreshes it only on an `agent_settings` frame and on a new connection's `ready`, since frames may have been missed while disconnected. The strip still reads on mount, each minute and after its own tab's save. This removes the reads on unrelated batch updates; the minute poll remains a source of #1028, which stays open for the server side (readiness taking the worker's slot).
+
+**Impact check of the fixes.**
+
+- Readers of `meta.liveReconcile`, by `rg -n "liveReconcile" frontend/src`: `LiveUpdates.refreshRetainedReads` (now refreshes only reads with no value) and `refreshSettingsReads` (new); the three provider status reads, the Codex sign-in poll and the header's forced connection check keep `false` and are unchanged. The readiness read is the only one with the new value.
+- Other callers of `reconcile()` in `LiveUpdates` (lost connection, foreground, a replaced scope): none refreshes the readiness read now. After a lost connection the minute poll goes on, and the reconnect's `ready` reads it.
+- Order: on a frame, the cancel runs before the pass is scheduled. A pass already between its own cancel and its invalidation starts its read after the frame, so that read is not stale.
+- State: none stored.
+- Docs: `frontend/ARCHITECTURE.md` (the live paragraph and the strip's), `design.md` decisions 9 and 11.
+
+**Adversarial pass (mine).**
+
+- Two settings frames with the first frame's read still out: the test first passed without the cancel, because both reads answered in one render. It now holds the later read too, and fails without the cancel.
+- Mutations, each restored from a backup copy: batch updates refreshing the read, `ready` not refreshing it, and no cancel on the frame each fail a test.
+- A tab in the background: polling pauses there and `refetchOnWindowFocus` is off, so on return the next poll is up to a minute away. A save made meanwhile still reaches the tab as a frame while its socket is up, and as `ready` after a reconnect. The earlier note that the read "runs again on focus" was wrong and is corrected.
+- I left a stray empty file outside the repository through a typo in a command, and removed it.
 
 ## Open items
 

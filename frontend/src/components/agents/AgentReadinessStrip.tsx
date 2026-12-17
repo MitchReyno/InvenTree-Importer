@@ -31,6 +31,8 @@ export function AgentReadinessStrip({ client, onProvidersReopened }: Props) {
     queryKey: agentReadinessKey(scope),
     queryFn: ({ signal }) => client.readiness(signal),
     refetchInterval: AGENT_READINESS_REFRESH_MS,
+    // On a VM the read asks the guest for a key's status, so a batch's updates don't start it.
+    meta: { liveReconcile: 'agent-settings' },
   })
 
   /** A link to the address already open changes no hash, so the page scrolls to Providers here. */
