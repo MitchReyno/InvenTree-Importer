@@ -1,631 +1,315 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
-import { useQuery } from '@tanstack/react-query'
-import { IntakeRequestError, type agentsClient } from '@invimport/contracts/client'
-import { serverQueryKey } from '#/queries/scope'
-import { useServerScope, useWriteGate } from '#/context'
-import { useDraftHandle } from '#/lifecycle/useDraftHandle'
-import { isBoundaryBlock } from '#/lifecycle/write-gate'
+import { useEffect, useRef, useState } from 'react'
+import type { CodexHoldStatusDto, CredentialHoldDto } from '@invimport/contracts'
+import type { agentsClient } from '@invimport/contracts/client'
 import { classifyCredentialFailure, notSentReason, refusalReason } from './credential-failure'
+import { releaseHold } from './credential-release'
 
 type AgentsClient = ReturnType<typeof agentsClient>
-
-/** The ChatGPT sign-in as the dialog keeps it. The device code is held apart, never in here. */
-type Account = {
-  state: 'pending' | 'connected' | 'disconnected' | 'denied'
-  loginId?: string
-  verificationUrl?: string
-}
-
-/** One answer from the VM: the account, and the device code when a status read named one. */
-type CodexAnswer = { account: Account; userCode?: string }
-
-export type CodexAction = 'status' | 'start' | 'cancel' | 'disconnect'
 
 export const POLL_MS = 3000
 
 /** The only page the device code is entered on; an answer naming another is not used. */
-const DEVICE_URL = 'https://auth.openai.com/codex/device'
+export const DEVICE_URL = 'https://auth.openai.com/codex/device'
 
-/**
- * The guest's Codex takes one action at a time, so every dialog shares one queue. It outlives the
- * dialog, because a closing dialog's final poll and cancel run after it has gone; a reopened
- * dialog's command waits for them.
- */
-let codexQueue: Promise<unknown> = Promise.resolve()
+/** How often, and how many times, a call the worker refused as busy is sent again. */
+export const BUSY_RETRY_MS = 2000
+export const BUSY_RETRIES = 15
 
-/** Gives tests a fresh queue, so a call one test leaves pending can't hold up the next. */
-export function resetCodexQueue() {
-  codexQueue = Promise.resolve()
+function wait(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
-const FAILED =
-  'Couldn’t confirm the sign-in status. Check that the agent VM is running, then check again.'
+function refusedBusy(error: unknown) {
+  const failure = classifyCredentialFailure(error)
 
-function refusedMessage(code: string) {
-  if (code === 'codex_sign_in_expired') {
-    return 'That sign-in had expired, so it was ended. Start again for a new code.'
-  }
-  if (code === 'codex_already_signed_in') {
-    return 'ChatGPT is already signed in. Check again to read its status.'
-  }
-  return refusalReason(code)
-}
-
-/** One opening of the dialog. Once it ends, its queued calls aren't sent and late answers are ignored. */
-type Generation = { ended: boolean }
-
-/** What a closing dialog knows of the login to finish: its ID, none, or a start with no answer. */
-type LoginToFinish = string | undefined | 'unknown'
-
-/** A call dropped before sending because its generation ended. */
-class DroppedCall extends Error {
-  constructor() {
-    super('codex_call_dropped')
-  }
-}
-
-/** A start, cancel or disconnect the guest may have acted on before failing. */
-class UnconfirmedChange extends Error {
-  constructor() {
-    super('codex_change_unconfirmed')
-  }
-}
-
-/** An answer naming a device page other than OpenAI's; it is not shown. */
-class UnexpectedAnswer extends Error {
-  constructor() {
-    super('codex_answer_unexpected')
-  }
-}
-
-function verifiedUrl(url: string) {
-  if (url !== DEVICE_URL) {
-    throw new UnexpectedAnswer()
-  }
-  return url
-}
-
-/** Whether the call reached the intake API, which then refused it without changing anything. */
-function refusedBeforeEffect(error: unknown) {
-  return classifyCredentialFailure(error).kind === 'refused'
-}
-
-/** Whether the page's write gate refused the call before it was sent. */
-function refusedBeforeSending(error: unknown) {
-  return classifyCredentialFailure(error).kind === 'not_sent'
+  return failure.kind === 'refused' && failure.code === 'credential_busy'
 }
 
 /**
- * One call to the intake API's Codex routes. Each call, including each poll, has its own
- * idempotency key, so the VM runs it at most once and a later call is never taken for a replay.
+ * Sends a call again while the worker refuses it as busy with another Codex command and the
+ * dialog still wants it: such a refusal reached no guest. Any other outcome is the call's own.
  */
-async function callCodex(
-  client: AgentsClient,
-  action: CodexAction,
-  loginId?: string,
-): Promise<CodexAnswer> {
-  const idempotencyKey = crypto.randomUUID()
-  if (action === 'status') {
-    // TODO(#496): a failed poll may have promoted an approved login, but counts as a refusal.
-    const status = await client.codexSignInStatus(
-      loginId === undefined
-        ? { idempotency_key: idempotencyKey }
-        : { idempotency_key: idempotencyKey, login_id: loginId },
-    )
-    if (status.state !== 'pending') {
-      return { account: { state: status.state } }
-    }
-    return {
-      account: {
-        state: 'pending',
-        loginId: status.login_id,
-        verificationUrl: verifiedUrl(status.verification_url),
-      },
-      userCode: status.user_code,
+async function whenFree<T>(call: () => Promise<T>, wanted: () => boolean): Promise<T> {
+  for (let retries = 0; ; retries += 1) {
+    try {
+      return await call()
+    } catch (error) {
+      if (!refusedBusy(error) || retries === BUSY_RETRIES) {
+        throw error
+      }
+      await wait(BUSY_RETRY_MS)
+      if (!wanted()) {
+        throw error
+      }
     }
   }
-  const result = await client
-    .codexSignIn(
-      action === 'cancel'
-        ? { idempotency_key: idempotencyKey, action, login_id: loginId ?? '' }
-        : { idempotency_key: idempotencyKey, action },
-    )
-    .catch((error: unknown) => {
-      throw error instanceof IntakeRequestError && error.code === 'credential_unavailable'
-        ? new UnconfirmedChange()
-        : error
-    })
-  if (result.state === 'pending') {
-    return {
-      account: {
-        state: 'pending',
-        loginId: result.login_id,
-        verificationUrl: verifiedUrl(result.verification_url),
-      },
-    }
+}
+
+// The start still out, whichever dialog sent it. The guest replaces the pending login with each
+// start it receives, so a start sent before an earlier one answered could be overtaken by it and
+// lose its login to a dialog that has closed.
+let startOut: Promise<unknown> | null = null
+
+/** Forgets a start left unanswered, between tests. */
+export function forgetStartOut() {
+  startOut = null
+}
+
+export type SignInState =
+  | { phase: 'idle' }
+  | { phase: 'starting' }
+  /** A code is out. `problem` says why the last poll didn't answer; polling waits for Check again. */
+  | { phase: 'pending'; loginId: string; userCode?: string; problem?: string; polling: boolean }
+  | { phase: 'held'; hold: CredentialHoldDto }
+  /** The sign-in ended without an account: declined, expired, cancelled or never started. */
+  | { phase: 'ended'; text: string }
+
+function failureText(error: unknown) {
+  const failure = classifyCredentialFailure(error)
+  if (failure.kind === 'not_sent') {
+    return notSentReason(failure.block, 'sign-ins')
   }
-  return { account: { state: 'disconnected' } }
-}
+  if (failure.kind === 'boundary') {
+    return 'Intake’s database was restored during the sign-in. Once the restored data loads, start again.'
+  }
+  if (failure.kind === 'unknown' || failure.kind === 'spent') {
+    return 'The agent VM didn’t answer. Try again.'
+  }
+  if (failure.code === 'credential_hold_limit') {
+    return 'Too many sign-ins are waiting to be saved. Save or discard the page’s changes, or try again within the hour.'
+  }
+  if (failure.code === 'codex_sign_in_expired') {
+    return 'An earlier sign-in had expired and was cleared. Start again.'
+  }
 
-/** Queues a call; it is sent only if `generation` is still current when its turn comes. */
-function queueCall(
-  client: () => AgentsClient,
-  generation: Generation,
-  action: CodexAction,
-  loginId?: string,
-) {
-  const call = codexQueue.then(() => {
-    if (generation.ended) {
-      throw new DroppedCall()
-    }
-    return callCodex(client(), action, loginId)
-  })
-  codexQueue = call.catch(() => undefined)
-  return call
-}
-
-/**
- * Ending a dialog mid-sign-in: one final poll completes a login already approved, and a login
- * still pending is cancelled, so the provider status never reports it as signing in for good.
- * The login may still be on its way from a start already sent, which is ahead in the queue; a
- * start whose answer was lost is found by a status read, which names a pending login. The calls
- * take one turn of the queue, so the next dialog's first read sees the outcome.
- */
-function finishLogin(client: () => AgentsClient, login: Promise<LoginToFinish>) {
-  const call = codexQueue.then(async () => {
-    let checked = false
-    let loginId = await login
-    if (loginId === 'unknown') {
-      const found = await callCodex(client(), 'status')
-      checked = true
-      loginId = found.account.state === 'pending' ? found.account.loginId : undefined
-    }
-    if (!loginId) {
-      return checked
-    }
-    const final = await callCodex(client(), 'status', loginId)
-    if (final.account.state === 'pending') {
-      // TODO(#403): may cancel another tab's pending login, not one this dialog started.
-      await callCodex(client(), 'cancel', loginId)
-    }
-    return true
-  })
-  codexQueue = call.catch(() => undefined)
-  return call
-}
-
-/** The login a start will name: none if the start was never sent, unknown if it got no answer. */
-function startedLogin(start: Promise<CodexAnswer>): Promise<LoginToFinish> {
-  return start.then(
-    (next) => (next.account.state === 'pending' ? next.account.loginId : undefined),
-    (error: unknown) =>
-      error instanceof DroppedCall || refusedBeforeSending(error) || refusedBeforeEffect(error)
-        ? undefined
-        : 'unknown',
-  )
+  return refusalReason(failure.code)
 }
 
 type Options = {
-  /** A closed dialog started a final poll or cancellation whose outcome is still unknown. */
-  cleanupUnconfirmed: RefObject<boolean>
-  /** The intake API's agent routes, through the page's write gate. */
   client: AgentsClient
-  /** The VM confirmed the ChatGPT account after a sign-in: the dialog closes by itself. */
-  onConfirmed: () => void
-  /**
-   * The sign-in may have changed, for the VM's status to report. For a disconnect the VM
-   * confirmed, answering false says the model list couldn't be marked as out of date.
-   */
-  onChanged: () => void | Promise<boolean | void>
+  /** A hold the draft already uses, which this dialog never releases. */
+  inDraft: string | null
 }
 
 /**
- * The ChatGPT sign-in dialog's state, command queue and sign-in poll. Opening the dialog reads
- * the sign-in status through the intake API. Closing it ends its generation: queued calls aren't
- * sent, the poll stops and late answers are ignored.
+ * The ChatGPT device sign-in of one dialog. Opening the dialog starts a login; it shows its code
+ * from the status polls and, once ChatGPT confirms the account, offers the sign-in the agent VM
+ * holds unsaved. Closing sends one cancel for a login it shows as pending and releases a sign-in
+ * it holds but did not hand to the draft. It keeps nothing afterwards: the agent VM replaces a
+ * login left pending when the next one starts, and a hold nobody released runs out within the hour.
  */
-export function useChatGPTSignIn({ client, onConfirmed, onChanged, cleanupUnconfirmed }: Options) {
-  const gate = useWriteGate()
-  const ownerEpoch = useMemo(() => gate?.epoch(), [gate])
-  // Calls go through the newest client, so a refreshed bootstrap never ends this sign-in.
-  const clientRef = useRef(client)
-  const currentClient = useRef(() => clientRef.current).current
-  const draft = useDraftHandle()
-  const nextOpId = useRef(0)
-  const inFlightOps = useRef(new Set<number>())
-  const unconfirmedOps = useRef(new Set<number>())
-  const [hasPending, setHasPending] = useState(false)
-  const [hasUnconfirmed, setHasUnconfirmed] = useState(false)
-  const generation = useRef<Generation>({ ended: false })
-
-  const syncPending = () => {
-    const pending =
-      inFlightOps.current.size > 0 ||
-      unconfirmedOps.current.size > 0 ||
-      pendingLogin.current !== undefined ||
-      startUnconfirmed.current
-    draft.set(pending)
-    setHasPending(pending)
-    setHasUnconfirmed(unconfirmedOps.current.size > 0)
-  }
-
-  const beginOp = () => {
-    const opId = ++nextOpId.current
-    inFlightOps.current.add(opId)
-    syncPending()
-    return opId
-  }
-
-  const isRetiredByHistory = () => {
-    const { gate: latestGate, ownerEpoch: mountEpoch } = ownerRef.current
-    return (
-      latestGate !== undefined &&
-      (isBoundaryBlock(latestGate.blocked()) || latestGate.epoch() !== mountEpoch)
-    )
-  }
-
-  const finishTrackedOp = (
-    opId: number,
-    mine: Generation,
-    outcome: { ok: true } | { ok: false; error: unknown },
-  ) => {
-    inFlightOps.current.delete(opId)
-    const retiredByHistory = isRetiredByHistory()
-    if (outcome.ok) {
-      if (mine.ended && retiredByHistory) {
-        unconfirmedOps.current.add(opId)
-      }
-      syncPending()
-      return { preDispatchBlocked: false }
-    }
-    const { error } = outcome
-    if (refusedBeforeSending(error)) {
-      if (retiredByHistory && cleanupUnconfirmed.current) {
-        unconfirmedOps.current.add(opId)
-      }
-      syncPending()
-      return { preDispatchBlocked: true }
-    }
-    const sent = !(error instanceof DroppedCall)
-    if (sent && !refusedBeforeEffect(error)) {
-      unconfirmedOps.current.add(opId)
-    }
-    syncPending()
-    return { preDispatchBlocked: false }
-  }
-
-  // The login a closing dialog must finish or cancel, or a start whose answer will name it.
-  const pendingLogin = useRef<string | undefined>(undefined)
-  const startCall = useRef<Promise<CodexAnswer> | undefined>(undefined)
-  // A start that got no answer may have made a login only a status read can name.
-  const startUnconfirmed = useRef(false)
-  const callbacks = useRef({ onConfirmed, onChanged })
-  const ownerRef = useRef({ gate, ownerEpoch })
-  useLayoutEffect(() => {
-    clientRef.current = client
-    callbacks.current = { onConfirmed, onChanged }
-    ownerRef.current = { gate, ownerEpoch }
-  })
-  const scope = useServerScope()
-  // Each mount starts its own polls; this keeps an earlier mount's entry out of the key.
-  const mount = useId()
-  const [epoch, setEpoch] = useState(0)
-  const [account, setAccount] = useState<Account>()
-  // The device code on screen, for the login it belongs to. Only the dialog holds it.
-  const [deviceCode, setDeviceCode] = useState<{ loginId: string; code: string }>()
-  const [message, setMessage] = useState('')
-  const [busy, setBusy] = useState(true)
-  // A disconnect the VM confirmed whose model list the server couldn't mark as out of date.
-  const [listNotMarked, setListNotMarked] = useState(false)
-  // A confirmed disconnect whose effects, such as the model list marked stale, are being recorded.
-  const [recording, setRecording] = useState(false)
-  // A status call can end the login, so a replayed poll adopts the call still running for it.
-  const statusCall = useRef<{ id: string; call: Promise<Account> } | null>(null)
-  const polling = account?.state === 'pending'
-  const codeKnown = polling && deviceCode?.loginId === account.loginId
-  const status = useQuery({
-    // Neither the seed nor a poll's result holds the device code, so the cache never has it.
-    gcTime: 0,
-    queryKey: serverQueryKey(scope, 'codex-login', mount, String(epoch), account?.loginId ?? ''),
-    queryFn: () => pollStatus(`${epoch}:${account?.loginId ?? ''}`, account?.loginId),
-    // A failed or finished poll disables itself rather than relying on the interval alone. No
-    // poll is queued behind a command.
-    enabled: (query) =>
-      polling && !busy && query.state.status !== 'error' && query.state.data?.state === 'pending',
-    initialData: account,
-    // A start names no code, so its login is read at once for one; otherwise the next poll waits.
-    initialDataUpdatedAt: codeKnown ? Date.now : 0,
-    staleTime: POLL_MS,
-    retry: false,
-    refetchInterval: (query) =>
-      query.state.status === 'error' || query.state.data?.state !== 'pending' ? false : POLL_MS,
-    // The login completes on the OpenAI tab, so polling continues while this one is hidden.
-    refetchIntervalInBackground: true,
-    // A status call can complete or end the login, so only this dialog's cadence sends one.
-    meta: { liveReconcile: false },
-  })
-
-  // The dialog is open while mounted: it reads the sign-in status. Closing ends its generation and
-  // finishes or cancels a login still pending with one final poll, unless this mount's history ended.
+export function useChatGPTSignIn({ client, inDraft }: Options) {
+  const [state, setState] = useState<SignInState>({ phase: 'idle' })
+  // The login this dialog shows; an older login's late answers change nothing it shows.
+  const shown = useRef<string | null>(null)
+  // A start whose answer hasn't come; closing or a newer start leaves its answer unused.
+  const starting = useRef<object | null>(null)
+  const offered = useRef<string | null>(null)
+  const open = useRef(false)
+  const latest = useRef({ client, inDraft })
   useEffect(() => {
-    const generations = generation
-    generations.current = { ended: false }
-    const onUnmount = latestRetire
-    void latestRequest.current('status', undefined, true)
-    return () => {
-      onUnmount.current(true)
+    latest.current = { client, inDraft }
+  })
+
+  /** Releases a hold nobody will use: sent again only while the dialog is open. */
+  function release(holdId: string) {
+    if (holdId === latest.current.inDraft) {
+      return
     }
+    void releaseHold(latest.current.client, holdId, () => open.current)
+  }
+
+  /** One cancel, whose answer nothing waits for. */
+  function sendCancel(loginId: string) {
+    const request = {
+      action: 'cancel' as const,
+      idempotency_key: crypto.randomUUID(),
+      login_id: loginId,
+    }
+    latest.current.client.codexHoldCommand(request).catch(() => undefined)
+  }
+
+  // Syncs the agent VM's device sign-in with the dialog: opening starts a login, and closing
+  // cancels the login it shows and releases a sign-in it still offers.
+  useEffect(() => {
+    open.current = true
+    void start()
+
+    return () => {
+      open.current = false
+      starting.current = null
+      if (shown.current !== null) {
+        sendCancel(shown.current)
+        shown.current = null
+      }
+      if (offered.current !== null) {
+        release(offered.current)
+        offered.current = null
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs on open and close; reads refs only
   }, [])
 
-  /** Ends the dialog's generation. A login it started is finished or cancelled, ahead of anything a reopened dialog sends. */
-  function retire(unmounting = false) {
-    const ending = generation.current
-    const opDraft = draft.capture()
-    const loginId = pendingLogin.current
-    const started = startCall.current
-    const unconfirmed = startUnconfirmed.current
-    pendingLogin.current = undefined
-    startCall.current = undefined
-    startUnconfirmed.current = false
-    const { gate: ownerGate, ownerEpoch: mountEpoch } = ownerRef.current
-    const historyRetired =
-      ownerGate !== undefined &&
-      (ownerGate.epoch() !== mountEpoch || isBoundaryBlock(ownerGate.blocked()))
-    if (historyRetired && (loginId || started || unconfirmed)) {
-      unconfirmedOps.current.add(++nextOpId.current)
-    } else if (!historyRetired) {
-      let outstanding: Promise<LoginToFinish> | undefined
-      if (loginId) {
-        outstanding = Promise.resolve(loginId)
-      } else if (started) {
-        outstanding = startedLogin(started)
-      } else if (unconfirmed) {
-        outstanding = Promise.resolve('unknown')
-      }
-      if (outstanding) {
-        cleanupUnconfirmed.current = true
-        void callbacks.current.onChanged()
-        const cleanupOpId = ++nextOpId.current
-        inFlightOps.current.add(cleanupOpId)
-        if (!unmounting) {
-          syncPending()
-        }
-        void finishLogin(currentClient, outstanding)
-          .then(
-            (checked) => {
-              if (!isRetiredByHistory()) {
-                cleanupUnconfirmed.current = false
-              }
-              if (opDraft?.isRetired()) {
-                return
-              }
-              inFlightOps.current.delete(cleanupOpId)
-              if (isRetiredByHistory()) {
-                if (checked) {
-                  unconfirmedOps.current.add(cleanupOpId)
-                }
-              } else if (checked) {
-                unconfirmedOps.current.clear()
-              }
-              syncPending()
-            },
-            (error: unknown) => {
-              if (opDraft?.isRetired()) {
-                return
-              }
-              inFlightOps.current.delete(cleanupOpId)
-              const sent = !(error instanceof DroppedCall)
-              if (sent && !refusedBeforeEffect(error) && !refusedBeforeSending(error)) {
-                unconfirmedOps.current.add(cleanupOpId)
-              }
-              syncPending()
-            },
-          )
-          .finally(() => {
-            inFlightOps.current.delete(cleanupOpId)
-            const latest = ownerRef.current
-            if (
-              !latest.gate ||
-              (latest.gate.epoch() === latest.ownerEpoch && !latest.gate.boundary())
-            ) {
-              void callbacks.current.onChanged()
-            }
-          })
-      }
-    }
-    ending.ended = true
+  function sendStart() {
+    return latest.current.client.codexHoldCommand({
+      action: 'start',
+      idempotency_key: crypto.randomUUID(),
+    })
   }
 
-  // Commands wait for this login's poll, which can end the login.
-  const blocked = busy || status.isFetching
-  const pollFailed = polling && status.isError
-  const shownAccount = pollFailed ? undefined : polling ? status.data : account
-  const shown =
-    shownAccount === undefined
-      ? undefined
-      : {
-          ...shownAccount,
-          userCode:
-            shownAccount.state === 'pending' && deviceCode?.loginId === shownAccount.loginId
-              ? deviceCode?.code
-              : undefined,
-        }
-  const shownMessage = pollFailed ? FAILED : message
-
-  function pollStatus(id: string, loginId?: string) {
-    if (statusCall.current?.id === id) {
-      return statusCall.current.call
-    }
-    const mine = generation.current
-    const opDraft = draft.capture()
-    const opId = beginOp()
-    const call = queueCall(currentClient, mine, 'status', loginId).then(
-      (next) => {
-        if (opDraft?.isRetired()) {
-          return next.account
-        }
-        finishTrackedOp(opId, mine, { ok: true })
-        if (!mine.ended) {
-          adopt(next)
-        }
-        return next.account
-      },
-      (error: unknown) => {
-        if (!opDraft?.isRetired()) {
-          finishTrackedOp(opId, mine, { ok: false, error })
-        }
-        throw error
-      },
-    )
-    const entry = { id, call }
-    statusCall.current = entry
-    void call
-      .catch(() => undefined)
-      .finally(() => {
-        if (statusCall.current === entry) {
-          statusCall.current = null
-        }
-      })
-    return call
-  }
-
-  /**
-   * Records what the VM reported. A sign-in that ends changes the card: confirmed, it closes the
-   * dialog; denied or expired, the card reads the VM again.
-   */
-  function adopt(next: CodexAnswer) {
-    // Any qualified answer says what the guest holds now, settling unconfirmed work before a boundary.
-    startUnconfirmed.current = false
-    if (!isRetiredByHistory()) {
-      cleanupUnconfirmed.current = false
-      unconfirmedOps.current.clear()
-    }
-    const { account: reported, userCode } = next
-    if (reported.state === 'pending' && reported.loginId && userCode) {
-      setDeviceCode({ loginId: reported.loginId, code: userCode })
-    } else if (reported.state !== 'pending') {
-      setDeviceCode(undefined)
-    }
-    const wasSigningIn = pendingLogin.current !== undefined
-    pendingLogin.current = reported.state === 'pending' ? reported.loginId : undefined
-    syncPending()
-    if (!wasSigningIn || reported.state === 'pending') {
+  async function start() {
+    if (starting.current !== null || shown.current !== null) {
       return
     }
-    if (reported.state === 'connected') {
-      // TODO(#500): an unscoped read can confirm another tab's sign-in as this dialog's.
-      callbacks.current.onConfirmed()
-    } else {
-      void callbacks.current.onChanged()
+    if (offered.current !== null) {
+      release(offered.current)
+      offered.current = null
     }
-  }
-
-  async function request(action: CodexAction, loginId?: string, opening = false) {
-    if (blocked && !opening) {
+    const mine = {}
+    starting.current = mine
+    setState({ phase: 'starting' })
+    // A dialog React mounts twice in development closes the first mount before this runs. An
+    // earlier dialog's start is answered first, so this one's login is the one that stands.
+    await Promise.resolve()
+    // Every request ends by the client's own deadline, so this wait does too.
+    while (startOut !== null) {
+      await startOut.catch(() => undefined)
+    }
+    if (starting.current !== mine) {
       return
     }
-    const mine = generation.current
-    const opDraft = draft.capture()
-    const opId = beginOp()
-    setBusy(true)
+    let started: Awaited<ReturnType<typeof sendStart>>
+    const sending = whenFree(sendStart, () => starting.current === mine)
+    startOut = sending
     try {
-      const call = queueCall(currentClient, mine, action, loginId)
-      if (action === 'start') {
-        startCall.current = call
-      }
-      const next = await call.finally(() => {
-        if (startCall.current === call) {
-          startCall.current = undefined
-        }
-      })
-      if (opDraft?.isRetired()) {
-        return
-      }
-      finishTrackedOp(opId, mine, { ok: true })
-      if (mine.ended) {
-        return
-      }
-      adopt(next)
-      // The new account starts its own polling generation, so no older poll can replace it.
-      setEpoch((value) => value + 1)
-      setAccount(next.account)
-      setMessage('')
-      if (action === 'disconnect') {
-        // The dialog stays busy until the change's effects are recorded.
-        setRecording(true)
-        const marked = await Promise.resolve(callbacks.current.onChanged()).catch(() => undefined)
-        if (opDraft?.isRetired()) {
-          return
-        }
-        if (!mine.ended) {
-          setRecording(false)
-          setListNotMarked(marked === false)
-        }
-      } else if (action !== 'status') {
-        void callbacks.current.onChanged()
-      }
+      started = await sending
     } catch (error) {
-      if (opDraft?.isRetired()) {
-        return
+      if (startOut === sending) {
+        startOut = null
       }
-      const failure = classifyCredentialFailure(error)
-      const sent = !(error instanceof DroppedCall)
-      if (
-        !mine.ended &&
-        action === 'start' &&
-        sent &&
-        (failure.kind === 'unknown' || failure.kind === 'boundary')
-      ) {
-        startUnconfirmed.current = true
+      if (starting.current === mine) {
+        starting.current = null
+        setState({ phase: 'ended', text: failureText(error) })
       }
-      const { preDispatchBlocked } = finishTrackedOp(opId, mine, { ok: false, error })
-      if (preDispatchBlocked) {
-        // Refused before sending: nothing changed, so nothing is read again or left unconfirmed.
-        if (!mine.ended && failure.kind === 'not_sent') {
-          setMessage(notSentReason(failure.block, 'the Codex sign-in'))
-        }
-        return
-      }
-      if (!mine.ended) {
-        if (action !== 'status' && sent && failure.kind === 'unknown') {
-          // It may have applied before its answer was lost, so the card reads the VM again.
-          void callbacks.current.onChanged()
-        }
-        const unchanged =
-          failure.kind === 'refused' &&
-          action !== 'status' &&
-          failure.code !== 'codex_already_signed_in'
-        if (!unchanged) {
-          setAccount(undefined)
-        }
-        setMessage(failure.kind === 'refused' ? refusedMessage(failure.code) : FAILED)
-      }
-    } finally {
-      if (!mine.ended) {
-        setBusy(false)
-      }
+
+      return
     }
+    if (startOut === sending) {
+      startOut = null
+    }
+    if (starting.current !== mine) {
+      // Closed meanwhile: nobody saw its code, and the next start replaces its login.
+      return
+    }
+    starting.current = null
+    if (started.state !== 'pending') {
+      setState({ phase: 'ended', text: 'The agent VM didn’t start a sign-in. Try again.' })
+
+      return
+    }
+    if (started.verification_url !== DEVICE_URL) {
+      sendCancel(started.login_id)
+      setState({
+        phase: 'ended',
+        text: 'The agent VM named an unexpected sign-in page, so the sign-in was cancelled.',
+      })
+
+      return
+    }
+    shown.current = started.login_id
+    setState({ phase: 'pending', loginId: started.login_id, polling: true })
   }
 
-  // The opening Effect and Check again send through the newest render's state.
-  const latestRequest = useRef(request)
-  const latestRetire = useRef(retire)
-  useLayoutEffect(() => {
-    latestRequest.current = request
-    latestRetire.current = retire
-  })
+  /** One status poll of the shown login. */
+  async function poll(loginId: string) {
+    let status: CodexHoldStatusDto
+    try {
+      status = await latest.current.client.codexHoldStatus({
+        idempotency_key: crypto.randomUUID(),
+        login_id: loginId,
+      })
+    } catch (error) {
+      if (shown.current !== loginId) {
+        return
+      }
+      setState((current) =>
+        current.phase === 'pending' && current.loginId === loginId
+          ? { ...current, problem: failureText(error), polling: false }
+          : current,
+      )
 
-  return {
-    listNotMarked,
-    recording,
-    hasPending,
-    hasUnconfirmed,
-    busy,
-    blocked,
-    shown,
-    shownMessage,
-    request,
-    /** Reads the status again, of the login this dialog is following if there is one. */
-    checkAgain: () => void request('status', polling ? account.loginId : undefined),
+      return
+    }
+    if (shown.current !== loginId) {
+      // Closed or cancelled while the poll was out: a sign-in it completed has no other owner.
+      if (status.state === 'held') {
+        release(status.hold.hold_id)
+      }
+
+      return
+    }
+    if (status.state === 'pending') {
+      setState({ phase: 'pending', loginId, userCode: status.user_code, polling: true })
+
+      return
+    }
+    shown.current = null
+    if (status.state === 'held') {
+      offered.current = status.hold.hold_id
+      setState({ phase: 'held', hold: status.hold })
+
+      return
+    }
+    setState({
+      phase: 'ended',
+      text:
+        status.state === 'denied'
+          ? 'The sign-in was declined, or its code expired.'
+          : 'The sign-in ended before ChatGPT confirmed it.',
+    })
   }
+
+  const pending = state.phase === 'pending' && state.polling ? state : null
+  const pendingLogin = pending?.loginId
+  // The first poll reads the code at once; later ones wait.
+  const delay = pending?.userCode === undefined ? 0 : POLL_MS
+  // Syncs a timer with the pending login: each answer schedules the next poll.
+  useEffect(() => {
+    if (pendingLogin === undefined) {
+      return
+    }
+    const timer = setTimeout(() => void poll(pendingLogin), delay)
+
+    return () => clearTimeout(timer)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `pending` changes with each answer
+  }, [pending])
+
+  /** Polls again after a poll that didn't answer. */
+  function checkAgain() {
+    setState((current) =>
+      current.phase === 'pending' ? { ...current, problem: undefined, polling: true } : current,
+    )
+  }
+
+  /** Cancels the shown login; a sign-in a poll still out completes is released when it answers. */
+  function cancel() {
+    if (shown.current === null) {
+      return
+    }
+    sendCancel(shown.current)
+    shown.current = null
+    setState({ phase: 'ended', text: 'Stopped waiting for that sign-in.' })
+  }
+
+  /** Hands the held sign-in to the draft, which holds it from here on. */
+  function take() {
+    if (state.phase !== 'held') {
+      return null
+    }
+    offered.current = null
+
+    return state.hold
+  }
+
+  return { state, start, checkAgain, cancel, take }
 }

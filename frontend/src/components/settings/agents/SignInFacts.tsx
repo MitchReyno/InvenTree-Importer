@@ -39,7 +39,7 @@ export function SignInFacts({ status, savedAt, checkedAt, refusedAt, failedAt }:
       )}
       {savedAt && (
         <span>
-          Saved <EventTime at={savedAt} />
+          Added <EventTime at={savedAt} />
         </span>
       )}
       {checkedAt && (

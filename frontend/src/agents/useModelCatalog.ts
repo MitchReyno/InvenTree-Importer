@@ -116,34 +116,6 @@ export function useModelCatalog(
   }
 
   /**
-   * A sign-in change the VM confirmed, or may have made, for the provider's `authentication`: asks
-   * the server to mark that list as from an earlier sign-in, marks it so here before the read it
-   * starts, and answers whether the server took it. A refusal isn't sent again: the server's own
-   * sign-in check marks the list within a minute, which the sign-in dialog tells the operator.
-   */
-  async function signInChanged(provider: AgentProviderId, authentication: Authentication) {
-    let marked = true
-    try {
-      await client?.refreshModelCatalog?.({ provider, authentication, invalidate: true })
-    } catch {
-      marked = false
-    }
-    // A read sent before the change may still answer with the old list as current.
-    await queryClient.cancelQueries({ queryKey })
-    queryClient.setQueryData<CatalogRead>(
-      queryKey,
-      (read) =>
-        read && {
-          catalog: markedStale(read.catalog, provider, authentication),
-          settlingSince: read.settlingSince ?? Date.now(),
-        },
-    )
-    void queryClient.invalidateQueries({ queryKey })
-
-    return marked
-  }
-
-  /**
    * A settings save changed these providers' sign-ins. The server marks their lists with the
    * save; a read sent before it is dropped and the lists are marked here until the next one lands.
    */
@@ -168,7 +140,6 @@ export function useModelCatalog(
     viewsFor: (authentication?: CatalogAuthentication) =>
       catalogViews(query.data?.catalog, current, authentication),
     refresh,
-    signInChanged,
     signInsSaved,
   }
 }

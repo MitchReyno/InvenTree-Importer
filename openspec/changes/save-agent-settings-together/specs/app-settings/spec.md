@@ -106,7 +106,7 @@ Each provider card SHALL offer the dialog for its selected sign-in method, on or
 
 - **GIVEN** Codex signed in with ChatGPT
 - **WHEN** the operator chooses Sign out, then Sign in to ChatGPT, and completes the device sign-in as a different account
-- **THEN** the draft holds the new sign-in, the card names the new account as replacing the current one on save, and the current sign-in keeps working until Save
+- **THEN** the draft holds the new sign-in, the card marks it as a new sign-in that takes effect on save, and the current sign-in keeps working until Save
 
 #### Scenario: Remove without a replacement on an off provider
 
@@ -380,7 +380,7 @@ The cards SHALL offer the personal Claude credential (add, replace, remove), a C
 
 - **GIVEN** the Codex sign-in dialog is open and signing in
 - **WHEN** the operator closes it
-- **THEN** its polling stops, nothing is added to the draft, and the card shows a fresh status read from the VM ("Signed in", "Signing in", "Not signed in", or unknown with its reason) rather than the dialog's last result
+- **THEN** its polling stops, that login is cancelled, nothing is added to the draft, and the card's status still comes from the VM ("Signed in", "Not signed in", or unknown with its reason), never from the dialog
 
 #### Scenario: Editing the key while signing in
 
@@ -535,13 +535,13 @@ Each dialog SHALL give the S1 step-by-step instructions for getting its credenti
 
 - **GIVEN** the Codex dialog with a code shown
 - **WHEN** the operator approves the code at OpenAI
-- **THEN** the dialog shows the signed-in account with Use this sign-in, and the card's pill keeps describing the current sign-in until the page saves
+- **THEN** the dialog says the sign-in succeeded, with Use this sign-in, and the card's pill keeps describing the current sign-in until the page saves
 
 #### Scenario: Revision read
 
 - **GIVEN** the Claude dialog
-- **WHEN** it reads the current revision
-- **THEN** that read is a GET through the intake API, returns no token, and is not sent by live reconciliation
+- **WHEN** it opens
+- **THEN** it reads no revision and sends nothing until the operator asks for a check, and no reply to a check carries the token
 
 #### Scenario: Device code from status
 

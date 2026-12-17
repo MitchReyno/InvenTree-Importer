@@ -258,26 +258,12 @@ async function pruneReceipts(client: PoolClient, binding: CaptureBinding, revisi
 }
 
 /**
- * Saves the whole settings object under its expected revision, or answers a resend of a save
- * that already applied with its receipt. Under the scope's lock, the receipt is checked before
- * the revision, so a `revision_conflict` always means this save never applied.
+ * Saves the whole settings object and its credential changes under the expected revision, or
+ * answers a resend of a save that already applied with its receipt. Under the scope's lock, the
+ * receipt is checked before the revision, so a `revision_conflict` always means this save never
+ * applied.
  */
 export async function saveAgentSettings(
-  pool: Pool,
-  binding: CaptureBinding,
-  input: AgentSettingsUpdateDto,
-  hostKeys?: HostKeys,
-): Promise<AgentSettingsDto | AgentSettingsSaveReplayDto> {
-  validate('AgentSettingsUpdate', input)
-  // Refused until the page's dialogs send held credentials and stop the immediate changes.
-  if (input.credentials !== undefined) {
-    fail('credential_changes_disabled', 422)
-  }
-  return saveAgentPage(pool, binding, input, hostKeys)
-}
-
-/** The save itself, credential changes included. The public route does not reach those yet. */
-export async function saveAgentPage(
   pool: Pool,
   binding: CaptureBinding,
   input: AgentSettingsUpdateDto,

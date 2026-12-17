@@ -31,6 +31,7 @@ afterEach(() => {
 })
 
 const checkedAt = '2026-11-24T05:00:00.000Z'
+const NO_KEY = { state: 'not_saved', version_id: null, saved_at: null, checked_at: null } as const
 
 /**
  * The App server with what the Settings pages read: the app's readiness and batch defaults, and
@@ -58,7 +59,18 @@ function settingsServer(sessions = sessionList()) {
     .on('GET /api/v1/batch-defaults', () => ({ revision: '1', location: null, supplier: null }))
     .on('GET /api/v1/agent-settings', () => settings)
     .on('GET /api/v1/agents/models', () => builtinModelCatalog(settings))
-    .on('GET /api/v1/agents/provider-status', () => ({
+    // Asked for them, a VM profile adds its credential records under the settings revision
+    // (`credentialStatus` in intake-server/src/agents/credentials/credential-status.service.ts).
+    .on('GET /api/v1/agents/provider-status', ({ query }) => ({
+      ...(query.get('credentials') === 'true'
+        ? {
+            credentials: {
+              settings_revision: settings.revision,
+              claude: { api_key: NO_KEY },
+              codex: { api_key: NO_KEY },
+            },
+          }
+        : {}),
       claude: { state: 'not_saved', checked_at: checkedAt, last_sign_in_failure: null },
       codex: {
         state: 'signed_out',

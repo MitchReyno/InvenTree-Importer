@@ -2,7 +2,7 @@ import { singleProvider } from '#test/support/agent-settings.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { readReadiness } from './agent-readiness.service.ts'
 import { observeDefault } from './credentials/credential-default.service.ts'
-import { saveAgentSettings, saveAgentPage } from './settings.service.ts'
+import { saveAgentSettings } from './settings.service.ts'
 import type { PoolClient } from 'pg'
 import { assert, test, describe } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
@@ -44,7 +44,7 @@ describe('provider-status', () => {
       )
       const selection = { provider: 'claude', authentication: 'api_key', model: 'sonnet' } as const
       const page = singleProvider({ expected_revision: id === version_id ? '0' : '1', selection })
-      await saveAgentPage(fixture.api.pool, fixture.config, {
+      await saveAgentSettings(fixture.api.pool, fixture.config, {
         ...page,
         page_save: 1,
         credentials: { claude: { api_key: { hold_id: id } } },
@@ -89,13 +89,18 @@ describe('provider-status', () => {
       checked_at: checkedAt,
       saved_at: checkedAt,
     })
+    // The first save made revision 1: the answer says which settings its credentials describe.
+    assert.equal(status.credentials?.settings_revision, '1')
     rotate = true
-    assert.deepEqual((await read()).credentials?.claude.api_key, {
+    const rotated = await read()
+    assert.deepEqual(rotated.credentials?.claude.api_key, {
       version_id: replacement,
       state: 'unknown',
       checked_at: null,
       saved_at: null,
     })
+    // The save that landed during the read is in both: its credential and its revision.
+    assert.equal(rotated.credentials?.settings_revision, '2')
     // shared-vm/credentials/api-key.ts returns missing when a reset has lost the selected version.
     const missing = await readReadiness(
       fixture.api.pool,

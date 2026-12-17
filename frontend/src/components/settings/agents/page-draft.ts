@@ -13,6 +13,7 @@ import {
   type CredentialFacts,
   type CredentialHoldDto,
 } from '@invimport/contracts'
+import { sameCredential } from './credential-view'
 import { PROVIDER_LABEL, PROVIDERS, STAGE_LABEL, type StepChoice } from './provider-form'
 import { sameField, withFields, type FieldKey, type SettingsFields } from './settings-fields'
 
@@ -29,6 +30,30 @@ export type HeldCredential = Pick<
 
 /** What the draft does to one sign-in method's credential when the page saves. */
 export type CredentialDraft = { kind: 'hold'; hold: HeldCredential } | { kind: 'remove' }
+
+/**
+ * Whether the settings were saved elsewhere since the draft was opened, so the draft can't be
+ * saved and the page asks for a reload. `conflicted` is a save refused for its revision, and
+ * `knownRevision` the newest revision any save told this browser of, which a page opened again
+ * over older settings has not read yet. Nothing is reported while a save of this page is
+ * unsettled: it may be what moved the revision.
+ */
+export function changedElsewhere(page: {
+  unsettled: boolean
+  dirty: boolean
+  conflicted: boolean
+  baseRevision: string
+  readRevision: string
+  knownRevision: string
+}) {
+  if (page.unsettled || !page.dirty) {
+    return false
+  }
+
+  const base = BigInt(page.baseRevision)
+
+  return page.conflicted || BigInt(page.readRevision) > base || BigInt(page.knownRevision) > base
+}
 
 export type CredentialKey = `credentials.${AgentProviderId}.${AgentCredentialMethod}`
 
@@ -62,6 +87,13 @@ export function credentialKey(
   method: AgentCredentialMethod,
 ): CredentialKey {
   return `credentials.${provider}.${method}`
+}
+
+/** The provider and sign-in method a credential key names. */
+export function credentialOf(key: CredentialKey) {
+  const [, provider, method] = key.split('.') as [string, AgentProviderId, AgentCredentialMethod]
+
+  return { provider, method }
 }
 
 /** The draft of saved settings: every field as saved, and no credential change. */
@@ -298,6 +330,16 @@ export function pageChanges(values: PageValues, saved: SettingsFields): PageChan
   return changes
 }
 
+/**
+ * What the draft changes against a draft whose save applied: that save's fields are what is
+ * saved, and its credential changes are in place.
+ */
+export function pageChangesAfter(values: PageValues, applied: PageValues): PageChange[] {
+  const since = new Set(changesSince(values, applied))
+
+  return pageChanges(values, draftFields(applied)).filter((change) => since.has(change.key))
+}
+
 /** What the draft changes against a draft that was sent: the edits that save doesn't carry. */
 export function changesSince(values: PageValues, sent: PageValues): ChangeKey[] {
   const draft = draftFields(values)
@@ -306,7 +348,7 @@ export function changesSince(values: PageValues, sent: PageValues): ChangeKey[] 
   for (const provider of PROVIDERS) {
     for (const method of METHODS) {
       const now = values.credentials[provider][method]
-      if (JSON.stringify(now) !== JSON.stringify(sent.credentials[provider][method])) {
+      if (!sameCredential(now, sent.credentials[provider][method])) {
         keys.push(credentialKey(provider, method))
       }
     }
@@ -332,26 +374,17 @@ export function heldCredentials(values: PageValues) {
 }
 
 /**
- * The draft moved onto newer settings: every field the operator changed since `base` keeps their
- * value, every other field takes the newer one, and credential changes stay. A field set back to
- * its `base` value after a save carried it as `sent` is the operator's change too. `both` names
- * the fields changed in both places.
+ * The draft after its own save `sent`, over the settings read as `saved`: every field edited
+ * since it was sent keeps that edit, every other field takes the read value, and credential
+ * changes stay. The read is not always what was sent: a save that can't be proven may not have
+ * applied.
  */
-export function rebaseDraft(
-  values: PageValues,
-  base: SettingsFields,
-  newer: SettingsFields,
-  sent: SettingsFields = base,
-) {
+export function editsOnTop(values: PageValues, sent: PageValues, saved: SettingsFields) {
   const draft = draftFields(values)
-  // TODO(#964): a value the operator chose that equals `base` and `sent` is not kept as theirs.
-  const edited = FIELD_KEYS.filter(
-    (key) => !sameField(draft, base, key) || !sameField(draft, sent, key),
-  )
-  const rebased = pageValues(withFields(newer, draft, edited))
-  const both = edited.filter((key) => !sameField(base, newer, key))
+  const carried = draftFields(sent)
+  const edited = FIELD_KEYS.filter((key) => !sameField(draft, carried, key))
 
-  return { values: { ...rebased, credentials: values.credentials }, both }
+  return { ...pageValues(withFields(saved, draft, edited)), credentials: values.credentials }
 }
 
 /** The draft without one held credential, as Save the rest sends it. */

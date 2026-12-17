@@ -175165,10 +175165,16 @@
             "additionalProperties": false,
             "type": "object",
             "required": [
+              "settings_revision",
               "claude",
               "codex"
             ],
             "properties": {
+              "settings_revision": {
+                "pattern": "^(0|[1-9][0-9]{0,18})(?![\\s\\S])",
+                "format": "int64",
+                "type": "string"
+              },
               "claude": {
                 "additionalProperties": false,
                 "type": "object",

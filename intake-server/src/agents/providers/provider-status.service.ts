@@ -173,7 +173,7 @@ export async function readProviderStatus(
     guest(refresh),
     lastSignInFailures(pool, config),
     details && vmAgentProfile(config.profileId)
-      ? credentialStatus(pool, details.worker)
+      ? credentialStatus(pool, config, details.worker)
       : undefined,
   ])
   return {

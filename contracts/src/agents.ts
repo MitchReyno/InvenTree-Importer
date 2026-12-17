@@ -427,7 +427,14 @@ const providerCredentials = object({
   api_key: keyStatus,
 })
 export const ProviderStatus = object({
-  credentials: Type.Optional(object({ claude: providerCredentials, codex: providerCredentials })),
+  credentials: Type.Optional(
+    object({
+      /** The agent-settings revision these credentials are at least as new as. */
+      settings_revision: CursorSequence,
+      claude: providerCredentials,
+      codex: providerCredentials,
+    }),
+  ),
   claude: ClaudeProviderStatus,
   codex: CodexProviderStatus,
   /** When the guest was read; the server reuses a read for a few seconds. */
@@ -456,6 +463,10 @@ export const CREDENTIAL_CLIENT_MARGIN_MS = 5_000
 export const ClaudeCredential = object({ saved: Type.Boolean(), revision: Id })
 /** A subscription token's shape; API keys are refused. */
 export const CLAUDE_TOKEN_PATTERN = '^sk-ant-oat01-[A-Za-z0-9_-]{10,2048}$'
+/** A Claude Console API key's shape. */
+export const CLAUDE_API_KEY_PATTERN = '^sk-ant-api03-[A-Za-z0-9_-]{10,2048}$'
+/** An OpenAI API key's shape: any `sk-` key that is not Anthropic's. */
+export const OPENAI_API_KEY_PATTERN = '^sk-(?!ant-)[A-Za-z0-9_-]{10,2048}$'
 /** Saves or removes the token at `revision`. A changed revision writes nothing. */
 export const ClaudeCredentialChange = Type.Union([
   object({
@@ -507,13 +518,13 @@ export const CredentialCheck = Type.Union([
     idempotency_key: Id,
     provider: claude,
     authentication: apiKey,
-    key: Type.String({ pattern: '^sk-ant-api03-[A-Za-z0-9_-]{10,2048}$' }),
+    key: Type.String({ pattern: CLAUDE_API_KEY_PATTERN }),
   }),
   object({
     idempotency_key: Id,
     provider: codex,
     authentication: apiKey,
-    key: Type.String({ pattern: '^sk-(?!ant-)[A-Za-z0-9_-]{10,2048}$' }),
+    key: Type.String({ pattern: OPENAI_API_KEY_PATTERN }),
   }),
 ])
 export const CredentialHold = object({
