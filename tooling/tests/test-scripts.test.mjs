@@ -85,17 +85,20 @@ const VITEST_EXPECTED = {
   contracts: {
     test: suffixed('x', 'x.policy', 'x.contract', 'x.integration'),
     'test:deep': suffixed('x.deep'),
-    'test:unit': suffixed('x', 'x.policy', 'x.contract'),
+    'test:unit': suffixed('x', 'x.contract'),
+    'test:other': suffixed('x.policy', 'x.integration'),
     'test:policy': suffixed('x.policy'),
   },
   'media-decoder': {
     test: suffixed('x', 'x.policy', 'x.functional'),
-    'test:unit': suffixed('x', 'x.policy'),
+    'test:unit': suffixed('x'),
+    'test:other': suffixed('x.policy', 'x.functional'),
     'test:policy': suffixed('x.policy'),
   },
   'test-kit': {
     test: suffixed('x', 'x.integration'),
     'test:unit': suffixed('x'),
+    'test:other': suffixed('x.integration'),
   },
 }
 

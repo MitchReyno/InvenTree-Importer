@@ -85,17 +85,184 @@ jobs:
       intake: ${{ needs.changes.outputs.intake == 'true' }}
       draft: ${{ github.event.pull_request.draft == true }}
 
-  # Not a required check: it measures coverage and reports it to Coveralls.
-  # Pull requests only: coverage-main.yml measures every push to main.
+  # The one coverage job. The test jobs measure coverage as they run; this gathers their reports,
+  # prints the table and sends each suite's level to Coveralls. It runs no tests, and it is not a
+  # required check. It runs whatever the test jobs' results were, so a failing suite is reported
+  # as such, and it fails only when the reports and the results disagree: a job that passed
+  # left no report, a selected job has no result, or a job said not to have run left one. A level
+  # is uploaded only when its tests passed and its report is whole; any other keeps its Coveralls
+  # figures from an earlier build. A Coveralls step that fails does not fail the job. See
+  # TESTING.md, "Coverage".
   coverage:
     name: Coverage
-    needs: changes
-    if: ${{ github.event_name == 'pull_request' }}
-    uses: ./.github/workflows/coverage.yml
-    with:
-      frontend: ${{ needs.changes.outputs.frontend == 'true' }}
-      intake: ${{ needs.changes.outputs.intake == 'true' }}
-      draft: ${{ github.event.pull_request.draft == true }}
+    needs: [changes, test, intake-tests]
+    if: >-
+      ${{ !cancelled() && github.event.pull_request.draft != true
+      && (needs.changes.outputs.frontend == 'true' || needs.changes.outputs.intake == 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+      # A test job that was skipped, or failed before its tests, left no reports to fetch. A
+      # download that fails may leave a report cut short, so the collector is told and then
+      # uploads nothing.
+      - uses: actions/download-artifact@v7
+        id: download
+        continue-on-error: true
+        with:
+          pattern: coverage-part-*
+          path: coverage
+          merge-multiple: true
+      # A job the changed paths selected always runs, so the collector fails when one has no
+      # result, and when a job said not to have run left a report. Its outputs name the levels
+      # that were measured: their tests passed and their report is whole.
+      - name: Gather the reports
+        id: gather
+        env:
+          DOWNLOAD: ${{ steps.download.outcome }}
+          SELECTED_FRONTEND: ${{ needs.changes.outputs.frontend == 'true' }}
+          SELECTED_INTAKE: ${{ needs.changes.outputs.intake == 'true' }}
+          FRONTEND: ${{ needs.test.outputs.frontend }}
+          PACKAGES: ${{ needs.test.outputs.packages }}
+          INTAKE_UNIT: ${{ needs.intake-tests.outputs.unit }}
+          INTAKE_POLICY: ${{ needs.intake-tests.outputs.policy }}
+        run: >-
+          node tooling/test-coverage/collect.cjs --summary-file "$GITHUB_STEP_SUMMARY"
+          --github-output "$GITHUB_OUTPUT" --download "$DOWNLOAD"
+          --selected "frontend=$SELECTED_FRONTEND" --selected "intake=$SELECTED_INTAKE"
+          --job "frontend=$FRONTEND" --job "packages=$PACKAGES"
+          --job "intake-unit=$INTAKE_UNIT" --job "intake-policy=$INTAKE_POLICY"
+      - name: Upload frontend unit-level coverage to Coveralls
+        if: ${{ !cancelled() && steps.gather.outputs.frontend-unit == 'true' }}
+        continue-on-error: true
+        uses: coverallsapp/github-action@v2
+        with:
+          file: coverage/frontend/unit/lcov.info
+          format: lcov
+          base-path: frontend
+          flag-name: frontend-unit
+          parallel: true
+          fail-on-error: false
+      - name: Upload frontend other-level coverage to Coveralls
+        if: ${{ !cancelled() && steps.gather.outputs.frontend-other == 'true' }}
+        continue-on-error: true
+        uses: coverallsapp/github-action@v2
+        with:
+          file: coverage/frontend/other/lcov.info
+          format: lcov
+          base-path: frontend
+          flag-name: frontend-other
+          parallel: true
+          fail-on-error: false
+      - name: Upload contracts unit-level coverage to Coveralls
+        if: ${{ !cancelled() && steps.gather.outputs.contracts-unit == 'true' }}
+        continue-on-error: true
+        uses: coverallsapp/github-action@v2
+        with:
+          file: coverage/contracts/unit/lcov.info
+          format: lcov
+          base-path: contracts
+          flag-name: contracts-unit
+          parallel: true
+          fail-on-error: false
+      - name: Upload contracts other-level coverage to Coveralls
+        if: ${{ !cancelled() && steps.gather.outputs.contracts-other == 'true' }}
+        continue-on-error: true
+        uses: coverallsapp/github-action@v2
+        with:
+          file: coverage/contracts/other/lcov.info
+          format: lcov
+          base-path: contracts
+          flag-name: contracts-other
+          parallel: true
+          fail-on-error: false
+      - name: Upload test kit unit-level coverage to Coveralls
+        if: ${{ !cancelled() && steps.gather.outputs.test-kit-unit == 'true' }}
+        continue-on-error: true
+        uses: coverallsapp/github-action@v2
+        with:
+          file: coverage/test-kit/unit/lcov.info
+          format: lcov
+          base-path: test-kit
+          flag-name: test-kit-unit
+          parallel: true
+          fail-on-error: false
+      - name: Upload test kit other-level coverage to Coveralls
+        if: ${{ !cancelled() && steps.gather.outputs.test-kit-other == 'true' }}
+        continue-on-error: true
+        uses: coverallsapp/github-action@v2
+        with:
+          file: coverage/test-kit/other/lcov.info
+          format: lcov
+          base-path: test-kit
+          flag-name: test-kit-other
+          parallel: true
+          fail-on-error: false
+      - name: Upload media decoder unit-level coverage to Coveralls
+        if: ${{ !cancelled() && steps.gather.outputs.media-decoder-unit == 'true' }}
+        continue-on-error: true
+        uses: coverallsapp/github-action@v2
+        with:
+          file: coverage/media-decoder/unit/lcov.info
+          format: lcov
+          base-path: media-decoder
+          flag-name: media-decoder-unit
+          parallel: true
+          fail-on-error: false
+      - name: Upload media decoder other-level coverage to Coveralls
+        if: ${{ !cancelled() && steps.gather.outputs.media-decoder-other == 'true' }}
+        continue-on-error: true
+        uses: coverallsapp/github-action@v2
+        with:
+          file: coverage/media-decoder/other/lcov.info
+          format: lcov
+          base-path: media-decoder
+          flag-name: media-decoder-other
+          parallel: true
+          fail-on-error: false
+      - name: Upload intake server unit-level coverage to Coveralls
+        if: ${{ !cancelled() && steps.gather.outputs.intake-server-unit == 'true' }}
+        continue-on-error: true
+        uses: coverallsapp/github-action@v2
+        with:
+          file: coverage/intake-server/unit/lcov.info
+          format: lcov
+          base-path: intake-server
+          flag-name: intake-server-unit
+          parallel: true
+          fail-on-error: false
+      - name: Upload intake server other-level coverage to Coveralls
+        if: ${{ !cancelled() && steps.gather.outputs.intake-server-other == 'true' }}
+        continue-on-error: true
+        uses: coverallsapp/github-action@v2
+        with:
+          file: coverage/intake-server/other/lcov.info
+          format: lcov
+          base-path: intake-server
+          flag-name: intake-server-other
+          parallel: true
+          fail-on-error: false
+      - name: Close the Coveralls build
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: coverallsapp/github-action@v2
+        with:
+          parallel-finished: true
+          carryforward: "frontend-unit,frontend-other,contracts-unit,contracts-other,test-kit-unit,test-kit-other,media-decoder-unit,media-decoder-other,intake-server-unit,intake-server-other"
+          fail-on-error: false
+      - name: Keep the gathered reports
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: actions/upload-artifact@v6
+        with:
+          name: coverage-report
+          path: coverage/
+          if-no-files-found: warn
+          overwrite: true
+          retention-days: 14
 
   lint:
     name: Lint

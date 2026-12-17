@@ -28,14 +28,14 @@ A feature file whose first test mounts the App pays for compiling the contract v
 Run from the repository root:
 
 - `pnpm test:frontend` runs every project.
-- `pnpm coverage frontend` runs every project with coverage on, the unit level and then the other level, and leaves an HTML report for each at `coverage/frontend/<level>/index.html` ([Coverage](../TESTING.md#coverage)).
+- `pnpm coverage frontend` runs each project on its own with coverage on and merges the reports into one for each level, `coverage/frontend/<level>/lcov.info`. CI's `Test / Frontend` job measures the same way as it runs ([Coverage](../TESTING.md#coverage)).
 - A source file with logic has a unit test beside it: a `unit`, `unit-dom` or `component` test named for it. A feature test or a policy audit alone does not count ([What a change ships](../TESTING.md#what-a-change-ships)).
 - `pnpm --filter @invimport/frontend test:unit` runs `unit`, `unit-dom` and `policy`, which finish in seconds.
 - `pnpm --filter @invimport/frontend exec vitest run --project component src/path/File.test.tsx` runs one file. Name the file's own project: `feature` for a `*.feature.test.tsx` file, `unit-dom` for a `*.dom.test.ts` file.
 
 For a frontend behaviour change, also run the checks in the [frontend guidelines](CODE_GUIDELINES.md#tooling-and-tests).
 
-CI runs `unit`, `unit-dom`, `policy` and `scripts` each on its own and `component` with `feature` in one run, through `tooling/test-budgets/vitest-projects.cjs`, which plans from the collection list and fails a project that collects nothing. The job summary shows each kind's spread and the 15 slowest files; every file's and test's time is in the job's `test-speed-frontend` artifact. A unit file over 2.6 s or a component file over 15.9 s, each scaled by the run's speed as the [root guide](../TESTING.md#speed-budgets) describes, fails the job, unless `tooling/test-budgets/allow.json` lists it with its issue. So does a feature test over 4.9 s, a budget that does not scale: wait with fake timers rather than real time. An `allow.json` entry exempts every test in its file.
+CI runs each of the six projects on its own, measuring coverage as it goes, through `tooling/test-budgets/vitest-projects.cjs`, which plans from the collection list and fails a project that collects nothing. The job summary shows each kind's spread and the 15 slowest files; every file's and test's time is in the job's `test-speed-frontend` artifact. A unit file over 2.6 s or a component file over 15.9 s, each scaled by the run's speed as the [root guide](../TESTING.md#speed-budgets) describes, fails the job, unless `tooling/test-budgets/allow.json` lists it with its issue. So does a feature test over 4.9 s, a budget that does not scale: wait with fake timers rather than real time. An `allow.json` entry exempts every test in its file.
 
 ## Helpers
 

@@ -38,7 +38,7 @@ const VITEST = {
       startTime: 2000,
       endTime: 14000,
       assertionResults: [
-        { fullName: 'renders the app', duration: 9000 },
+        { fullName: 'renders the app', duration: 12000 },
         { fullName: 'navigates', duration: 2000 },
       ],
     },
@@ -163,7 +163,7 @@ test('the per-test feature budget fails a slow feature test even when Vitest pas
   const budgets = { ...NO_BUDGETS, perTestSeconds: { feature: 5 }, enforced: ['test:feature'] }
   const result = evaluate(files, {}, budgets, [])
   assert.deepEqual(result.violations, [
-    'frontend/src/App.feature.test.tsx > renders the app: 9.00 s over the feature per-test budget of 5 s',
+    'frontend/src/App.feature.test.tsx > renders the app: 12.00 s over the feature per-test budget of 5 s',
   ])
 })
 
@@ -312,6 +312,10 @@ test('a run names each of its projects', () => {
     '--project',
     'feature',
   ])
+  // A measured run gets the longer deadlines that instrumented tests need.
+  const plain = projectArguments(['feature'], 'r.json')
+  const measured = projectArguments(['feature'], 'r.json', { measured: true })
+  assert.deepEqual(measured, [...plain, '--testTimeout=120000', '--hookTimeout=120000'])
 })
 
 test('every Vitest project is in exactly one CI run', () => {
@@ -402,8 +406,8 @@ function timedFiles(pkg, count, seconds) {
 const SCALED_BUDGETS = {
   ...NO_BUDGETS,
   perFileSeconds: { component: 10 },
-  elapsedSeconds: { 'frontend component and feature': 100 },
-  enforced: ['file:frontend:component', 'elapsed:frontend component and feature'],
+  elapsedSeconds: { 'frontend component': 100 },
+  enforced: ['file:frontend:component', 'elapsed:frontend component'],
   runSpeed: { minimumFileSeconds: 0.05, minimumFiles: 20, referenceMedianSeconds: { frontend: 1 } },
 }
 
@@ -436,13 +440,13 @@ test('a fast run never tightens a budget, and a package with few timed files is 
 test('an elapsed gate is not scaled by the run speed', () => {
   const result = evaluate(
     timedFiles('frontend', 25, 2),
-    { 'frontend component and feature': 150 },
+    { 'frontend component': 150 },
     SCALED_BUDGETS,
     [],
   )
   assert.equal(result.runSpeed.frontend, 2)
   assert.deepEqual(result.violations, [
-    'frontend component and feature: 150.00 s elapsed over its gate of 100 s',
+    'frontend component: 150.00 s elapsed over its gate of 100 s',
   ])
 })
 
@@ -737,7 +741,7 @@ test('the frontend still takes its kinds from its projects and scales, and a Nod
     ],
   )
   assert.equal(result.failed, true)
-  assert.match(result.text, /App\.feature\.test\.tsx > renders the app: 9\.00 s over the feature/)
+  assert.match(result.text, /App\.feature\.test\.tsx > renders the app: 12\.00 s over the feature/)
 
   const budgets = JSON.parse(readFileSync(join(ROOT, 'tooling/test-budgets/budgets.json'), 'utf8'))
   const slowRun = Array.from({ length: 25 }, (_, index) => [`test-kit/src/f${index}.test.ts`, 2])

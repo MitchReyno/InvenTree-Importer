@@ -17,7 +17,8 @@
     "test": "vitest run --project unit --project policy --project contract --project integration",
     "test:deep": "vitest run --project deep",
     "test:policy": "vitest run --project policy --passWithNoTests",
-    "test:unit": "vitest run --project unit --project policy --project contract",
+    "test:unit": "vitest run --project unit --project contract",
+    "test:other": "vitest run --project policy --project integration",
     "generate": "node scripts/generate.cjs",
     "check:generated": "node scripts/generate.cjs --check"
   },

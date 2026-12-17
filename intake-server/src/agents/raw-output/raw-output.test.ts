@@ -1,6 +1,7 @@
 import { useClock, useSystemClock } from '#test/support/clocks.ts'
 import { systemClock } from '#/time/clock.ts'
 import { assert, test, describe } from 'vitest'
+import type { TestHooks } from '@invimport/test-kit'
 import { homedir } from 'node:os'
 import { performance } from 'node:perf_hooks'
 import type { RawOutputCaptureDto } from '@invimport/contracts'
@@ -68,6 +69,15 @@ describe('raw-output', () => {
     const record = await rec.finalize(new AbortController().signal, cutoff)
     assert.ok(record, 'expected a record')
     return record
+  }
+
+  /**
+   * Holds the monotonic clock still for the test, so finalizing many lines on a slow runner
+   * cannot pass the finalizer's time backstop and leave size markers in place of lines.
+   */
+  function stopClock(t: TestHooks) {
+    const at = performance.now()
+    useClock(t, { ...systemClock, now: () => at })
   }
 
   function lines(record: RawOutputCaptureDto) {
@@ -158,7 +168,8 @@ describe('raw-output', () => {
     )
   })
 
-  test('a line one byte over the head is left out of it', async () => {
+  test('a line one byte over the head is left out of it', async (t) => {
+    stopClock(t)
     const rec = recorder()
     for (let n = 0; n < 63; n += 1) {
       line(rec, storedSized(1024, n))
@@ -176,7 +187,8 @@ describe('raw-output', () => {
     assert.ok(!kept.some((text) => text.startsWith('{') && JSON.parse(text).seq === 63))
   })
 
-  test('a long turn keeps its start and end with a gap marker and totals', async () => {
+  test('a long turn keeps its start and end with a gap marker and totals', async (t) => {
+    stopClock(t)
     const rec = recorder()
     const count = 4000
     const size = 786
@@ -222,7 +234,8 @@ describe('raw-output', () => {
     assert.strictEqual(JSON.parse(lines(record)[0]!).text.length, 70 * KIB)
   })
 
-  test('a 70 KiB first line leaves no head, and the tail keeps the newest lines that fit', async () => {
+  test('a 70 KiB first line leaves no head, and the tail keeps the newest lines that fit', async (t) => {
+    stopClock(t)
     const rec = recorder()
     line(rec, toolLine(70 * KIB, 0))
     const sizes: number[] = []
@@ -1939,7 +1952,8 @@ describe('raw-output', () => {
 
   // Budgets counted as stored bytes.
 
-  test('escaped tool output in the tail is counted as it is stored', async () => {
+  test('escaped tool output in the tail is counted as it is stored', async (t) => {
+    stopClock(t)
     const rec = recorder()
     for (let n = 0; n < 64; n += 1) {
       line(rec, storedSized(1024, n))
@@ -1983,7 +1997,8 @@ describe('raw-output', () => {
     assert.ok(stored(head) > 60 * KIB, `${stored(head)} stored`)
   })
 
-  test('an opening image echo over the head is not held for it, though its placeholder is short', async () => {
+  test('an opening image echo over the head is not held for it, though its placeholder is short', async (t) => {
+    stopClock(t)
     const rec = recorder()
     const image = Buffer.alloc(75 * KIB, 7).toString('base64')
     line(
@@ -2000,7 +2015,8 @@ describe('raw-output', () => {
     assert.match(lines(record)[0]!, /^\[raw-output: \d+ lines, \d+ bytes omitted\]$/)
   })
 
-  test('an opening frame over the step limit is admitted to the head as its marker', async () => {
+  test('an opening frame over the step limit is admitted to the head as its marker', async (t) => {
+    stopClock(t)
     const rec = recorder()
     const bytes = 1536 * KIB
     const echo = (data: string) =>

@@ -122,7 +122,8 @@ test('each coverage config counts the inventory', () => {
   const { PACKAGES } = tool('inventory.cjs')
   for (const name of ['contracts', 'test-kit', 'media-decoder', 'intake-server']) {
     const config = readFileSync(join(root, PACKAGES[name].directory, 'vitest.config.ts'), 'utf8')
-    assert.match(config, new RegExp(`\\.\\.\\.inventory\\.coverageGlobs\\('${name}'\\)`), name)
+    // The shared settings take their globs from the inventory, which the coverage tests hold.
+    assert.match(config, new RegExp(`coverage: coverage\\.coverageConfig\\('${name}'\\)`), name)
     assert.doesNotMatch(config, /\b(?:include|exclude):/, `${name}: globs of its own`)
   }
   // The frontend's config is also its build's, so it holds the globs and this holds them equal.

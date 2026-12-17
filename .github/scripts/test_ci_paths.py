@@ -319,7 +319,7 @@ class SelectionTests(unittest.TestCase):
         self.assert_checks(["tooling/test-placement/README.md"], "markdown")
 
     def test_the_coverage_runner_selects_both_test_jobs(self):
-        # Both coverage jobs call the runner, and its tests run with the tooling suite.
+        # The test jobs of both apps measure through it, and its tests run with the tooling suite.
         self.assert_checks(
             ["tooling/test-coverage/run.cjs"], "frontend", "intake", "formatting"
         )
@@ -1063,6 +1063,7 @@ FRONTEND_TYPECHECK = "pnpm --filter @invimport/frontend typecheck"
 FRONTEND_TESTS = (
     "node tooling/test-budgets/vitest-projects.cjs"
     ' "$RUNNER_TEMP/test-reports" "$RUNNER_TEMP/test-reports/vitest-projects.json"'
+    " coverage"
 )
 PLACEMENT_LINT = "pnpm lint:tests"
 INTAKE_UNIT = (
