@@ -130,6 +130,11 @@ test('every listed file has one runner, and a kept file is not a project file', 
   assert.equal(projectOf('contracts', 'src/testing/builders.test.ts'), 'unit')
   assert.equal(projectOf('contracts', 'src/client.integration.test.ts'), 'integration')
   assert.equal(projectOf('contracts', 'tests/generate/policies.contract.test.ts'), 'contract')
+  // A suffix the package has no kind for is in no project, so it cannot run as a unit test.
+  assert.equal(projectOf('contracts', 'src/x.functional.serial.test.ts'), null)
+  assert.equal(projectOf('contracts', 'src/x.functional.test.ts'), null)
+  assert.equal(projectOf('test-kit', 'src/x.policy.test.ts'), null)
+  assert.equal(projectOf('media-decoder', 'src/x.deep.test.ts'), null)
   assert.equal(projectOf('intake-server', 'src/batches/batches.test.ts'), 'unit')
   assert.equal(projectOf('intake-server', 'tests/db/table-ownership.policy.test.ts'), 'policy')
   assert.equal(projectOf('intake-server', 'src/header/routes.integration.test.ts'), 'integration')

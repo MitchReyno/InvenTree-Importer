@@ -335,6 +335,17 @@ function mappingUnderNewPaths(mapping, paths) {
   return moved
 }
 
+/** Mapping entries keyed by a moved file's new path, which would be read as rows of that file. */
+function newPathKeyErrors(mapping, paths) {
+  if (paths === null || mapping === null || typeof mapping !== 'object' || Array.isArray(mapping)) {
+    return []
+  }
+  const oldPathOf = new Map(Object.entries(paths).map(([from, to]) => [to, from]))
+  return Object.keys(mapping)
+    .filter((file) => oldPathOf.has(file) && !Object.hasOwn(paths, file))
+    .map((file) => `${file}: a mapping names a moved file by its old path, ${oldPathOf.get(file)}`)
+}
+
 function notCompared(errors, kind) {
   return {
     equal: false,
@@ -361,6 +372,10 @@ function compare(originalRows, afterRows, mapping = null, paths = null) {
   const beforeRows = originalRows.map(moved)
   const skippedWhole = [...suitesSkippedWhole(beforeRows), ...suitesSkippedWhole(afterRows)]
   const isCase = (row) => row.type === 'case'
+  const keyErrors = newPathKeyErrors(mapping, paths)
+  if (keyErrors.length > 0) {
+    return notCompared(keyErrors, 'mapping error')
+  }
   const cases = { before: beforeRows.filter(isCase), after: afterRows.filter(isCase) }
   const mappedCases = mapping
     ? applyMapping(cases.before, cases.after, mappingUnderNewPaths(mapping, paths))

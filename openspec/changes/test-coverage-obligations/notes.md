@@ -144,6 +144,20 @@ None yet.
   - The rename: nothing else names the file (searched for `validation-issues.contract`). The case lists are still equal under the updated map.
   - Nothing new found.
 
+- **2026-12-17T16:12+11:00, review round 2 (GPT-6.2 Sol, `1ca5119d6`).** The round 1 fixes were confirmed: both build routes read the decoder's ignore file, and the collision rule holds.
+  - Blocking, fixed: `validation-left-out.contract.test.ts` asserts on `validate` and `validationIssues` from `index.ts` and uses `validation-schemas.ts` only to set up the case, so it is now `index.validation-left-out.contract.test.ts`.
+  - This is the second round to find a test named for the wrong subject. The shared rule is the first placement rule: a test with one subject is named for that module. Instead of fixing one more file, every moved test was listed with the source modules it imports at run time and compared with its name. The tests whose name matches no sibling module were each read: `agent-sessions`, `contracts`, `forward-fields`, `validation-equivalence.deep`, `testing/testing-builders` and `owned-cleanup` assert on several modules and keep their own names under the second rule; `client-policy-generation` tests a script and is registered. No other file needed a rename. The rule needs judgment about which import is the subject, so the tooling does not check it; task 2's checker reads the name of the test beside a file.
+  - Non-blocking, fixed: with both `--mapping` and `--paths`, a mapping keyed by a moved file's new path could claim the moved row. The comparator now refuses that key and names the old path.
+  - Non-blocking, fixed: the unit project globs and the suffix rule disagreed on `.functional.serial.test.ts` outside the intake server. The list of named suffixes is now in `test-kind.cjs` and the globs read it, so such a file is in no project.
+  - Non-blocking, fixed: the image test now finds every tracked Dockerfile, and pins which ones copy source with tests beside it.
+
+- **2026-12-17T16:12+11:00, impact check and adversarial pass on the round 2 fixes (by the author).**
+  - Readers of the unit globs: the three `vitest.config.ts` files, the collection check, the static check's collectors and the speed report. The case lists were recorded again with the new globs and are equal for all three packages; the collection check passes.
+  - Siblings: the ESLint file list and the `lint:tests` script keep their own glob, which treats a `.functional.serial` file as a unit file. That is the stricter reading and no such file exists, so they were left.
+  - The new-path key rule: tried a drop entry keyed by the new path (refused), the same entry keyed by the old path (applied), and a swap of two paths, where each key is also an old path and is read as one.
+  - The Dockerfile discovery: six tracked Dockerfiles; two copy a package's `src` that holds tests, and the test pins those two, so a third fails it until its ignore file is added.
+  - Nothing new found.
+
 ## Open items
 
 - The drafted core-flow list in the design is for the owner to edit before task 5.

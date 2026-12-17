@@ -7,6 +7,8 @@
 const { join, matchesGlob } = require('node:path')
 const { pathToFileURL } = require('node:url')
 
+const { NAMED_SUFFIXES } = require('./test-kind.cjs')
+
 const RUNNER = join(__dirname, 'vitest-runner.mjs')
 const PLACEMENT_GUARD = join(__dirname, 'vitest-guard.mjs')
 const INVENTORY_REPORTER = join(__dirname, 'vitest-inventory-reporter.mjs')
@@ -34,11 +36,10 @@ function suffixed(...suffixes) {
   )
 }
 
-// Every suffix that names a kind outside the intake server. A unit file names none of them, so a
-// file whose kind its package lacks is in no project, and the placement check reports it.
-const NAMED_SUFFIXES = ['policy', 'contract', 'deep', 'integration', 'functional']
-
-/** A unit project's files: the test files that name no kind. */
+/**
+ * A unit project's files: the test files that name no kind. A file whose kind its package lacks is
+ * then in no project, and the placement check reports it.
+ */
 function plain() {
   const named = NAMED_SUFFIXES.map((suffix) => `*.${suffix}`).join('|')
   return ['src', 'tests'].map((root) => `${root}/**/!(${named}).test.ts`)

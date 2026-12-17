@@ -390,6 +390,17 @@ test('a mapping may declare a case added to a moved file, by the old path', () =
   assert.equal(result.equal, true, result.summary)
 })
 
+test('a mapping that names a moved file by its new path is refused', () => {
+  // Keyed by the new path, a drop entry would claim the moved row and hide the lost case.
+  const dropped = MOVED.filter((entry) => entry.names.at(-1) !== 'first')
+  const mapping = { [MOVED_FILE]: [{ from: ['owner', 'first'], to: null, reason: 'not needed' }] }
+  const result = compare(PLAIN, dropped, mapping, { [FILE]: MOVED_FILE })
+  assert.equal(result.equal, false)
+  assert.deepEqual(result.errors, [
+    `${MOVED_FILE}: a mapping names a moved file by its old path, ${FILE}`,
+  ])
+})
+
 test('a path map that names no file of the old list, or is not paths, is an error', () => {
   const absent = compare(PLAIN, MOVED, null, { 'tests/unit/local/absent.test.ts': MOVED_FILE })
   assert.equal(absent.equal, false)

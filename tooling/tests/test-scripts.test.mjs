@@ -16,9 +16,16 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 // One test file of each suffix a script could select or miss, beside source at two depths and in
 // an area of `tests`, and files that are not tests.
 const SUFFIX_FILES = ['src', 'src/a/deeper', 'tests/b'].flatMap((root) =>
-  ['x', 'x.policy', 'x.contract', 'x.deep', 'x.integration', 'x.functional'].map(
-    (name) => root + '/' + name + '.test.ts',
-  ),
+  // The serial suffix is the intake server's alone: no script of another package selects it.
+  [
+    'x',
+    'x.policy',
+    'x.contract',
+    'x.deep',
+    'x.integration',
+    'x.functional',
+    'x.functional.serial',
+  ].map((name) => root + '/' + name + '.test.ts'),
 )
 const NOT_TESTS = ['src/helper.ts', 'tests/support/global-setup.ts']
 

@@ -8,6 +8,9 @@ const { intakeKind } = require('./intake-kind.cjs')
 // for a behaviour, so its kinds come from `intakeKind`.
 const SUFFIX_KINDS = ['functional', 'integration', 'policy', 'contract']
 
+// Every suffix that names a kind or a tier outside the intake server. A unit file names none.
+const NAMED_SUFFIXES = [...SUFFIX_KINDS, 'deep', 'serial']
+
 // Directory names the retired layouts used. A test under `tests/` sits in an area, not in one of these.
 const RETIRED_DIRECTORIES = new Set([
   'unit',
@@ -50,4 +53,4 @@ function isPlaced(file) {
   )
 }
 
-module.exports = { RETIRED_DIRECTORIES, isPlaced, suffixKind, testKind }
+module.exports = { NAMED_SUFFIXES, RETIRED_DIRECTORIES, isPlaced, suffixKind, testKind }

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import test from 'node:test'
@@ -6,10 +7,14 @@ import test from 'node:test'
 // An image that copies a package's `src` leaves out the tests that sit beside that source.
 
 const root = resolve(import.meta.dirname, '../..')
-const DOCKERFILES = [
-  'tooling/deployment/images/app.Dockerfile',
-  'intake-server/media-image/Dockerfile',
-]
+
+/** Every tracked Dockerfile, so a new image is held to the rule without being listed here. */
+const DOCKERFILES = execFileSync('git', ['ls-files', '--', '*Dockerfile'], {
+  cwd: root,
+  encoding: 'utf8',
+})
+  .split('\n')
+  .filter(Boolean)
 
 function holdsTests(directory) {
   return readdirSync(join(root, directory), { recursive: true }).some((file) =>
@@ -21,19 +26,30 @@ function holdsTests(directory) {
 function copiedSources(dockerfile) {
   const sources = readFileSync(join(root, dockerfile), 'utf8')
     .split('\n')
-    .map((line) => line.match(/^COPY (?!--from)(\S+\/src) /)?.[1])
-    .filter(Boolean)
-  return [...new Set(sources)]
+    .filter((line) => /^COPY\s/.test(line) && !/\s--from=/.test(line))
+    .flatMap((line) => line.split(/\s+/).slice(1, -1))
+    .filter((source) => /^[\w-]+\/src\/?$/.test(source))
+    .map((source) => source.replace(/\/$/, ''))
+  return [...new Set(sources)].filter(
+    (source) => existsSync(join(root, source)) && holdsTests(source),
+  )
 }
 
-for (const dockerfile of DOCKERFILES) {
+const withSources = DOCKERFILES.filter((dockerfile) => copiedSources(dockerfile).length > 0)
+
+test('the images that copy source with tests beside it are the app and the decoder', () => {
+  assert.deepEqual(withSources.sort(), [
+    'intake-server/media-image/Dockerfile',
+    'tooling/deployment/images/app.Dockerfile',
+  ])
+})
+
+for (const dockerfile of withSources) {
   test(`${dockerfile} leaves out the tests beside the source it copies`, () => {
-    const withTests = copiedSources(dockerfile).filter(holdsTests)
-    assert.notDeepEqual(withTests, [], 'the Dockerfile copies no source that holds tests')
     const ignoreFile = `${dockerfile}.dockerignore`
     assert.ok(existsSync(join(root, ignoreFile)), `${ignoreFile} is missing`)
     const lines = readFileSync(join(root, ignoreFile), 'utf8').split('\n')
-    for (const source of withTests) {
+    for (const source of copiedSources(dockerfile)) {
       const excluded = lines.lastIndexOf(`${source}/**/*.test.ts`)
       assert.notEqual(excluded, -1, `${ignoreFile} does not exclude ${source}/**/*.test.ts`)
       // A later pattern wins, so the exclusion comes after the line that lets the source in.
