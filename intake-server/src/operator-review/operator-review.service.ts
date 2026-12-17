@@ -27,7 +27,7 @@ import {
   type StructuralOutcome,
 } from '#/capture/operator-commands.service.ts'
 import type { ManualConfig } from '#/review/authority.service.ts'
-import { materializeWithMedia } from '#/review/media-material.service.ts'
+import { materializeWithMedia } from '#/review/media/media-material.service.ts'
 import { unresolvedWarnings, WARNING_CODES, type ReviewWarningCode } from '#/review/model.ts'
 import { operatorImpact, pendingPreparations, type PendingPreparation } from './impact.service.ts'
 import { operatorReview, sourceHistory } from './projection.service.ts'

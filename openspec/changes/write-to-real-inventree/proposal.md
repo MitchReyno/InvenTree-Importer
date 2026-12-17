@@ -30,15 +30,15 @@ This change delivers [BI-042](../../../docs/PLANNED_FUNCTIONALITY.md#bi-042--wri
 
 Every layer refuses a real server today:
 
-| Layer | Refusal | Evidence |
-| --- | --- | --- |
-| Transport | A mutation needs an `owned-disposable` profile, a nonempty protected set and a literal `127.0.0.1` or `[::1]` HTTP origin, else `mutation_target_refused`. | `intake-server/src/inventory/transport.ts` `requireOwnedMutationTarget`; spec `inventory-target-protection` "Target writes only to owned disposable loopback targets" |
-| Apply runner | Any other profile is refused with `owned_fake_manual_runner_required`. | `intake-server/src/review/runner-config.ts`; `runner-main.ts` |
-| Database | `executor_deployment.capability` admits only `owned-fake-*`. `target.profile` admits only `protected-read-only` and `owned-disposable`. Migration `0065` refuses any deployment origin that isn't `http://127.0.0.1[:port]`. | `intake-server/migrations/0001_foundation.sql`, `0053_stage_effects.sql`, `0065_effects_cutover.sql` |
-| Executor authority | `checkDeployment` and the source readers require an `owned-disposable` target. | `intake-server/src/execution/authority.service.ts`, `source.service.ts`, `effects/effects-source.service.ts` |
-| Launcher | A writable local or external target fails with `inventree_writes_not_supported`, and only the mock starts an apply runner. | `tooling/dev/settings.cjs`, `tooling/dev/stack.cjs`; spec "Target development profiles" |
-| Provisioning | Only the test fixture `intake-server/tests/support/manual.ts` creates a deployment row, gate and activation; `pnpm dev` uses it for the fake. No operator command provisions a writable deployment. | `intake-server/src/dev/setup.ts`; `operations/deployment-provision.service.ts` creates none |
-| Readiness | Reports the literal `apply: separately-supervised-owned-fake-only`. | `contracts/src/live.ts`; `operations/readiness.ts` |
+| Layer              | Refusal                                                                                                                                                                                                                      | Evidence                                                                                                                                                              |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Transport          | A mutation needs an `owned-disposable` profile, a nonempty protected set and a literal `127.0.0.1` or `[::1]` HTTP origin, else `mutation_target_refused`.                                                                   | `intake-server/src/inventory/transport.ts` `requireOwnedMutationTarget`; spec `inventory-target-protection` "Target writes only to owned disposable loopback targets" |
+| Apply runner       | Any other profile is refused with `owned_fake_manual_runner_required`.                                                                                                                                                       | `intake-server/src/review/runner/runner-config.ts`; `runner-main.ts`                                                                                                  |
+| Database           | `executor_deployment.capability` admits only `owned-fake-*`. `target.profile` admits only `protected-read-only` and `owned-disposable`. Migration `0065` refuses any deployment origin that isn't `http://127.0.0.1[:port]`. | `intake-server/migrations/0001_foundation.sql`, `0053_stage_effects.sql`, `0065_effects_cutover.sql`                                                                  |
+| Executor authority | `checkDeployment` and the source readers require an `owned-disposable` target.                                                                                                                                               | `intake-server/src/execution/authority.service.ts`, `source.service.ts`, `effects/effects-source.service.ts`                                                          |
+| Launcher           | A writable local or external target fails with `inventree_writes_not_supported`, and only the mock starts an apply runner.                                                                                                   | `tooling/dev/settings.cjs`, `tooling/dev/stack.cjs`; spec "Target development profiles"                                                                               |
+| Provisioning       | Only the test fixture `intake-server/tests/support/manual.ts` creates a deployment row, gate and activation; `pnpm dev` uses it for the fake. No operator command provisions a writable deployment.                          | `intake-server/src/dev/setup.ts`; `operations/deployment-provision.service.ts` creates none                                                                           |
+| Readiness          | Reports the literal `apply: separately-supervised-owned-fake-only`.                                                                                                                                                          | `contracts/src/live.ts`; `operations/readiness.ts`                                                                                                                    |
 
 The executor's confirmation also depends on behaviour only the fake has:
 
@@ -62,9 +62,10 @@ A lost create stays uncertain and is never replayed or matched by payload. See `
 In scope:
 
 - A writable target class beside the owned fake:
+
   - the repository's local development InvenTree (`http://127.0.0.1:4320`);
   - an explicitly designated external HTTPS server.
-  
+
   Each gets its own deployment, activation and writer credential.
 - An operator provisioning command that:
   - reads the server's API version and the writer token's roles;
@@ -89,12 +90,13 @@ The first live write to an external server is an operation, not a task in this c
 Non-goals:
 
 - The record details BI-043 adds:
+
   - stock batch, tags, packaging, status, notes and price;
   - category and template creation;
   - provenance and the import archive;
   - datasheet mirroring;
   - existing-Part changes.
-  
+
   The `/4` stock create keeps the `/3` fields.
 - Purchase orders (BI-005) and descriptions (BI-015).
 - Writing through the Python CLI, or merging the CLI's claim registry with the app's history. The two tools' keys stay in separate namespaces (`invimport:` and `bi1:`); see Open decisions.
@@ -112,12 +114,12 @@ The repository already holds three relevant pieces:
 - the bounded single-send transport (`inventory/transport.ts`);
 - the Python CLI's real-server write code, built on the PyPI `inventree` client 0.13.5 (`backend/pyproject.toml`, `uv.lock`) with route overrides for API 530.
 
-| Option and relevant version | Goal fit and strengths | Limitations, risks and total adoption cost | Primary evidence and date checked | Unknowns / proof of fit |
-| --- | --- | --- | --- | --- |
-| Extend the app's TypeScript executor and transport | Keeps one approval and one journal. Recovery stays in the app's UI. Reuses the gate, intent-before-send and the cutover. Each request is an explicit, reviewed endpoint. | Real-server behaviour must be modelled and qualified per endpoint, and the fake updated to match. | `intake-server/src/execution/ARCHITECTURE.md`; `inventory/transport.ts`; Mitch's decision 2026-12-11 | Barcode scan/link shapes and tags handling on 1.5.0; task 1 checks them on the local stack |
-| Hand the approved plan to the Python durable `import-run` | Its real-server writes exist, with a SQLite journal, claims and barcode attribution. | Two journals and claim stores to reconcile. Recovery would cross languages and leave the app's UI. The plan would need translating into the CLI's schema. The investigation also suspects defects in the CLI against API 530 (dotted attachment `model_type`, read-only `received` on order lines). Mitch rejected this option. | `docs/import-run.md`; `backend/src/invimport/execution/` | Not pursued |
-| Generate a TypeScript client from `docs/InvenTree API.yaml` (drf-spectacular schema; InvenTree documents client generation) | Typed request and response shapes. | The yaml is known to be wrong on points the executor relies on (barcode link status, optional `tags`). A generated client hides the request policy and doesn't send exactly once. It would add a generator to the toolchain for about a dozen fixed endpoints. | <https://docs.inventree.org/en/latest/api/schema/> (2026-12-11) | Rejected: the transport needs fixed paths and single sends, not a general client |
-| Maintained npm InvenTree client | None found. The search returned only UI packages, a read-only MCP server and a 2022 stub (`@inventree/common` 1.0.2). | – | <https://registry.npmjs.org/-/v1/search?text=inventree> (2026-12-11) | – |
+| Option and relevant version                                                                                                 | Goal fit and strengths                                                                                                                                                   | Limitations, risks and total adoption cost                                                                                                                                                                                                                                                                                      | Primary evidence and date checked                                                                    | Unknowns / proof of fit                                                                    |
+| --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| Extend the app's TypeScript executor and transport                                                                          | Keeps one approval and one journal. Recovery stays in the app's UI. Reuses the gate, intent-before-send and the cutover. Each request is an explicit, reviewed endpoint. | Real-server behaviour must be modelled and qualified per endpoint, and the fake updated to match.                                                                                                                                                                                                                               | `intake-server/src/execution/ARCHITECTURE.md`; `inventory/transport.ts`; Mitch's decision 2026-12-11 | Barcode scan/link shapes and tags handling on 1.5.0; task 1 checks them on the local stack |
+| Hand the approved plan to the Python durable `import-run`                                                                   | Its real-server writes exist, with a SQLite journal, claims and barcode attribution.                                                                                     | Two journals and claim stores to reconcile. Recovery would cross languages and leave the app's UI. The plan would need translating into the CLI's schema. The investigation also suspects defects in the CLI against API 530 (dotted attachment `model_type`, read-only `received` on order lines). Mitch rejected this option. | `docs/import-run.md`; `backend/src/invimport/execution/`                                             | Not pursued                                                                                |
+| Generate a TypeScript client from `docs/InvenTree API.yaml` (drf-spectacular schema; InvenTree documents client generation) | Typed request and response shapes.                                                                                                                                       | The yaml is known to be wrong on points the executor relies on (barcode link status, optional `tags`). A generated client hides the request policy and doesn't send exactly once. It would add a generator to the toolchain for about a dozen fixed endpoints.                                                                  | <https://docs.inventree.org/en/latest/api/schema/> (2026-12-11)                                      | Rejected: the transport needs fixed paths and single sends, not a general client           |
+| Maintained npm InvenTree client                                                                                             | None found. The search returned only UI packages, a read-only MCP server and a 2022 stub (`@inventree/common` 1.0.2).                                                    | –                                                                                                                                                                                                                                                                                                                               | <https://registry.npmjs.org/-/v1/search?text=inventree> (2026-12-11)                                 | –                                                                                          |
 
 **Recommendation:** extend the existing executor and transport. The exactly-once policy, intent journal, protected-target rule and barcode attribution are custom policy that no client owns. The fixed-path transport is already how the app talks to InvenTree. No new runtime dependency is added. The CLI's barcode flow is reused as design evidence, not as code.
 
@@ -173,10 +175,11 @@ None.
 - **Prerequisites:**
   - BI-022 (`agent-stage-inputs-outputs`) PR-G2c must activate `owned-fake-effects/3` and run its cutover. `/4` extends `/3`, and the `/3`→`/4` cutover generalises that code.
   - BI-022's pending deltas modify three requirements this change also modifies:
+
     - "Apply supported capability scope";
     - "Target semantic read allowlist";
     - "Target effect capability gating".
-    
+
     This change's deltas start from BI-022's text, and its sync must follow BI-022's archive.
   - BI-033 (`provision-grants-once`), if merged first, must classify the new tables and roles.
 - **Live evidence:**

@@ -9,7 +9,7 @@ import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
 import type { ManualPreviewDto, ManualRunDto } from '@invimport/contracts'
 import { canonical } from '@invimport/contracts/json'
 import { manualFixture } from '#test/support/manual.ts'
-import { executeManualDispatch } from '#/review/runner.service.ts'
+import { executeManualDispatch } from './runner/runner.service.ts'
 
 useSystemClock()
 

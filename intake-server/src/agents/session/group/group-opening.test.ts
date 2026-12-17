@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { test, describe } from 'vitest'
 import type { SessionBriefDto } from '@invimport/contracts'
-import { groupBrief } from '#/agents/session/group-opening.ts'
+import { groupBrief } from './group-opening.ts'
 import {
   briefPages,
   BRIEF_OPENING_MAX_BYTES,

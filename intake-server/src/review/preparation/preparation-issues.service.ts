@@ -10,8 +10,8 @@ import { canonicalRecord, strictJson } from '@invimport/contracts/json'
 import { verifyBytes } from '#/db/authority.ts'
 import { fail, type CaptureBinding } from '#/capture/model.ts'
 import { transaction } from '#/db/database.ts'
-import { redactRuns } from './run-access.service.ts'
-import { issue } from './model.ts'
+import { redactRuns } from '#/review/run-access.service.ts'
+import { issue } from '#/review/model.ts'
 import { insertIssuePage, selectIssuePage } from './preparation-issues.repository.ts'
 
 type Groups = Extract<PreparationIssuePageDto, { kind: 'groups' }>['groups']

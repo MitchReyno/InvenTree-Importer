@@ -119,7 +119,7 @@ import {
   sessionInboxItem,
 } from './inbox.service.ts'
 import { turnInboxWithheld } from '#/agents/vm-drain.service.ts'
-import { memberWork } from '#/agents/session/group-turn.service.ts'
+import { memberWork } from '#/agents/session/group/group-turn.service.ts'
 import {
   deliveryLineages,
   groupPendingInbox,

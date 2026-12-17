@@ -11,7 +11,7 @@ import {
   turnError as turnResult,
   type TurnEndFacts,
   type TurnFailureSource,
-} from '#/agents/session/turn-error.ts'
+} from './turn-error.ts'
 import { executedTuples, runs, deferred } from '@invimport/test-kit'
 
 useSystemClock()

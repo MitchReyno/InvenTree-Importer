@@ -1,7 +1,7 @@
 import { NativeSessionError } from '#/agents/failures/failure-model.ts'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
-import { AgentChild, record } from '#/agents/child.ts'
+import { AgentChild, record } from '#/agents/child/child.ts'
 
 /**
  * The CLI's start and MCP connect. Starts are serialized per agent VM, so one slow start delays no

@@ -11,7 +11,7 @@ import {
   activateEffectsDeployment,
   effectsRunnerConfigNames,
 } from '#/operations/effects-activation.service.ts'
-import { readRunnerConfig } from '#/review/runner-config.ts'
+import { readRunnerConfig } from '#/review/runner/runner-config.ts'
 import { parseDevState, readDevState, type FakeDevState } from './state.ts'
 
 /**

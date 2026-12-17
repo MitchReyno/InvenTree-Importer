@@ -9,7 +9,7 @@ Session turns start the provider CLI in only two places:
 - `runClaudeSession` (`session/session-adapters.ts:189`);
 - the Codex adapter (`:420`).
 
-Both go through `AgentChild` (`agents/child.ts`) with line framing. Probes and logins (`claude.ts`, `codex.ts`, the model-catalog readers, `codex-login.ts`) also use `AgentChild`, and this change leaves them alone.
+Both go through `AgentChild` (`agents/child/child.ts`) with line framing. Probes and logins (`claude.ts`, `codex.ts`, the model-catalog readers, `codex-login.ts`) also use `AgentChild`, and this change leaves them alone.
 
 In `AgentChild.receive`, stdout is handled in this order:
 

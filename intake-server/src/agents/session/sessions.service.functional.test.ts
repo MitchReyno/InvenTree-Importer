@@ -21,7 +21,7 @@ import {
   type SessionDriver,
 } from '#/agents/session/session-runner.service.ts'
 import { runClaudeSession } from '#/agents/session/session-adapters.ts'
-import { TurnEnding } from '#/agents/session/turn-error.ts'
+import { TurnEnding } from './turn/turn-error.ts'
 import { agentEnvironment } from '#/agents/environment.ts'
 import { holdItemWrite, loggedBlocking } from '#test/support/held-write.ts'
 

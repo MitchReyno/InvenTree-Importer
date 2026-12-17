@@ -13,8 +13,8 @@ import {
   type ChildEvent,
   type ChildLifecycle,
   type ChildLimits,
-} from '#/agents/child-lifecycle.ts'
-import { NativeSessionError } from './failures/failure-model.ts'
+} from './child-lifecycle.ts'
+import { NativeSessionError } from '#/agents/failures/failure-model.ts'
 import { executedTuples, runs } from '@invimport/test-kit'
 
 useSystemClock()

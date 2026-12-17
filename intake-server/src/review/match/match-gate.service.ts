@@ -26,13 +26,13 @@ import {
   type ValidationSearch,
   type ValidationStanding,
 } from '#/processing/match/validation.service.ts'
-import { issue, type ManualMaterial } from './model.ts'
-import { resolvedTarget } from './resolved-target.ts'
+import { issue, type ManualMaterial } from '#/review/model.ts'
+import { resolvedTarget } from '#/review/resolved-target.ts'
 import type { PartBinding } from '#/execution/effects/effects-plan.ts'
 import { decidedTarget } from '#/processing/match/outcome.ts'
 import { targetAgrees } from '@invimport/contracts'
-import { redactRuns } from './run-access.service.ts'
-import type { ConfirmedFillReader, StageFacts } from './stage-plan.service.ts'
+import { redactRuns } from '#/review/run-access.service.ts'
+import type { ConfirmedFillReader, StageFacts } from '#/review/stage-plan.service.ts'
 import { matchReadDigest, type MatchReadReceipt } from './match-receipts.service.ts'
 import {
   insertListReadIntent,
@@ -41,7 +41,7 @@ import {
   insertMatchValidation,
   selectMatchValidations,
 } from './match-validations.repository.ts'
-import type { ManualConfig } from './authority.service.ts'
+import type { ManualConfig } from '#/review/authority.service.ts'
 
 /** What preparation and approval need to apply Match's gate: absent in a manual-only setup. */
 export interface MatchGateDeps {

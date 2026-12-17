@@ -10,7 +10,7 @@ import {
 } from '@invimport/contracts'
 import { captureService } from '#/capture/capture.service.ts'
 import { editMedia } from '#/media/edit.service.ts'
-import { materializeWithMedia } from '#/review/media-material.service.ts'
+import { materializeWithMedia } from '#/review/media/media-material.service.ts'
 import { mediaScopeFixture } from '#test/support/media-input-scopes.ts'
 
 useSystemClock()

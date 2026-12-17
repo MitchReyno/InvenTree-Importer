@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { performance } from 'node:perf_hooks'
-import { AgentChild, TOOL_SESSION_LIMITS } from '#/agents/child.ts'
+import { AgentChild, TOOL_SESSION_LIMITS } from './child.ts'
 
 useSystemClock()
 

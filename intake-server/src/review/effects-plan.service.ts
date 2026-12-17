@@ -38,7 +38,7 @@ import {
   retainedEvidence,
   mediaManifestDigest,
   selectedAttachments,
-} from './media-plan.ts'
+} from './media/media-plan.ts'
 import type { ManualMaterial } from './model.ts'
 import { EMPTY_STAGE_SCOPE, type StageScope } from './stage-plan.service.ts'
 import { stageEffects } from '#/execution/effects/stage-effects-scope.ts'

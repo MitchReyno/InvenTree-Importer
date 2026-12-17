@@ -18,7 +18,7 @@ import {
   publishValidations,
   requireMatchValidations,
   runValidations,
-} from '#/review/match-gate.service.ts'
+} from './match-gate.service.ts'
 import { inventoryFake } from '#test/fixtures/inventory-fake.ts'
 import { formedBatch, settleMatch, type Fixture } from '#test/support/lot-pipeline.ts'
 import { running } from '#test/support/stage-sessions.ts'

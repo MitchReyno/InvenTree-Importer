@@ -24,7 +24,7 @@
     "src/operations/main.ts",
     "src/operations/migrate-main.ts",
     "src/operations/retained-apply-main.ts",
-    "src/review/runner-main.ts"
+    "src/review/runner/runner-main.ts"
   ],
   "testEntryPoints": [
     "tests/fixtures/capture-browser.ts",
@@ -56,7 +56,7 @@
     }
   ],
   "legacyTimers": [
-    "src/agents/child.ts",
+    "src/agents/child/child.ts",
     "src/agents/credentials/credential-cleanup.service.ts",
     "src/agents/credentials/credential-command-channel.ts",
     "src/agents/credentials/credential-receipt.service.ts",
@@ -112,10 +112,10 @@
     "src/research/broker.ts",
     "src/research/child-transport.ts",
     "src/research/source-fetch.ts",
-    "src/review/match-gate.service.ts",
+    "src/review/match/match-gate.service.ts",
     "src/review/part-attachments.service.ts",
     "src/review/prepare-selection.service.ts",
-    "src/review/runner-main.ts"
+    "src/review/runner/runner-main.ts"
   ],
   "realTimeTimers": [],
   "socketTimeouts": [

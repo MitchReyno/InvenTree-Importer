@@ -13,7 +13,7 @@ import {
 import { fail } from '#/capture/model.ts'
 import type { ManualMaterial } from './model.ts'
 import { issue } from './model.ts'
-import { retainedEvidence } from './media-plan.ts'
+import { retainedEvidence } from './media/media-plan.ts'
 import type { PartBinding, EffectsPlan } from '#/execution/effects/effects-plan.ts'
 import { logicalEffectKey } from '#/execution/effects/effects-plan.ts'
 import {

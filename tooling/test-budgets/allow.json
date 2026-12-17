@@ -4,7 +4,7 @@
     "issue": 643
   },
   {
-    "file": "intake-server/src/agents/child-lifecycle.test.ts",
+    "file": "intake-server/src/agents/child/child-lifecycle.test.ts",
     "issue": 643
   },
   {

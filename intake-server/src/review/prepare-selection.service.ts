@@ -21,7 +21,7 @@ import {
   insertPrepareCommand,
   insertPrepareOutcome,
   selectPrepareOutcome,
-} from './preparations.repository.ts'
+} from './preparation/preparations.repository.ts'
 import { insertReadIntent, insertReadResult } from './target-reads.repository.ts'
 import { partIdentitySatisfies } from '#/inventory/part-identity.ts'
 import { supportedEffectsPreview, partAttachmentsPreview } from './effects-preview.ts'
@@ -35,9 +35,9 @@ import { knownPartBindings, knownRecordBindings, supportedPlan } from './effects
 import { partSpecReferences } from '#/capture/part-spec.ts'
 import type { InventoryModelDto, InventoryMappingDto } from '@invimport/contracts'
 import { redactRuns } from './run-access.service.ts'
-import { blockedPreparation } from './preparation-issues.service.ts'
+import { blockedPreparation } from './preparation/preparation-issues.service.ts'
 import { retainedPreparation } from './runs.service.ts'
-import { matchValidationDigest } from './match-receipts.service.ts'
+import { matchValidationDigest } from './match/match-receipts.service.ts'
 import { randomUUID } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
 import {
@@ -53,9 +53,9 @@ import { idempotent, appendEvent, sha256, verifyBytes } from '#/db/authority.ts'
 import { fail } from '#/capture/model.ts'
 import type { CaptureRead } from '#/capture/routes.ts'
 import { encodeExecutablePlan, type ExecutablePlan } from '#/execution/media-plan.ts'
-import { mediaPreview } from './media-preview.ts'
-import { retainPreparationMedia } from './media-preparation.service.ts'
-import { preparedPlan } from './media-plan.ts'
+import { mediaPreview } from './media/media-preview.ts'
+import { retainPreparationMedia } from './media/media-preparation.service.ts'
+import { preparedPlan } from './media/media-plan.ts'
 import { issue, type ManualMaterial } from './model.ts'
 import {
   lockedCapture,
@@ -68,7 +68,7 @@ import {
   type DeploymentBinding,
   type ReviewBinding,
 } from './authority.service.ts'
-import { evidenceWithinBounds, materializeWithMedia } from './media-material.service.ts'
+import { evidenceWithinBounds, materializeWithMedia } from './media/media-material.service.ts'
 import {
   commandScope,
   normalizedScope,
@@ -81,7 +81,7 @@ import {
   publishValidations,
   runValidations,
   type MatchGateDeps,
-} from './match-gate.service.ts'
+} from './match/match-gate.service.ts'
 import type { ValidationStanding } from '#/processing/match/validation.service.ts'
 import { EMPTY_STAGE_SCOPE, datasheetSubjects, stageScope } from './stage-plan.service.ts'
 import { MAX_GAPS_FILLS } from '#/execution/effects/stage-effects-scope.ts'

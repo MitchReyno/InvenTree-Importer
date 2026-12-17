@@ -29,7 +29,7 @@ import {
   type PublicationFiles,
 } from '#/operations/effects-activation.service.ts'
 import { bindManualClaimLocation, requireVerifyOnlySwitched } from '#/review/cutover.service.ts'
-import { readRunnerConfig } from '#/review/runner-config.ts'
+import { readRunnerConfig } from '#/review/runner/runner-config.ts'
 import { manualFixture } from '#test/support/manual.ts'
 import { PACKAGE_ROOT } from '#test/support/paths.ts'
 import { approved, dispatch, prepared, recover, run, start } from '#test/support/effects-cutover.ts'

@@ -8,7 +8,7 @@ import {
   type ContinuationGates,
   type LotGate,
 } from '#/agents/session/continuation.service.ts'
-import type { GroupMember } from '#/agents/session/group-members.service.ts'
+import type { GroupMember } from './group/group-members.service.ts'
 
 useSystemClock()
 

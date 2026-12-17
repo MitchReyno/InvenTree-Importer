@@ -8,12 +8,12 @@ Planned; no delivery PR has started.
 
 Mitch decided on 2026-12-11 to split "Match with Examine" into four changes, so each is planned and reviewed on its own. This change holds the outcome levels part. See [`match-with-examine`'s notes](../match-with-examine/notes.md#changes-to-the-plan) for the whole split.
 
-| Task now | Task in `match-with-examine` before the split | Task here at the split |
-| --- | --- | --- |
-| 1. Level reads on the outcome and stock without a code | 8 | 1 |
-| 2. Validation and display for levels | 9 (validation and apply) | 2. Validation and apply for levels under an existing Part |
-| 3. Plan the level effects after BI-043 merges | None: added after round 2 | None (round 1 added a cutover task 3, removed in round 2) |
-| 4. Sync specs and archive | 11 (this change's share) | 3 |
+| Task now                                               | Task in `match-with-examine` before the split | Task here at the split                                    |
+| ------------------------------------------------------ | --------------------------------------------- | --------------------------------------------------------- |
+| 1. Level reads on the outcome and stock without a code | 8                                             | 1                                                         |
+| 2. Validation and display for levels                   | 9 (validation and apply)                      | 2. Validation and apply for levels under an existing Part |
+| 3. Plan the level effects after BI-043 merges          | None: added after round 2                     | None (round 1 added a cutover task 3, removed in round 2) |
+| 4. Sync specs and archive                              | 11 (this change's share)                      | 3                                                         |
 
 The table below, "Level effects become a planning task", records the numbering between the split and now as history.
 
@@ -24,12 +24,12 @@ The table below, "Level effects become a planning task", records the numbering b
 
 Claude decided on 2026-12-11 to stop designing the apply side against BI-042's and BI-043's unmerged plans, because rounds 1 and 2 both found the same class of problem there and patching each case wasn't converging (see Round 2 below). Mitch asked to keep all four features; the level effects stay in BI-049 as a planning task, not dropped.
 
-| Task now | Before | Change |
-| --- | --- | --- |
-| 1. Level reads on the outcome and stock without a code | 1 | Unchanged |
-| 2. Validation and display for levels | 2. Validation and apply for levels under an existing Part | Keeps pass 3's level findings; the `/6` plan, executor, recovery and `level_conflict` are removed; a level to be created shows as not created by this import |
-| 3. Plan the level effects after BI-043 merges | 3. Cutover to `/6` | The cutover task is removed; a planning task (PR-P) writes the addendum, deltas and delivery tasks against the merged code |
-| 4. Sync specs and archive | 4 | Now also waits on the tasks task 3 adds; no longer waits on BI-042's or BI-043's archive directly |
+| Task now                                               | Before                                                    | Change                                                                                                                                                       |
+| ------------------------------------------------------ | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1. Level reads on the outcome and stock without a code | 1                                                         | Unchanged                                                                                                                                                    |
+| 2. Validation and display for levels                   | 2. Validation and apply for levels under an existing Part | Keeps pass 3's level findings; the `/6` plan, executor, recovery and `level_conflict` are removed; a level to be created shows as not created by this import |
+| 3. Plan the level effects after BI-043 merges          | 3. Cutover to `/6`                                        | The cutover task is removed; a planning task (PR-P) writes the addendum, deltas and delivery tasks against the merged code                                   |
+| 4. Sync specs and archive                              | 4                                                         | Now also waits on the tasks task 3 adds; no longer waits on BI-042's or BI-043's archive directly                                                            |
 
 - Removed: the `apply-execution` delta ("Apply Match levels under an existing Part", "Match levels leave earlier plans as approved"), the `processing-match` requirement "Lots that disagree on a shared create are blocked", and the scenario "Two lots need the same supplier Part". The design's "What the addendum must cover" keeps their substance as inputs to task 3.
 - PR-A now waits only on BI-022 PR-G2c; PR-B (cutover) is gone; PR-P is the level effects plan.
@@ -61,7 +61,7 @@ The review covered all four changes; see [`match-with-examine`'s notes](../match
 
 **Pre-review impact check.** Line numbers are at 67a86064, before the fixes.
 
-- Search: `grep -rn "effects-plan/4\|\`/4\`"` over the four changes and the index → this change's `proposal.md:70`, `design.md:68,93,95,106,114`, `tasks.md:31,58,61,62,66,69`. All now say `/6`; the matches left are the dependency statements on BI-042's `/4`. `match-with-examine/notes.md` round-2 history keeps `/4` as history.
+- Search: `grep -rn "effects-plan/4\|\`/4\`"`over the four changes and the index → this change's`proposal.md:70`, `design.md:68,93,95,106,114`, `tasks.md:31,58,61,62,66,69`. All now say `/6`; the matches left are the dependency statements on BI-042's `/4`. `match-with-examine/notes.md`round-2 history keeps`/4\` as history.
 - Search: `grep -rn "bench-effects-plan/5\|inventree-effects/2"` over `openspec/changes` → `import-parity-with-cli/design.md` (D1, D8 rollout) and `write-to-real-inventree/design.md:187`, which names BI-043 for `/5`. That is why `/6` is the next free version.
 - Search: `grep -rn "mpnKey\|{part, mpn}\|{part, supplier, sku}"` over the four changes → only this change's `proposal.md`, `design.md` and `tasks.md`; all now use the walk and `mpnKey`. Siblings: `match-provisional-answers` reads the level facts (`ambiguous`, `unknown`) without re-reading, so the rule reaches it through the facts and needs no edit.
 - Search: `grep -rn "pass 3 SHALL also read\|existing Part, pass 3"` → only this change's spec, now scoped. `chosenPartValidation` (`processing/match/validation.ts`) is the unchanged chosen-Part path the new scenario names.
@@ -104,9 +104,9 @@ The review covered all four changes and found 8 blocking findings and two non-bl
 
 **Pre-review impact check.** Line numbers are at 4cf729fd, before the fixes.
 
-- Search: `git grep -n -e "five facts" -e "\`n/a\`" -e "or ambiguous"` over the four changes → this change's `design.md:35,41,55,72,110`, `spec.md:63`, `tasks.md:44,46`. Each now has six facts and the pinned pair. Search: `git grep -n -e ambiguous -e "not applicable"` → also `match-provisional-answers/design.md:37` and its `spec.md:75`, the only readers outside this change; both now refuse `unresolved` (see BI-050's notes).
+- Search: `git grep -n -e "five facts" -e "\`n/a\`" -e "or ambiguous"`over the four changes → this change's`design.md:35,41,55,72,110`, `spec.md:63`, `tasks.md:44,46`. Each now has six facts and the pinned pair. Search: `git grep -n -e ambiguous -e "not applicable"`→ also`match-provisional-answers/design.md:37`and its`spec.md:75`, the only readers outside this change; both now refuse `unresolved\` (see BI-050's notes).
 - Search in `intake-server/src`: `grep -rn "rowMatchesOperation\|kind: 'list_manufacturer_parts'\|kind: 'list_supplier_parts'"` → `inventory/match-reads.ts:354,433`, `processing/match/search.ts:179,193,260,452,462`. The check applies where the operation carries `part` (and `supplier` for supplier Parts): the new level walks and `partGaps`' one-row reads at `search.ts:452,462`, which now fail closed on an out-of-scope row. The key reads at `179,193,260` carry no `part` and are unchanged.
-- Search: `grep -rln "accountsForPlan\|'not_ticked'\|state === 'new'"` over `intake-server/src` and `frontend/src` → `review/preparation-tree.ts`, `review/manual.service.ts`, `frontend/src/changes/model.ts`, `components/changes/PreparationTreeView.tsx`, its test and `fixtures/ChangesProof.tsx`. `model.ts:26,49,61` (labels, groups, counts) must handle `not_created` as they handle `not_ticked`, now in the design and task 2; `accountsForPlan` needs no change since it checks only that writes are shown.
+- Search: `grep -rln "accountsForPlan\|'not_ticked'\|state === 'new'"` over `intake-server/src` and `frontend/src` → `review/preparation/preparation-tree.ts`, `review/manual.service.ts`, `frontend/src/changes/model.ts`, `components/changes/PreparationTreeView.tsx`, its test and `fixtures/ChangesProof.tsx`. `model.ts:26,49,61` (labels, groups, counts) must handle `not_created` as they handle `not_ticked`, now in the design and task 2; `accountsForPlan` needs no change since it checks only that writes are shown.
 - Search: `git grep -n -e "preparation tree" -e "preparation-tree"` → `design.md:64,72,129,130`, `proposal.md:81`, `spec.md:69,79`, `tasks.md:63,66`, and history in notes. Each now names the pinned projection or the `not_created` node.
 - Search: `git grep -n -e "PM-9" -e fold -e C4` → `design.md:94,98,150,152`, `proposal.md:87`, `tasks.md:8,11,26,35,79,87`, index `:147`. All ownership statements are now conditional; `proposal.md:87` and the index status line still hold.
 - Set and clear: the preparation pin reuses immutable `manual_match_validation` rows, set by pass 3 and never cleared; the outcome's pinned pair is set by `recordOutcome` and replaced only by a newer outcome; `processing_match_outcome` rows are immutable (migration `0050`), so the pinned revision stays readable.
@@ -124,7 +124,7 @@ The review covered all four changes and found 8 blocking findings and one non-bl
 **Pre-review impact check.** Line numbers are at 9058cb38, before the fixes.
 
 - Search: `git grep -n -e "company resolution" -e "only by name" -e "603-RC0603FR"` over the four changes → `design.md:30,186`, `proposal.md:34`, `specs/processing-match/spec.md:69,103`. `design.md:186` (deferred limit) now names task 1's decision; `spec.md:69,103`'s scenarios name Mouser by its key; `design.md:30` and `proposal.md:34` describe the keys and still hold.
-- Search: `git grep -n -e level_ambiguous -e "\`ambiguous\`"` → `design.md:54,57,69,75,129`, `tasks.md:66`, `match-provisional-answers/design.md:37`, `tasks.md:47`. `design.md:54,75` now carry the rule; `57,69,129` (what the fact carries) and `tasks.md:66` still hold; BI-050 already refuses a provisional answer on `ambiguous`, so the new block changes nothing there.
+- Search: `git grep -n -e level_ambiguous -e "\`ambiguous\`"`→`design.md:54,57,69,75,129`, `tasks.md:66`, `match-provisional-answers/design.md:37`, `tasks.md:47`. `design.md:54,75`now carry the rule;`57,69,129`(what the fact carries) and`tasks.md:66`still hold; BI-050 already refuses a provisional answer on`ambiguous\`, so the new block changes nothing there.
 - Search: `git grep -n -e "and their findings" -e "findings it" -e "retained findings"` → `design.md:78,156`, `specs/processing-match/spec.md:89,95`, `tasks.md:69,72`. Each now reads the tree's levels from the pin and the findings from the blocked command; `tasks.md:72` ("each level finding") still holds.
 - Search: `git grep -n -e "openspec:overlap" -e "overlap check"` over this change and the index → `tasks.md:35,87,98`. `35,87` now use the pairwise check for a fold; `98` (sync) keeps the full check.
 - Sibling call sites, in `intake-server/src`: `grep -n "blockedPreparation(" review/prepare-selection.service.ts` → the one blocked return; pass 3's other findings already reach it through `publishValidations`, so level findings take the same path, with no new surface.
@@ -136,7 +136,7 @@ The review covered all four changes and found 5 blocking findings and two non-bl
 
 - **Finding 2 (blocking): "Fillable gaps" required `create` for a supplier named only by name.** Verified: the spec's "Fillable gaps" asked for `create` whenever the lot names a supplier and SKU the Part lacks, while "Each level settles one company and one code" and its packet-H scenario require `unresolved` for a Mouser label with no confirmed supplier pk. Fixed: "Fillable gaps" now requires a company resolved by its InvenTree key, a code, and a complete read within the Part and that company that finds no row; a company named only by name leaves the level unresolved. The design's fact table row for `create` says the same.
 - **Finding 3 (blocking): PR-Z could archive before the folded level effects merged.** Verified: on the fold path PR-P only records the BI-043 dependency, and PR-Z's row asked only for the other BI-049 bundles and BI-022's archive, while the task map (task 4) and the index (BI-049's prerequisites) require the level effects merged. Fixed: PR-Z's prerequisites now name, for a new version, the delivery PRs PR-P adds, and for a fold, the BI-043 delivery PRs PR-P names.
-- **Non-blocking: the uncoded-stock reread's transport failure.** The read journal turns any unavailable read into a blocking `unavailable` finding (`review/match-gate.service.ts`, `anyUnavailable`), which would contradict the design's `unknown → unknown` rule. Added to task 2 as a requirement with a named PG regression in `tests/processing/match-validation.integration.test.ts`, kept apart from a failed required level read and keeping the failure receipt.
+- **Non-blocking: the uncoded-stock reread's transport failure.** The read journal turns any unavailable read into a blocking `unavailable` finding (`review/match/match-gate.service.ts`, `anyUnavailable`), which would contradict the design's `unknown → unknown` rule. Added to task 2 as a requirement with a named PG regression in `tests/processing/match-validation.integration.test.ts`, kept apart from a failed required level read and keeping the failure receipt.
 
 **Pre-review impact check.** Line numbers are at 92200ab2, before the fixes.
 

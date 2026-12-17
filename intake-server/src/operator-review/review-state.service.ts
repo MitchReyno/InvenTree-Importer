@@ -3,7 +3,7 @@ import { batchReviews } from '#/review/reads.service.ts'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { verifyBytes } from '#/db/authority.ts'
 import type { ManualConfig } from '#/review/authority.service.ts'
-import { materializeWithMedia } from '#/review/media-material.service.ts'
+import { materializeWithMedia } from '#/review/media/media-material.service.ts'
 import type { ManualMaterial, SubjectDependency } from '#/review/model.ts'
 import type { CaptureReviewContext } from '#/capture/review-context.service.ts'
 

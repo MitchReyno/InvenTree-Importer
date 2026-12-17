@@ -1,5 +1,5 @@
 import { clock } from '#/time/clock.ts'
-import { NativeSessionError } from './failures/failure-model.ts'
+import { NativeSessionError } from '#/agents/failures/failure-model.ts'
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 // `close()` waits on this binding, imported at load, so a test that mocks the global `setTimeout`
 // does not hold up the reap.
@@ -16,7 +16,7 @@ import {
   type ChildLifecycle,
   type ChildLimits,
 } from './child-lifecycle.ts'
-import type { ChildOutputTap } from './raw-output/raw-output.ts'
+import type { ChildOutputTap } from '#/agents/raw-output/raw-output.ts'
 
 export type { ChildLimits } from './child-lifecycle.ts'
 
