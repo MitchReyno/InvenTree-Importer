@@ -23,12 +23,14 @@ import {
 import { canonicalRecord } from '@invimport/contracts/json'
 import type { CaptureBinding } from '#/capture/model.ts'
 import { transaction } from '#/db/database.ts'
+import type { Statements } from '#/db/statements.ts'
 import { fail } from '#/processing/model.ts'
 import {
   deletePrunedReceipts,
   insertSaveReceipt,
   insertSettings,
   lockSettingsRevision,
+  selectSettingsRevision,
   selectReceiptState,
   selectSaveReceipt,
   selectSettings,
@@ -52,9 +54,21 @@ function providerOff(provider: AgentProviderId): AgentProviderSettingsDto {
 }
 
 /** What an actor with no saved settings reads: both providers off and every step on Default. */
+/** The revision a scope reports before its first save. */
+const UNSAVED_REVISION = '0'
+
+/** The scope's settings revision without the settings, as a settings read would report it. */
+export async function agentSettingsRevision(
+  db: Statements,
+  binding: Pick<CaptureBinding, 'actorId' | 'targetId' | 'targetContextId'>,
+): Promise<string> {
+  const saved = await selectSettingsRevision(db, binding)
+  return saved.rows[0]?.revision ?? UNSAVED_REVISION
+}
+
 export function unsavedAgentSettings(): AgentSettingsDto {
   return {
-    revision: '0',
+    revision: UNSAVED_REVISION,
     providers: { claude: providerOff('claude'), codex: providerOff('codex') },
     default_provider: null,
     stage_selections: {},

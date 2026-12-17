@@ -107,6 +107,21 @@ test('protocol /3 hints carry topics and progress counts, and ready binds each s
     assert.throws(() => validate('LiveFrame', invalid))
 })
 
+test('an agent_settings frame carries its revision and nothing else', () => {
+  const frame = { type: 'agent_settings', protocol: LIVE_PROTOCOL, revision: '9007199254740993' }
+  validate('LiveFrame', frame)
+  for (const invalid of [
+    { type: 'agent_settings', protocol: LIVE_PROTOCOL },
+    { ...frame, revision: 7 },
+    { ...frame, revision: '-1' },
+    { ...frame, protocol: 'bench-intake-live/2' },
+    { ...frame, settings: { default_provider: 'claude' } },
+    { ...frame, batch_id: batch },
+  ]) {
+    assert.throws(() => validate('LiveFrame', invalid))
+  }
+})
+
 test('progress frames are bounded, display-only content', () => {
   validate('LiveFrame', progress)
   validate('LiveFrame', {

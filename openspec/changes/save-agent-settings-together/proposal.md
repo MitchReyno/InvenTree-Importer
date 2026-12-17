@@ -143,6 +143,8 @@ None. The behaviour extends existing capabilities.
   - Autosave on Settings › Agents and the separate text Save are replaced.
   - The sign-in dialogs check and hold credentials, and API-key dialogs are added.
   - Turning a provider off no longer resets choices.
+  - Settings changed in another tab or window ask the page to reload; nothing is merged.
+  - Each credential is shown one way across the card, the dialogs, the Save bar and the leave prompt.
   - The default-provider warning and the app-wide agent readiness strip are added.
   - The setup-token built-in list becomes the fallback for when Anthropic's models endpoint refuses subscription tokens.
   - A refused sign-in shows behind a help button in the credential row, so the card keeps its fixed height.
@@ -150,6 +152,8 @@ None. The behaviour extends existing capabilities.
   - The personal Claude token, ChatGPT sign-in and credential-command requirements change to check and hold versions, with a page save choosing the version in use.
   - API keys may be kept in the guest for API-key turns.
   - Model lists are read in the guest for API-key sign-ins, and Claude's subscription list is read from Anthropic's models endpoint.
+  - A new held ChatGPT sign-in replaces this database's own pending held one, so a sign-in whose cancel was lost cannot block the next.
+- `live-updates`: the live socket gains an `agent_settings` frame carrying the settings revision, so a page learns of a save made elsewhere.
 - `provider-runtime`: the authentication route takes a VM profile's API key from the guest store rather than the worker environment.
 
 ## Impact and dependencies

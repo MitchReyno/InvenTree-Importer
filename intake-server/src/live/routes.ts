@@ -85,6 +85,8 @@ export function registerLive(
         let alive = true
         let cursors: LiveCursorDto[] = []
         let truncated = false
+        // The agent settings revision this socket's last pass read.
+        let settingsRevision: string | undefined
         let heartbeat: NodeJS.Timeout | undefined
         let interval: NodeJS.Timeout | undefined
         // Aborts the pass in flight, if any, when the socket closes.
@@ -123,13 +125,13 @@ export function registerLive(
               const sent = previous.get(head.stream_id)
               return sent !== undefined && BigInt(head.sequence) < BigInt(sent)
             })
-            if (
+            const replaced =
               initial ||
               state.truncated !== truncated ||
               streamAdded ||
               streamRemoved ||
               headRegressed
-            ) {
+            if (replaced) {
               send({
                 type: 'ready',
                 protocol: LIVE_PROTOCOL,
@@ -159,6 +161,15 @@ export function registerLive(
                 }
               }
             }
+            // A `ready` already makes the browser read everything again.
+            if (!replaced && state.settingsRevision !== settingsRevision) {
+              send({
+                type: 'agent_settings',
+                protocol: LIVE_PROTOCOL,
+                revision: state.settingsRevision,
+              })
+            }
+            settingsRevision = state.settingsRevision
             cursors = state.heads.map(({ stream_id, sequence }) => ({ stream_id, sequence }))
             truncated = state.truncated
             if (initial) {

@@ -388,17 +388,24 @@ The conversion is tested against the old image's promotion and disconnect.
 
 **Rejected alternative:** *swap an `account` link between generations.* The link swap needed its own crash recovery and locking, which versions named by the manifest avoid.
 
-### 8. A conflict keeps the draft on top of the newer settings
+### 8. Settings changed elsewhere ask for a reload
 
-On a 412, the page reads the newer settings and rebuilds the form:
+Mitch chose this on 2026-12-17, replacing the first design, which kept the draft on top of the newer settings and marked fields changed in both places.
 
-- the new values become the defaults;
-- the operator's edited fields are reapplied as dirty values;
-- each field whose saved value also changed is marked "changed in both places".
+The page keeps the settings revision its draft was opened on. It works out one fact, `changedElsewhere`: no save of this page is unsettled, and the settings read shows a later revision than the draft's base. A save of this page accounts for exactly one revision, the one its answer or its receipt names, and settling it moves the base there and no further.
 
-Held credentials stay in the draft. The operator saves again. Nothing is resent automatically, so the frontend guideline against silently rebasing a conflict is kept.
+- **Nothing unsaved:** the page shows the newer settings at once, with no message.
+- **Unsaved changes:** a banner says "These settings were changed in another tab or window. Reload to continue." Save is disabled with that reason. The operator's values stay on screen, so they can be read and copied. Reload discards the draft, releases its held credentials and opens the form on the newer settings.
+- **A save refused as a conflict (412)** reads the settings again and reaches the same state. Nothing is resent.
+- **A save whose answer was lost** is settled first, by Try again with the same save ID, as before. `changedElsewhere` is worked out only once no save is unsettled, so the page's own save never reads as a change elsewhere. Settling moves the base to the revision the receipt names. If the read then shows a later one, another save followed this page's: with nothing edited since, the page shows the newer settings; with an edit made while the save was unsettled, that edit stays on screen, Save is disabled and the banner offers Reload. The read's revision is never taken as the base while the draft has unsaved changes.
 
-**Rejected alternative:** *discard the draft with Reload only.* This throws away every edit, including checked credentials, for an unrelated change elsewhere.
+The page hears of a change from the live socket (decision 11), usually within a second. The revision check stays the rule that keeps a stale draft from saving: a notice can be late or lost, and a Save pressed in that gap is refused and lands on the same banner.
+
+Credential changes are part of the page save, so one revision covers them too. The draft keeps no per-credential record of what the agent VM's status showed, and the card has no "changed in both places" mark.
+
+**Rejected alternative:** *keep the draft on top of the newer settings and mark fields changed in both places* (the first design, delivered for the settings fields in PR-D1). Thirteen review rounds of PR-D2b2 kept finding cases in it once credentials joined the draft: Save enabled before a mark could show, no baseline for a first credential, a false mark for a credential not yet on record, and the page's own unread saves read as a change elsewhere. A single operator with two tabs loses little by reloading the second one.
+
+**Rejected alternative:** *rely on the live notice alone.* A tab whose socket is reconnecting would save over the other tab's change.
 
 ### 9. Readiness is one server read, shown by the app shell
 
@@ -468,6 +475,62 @@ So no turn from the older launcher, which mounts `codex-state` whole, runs besid
 
 This applies only to rolling back across this change. Once both sides include it, later changes can be rolled back on one side under their own compatibility rules; nothing here changes the existing optional greeting flags or outdated-guest refusals.
 
+### 11. The live socket says when the agent settings change
+
+The live socket is the app's one WebSocket, `/api/v1/live`, which `LiveUpdates` already keeps open on every page. It gains one frame.
+
+- **A new `agent_settings` frame** carries the agent settings revision alone. A socket's pass sends it when it reads a revision different from the one that socket's last pass read and the pass sends no `ready`. It carries no settings, no credential fact and no command. The revision is read in the same repeatable-read transaction as the heads.
+- **The socket's first pass and each replacement `ready` set the baseline without a frame.** The browser already refreshes every retained read on a `ready`, so a save that lands before the first pass is read then.
+- **The browser treats the frame as it treats a `changed` frame:** a hint that saved state changed. It refreshes its retained reads through their normal reconciliation, and commands without a revision wait for a read started after it. Reads other than the settings can depend on them, such as which provider a step runs on. It never changes a draft. The page then applies decision 8 to what the settings read shows.
+- **The server finds the change by reading, not by being told.** Each socket's pass already runs once a second; reading one revision in it works across processes and restarts and needs no channel of its own.
+- **The protocol stays `bench-intake-live/3`.** The change adds a frame the server sends and changes nothing a client sends, so the server has no old request shape to refuse. A tab from before this change that receives the frame fails its frame check and asks for a reload, which is what a protocol refusal would have done. Leaving the version also leaves the "Live authorized channel" requirement alone, which the active change `push-agent-activity-live` modifies.
+
+**Who gets the frame.** Every subscribed socket gets it. Mitch asked on 2026-12-17 whether a tab should subscribe only while Settings is open. The socket takes exactly one `subscribe` message when it connects and is closed on a second, so a subscription that follows the open page needs either a reconnect on entering and leaving Settings, which drops live coverage of the open batch for that moment, or a new message for changing a subscription. The frame is under a hundred bytes and is sent only when the settings change, and pages other than Settings hold reads that depend on the settings; the readiness strip (decision 9, task 10) is on every page. So every socket gets the frame, and each page refreshes only the reads it holds.
+
+**Rejected alternative:** *a `BroadcastChannel` between tabs.* It needs no server change, but reaches only tabs of one browser profile and gives the readiness strip nothing.
+
+### 12. One view of each credential for the whole page
+
+Rounds 5, 8, 10 and 13 of PR-D2b2's review each found a part of the page that combined the draft, the sent save and the status read differently from the rest. One pure function, `credentialView`, now answers for each provider and sign-in method, and every part of the page only renders its answer.
+
+| Input | From |
+| --- | --- |
+| The draft's change for this credential, if any | The page form |
+| The save in flight or unsettled, and what it changes | `useAgentsPage` |
+| The agent VM's status for this credential, or that it is unread or failed | `useProviderStatus` |
+| Whether a status read newer than the page's last applied save has landed | `useProviderStatus` |
+
+| Answer | Values | Read by |
+| --- | --- | --- |
+| `inPlace` | yes, no, unknown | Status pill, credential button, both dialogs' Remove and Sign out offers |
+| `pending` | add, replace, remove, none | Unsaved note, help text, Save bar count, leave prompt |
+| `reading` | yes, no | Status pill ("Checking…"), credential button (waits, with the reason), Save bar |
+
+The components keep no second copy of any of these. A seeded sequence test drives the page through draft changes, saves answered, refused and lost, Try again, status reads that land, fail or arrive late, a change elsewhere, Reload, and leaving and returning, and checks after every step that:
+
+- the button never offers Sign out or Remove for a credential a confirmed save removed, nor Add or Sign in for one a confirmed save put in place, before a status read newer than that save;
+- every drafted credential change can be taken back without discarding the page's other edits;
+- the leave prompt and the Save bar count name exactly the draft's credential changes;
+- every hold dropped from the draft is released exactly once, and a hold a save may have applied is never released.
+
+### 13. A new ChatGPT sign-in replaces this database's pending one
+
+The guest allows one pending device login and refused a start while one was pending. Only the dialog that started a login knew its ID, so a cancel the browser failed to deliver (a lost answer, a reload, a closed tab) left a login that blocked every start until its code expired, 15 minutes later. Rounds 4 to 7, 11 and 12 of PR-D2b2's review each found one more such path, and each added recovery code to the browser.
+
+- **`start_sign_in_hold` while a held sign-in login that this database started is pending** asks the provider to cancel that login, abandons it and its staging home whether or not the provider answers, and starts the new one. The guest is the one place that always knows the pending login.
+- **A pending login of another database, or of today's dialog,** still refuses the start, so one database never ends another's sign-in.
+- **A login already completed into a version** is not pending and is never replaced or abandoned. A poll that names it still answers the same version, as decision 7 requires for a lost answer, whether or not another login is pending. Its hold is released by the browser, or expires after an hour, as before.
+- **The replaced login's dialog,** if it is still open in another tab, reads its next poll as expired and offers to start again. A poll or cancel that names a login this database abandoned or replaced, and that never completed, answers expired and leaves the pending one alone, so a cancel that arrives late never ends the new sign-in.
+
+The browser then carries no clean-up duty:
+
+- Closing the dialog sends one cancel, when it knows of a login still pending, and waits for nothing. Closed before its start answered, it has no login to cancel and sends nothing. It makes no final poll: a login approved but never added to the draft is abandoned by the cancel, or by the next start, or by its own deadline.
+- **Holds have one owner each.** A hold the dialog has when it closes is released at the close. A poll already in flight at the close can still complete the login into a hold; when its answer reaches the browser, the browser releases that hold, once, whether or not a dialog has been opened since. Such a late answer changes no dialog and never the draft. If that answer never arrives, the browser does not know the hold exists and sends nothing: the hold expires after an hour and clean-up deletes its version (decision 3). No release is retried after the dialog closes.
+- A start whose answer was lost is offered again in the open dialog, as a new start under a new key. A start answered only after the dialog closed is sent nothing: the browser never showed its login, and the next start or its deadline ends it.
+- The dialog keeps no record of unanswered starts or unended logins after it closes, and resends nothing.
+
+**Rejected alternative:** *keep making the browser's clean-up more thorough.* Each path it covers leaves the next one, and a closed tab can never clean up.
+
 ## State, authority and failure behavior
 
 ### State table
@@ -483,7 +546,10 @@ This applies only to rolling back across this change. Once both sides include it
 | Turn keeper journal | Guest, the keeper's journal on disk | A run's containers, its version, and whether they are being created, running or removed; then a `runs/<run_id>.removed` record for seven days | The keeper, before it calls Docker to create | The keeper, once Docker reports every container of the run gone and it has written the run's reap receipt; a keeper restart clears runs after restarting Docker; a retirement, when its delete completes | `retire` for a delete; `drain` for a refresh; the keeper's restart; the launcher connection closing | A journaled version is never deleted; a retired version is never mounted, across restarts; nothing is created after `close`; a removed tool worker always has its reap receipt; every removed run has a removal record bound to its recorded command |
 | Hold record | Intake server, `agent_credential_hold` (no secret) | A version the server knows of: ID, provider, method, check time, model count, check kind, state (`held`, `released`, `adopted`, `retired`, `deleting`, `deleted`), and expiry | The check's confirmed answer (`held`); release; a save (`adopted`, and `retired` for the one it replaces); clean-up (`deleting`, then `deleted` once the guest confirms) | Pruned seven days after `deleted`, with the receipts | Save validation, which tells an expired hold apart; clean-up; the dialogs' replay | A save chooses only a `held`, unexpired record; clean-up never chooses a `held` or `adopted` record, or one retired less than ten minutes ago |
 | In use | Intake server, `agent_credential_in_use`, one row per credential kind in each database | The version in use for this database's scopes, or `none` | A page save, in its settings transaction | Never; replaced by the next save | Dispatch (the manifest), validation, readiness, status requests, the catalogue's current-list rule, clean-up | Written only in a settings transaction under the VM credential lock; validation reads it in the same transaction; moving off the guest default never retires the shared default |
-| Draft hold reference | Browser form state | Which hold the draft will choose | "Use this …" in a dialog, which releases the reference it replaces | Save, Discard, expiry shown on Save, leaving the page | Save request, card display | Holds no secret; a dialog's unadopted check never changes it |
+| Draft hold reference | Browser form state | Which hold the draft will choose | "Use this …" in a dialog, which releases the reference it replaces | Save, Discard, Reload after a change elsewhere, expiry shown on Save, leaving the page | Save request, card display | Holds no secret; a dialog's unadopted check never changes it |
+| Draft base revision | Browser form state | The settings revision the draft was opened on | Opening the form on a verified settings read; a save of this page settling, to the revision its answer or receipt names | Discard and Reload, which open the form on the newer read | Save's `expected_revision`; `changedElsewhere` (decision 8) | Never advanced by a read while the draft has unsaved changes |
+| A socket's last agent settings revision | Intake server, in memory, one per live socket | The revision that socket's last pass read | Every pass | The socket closing | That socket's next pass | A frame is sent only when a pass reads a different revision and sends no `ready`; nothing is kept across sockets |
+| Pending device login | Guest, in memory in the Codex management process | The one device login under way: its ID, staging home, deadline and owning database | A start | Completion, cancel, its deadline, and, for a held sign-in's login, a `start_sign_in_hold` from the database that started it (decision 13) | Polls, cancels and starts | At most one; a start ends only a held sign-in's login that its own database started, never today's dialog's |
 | Claude subscription check | Intake server, one row in `agent_token_check` | The current token ID, request order and last completed explicit check result | Check again reserves an order before the guest call and records the result only if the version is still selected and the answer is newer | A later check replaces the result. A different selected ID makes it inapplicable | Readiness | An old refusal cannot block a replacement |
 | Key check result | Management creates `checks/<version_id>/`. Claude’s catalogue can write only the checks subtree. Each reader exclusively creates the next numbered `.seq` file before HTTP. The highest reservation survives restarts. A stopped reader can leave a gap. Each completed request atomically publishes a marker named by sequence, result and completion time in milliseconds. Management and catalogue lock that version’s checks directory across marker publication, sync, withdrawal on failure and pruning. Status takes the same lock to read the highest completed sequence regardless of clock changes. Provider requests run outside the lock. Writers prune older markers and reservations. | Last check's time and outcome for that version | The check, Check again, each catalogue read | Removed after the keeper releases the deleted version. Until then the directory identifies a retry. Every deletion, including startup cleanup of a placed key with missing metadata, requires keeper retirement before removal. The store syncs the directory after removing the record and version, including on retries, before releasing retirement. An ID absent from both this store and its checks never goes to the keeper. | Status read → card pill and readiness | Names its version; a refused result never turns the provider off |
 | Attempt credential version | Intake server, `agent_attempt_credential`, keyed by attempt and turn count | Scope, start time, provider, method, mounted version and the turn's credential `outcome`: `refused` when the provider refused the sign-in, `accepted` when the turn ran to its end, and empty while the turn is starting or when it failed for another reason. `outcome_at` is when that was stored; of a version's outcomes the latest by it decides, since turns overlap | The worker records the mount with the slot command before dispatch. The runner sets `outcome` and `outcome_at` together in the turn's settlement transaction; a turn put back unsent or requeued after a startup timeout sets none | With the attempt | The readiness projection | Attempts without one never count toward readiness |
@@ -501,7 +567,9 @@ Only the Settings page, through the intake API, can start a check, release, or a
 | Check: guest unreachable, outdated, provider unreachable | Dialog stays open with the reason | Nothing held; a version made before a lost answer is cleaned up after an hour |
 | Check: provider refused | Dialog: "… refused this key/token" | Nothing held |
 | Save: invalid page | "Can't save: N problems", each marked | Nothing changed |
-| Save: revision conflict | Draft on top of newer settings, both-changed fields marked | Nothing changed |
+| Save: revision conflict | "These settings were changed in another tab or window. Reload to continue." with Save disabled | Nothing changed; Reload discards the draft and releases its holds |
+| Live notice late or lost | Nothing until Save, which is then refused as a conflict | The revision check alone keeps a stale draft from saving |
+| ChatGPT sign-in: cancel never delivered | Nothing; the next Sign in works | The next held sign-in start from this database replaces its pending held login; otherwise it ends at its own deadline |
 | Save: hold expired or released | "… wasn't saved in time" with Save the rest | Nothing changed; Save the rest, offered only if the page is still valid without that change, drops it from the draft |
 | Save: `COMMIT` answer lost | "Couldn't confirm this save" with Try again | Try again sends the same `save_id`: its receipt answers saved, or, with no receipt, the save runs again |
 | Clean-up: delete refused or lost | Nothing | The version stays `deleting` and is deleted at a later clean-up |
@@ -540,11 +608,14 @@ Only the Settings page, through the intake API, can start a check, release, or a
 | Holds stay independent | Server and frontend tests: check A and Use, check B and close, then save chooses A; the fifth check is refused; clean-up deletes B's version and never A's | A dialog never drops the draft's hold |
 | Rollback conversion | The conversion, then the old image's promotion, disconnect and Claude store read, run against a versions layout, signed in and signed out | Rollback leaves a working sign-in and token, or a clean signed-out state |
 | API keys only on their route | Turn environment tests for each provider and method on the shared-VM profile; egress tests in `tooling/deployment/tests/test_guest_egress.py` | No key reaches the wrong child or host |
-| Page behaviour | Frontend tests by role and label covering:<br>• Save bar and count<br>• Discard<br>• refusal marks<br>• conflict rebase<br>• expired hold<br>• leave prompt<br>• dialogs' check and Use<br>• sign out then sign in<br>• default provider greyed but kept<br>• fixed card height (layout assertion on row structure) | jsdom only; visual height checked in the demo recording |
+| Page behaviour | Frontend tests by role and label covering:<br>• Save bar and count<br>• Discard<br>• refusal marks<br>• a change elsewhere: silent with nothing unsaved, banner with Save disabled and Reload otherwise<br>• expired hold<br>• leave prompt<br>• dialogs' check and Use<br>• sign out then sign in<br>• default provider greyed but kept<br>• fixed card height (layout assertion on row structure) | jsdom only; visual height checked in the demo recording |
 | Readiness strip | Server unit tests of the readiness rules: a refused token replaced by a saved one clearing as the save commits, status facts about another version ignored, a late outcome for an old version not counting, plus a frontend test of the shell strip on two routes | Known facts only; unknown never warns; old refusals don't outlive their version |
 | Claude token check and list | Task 1 confirmation probe against the real API with a real setup token, a revoked token and a malformed one, recorded on PR-A. Unit tests with a fake Anthropic server for accept, refuse, unreachable, the OAuth refusal falling back, and paging. | Live behaviour, which mocks can't prove; the fallback classifier against a pinned answer |
 | Claude subscription list | Catalogue tests: the guest reads the models endpoint with the Bearer token through the proxy; `guestReader` stores an `api` list for a setup token; the OAuth refusal falls back to the CLI read and `not_listed` | The list's source and fallback, and #405's stored row |
 | Real VM | Smoke on `bench-agent-m1-local`: hold and save a key, a token and a sign-in; run a turn on each route; sign out while a turn runs | Live guest image, egress and provider answers |
+| Change elsewhere reaches the page | Live route tests: a committed save sends one `agent_settings` frame, an unchanged revision sends none, and a revision is never announced before it commits; `LiveUpdates` tests: the frame refreshes the retained reads as a `changed` frame does | The hint is sent once a change |
+| One view of each credential | Unit tests of `credentialView`, and the seeded sequence test of decision 12 | Pill, button, notes, Save bar and leave prompt can't disagree |
+| A sign-in never blocks the next | Guest tests: `start_sign_in_hold` replaces the same database's pending held login, asking the provider to cancel it and abandoning it even when that fails; another database's pending login, and today's dialog's, still refuse | No browser clean-up is needed for the next sign-in to start |
 
 The full intake PG and process tiers run in CI after review is clean; locally only the files covering the change run.
 
@@ -576,6 +647,13 @@ The full intake PG and process tiers run in CI after review is clean; locally on
 - Server logs record save IDs, hold and version IDs, and clean-up deletes, never secrets.
 
 ## Risks and open decisions
+
+**Reloading after a change elsewhere (decisions 8, 11 and 13)**
+
+- A tab with unsaved changes loses them when another tab saves first, and a key or token it had checked must be pasted again. Mitch accepted this on 2026-12-17.
+- Two tabs signing in to ChatGPT at once: the second start ends the first tab's login, and that dialog offers to start again.
+- A pending login another database started on a shared agent VM still blocks a start until it ends or its code expires. Databases share a VM only in tests.
+- The guest change needs a rebuilt image. Until `bench-agent-m1-local` is refreshed (task 11.1), a login the browser failed to cancel there blocks the next start for up to 15 minutes, as it did before this change.
 
 **Claude subscription token against the models endpoint**
 

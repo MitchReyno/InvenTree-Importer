@@ -2165,3 +2165,106 @@ Impact check, before round 8: the row's `role="group"` and name are unchanged, s
 **PR-D2b1 review round 8 (GPT-6.2-Sol, read-only, on `906a5831d`): clean, no blocking finding.** Two minor findings, both applied in the commit after it, which was not reviewed again and changes no shipped code: the API-key retry test also asserts that the fresh read asks for the credentials, and the architecture says when Check again goes after a failed status read. #402 was noted again as out of scope.
 
 Eight rounds ran. Three rules came out of the findings that repeated, each now held in one place: Check again by version waits for PR-D2b2 (round 2); the key's pill takes only a VM-wide reason from the provider's status (round 4); no row's height depends on its content, with the credential row's notes on their own line (rounds 3 and 7).
+
+## 2026-12-17 — Plan revised after thirteen review rounds of PR-D2b2
+
+**What happened.** PR-D2b2 ([#975](https://github.com/MitchReyno/InvenTree-Importer/pull/975)) had thirteen review rounds without a clean one: 7, 5, 6, 5, 5, 3, 3, 1, 2, 2, 2, 2 and 2 blocking findings. From round 8 on, each round found one or two new cases of the same three classes. The loop was not converging, so it was stopped at `c3316c080`, which is unreviewed, and Mitch was asked.
+
+| Class | Rounds | Shared cause |
+| --- | --- | --- |
+| A draft merged over another tab's save | 5, 6, 7 | The page kept, for each drafted credential, what the agent VM's status showed when it was drafted, and compared it with a later status |
+| A pending ChatGPT login nobody can end | 4, 5, 6, 7, 11, 12 | Only the dialog that started a login knew its ID, so every way its cancel could be lost needed recovery code in the browser |
+| Parts of the page disagreeing after a save | 5, 8, 10, 13 | The pill, notes, button, Save bar and leave prompt each combined the draft, the sent save and the status read themselves |
+
+**Decisions, all by Mitch on 2026-12-17, in the session's conversation.**
+
+1. Prioritise quality: stop patching one case at a time and change the designs.
+2. When another tab has saved, this tab may not save until it reloads with those changes (design decision 8). He proposed this; the merge is removed.
+3. A WebSocket notice tells the page the agent settings changed (decision 11). He proposed this too.
+4. He asked whether a tab should subscribe only while Settings is open. Decision 11 records why the scoping is done in the browser instead; this is my default, and he can overrule it.
+5. A new sign-in may end one another tab is still waiting on (decision 13).
+
+**Departures from the earlier plan.**
+
+- Decision 8 is replaced. Task 7's conflict rebase, delivered in PR-D1, is removed by task 17.
+- "Closing a sign-in dialog drops its work" no longer asks for a final poll. The poll completed an approved login into a hold only so the dialog could release it; a cancel abandons it directly.
+- `live-updates` joins the change's capabilities, with one added requirement.
+- Tasks 15 to 18 and pull requests PR-D2b3 and PR-D2b4 are added. PR-D2b2 stays open and takes tasks 17 and 18.
+
+**Sizing of the guest change (decision 13).** `CodexAccount.performPending` refuses every action but a poll or cancel of the pending login. The change is one more case there, for `start_sign_in_hold` from the login's own owner, plus tests. It needs no migration and no protocol change. The real VM gets it with the image refresh task 11.1 already needs.
+
+**Open items.**
+
+- PR-D2b2's limits and its planned Testing known issue, listed in its PR body, are reviewed again once tasks 17 and 18 land: several describe code those tasks remove.
+- The redesign canvas has no board for the "changed in another tab or window" message or for the dialogs' "Remove the unsaved sign-in" button. Both follow the canvas's existing banner and button styles.
+
+## 2026-12-17 — Task 15.1: what the code showed, and two departures from the first draft of decision 11
+
+- `LiveUpdates` calls `hinted()` on every `ready`: it refreshes every retained read. So `ready` needs no settings revision, and the first draft's `agent_settings_revision` field was dropped before any code was written.
+- A frame the browser does not know fails `validate('LiveFrame')`, and the handler then asks for a reload and closes the socket. So an old tab already ends where a protocol refusal would put it, and the protocol stays `/3`. That also keeps this change off "Live authorized channel", which `push-agent-activity-live` modifies; the first draft's delta of it made `pnpm openspec:overlap` report a second conflict, and is removed.
+- The frame is handled as a `changed` frame is (`hinted()`), not as a refresh of the settings read alone: other retained reads depend on the settings, and a command without a revision should wait for a read started after the change.
+- A pass reads the heads in `projectHeads` (`live/projection.service.ts`) through a guarded statement runner, scoped by the server's actor, target and target context, which is also the settings row's key. The settings have no row before their first save, and a read then reports revision `0` (`unsavedAgentSettings`).
+
+## 2026-12-17 — PR-D2b3 (task 15): scope, bar and the pass before review 1
+
+**Scope.** The `agent_settings` live frame: its contract, the pass's revision read and send rule, and the browser treating it as a hint. The plan revision of 2026-12-17 rides in the same pull request.
+
+**Non-goals.** What the Settings page does with a newer settings read (task 17), the guest's sign-in replacement (task 16), and subscriptions that follow the open page (decision 11).
+
+**Bar.** Blocking: a save another tab makes that an open, connected page never hears of in normal use; a frame sent for a save that did not commit, or repeated without a change; a draft changed by the frame; an existing live behaviour broken. Wording and weak-test findings are not blocking.
+
+**What the change does, and what I tried against it.**
+
+- *The pass reads the revision in the heads' snapshot.* Tried: a save uncommitted during a pass (no frame, by test); a scope with no settings row (reads `0`, the first save then sends `1`); the API role's grants (`capture/grants.ts` gives it `SELECT` on `agent_settings`, and the twelve existing socket tests pass with the new read on that role).
+- *A frame only when the revision differs from the last pass's and no `ready` goes out.* Tried: the first pass (baseline, no frame, by test); a pass that replaces `ready` in the step the revision changed (the browser refreshes everything on `ready`, and the baseline still moves); a revision that goes down after a restore (still a difference, so a frame); a second pass with no change (no frame, by test). Nothing awaits between the send and the baseline's assignment, so a failed pass cannot leave them apart.
+- *The browser calls `hinted()`.* Tried: a frame with an extra field (refused, reload asked, by test); a heartbeat as the control (no read); the draft input (unchanged, by test). On `main` the Agents page keeps its pinned base while the form is touched (`useAgentsPage`: `base = touched ? pinned : newestRevision(...)`), and any batch `changed` frame already refreshed the settings read, so the page meets nothing new.
+- *No protocol change.* Tried: an old tab against this server. It fails `validate('LiveFrame')` on the first frame and asks for a reload.
+
+Each behaviour was broken once and its test failed: the frame sent on every pass, the baseline never moved, and the browser's hint removed. Each was restored from a copy.
+
+**Siblings, by search** (`grep -rn "LiveFrame" --include=*.ts --include=*.tsx`, generated files apart): `contracts/src/live.ts` and `testing/live.ts` (changed), `intake-server/src/live/routes.ts` (changed), `frames.ts` (validates any frame; no change), `frontend/.../LiveUpdates.tsx` (changed), `frontend/src/test/app-feature.tsx` (relays frames a test sends; no change), `intake-server/tests/operations/operations-recovery.functional.test.ts` (reads frames by type and ignores others; no change).
+
+**PR-D2b3 review round 1 (GPT-6.2-Sol, read-only, on `35255d196`): changes requested.** No blocking finding in task 15's code. Two blocking findings in the plan, one minor.
+
+1. The plan gave two answers for a poll that completes a sign-in as its dialog closes: the spec released the unused hold, and task 18 sent nothing after the close but a cancel. Fixed in the plan: each hold has one owner. A hold the dialog has at the close is released then; one a poll in flight hands the browser afterwards is released once, when the answer arrives; one whose answer never arrives expires after an hour. Decision 13, the app-settings requirement with a scenario, task 18's tests and task 9's close-and-reopen test now say the same.
+2. The shared-vm-execution requirement said any pending login this database started is replaced, while decision 13 and task 16 kept a login today's dialog started. Fixed: the requirement is limited to a held sign-in's login, both refusals are in the spec with a scenario each, and task 16's outcome names them.
+3. (Minor) The live spec's committed-save scenario promised a frame even when the pass replaces `ready`. The scenario is qualified and one is added for that pass. No socket test covers it: both commits must land between two passes a second apart, which a test cannot place without reaching into the pass. Listed in the PR's "Not covered".
+
+Impact check, before round 2: the fixes are plan text. Searched the change for "final poll" (three places, all now agree) and for "expired" in the sign-in requirements. The guest behaviour the reworded text describes for a late poll or cancel of a replaced login (answers expired, leaves the pending login) is what task 16's code and tests do in its own branch.
+
+**PR-D2b3 review round 2 (GPT-6.2-Sol, read-only, on `44e8f8726`): changes requested.** Again no blocking finding in task 15's code. Three blocking findings in the plan text and two minor.
+
+1. The close-and-reopen scenario still said a late answer is ignored, beside the new scenario that releases a late hold. One rule now covers both: a late response changes no dialog and never the draft, and a hold it carries is released once, whether or not a dialog is open.
+2. The lost-cancel scenario and the state table's row did not name the held flow, so they included a login today's dialog started. Both now name `start_sign_in_hold` and a held sign-in's login.
+3. The requirement said the old login is ended at the provider, and the task said a failed provider cancel still starts the new one. The requirement now says the guest asks the provider, abandons the login either way and starts the new one, with a scenario.
+4. (Minor) Two live scenarios' preconditions tightened: the new batch must enter the socket's tracked streams, and an uncommitted save suppresses only the `agent_settings` frame.
+5. (Minor, weak test) The browser test would pass with the refresh alone. A test now checks that a command with no revision is held from the moment the frame arrives until a read started after it settles; removing `noteHint` from the handler's path fails it.
+
+**The same class twice.** Rounds 1 and 2 both found one rule stated differently in two artifacts of the plan revision. The cause is the same each time: I wrote each of decisions 8 and 11 to 13 into the design, a requirement, its scenarios, a task's test list and a table row, by hand, and fixed a finding only where it was reported. Before round 3 I read every statement of each rule side by side, using this list, and fixed what differed:
+
+| Rule | Stated in |
+| --- | --- |
+| What a start replaces, and what it refuses | Decision 13; state table "Pending device login"; failure table; verification table; shared-vm-execution requirement and four scenarios; task 16 outcome and tests; proposal |
+| The provider's cancel is best effort | Decision 13; shared-vm-execution requirement and scenario; task 16 tests |
+| A late poll or cancel of a replaced login | Decision 13; shared-vm-execution scenario; task 16 tests |
+| What the browser sends after a dialog closes | Decision 13; app-settings "Closing a sign-in dialog drops its work" and three scenarios; task 18 tests and 18.3; task 9's test |
+| When a frame is sent | Decision 11; state table; live-updates requirement and five scenarios; task 15 tests; verification table |
+| What a change elsewhere does to the page | Decision 8; failure table; app-settings requirement and four scenarios, and the three older scenarios reworded; task 17 tests |
+
+Impact check, before round 3: plan text and one added test. The test file's other cases are unchanged.
+
+**PR-D2b3 review round 3 (GPT-6.2-Sol, read-only, on `3f9e1fdae`): changes requested.** No blocking finding in task 15's code. One blocking finding in the plan and one minor.
+
+1. Decision 8 did not say how much a settled save accounts for. Tab A saves revision 11, loses the answer and edits again; tab B saves 12; Try again settles A at 11 and the read shows 12. The own-save scenario read as "no banner", which would put A's edit on B's settings. This is a missing rule, not a rule stated two ways: a save accounts for exactly the revision its answer or receipt names, settling moves the base there and no further, and a later revision is a change elsewhere. Decision 8, the state table's "Draft base revision" row, the requirement, a new scenario and task 17's tests now say it.
+2. (Minor, weak test) The new browser test does not hold a read started before the frame and resolve it first. `useFreshRead`'s own tests cover a read in flight at a hint, and the frame reaches it through the same `noteHint` call as `changed`, so no defect is missed. Listed in the PR's "Not covered".
+
+Impact check, before round 4: plan text only. Read the rule against decision 8's other bullets, the 412 path (reaches the same state; the base does not move) and the failure table's rows for a save; they agree.
+
+**PR-D2b3 review round 4 (GPT-6.2-Sol, read-only, on `a664342b4`): changes requested.** No blocking finding in task 15's code. One blocking finding in the plan and one minor.
+
+1. Decision 13 said a poll for a login "no longer pending" answers expired, which read as covering a login that completed into a version, against decision 7's rule that a lost answer's next poll gets the same version. The expired answer is now limited to a login that was abandoned or replaced and never completed, and a completed login's replay is stated in decision 13, a scenario and task 16's tests. The guest code already answers a completed login before it looks at the pending one.
+2. (Minor) The uncommitted-save scenario's last clause now carries the `ready` exception.
+
+This is the fourth round whose only blocking finding is the plan text for tasks 16 to 18, which this PR does not build. Each of those tasks has its own delivery PR and review, where its plan text is read against its code. The bar for this PR from round 5 on: a plan statement blocks only if it contradicts task 15's code or would break the spec sync; other disagreements in the text for tasks 16 to 18 are fixed in the PR that builds the task.
+
+**PR-D2b3 review round 5 (GPT-6.2-Sol, read-only, on `c431c29fb`, narrowed bar): changes requested.** No finding in the code. One blocking finding against the bar: the live spec's uncommitted-save scenario said the pass sends no `agent_settings` frame at all, while the code rightly sends one for an earlier committed revision the socket has not read. The scenario, the verification table and task 15's test list now say a revision is never announced before it commits. Two out-of-scope items: decision 13's close rule now carries "when it knows of a login still pending" (task 18); the overlap error with `catch-version-skew-early` is the one task 12.2 already owns.

@@ -140,13 +140,13 @@ Each provider card SHALL offer the dialog for its selected sign-in method, on or
 
 ### Requirement: Agent settings saves report their outcome
 
-A save SHALL change the settings and every credential in it, or none of them. The Save bar SHALL report a conflict by keeping the operator's edits on top of the newer settings and marking fields changed in both; a failure with nothing changed by offering Try again; and an undecided outcome by offering Try again, which settles that same save and never sends a second one, or Reload once the outcome can no longer be proven.
+A save SHALL change the settings and every credential in it, or none of them. A conflict SHALL be reported as settings changed elsewhere and SHALL NOT be merged. The Save bar SHALL report a failure with nothing changed by offering Try again; and an undecided outcome by offering Try again, which settles that same save and never sends a second one, or Reload once the outcome can no longer be proven.
 
 #### Scenario: Changed in another tab
 
 - **GIVEN** this tab's draft changes Research and sessions at once, and another tab has since saved a different sessions at once
 - **WHEN** this tab chooses Save changes
-- **THEN** nothing is saved. The page shows the other tab's settings with this tab's two edits on top, marks sessions at once as changed in both places, and saves only when the operator chooses Save again.
+- **THEN** nothing is saved. The page says the settings were changed in another tab or window, keeps this tab's two edits on screen with Save disabled, and offers Reload.
 
 #### Scenario: Saved while the agent VM is offline
 
@@ -165,6 +165,58 @@ A save SHALL change the settings and every credential in it, or none of them. Th
 - **GIVEN** a save whose settings commit answer was lost
 - **WHEN** the save's time runs out
 - **THEN** the bar says the save couldn't be confirmed and offers Try again. Try again sends the same save ID: a save that committed is answered as saved, one that didn't runs once, and the page then shows the outcome.
+
+### Requirement: Settings changed elsewhere ask for a reload
+
+When the agent settings are saved elsewhere, a page with nothing unsaved SHALL show them without a message. A page with unsaved changes SHALL say so, disable Save, keep the operator's values and offer Reload, which discards the draft and releases its holds. The page SHALL learn of the change from the live connection, and a Save sent before then SHALL be refused. The page's own save SHALL account only for the revision its answer or receipt names, and SHALL NOT be reported as a change elsewhere.
+
+#### Scenario: Another tab saves while this one has nothing unsaved
+
+- **GIVEN** two tabs on Settings › Agents, this one with no unsaved changes
+- **WHEN** the other tab saves a different sessions at once
+- **THEN** this tab shows the new value without a message and without the operator acting
+
+#### Scenario: Another tab saves while this one has unsaved changes
+
+- **GIVEN** this tab's draft changes Research and holds a checked new Claude key
+- **WHEN** the other tab saves
+- **THEN** this tab says "These settings were changed in another tab or window. Reload to continue.", Save is disabled with that reason, and both edits stay on screen
+- **WHEN** the operator chooses Reload
+- **THEN** the held key is released and the page shows the other tab's settings with nothing unsaved
+
+#### Scenario: The notice does not arrive
+
+- **GIVEN** this tab's live connection is down, and another tab has saved
+- **WHEN** the operator chooses Save changes
+- **THEN** the save is refused as a conflict, nothing is saved, and the page reaches the same message with Reload
+
+#### Scenario: The page's own save
+
+- **GIVEN** a save from this tab whose answer was lost, and no save from anywhere else since
+- **WHEN** Try again settles it as saved
+- **THEN** the page shows the saved settings with nothing unsaved, and says nothing about a change elsewhere
+
+#### Scenario: Another save follows the page's own unsettled save
+
+- **GIVEN** a save from this tab whose answer was lost, an edit made in this tab since, and a later save from another tab
+- **WHEN** Try again settles this tab's save at its own revision and the settings read shows the later one
+- **THEN** the edit stays on screen, Save is disabled, and the page says the settings were changed elsewhere and offers Reload
+
+### Requirement: Each credential is shown one way across the page
+
+For each provider and sign-in method, the pill, the credential button, the unsaved note, the dialogs, the Save bar and the leave prompt SHALL agree on whether a credential is in place, whether the draft changes it, and whether its status is still being read. After a save changes a credential, its button SHALL wait for a status read newer than the save. A change only in the draft SHALL be removable without discarding other edits.
+
+#### Scenario: After a saved sign-out
+
+- **GIVEN** a save that signed Codex out has been confirmed, and the status read after it has not landed
+- **WHEN** the operator looks at the Codex card
+- **THEN** the pill says it is checking, the button offers nothing and says why, and once the read lands it offers Sign in
+
+#### Scenario: A first sign-in only drafted
+
+- **GIVEN** no ChatGPT sign-in in place, a draft holding a new one, and one other unsaved edit
+- **WHEN** the operator removes the unsaved sign-in in its dialog
+- **THEN** its hold is released, no sign-out is drafted, and the other edit is still unsaved
 
 ### Requirement: Leaving Settings › Agents with unsaved changes
 
@@ -288,7 +340,7 @@ The cards SHALL offer the personal Claude credential (add, replace, remove), a C
 
 - **GIVEN** settings were changed in another tab
 - **WHEN** this tab saves its draft
-- **THEN** the save is refused as a conflict, the operator's values stay in their controls and fields on top of the newer settings, and fields changed in both places are marked
+- **THEN** the save is refused as a conflict, the operator's values stay in their controls and fields, Save is disabled, and the page offers Reload to continue from the newer settings
 
 #### Scenario: Removing the credential updates the card
 
@@ -455,7 +507,7 @@ Each dialog SHALL give the S1 step-by-step instructions for getting its credenti
 
 - **GIVEN** a draft holding a checked token, and the token replaced by a save from another tab since the page loaded
 - **WHEN** the operator chooses Save changes
-- **THEN** the save is refused as a conflict, the held token is kept in the draft on top of the newer settings, and the credential row is marked as changed in both places
+- **THEN** the save is refused as a conflict and the page asks for a reload. Reload releases the held token and shows the other tab's token as the one in use
 
 #### Scenario: Codex sign-in
 
@@ -489,13 +541,19 @@ Each dialog SHALL give the S1 step-by-step instructions for getting its credenti
 
 ### Requirement: Closing a sign-in dialog drops its work
 
-Closing a sign-in dialog SHALL stop its polling, cancel queued requests that have not been sent, ignore any late response and release any credential it checked but did not add to the draft. Closing the Codex dialog SHALL first make one final poll through the intake API and cancel a login still pending, as shared-vm-execution requires. A credential already added to the draft SHALL stay held until the page saves or discards.
+Closing a sign-in dialog SHALL stop its polling, cancel queued requests that have not been sent, and release any credential it checked but did not add to the draft. A response that arrives after the close SHALL change no dialog, including one opened since, and SHALL NOT change the draft. Closing the Codex dialog SHALL ask the intake API once to cancel a login still pending, and SHALL resend nothing after it closes: a login the cancel missed is replaced by the next sign-in, as shared-vm-execution requires. When such a late response carries a hold, the browser SHALL release that hold once, on receiving it, whether or not a dialog is open; a hold whose response never arrives is left to its one-hour expiry. A credential already added to the draft SHALL stay held until the page saves or discards.
 
 #### Scenario: Closing during a request
 
 - **GIVEN** the Codex dialog polling a sign-in
 - **WHEN** the operator closes it and opens it again
-- **THEN** one final poll runs and a login still pending is cancelled, later answers from the old dialog are ignored, and the new dialog shows only its own sign-in
+- **THEN** one cancel is sent for the old login, and the new dialog starts and shows only its own sign-in, whether or not the cancel arrived. A later answer to the old dialog's requests changes neither the new dialog nor the draft, and a hold it carries is released once
+
+#### Scenario: A poll completes the sign-in as the dialog closes
+
+- **GIVEN** the Codex dialog with a poll in flight, and the operator has just approved the code
+- **WHEN** the operator closes the dialog and the poll then answers with a held sign-in, with or without the dialog opened again in between
+- **THEN** that hold is released once, the draft is unchanged and no open dialog shows it; had the answer been lost, nothing more is sent and the hold expires after an hour
 
 #### Scenario: Closing after a check, before Use
 

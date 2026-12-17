@@ -2,6 +2,7 @@ import type { Pool, PoolClient, QueryResultRow } from 'pg'
 import type { Statements } from '#/db/statements.ts'
 import { selectEventWindow } from '#/db/stream.repository.ts'
 import { selectTargetOnContext } from '#/db/targets.repository.ts'
+import { agentSettingsRevision } from '#/agents/settings.service.ts'
 import { selectBatchHeads } from './projection.repository.ts'
 import {
   LIVE_MAX_STREAMS,
@@ -65,9 +66,9 @@ export async function liveProjection(
 }
 
 /**
- * Reads the subscription's heads in the caller's new transaction. Only sequence hints leave this
- * boundary; journal payloads never become a socket command. Once `signal` aborts no further query
- * starts.
+ * Reads the subscription's heads and the agent settings revision in the caller's new transaction.
+ * Only sequence hints and that revision leave this boundary; journal payloads never become a
+ * socket command. Once `signal` aborts no further query starts.
  */
 export async function projectHeads(
   client: PoolClient,
@@ -105,5 +106,7 @@ export async function projectHeads(
     const window = await projectWindow(db, row.stream_id, row.sequence, previous.get(row.stream_id))
     heads.push({ ...row, ...window })
   }
-  return { heads, truncated: rows.rows.length > LIVE_MAX_STREAMS }
+  // Read in the heads' snapshot, so a pass never reports a save its heads predate.
+  const settingsRevision = await agentSettingsRevision(db, config)
+  return { heads, truncated: rows.rows.length > LIVE_MAX_STREAMS, settingsRevision }
 }
