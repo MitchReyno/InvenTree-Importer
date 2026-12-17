@@ -37,11 +37,20 @@ function copiedSources(dockerfile) {
 
 const withSources = DOCKERFILES.filter((dockerfile) => copiedSources(dockerfile).length > 0)
 
-test('the images that copy source with tests beside it are the app and the decoder', () => {
-  assert.deepEqual(withSources.sort(), [
-    'intake-server/media-image/Dockerfile',
-    'tooling/deployment/images/app.Dockerfile',
-  ])
+// Pinned, so a copy this file stops recognising fails here instead of going unchecked.
+test('the app and the decoder images copy these source trees with tests beside them', () => {
+  assert.deepEqual(
+    Object.fromEntries(withSources.sort().map((file) => [file, copiedSources(file).sort()])),
+    {
+      'intake-server/media-image/Dockerfile': ['contracts/src', 'media-decoder/src'],
+      'tooling/deployment/images/app.Dockerfile': [
+        'contracts/src',
+        'intake-server/src',
+        'media-decoder/src',
+        'test-kit/src',
+      ],
+    },
+  )
 })
 
 for (const dockerfile of withSources) {

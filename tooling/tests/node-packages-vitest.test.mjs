@@ -132,6 +132,8 @@ test('every listed file has one runner, and a kept file is not a project file', 
   assert.equal(projectOf('contracts', 'tests/generate/policies.contract.test.ts'), 'contract')
   // A suffix the package has no kind for is in no project, so it cannot run as a unit test.
   assert.equal(projectOf('contracts', 'src/x.functional.serial.test.ts'), null)
+  // `serial` alone names nothing, so the file is a unit test to the projects and to the check.
+  assert.equal(projectOf('test-kit', 'src/x.serial.test.ts'), 'unit')
   assert.equal(projectOf('contracts', 'src/x.functional.test.ts'), null)
   assert.equal(projectOf('test-kit', 'src/x.policy.test.ts'), null)
   assert.equal(projectOf('media-decoder', 'src/x.deep.test.ts'), null)

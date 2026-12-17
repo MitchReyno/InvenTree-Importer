@@ -158,6 +158,20 @@ None yet.
   - The Dockerfile discovery: six tracked Dockerfiles; two copy a package's `src` that holds tests, and the test pins those two, so a third fails it until its ignore file is added.
   - Nothing new found.
 
+- **2026-12-17T16:24+11:00, review round 3 (GPT-6.2 Sol, `84a791df6`).** The round 2 fixes were confirmed: the globs collect the same files, a swap of two paths is read correctly, and the image test sees every source copy.
+  - Blocking, fixed: `records-stock.contract.test.ts` calls `projectRecords` and asserts on what it returns, so its subject is `records-projection.ts`, not the `records-stock.ts` it reaches through it. It is now `records-projection.stock.contract.test.ts`.
+  - **The loop was not converging on this class.** Rounds 1, 2 and 3 each found one more test named for a module other than its subject. The shared rule is the definition in the intake guide: the subject is the module whose exported behaviour the cases call and assert on. The round 2 sweep compared names with import paths, which a re-export through `index.ts` hides. This time a script resolved, with the type checker, the module that defines every name each of the 67 moved tests uses and every contract each one validates, and the rule was applied to that table. Two more files changed: `records-proposed` calls only `projectRecords` (it uses `applyRecordChange` once, to build an input) and is now `records-projection.proposed.contract.test.ts`; `processing.stage-outputs` validates contracts of `sessions.ts`, `processing.ts` and `match-outcome.ts`, so it has several subjects and takes its own name back, `stage-outputs.contract.test.ts`. Every other test names a module it calls or whose contracts it validates, or has several subjects and keeps its own name. The table is on the pull request.
+  - Non-blocking, fixed: the named suffix is `functional.serial`, not `serial`, so a bare `.serial.test.ts` is a unit file to the projects and to the check alike.
+  - Non-blocking, fixed: a `--paths` or `--mapping` file that holds `null` is refused; it used to read as no file given.
+  - Non-blocking, fixed: the image test pins the source trees each Dockerfile copies, so a copy its parser stops recognising fails the test.
+
+- **2026-12-17T16:24+11:00, impact check and adversarial pass on the round 3 fixes (by the author).**
+  - The three renames: nothing else names the files (searched for each name in code, configuration and docs). Case lists recorded again: equal for all three packages under the updated map.
+  - Readers of `NAMED_SUFFIXES`: only the unit globs. A `.functional.serial` file outside the intake server is still in no project; a bare `.serial` file is a unit file in both places.
+  - Readers of the comparator's command: this change's comparisons and the tooling tests. A map file holding `null`, for either flag, exits 2; an absent flag still compares without a map.
+  - Tried removing one copied source from the pinned list by hand: the image test failed, naming the difference. It first failed for real, on `test-kit/src` in the app image, which the app's ignore file already covers.
+  - Nothing new found.
+
 ## Open items
 
 - The drafted core-flow list in the design is for the owner to edit before task 5.

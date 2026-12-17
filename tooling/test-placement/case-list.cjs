@@ -507,12 +507,21 @@ function readJson(path) {
   }
 }
 
+/** A mapping or path-map file. One that holds `null` would read as no file given. */
+function readMap(path) {
+  const parsed = readJson(path)
+  if (parsed === null) {
+    throw new UnusableInput(`${path} holds null, not an object`)
+  }
+  return parsed
+}
+
 function main(argv) {
   const options = parseArguments(argv)
   const before = parseCaseList(readText(options.before), options.before)
   const after = parseCaseList(readText(options.after), options.after)
-  const mapping = options.mapping ? readJson(options.mapping) : null
-  const paths = options.paths ? readJson(options.paths) : null
+  const mapping = options.mapping ? readMap(options.mapping) : null
+  const paths = options.paths ? readMap(options.paths) : null
   return compare(before, after, mapping, paths)
 }
 

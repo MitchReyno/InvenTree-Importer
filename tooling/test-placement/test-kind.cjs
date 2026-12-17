@@ -9,7 +9,7 @@ const { intakeKind } = require('./intake-kind.cjs')
 const SUFFIX_KINDS = ['functional', 'integration', 'policy', 'contract']
 
 // Every suffix that names a kind or a tier outside the intake server. A unit file names none.
-const NAMED_SUFFIXES = [...SUFFIX_KINDS, 'deep', 'serial']
+const NAMED_SUFFIXES = [...SUFFIX_KINDS, 'deep', 'functional.serial']
 
 // Directory names the retired layouts used. A test under `tests/` sits in an area, not in one of these.
 const RETIRED_DIRECTORIES = new Set([
