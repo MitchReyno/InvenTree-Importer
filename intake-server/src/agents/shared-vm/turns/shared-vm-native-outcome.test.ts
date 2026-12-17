@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import { nativeTurnOutcome } from './native-outcome.ts'
 import { finalFrame } from './turn-end.ts'
 import { NativeSessionError } from '#/agents/failures/failure-model.ts'
@@ -35,7 +34,7 @@ describe('shared-vm-native-outcome', () => {
       },
     })
     assert.deepEqual(outcome, { outcome: 'agent_turn_failed', cause: 'agent_unknown' })
-    assert.equal(runs, 0)
+    assert.strictEqual(runs, 0)
   })
 
   test('provider failures keep their existing outcomes', async () => {
@@ -56,20 +55,19 @@ describe('shared-vm-native-outcome', () => {
           throw error
         },
       })
-      assert.equal(outcome.outcome, expected)
+      assert.strictEqual(outcome.outcome, expected)
     }
   })
 
   test('a pending reap still escapes so the coordinator keeps the slot', async () => {
     const pending = new ResearchReapPendingError()
-    await assert.rejects(
+    await expect(
       nativeTurnOutcome({
         run: async () => {
           throw pending
         },
       }),
-      (error) => error === pending,
-    )
+    ).rejects.toSatisfy((value) => ((error) => error === pending)(value) === true)
   })
 
   test('a failed turn reports the provider error, and the final frame carries it', async () => {

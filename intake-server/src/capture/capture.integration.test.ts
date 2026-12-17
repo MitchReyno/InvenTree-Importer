@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { createServer } from '#/api/server.ts'
 import { registerCapture } from '#/capture/routes.ts'
@@ -76,22 +75,25 @@ describe('capture', () => {
         note: 'Original label says approx.20; count separately.\nDo not merge.',
       }
       let response = await http('/batches', create, createKey)
-      assert.equal(response.status, 201)
+      assert.strictEqual(response.status, 201)
       let b = response.value as CaptureSnapshotDto
       validate('CaptureSnapshot', b)
       const batchId = b.id
       const sourceId = b.source_id
-      assert.equal(b.notes[0].text, create.note)
-      assert.equal(b.notes[0].producer, 'human')
-      assert.equal(b.notes[0].actor_id, identity.actor)
-      assert.equal((await http('/batches', create, createKey)).value.id, batchId)
-      assert.equal((await http('/batches', { ...create, title: 'changed' }, createKey)).status, 409)
+      assert.strictEqual(b.notes[0].text, create.note)
+      assert.strictEqual(b.notes[0].producer, 'human')
+      assert.strictEqual(b.notes[0].actor_id, identity.actor)
+      assert.strictEqual((await http('/batches', create, createKey)).value.id, batchId)
+      assert.strictEqual(
+        (await http('/batches', { ...create, title: 'changed' }, createKey)).status,
+        409,
+      )
       async function edit(change: CaptureEditDto['change']) {
         const result = await http(`/batches/${batchId}/edits`, {
           expected_revision: b.revision,
           change,
         })
-        assert.equal(result.status, 200, JSON.stringify(result.value))
+        assert.strictEqual(result.status, 200, JSON.stringify(result.value))
         b = result.value as CaptureSnapshotDto
       }
       await edit({ kind: 'add_part', label: 'Shared resistor' })
@@ -106,12 +108,12 @@ describe('capture', () => {
       }
       const a = b.lots.find((l) => l.label === 'Packet A')!
       const bb = b.lots.find((l) => l.label === 'Packet B')!
-      assert.notEqual(a.id, bb.id)
-      assert.notEqual(a.contribution_key, bb.contribution_key)
+      assert.notStrictEqual(a.id, bb.id)
+      assert.notStrictEqual(a.contribution_key, bb.contribution_key)
       const originalLots = b.lots.map((l) => ({ id: l.id, key: l.contribution_key }))
       const observe = async (model: 'part' | 'location', pk: string) => {
         const r = await http(`/batches/${batchId}/observations`, { model, pk })
-        assert.equal(r.status, 201)
+        assert.strictEqual(r.status, 201)
         return r.value as CaptureObservationDto
       }
       const part = await observe('part', '9007199254740993')
@@ -152,7 +154,7 @@ describe('capture', () => {
         change: { kind: 'batch', title: 'Scoped retained command' },
       }
       response = await http(`/batches/${batchId}/edits`, retainedEdit, retainedKey)
-      assert.equal(response.status, 200)
+      assert.strictEqual(response.status, 200)
       b = response.value
       const otherTarget = await seedAuthority(db.pool)
       const previousBinding = { targetId: config.targetId, targetContextId: config.targetContextId }
@@ -160,14 +162,14 @@ describe('capture', () => {
         // Simulate an operator rebinding this actor's server; retained retries cannot disclose old scope.
         config.targetId = otherTarget.target
         config.targetContextId = otherTarget.context
-        assert.equal((await http(`/batches/${batchId}`)).status, 404)
-        assert.equal(
+        assert.strictEqual((await http(`/batches/${batchId}`)).status, 404)
+        assert.strictEqual(
           (await http(`/batches/${batchId}/edits`, retainedEdit, retainedKey)).status,
           404,
         )
         const newScope = await http('/batches', create, createKey)
-        assert.equal(newScope.status, 201)
-        assert.notEqual(newScope.value.id, batchId)
+        assert.strictEqual(newScope.status, 201)
+        assert.notStrictEqual(newScope.value.id, batchId)
       } finally {
         Object.assign(config, previousBinding)
       }
@@ -184,7 +186,7 @@ describe('capture', () => {
       b = (await http(`/batches/${batchId}`)).value
       const stableRevision = b.revision
       for (const quantity of [0.5, '0', '1e2', '1.0000001', '2.0', '01', '1\n', '10000000000000']) {
-        assert.equal(
+        assert.strictEqual(
           (
             await http(`/batches/${batchId}/edits`, {
               expected_revision: b.revision,
@@ -195,7 +197,7 @@ describe('capture', () => {
         )
       }
       for (const pk of [93, '0', '093', '93\n', '9223372036854775808', { pk: '93' }]) {
-        assert.equal(
+        assert.strictEqual(
           (await http(`/batches/${batchId}/observations`, { model: 'part', pk })).status,
           400,
         )
@@ -206,7 +208,7 @@ describe('capture', () => {
         { mode: 'set', value: '93' },
         { mode: 'set', value: { ...ref(part).value, pk: 93 } },
       ]) {
-        assert.equal(
+        assert.strictEqual(
           (
             await http(`/batches/${batchId}/edits`, {
               expected_revision: b.revision,
@@ -221,7 +223,7 @@ describe('capture', () => {
         { ...ref(part), value: { ...ref(part).value, observation_id: randomUUID() } },
         { ...ref(part), value: { ...ref(part).value, target_context_id: randomUUID() } },
       ]) {
-        assert.equal(
+        assert.strictEqual(
           (
             await http(`/batches/${batchId}/edits`, {
               expected_revision: b.revision,
@@ -233,7 +235,7 @@ describe('capture', () => {
       }
       const other = (await http('/batches', { title: 'Other', note: '' }))
         .value as CaptureSnapshotDto
-      assert.equal(
+      assert.strictEqual(
         (
           await http(`/batches/${other.id}/edits`, {
             expected_revision: other.revision,
@@ -242,7 +244,7 @@ describe('capture', () => {
         ).status,
         404,
       )
-      assert.equal(
+      assert.strictEqual(
         (
           await http(`/batches/${other.id}/edits`, {
             expected_revision: other.revision,
@@ -251,12 +253,12 @@ describe('capture', () => {
         ).status,
         422,
       )
-      assert.equal(
+      assert.strictEqual(
         (await http(`/batches/${randomUUID()}/observations`, { model: 'part', pk: '93' })).status,
         404,
       )
-      assert.equal(reads, 4, 'unauthorized scope cannot initiate an inventory read')
-      assert.equal((await http(`/batches/${batchId}`)).value.revision, stableRevision)
+      assert.strictEqual(reads, 4, 'unauthorized scope cannot initiate an inventory read')
+      assert.strictEqual((await http(`/batches/${batchId}`)).value.revision, stableRevision)
       await edit({ kind: 'lot', id: a.id, quantity: { mode: 'clear' } })
       await edit({ kind: 'lot', id: a.id, label: 'Packet A corrected' })
       assert.deepEqual(
@@ -273,7 +275,7 @@ describe('capture', () => {
         text: 'Corrected count is unknown; preserve original claim.',
       })
       await edit({ kind: 'batch', archived: true })
-      assert.equal(
+      assert.strictEqual(
         (
           await http(`/batches/${batchId}/edits`, {
             expected_revision: b.revision,
@@ -288,18 +290,18 @@ describe('capture', () => {
       app = await start()
       token = (await (await fetch(`${config.origin}/api/v1/bootstrap`)).json()).csrf_token as string
       b = (await http(`/batches/${batchId}`)).value
-      assert.equal(b.source_id, sourceId)
-      assert.equal(b.archived, true)
+      assert.strictEqual(b.source_id, sourceId)
+      assert.strictEqual(b.archived, true)
       assert.deepEqual(
         b.lots.map((l) => ({ id: l.id, key: l.contribution_key })),
         originalLots,
       )
-      assert.equal(b.parts[0].choice.mode, 'set')
+      assert.strictEqual(b.parts[0].choice.mode, 'set')
       assert.deepEqual(b.lots.find((l) => l.id === bb.id)?.location, ref(loc8))
-      assert.equal(b.notes[0].text, create.note)
-      assert.equal(b.notes.length, 4)
+      assert.strictEqual(b.notes[0].text, create.note)
+      assert.strictEqual(b.notes.length, 4)
       await edit({ kind: 'batch', archived: false })
-      assert.equal((await http('/batches')).value.batches.length, 2)
+      assert.strictEqual((await http('/batches')).value.batches.length, 2)
       const rows = (
         await db.pool.query(
           'SELECT command_bytes,command_digest FROM capture_revision WHERE batch_id=$1 ORDER BY revision',
@@ -309,8 +311,8 @@ describe('capture', () => {
       for (const row of rows) {
         verifyBytes(row.command_bytes, row.command_digest)
       }
-      assert.equal(JSON.parse(rows[0].command_bytes.toString()).note, create.note)
-      assert.equal(
+      assert.strictEqual(JSON.parse(rows[0].command_bytes.toString()).note, create.note)
+      assert.strictEqual(
         (
           await db.pool.query(
             "SELECT value FROM capture_selection WHERE subject_id=$1 AND field='quantity' ORDER BY version",
@@ -326,31 +328,28 @@ describe('capture', () => {
         'capture_selection',
         'capture_revision',
       ]) {
-        await assert.rejects(db.pool.query(`DELETE FROM ${table}`), /immutable_authority/)
+        await expect(db.pool.query(`DELETE FROM ${table}`)).rejects.toThrow(/immutable_authority/)
       }
-      await assert.rejects(
+      await expect(
         db.pool.query('UPDATE capture_lot SET contribution_key=$1 WHERE id=$2', [
           randomUUID(),
           a.id,
         ]),
-        /immutable_capture_identity/,
-      )
-      await assert.rejects(
+      ).rejects.toThrow(/immutable_capture_identity/)
+      await expect(
         runtime.pool.query('UPDATE capture_batch SET source_id=$1 WHERE id=$2', [
           randomUUID(),
           batchId,
         ]),
-        { code: '42501' },
-      )
-      await assert.rejects(
+      ).rejects.toMatchObject({ code: '42501' })
+      await expect(
         transaction(db.pool, (c) =>
           c.query(
             "INSERT INTO capture_subject(batch_id,id,kind,label) VALUES($1,$2,'lot','naked')",
             [batchId, randomUUID()],
           ),
         ),
-        { code: '23514' },
-      )
+      ).rejects.toMatchObject({ code: '23514' })
     } finally {
       await app.close()
       await runtime.close()

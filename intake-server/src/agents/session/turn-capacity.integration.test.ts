@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
+import { assert, expect, test, describe } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
-import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -70,7 +69,7 @@ describe('turn-capacity', () => {
               [attempt],
             )
             recorded = slot.rowCount ?? 0
-            assert.equal(slot.rows[0].turn_child, 'none')
+            assert.strictEqual(slot.rows[0].turn_child, 'none')
             assert.ok(context.recordChild)
             throw new SessionCapacityUnavailable()
           },
@@ -80,8 +79,8 @@ describe('turn-capacity', () => {
       new AbortController().signal,
     )
 
-    assert.equal(state, 'queued')
-    assert.equal(recorded, 1)
+    assert.strictEqual(state, 'queued')
+    assert.strictEqual(recorded, 1)
     const after = await sessionRow(fixture, attempt)
     // Back of the queue, so a busy route doesn't hold a free slot back from other routes.
     assert.ok(after.queued_since > before.queued_since)
@@ -89,16 +88,16 @@ describe('turn-capacity', () => {
       { ...after, queued_since: undefined },
       { ...before, queued_since: undefined, capability: false },
     )
-    assert.equal(after.attempt_state, 'queued')
+    assert.strictEqual(after.attempt_state, 'queued')
     const slots = await fixture.db.pool.query('SELECT 1 FROM agent_slot WHERE attempt_id=$1', [
       attempt,
     ])
-    assert.equal(slots.rowCount, 0)
+    assert.strictEqual(slots.rowCount, 0)
     const failures = await fixture.db.pool.query(
       'SELECT 1 FROM agent_session_failure WHERE attempt_id=$1',
       [attempt],
     )
-    assert.equal(failures.rowCount, 0)
+    assert.strictEqual(failures.rowCount, 0)
     const resume = await fixture.db.pool.query(
       'SELECT from_state FROM agent_session_resume WHERE attempt_id=$1',
       [attempt],
@@ -172,8 +171,7 @@ describe('turn-capacity', () => {
     const state = await runWith(fixture, attempt, async (_turn, context) => {
       await cancel(fixture, attempt)
       // A runner connection comes free now: the record must refuse before anything is sent.
-      await assert.rejects(
-        context.recordChild!({ kind: 'vm', command: '{}' }),
+      await expect(context.recordChild!({ kind: 'vm', command: '{}' })).rejects.toThrow(
         TurnAttemptNotRunning,
       )
       const slot = await fixture.db.pool.query<{ turn_child: string }>(
@@ -184,9 +182,9 @@ describe('turn-capacity', () => {
       throw new TurnAttemptNotRunning()
     })
 
-    assert.equal(child, 'none')
-    assert.equal(state, 'cancelled')
-    assert.equal((await sessionRow(fixture, attempt)).session_state, 'cancelled')
+    assert.strictEqual(child, 'none')
+    assert.strictEqual(state, 'cancelled')
+    assert.strictEqual((await sessionRow(fixture, attempt)).session_state, 'cancelled')
   })
 
   test('a turn out of capacity whose attempt was cancelled meanwhile settles as cancelled', async (t) => {
@@ -200,14 +198,14 @@ describe('turn-capacity', () => {
       throw new SessionCapacityUnavailable()
     })
 
-    assert.equal(state, 'cancelled')
+    assert.strictEqual(state, 'cancelled')
     const row = await sessionRow(fixture, attempt)
-    assert.equal(row.session_state, 'cancelled')
-    assert.equal(row.progress, 'settled')
+    assert.strictEqual(row.session_state, 'cancelled')
+    assert.strictEqual(row.progress, 'settled')
     const slots = await fixture.db.pool.query('SELECT 1 FROM agent_slot WHERE attempt_id=$1', [
       attempt,
     ])
-    assert.equal(slots.rowCount, 0)
+    assert.strictEqual(slots.rowCount, 0)
   })
 
   test('a requeued session goes behind younger queued ones, so it holds no free slot back', async (t) => {
@@ -226,7 +224,7 @@ describe('turn-capacity', () => {
     const older = await lotSession(fixture, capture, capture.packetA, { state: 'queued' })
     const younger = await lotSession(fixture, capture, capture.packetB, { state: 'queued' })
 
-    assert.equal(
+    assert.strictEqual(
       await runWith(fixture, older.attempt, async () => {
         throw new SessionCapacityUnavailable()
       }),
@@ -236,6 +234,6 @@ describe('turn-capacity', () => {
     const claimed = await transaction(fixture.runner.pool, (client) =>
       claimSessionSlot(client, fixture.config, younger.attempt),
     )
-    assert.equal(claimed, true)
+    assert.strictEqual(claimed, true)
   })
 })

@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { READ_LEVEL_HEADER, type SessionContinuationDto } from '@invimport/contracts'
 import { processingFixture } from '#test/support/processing.ts'
@@ -128,10 +127,13 @@ describe('session-continuation', () => {
       session.attempt,
       endingIn(fixture, facts.outcome, batchId, session, capture.packetA.id),
     )
-    assert.equal(settled, facts.outcome, `the turn settles ${facts.outcome}`)
+    assert.strictEqual(settled, facts.outcome, `the turn settles ${facts.outcome}`)
     if (facts.job === 'moved_on') {
       if (REPLACEABLE.has(facts.outcome)) {
-        assert.equal(await replace(fixture, batchId, session.job, session.attempt), 'accepted')
+        assert.strictEqual(
+          await replace(fixture, batchId, session.job, session.attempt),
+          'accepted',
+        )
       } else {
         // A retry or restart takes over from a session Start fresh doesn't replace; the helper
         // seals the next attempt as `nextSessionAttempt`'s callers' retries do.
@@ -157,7 +159,7 @@ describe('session-continuation', () => {
         `/batches/${batchId}/processing/${session.job}/cancellation`,
         { expected_revision: await jobRevision(fixture, session.job), attempt_id: session.attempt },
       )
-      assert.equal(cancelled.status, 200, JSON.stringify(cancelled.value))
+      assert.strictEqual(cancelled.status, 200, JSON.stringify(cancelled.value))
     }
     if (facts.paused) {
       await setBatchPause(fixture.api.pool, fixture.config, batchId, true)
@@ -385,12 +387,15 @@ describe('session-continuation', () => {
         for (const open of [batchId, undefined]) {
           const read = await headerWork(fixture.db.pool, config, open)
           const item = read.work.find((entry) => entry.kind === 'processing' && entry.id === job)
-          assert.equal(
+          assert.strictEqual(
             item?.kind === 'processing' && item.state,
             'interrupted',
             JSON.stringify(item),
           )
-          assert.equal(item?.kind === 'processing' && item.resume_unavailable === true, unresumable)
+          assert.strictEqual(
+            item?.kind === 'processing' && item.resume_unavailable === true,
+            unresumable,
+          )
           const steps = read.batch_steps?.find((entry) => entry.batch_id === batchId)?.steps
           const stage = Object.values(steps ?? {}).find((step) => step.jobs > 0 && step.ready === 0)
           assert.deepEqual(
@@ -428,10 +433,10 @@ describe('session-continuation', () => {
         woke = enqueued.includes(session.attempt)
       })
       assert.deepEqual(during, { action: 'running', needs: [] })
-      assert.equal(sent, 'accepted')
-      assert.equal(woke, false)
+      assert.strictEqual(sent, 'accepted')
+      assert.strictEqual(woke, false)
       // The send arrived during the turn, so the turn settles queued to read it.
-      assert.equal(settled, 'queued')
+      assert.strictEqual(settled, 'queued')
     } finally {
       await runner.dispose()
       await fixture.dispose()
@@ -462,7 +467,7 @@ describe('session-continuation', () => {
       for (const [name, path] of reads) {
         const current = (await fixture.http(path)).value
         const old = await fixture.http(path, undefined, undefined, levelZero)
-        assert.equal(old.status, 200, name)
+        assert.strictEqual(old.status, 200, name)
         assert.ok(JSON.stringify(current).includes('"continuation"'), `${name} names it for today`)
         assert.ok(!JSON.stringify(old.value).includes('"continuation"'), `${name} leaves it out`)
         assert.deepEqual(levelZeroIssues(name, old.value), [], `${name}: an old build takes it`)

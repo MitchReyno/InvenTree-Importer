@@ -1,9 +1,8 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 // Lanes started for one credential version (design decision 6): start lines, greetings bound to
 // their offer, the turn command's credential, and probes that read the keeper's removal records.
-import { test, describe } from 'vitest'
+import { assert, expect, test, describe } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
-import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
@@ -74,23 +73,23 @@ describe('shared-vm-lanes', () => {
     const sealed = structuredClone(turn.value.manifest)
     selected = null
     const failed = await settledWith(world.bridge.driver(laneTurn, turn.value))
-    assert.equal(failureCode(failed), 'agent_login_required')
+    assert.strictEqual(failureCode(failed), 'agent_login_required')
     assert.deepEqual(turn.children, [])
     selected = V2
     await world.offer('codex-key', 'plain')
     const running = settledWith(world.bridge.driver(laneTurn, turn.value))
     const started = await world.started()
-    assert.equal(started.binding.selector, V2)
+    assert.strictEqual(started.binding.selector, V2)
     const frames = await rawGuest(started)
-    await assert.rejects(frames.read())
-    assert.equal(failureCode(await running), 'agent_login_required')
+    await expect(frames.read()).rejects.toThrow()
+    assert.strictEqual(failureCode(await running), 'agent_login_required')
     assert.deepEqual(turn.children, [])
     selected = V1
     world.keeper.versions.add(V1)
     await world.offer('codex-key', 'plain')
     const retry = settledWith(world.bridge.driver(laneTurn, turn.value))
     const next = await world.started()
-    assert.equal(next.binding.selector, V1)
+    assert.strictEqual(next.binding.selector, V1)
     const peer = await rawGuest(next)
     const command = await peer.read()
     assert.deepEqual(command.credential, {
@@ -99,14 +98,14 @@ describe('shared-vm-lanes', () => {
       run_id: next.binding.run_id,
     })
     await peer.send({ done: true })
-    assert.equal(await retry, undefined)
+    assert.strictEqual(await retry, undefined)
     assert.deepEqual(turn.value.manifest, sealed)
   })
 
   test('an absent plain key relay reports VM unavailable before checking credentials', async (t) => {
     const world = await laneWorld(t, {}, { peerWaitMs: 50 })
     const turn = laneContext(laneManifest('codex', 'plain', 'api_key'), { credentialVersion: V1 })
-    assert.equal(
+    assert.strictEqual(
       failureCode(await settledWith(world.bridge.driver(laneTurn, turn.value))),
       'agent_vm_unavailable',
     )
@@ -169,7 +168,7 @@ describe('shared-vm-lanes', () => {
             ),
           )
           const started = await world.started()
-          assert.equal(started.binding.version_id, V1)
+          assert.strictEqual(started.binding.version_id, V1)
           const deployment = join(import.meta.dirname, '../../../../tooling/deployment')
           const policy = join(root, 'policy-' + started.binding.run_id + '.json')
           if (profile === 'plain') {
@@ -191,7 +190,7 @@ describe('shared-vm-lanes', () => {
             await closed
           })
           const ready = await Promise.race([once(sidecar.stdout, 'data'), closed])
-          assert.equal(String(ready[0]).trim(), 'ready')
+          assert.strictEqual(String(ready[0]).trim(), 'ready')
           if (profile === 'plain') {
             const { proxy } = await startGuestProvider(process.env, {
               port,
@@ -230,8 +229,8 @@ describe('shared-vm-lanes', () => {
               ),
             ])
           }
-          assert.equal(await running, undefined)
-          assert.equal(
+          assert.strictEqual(await running, undefined)
+          assert.strictEqual(
             await readFile(join(root, 'resolved'), 'utf8'),
             provider === 'codex' ? 'api.openai.com.' : 'api.anthropic.com.',
           )
@@ -256,28 +255,28 @@ describe('shared-vm-lanes', () => {
             const first = await world.started()
             const command = await (await rawGuest(first)).read()
             const recorded = (turn.children[0] as { command: string }).command
-            assert.equal(JSON.stringify(command), recorded)
-            assert.equal(first.binding.version_id, V1)
+            assert.strictEqual(JSON.stringify(command), recorded)
+            assert.strictEqual(first.binding.version_id, V1)
             first.socket.destroy()
             await closes(first.lane)
             await world.keeper.remove(first.binding.run_id)
             world.keeper.versions.delete(V1)
             world.keeper.defaults[route] = V2
             const probe = await world.started()
-            assert.equal(probe.selector, 'probe')
-            assert.equal(probe.binding.route, route)
+            assert.strictEqual(probe.selector, 'probe')
+            assert.strictEqual(probe.binding.route, route)
             assert.deepEqual(
               [probe.binding.version_id, probe.binding.credential_missing],
               [null, false],
             )
             if (proof === 'wire') {
               const peer = await rawGuest(probe)
-              assert.equal(JSON.stringify((await peer.read()).inspectTerminal), recorded)
+              assert.strictEqual(JSON.stringify((await peer.read()).inspectTerminal), recorded)
               await peer.send({ terminalOutcome: 'done' })
-              assert.equal(await running, undefined)
+              assert.strictEqual(await running, undefined)
             } else {
               await realGuest(world, probe, async () => assert.fail('probe launched a provider'))
-              assert.equal(failureCode(await running), 'agent_process_failed')
+              assert.strictEqual(failureCode(await running), 'agent_process_failed')
             }
           }
         },
@@ -296,13 +295,13 @@ describe('shared-vm-lanes', () => {
             const resume = credentialVersion === V2 ? 'thread-one' : undefined
             const running = settledWith(world.bridge.driver({ ...laneTurn, resume }, turn.value))
             const started = await world.started()
-            assert.equal(started.binding.route, route)
-            assert.equal(started.binding.version_id, credentialVersion)
+            assert.strictEqual(started.binding.route, route)
+            assert.strictEqual(started.binding.version_id, credentialVersion)
             const turnThroughProxy =
               (port: number): NonNullable<Parameters<typeof realGuest>[2]> =>
               async (context, opening) => {
-                assert.equal(context.manifest.agent?.authentication, 'api_key')
-                assert.equal(await viaProxy(port), 'pong')
+                assert.strictEqual(context.manifest.agent?.authentication, 'api_key')
+                assert.strictEqual(await viaProxy(port), 'pong')
                 seen.push(opening.resume)
               }
             if (kind === 'tools') {
@@ -324,7 +323,7 @@ describe('shared-vm-lanes', () => {
               const { port } = await controlledProxy(t, provider, 'api_key')
               await realGuest(world, started, turnThroughProxy(port))
             }
-            assert.equal(await running, undefined)
+            assert.strictEqual(await running, undefined)
           }
           assert.deepEqual(seen, [undefined, 'thread-one'])
         },
@@ -342,11 +341,11 @@ describe('shared-vm-lanes', () => {
       const turn = laneContext(laneManifest('codex', kind, 'api_key'), { credentialVersion: V2 })
       const running = settledWith(world.bridge.driver(laneTurn, turn.value))
       const started = await world.started()
-      assert.equal(started.binding.credential_missing, true)
-      assert.equal(started.binding.version_id, null)
+      assert.strictEqual(started.binding.credential_missing, true)
+      assert.strictEqual(started.binding.version_id, null)
       const frames = await rawGuest(started)
-      await assert.rejects(frames.read())
-      assert.equal(failureCode(await running), 'agent_login_required')
+      await expect(frames.read()).rejects.toThrow()
+      assert.strictEqual(failureCode(await running), 'agent_login_required')
       assert.deepEqual(turn.children, [])
     })
 
@@ -358,9 +357,9 @@ describe('shared-vm-lanes', () => {
       const turn = laneContext(laneManifest('codex', kind, 'api_key'))
       const running = settledWith(world.bridge.driver(laneTurn, turn.value))
       const started = await world.started()
-      assert.equal(started.binding.credential_missing, true)
+      assert.strictEqual(started.binding.credential_missing, true)
       await realGuest(world, started, async () => assert.fail('started')).catch(() => undefined)
-      assert.equal(failureCode(await running), 'agent_login_required')
+      assert.strictEqual(failureCode(await running), 'agent_login_required')
       assert.deepEqual(turn.children, [])
     })
   }
@@ -377,7 +376,7 @@ describe('shared-vm-lanes', () => {
     const payload = Buffer.from([0x16, 0x03, 0x01, 0x00, 0xff])
     lane.emit('data', Buffer.from('go pr'))
     lane.emit('data', Buffer.concat([Buffer.from('obe\n'), payload]))
-    await assert.rejects(started, /before_tls_probe/)
+    await expect(started).rejects.toThrow(/before_tls_probe/)
     assert.deepEqual(lane.read(), payload)
   })
 
@@ -395,7 +394,7 @@ describe('shared-vm-lanes', () => {
     })
     const running = settledWith(world.bridge.driver(laneTurn, turn.value))
     const started = await world.started()
-    assert.equal(started.selector, 'default')
+    assert.strictEqual(started.selector, 'default')
     assert.deepEqual(started.binding, {
       selector: 'default',
       route: 'claude',
@@ -412,11 +411,11 @@ describe('shared-vm-lanes', () => {
       run_id: started.binding.run_id,
     })
     // Recorded, exactly as sent, before the guest had anything.
-    assert.equal(receivedAtRecord, 0)
-    assert.equal(turn.children.length, 1)
+    assert.strictEqual(receivedAtRecord, 0)
+    assert.strictEqual(turn.children.length, 1)
     assert.deepEqual(turn.children[0], { kind: 'vm', command: JSON.stringify(command) })
     await guest.send({ done: true })
-    assert.equal(await running, undefined)
+    assert.strictEqual(await running, undefined)
   })
 
   test('two waiting turns keep their own runs when the later version greets first', async (t) => {
@@ -434,17 +433,17 @@ describe('shared-vm-lanes', () => {
     const second = laneContext(manifest)
     const secondRun = settledWith(world.bridge.driver(laneTurn, second.value))
     const secondLane = await world.started()
-    assert.notEqual(firstLane.binding.run_id, secondLane.binding.run_id)
+    assert.notStrictEqual(firstLane.binding.run_id, secondLane.binding.run_id)
     for (const [turn, lane, version] of [
       [second, secondLane, V2],
       [first, firstLane, V1],
     ] as const) {
       assert.deepEqual(turn.children, [])
-      assert.equal(lane.selector, 'default')
-      assert.equal(lane.binding.version_id, version)
+      assert.strictEqual(lane.selector, 'default')
+      assert.strictEqual(lane.binding.version_id, version)
       const guest = await rawGuest(lane)
       const command = await guest.read()
-      assert.equal(command.attemptId, turn.value.identity.attemptId)
+      assert.strictEqual(command.attemptId, turn.value.identity.attemptId)
       assert.deepEqual(command.credential, {
         route: 'claude',
         version_id: version,
@@ -540,9 +539,9 @@ describe('shared-vm-lanes', () => {
     const prober = await rawGuest(probeLane)
     const nextCommand = await nextGuest.read()
     const inspected = await prober.read()
-    assert.equal(nextCommand.attemptId, next.value.identity.attemptId)
-    assert.equal((nextCommand.credential as LaneBinding).run_id, nextLane.binding.run_id)
-    assert.equal(
+    assert.strictEqual(nextCommand.attemptId, next.value.identity.attemptId)
+    assert.strictEqual((nextCommand.credential as LaneBinding).run_id, nextLane.binding.run_id)
+    assert.strictEqual(
       (inspected.inspectTerminal as Record<string, unknown>).attemptId,
       interrupted.value.identity.attemptId,
     )
@@ -599,7 +598,7 @@ describe('shared-vm-lanes', () => {
       const running = settledWith(world.bridge.driver(laneTurn, turn.value))
       const started = await world.started()
       const frames = await rawGuest(started, greeting(started.binding))
-      await assert.rejects(frames.read())
+      await expect(frames.read()).rejects.toThrow()
       assert.deepEqual(turn.children, [])
       assert.ok(await running)
     }
@@ -612,10 +611,10 @@ describe('shared-vm-lanes', () => {
     const turn = laneContext(laneManifest('claude', 'plain'))
     const running = settledWith(world.bridge.driver(laneTurn, turn.value))
     const started = await world.started()
-    assert.equal(started.binding.credential_missing, true)
+    assert.strictEqual(started.binding.credential_missing, true)
     const frames = await rawGuest(started)
-    await assert.rejects(frames.read())
-    assert.equal(failureCode(await running), 'agent_login_required')
+    await expect(frames.read()).rejects.toThrow()
+    assert.strictEqual(failureCode(await running), 'agent_login_required')
     assert.deepEqual(turn.children, [])
   })
 
@@ -666,7 +665,7 @@ describe('shared-vm-lanes', () => {
       assert.deepEqual(greeting.lane, lane)
       const sent = command(credential)
       peer.coordinator.send(sent)
-      await assert.rejects(serving, /credential_mismatch/)
+      await expect(serving).rejects.toThrow(/credential_mismatch/)
       // Nothing ran and nothing was journaled.
       const journals = await readdir(join(root, 'sessions', sent.lineage)).catch(() => [])
       assert.deepEqual(journals, [], JSON.stringify(credential))
@@ -679,7 +678,7 @@ describe('shared-vm-lanes', () => {
       ...command(own),
       manifest: laneManifest('claude', 'plain', 'api_key'),
     })
-    await assert.rejects(rejected, /wrong_guest_route/)
+    await expect(rejected).rejects.toThrow(/wrong_guest_route/)
     assert.deepEqual(runs, [])
     // Reverse the mismatch with a credential that does match the key mount.
     const keyPeer = await pairedGuestSocket(t, root)
@@ -687,7 +686,7 @@ describe('shared-vm-lanes', () => {
     const refused = serveGuestTurn(keyPeer.socket, { ...options, lane: keyLane })
     await keyPeer.coordinator.frame()
     keyPeer.coordinator.send(command({ ...own, route: keyLane.route }))
-    await assert.rejects(refused, /wrong_guest_route/)
+    await expect(refused).rejects.toThrow(/wrong_guest_route/)
     assert.deepEqual(runs, [])
     // Its own credential runs.
     const peer = await pairedGuestSocket(t, root)
@@ -756,12 +755,12 @@ describe('shared-vm-lanes', () => {
             identity: { lineage: randomUUID(), attemptId: randomUUID(), turn: '1' },
             opening: laneTurn,
           })
-          assert.equal(
+          assert.strictEqual(
             (await frames.read()).outcome,
             mode === 'selected' ? 'done' : 'agent_turn_failed',
           )
           await serving
-          assert.equal(ran, mode === 'selected')
+          assert.strictEqual(ran, mode === 'selected')
         })
       }
     }
@@ -804,7 +803,7 @@ describe('shared-vm-lanes', () => {
         })
         const answer = await frames.read()
         await worker.running
-        assert.equal(
+        assert.strictEqual(
           answer.outcome,
           variant === 'matching' ? 'done' : 'agent_turn_failed',
           method + ' ' + variant,
@@ -830,17 +829,17 @@ describe('shared-vm-lanes', () => {
       world.keeper.defaults.claude = V2
       first.socket.destroy()
       const probe = await world.started()
-      assert.equal(probe.selector, 'probe')
+      assert.strictEqual(probe.selector, 'probe')
       assert.deepEqual([probe.binding.version_id, probe.binding.credential_missing], [null, false])
       const prober = await rawGuest(probe)
       const inspected = await prober.read()
-      assert.equal(
+      assert.strictEqual(
         JSON.stringify(inspected.inspectTerminal),
         (turn.children[0] as { command: string }).command,
         kind,
       )
       await prober.send({ terminalOutcome: 'done' })
-      assert.equal(await running, undefined, kind)
+      assert.strictEqual(await running, undefined, kind)
     }
   })
 
@@ -874,16 +873,16 @@ describe('shared-vm-lanes', () => {
       await journal(world.sessionsRoot, command, 'done')
       lane.socket.destroy()
       const first = await world.started()
-      assert.equal(first.selector, 'probe')
+      assert.strictEqual(first.selector, 'probe')
       await delay(dropAfterMs)
       const droppedAt = Date.now()
       first.socket.destroy()
       if (dropAfterMs === 0) {
         const retry = await world.started()
         assert.ok(Date.now() - droppedAt >= startedTeardownMs)
-        assert.equal(retry.selector, 'probe')
+        assert.strictEqual(retry.selector, 'probe')
         await realGuest(world, retry)
-        assert.equal(await running, undefined)
+        assert.strictEqual(await running, undefined)
         assert.deepEqual(starts, ['default', 'probe', 'probe'])
       } else {
         // The Claude check expires inside cleanup. A waiting Codex turn must still
@@ -901,11 +900,11 @@ describe('shared-vm-lanes', () => {
         assert.deepEqual(starts, ['default', 'probe'])
         const codex = await world.started()
         assert.ok(codexStart !== undefined && codexStart - droppedAt >= startedTeardownMs)
-        assert.equal(codex.binding.route, 'codex')
+        assert.strictEqual(codex.binding.route, 'codex')
         const guest = await rawGuest(codex)
-        assert.equal((await guest.read()).attemptId, other.value.identity.attemptId)
+        assert.strictEqual((await guest.read()).attemptId, other.value.identity.attemptId)
         await guest.send({ done: true })
-        assert.equal(await otherRun, undefined)
+        assert.strictEqual(await otherRun, undefined)
         assert.deepEqual(starts, ['default', 'probe', 'default'])
       }
       assert.deepEqual(turn.children, [{ kind: 'vm', command: JSON.stringify(command) }])
@@ -935,14 +934,14 @@ describe('shared-vm-lanes', () => {
       assert.deepEqual(await frames.read(), { inspectTerminal: command })
       if (answer) {
         await frames.send({ terminalOutcome: 'done' })
-        assert.equal(await running, undefined)
+        assert.strictEqual(await running, undefined)
       } else {
         // At most two seconds remain. A restarted five-second budget would still be waiting.
         const settled = await Promise.race([running, delay(3500, 'still waiting', { ref: false })])
         assert.ok(settled instanceof ResearchReapPendingError, String(settled))
         await closes(next.socket)
       }
-      assert.equal(turn.children.length, 1)
+      assert.strictEqual(turn.children.length, 1)
     }
   })
 
@@ -996,13 +995,13 @@ describe('shared-vm-lanes', () => {
         const settled = await running
         const failure = await serving
         if (found === 'unreadable') {
-          assert.equal(failure, 'EISDIR')
+          assert.strictEqual(failure, 'EISDIR')
         }
         const label = `${kind} ${found}`
         if (found === 'journal') {
-          assert.equal(settled, undefined, label)
+          assert.strictEqual(settled, undefined, label)
         } else if (found === 'record') {
-          assert.equal(failureCode(settled), 'agent_process_failed', label)
+          assert.strictEqual(failureCode(settled), 'agent_process_failed', label)
         } else {
           assert.ok(settled instanceof ResearchReapPendingError, label)
         }
@@ -1028,10 +1027,10 @@ describe('shared-vm-lanes', () => {
       await world.offer('claude', kind)
       const proving = world.bridge.confirmReaped(JSON.stringify(command), AbortSignal.timeout(5000))
       const probe = await world.started()
-      assert.equal(probe.selector, 'probe')
+      assert.strictEqual(probe.selector, 'probe')
       assert.deepEqual([probe.binding.version_id, probe.binding.credential_missing], [null, false])
       const serving = realGuest(world, probe).catch(() => undefined)
-      assert.equal(await proving, true, kind)
+      assert.strictEqual(await proving, true, kind)
       await serving
     }
   })
@@ -1056,7 +1055,7 @@ describe('shared-vm-lanes', () => {
         .started()
         .then((probe) => realGuest(world, probe))
         .catch(() => undefined)
-      assert.equal(await proving, false)
+      assert.strictEqual(await proving, false)
       await serving
     }
   })
@@ -1092,7 +1091,7 @@ describe('shared-vm-lanes', () => {
     const turn = laneContext(laneManifest('claude', 'plain'))
     const settled = await settledWith(world.bridge.driver(laneTurn, turn.value))
     // No lane of the route was ever admitted: a plain subscription turn waits for login.
-    assert.equal(failureCode(settled), 'agent_login_required')
+    assert.strictEqual(failureCode(settled), 'agent_login_required')
     assert.deepEqual(turn.children, [])
     await closes(socket)
     // The relay's next offer line, from this build, is kept.
@@ -1101,7 +1100,7 @@ describe('shared-vm-lanes', () => {
     await once(current, 'connect')
     current.write('bench-lane/2 claude subscription plain\n')
     await delay(200)
-    assert.equal(current.destroyed, false)
+    assert.strictEqual(current.destroyed, false)
   })
 
   test('a guest greets with the version its turn mounted (task 14.2.6)', async (t) => {
@@ -1121,8 +1120,8 @@ describe('shared-vm-lanes', () => {
     })
     const guest = await rawGuest(started)
     const command = await guest.read()
-    assert.equal((command.credential as LaneBinding).version_id, V2)
+    assert.strictEqual((command.credential as LaneBinding).version_id, V2)
     await guest.send({ done: true })
-    assert.equal(await running, undefined)
+    assert.strictEqual(await running, undefined)
   })
 })

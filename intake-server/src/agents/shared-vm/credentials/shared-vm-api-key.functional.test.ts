@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
-import { describe, test, vi } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, describe, test, vi } from 'vitest'
 import fs from 'node:fs/promises'
 import { syncBuiltinESMExports } from 'node:module'
 import { once } from 'node:events'
@@ -61,14 +60,14 @@ describe('shared-vm-api-key', () => {
       key: 'sk-proj-publication-fixture',
       owner_id,
     } as const
-    assert.equal((await run(check)).outcome, 'unavailable')
+    assert.strictEqual((await run(check)).outcome, 'unavailable')
     assert.ok(failedId)
     const reopened = new VersionStore(directory)
     assert.deepEqual((await reopened.list()).versions, [])
-    assert.equal(await reopened.readSecret(failedId), undefined)
+    assert.strictEqual(await reopened.readSecret(failedId), undefined)
     assert.deepEqual(await readdir(join(directory, 'checks')), [])
     const retry = await run(check)
-    assert.equal(retry.outcome, 'held')
+    assert(retry.outcome === 'held')
     assert.deepEqual(
       (await reopened.list()).versions.map((version) => version.version_id),
       [retry.version_id],
@@ -94,7 +93,7 @@ describe('shared-vm-api-key', () => {
       key: 'sk-ant-api03-prune-fixture',
       owner_id,
     })
-    assert.equal(held.outcome, 'held')
+    assert(held.outcome === 'held')
     refused = true
     const original = fs.rm
     const mock = vi
@@ -133,7 +132,7 @@ describe('shared-vm-api-key', () => {
     )
     const owner_id = '11111111-1111-4111-8111-111111111111'
     const held = await run({ ...base, action: 'check', key: 'sk-ant-api03-abcdefghijk', owner_id })
-    assert.equal(held.outcome, 'held')
+    assert(held.outcome === 'held')
     const version_id = held.version_id
     const recheck = () => run({ ...base, action: 'recheck', version_id })
     refuse = true
@@ -165,18 +164,17 @@ describe('shared-vm-api-key', () => {
       }
       await sync.call(this)
     })
-    await assert.rejects(recheck(), /result sync failed/)
+    await expect(recheck()).rejects.toThrow(/result sync failed/)
     assert.deepEqual(await run({ ...base, action: 'status', version_id }), refused)
     fail = true
     pause = true
-    const publication = assert.rejects(
+    const publication = expect(
       keyCatalogReader('claude', new VersionStore(directory), fetcher).read(
         AbortSignal.timeout(3000),
         version_id,
         'api_key',
       ),
-      /result sync failed/,
-    )
+    ).rejects.toThrow(/result sync failed/)
     await Promise.race([renamed.promise, publication.then(() => assert.fail('missed rename'))])
     const concurrent = run({ ...base, action: 'status', version_id })
     await new Promise((resolve) => setTimeout(resolve, 100))
@@ -207,13 +205,15 @@ describe('shared-vm-api-key', () => {
       key: 'sk-ant-api03-aaaaaaaaaaaa',
       owner_id,
     })
-    assert.equal(held.outcome, 'held')
-    assert.equal(held.provider, 'claude')
-    assert.equal(held.model_count, 201)
+    assert(held.outcome === 'held')
+    assert(held.provider === 'claude')
+    assert.strictEqual(held.model_count, 201)
     const recheck = await run({ ...base, action: 'recheck', version_id: held.version_id })
     assert.ok(recheck.outcome === 'checked' && recheck.result === 'accepted')
     const reader = keyCatalogReader('claude', store, fetcher)
-    await assert.rejects(reader.read(AbortSignal.timeout(3000), held.version_id, 'api_key'), {
+    await expect(
+      reader.read(AbortSignal.timeout(3000), held.version_id, 'api_key'),
+    ).rejects.toMatchObject({
       code: 'malformed',
     })
     const after = await run({ ...base, action: 'status', version_id: held.version_id })
@@ -239,18 +239,18 @@ describe('shared-vm-api-key', () => {
       key: 'sk-ant-api03-abcdefghijk',
       owner_id,
     })
-    assert.equal(held.outcome, 'held')
+    assert(held.outcome === 'held')
     const deep = '['.repeat(50000) + '0' + ']'.repeat(50000)
     body = '{"data":[{"id":"model-one","capabilities":{"effort":' + deep + '}}]}'
     for (const action of ['recheck', 'status'] as const) {
       const answer = await run({ ...base, action, version_id: held.version_id })
       assert.ok(answer.outcome === 'checked' && answer.result === 'unavailable')
     }
-    assert.equal(
+    assert.strictEqual(
       (await run({ ...base, action: 'check', key: 'sk-ant-api03-abcdefghijk', owner_id })).outcome,
       'unavailable',
     )
-    assert.equal((await store.list()).versions.length, 1)
+    assert.strictEqual((await store.list()).versions.length, 1)
   })
 
   test('only usable keys occupy list slots, including at the version limit', async (t) => {
@@ -269,10 +269,10 @@ describe('shared-vm-api-key', () => {
     const ids = new Set<string>()
     for (let index = 0; index < MAX_VERSIONS_PER_KIND; index++) {
       const held = await check()
-      assert.equal(held.outcome, 'held')
+      assert(held.outcome === 'held')
       ids.add(held.version_id)
     }
-    assert.equal((await check()).outcome, 'version_limit')
+    assert.strictEqual((await check()).outcome, 'version_limit')
     const [id] = ids
     ids.delete(id)
     const path = join(store.path(id), 'secret')
@@ -284,7 +284,7 @@ describe('shared-vm-api-key', () => {
         await mkdir(path)
       }
       const list = await run({ ...base, action: 'list' })
-      assert.equal(list.outcome, 'versions')
+      assert(list.outcome === 'versions')
       assert.deepEqual(new Set(list.versions.map((item) => item.version_id)), ids)
       for (const action of ['status', 'recheck'] as const) {
         const result = await run({ ...base, action, version_id: id })
@@ -292,8 +292,8 @@ describe('shared-vm-api-key', () => {
       }
     }
     await rm(path, { recursive: true })
-    assert.equal((await check()).outcome, 'held')
-    assert.equal((await check()).outcome, 'version_limit')
+    assert.strictEqual((await check()).outcome, 'held')
+    assert.strictEqual((await check()).outcome, 'version_limit')
   })
 
   test('a key delete only retires its own version and can finish an interrupted release', async (t) => {
@@ -328,7 +328,7 @@ describe('shared-vm-api-key', () => {
     const base = { provider: 'claude', kind: 'key' } as const
     const remove = (version_id: string, owner = owner_id) =>
       runner()({ ...base, action: 'delete', version_id, owner_id: owner })
-    assert.equal((await remove(foreign)).outcome, 'deleted')
+    assert.strictEqual((await remove(foreign)).outcome, 'deleted')
     assert.deepEqual(calls, [])
     const held = await runner()({
       ...base,
@@ -336,9 +336,9 @@ describe('shared-vm-api-key', () => {
       key: 'sk-ant-api03-abcdefghijk',
       owner_id,
     })
-    assert.equal(held.outcome, 'held')
+    assert(held.outcome === 'held')
     const id = held.version_id
-    assert.equal((await remove(id, otherOwner)).outcome, 'not_owned')
+    assert.strictEqual((await remove(id, otherOwner)).outcome, 'not_owned')
     assert.deepEqual(calls, [])
     const directory = join(root, 'key')
     const handle = await open(directory, 'r')
@@ -356,13 +356,13 @@ describe('shared-vm-api-key', () => {
       }
       await sync.call(this)
     })
-    await assert.rejects(remove(id), /delete sync failed/)
+    await expect(remove(id)).rejects.toThrow(/delete sync failed/)
     assert.deepEqual(calls, ['retire ' + id])
     calls.length = 0
-    await assert.rejects(remove(id), /release interrupted/)
+    await expect(remove(id)).rejects.toThrow(/release interrupted/)
     fail = false
-    assert.equal((await remove(id)).outcome, 'deleted')
-    assert.equal((await remove(id)).outcome, 'deleted')
+    assert.strictEqual((await remove(id)).outcome, 'deleted')
+    assert.strictEqual((await remove(id)).outcome, 'deleted')
     assert.deepEqual(calls, ['retire ' + id, 'release ' + id, 'retire ' + id, 'release ' + id])
 
     const partial = await runner()({
@@ -371,20 +371,20 @@ describe('shared-vm-api-key', () => {
       key: 'sk-ant-api03-abcdefghijk',
       owner_id,
     })
-    assert.equal(partial.outcome, 'held')
+    assert(partial.outcome === 'held')
     // VersionStore.removeFiles stopped at its unrecord checkpoint.
     await rm(join(root, 'key', partial.version_id + '.json'))
     const reopened = new VersionStore(join(root, 'key'))
-    assert.equal((await remove(partial.version_id, otherOwner)).outcome, 'not_owned')
+    assert.strictEqual((await remove(partial.version_id, otherOwner)).outcome, 'not_owned')
     busy = true
     await sweepIncompleteKeys(reopened, keeper)
     assert.ok(await reopened.readSecret(partial.version_id))
-    assert.equal((await remove(partial.version_id)).outcome, 'in_use')
+    assert.strictEqual((await remove(partial.version_id)).outcome, 'in_use')
     assert.ok(await reopened.readSecret(partial.version_id))
-    assert.equal(calls.at(-1), 'retire ' + partial.version_id)
+    assert.strictEqual(calls.at(-1), 'retire ' + partial.version_id)
     busy = false
-    assert.equal((await remove(partial.version_id)).outcome, 'deleted')
-    assert.equal(await reopened.readSecret(partial.version_id), undefined)
+    assert.strictEqual((await remove(partial.version_id)).outcome, 'deleted')
+    assert.strictEqual(await reopened.readSecret(partial.version_id), undefined)
   })
 
   for (const provider of ['claude', 'codex'] as const) {
@@ -404,7 +404,7 @@ describe('shared-vm-api-key', () => {
         const owner_id = '11111111-1111-4111-8111-111111111111'
         const key = provider === 'claude' ? 'sk-ant-api03-abcdefg12345' : 'sk-proj-abcdefg12345'
         const held = await run({ ...base, action: 'check', key, owner_id })
-        assert.equal(held.outcome, 'held')
+        assert(held.outcome === 'held')
         const status = () => run({ ...base, action: 'status', version_id: held.version_id })
         const before = await status()
         for (const reason of ['AbortError', 'TimeoutError']) {
@@ -420,7 +420,7 @@ describe('shared-vm-api-key', () => {
           const pending = reader.read(controller.signal, held.version_id, 'api_key')
           await started.promise
           controller.abort(new DOMException('read ended', reason))
-          await assert.rejects(pending, { code: 'timeout' })
+          await expect(pending).rejects.toMatchObject({ code: 'timeout' })
           const after = await status()
           if (reason === 'AbortError') assert.deepEqual(after, before)
           else assert.ok(after.outcome === 'checked' && after.result === 'unavailable')
@@ -482,8 +482,8 @@ describe('shared-vm-api-key', () => {
         guestCommandAnswer(provider, { provider, kind: 'key', outcome: 'refused', key }),
       )
       for (status of [401, 403, 429, 503]) {
-        assert.equal((await command(check)).outcome, status < 429 ? 'refused' : 'unavailable')
-        assert.equal((await store.list()).versions.length, 0)
+        assert.strictEqual((await command(check)).outcome, status < 429 ? 'refused' : 'unavailable')
+        assert.strictEqual((await store.list()).versions.length, 0)
       }
       status = 200
       for (const bytes of [[0xff], [0xc3], [0xc0, 0xaf], [0xed, 0xa0, 0x80]]) {
@@ -492,17 +492,17 @@ describe('shared-vm-api-key', () => {
           Buffer.from(bytes),
           Buffer.from('","display_name":"One"}],"has_more":false}'),
         ])
-        assert.equal(
+        assert.strictEqual(
           (await command(check)).outcome,
           'unavailable',
           'malformed UTF-8 must not publish a key',
         )
-        assert.equal((await store.list()).versions.length, 0)
+        assert.strictEqual((await store.list()).versions.length, 0)
       }
       body = undefined
       const old = await command(check)
       assert.ok(old.outcome === 'held')
-      assert.equal((await store.list()).default, null)
+      assert.strictEqual((await store.list()).default, null)
       for (const refusal of [401, 403]) {
         const reject = keyRunner(
           provider,
@@ -518,7 +518,7 @@ describe('shared-vm-api-key', () => {
               { status: refusal },
             ),
         )
-        assert.equal((await reject(credentialCommand(provider, wire))).outcome, 'refused')
+        assert.strictEqual((await reject(credentialCommand(provider, wire))).outcome, 'refused')
         const refused = await reject({
           provider,
           kind: 'key',
@@ -562,21 +562,24 @@ describe('shared-vm-api-key', () => {
       await started.promise
       const newer = await command({ action: 'recheck', version_id: old.version_id })
       waiting.resolve(new Response(null, { status: 403 }))
-      await assert.rejects(outstanding)
+      await expect(outstanding).rejects.toThrow()
       assert.deepEqual(await command({ action: 'status', version_id: old.version_id }), newer)
       const read = await reader.read(AbortSignal.timeout(3000), old.version_id, 'api_key')
-      assert.equal(read.versionId, old.version_id)
-      assert.equal(keys.at(-1), provider === 'claude' ? key : 'Bearer ' + key)
+      assert.strictEqual(read.versionId, old.version_id)
+      assert.strictEqual(keys.at(-1), provider === 'claude' ? key : 'Bearer ' + key)
       assert.ok(!JSON.stringify(read).includes(key))
       if (provider === 'codex') assert.deepEqual(read.raw, { pages: [], ids: [] })
       if (provider === 'codex') {
         const unconfirmed = keyCatalogReader(provider, store, fetcher, async () => {
           throw new ResearchReapPendingError({ cause: new Error(key) })
         })
-        await assert.rejects(
+        await expect(
           unconfirmed.read(AbortSignal.timeout(3000), old.version_id, 'api_key'),
-          (error: unknown) =>
-            error instanceof ResearchReapPendingError && error.cause === undefined,
+        ).rejects.toSatisfy(
+          (value) =>
+            ((error: unknown) =>
+              error instanceof ResearchReapPendingError && error.cause === undefined)(value) ===
+            true,
         )
       }
 
@@ -596,7 +599,9 @@ describe('shared-vm-api-key', () => {
             has_more: false,
           }),
         )
-        await assert.rejects(echo.read(AbortSignal.timeout(3000), old.version_id, 'api_key'), {
+        await expect(
+          echo.read(AbortSignal.timeout(3000), old.version_id, 'api_key'),
+        ).rejects.toMatchObject({
           code: 'malformed',
         })
       }
@@ -613,13 +618,13 @@ describe('shared-vm-api-key', () => {
         version_id: old.version_id,
       })
       assert.ok(result.outcome === 'checked')
-      assert.equal(result.result, 'refused')
-      assert.equal(result.checked_at, new Date(earlier).toISOString())
+      assert.strictEqual(result.result, 'refused')
+      assert.strictEqual(result.checked_at, new Date(earlier).toISOString())
       vi.restoreAllMocks()
-      assert.equal(keys.at(-1), provider === 'claude' ? key : 'Bearer ' + key)
+      assert.strictEqual(keys.at(-1), provider === 'claude' ? key : 'Bearer ' + key)
       const current = await command({ action: 'status', version_id: fresh.version_id })
       assert.ok(current.outcome === 'checked')
-      assert.equal(current.result, 'accepted')
+      assert.strictEqual(current.result, 'accepted')
       assert.ok(
         urls.every((url) =>
           url.startsWith(
@@ -631,20 +636,20 @@ describe('shared-vm-api-key', () => {
       )
       const list = await command({ action: 'list' })
       assert.ok(list.outcome === 'versions' && list.kind === 'key')
-      assert.equal(list.versions.length, 2)
+      assert.strictEqual(list.versions.length, 2)
       assert.ok(!JSON.stringify(list).includes(key))
       await rm(join(store.path(fresh.version_id), 'secret'))
       for (const action of ['status', 'recheck']) {
         const missing = await command({ action, version_id: fresh.version_id })
         assert.ok(missing.outcome === 'checked')
-        assert.equal(missing.result, 'missing')
+        assert.strictEqual(missing.result, 'missing')
       }
       for (let i = 0; i < 2; i++)
-        assert.equal(
+        assert.strictEqual(
           (await command({ action: 'delete', version_id: old.version_id, owner_id })).outcome,
           'deleted',
         )
-      assert.equal(await store.readSecret(old.version_id), undefined)
+      assert.strictEqual(await store.readSecret(old.version_id), undefined)
       const gone = await command({ action: 'status', version_id: old.version_id })
       assert.ok(gone.outcome === 'checked' && gone.result === 'missing')
     })
@@ -680,7 +685,7 @@ describe('shared-vm-api-key', () => {
       async function observe() {
         const status = await management()({ ...base, action: 'status', version_id })
         assert.ok(status.outcome === 'checked')
-        assert.equal(status.result, deleted ? 'missing' : expected)
+        assert.strictEqual(status.result, deleted ? 'missing' : expected)
       }
       async function release() {
         const [item] = pending.splice(pick(pending.length), 1)
@@ -715,7 +720,7 @@ describe('shared-vm-api-key', () => {
           finish: async () => {
             waiting.resolve(refused ? new Response(null, { status: 403 }) : ok())
             if (catalog && (deleted || refused)) {
-              await assert.rejects(operation, { code: 'signed_out' })
+              await expect(operation).rejects.toMatchObject({ code: 'signed_out' })
             } else {
               const result = await operation
               if (deleted) {
@@ -739,7 +744,7 @@ describe('shared-vm-api-key', () => {
         version_id,
         owner_id,
       })
-      assert.equal(removed.outcome, 'deleted')
+      assert.strictEqual(removed.outcome, 'deleted')
       deleted = true
       await observe()
       while (pending.length) await release()

@@ -2,8 +2,7 @@ import { captureLogs } from '#test/support/logs.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { setTimeout as delay } from 'node:timers/promises'
 import { deferred, testCleanup, testStep, type TestHooks } from '@invimport/test-kit'
-import { test, describe, vi } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe, vi } from 'vitest'
 import { createServer as httpServer, setGlobalProxyFromEnv } from 'node:http'
 import { createServer as httpsServer } from 'node:https'
 import { getCACertificates, setDefaultCACertificates } from 'node:tls'
@@ -112,7 +111,7 @@ describe('shared-vm-credential-process', () => {
       assert.deepEqual(targets, expected)
       // Ready once listening, naming this process's start, so a stale file can't pass for it.
       const ready = await readFile(where.readyFile, 'utf8')
-      assert.equal(ready, startedAt().toISOString())
+      assert.strictEqual(ready, startedAt().toISOString())
     })
   }
 
@@ -178,7 +177,7 @@ describe('shared-vm-credential-process', () => {
     const original = globalThis.fetch
     // Use the disposable guest certificate's own name and the real proxied fetch.
     vi.spyOn(globalThis, 'fetch').mockImplementation((input, options) => {
-      assert.equal(input, 'https://api.openai.com/v1/models')
+      assert.strictEqual(input, 'https://api.openai.com/v1/models')
       return original('https://bench-guest/v1/models', options)
     })
     const path = process.env.PATH
@@ -226,9 +225,9 @@ describe('shared-vm-credential-process', () => {
     await new VersionStore(join(where.codexVersions, 'key')).setDefault(check.version_id)
     const list = await guestReader(bridge, 'codex', 'api_key').read(AbortSignal.timeout(10000))
     assert.deepEqual(received, [true, true])
-    assert.equal(list.generation, check.version_id)
-    assert.equal(list.models.find((model) => model.id === 'gpt-6.2-sol')?.usable, true)
-    assert.equal(list.models.find((model) => model.id === 'gpt-6.1-terra')?.usable, false)
+    assert.strictEqual(list.generation, check.version_id)
+    assert.strictEqual(list.models.find((model) => model.id === 'gpt-6.2-sol')?.usable, true)
+    assert.strictEqual(list.models.find((model) => model.id === 'gpt-6.1-terra')?.usable, false)
     await testStep(t, 'unused CLI descriptions do not overflow the paired frame', async () => {
       await cliMode('large-unused-fields')
       const large = await guestReader(bridge, 'codex', 'api_key').read(AbortSignal.timeout(10000))
@@ -254,7 +253,7 @@ describe('shared-vm-credential-process', () => {
       const reading = bridge.modelCatalog('codex', check.version_id, undefined, 'api_key')
       await requested.promise
       try {
-        assert.equal(
+        assert.strictEqual(
           (
             await bridge.credentialCommand(
               {
@@ -307,7 +306,7 @@ describe('shared-vm-credential-process', () => {
             },
             10000,
           )
-          assert.equal(deleted.outcome, 'deleted')
+          assert.strictEqual(deleted.outcome, 'deleted')
         } finally {
           await writeFile(gate, '')
         }
@@ -331,7 +330,7 @@ describe('shared-vm-credential-process', () => {
     await relaySocket(t, where.statusSocket, port)
     const status = await bridge.providerStatus()
 
-    assert.equal(status.claude.state, 'not_saved')
+    assert.strictEqual(status.claude.state, 'not_saved')
   })
 
   test('a credential process without its pairing listens nowhere', async (t) => {
@@ -348,7 +347,7 @@ describe('shared-vm-credential-process', () => {
     )
     assert.deepEqual(targets, [])
     assert.deepEqual(servers, [])
-    await assert.rejects(stat(join(root, 's', 'ready')))
+    await expect(stat(join(root, 's', 'ready'))).rejects.toThrow()
   })
 
   test("a Claude credential process imports today's stored token as the default before it serves", async (t) => {
@@ -363,9 +362,9 @@ describe('shared-vm-credential-process', () => {
       startCredentialProcess('claude', where, async () => undefined, idleKeeper, startedAt),
     )
     const versions = await new VersionStore(join(where.claudeVersions, 'token')).list()
-    assert.equal(versions.versions.length, 1)
-    assert.equal(versions.default, versions.versions[0]!.version_id)
-    assert.equal(readClaudeToken(join(root, 'store')), undefined)
+    assert.strictEqual(versions.versions.length, 1)
+    assert.strictEqual(versions.default, versions.versions[0]!.version_id)
+    assert.strictEqual(readClaudeToken(join(root, 'store')), undefined)
   })
 
   test("a Codex credential process whose keeper can't finish a recorded sign-out never reports ready", async (t) => {
@@ -392,14 +391,13 @@ describe('shared-vm-credential-process', () => {
     }
     const retry = { delaysMs: [0, 0], sleep: async () => {} }
 
-    await assert.rejects(
+    await expect(
       startCredentialProcess('codex', where, async () => undefined, unreachable, startedAt, retry),
-      /keeper_retire_closed/,
-    )
+    ).rejects.toThrow(/keeper_retire_closed/)
     // Tried once and after each delay, then the start failed without serving or reporting ready.
-    assert.equal(attempts, 3)
-    await assert.rejects(stat(where.readyFile))
-    assert.equal((await signins.intent()).pending?.op, 'sign_out')
-    assert.equal((await signins.list()).default, signedIn)
+    assert.strictEqual(attempts, 3)
+    await expect(stat(where.readyFile)).rejects.toThrow()
+    assert.strictEqual((await signins.intent()).pending?.op, 'sign_out')
+    assert.strictEqual((await signins.list()).default, signedIn)
   })
 })

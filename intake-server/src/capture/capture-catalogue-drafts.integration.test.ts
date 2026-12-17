@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import {
   catalogueDraftUpdate,
@@ -126,15 +125,18 @@ describe('capture-catalogue-drafts', () => {
   }
 
   async function refused(work: Promise<unknown>, code: string, status: number, fields?: string[]) {
-    await assert.rejects(work, (error) => {
-      assert.ok(error instanceof CaptureError, String(error))
-      assert.equal(error.code, code)
-      assert.equal(error.statusCode, status)
-      if (fields) {
-        assert.deepEqual(error.fields, fields)
-      }
-      return true
-    })
+    await expect(work).rejects.toSatisfy(
+      (value) =>
+        ((error) => {
+          assert.ok(error instanceof CaptureError, String(error))
+          assert.strictEqual(error.code, code)
+          assert.strictEqual(error.statusCode, status)
+          if (fields) {
+            assert.deepEqual(error.fields, fields)
+          }
+          return true
+        })(value) === true,
+    )
   }
 
   const draftRef = (draftId: string, kind: string) => ({ draft_id: draftId, kind }) as never
@@ -169,7 +171,7 @@ describe('capture-catalogue-drafts', () => {
           },
         ],
       })
-      assert.equal(saved.revision, (BigInt(batch.revision) + 1n).toString())
+      assert.strictEqual(saved.revision, (BigInt(batch.revision) + 1n).toString())
       assert.deepEqual(
         saved.catalogue_drafts?.map((draft) => [draft.draft_id, draft.version, draft.value]),
         [
@@ -179,9 +181,9 @@ describe('capture-catalogue-drafts', () => {
       )
       assert.deepEqual(await repo.read(saved.id), saved)
       // Draft history is immutable.
-      await assert.rejects(
+      await expect(
         db.pool.query('DELETE FROM capture_catalogue_draft WHERE batch_id=$1', [saved.id]),
-      )
+      ).rejects.toThrow()
     } finally {
       await db.dispose()
     }
@@ -294,7 +296,7 @@ describe('capture-catalogue-drafts', () => {
         422,
       )
       assert.deepEqual((await draftRows(db.pool, saved.id)).slice(0, before.length), before)
-      assert.equal((await repo.read(saved.id)).revision, saved.revision)
+      assert.strictEqual((await repo.read(saved.id)).revision, saved.revision)
     } finally {
       await db.dispose()
     }
@@ -383,7 +385,7 @@ describe('capture-catalogue-drafts', () => {
         draft_id: template,
         base: draftOf(units, template)!.version,
       })
-      assert.equal(draftOf(retired, template), undefined)
+      assert.strictEqual(draftOf(retired, template), undefined)
       // A retired identity is never revived.
       await refused(
         edit(repo, retired, {
@@ -415,7 +417,7 @@ describe('capture-catalogue-drafts', () => {
           operation: { op: 'set_mpn', company: draftRef(maker, 'manufacturer'), mpn: 'R-10', base },
         },
       })
-      assert.equal(saved.revision, (BigInt(read.revision) + 1n).toString())
+      assert.strictEqual(saved.revision, (BigInt(read.revision) + 1n).toString())
       assert.deepEqual(specOf(saved, partId).manufacturer, {
         company: draftRef(maker, 'manufacturer'),
         mpn: 'R-10',
@@ -471,14 +473,14 @@ describe('capture-catalogue-drafts', () => {
         'record_field_changed',
         409,
       )
-      assert.equal(draftOf(await checked(repo.read(saved.id)), unused), undefined)
+      assert.strictEqual(draftOf(await checked(repo.read(saved.id)), unused), undefined)
       const unchosen = await edit(repo, changed, {
         kind: 'catalogue_draft',
         op: 'retire',
         draft_id: maker,
         base: draftOf(changed, maker)!.version,
       })
-      assert.equal(draftOf(unchosen, maker), undefined)
+      assert.strictEqual(draftOf(unchosen, maker), undefined)
     } finally {
       await db.dispose()
     }
@@ -586,7 +588,7 @@ describe('capture-catalogue-drafts', () => {
         confirm_same_physical_contribution: true,
       })
       assert.deepEqual(specOf(saved, partId), spec)
-      assert.equal(saved.catalogue_drafts?.length, 3)
+      assert.strictEqual(saved.catalogue_drafts?.length, 3)
     } finally {
       await db.dispose()
     }
@@ -647,7 +649,7 @@ describe('capture-catalogue-drafts', () => {
         422,
       )
       const after = await checked(repo.read(current.id))
-      assert.equal(after.revision, current.revision)
+      assert.strictEqual(after.revision, current.revision)
     } finally {
       await db.dispose()
     }
@@ -1135,7 +1137,7 @@ describe('capture-catalogue-drafts', () => {
 
         // Invariants, checked against a fresh read after every step.
         const now = await checked(repo.read(current.id))
-        assert.equal(now.revision, current.revision)
+        assert.strictEqual(now.revision, current.revision)
         const active = now.catalogue_drafts ?? []
         checkCatalogueDrafts(
           active,
@@ -1187,7 +1189,7 @@ describe('capture-catalogue-drafts', () => {
             const sent: Record<string, unknown> = checkUpdate.set
             for (const [field, value] of Object.entries(at!.value)) {
               const expected: unknown = field in sent ? sent[field] : value
-              assert.equal(
+              assert.strictEqual(
                 canon((after.value as Record<string, unknown>)[field]),
                 canon(expected),
                 `step ${index} ${field}`,
@@ -1197,7 +1199,7 @@ describe('capture-catalogue-drafts', () => {
         }
         // A refused write changes nothing.
         if (outcome instanceof CaptureError) {
-          assert.equal(now.revision, before.revision)
+          assert.strictEqual(now.revision, before.revision)
           assert.deepEqual(now.catalogue_drafts, before.catalogue_drafts)
           assert.deepEqual(nowSpec, specOf(before, partId))
         }
@@ -1205,7 +1207,7 @@ describe('capture-catalogue-drafts', () => {
         const choice = event.kind.startsWith('choose') || event.kind.startsWith('unchoose')
         if (choice && outcome === 'accepted') {
           const field = event.kind.endsWith('maker') ? 'manufacturer' : 'category'
-          assert.equal(
+          assert.strictEqual(
             canon(specOf(before, partId)[field]),
             canon(spec[field]),
             `step ${index}: chose over a newer ${field}`,
@@ -1214,7 +1216,7 @@ describe('capture-catalogue-drafts', () => {
         if (parameterTemplate && outcome === 'accepted') {
           const held = (part: CapturePartSpecDto) =>
             canon(part.parameters.find((item) => canon(item.template) === canon(parameterTemplate)))
-          assert.equal(
+          assert.strictEqual(
             held(specOf(before, partId)),
             held(spec),
             `step ${index}: wrote over a parameter its writer didn’t read`,

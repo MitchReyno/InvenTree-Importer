@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import {
   effectiveLotStock,
@@ -125,18 +124,20 @@ describe('capture-stock-details', () => {
   }
 
   async function changedFields(work: Promise<unknown>, fields: string[]) {
-    await assert.rejects(
-      work,
-      (error) =>
-        error instanceof CaptureError &&
-        error.code === 'stock_field_changed' &&
-        error.statusCode === 409 &&
-        JSON.stringify(error.fields) === JSON.stringify(fields),
+    await expect(work).rejects.toSatisfy(
+      (value) =>
+        ((error) =>
+          error instanceof CaptureError &&
+          error.code === 'stock_field_changed' &&
+          error.statusCode === 409 &&
+          JSON.stringify(error.fields) === JSON.stringify(fields))(value) === true,
     )
   }
 
   async function refusedWith(work: Promise<unknown>, code: string) {
-    await assert.rejects(work, (error) => error instanceof CaptureError && error.code === code)
+    await expect(work).rejects.toSatisfy(
+      (value) => ((error) => error instanceof CaptureError && error.code === code)(value) === true,
+    )
   }
 
   async function stockSelections(pool: { query: Function }, batchId: string) {
@@ -190,12 +191,12 @@ describe('capture-stock-details', () => {
         stock: { condition: { mode: 'set', value: 'unopened' } },
       })
       assert.deepEqual(later.stock?.lots[0].batch, { mode: 'set', value: '8231' })
-      assert.equal((await stockSelections(db.pool, saved.id)).length, 3)
+      assert.strictEqual((await stockSelections(db.pool, saved.id)).length, 3)
       // A stock-only edit leaves the lot's other selections alone, but marks it edited, so the lead
       // can't move its observations away from the details set here.
       assert.deepEqual(later.lots[0], { ...saved.lots[0], revision: later.lots[0].revision })
-      assert.equal(await operatorEdited(db.pool, lots[0]), true)
-      assert.equal(await operatorEdited(db.pool, lots[1]), false)
+      assert.strictEqual(await operatorEdited(db.pool, lots[0]), true)
+      assert.strictEqual(await operatorEdited(db.pool, lots[1]), false)
     } finally {
       await db.dispose()
     }
@@ -213,7 +214,7 @@ describe('capture-stock-details', () => {
         'price_currency_required',
       )
       const after = await checked(repo.read(batch.id))
-      assert.equal(after.revision, batch.revision)
+      assert.strictEqual(after.revision, batch.revision)
       assert.deepEqual(await stockSelections(db.pool, batch.id), [])
 
       // With a default currency the same price is accepted, and the default can't then be cleared.
@@ -243,7 +244,7 @@ describe('capture-stock-details', () => {
         }),
         'price_too_precise',
       )
-      assert.equal((await checked(repo.read(batch.id))).revision, priced.revision)
+      assert.strictEqual((await checked(repo.read(batch.id))).revision, priced.revision)
     } finally {
       await db.dispose()
     }
@@ -269,7 +270,7 @@ describe('capture-stock-details', () => {
         }),
         'nsn_invalid',
       )
-      assert.equal((await checked(repo.read(batch.id))).revision, saved.revision)
+      assert.strictEqual((await checked(repo.read(batch.id))).revision, saved.revision)
     } finally {
       await db.dispose()
     }
@@ -291,10 +292,9 @@ describe('capture-stock-details', () => {
       assert.deepEqual(effectiveLotStock(saved.stock, lots[1]).tags, ['NOS'])
 
       // A default has nothing to inherit from, so the edit contract has no such mode for it.
-      await assert.rejects(
+      await expect(
         edit(repo, saved, { kind: 'defaults', stock: { batch: { mode: 'inherit' } } as never }),
-        /invalid_contract/,
-      )
+      ).rejects.toThrow(/invalid_contract/)
       await refusedWith(
         edit(repo, saved, {
           kind: 'lot',
@@ -322,7 +322,7 @@ describe('capture-stock-details', () => {
         },
       })
       const rows = await stockSelections(db.pool, batch.id)
-      assert.equal(rows.length, before + 1)
+      assert.strictEqual(rows.length, before + 1)
       assert.deepEqual(saved.stock?.defaults.batch, { mode: 'set', value: '7701' })
     } finally {
       await db.dispose()
@@ -349,8 +349,8 @@ describe('capture-stock-details', () => {
         },
       }
       await changedFields(edit(repo, confirmed, typed), ['tags'])
-      assert.equal((await checked(repo.read(batch.id))).revision, confirmed.revision)
-      assert.equal((await stockSelections(db.pool, batch.id)).length, rows)
+      assert.strictEqual((await checked(repo.read(batch.id))).revision, confirmed.revision)
+      assert.strictEqual((await stockSelections(db.pool, batch.id)).length, rows)
 
       // Keeping their own value resends it from the value now saved, and that is accepted.
       const kept = await edit(repo, confirmed, {
@@ -437,7 +437,7 @@ describe('capture-stock-details', () => {
           currency: { mode: 'set', value: 'AUD' },
         }),
       )
-      assert.equal((await stockSelections(db.pool, batch.id)).length, rows + 1)
+      assert.strictEqual((await stockSelections(db.pool, batch.id)).length, rows + 1)
       const again = await edit(
         repo,
         saved,
@@ -446,7 +446,7 @@ describe('capture-stock-details', () => {
           currency: { mode: 'set', value: 'AUD' },
         }),
       )
-      assert.equal((await stockSelections(db.pool, batch.id)).length, rows + 1)
+      assert.strictEqual((await stockSelections(db.pool, batch.id)).length, rows + 1)
       // Every default Batch settings send needs its base.
       await refusedWith(
         edit(repo, again, settings({ base: { batch: { mode: 'set', value: '7701' } } })),
@@ -509,10 +509,10 @@ describe('capture-stock-details', () => {
         edit(repo, saved, { kind: 'lot', id: lots[1], stock: { add_tags: ['NOS', 'Surplus'] } }),
         'tags_too_many',
       )
-      assert.equal((await checked(repo.read(batch.id))).revision, saved.revision)
+      assert.strictEqual((await checked(repo.read(batch.id))).revision, saved.revision)
       // One more fits: the lot then holds exactly 32.
       saved = await edit(repo, saved, { kind: 'lot', id: lots[1], stock: { add_tags: ['NOS'] } })
-      assert.equal((saved.stock?.lots[1].tags as { value: string[] }).value.length, 32)
+      assert.strictEqual((saved.stock?.lots[1].tags as { value: string[] }).value.length, 32)
     } finally {
       await db.dispose()
     }
@@ -554,7 +554,7 @@ describe('capture-stock-details', () => {
         ],
       })
       const children = split.lots.filter((lot) => !lots.includes(lot.id)).map((lot) => lot.id)
-      assert.equal(children.length, 2)
+      assert.strictEqual(children.length, 2)
       const own = (snapshot: CaptureSnapshotDto, lotId: string) => {
         const { lot_id: _id, ...rest } = snapshot.stock?.lots.find(
           (lot) => lot.lot_id === lotId,
@@ -1139,12 +1139,12 @@ describe('capture-stock-details', () => {
       const rows = (await stockSelections(db.pool, current.id)).length
       const attempt = repo.edit(current.id, randomUUID(), { expected_revision: revision, change })
       if ('refusal' in expected) {
-        await assert.rejects(
-          attempt,
-          (error) =>
-            error instanceof CaptureError &&
-            error.code === expected.refusal &&
-            same(error.fields, expected.fields),
+        await expect(attempt).rejects.toSatisfy(
+          (value) =>
+            ((error) =>
+              error instanceof CaptureError &&
+              error.code === expected.refusal &&
+              same(error.fields, expected.fields))(value) === true,
         )
         if (expected.refusal === 'stock_field_changed') {
           accepted.refusedByField += 1
@@ -1162,7 +1162,10 @@ describe('capture-stock-details', () => {
         views.shift()
       }
       // An unchanged value writes nothing, so Batch settings sending every default costs no rows.
-      assert.equal((await stockSelections(db.pool, current.id)).length, rows + expected.written)
+      assert.strictEqual(
+        (await stockSelections(db.pool, current.id)).length,
+        rows + expected.written,
+      )
       check(before)
       return true
     }
@@ -1187,7 +1190,7 @@ describe('capture-stock-details', () => {
       })
       if (sent) {
         // A stock edit is an operator edit of the lot, so the lead keeps to suggestions for it.
-        assert.equal(await operatorEdited(db.pool, write.lotId), true)
+        assert.strictEqual(await operatorEdited(db.pool, write.lotId), true)
         const tags = lotStockSelections(current.stock, write.lotId).tags
         if (tags.mode === 'set' && (tags.value as string[]).length === 32) {
           accepted.fullTags += 1
@@ -1365,9 +1368,9 @@ describe('capture-stock-details', () => {
         }
         // A refused write changes nothing; an accepted one changes only what the model says.
         const read = await checked(repo.read(current.id))
-        assert.equal(read.revision, current.revision)
+        assert.strictEqual(read.revision, current.revision)
         assert.deepEqual(read.stock, expectedDetails(model))
-        assert.equal(currencyMissing(model), false)
+        assert.strictEqual(currencyMissing(model), false)
       }
       process.stdout.write(`stock sequence seed ${seed}: ${JSON.stringify(accepted)}\n`)
       // The sequence must reach the cases it is for, not only stale refusals.

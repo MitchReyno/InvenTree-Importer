@@ -1,6 +1,5 @@
-import { test, describe } from 'vitest'
+import { assert, test, describe } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
-import assert from 'node:assert/strict'
 import { mkdtemp, open, readdir, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -90,7 +89,7 @@ describe('shared-vm-protected-hosts', () => {
       'https://[fd00::1]',
       'https://[::ffff:7f00:1]',
     ]
-    assert.equal(protectedHosts(origins.join(',')).length, MAX_PROTECTED_HOSTS)
+    assert.strictEqual(protectedHosts(origins.join(',')).length, MAX_PROTECTED_HOSTS)
   })
 
   test('the VM tool worker requires its protected origins; other profiles ignore them', () => {
@@ -136,14 +135,14 @@ describe('shared-vm-protected-hosts', () => {
       },
     )
     // Sealed off, or sealed before the field existed: closed.
-    assert.equal(
+    assert.strictEqual(
       turnPolicy(manifest({ public_pages: false, prefer_datasheets: true }), hosts).public_pages,
       false,
     )
-    assert.equal(turnPolicy(manifest(), hosts).public_pages, false)
+    assert.strictEqual(turnPolicy(manifest(), hosts).public_pages, false)
     // The retired profile never opens them, whatever it carries.
     const retired = manifest({ public_pages: true, prefer_datasheets: true }, 'shared-vm-agent/2')
-    assert.equal(turnPolicy(retired, hosts).public_pages, false)
+    assert.strictEqual(turnPolicy(retired, hosts).public_pages, false)
   })
 
   test('the largest valid policy fits the size the egress proxy reads', () => {

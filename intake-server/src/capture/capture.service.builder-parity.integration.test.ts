@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { validate, type CaptureSnapshotDto } from '@invimport/contracts'
 import { captureSnapshot, nextCapture, type CaptureStep } from '@invimport/contracts/testing'
@@ -51,8 +50,8 @@ describe('repository', () => {
       // are swapped for the builder's; its revision, cursor, notes and defaults are compared as built.
       const built = captureSnapshot()
       // One transaction writes the batch and its creation note, on both sides.
-      assert.equal(read.notes[0]?.created_at, read.updated_at)
-      assert.equal(built.notes[0]?.created_at, built.updated_at)
+      assert.strictEqual(read.notes[0]?.created_at, read.updated_at)
+      assert.strictEqual(built.notes[0]?.created_at, built.updated_at)
       assert.deepEqual(
         {
           ...read,
@@ -88,7 +87,7 @@ describe('repository', () => {
 
       // An ordinary edit.
       let after = await edit({ kind: 'settings', title: 'Packets, sorted' })
-      assert.equal(after.title, 'Packets, sorted')
+      assert.strictEqual(after.title, 'Packets, sorted')
       assert.deepEqual(after, predicted(read, { events: 1, batch: 1 }, after))
       read = after
 
@@ -103,7 +102,7 @@ describe('repository', () => {
         observed_at: new Date().toISOString(),
       })
       after = await checked(repo.read(read.id))
-      assert.equal(after.revision, read.revision)
+      assert.strictEqual(after.revision, read.revision)
       assert.deepEqual(after, predicted(read, { events: 1 }, after))
       read = after
 
@@ -127,7 +126,7 @@ describe('repository', () => {
           tags: [],
         },
       })
-      assert.equal(after.parts.length, 1)
+      assert.strictEqual(after.parts.length, 1)
       assert.deepEqual(
         after,
         predicted(read, { events: 1, batch: 1, lots: { [a]: 1, [b]: 1 } }, after),
@@ -137,7 +136,7 @@ describe('repository', () => {
       // A Part edit raises the batch and the Part under one event.
       const part = read.parts[0].id
       after = await edit({ kind: 'part', id: part, label: '1N4148 small-signal diode' })
-      assert.equal(after.parts[0].revision, '2')
+      assert.strictEqual(after.parts[0].revision, '2')
       assert.deepEqual(after, predicted(read, { events: 1, batch: 1, parts: { [part]: 1 } }, after))
     } finally {
       await db.dispose()

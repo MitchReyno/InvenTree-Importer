@@ -1,8 +1,7 @@
 import { captureLogs } from '#test/support/logs.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
+import { assert, expect, test, describe } from 'vitest'
 import { testCleanup, type TestHooks } from '@invimport/test-kit'
-import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -133,9 +132,9 @@ describe('shared-vm-claude-catalog', () => {
         'anthropic-version': '2023-06-01',
       })
     }
-    assert.equal(read.versionId, versionId)
-    assert.equal(read.source, 'api')
-    assert.equal(read.cliVersion, null)
+    assert.strictEqual(read.versionId, versionId)
+    assert.strictEqual(read.source, 'api')
+    assert.strictEqual(read.cliVersion, null)
     // Each entry is cut down to the fields the normaliser reads.
     assert.deepEqual(read.raw, [
       {
@@ -211,11 +210,14 @@ describe('shared-vm-claude-catalog', () => {
   test('a missing version reads as signed out and asks Anthropic nothing', async (t) => {
     const store = await tokens(t)
     const { fetcher, seen } = scriptedFetch([])
-    await assert.rejects(
+    await expect(
       claudeCatalogReader(store, fetcher).read(AbortSignal.timeout(5000), 'c'.repeat(32)),
-      (error) => error instanceof CatalogReadError && error.code === 'signed_out',
+    ).rejects.toSatisfy(
+      (value) =>
+        ((error) => error instanceof CatalogReadError && error.code === 'signed_out')(value) ===
+        true,
     )
-    assert.equal(seen.length, 0)
+    assert.strictEqual(seen.length, 0)
   })
 
   test('every 401 or 403 is signed out: the CLI fallback ships disabled', async (t) => {
@@ -231,11 +233,14 @@ describe('shared-vm-claude-catalog', () => {
       json(403, { type: 'error', error: { type: 'permission_error', message: 'forbidden' } }),
     ]) {
       const { fetcher, seen } = scriptedFetch([answer])
-      await assert.rejects(
+      await expect(
         claudeCatalogReader(store, fetcher).read(AbortSignal.timeout(5000), versionId),
-        (error) => error instanceof CatalogReadError && error.code === 'signed_out',
+      ).rejects.toSatisfy(
+        (value) =>
+          ((error) => error instanceof CatalogReadError && error.code === 'signed_out')(value) ===
+          true,
       )
-      assert.equal(seen.length, 1)
+      assert.strictEqual(seen.length, 1)
     }
   })
 
@@ -251,9 +256,12 @@ describe('shared-vm-claude-catalog', () => {
       json(500, { type: 'error', error: { type: 'api_error', message: 'oops' } }),
     ]) {
       const { fetcher } = scriptedFetch([answer])
-      await assert.rejects(
+      await expect(
         claudeCatalogReader(store, fetcher).read(AbortSignal.timeout(5000), versionId),
-        (error) => error instanceof CatalogReadError && error.code === 'unavailable',
+      ).rejects.toSatisfy(
+        (value) =>
+          ((error) => error instanceof CatalogReadError && error.code === 'unavailable')(value) ===
+          true,
       )
     }
   })
@@ -347,7 +355,7 @@ describe('shared-vm-claude-catalog', () => {
       log.records.map((record) => record.event),
       ['guest_catalog_read_retrying', 'guest_catalog_read_recovered'],
     )
-    assert.partialDeepStrictEqual(log.records[0], {
+    assert.containSubset(log.records[0], {
       error: { cause: { message: 'store_read_failed' } },
     })
   })
@@ -384,13 +392,13 @@ describe('shared-vm-claude-catalog', () => {
     } finally {
       client.close()
     }
-    assert.partialDeepStrictEqual(log.records, [
+    assert.containSubset(log.records, [
       {
         event: 'guest_catalog_read_retrying',
         error: { code: 'unavailable', cause: { message: 'ECONNRESET' } },
       },
     ])
-    assert.equal(log.records.length, 1)
+    assert.strictEqual(log.records.length, 1)
   })
 
   test('a version 2 catalogue request names the method and the version, and the answer names it too', async (t) => {
@@ -430,12 +438,12 @@ describe('shared-vm-claude-catalog', () => {
     for (const request of refused) {
       const refusing = await pairedCatalog(t, reader)
       try {
-        await assert.rejects(refusing.ask(request), JSON.stringify(request))
+        await expect(refusing.ask(request), JSON.stringify(request)).rejects.toThrow()
         await refusing.closed
       } finally {
         refusing.close()
       }
     }
-    assert.equal(asked.length, 2)
+    assert.strictEqual(asked.length, 2)
   })
 })

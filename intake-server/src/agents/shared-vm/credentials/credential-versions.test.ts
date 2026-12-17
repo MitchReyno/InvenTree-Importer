@@ -1,9 +1,8 @@
 import { systemClock } from '#/time/clock.ts'
 import { useClock, useSystemClock } from '#test/support/clocks.ts'
 import { processRedactor } from '#/redaction/secrets.ts'
-import { test, type TestContext, describe, vi } from 'vitest'
+import { assert, expect, test, type TestContext, describe, vi } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
-import assert from 'node:assert/strict'
 import {
   open,
   type FileHandle,
@@ -52,7 +51,7 @@ describe('credential-versions', () => {
       const id = await store.createSecret(tokenVersion(secret))
       const error = 'cli_error=prefix' + secret
       assert.ok(processRedactor().redact(error).includes(secret))
-      assert.equal(await new VersionStore(directory).readSecret(id), secret)
+      assert.strictEqual(await new VersionStore(directory).readSecret(id), secret)
       assert.ok(!processRedactor().redact(error).includes(secret))
     }
   })
@@ -62,10 +61,10 @@ describe('credential-versions', () => {
     const second = stampedStore(t, await kindDirectory(t))
     const a = await first.list()
     const b = await second.list()
-    assert.equal(a.default, null)
-    assert.equal(a.generation, 0)
+    assert.strictEqual(a.default, null)
+    assert.strictEqual(a.generation, 0)
     assert.match(a.epoch, /^[0-9a-f]{32}$/)
-    assert.notEqual(a.epoch, b.epoch)
+    assert.notStrictEqual(a.epoch, b.epoch)
     assert.deepEqual(a.versions, [])
   })
 
@@ -92,7 +91,7 @@ describe('credential-versions', () => {
         }
         await sync.call(this)
       })
-      await assert.rejects(store.createSecret(tokenVersion(secret)), /fixture sync failed/)
+      await expect(store.createSecret(tokenVersion(secret))).rejects.toThrow(/fixture sync failed/)
       assert.deepEqual((await new VersionStore(directory).list()).versions, [])
     })
   }
@@ -103,8 +102,8 @@ describe('credential-versions', () => {
     const id = await store.createSecret(tokenVersion('sk-ant-oat01-versions-sentinel'))
     assert.match(id, /^[0-9a-f]{32}$/)
     const secretPath = join(directory, id, 'secret')
-    assert.equal(await readFile(secretPath, 'utf8'), 'sk-ant-oat01-versions-sentinel')
-    assert.equal((await stat(secretPath)).mode & 0o777, 0o600)
+    assert.strictEqual(await readFile(secretPath, 'utf8'), 'sk-ant-oat01-versions-sentinel')
+    assert.strictEqual((await stat(secretPath)).mode & 0o777, 0o600)
     const listed = await store.list()
     assert.deepEqual(listed.versions, [
       {
@@ -115,7 +114,7 @@ describe('credential-versions', () => {
         owner_id: null,
       },
     ])
-    assert.doesNotMatch(JSON.stringify(listed), /sentinel/)
+    assert.notMatch(JSON.stringify(listed), /sentinel/)
     // The metadata sits beside the version, where a turn mounting the version can't change it.
     assert.ok((await readdir(directory)).includes(`${id}.json`))
     assert.ok(!(await readdir(join(directory, id))).includes(`${id}.json`))
@@ -145,11 +144,10 @@ describe('credential-versions', () => {
     for (let i = 0; i < MAX_VERSIONS_PER_KIND; i += 1) {
       await store.createSecret(tokenVersion(`sk-ant-oat01-limit-${i}`))
     }
-    await assert.rejects(
-      store.createSecret(tokenVersion('sk-ant-oat01-one-too-many')),
+    await expect(store.createSecret(tokenVersion('sk-ant-oat01-one-too-many'))).rejects.toThrow(
       VersionLimitError,
     )
-    assert.equal((await store.list()).versions.length, MAX_VERSIONS_PER_KIND)
+    assert.strictEqual((await store.list()).versions.length, MAX_VERSIONS_PER_KIND)
   })
 
   test('every change of default bumps the generation within the epoch', async (t) => {
@@ -160,8 +158,8 @@ describe('credential-versions', () => {
     assert.deepEqual(await store.setDefault(a), { epoch, generation: 1, default: a })
     assert.deepEqual(await store.setDefault(b), { epoch, generation: 2, default: b })
     assert.deepEqual(await store.setDefault(null), { epoch, generation: 3, default: null })
-    await assert.rejects(store.setDefault('f'.repeat(32)), /unknown_version/)
-    assert.equal((await store.list()).generation, 3)
+    await expect(store.setDefault('f'.repeat(32))).rejects.toThrow(/unknown_version/)
+    assert.strictEqual((await store.list()).generation, 3)
   })
 
   test('the default survives a restart of the store, as the keeper reads it from disk', async (t) => {
@@ -186,18 +184,18 @@ describe('credential-versions', () => {
     const kept = await store.createSecret(tokenVersion('sk-ant-oat01-kept'))
     const gone = await store.createSecret(tokenVersion('sk-ant-oat01-gone'))
     await store.setDefault(kept)
-    assert.equal(await store.remove(gone), 'removed')
-    assert.equal(await store.remove(gone), 'removed')
-    assert.equal(await store.remove('a'.repeat(32)), 'removed')
+    assert.strictEqual(await store.remove(gone), 'removed')
+    assert.strictEqual(await store.remove(gone), 'removed')
+    assert.strictEqual(await store.remove('a'.repeat(32)), 'removed')
     assert.deepEqual(
       (await store.list()).versions.map((version) => version.version_id),
       [kept],
     )
     assert.ok(!(await readdir(directory)).includes(`${gone}.json`))
     // The shared default is refused unless allowDefault is explicitly set.
-    assert.equal(await store.remove(kept), 'is_default')
-    assert.equal(await store.remove(kept, { allowDefault: true }), 'removed')
-    assert.equal((await store.list()).default, null)
+    assert.strictEqual(await store.remove(kept), 'is_default')
+    assert.strictEqual(await store.remove(kept, { allowDefault: true }), 'removed')
+    assert.strictEqual((await store.list()).default, null)
   })
 
   test('a version is found by the hash of its content, for the import', async (t) => {
@@ -209,8 +207,8 @@ describe('credential-versions', () => {
       modelCount: null,
       contentHash: contentHash(secret),
     })
-    assert.equal(await store.findByContentHash(contentHash(secret)), id)
-    assert.equal(await store.findByContentHash(contentHash('sk-ant-oat01-other')), undefined)
+    assert.strictEqual(await store.findByContentHash(contentHash(secret)), id)
+    assert.strictEqual(await store.findByContentHash(contentHash('sk-ant-oat01-other')), undefined)
   })
 
   test('concurrent changes are applied one at a time', async (t) => {
@@ -220,7 +218,7 @@ describe('credential-versions', () => {
     )
     await Promise.all(ids.map((id) => store.setDefault(id)))
     const listed = await store.list()
-    assert.equal(listed.versions.length, 8)
-    assert.equal(listed.generation, 8)
+    assert.strictEqual(listed.versions.length, 8)
+    assert.strictEqual(listed.generation, 8)
   })
 })

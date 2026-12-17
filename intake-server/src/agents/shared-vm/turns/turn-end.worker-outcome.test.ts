@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import { NativeSessionError } from '#/agents/failures/failure-model.ts'
 import { SessionResumeUnavailable } from '#/agents/session/session-adapters.ts'
 import { readWorkerFrame, turnEndError, workerFailure } from './turn-end.ts'
@@ -23,7 +22,7 @@ describe('shared-vm-worker-outcome', () => {
     assert.deepEqual(failed, { outcome: 'agent_turn_failed', provider_error: listed })
     const crossed = workerOutcomeError(JSON.parse(JSON.stringify(failed)), 'claude')
     assert.ok(crossed instanceof NativeSessionError)
-    assert.equal(crossed.code, 'agent_turn_failed')
+    assert.strictEqual(crossed.code, 'agent_turn_failed')
     assert.deepEqual(crossed.providerError, listed)
 
     const login = { kind: 'authentication_failed', result: null, http_status: null }
@@ -51,7 +50,7 @@ describe('shared-vm-worker-outcome', () => {
       workerFailure(new NativeSessionError('agent_tool_refused', { providerError: listed })),
       { outcome: 'agent_tool_refused' },
     )
-    assert.equal(
+    assert.strictEqual(
       (workerOutcomeError({ outcome: 'agent_tool_refused' }, 'claude') as NativeSessionError).code,
       'agent_tool_refused',
     )
@@ -65,7 +64,7 @@ describe('shared-vm-worker-outcome', () => {
       cause: 'agent_unknown',
     })
     // A request frame is not a failure.
-    assert.equal(workerOutcomeError({ request: { mcp: '{}' } }, 'claude'), undefined)
+    assert.strictEqual(workerOutcomeError({ request: { mcp: '{}' } }, 'claude'), undefined)
   })
 
   test('the specific failure code behind a general outcome crosses the worker socket', () => {
@@ -75,19 +74,19 @@ describe('shared-vm-worker-outcome', () => {
       JSON.parse(JSON.stringify(frame)),
       'claude',
     ) as NativeSessionError
-    assert.equal(crossed.code, 'agent_turn_failed')
+    assert.strictEqual(crossed.code, 'agent_turn_failed')
     assert.ok(crossed.cause instanceof NativeSessionError)
-    assert.equal(crossed.cause.code, 'agent_protocol_invalid')
+    assert.strictEqual(crossed.cause.code, 'agent_protocol_invalid')
     // An untyped worker error survives the socket as agent_unknown.
     const untyped = workerOutcomeError(workerFailure(new Error('EACCES: secret path')), 'claude')
-    assert.equal(
+    assert.strictEqual(
       ((untyped as NativeSessionError).cause as NativeSessionError).code,
       'agent_unknown',
     )
     // A cause that is not a registered code is dropped, however it is spelled.
     for (const cause of ['API Error: secret', 'agent_invented_code']) {
       const forged = workerOutcomeError({ outcome: 'agent_turn_failed', cause }, 'claude')
-      assert.equal((forged as NativeSessionError).cause, undefined, cause)
+      assert.strictEqual((forged as NativeSessionError).cause, undefined, cause)
     }
   })
 
@@ -97,7 +96,7 @@ describe('shared-vm-worker-outcome', () => {
     assert.deepEqual(frame, { outcome: 'agent_turn_failed', cause: 'agent_memory_exhausted' })
     const crossed = workerOutcomeError(JSON.parse(JSON.stringify(frame)), 'claude')
     assert.ok(crossed instanceof NativeSessionError)
-    assert.equal(crossed.code, 'agent_turn_failed')
-    assert.equal((crossed.cause as NativeSessionError).code, 'agent_memory_exhausted')
+    assert.strictEqual(crossed.code, 'agent_turn_failed')
+    assert.strictEqual((crossed.cause as NativeSessionError).code, 'agent_memory_exhausted')
   })
 })

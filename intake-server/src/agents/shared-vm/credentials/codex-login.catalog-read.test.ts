@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { describe, test, type TestContext } from 'vitest'
+import { assert, expect, describe, test, type TestContext } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
-import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -101,30 +100,35 @@ describe('shared-vm-codex-catalog', async () => {
     const account = new CodexAccount(store, recordingRpc(events))
     // A version that doesn't exist reads as signed out, and starts no app-server.
     const missing = 'f'.repeat(32)
-    await assert.rejects(account.readModels(AbortSignal.timeout(5000), missing), (error) => {
-      return error instanceof CatalogReadError && error.code === 'signed_out'
-    })
+    await expect(account.readModels(AbortSignal.timeout(5000), missing)).rejects.toSatisfy(
+      (value) =>
+        ((error) => {
+          return error instanceof CatalogReadError && error.code === 'signed_out'
+        })(value) === true,
+    )
     assert.deepEqual(events, [])
-    assert.equal(await defaultVersion(store), null)
+    assert.strictEqual(await defaultVersion(store), null)
 
     await account.action('start')
     // A pending sign-in refuses a read; none starts beside it.
-    await assert.rejects(account.readModels(AbortSignal.timeout(5000), missing), CatalogReadError)
+    await expect(account.readModels(AbortSignal.timeout(5000), missing)).rejects.toThrow(
+      CatalogReadError,
+    )
     assert.deepEqual(await account.action('status', id), { state: 'connected' })
     const promoted = await defaultVersion(store)
     assert.match(promoted ?? '', /^[0-9a-f]{32}$/)
 
     events.length = 0
     const read = await account.readModels(AbortSignal.timeout(5000), promoted!)
-    assert.equal(read.versionId, promoted)
-    assert.equal(read.source, 'cli')
-    assert.equal(read.cliVersion, '0.166.0')
-    assert.equal(codexModels(read.raw as unknown[]).length, 10)
+    assert.strictEqual(read.versionId, promoted)
+    assert.strictEqual(read.source, 'cli')
+    assert.strictEqual(read.cliVersion, '0.166.0')
+    assert.strictEqual(codexModels(read.raw as unknown[]).length, 10)
     assert.deepEqual(events, ['#2 open', '#2 model/list', '#2 closed'])
 
     // Logging out leaves no default, so the list read before belongs to another sign-in.
     await account.action('disconnect')
-    assert.equal(await defaultVersion(store), null)
+    assert.strictEqual(await defaultVersion(store), null)
   })
 
   test('a sign-in change waits for a running catalogue read to stop and reap', async (t) => {
@@ -148,7 +152,7 @@ describe('shared-vm-codex-catalog', async () => {
     // The read's process was reaped before the sign-in change opened its own.
     assert.ok(events.indexOf('#1 closed') < events.indexOf('#2 open'), events.join(', '))
     assert.ok(events.includes('#2 account/logout'))
-    assert.equal(await defaultVersion(store), null)
+    assert.strictEqual(await defaultVersion(store), null)
   })
 
   test('an interrupted promotion makes no version and leaves the catalogue identity as it was', async (t) => {
@@ -156,13 +160,13 @@ describe('shared-vm-codex-catalog', async () => {
     const account = new CodexAccount(store, recordingRpc([]))
     await account.action('start')
     const staging = (await readdir(store.directory)).filter((name) => name.startsWith('.incoming-'))
-    assert.equal(staging.length, 1)
+    assert.strictEqual(staging.length, 1)
     // The promotion's rename fails, as a stop between the two steps would leave it.
     const reserved = staging[0]!.slice('.incoming-'.length)
     await mkdir(join(store.path(reserved), 'in-the-way'), { recursive: true })
     const before = await defaultVersion(store)
-    await assert.rejects(account.action('status', id))
-    assert.equal(await defaultVersion(store), before)
+    await expect(account.action('status', id)).rejects.toThrow()
+    assert.strictEqual(await defaultVersion(store), before)
     assert.deepEqual((await store.list()).versions, [])
   })
 
@@ -171,13 +175,13 @@ describe('shared-vm-codex-catalog', async () => {
     const version = await signedIn(store)
     const events: string[] = []
     const account = new CodexAccount(store, recordingRpc(events))
-    await assert.rejects(account.readModels(AbortSignal.abort(), version), CatalogReadError)
-    assert.equal(events.length, 0)
+    await expect(account.readModels(AbortSignal.abort(), version)).rejects.toThrow(CatalogReadError)
+    assert.strictEqual(events.length, 0)
 
     // The disconnect starts while the read is still checking that its version exists.
     const reading = account.readModels(AbortSignal.timeout(5000), version)
     const disconnecting = account.action('disconnect')
-    await assert.rejects(reading, CatalogReadError)
+    await expect(reading).rejects.toThrow(CatalogReadError)
     await disconnecting
     assert.ok(!events.some((event) => event.endsWith('model/list')), events.join(', '))
     // The only app-server opened was the disconnect's.

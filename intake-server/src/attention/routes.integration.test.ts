@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import type { BatchAttentionDto } from '@invimport/contracts'
 import { createServer } from '#/api/server.ts'
 import { devConfig } from '#/config.ts'
@@ -52,13 +51,13 @@ describe('attention-routes', () => {
         url: `/api/v1/batches/${batch}/attention`,
         headers: { host: 'foreign.invalid' },
       })
-      assert.equal(foreign.statusCode, 403)
+      assert.strictEqual(foreign.statusCode, 403)
       const invalid = await app.inject({
         method: 'GET',
         url: '/api/v1/batches/not-an-id/attention',
         headers: { host: '127.0.0.1:4333' },
       })
-      assert.equal(invalid.statusCode, 400)
+      assert.strictEqual(invalid.statusCode, 400)
       assert.deepEqual(reads, [])
 
       const result = await app.inject({
@@ -66,7 +65,7 @@ describe('attention-routes', () => {
         url: `/api/v1/batches/${batch}/attention`,
         headers: { host: '127.0.0.1:4333' },
       })
-      assert.equal(result.statusCode, 200)
+      assert.strictEqual(result.statusCode, 200)
       assert.deepEqual(result.json(), empty)
       assert.deepEqual(reads, [batch])
     } finally {
@@ -85,9 +84,9 @@ describe('attention-routes', () => {
         url: `/api/v1/batches/${batch}/attention`,
         headers: { host: '127.0.0.1:4333' },
       })
-      assert.equal(result.statusCode, 404)
-      assert.equal(result.json().code, 'batch_not_found')
-      assert.equal(result.json().message, 'Batch attention is unavailable.')
+      assert.strictEqual(result.statusCode, 404)
+      assert.strictEqual(result.json().code, 'batch_not_found')
+      assert.strictEqual(result.json().message, 'Batch attention is unavailable.')
     } finally {
       await app.close()
     }
@@ -107,8 +106,8 @@ describe('attention-routes', () => {
         url: `/api/v1/batches/${batch}/attention`,
         headers: { host: '127.0.0.1:4333' },
       })
-      assert.equal(result.statusCode, 503)
-      assert.equal(reads, 0)
+      assert.strictEqual(result.statusCode, 503)
+      assert.strictEqual(reads, 0)
     } finally {
       await app.close()
     }

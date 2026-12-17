@@ -1,5 +1,4 @@
-import assert from 'node:assert/strict'
-import { test, describe, vi } from 'vitest'
+import { assert, expect, test, describe, vi } from 'vitest'
 import { syncBuiltinESMExports } from 'node:module'
 import fs, { mkdtemp, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -27,8 +26,8 @@ describe('shared-vm-preview', () => {
       headers: { authorization: 'Bearer ' + proxy.capability },
       body: '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"status","arguments":{"text":"\\u0066ixture-key","text":"ok"}}}',
     })
-    assert.equal(forwarded, false)
-    assert.equal(response.status, 403)
+    assert.strictEqual(forwarded, false)
+    assert.strictEqual(response.status, 403)
     const ordinary = await fetch(proxy.toolUrl, {
       method: 'POST',
       headers: { authorization: 'Bearer ' + proxy.capability },
@@ -39,8 +38,8 @@ describe('shared-vm-preview', () => {
         params: { name: 'status', arguments: { text: 'Checking LTE bearer support' } },
       }),
     })
-    assert.equal(ordinary.status, 200)
-    assert.equal(forwarded, true)
+    assert.strictEqual(ordinary.status, 200)
+    assert.strictEqual(forwarded, true)
   })
 
   test('nested escapes in tool arguments are checked before forwarding', async (t) => {
@@ -65,8 +64,8 @@ describe('shared-vm-preview', () => {
         params: { name: 'status', arguments: { text: '\\u0066ixture-key' } },
       }),
     })
-    assert.equal(forwarded, false)
-    assert.equal(response.status, 403)
+    assert.strictEqual(forwarded, false)
+    assert.strictEqual(response.status, 403)
   })
 
   /** A trusted `ask` preview reply with the given images, listed as the tool server lists them. */
@@ -116,8 +115,8 @@ describe('shared-vm-preview', () => {
       id: 'p-9',
       kind: 'preview',
     })
-    assert.equal(evidenceRequest(call('ask', { preview: 'true' })), undefined)
-    assert.equal(evidenceRequest(call('ask', {})), undefined)
+    assert.strictEqual(evidenceRequest(call('ask', { preview: 'true' })), undefined)
+    assert.strictEqual(evidenceRequest(call('ask', {})), undefined)
     assert.deepEqual(evidenceRequest(call('fetch_evidence', {})), { id: 'p-9', kind: 'fetch' })
   })
 
@@ -137,7 +136,7 @@ describe('shared-vm-preview', () => {
       ]),
       five.map((bytes, index) => [index + 1, sha256Hex(bytes)]),
     )
-    assert.equal(staged.content.length, 2, 'file delivery sends metadata and guidance only')
+    assert.strictEqual(staged.content.length, 2, 'file delivery sends metadata and guidance only')
     assert.match(staged.content[1].text, /don't load it into a script/)
     assert.match(
       staged.content[1].text,
@@ -155,15 +154,16 @@ describe('shared-vm-preview', () => {
     ]
     const before = (await readdir(dir)).length
     for (const [name, body] of refusals) {
-      await assert.rejects(stagePreview(4, body, directory, 'inline'), /invalid_preview_file/, name)
+      await expect(stagePreview(4, body, directory, 'inline'), name).rejects.toThrow(
+        /invalid_preview_file/,
+      )
     }
     const withSource = JSON.parse(previewReply(4, images(1)))
     withSource.result.structuredContent.source = { kind: 'media_version', version_id: 'v' }
-    await assert.rejects(
-      stagePreview(4, JSON.stringify(withSource), directory, 'inline'),
+    await expect(stagePreview(4, JSON.stringify(withSource), directory, 'inline')).rejects.toThrow(
       /invalid_preview_file/,
     )
-    assert.equal(
+    assert.strictEqual(
       (await readdir(dir)).length,
       before,
       'a refusal stages no file before the bad image',
@@ -202,8 +202,8 @@ describe('shared-vm-preview', () => {
         headers: { authorization: 'Bearer ' + proxy.capability },
         body: mcp,
       })
-      assert.equal(response.status, 502)
-      assert.equal(requests.length, 1)
+      assert.strictEqual(response.status, 502)
+      assert.strictEqual(requests.length, 1)
     } finally {
       await proxy.close()
     }

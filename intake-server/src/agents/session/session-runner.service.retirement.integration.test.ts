@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, type TestContext, describe } from 'vitest'
+import { assert, test, type TestContext, describe } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
-import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -85,13 +84,16 @@ describe('session-retirement', () => {
       state: 'queued',
       profile: retiredProfile,
     })
-    assert.equal(await runSessionTurn(deps, queued.attempt, new AbortController().signal), 'failed')
+    assert.strictEqual(
+      await runSessionTurn(deps, queued.attempt, new AbortController().signal),
+      'failed',
+    )
     const settled = await settledSession(fixture, queued.attempt)
     assert.deepEqual(started, [])
-    assert.equal(settled.state, 'failed')
-    assert.equal(settled.slotHeld, false)
-    assert.equal(settled.failures.length, 1)
-    assert.equal(settled.failures[0].code, 'agent_profile_retired')
+    assert.strictEqual(settled.state, 'failed')
+    assert.strictEqual(settled.slotHeld, false)
+    assert.strictEqual(settled.failures.length, 1)
+    assert.strictEqual(settled.failures[0].code, 'agent_profile_retired')
     assert.match(settled.shown?.recovery ?? '', /Run the step again/)
   })
 
@@ -118,14 +120,14 @@ describe('session-retirement', () => {
     const requeued = await transaction(fixture.runner.pool, (client) =>
       queueSessionResume(client, finished.job),
     )
-    assert.equal(requeued, finished.attempt)
-    assert.equal(
+    assert.strictEqual(requeued, finished.attempt)
+    assert.strictEqual(
       await runSessionTurn(deps, finished.attempt, new AbortController().signal),
       'failed',
     )
     const settled = await settledSession(fixture, finished.attempt)
     assert.deepEqual(started, [])
-    assert.equal(settled.state, 'failed')
+    assert.strictEqual(settled.state, 'failed')
     assert.deepEqual(
       settled.failures.map((failure) => [failure.code, failure.turn]),
       [['agent_profile_retired', '2']],
@@ -135,11 +137,11 @@ describe('session-retirement', () => {
     const pending = await transaction(fixture.runner.pool, (client) =>
       pendingSessionInbox(client, finished.job),
     )
-    assert.equal(pending, 1)
+    assert.strictEqual(pending, 1)
     const kept = await fixture.db.pool.query('SELECT 1 FROM agent_session WHERE attempt_id=$1', [
       finished.attempt,
     ])
-    assert.equal(kept.rowCount, 1)
+    assert.strictEqual(kept.rowCount, 1)
   })
 
   test('a worker without VM tools also settles a retired attempt instead of leaving it waiting', async (t) => {
@@ -149,10 +151,13 @@ describe('session-retirement', () => {
       state: 'queued',
       profile: retiredProfile,
     })
-    assert.equal(await runSessionTurn(deps, queued.attempt, new AbortController().signal), 'failed')
+    assert.strictEqual(
+      await runSessionTurn(deps, queued.attempt, new AbortController().signal),
+      'failed',
+    )
     const settled = await settledSession(fixture, queued.attempt)
     assert.deepEqual(started, [])
-    assert.equal(settled.state, 'failed')
+    assert.strictEqual(settled.state, 'failed')
     assert.match(settled.shown?.recovery ?? '', /Run the step again/)
   })
 })
