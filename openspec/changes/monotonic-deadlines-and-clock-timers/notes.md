@@ -440,7 +440,10 @@ Codex confirmed the round 3 fix: the fake guest makes its close promise before e
 
 ### Departures from the plan
 
-- **PR-E lands after PR-F.** Mitch asked for the speedups first, so PR-F ([#992](https://github.com/MitchReyno/InvenTree-Importer/pull/992)) merges before this PR. Once PR-F is in, this branch merges `main` and reruns both PR-F files for the combined timing.
+- **PR-E lands after PR-F.** Mitch asked for the speedups first, so PR-F ([#992](https://github.com/MitchReyno/InvenTree-Importer/pull/992)) merged first, and this branch merged `main` in `6142f2fa1`.
+- **Combined timing misses the under-a-minute target.** With the coordinator's budgets on the clock, PR-F's files take 40 s (`concurrent-relay-turns`, 71 s before) and 137 s (`stale-slots`, 201 s before) locally: 177 s together against a 569 s baseline.
+  - `stale-slots` is limited by the 3× cap that PR-F's round 5 kept for real-time exchange headroom, and by its system-clock shutdown case.
+  - Filed as #1001 (Testing, Low), since speed issues do not block.
 - **`AgentChild.close()` loses its load-time `delay` binding.** The reap loop now uses the clock's `sleep`, which schedules with the global `setTimeout`. A test that fakes `setTimeout` while closing a child would now stall the reap. No test does: `child.lifecycle` restores real timers before each `close()`, and the drain cases fake only the drain timer.
 - **6.6 (real-VM smoke run):** see the PR body.
 
