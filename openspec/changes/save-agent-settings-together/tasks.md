@@ -516,7 +516,7 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
 
 - [x] 10.3 GREEN: implement the strip and its read.
 
-- [ ] 10.4 Run the checks above, record the demo and attach it to PR-E.
+- [x] 10.4 Run the checks above, record the demo and attach it to PR-E.
 
 ## 11. Real-VM qualification
 

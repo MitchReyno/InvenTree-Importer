@@ -1,3 +1,4 @@
+import type { QueryClient } from '@tanstack/react-query'
 import type { AgentProviderId, AgentReadinessDto, ReadinessReason } from '@invimport/contracts'
 import { serverQueryKey, type ServerScope } from '#/queries/scope'
 
@@ -8,6 +9,19 @@ const PROVIDER_NAME: Record<AgentProviderId, string> = { claude: 'Claude', codex
 
 export function agentReadinessKey(scope: ServerScope) {
   return serverQueryKey(scope, 'agent-readiness')
+}
+
+/** Where the strip's link goes: the Providers subsection of Settings › Agents. */
+export const READINESS_FIX_HASH = '#settings/agents/providers'
+
+/**
+ * Reads readiness after a change to what it depends on. A read already out may have looked before
+ * the change, so it is dropped first and its answer is never shown.
+ */
+export async function readReadinessAgain(queryClient: QueryClient, scope: ServerScope) {
+  const queryKey = agentReadinessKey(scope)
+  await queryClient.cancelQueries({ queryKey })
+  await queryClient.invalidateQueries({ queryKey })
 }
 
 /** One warning of the readiness strip: what is wrong, then why and what it stops. */

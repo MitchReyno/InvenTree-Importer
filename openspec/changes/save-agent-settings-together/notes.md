@@ -3284,6 +3284,30 @@ CI's Coverage job failed on `5c184db4d`: unit tests ran none of the six lines th
 
 **Process slip.** After a context compaction I edited two style lines and `frontend/ARCHITECTURE.md` before re-reading the guidelines. I then re-read the shared and frontend guidelines and both testing guides, and checked the change against them.
 
+## 2026-12-18 — PR-E: review round 1 (GPT-6.2 Sol, b17412d42) and the pass before round 2
+
+Two blocking findings and three not blocking. All five are fixed.
+
+- **Blocking — the strip's link did nothing on the Providers route.** With the address already `#settings/agents/providers`, a click changed no hash, so nothing scrolled. The link now scrolls to the Providers heading and focuses it in that case, and tells the navigation guard the route no longer comes from scrolling (`onProvidersReopened`), as the Settings nav's own links do.
+- **Blocking — a save could adopt a readiness read that looked before it.** `invalidateQueries` reuses a read already out when the query holds no data. `readReadinessAgain` (`agents/agent-readiness.ts`) cancels the key, then invalidates it.
+- **Not blocking — the restore fixture answered `ready` with both providers off.** It now answers `no_provider_can_run` with both `off`, citing `projectReadiness`.
+- **Not blocking — no test drove another tab's save through the socket.** `App.readiness.feature.test.tsx` now sends the `agent_settings` frame and expects one more read and no strip.
+- **Not blocking — the save test made the provider ready before Save.** Its readiness answer now follows the server's committed revision, and the save is held: nothing is read while it is out.
+
+**Impact check of the fixes.**
+
+- Readers: `readReadinessAgain` has one caller, `AgentsSection.readAfterSave`. The strip is the key's only observer. A cancel with data on show reverts to that data until the new read answers; a cancel with none leaves the strip hidden.
+- The gap between the cancel and the invalidation: a poll that starts there started after the save, so reusing it is correct.
+- Siblings of the save read, by `rg -n "invalidateQueries\(" frontend/src/components/settings frontend/src/processing/start-fresh.ts frontend/src/agents`: `invalidateStartFreshReads` (`processing` and `agent-sessions` keys) has the same flaw and predates this change, filed as #1033 (Low) with a `TODO(#1033)`; `useModelCatalog` handles its own case (`signInsSaved`); `onNewerSettings` invalidates the settings read on a refusal, where no save was applied, so an earlier read is no staler than the refusal.
+- Siblings of the link, by `rg -n "settings/agents" frontend/src`: the Settings nav's links already handle the same address (`handleSubsectionClick`); `NotOfferedPill` links to `#settings/agents/models` from Processing, where the address can't already name it.
+- Order and state: nothing moved; no state is stored.
+
+**Adversarial pass (mine).**
+
+- A modified click (new tab) on the link keeps the browser's behaviour: the handler returns first.
+- The link on the Providers route in the stacked layout, where the address doesn't follow scrolling: the same path, and the case the finding matters most for.
+- Mutations, each restored from a backup copy: without the cancel, "a read that looked before the save is dropped" fails; without the click handler, the link test fails; without the frame, the socket test fails. The socket test first passed without its frame, because connecting already reads again; it now waits for that read before sending the frame.
+
 ## Open items
 
 - \#1008 — a status stamped above the settings on screen is shown beside them (two tabs). Medium.
@@ -3302,3 +3326,4 @@ CI's Coverage job failed on `5c184db4d`: unit tests ran none of the six lines th
 - \#1028 — a check can be refused as busy while a status read looks at the same provider's key. Low.
 - \#1029 — a Check again in progress runs on after its server scope resets. Low.
 - \#1031 — the readiness strip says "credential", not which sign-in can't run. Low.
+- \#1033 — after an agent settings save, a Start fresh or sessions read already out can answer with pre-save state. Low.

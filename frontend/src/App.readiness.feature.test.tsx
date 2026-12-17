@@ -1,8 +1,16 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeAll, describe, expect, test } from 'vitest'
-import type { AgentReadinessDto } from '@invimport/contracts'
+import { LIVE_PROTOCOL, type AgentReadinessDto } from '@invimport/contracts'
+import { liveReady } from '@invimport/contracts/testing'
 import App from './App'
-import { appServer, batchId, fakeSockets, fixture, warmUpBatchRoute } from './test/app-feature'
+import {
+  appServer,
+  batchId,
+  FakeSocket,
+  fakeSockets,
+  fixture,
+  warmUpBatchRoute,
+} from './test/app-feature'
 import { fail } from './test/fake-intake'
 import { render } from './test/render'
 
@@ -87,5 +95,30 @@ describe('the agent readiness strip in the app shell', () => {
     )
 
     expect(screen.queryByText(/can’t run agents|No provider can run agents/)).toBeNull()
+  })
+
+  test('a save in another tab clears the strip when its frame arrives, before the next poll', async () => {
+    let answer: AgentReadinessDto = noProvider
+    const server = appServer().on('GET /api/v1/agents/readiness', () => answer)
+    await open('batch')
+    await stripText(/No provider can run agents\./)
+
+    const reads = () =>
+      server.intake.requests.filter((request) => request.path === '/api/v1/agents/readiness').length
+
+    const socket = FakeSocket.opened.at(-1)!
+    const beforeReady = reads()
+    socket.open()
+    socket.receive(liveReady([fixture], { history_id: server.history }))
+    // Connecting reads everything again; that read still finds no provider.
+    await waitFor(() => expect(reads()).toBeGreaterThan(beforeReady))
+    await stripText(/No provider can run agents\./)
+    const beforeFrame = reads()
+
+    answer = { state: 'ready' }
+    socket.receive({ type: 'agent_settings', protocol: LIVE_PROTOCOL, revision: '2' })
+
+    await waitFor(() => expect(reads()).toBe(beforeFrame + 1))
+    await waitFor(() => expect(screen.queryByText(/No provider can run agents/)).toBeNull())
   })
 })

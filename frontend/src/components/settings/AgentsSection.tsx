@@ -9,7 +9,7 @@ import { useReportRefreshing, useRetainedPollInterval, useServerScope } from '#/
 import { Banner, Button, DisplayOnly, ReadState, SettingRow } from '#/components/ui'
 import { PauseAllAgents } from '#/components/agents/PauseAllAgents'
 import { useProviderStatus } from '#/components/agents/useProviderStatus'
-import { agentReadinessKey } from '#/agents/agent-readiness'
+import { readReadinessAgain } from '#/agents/agent-readiness'
 import { useModelCatalog } from '#/agents/useModelCatalog'
 import { newestRevision } from './newest-revision'
 import { SettingsSection } from './SettingsSection'
@@ -140,7 +140,7 @@ export function AgentsSection({
    */
   function readAfterSave(changes: readonly ChangeKey[]) {
     invalidateStartFreshReads(queryClient, scope)
-    void queryClient.invalidateQueries({ queryKey: agentReadinessKey(scope) })
+    void readReadinessAgain(queryClient, scope)
     const credentialChanged = PROVIDERS.filter((provider) =>
       changes.some((key) => key.startsWith(`credentials.${provider}.`)),
     )

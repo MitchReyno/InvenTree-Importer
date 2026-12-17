@@ -1,28 +1,49 @@
 import { useQuery } from '@tanstack/react-query'
+import type { MouseEvent } from 'react'
 import styled from 'styled-components'
 import type { agentsClient } from '@invimport/contracts/client'
 import {
   AGENT_READINESS_REFRESH_MS,
   agentReadinessKey,
+  READINESS_FIX_HASH,
   readinessLine,
 } from '#/agents/agent-readiness'
+import { scrollToSubsection } from '#/components/settings/agents/AgentSubsection'
 import { linkTouchArea, media } from '#/components/ui'
 import { useServerScope } from '#/context'
 import { color, radius, space, typeVar } from '#/theme/generated/tokens'
 
 type ReadinessClient = Pick<ReturnType<typeof agentsClient>, 'readiness'>
 
+type Props = {
+  client: ReadinessClient
+  /** The link was followed while the address already named Providers. */
+  onProvidersReopened?: () => void
+}
+
 /**
  * Under the masthead on every page: no provider can run agents, or the default provider can't.
  * It can't be dismissed, and goes when a later read says its cause is fixed.
  */
-export function AgentReadinessStrip({ client }: { client: ReadinessClient }) {
+export function AgentReadinessStrip({ client, onProvidersReopened }: Props) {
   const scope = useServerScope()
   const readiness = useQuery({
     queryKey: agentReadinessKey(scope),
     queryFn: ({ signal }) => client.readiness(signal),
     refetchInterval: AGENT_READINESS_REFRESH_MS,
   })
+
+  /** A link to the address already open changes no hash, so the page scrolls to Providers here. */
+  function handleFixClick(event: MouseEvent<HTMLAnchorElement>) {
+    const modified =
+      event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey
+    if (modified || location.hash !== READINESS_FIX_HASH) {
+      return
+    }
+    onProvidersReopened?.()
+    scrollToSubsection('providers')
+  }
+
   // A failed read says nothing about the providers, so an earlier answer is not kept on show.
   if (readiness.isError || !readiness.data) {
     return null
@@ -37,7 +58,9 @@ export function AgentReadinessStrip({ client }: { client: ReadinessClient }) {
       <span>
         <Headline>{line.headline}</Headline> {line.detail}
       </span>
-      <FixLink href="#settings/agents/providers">Fix in Settings › Agents</FixLink>
+      <FixLink href={READINESS_FIX_HASH} onClick={handleFixClick}>
+        Fix in Settings › Agents
+      </FixLink>
     </Strip>
   )
 }

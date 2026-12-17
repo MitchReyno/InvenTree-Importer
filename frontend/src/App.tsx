@@ -692,7 +692,12 @@ export default function App() {
                         }
                       >
                         <Main>
-                          {agents && scope && <AgentReadinessStrip client={agents} />}
+                          {agents && scope && (
+                            <AgentReadinessStrip
+                              client={agents}
+                              onProvidersReopened={reopenSubsection}
+                            />
+                          )}
                           <RefreshSignal>
                             {((bootstrapUnavailable && bootstrap) ||
                               navigationBlocked ||

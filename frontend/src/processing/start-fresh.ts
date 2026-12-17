@@ -43,6 +43,7 @@ export function startFreshRefusal(failure: unknown) {
  * read and session histories, and the session list. Agent settings are on no batch's event
  * stream, so a settings save calls this.
  */
+// TODO(#1033): a read already out that never answered is reused, and may predate the save.
 export function invalidateStartFreshReads(queryClient: QueryClient, scope: ServerScope) {
   void queryClient.invalidateQueries({ queryKey: serverQueryKey(scope, 'processing') })
   void queryClient.invalidateQueries({ queryKey: serverQueryKey(scope, 'agent-sessions') })
