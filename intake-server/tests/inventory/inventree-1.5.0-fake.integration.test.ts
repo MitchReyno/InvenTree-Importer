@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { assert } from '@invimport/test-kit/assert'
-import { expect, afterAll, beforeAll, test, describe } from 'vitest'
+import { assert, expect, afterAll, beforeAll, test, describe } from 'vitest'
 import { createHash, randomUUID } from 'node:crypto'
 import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
 import { inventoryFake } from '#test/fixtures/inventory-fake.ts'
@@ -336,7 +335,7 @@ describe('inventree-1.5.0-fake', () => {
     )
 
     const dotted = recordedCase('dotted_model_type_attachment')
-    assert.deepEqual(
+    assert.deepEqual<{ status: number; body: unknown }>(
       await upload(
         { model_type: 'stock.stockitem', model_id: String(item), comment: 'dotted' },
         file,
@@ -344,7 +343,7 @@ describe('inventree-1.5.0-fake', () => {
       dotted.response,
     )
     const limit = recordedCase('attachment_over_upload_limit')
-    assert.deepEqual(
+    assert.deepEqual<{ status: number; body: unknown }>(
       await upload(
         { model_type: 'stockitem', model_id: String(item), comment: 'too large' },
         Buffer.alloc(10 * 1024 * 1024 + 1),

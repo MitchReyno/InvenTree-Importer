@@ -1,5 +1,4 @@
-import { assert } from '@invimport/test-kit/assert'
-import { test, describe } from 'vitest'
+import { assert, test, describe } from 'vitest'
 import { materialize } from '#/review/model.ts'
 import type { CaptureReviewContext } from '#/capture/review-context.service.ts'
 import {

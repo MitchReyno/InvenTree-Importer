@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { assert } from '@invimport/test-kit/assert'
-import { describe, test } from 'vitest'
+import { assert, describe, test } from 'vitest'
 import { loggedErrorLine } from '#test/support/logs.ts'
 import { parseRunnerConfig } from './runner-config.ts'
 

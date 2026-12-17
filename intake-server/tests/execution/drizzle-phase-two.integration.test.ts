@@ -23,8 +23,7 @@ import {
   captureRevisions,
   captureEditPublications,
 } from '#/capture/schema.ts'
-import { assert } from '@invimport/test-kit/assert'
-import { test, describe } from 'vitest'
+import { assert, test, describe } from 'vitest'
 import { getTableConfig } from 'drizzle-orm/pg-core'
 import { targets, streams } from '#/db/schema.ts'
 import { captureObservations, captureBatches, captureSubjects } from '#/capture/schema.ts'

@@ -1,5 +1,4 @@
-import { assert } from '@invimport/test-kit/assert'
-import { expect, test, describe } from 'vitest'
+import { assert, expect, test, describe } from 'vitest'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -23,16 +22,16 @@ describe('runner-config', () => {
   }
 
   const OWNED = {
-    kind: 'owned-disposable',
+    kind: 'owned-disposable' as const,
     origin: 'http://127.0.0.1:4311',
     protectedOrigins: ['https://protected.invalid'],
-    effectsCapability: 'owned-fake-effects/3',
+    effectsCapability: 'owned-fake-effects/3' as const,
   }
   const DESIGNATED = {
-    kind: 'designated-inventree',
+    kind: 'designated-inventree' as const,
     origin: 'https://inventory.example',
     protectedOrigins: ['http://127.0.0.1:4300'],
-    effectsCapability: 'inventree-effects/1',
+    effectsCapability: 'inventree-effects/1' as const,
   }
 
   async function withConfig<T>(value: unknown, read: (path: string) => Promise<T>) {

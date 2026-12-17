@@ -1,8 +1,11 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { assert } from '@invimport/test-kit/assert'
-import { test, describe } from 'vitest'
+import { assert, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
-import { validate, type MediaSnapshotDto } from '@invimport/contracts'
+import {
+  validate,
+  type MediaSnapshotDto,
+  type ProcessingQuestionSpecDto,
+} from '@invimport/contracts'
 import { materialize } from '#/review/model.ts'
 import { retainedQuestionSpec } from '#/processing/retained.service.ts'
 import {
@@ -116,7 +119,7 @@ describe('processing-model', () => {
     const jobId = randomUUID()
     const commandId = randomUUID()
     const subjectId = randomUUID()
-    const spec = {
+    const spec: ProcessingQuestionSpecDto = {
       kind: 'quantity',
       subject_id: subjectId,
       prompt: 'Count Packet A',

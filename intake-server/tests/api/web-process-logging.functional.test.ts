@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { assert } from '@invimport/test-kit/assert'
-import { test, describe } from 'vitest'
+import { assert, test, describe } from 'vitest'
 import { testCleanup, type TestHooks } from '@invimport/test-kit'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'

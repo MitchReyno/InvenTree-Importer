@@ -1,5 +1,4 @@
-import { assert } from '@invimport/test-kit/assert'
-import { test, describe } from 'vitest'
+import { assert, test, describe } from 'vitest'
 import {
   MAX_ANSWER_SUMMARY_BYTES,
   questionView,

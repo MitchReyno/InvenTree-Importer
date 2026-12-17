@@ -1,5 +1,4 @@
-import { assert } from '@invimport/test-kit/assert'
-import { describe, test } from 'vitest'
+import { assert, describe, test } from 'vitest'
 import { fileURLToPath } from 'node:url'
 import ownership from '../../../tooling/data-layer/ownership.cjs'
 
@@ -255,7 +254,7 @@ export type Lock = typeof lockBatch
         tables,
         access: 'write' as const,
       }
-      assert.deepEqual(
+      assert.deepEqual<readonly string[]>(
         kinds(fixture({ files: { [file]: write }, map: { joined: [entry] } })),
         expected,
         file,

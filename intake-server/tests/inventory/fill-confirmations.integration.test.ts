@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { randomUUID } from 'node:crypto'
-import { assert } from '@invimport/test-kit/assert'
-import { test, type TestContext, describe } from 'vitest'
+import { assert, test, type TestContext, describe } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
 import type { BatchMatchDto, BatchRecordsDto, CaptureSnapshotDto } from '@invimport/contracts'
 import { inventoryTransport } from '#/inventory/transport.ts'

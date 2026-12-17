@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { assert } from '@invimport/test-kit/assert'
-import { expect, describe, test } from 'vitest'
+import { assert, expect, describe, test } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'

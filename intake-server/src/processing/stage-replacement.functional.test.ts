@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { assert } from '@invimport/test-kit/assert'
-import { test, describe } from 'vitest'
+import { assert, test, describe } from 'vitest'
 import { ownedResources } from '@invimport/test-kit/owned'
 import { triggerExamine } from '#/processing/examine-trigger.service.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'

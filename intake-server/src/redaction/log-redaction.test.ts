@@ -1,5 +1,4 @@
-import { assert } from '@invimport/test-kit/assert'
-import { describe, test } from 'vitest'
+import { assert, describe, test } from 'vitest'
 import { LogRedactor } from './log-redaction.ts'
 
 describe('log-redaction', () => {

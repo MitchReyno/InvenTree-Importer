@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { assert } from '@invimport/test-kit/assert'
-import { expect, afterAll, beforeAll, test, describe } from 'vitest'
+import { assert, expect, afterAll, beforeAll, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import type { ProcessingEnvelopeV2Dto } from '@invimport/contracts'
 import { strictJson } from '@invimport/contracts/json'

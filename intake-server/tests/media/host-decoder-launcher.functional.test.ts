@@ -9,8 +9,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { Writable } from 'node:stream'
 import { fileURLToPath } from 'node:url'
-import { assert } from '@invimport/test-kit/assert'
-import { expect, afterAll, beforeAll, describe, test } from 'vitest'
+import { assert, expect, afterAll, beforeAll, describe, test } from 'vitest'
 import { setTimeout as delay } from 'node:timers/promises'
 import { decodeIsolated } from '#/media/decoder-runner.ts'
 import { withDecoderAdmission } from '#/media/decoder-admission.ts'
@@ -45,18 +44,25 @@ describe('host-decoder', () => {
   /** What the decoder container gives for each sample (`tests/qualification/host-decoder-parity.ts`). */
   const EXPECTED = {
     photo: {
-      state: 'ready',
+      state: 'ready' as const,
       pages: [
-        { width: 480, height: 360, renditions: [{ size: 'thumb', width: 320, height: 240 }] },
+        {
+          width: 480,
+          height: 360,
+          renditions: [{ size: 'thumb' as const, width: 320, height: 240 }],
+        },
       ],
-      renditions: { state: 'ready', sizes: [{ size: 'thumb', width: 320, height: 240 }] },
-      view: { state: 'ready', view: [1024, 683], thumb: [480, 320] },
+      renditions: {
+        state: 'ready' as const,
+        sizes: [{ size: 'thumb' as const, width: 320, height: 240 }],
+      },
+      view: { state: 'ready' as const, view: [1024, 683], thumb: [480, 320] },
     },
     pdf: {
-      state: 'ready',
+      state: 'ready' as const,
       pages: [{ width: 80, height: 60, renditions: [] }],
-      renditions: { state: 'ready', sizes: [] },
-      view: { state: 'ready', view: [240, 160], thumb: [240, 160] },
+      renditions: { state: 'ready' as const, sizes: [] },
+      view: { state: 'ready' as const, view: [240, 160], thumb: [240, 160] },
     },
   }
 

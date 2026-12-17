@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { assert } from '@invimport/test-kit/assert'
-import { test, describe } from 'vitest'
+import { assert, test, describe } from 'vitest'
 import type { SessionInputDto } from '@invimport/contracts'
 import { devConfig, processingConfig } from '#/config.ts'
 import { configuredInputVersion } from '#/processing/stage-policy.service.ts'

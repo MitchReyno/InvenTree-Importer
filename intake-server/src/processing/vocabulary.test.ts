@@ -1,5 +1,4 @@
-import { assert } from '@invimport/test-kit/assert'
-import { test, describe } from 'vitest'
+import { assert, test, describe } from 'vitest'
 import type { CaptureObservationDto } from '@invimport/contracts'
 import { catalogueVocabulary } from '#/processing/vocabulary.ts'
 

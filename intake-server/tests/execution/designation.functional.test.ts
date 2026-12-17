@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { assert } from '@invimport/test-kit/assert'
-import { expect, test, describe } from 'vitest'
+import { assert, expect, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
@@ -984,7 +983,7 @@ describe('designation', () => {
         await applyTarget(external.db.pool, externalResult.deploymentId, external.identity.target),
         { writes: 'designated_server', label: 'Workshop InvenTree', writer: 'intake-writer' },
       )
-      const none = { writes: 'none', label: null, writer: null }
+      const none = { writes: 'none' as const, label: null, writer: null }
       // No deployment, an unknown one, or another target's.
       assert.deepEqual(await applyTarget(local.db.pool, undefined, local.identity.target), none)
       assert.deepEqual(await applyTarget(local.db.pool, randomUUID(), local.identity.target), none)

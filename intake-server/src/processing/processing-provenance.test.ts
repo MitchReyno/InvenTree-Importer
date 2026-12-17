@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { assert } from '@invimport/test-kit/assert'
-import { test, describe } from 'vitest'
+import { assert, expect, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { validate, type MediaInputManifestDto } from '@invimport/contracts'
 import { canonical } from '@invimport/contracts/json'
@@ -299,6 +298,6 @@ describe('processing-provenance', () => {
         ],
       },
     } as unknown as Parameters<typeof catalogueSources>[0]
-    assert.deepEqual(catalogueSources(proposal), [used, other])
+    expect(catalogueSources(proposal)).toEqual([used, other])
   })
 })

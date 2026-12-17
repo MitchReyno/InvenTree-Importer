@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { assert } from '@invimport/test-kit/assert'
-import { expect, test, describe } from 'vitest'
+import { assert, expect, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import {
   validate,
@@ -255,7 +254,7 @@ describe('capture-locations', () => {
       assert.strictEqual(effectLocation(material, emptyLotId), '44')
       assert.deepEqual(
         s.batch.lots.map((value) => value.quantity),
-        [firstLotId, secondLotId, emptyLotId].map(() => ({ mode: 'set', value: '5' })),
+        [firstLotId, secondLotId, emptyLotId].map(() => ({ mode: 'set' as const, value: '5' })),
       )
 
       // A group clear suppresses the batch default; a lot value outranks every group.

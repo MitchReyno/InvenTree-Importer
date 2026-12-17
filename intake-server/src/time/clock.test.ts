@@ -1,5 +1,4 @@
-import { assert } from '@invimport/test-kit/assert'
-import { expect, describe, it, vi } from 'vitest'
+import { assert, expect, describe, it, vi } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
 import { manualClock } from '#test/support/clocks.ts'
 

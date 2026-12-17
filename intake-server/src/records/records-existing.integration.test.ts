@@ -1,7 +1,6 @@
 import { systemClock } from '#/time/clock.ts'
 import { useClock, useSystemClock } from '#test/support/clocks.ts'
-import { assert } from '@invimport/test-kit/assert'
-import { test, describe } from 'vitest'
+import { assert, test, describe } from 'vitest'
 import {
   MAX_EXISTING_RECORDS,
   UPDATE_REQUIRED_HEADER,

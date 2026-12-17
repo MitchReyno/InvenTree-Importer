@@ -3,8 +3,7 @@ import { useSystemClock } from '#test/support/clocks.ts'
 // the durable thread store over the thread paths of the fixed `CODEX_HOME`, so replacing the
 // sign-in version, and deleting the old one, leaves every thread resumable. Here a symbolic link
 // stands in for the keeper's bind mount (`container-specs.mjs` `versionMounts`).
-import { assert } from '@invimport/test-kit/assert'
-import { expect, test, describe } from 'vitest'
+import { assert, expect, test, describe } from 'vitest'
 import { testCleanup, type TestHooks } from '@invimport/test-kit'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'

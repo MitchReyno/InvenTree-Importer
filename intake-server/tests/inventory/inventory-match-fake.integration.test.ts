@@ -1,5 +1,4 @@
-import { assert } from '@invimport/test-kit/assert'
-import { afterAll, beforeAll, test, describe } from 'vitest'
+import { assert, afterAll, beforeAll, test, describe } from 'vitest'
 import { isolatedDatabase } from '#test/support/database.ts'
 import { inventoryFake } from '#test/fixtures/inventory-fake.ts'
 import { inventoryTransport } from '#/inventory/transport.ts'

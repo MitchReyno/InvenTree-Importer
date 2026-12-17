@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { assert } from '@invimport/test-kit/assert'
-import { test, describe } from 'vitest'
+import { assert, test, describe } from 'vitest'
 import type { Pool } from 'pg'
 import { log as serverLog, type LogRecord } from '#/events/log.ts'
 import { captureLogs } from '#test/support/logs.ts'
