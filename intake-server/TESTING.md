@@ -8,13 +8,13 @@ Commands run from the repository root with the pinned Node and pnpm versions and
 
 Choose the kind by what the file actually needs to run. Both `src/` and `tests/` are searched recursively.
 
-| File ending | Script | What runs |
-| --- | --- | --- |
-| Plain `.test.ts` | `test:unit` | One module or a small group in the test process, with everything else faked. Stubs, owned temporary files and its own loopback listeners are fine. It does not assemble the app |
-| `.policy.test.ts` | `test:policy` | Source and configuration audits |
-| `.integration.test.ts` | `test:integration` | Isolated PostgreSQL, or the assembled app, with no child process or worker |
-| `.functional.test.ts` | `test:functional` (parallel) | A child process or worker, including a decoder started during setup |
-| `.functional.serial.test.ts` | `test:functional` (serial) | Functional tests needing exclusive use of host state or timing |
+| File ending                  | Script                       | What runs                                                                                                                                                                       |
+| ---------------------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Plain `.test.ts`             | `test:unit`                  | One module or a small group in the test process, with everything else faked. Stubs, owned temporary files and its own loopback listeners are fine. It does not assemble the app |
+| `.policy.test.ts`            | `test:policy`                | Source and configuration audits                                                                                                                                                 |
+| `.integration.test.ts`       | `test:integration`           | Isolated PostgreSQL, or the assembled app, with no child process or worker                                                                                                      |
+| `.functional.test.ts`        | `test:functional` (parallel) | A child process or worker, including a decoder started during setup                                                                                                             |
+| `.functional.serial.test.ts` | `test:functional` (serial)   | Functional tests needing exclusive use of host state or timing                                                                                                                  |
 
 From the root use `pnpm test:intake:unit` or `pnpm test:intake:policy`. The server's `test` runs both. Every kind runs on Vitest, as the `unit`, `policy`, `integration`, `functional` and `functional-serial` projects of `vitest.config.ts`. The nine `vm-mounted` functional files (see the placement reasons below) are the exception: a VM smoke script also runs them inside an app image, which carries no Vitest, so they stay on Node's built-in runner (`node:test`). The [root guide](../TESTING.md#which-runner-a-package-uses) covers what differs between the two. Run one unit or policy file from `intake-server` with `pnpm exec vitest run <file>`, or any mix of kinds through the launcher below. Set `TEST_PROFILE=deep` on a type command to expand seeded cases within the same files. For example, `TEST_PROFILE=deep pnpm test:intake:unit` runs only unit files.
 
@@ -45,11 +45,11 @@ A test that drives one area's routes through the HTTP server has that area's rou
 
 **The register**, `tests/placement.json`, has one entry for every test file under `tests/`: its `file`, a `reason`, and `why` in one line a reviewer can check against the file.
 
-| Reason | Also gives | Meaning |
-| --- | --- | --- |
-| `cross-area` | `areas`: two or more, each a directory of `src` or `.` | The cases assert on modules in several areas |
-| `outside-src` | `subject`: a path from the repository root, not under `intake-server/src/` | What is tested is not server source |
-| `vm-mounted` | Nothing | A VM smoke script names the file. The image mounts `tests/agents/`, so it stays there |
+| Reason        | Also gives                                                                 | Meaning                                                                               |
+| ------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| `cross-area`  | `areas`: two or more, each a directory of `src` or `.`                     | The cases assert on modules in several areas                                          |
+| `outside-src` | `subject`: a path from the repository root, not under `intake-server/src/` | What is tested is not server source                                                   |
+| `vm-mounted`  | Nothing                                                                    | A VM smoke script names the file. The image mounts `tests/agents/`, so it stays there |
 
 The placement check reports a test under `tests/` with no entry (`unlisted-tests-file`), an entry with no file (`stale-placement-entry`), an entry whose reason, areas or subject do not hold (`invalid-placement-entry`), and a `vm-mounted` entry no smoke script names (`unmounted-vm-entry`). It cannot judge whether a reason is true; review does. Adding a test under `tests/` means adding its line.
 
@@ -64,6 +64,7 @@ Shared helpers that are not particular to this server come from [`@invimport/tes
 Code reads the process-wide `clock` (see the [code guidelines](CODE_GUIDELINES.md#time)), and no clock is installed until a test file installs one. A test that reaches a read without one fails with `clock_not_installed`. Install through `tests/support/clocks.ts`, never with `installClock`:
 
 - **`useSystemClock()`**, called once below a file's imports, installs the real clock for that file. Each member reads its global when called, so fake timers (`vi.useFakeTimers`, or `t.mock.timers` in a `vm-mounted` file), or a mock of `Date.now` or `performance.now`, still control what the code reads. A file whose tests leave time alone uses this.
+- **`useFastClock(speed, options?)`** installs a `fastClock` for the rest of the process. Used by test-only worker preloads so a spawned worker runs accelerated monotonic time and timers without modifying production clock installation.
 - **`useClock(t, clock)`** installs `clock` until the test ends, then puts back the clock from before the test. Call it again in the same test to change the clock between steps.
 - **`withClock(clock, work)`** installs `clock` for one awaited call. Use it where one step of a test runs at another time.
 
@@ -71,12 +72,12 @@ The helpers nest: each puts back the clock from before it, and ending an outer o
 
 The clocks to install:
 
-- **`manualClock()`** moves only when the test calls `advance`. `stepWall` moves its wall readings alone, as a clock change does. Prefer it in new tests.
-- **`fastClock(speed)`** runs real time faster for a process under test.
+- **`manualClock()`** moves only when the test calls it: `advance` moves time and runs due timers, `stepNow` moves monotonic and wall readings without running due timers (modelling an event-loop stall where a deadline passes before its timer callback runs), and `stepWall` moves wall readings alone, as a clock change does. Prefer it in new tests.
+- **`fastClock(speed, dropAfterMs?, { scaleWall })`** runs real time faster for a process under test. Pass `{ scaleWall: false }` to scale monotonic readings and timers while keeping wall readings aligned with real time across processes.
 - **`capturedClock()`** stays on real time after a later mock.
 - **`{ ...systemClock, wallNow: () => later }`** fakes one reading and leaves the others real.
 
-Each test file runs in its own process, so a file's clock reaches no other file. Within a file the clock is shared: tests that install different clocks must not run concurrently, and work left running after a test ends reads the next clock. A manual clock fires the timers set through its own `after`, and does not fire `setTimeout`; a test that must control timers too still fakes them, with `vi.useFakeTimers`, or `t.mock.timers` in a `vm-mounted` file. The Match sweep's schedule is the only code that takes a `Clock` argument (`SweepOptions.clock`); a test that speeds the schedule passes `fastClock` there and leaves the installed clock real. Give a value's producer and its readers the same clock.
+Each test file runs in its own process, so a file's clock reaches no other file. Within a file the clock is shared: tests that install different clocks must not run concurrently, and work left running after a test ends reads the next clock. A manual clock fires timers set through `clock.after` (including `sleep`, `every` and `timeoutSignal`), and does not fire direct `setTimeout` calls in unconverted `legacyTimers` files; a test that must control unconverted platform timers still fakes them with `vi.useFakeTimers`, or `t.mock.timers` in a `vm-mounted` file. The Match sweep's schedule is the only code that takes a `Clock` argument (`SweepOptions.clock`); a test that speeds the schedule passes `fastClock` there and leaves the installed clock real. Give a value's producer and its readers the same clock.
 
 The files the VM smoke tests mount over an app image (`tests/support/processing.ts`, `tests/support/vm-smoke-world.ts` and the `vm-mounted` tests) call the server with its current signatures, so the image must be built from the same checkout as the tests. An image built while those functions took a logger or a clock fails on its first call.
 
@@ -86,12 +87,12 @@ Every intake-server test script runs with a default test-runner timeout of 60 se
 
 Under the built-in runner, a `timeout: Infinity` inherits its parent's timeout: a top-level test still gets the default, a test inside a `describe()` without a timeout gets no timer of its own, and a `t.test()` subtest gets its parent test's. An enclosing test or suite can still cancel its descendants when its own deadline passes. Under Vitest, a `timeout` on a `describe()` is the deadline of each case inside it, not of the suite.
 
-| Tier                          | Command                                            | Required environment and assertion boundary                                                                                                                                                                                                                                              |
-| ----------------------------- | -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Tier                       | Command                                            | Required environment and assertion boundary                                                                                                                                                                                                                                              |
+| -------------------------- | -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Contracts, unit and policy | `pnpm test:intake`                                 | No DB, Docker, key or inventory service. Real HTTP parser/serializer and ephemeral owned HTTP endpoints, plus explicitly injected bootstrap settings. Fixture echo/CSRF routes are test-only and never application routes                                                                |
-| Generation and types          | `pnpm contracts:check` and `pnpm typecheck:intake` | Reproducible artifacts and TS consumer compatibility; not evidence of runtime validation or inventory authorization                                                                                                                                                                      |
-| Real PostgreSQL               | `pnpm db:intake test`                              | Starts the disposable test server (below) and creates/drops randomized test databases on it. Exercises reviewed migrations, constraints, transactions, grants, exact driver scalars/bytes and lock conflicts                                                                                               |
-| Real worker process           | `pnpm db:intake test:process`                      | Same isolated database setup; actual pinned DBOS public API, killed/reaped child, version rejection and recovery. Includes bounded DBOS qualification plus T03/T04 supervised persistent-fake effects, ownership, ACK-loss and restart cases; no actual InvenTree mutation qualification |
+| Generation and types       | `pnpm contracts:check` and `pnpm typecheck:intake` | Reproducible artifacts and TS consumer compatibility; not evidence of runtime validation or inventory authorization                                                                                                                                                                      |
+| Real PostgreSQL            | `pnpm db:intake test`                              | Starts the disposable test server (below) and creates/drops randomized test databases on it. Exercises reviewed migrations, constraints, transactions, grants, exact driver scalars/bytes and lock conflicts                                                                             |
+| Real worker process        | `pnpm db:intake test:process`                      | Same isolated database setup; actual pinned DBOS public API, killed/reaped child, version rejection and recovery. Includes bounded DBOS qualification plus T03/T04 supervised persistent-fake effects, ownership, ACK-loss and restart cases; no actual InvenTree mutation qualification |
 
 The real-VM smoke process tests (`tests/agents/shared-vm-capacity.functional.test.ts`, `-admission`, `-gate-cancel` and `-greeting-cancel`) skip unless `INTAKE_TEST_VM_LIFECYCLE` selects their mode, so the process tier reports them as skipped; a skip is not VM qualification. `tooling/deployment/tests/dispatch/smoke.sh` runs them against a real paired VM, one mode at a time, as the [deployment README](../tooling/deployment/README.md#turn-lifecycle-scenarios) describes.
 
@@ -156,7 +157,7 @@ The first T01 tests used too many identical IDs, mostly successful echo examples
 
 The focused `HTTP adversarial` test was run unchanged against a temporary mutation disabling duplicate-key rejection. It failed on the equal-duplicate request with HTTP 200 instead of 400. Restoring the exact parser line made that same test pass; the parser's before/after SHA-256 was identical. No mutation remains. This negative control proves that particular regression is detected, not mutation-score completeness.
 
-Remaining T01 test limits were deliberate and owned: no real inventory service writes/requests, no browser capture UI at that stage, no lost _app database_ commit ACK/process qualification for idempotency, no production grant/permission discovery, no physical apply owner, and no InvenTree sandbox HTTP qualification. The DBOS crash fixture simulates scheduler commit before outbox ACK and uses a real kill/recovery only for its synthetic worker. Extend the same public seams when those features exist instead of claiming these tests qualify them now.
+Remaining T01 test limits were deliberate and owned: no real inventory service writes/requests, no browser capture UI at that stage, no lost *app database* commit ACK/process qualification for idempotency, no production grant/permission discovery, no physical apply owner, and no InvenTree sandbox HTTP qualification. The DBOS crash fixture simulates scheduler commit before outbox ACK and uses a real kill/recovery only for its synthetic worker. Extend the same public seams when those features exist instead of claiming these tests qualify them now.
 
 ## T02 capture scenarios and self-assessment
 
