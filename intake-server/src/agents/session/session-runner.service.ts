@@ -10,7 +10,7 @@ import type {
   RawOutputCaptureDto,
   SessionFailureDto,
 } from '@invimport/contracts'
-import { RawOutputSink } from '#/agents/raw-output/raw-output.ts'
+import { rawOutputCutoff, RawOutputSink } from '#/agents/raw-output/raw-output.ts'
 import type { RawOutputWriter } from '#/agents/raw-output/storage.service.ts'
 import { claimPinnedIdentity } from '#/processing/stable-identity.service.ts'
 import { claimGate } from './claim-gate.service.ts'
@@ -1297,7 +1297,9 @@ export async function runSessionTurn(
   // asks no VM peer for a record.
   const capturesRawOutput = Boolean(deps.onRawOutput || rawOutputWriter?.running())
   const rawOutput = capturesRawOutput
-    ? new RawOutputSink(clock.now() + turnDeadlineMs - RAW_OUTPUT_CUTOFF_RESERVE_MS)
+    ? new RawOutputSink(
+        rawOutputCutoff(clock.now() + turnDeadlineMs - RAW_OUTPUT_CUTOFF_RESERVE_MS),
+      )
     : undefined
 
   // A shutdown drops the capture; it never waits on it. Registered only with a capture, and

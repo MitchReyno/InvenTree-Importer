@@ -1,4 +1,4 @@
-import { useSystemClock } from '#test/support/clocks.ts'
+import { manualClock, useClock, useSystemClock } from '#test/support/clocks.ts'
 import { assert, expect, test, describe, vi } from 'vitest'
 import { testCleanup, type TestHooks } from '@invimport/test-kit'
 import { tmpdir } from 'node:os'
@@ -1224,14 +1224,27 @@ describe('agent-child-lifecycle', () => {
       const clock = drainClock()
       const log: string[] = []
       const marker = (name: string) => path(`${afterDeadline}-${name}`)
-      const child = killedForMemory([{ ready: true }, { last: true }], marker, log)
+      const child = killedForMemory(
+        [{ ready: true }, { last: true }],
+        marker,
+        log,
+        'process.exit(0);',
+      )
       try {
         await killWithFrames(child, log, 2, (name) => release(`${afterDeadline}-${name}`))
         // The clock stands at the exit, short of the deadline, unless moved past it.
         if (afterDeadline) {
           clock.set(clock.now + 1000)
         }
-        await child.close()
+        let closed = false
+        const closing = child.close().finally(() => (closed = true))
+        await release(`${afterDeadline}-late`)
+        // The descendant can close its pipes before it is reaped, so the reap may take several ticks.
+        await until(() => {
+          vi.advanceTimersByTime(20)
+          return closed
+        }, 'the reap')
+        await closing
         assert.deepEqual(await readAll(child, 2), {
           frames: [{ ready: true }, { last: true }],
           ended: 'agent_memory_exhausted',
@@ -1405,6 +1418,109 @@ describe('agent-child-lifecycle', () => {
       })
     } finally {
       await child.close()
+    }
+  })
+
+  test('reap force-kill point and final deadline ignore forward and backward wall-clock jumps', async (t) => {
+    const flush = () => new Promise<void>((resolve) => setImmediate(resolve))
+    const advanceByTicks = async (time: ReturnType<typeof manualClock>, totalMs: number) => {
+      for (let elapsed = 0; elapsed < totalMs; elapsed += 20) {
+        time.advance(20)
+        await flush()
+      }
+    }
+
+    for (const wallJumpMs of [10_000, -60_000]) {
+      const time = manualClock(1_000, 1_700_000_000_000)
+      useClock(t, time.clock)
+      const signals: string[] = []
+      const realKill = process.kill.bind(process)
+      let childPid: number | undefined
+      vi.spyOn(process, 'kill').mockImplementation(((pid: number, signal?: NodeJS.Signals | 0) => {
+        if (childPid !== undefined && pid === -childPid) {
+          if (signal !== undefined && signal !== 0) {
+            signals.push(signal)
+          }
+          return true
+        }
+        return realKill(pid, signal)
+      }) as typeof process.kill)
+      const child = spawned(
+        `process.on('SIGTERM', () => {}); ${line({ ready: true })} setInterval(() => {}, 1000)`,
+      )
+      const rawChild = (child as unknown as { child: ChildProcessWithoutNullStreams }).child
+      childPid = rawChild.pid
+      assert.ok(childPid !== undefined, 'spawned child has a pid')
+      try {
+        assert.deepEqual(await within(child.next()), { ready: true })
+        const closing = child.close()
+        let outcome: 'pending' | 'resolved' | 'rejected' = 'pending'
+        let rejectedError: unknown
+        closing.then(
+          () => {
+            outcome = 'resolved'
+          },
+          (error) => {
+            outcome = 'rejected'
+            rejectedError = error
+          },
+        )
+        await flush()
+        assert.deepEqual(signals, ['SIGTERM'], `wallJumpMs=${wallJumpMs} initial SIGTERM`)
+        time.stepWall(wallJumpMs)
+        // Before 250 ms monotonic: no SIGKILL and not yet timed out.
+        await advanceByTicks(time, 240)
+        assert.strictEqual(
+          signals.includes('SIGKILL'),
+          false,
+          `wallJumpMs=${wallJumpMs} must not force-kill before 250 ms monotonic`,
+        )
+        assert.strictEqual(
+          outcome,
+          'pending',
+          `wallJumpMs=${wallJumpMs} must stay pending at 240 ms`,
+        )
+        // Crossing 250 ms monotonic triggers SIGKILL; final 2000 ms bound has not elapsed.
+        await advanceByTicks(time, 20)
+        assert.strictEqual(
+          signals.includes('SIGKILL'),
+          true,
+          `wallJumpMs=${wallJumpMs} must force-kill once 250 ms monotonic elapses`,
+        )
+        assert.strictEqual(
+          outcome,
+          'pending',
+          `wallJumpMs=${wallJumpMs} must stay pending at 260 ms`,
+        )
+        // Just before 2000 ms monotonic: still pending.
+        await advanceByTicks(time, 1_720)
+        assert.strictEqual(
+          outcome,
+          'pending',
+          `wallJumpMs=${wallJumpMs} must stay pending at 1980 ms`,
+        )
+        // At 2000 ms monotonic: rejects with ResearchReapPendingError.
+        await advanceByTicks(time, 20)
+        assert.strictEqual(outcome, 'rejected', `wallJumpMs=${wallJumpMs} must reject at 2000 ms`)
+        assert.ok(
+          rejectedError instanceof ResearchReapPendingError,
+          `wallJumpMs=${wallJumpMs} expected ResearchReapPendingError, got ${String(rejectedError)}`,
+        )
+      } finally {
+        vi.restoreAllMocks()
+        try {
+          realKill(-childPid, 'SIGKILL')
+        } catch {
+          /* Process group already gone. */
+        }
+        await new Promise<void>((resolve) => {
+          if (rawChild.exitCode !== null || rawChild.signalCode !== null) {
+            resolve()
+            return
+          }
+          rawChild.once('close', () => resolve())
+        })
+      }
     }
   })
 })

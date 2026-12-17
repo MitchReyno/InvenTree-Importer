@@ -3,7 +3,7 @@
 // a notification, so each message is sealed with AES-256-GCM under a key of its own, derived from
 // the Processing channel secret. The cleartext header is the associated data, so a sealed body
 // cannot be moved to another scope, request, dispatch key or deadline.
-import { clock, sleep } from '#/time/clock.ts'
+import { armDeadline, clock, sleep } from '#/time/clock.ts'
 import { createCipheriv, createDecipheriv, createHmac, randomBytes, randomUUID } from 'node:crypto'
 import type { Notification, Pool, PoolClient } from 'pg'
 import { CREDENTIAL_COMMAND_BUDGET_MS } from '@invimport/contracts'
@@ -18,11 +18,7 @@ import {
   type CredentialCommand,
 } from '#/agents/shared-vm/credentials/credential-command.ts'
 import type { StatusProvider } from '#/agents/shared-vm/provider-status.ts'
-import {
-  armDeadline,
-  notifyBefore,
-  REPLY_MARGIN_MS,
-} from '#/agents/providers/provider-status-channel.ts'
+import { notifyBefore, REPLY_MARGIN_MS } from '#/agents/providers/provider-status-channel.ts'
 
 export const COMMAND_REQUEST_CHANNEL = 'bench_credential_command_request'
 export const COMMAND_REPLY_CHANNEL = 'bench_credential_command_reply'
@@ -218,10 +214,11 @@ export function nondecreasingClock() {
   }
 }
 
-/** Runs one command on the guest within `budgetMs`; the session bridge, or a stand-in. */
+/** Runs one command on the guest within `budgetMs` (bounded by `workDeadline`); the session bridge, or a stand-in. */
 export type CommandRunner = (
   command: CredentialCommand,
   budgetMs: number,
+  workDeadline?: number,
 ) => Promise<WorkerCommandAnswer>
 
 /**
@@ -267,6 +264,7 @@ export function credentialCommandServer(pool: Pool, binding: Binding, run: Comma
     header: CommandHeader,
     command: CredentialCommand,
     budgetMs: number,
+    workDeadline: number,
   ): Promise<WorkerCommandAnswer> => {
     const provider = command.provider
     if (running.has(provider)) {
@@ -281,7 +279,7 @@ export function credentialCommandServer(pool: Pool, binding: Binding, run: Comma
       dispatched.add(guard)
     }
     try {
-      return await run(command, budgetMs)
+      return await run(command, budgetMs, workDeadline)
     } finally {
       running.delete(provider)
     }
@@ -294,10 +292,11 @@ export function credentialCommandServer(pool: Pool, binding: Binding, run: Comma
   ) => {
     const workDeadline = replyDeadline - REPLY_MARGIN_MS
     const budgetMs = Math.floor(workDeadline - clock.now())
+    // TODO(#998): a request with no work budget left gets no reply, so the API reads it as unknown.
     if (budgetMs < 1) {
       return
     }
-    const result = await perform(header, command, budgetMs)
+    const result = await perform(header, command, budgetMs, workDeadline)
     if (clock.now() >= replyDeadline) {
       return
     }

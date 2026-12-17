@@ -55,20 +55,7 @@
       "reason": "the slicer yields after 1 ms of real work"
     }
   ],
-  "legacyTimers": [
-    "src/agents/child.ts",
-    "src/agents/shared-vm/coordinator.ts",
-    "src/agents/shared-vm/credentials/api-key.ts",
-    "src/agents/shared-vm/credentials/claude-token-reader.ts",
-    "src/agents/shared-vm/credentials/codex-login.ts",
-    "src/agents/shared-vm/credentials/credential-intent.ts",
-    "src/agents/shared-vm/credentials/credential-process.ts",
-    "src/agents/shared-vm/model-catalog.ts",
-    "src/agents/shared-vm/provider-status.ts",
-    "src/agents/shared-vm/raw-output-trailer.ts",
-    "src/agents/shared-vm/startup-gate.ts",
-    "src/agents/shared-vm/turns/guest-turn.ts"
-  ],
+  "legacyTimers": [],
   "realTimeTimers": [
     {
       "file": "src/db/database.ts",

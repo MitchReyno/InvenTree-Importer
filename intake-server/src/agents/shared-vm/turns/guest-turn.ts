@@ -1,9 +1,8 @@
 // One paired session turn on an established TLS connection: greeting, command validation,
 // the journaled turn and its terminal outcome. The entrypoint owns the transport.
-import { clock } from '#/time/clock.ts'
+import { clock, sleep } from '#/time/clock.ts'
 import { mkdir, readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
-import { setTimeout as delay } from 'node:timers/promises'
 import type { TLSSocket } from 'node:tls'
 import { vmAgentProfile, vmToolProfile } from '#/processing/sessions/session-policy.ts'
 import { sessionManifest } from '#/agents/shared-vm/session-manifest.ts'
@@ -243,14 +242,15 @@ export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOption
         throw new Error('reap_proof_unavailable')
       }
       const digest = commandDigest(command)
-      const deadline = clock.epochMs() + REAP_PROOF_WAIT_MS
+      const deadline = clock.now() + REAP_PROOF_WAIT_MS
       // The keeper writes the record, and the receipt, only once the run's containers are gone;
       // a probe can arrive before that.
+      // TODO(#1000): a record found after the deadline is still sent as proof.
       while (!(await workerRemoved(removed, receipt, digest))) {
-        if (clock.epochMs() >= deadline || socket.destroyed) {
+        if (clock.now() >= deadline || socket.destroyed) {
           throw new Error('unconfirmed_worker_removal')
         }
-        await delay(100)
+        await sleep(100)
       }
       await frames.send({ terminalOutcome: 'worker_removed' })
       socket.end()

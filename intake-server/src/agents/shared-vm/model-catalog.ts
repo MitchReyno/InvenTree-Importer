@@ -1,6 +1,7 @@
 // The model catalogue endpoint of a guest credential process, and the protocol the coordinator
 // reads it with. It reads the provider's models without a turn and changes no sign-in. It has a
 // connection of its own beside the status endpoint, because a read may take seconds.
+import { timeoutSignal } from '#/time/clock.ts'
 import { mkdir, rm } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { once } from 'node:events'
@@ -230,10 +231,9 @@ async function readWithin(
   if (withinMs <= CATALOG_CLEANUP_MS) {
     return { failure: 'timeout' }
   }
-  const deadline = AbortSignal.timeout(withinMs - CATALOG_CLEANUP_MS)
-  const signal = AbortSignal.any([closed, deadline])
+  const deadline = timeoutSignal(withinMs - CATALOG_CLEANUP_MS, { signal: closed })
   try {
-    const read = await reader.read(signal, request.versionId, request.method)
+    const read = await reader.read(deadline.signal, request.versionId, request.method)
     reads.succeeded()
     return { read }
   } catch (error) {
@@ -242,7 +242,7 @@ async function readWithin(
     }
     closed.throwIfAborted()
     // TODO(#841): a read past the deadline, or an unconfirmed reap above, loses its cause here.
-    if (deadline.aborted) {
+    if (deadline.signal.aborted) {
       return { failure: 'timeout' }
     }
     // A provider's own answer is its code; anything unexpected is kept before it becomes one.
@@ -250,5 +250,7 @@ async function readWithin(
       reads.failed({ error })
     }
     return { failure: error instanceof CatalogReadError ? error.code : 'unavailable' }
+  } finally {
+    deadline.cancel()
   }
 }

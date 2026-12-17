@@ -70,7 +70,7 @@ export class LaneOffers {
   private readonly starting = new Map<string, { socket: Socket; waiter: LaneWaiter }>()
   private readonly offered = new Map<string, number>()
   // Until when no guest of any route starts: the VM may still be removing one that never greeted.
-  private holdUntil = 0
+  private holdUntil: number | undefined
   private readonly failed = new Map<string, number>()
 
   /**
@@ -130,7 +130,7 @@ export class LaneOffers {
       // Settled here, not when its close arrives later: the hold is in place before the
       // leaving turn settles, and no later waiter takes this stop for a failed start.
       this.starting.delete(peer)
-      this.holdUntil = clock.epochMs() + this.teardownMs
+      this.holdUntil = clock.now() + this.teardownMs
       started.socket.destroy()
     }
   }
@@ -140,8 +140,12 @@ export class LaneOffers {
    * has none starting; undefined otherwise. The caller writes `laneStart` and admits it.
    */
   next(waiter: LaneWaiter) {
-    const now = clock.epochMs()
-    if (waiter.left || this.startingFor(waiter) || now < this.holdUntil) {
+    const now = clock.now()
+    if (
+      waiter.left ||
+      this.startingFor(waiter) ||
+      (this.holdUntil !== undefined && now < this.holdUntil)
+    ) {
       return undefined
     }
     const offer = this.offers.get(waiter.route)?.values().next()
@@ -158,7 +162,7 @@ export class LaneOffers {
       // for. One the coordinator stopped itself was settled when it was stopped.
       if (this.starting.get(peer) === started) {
         this.starting.delete(peer)
-        this.holdUntil = clock.epochMs() + this.teardownMs
+        this.holdUntil = clock.now() + this.teardownMs
         this.failed.set(waiter.route, (this.failed.get(waiter.route) ?? 0) + 1)
       }
     })

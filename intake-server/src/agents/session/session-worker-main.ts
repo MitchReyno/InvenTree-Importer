@@ -348,10 +348,14 @@ async function main() {
     // From the worker's own pool: its role's connection limit leaves no room for another, so the
     // catalogue's refresh notifications share the status listener's connection.
     // Credential commands arrive on that same connection, sealed; replies are short pool queries.
+    const commandBridge = bridge
     credentialCommands = credentialCommandServer(
       db.pool,
       config,
-      bridge?.credentialCommand ?? commandNotConfigured,
+      commandBridge
+        ? (command, budgetMs, workDeadline) =>
+            commandBridge.credentialCommand(command, budgetMs, undefined, workDeadline)
+        : commandNotConfigured,
     )
     // The scheduler takes over recovered work, so it must accept a connection first.
     await schedulerReachable(schedulerUrl)
@@ -448,20 +452,23 @@ async function main() {
         () => log.warn({ event: 'credential_cleanup_failed' }),
       )
     }
+    const statusBridge = bridge
     statusRequests = serveProviderStatusRequests(
       db.pool,
       config,
-      bridge?.providerStatus ??
-        (async () => {
-          const status = await statusNotConfigured()
-          if (config.profileId === 'native-agent/2') {
-            status.hostKeys = {
-              claude: Boolean(host.env.ANTHROPIC_API_KEY?.trim()),
-              codex: Boolean(host.env.OPENAI_API_KEY?.trim()),
+      statusBridge
+        ? (budgetMs, refresh, workDeadline) =>
+            statusBridge.providerStatus(budgetMs, refresh, workDeadline)
+        : async () => {
+            const status = await statusNotConfigured()
+            if (config.profileId === 'native-agent/2') {
+              status.hostKeys = {
+                claude: Boolean(host.env.ANTHROPIC_API_KEY?.trim()),
+                codex: Boolean(host.env.OPENAI_API_KEY?.trim()),
+              }
             }
-          }
-          return status
-        }),
+            return status
+          },
       {
         [MODEL_CATALOG_CHANNEL]: catalogPass,
         [CLEANUP_CHANNEL]: () => cleanup?.request(),
