@@ -178,6 +178,21 @@ async function run(seed: number, steps: number) {
   // Saves the browser gave up on, which the server may still apply.
   const late: string[] = []
 
+  /** Each credential's presence in the agent VM, as it stands now. */
+  function credentialsNow(): typeof vm.facts.presence {
+    const now = new Map<string, ReturnType<typeof vm.facts.presence>>()
+    for (const provider of PROVIDERS) {
+      for (const method of METHODS) {
+        now.set(`${provider}.${method}`, vm.facts.presence(provider, method))
+      }
+    }
+
+    return (provider, method) => now.get(`${provider}.${method}`) ?? 'unknown'
+  }
+
+  // The presence the server last judged a save of this page by.
+  let judged = credentialsNow()
+
   const inner = server.client.saveSettings.getMockImplementation()!
   server.client.saveSettings.mockImplementation(async (request: AgentSettingsUpdateDto) => {
     const fresh = !seen.includes(request.save_id)
@@ -210,6 +225,8 @@ async function run(seed: number, steps: number) {
       frozenAt = clock
     }
     const before = server.saved
+    // What the server reads as it answers; another tab may change it before the page hears more.
+    judged = credentialsNow()
     try {
       const answer = await inner(request)
       learned.add(request.save_id)
@@ -225,6 +242,14 @@ async function run(seed: number, steps: number) {
       if (caught instanceof IntakeRequestError && caught.code === 'revision_conflict') {
         reach.sawRevisionRefusal = true
         refusedAt = request.expected_revision
+        // Refused for its revision, the save never applied: a value set back, while it was out,
+        // to what was saved is no edit, whatever the newer settings then hold
+        // (`afterConflict` in `useAgentsPage.ts` judges the draft before it reads them).
+        for (const [key, own] of mine) {
+          if (own.soft) {
+            mine.delete(key)
+          }
+        }
       }
       const problems = caught instanceof IntakeRequestError ? (caught.problems ?? []) : []
       // Rule 4: Save the rest dropped the hold that ran out, so the rest must stand without it.
@@ -391,7 +416,11 @@ async function run(seed: number, steps: number) {
     const unknown = last !== undefined && applied.has(last) && !learned.has(last)
     expect(broken, where).toEqual([])
     // Rule 2: every problem shown is a problem of the draft as it is now.
-    const real = pageProblems(values, vm.facts.presence, ranOut).map((problem) => problem.key)
+    // A refusal stands as the server judged it until the page hears of a change elsewhere.
+    const real = [
+      ...pageProblems(values, vm.facts.presence, ranOut),
+      ...pageProblems(values, judged, ranOut),
+    ].map((problem) => problem.key)
     expect(
       problems.filter((problem) => !real.includes(problem.key)),
       `stale problem; ${where}`,

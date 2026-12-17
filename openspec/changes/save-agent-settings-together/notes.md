@@ -2934,6 +2934,13 @@ Mutants, each failed a test and restored from a copy: a retry treated as a first
 
 PR-D2b2 is marked ready on the commit after f681d1cd1, which changes only this note, the task ticks and the `TODO(#1010)` comment.
 
+**The deep profile, first run on this PR (CI, 08af6ba1b).** Every round's brief said the deep profile was not run, and it should have been run before the PR was marked ready: the Deep workflow's Frontend job failed in the page sequence test. Both failures were in the test's model, at sequences only the deep seed counts reach, and the page was right in both.
+
+- Seed 361: another tab removes the key, this page's save is refused for the missing key, and another tab then adds a key. The page still shows the server's refusal, which the model called stale because it judged by the agent VM as it is now. The model now also accepts a problem that stands on what the server read when it last answered this page (`judged`).
+- Seed 2447: while a save is out the operator sets a field back to its saved value; the save is then refused for its revision, and another tab's settings hold a different value. `afterConflict` judges the draft before it reads the newer settings, finds nothing unsaved and follows them, as designed. The model still counted the set-back value as an edit; it now drops such values when the save out is refused for its revision.
+
+The file passes at the deep profile (8 tests) and at the ci profile. Lesson recorded for the remaining PRs of this change: run the changed sequence tests at `TEST_PROFILE=deep` before marking ready.
+
 ## Open items
 
 - \#1008 — a status stamped above the settings on screen is shown beside them (two tabs). Medium.
