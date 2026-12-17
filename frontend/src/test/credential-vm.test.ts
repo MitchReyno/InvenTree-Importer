@@ -111,13 +111,16 @@ test('the worker runs one command a provider, and a command it refuses as busy c
   expect(vm.pollLogin(loginId(1))).toMatchObject({ state: 'pending' })
 })
 
-test('the guest takes one login at a time and acts only on the login a command names', () => {
+test('a start replaces the pending login, whose late poll and cancel leave the new one alone', () => {
   const { vm } = clocked()
-  const { login_id: login } = vm.startLogin('s1')
+  const { login_id: first } = vm.startLogin('s1')
+  const { login_id: login } = vm.startLogin('s2')
 
-  expect(refusalOf(() => vm.startLogin('s2'))).toBe('503 credential_unavailable')
-  expect(refusalOf(() => vm.pollLogin(loginId(99)))).toBe('503 credential_unavailable')
-  expect(refusalOf(() => vm.cancelLogin('c1', loginId(99)))).toBe('503 credential_unavailable')
+  expect(login).not.toBe(first)
+  expect(vm.pendingLogin).toBe(login)
+  expect(vm.pollLogin(first)).toEqual({ state: 'disconnected' })
+  expect(vm.cancelLogin('c1', first)).toEqual({ state: 'disconnected', login_id: first })
+  expect(vm.pendingLogin).toBe(login)
   expect(vm.pollLogin(login)).toMatchObject({ state: 'pending', login_id: login })
   expect(vm.cancelLogin('c2', login)).toEqual({ state: 'disconnected', login_id: login })
   // With none pending, a cancel has what it asked and a poll says so.

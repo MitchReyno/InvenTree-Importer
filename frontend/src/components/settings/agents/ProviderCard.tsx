@@ -13,7 +13,7 @@ import {
   VisuallyHidden,
 } from '#/components/ui'
 import { useAgentsPageDraft } from '#/context'
-import { color, radius, size, space, typeVar } from '#/theme/generated/tokens'
+import { color, radius, size, space, type, typeVar } from '#/theme/generated/tokens'
 import { checkFailed } from '#/components/agents/provider-status'
 import type { KeyCardStatus, ProviderCardStatus } from '#/components/agents/useProviderStatus'
 import { catalogLine, type CatalogViews, type ProviderCatalogView } from '#/agents/model-catalog'
@@ -47,7 +47,6 @@ type Props = {
   onCheckAgain: () => void
   /** The credential button of the sign-in method the card shows, with its dialog. */
   credential: ReactNode
-  /** The credential version in use for each sign-in method, as the agent VM last said. */
   /** Each provider's model list; this card's picker lists its own. */
   catalogs: CatalogViews
   /** Try again, inside its list after a failed read. */
@@ -71,10 +70,10 @@ export function ProviderCard({
   catalogs,
   onRetry,
 }: Props) {
-  const { form, edited, pendingCredential } = useAgentsPageDraft()
+  const { form, edited, credential: credentialNow } = useAgentsPageDraft()
   const { setValue } = form
   const settings = form.watch(`providers.${provider}`)
-  const pending = pendingCredential(provider, settings.authentication)
+  const { pending, hold } = credentialNow(provider, settings.authentication)
   const noun = credentialNoun(provider, settings.authentication)
   const label = PROVIDER_LABEL[provider]
   const statusId = `${provider}-card-status`
@@ -100,7 +99,7 @@ export function ProviderCard({
 
   return (
     <Card ref={card} role="group" aria-label={label} aria-describedby={statusId}>
-      <Head>
+      <Head $off={!settings.enabled}>
         <Status>
           <b>{label}</b>
           <StatusPill id={statusId} title={pill.word}>
@@ -123,151 +122,158 @@ export function ProviderCard({
       </Head>
       {/* Always present, so the sign-in check's progress and outcome are announced as they change. */}
       <VisuallyHidden role="status">{byKey ? '' : status.announcement}</VisuallyHidden>
-      <Row>
-        <RowLabel>Sign-in</RowLabel>
-        <SegmentedControl
-          label={`${label} sign-in`}
-          options={AUTHENTICATION}
-          value={settings.authentication}
-          onChange={(id) => {
-            setValue(`providers.${provider}.authentication`, id as Authentication, {
-              shouldDirty: true,
-            })
-            edited()
-          }}
-        />
-        <Marked>
-          <HelpButton
-            label={helpLabel}
-            explanation={
-              byKey
-                ? `${label} sessions sign in with an API key.`
-                : `${label} sessions sign in with your subscription.`
+      <Body>
+        <Field>
+          <LabelRow>
+            <FieldLabel>Sign-in</FieldLabel>
+            <FieldMark keys={[`providers.${provider}.authentication`]} />
+          </LabelRow>
+          <SegmentedControl
+            label={`${label} sign-in`}
+            options={AUTHENTICATION}
+            value={settings.authentication}
+            onChange={(id) => {
+              setValue(`providers.${provider}.authentication`, id as Authentication, {
+                shouldDirty: true,
+              })
+              edited()
+            }}
+          />
+        </Field>
+        <CredentialRow role="group" aria-label={`${label} credential`}>
+          <Actions>
+            {credential}
+            <HelpButton
+              variant="info"
+              label={helpLabel}
+              explanation={
+                byKey
+                  ? `${label} sessions sign in with an API key.`
+                  : `${label} sessions sign in with your subscription.`
+              }
+              detail={
+                <>
+                  {pending === 'replace' && hold && (
+                    <p>
+                      A new {noun}, checked <EventTime at={hold.checked_at} />, replaces what is in
+                      place when you save the page. Until then sessions keep using the current one.
+                    </p>
+                  )}
+                  {pending === 'add' && hold && (
+                    <p>
+                      A new {noun}, checked <EventTime at={hold.checked_at} />, is put in use when
+                      you save the page.
+                    </p>
+                  )}
+                  {pending === 'remove' && (
+                    <p>
+                      {noun === 'sign-in'
+                        ? 'Codex signs out when you save the page. Until then sessions keep using the current sign-in.'
+                        : `The ${noun} is removed when you save the page. Until then sessions keep using it.`}
+                    </p>
+                  )}
+                  <SignInFacts
+                    status={pill.word}
+                    savedAt={byKey ? keyStatus.savedAt : status.savedAt}
+                    checkedAt={byKey ? keyStatus.checkedAt : status.checkedAt}
+                    refusedAt={byKey ? keyStatus.refusedAt : null}
+                    failedAt={byKey ? null : status.failedAt}
+                  />
+                </>
+              }
+            />
+            {failed && (
+              <Button
+                size="sm"
+                variant="link"
+                // Not `disabled`: a browser blurs a focused button it disables, and the focus is
+                // needed for the hand-off when the button goes.
+                aria-disabled={checking}
+                onClick={() => {
+                  if (!checking) {
+                    onCheckAgain()
+                  }
+                }}
+                onFocus={() => {
+                  checkHeld.current = true
+                }}
+                onBlur={() => {
+                  checkHeld.current = false
+                }}
+              >
+                Check again
+              </Button>
+            )}
+          </Actions>
+          <Notes>
+            {/* First, so a save's refusal is never the note a narrow card cuts. */}
+            <FieldProblem
+              keys={[`credentials.${provider}.subscription`, `credentials.${provider}.api_key`]}
+            />
+            {hold && <Note>New {noun} · unsaved</Note>}
+            {pending === 'remove' && (
+              <Note>{noun === 'sign-in' ? 'Signs out on save' : 'Removed on save'}</Note>
+            )}
+            {!byKey && status.refreshing && <Note>Checking…</Note>}
+            {byKey && keyStatus.refusedAt && (
+              <Warning>
+                Refused · <EventTime at={keyStatus.refusedAt} />
+              </Warning>
+            )}
+            {!byKey && status.failedAt && (
+              <Warning>
+                Session sign-in failed · <EventTime at={status.failedAt} />
+              </Warning>
+            )}
+          </Notes>
+        </CredentialRow>
+        <Model role="group" aria-labelledby={`${provider}-model-label`}>
+          <ModelHead>
+            <FieldLabel id={`${provider}-model-label`}>Default model and effort</FieldLabel>
+            <HelpButton
+              variant="info"
+              label={`About ${label}’s model list`}
+              explanation={catalogLine(list, clock)}
+            />
+            {listWarning && <ListWarning title={listWarning}>{listWarning}</ListWarning>}
+          </ModelHead>
+          <ModelEffortRow
+            label="Default model"
+            labelHidden
+            effortLabel="Default effort"
+            providers={[provider]}
+            // A provider's own default model can be chosen before it is turned on.
+            selectable={{ claude: true, codex: true }}
+            value={
+              settings.default_model
+                ? { provider, model: settings.default_model, effort: settings.default_effort }
+                : null
             }
-            detail={
+            catalogs={catalogs}
+            runs={`New sessions on ${label}’s default model`}
+            onRetry={onRetry}
+            onChange={(next) => {
+              if (!next) {
+                return
+              }
+              setValue(`providers.${provider}.default_model`, next.model, { shouldDirty: true })
+              setValue(`providers.${provider}.default_effort`, next.effort, { shouldDirty: true })
+              edited()
+            }}
+            note={
               <>
-                {pending?.kind === 'hold' && (
-                  <p>
-                    A new {noun}, checked <EventTime at={pending.hold.checked_at} />, replaces what
-                    is in place when you save the page. Until then sessions keep using the current
-                    one.
-                  </p>
-                )}
-                {pending?.kind === 'remove' && (
-                  <p>
-                    {noun === 'sign-in'
-                      ? 'Codex signs out when you save the page. Until then sessions keep using the current sign-in.'
-                      : `The ${noun} is removed when you save the page. Until then sessions keep using it.`}
-                  </p>
-                )}
-                <SignInFacts
-                  status={pill.word}
-                  savedAt={byKey ? keyStatus.savedAt : status.savedAt}
-                  checkedAt={byKey ? keyStatus.checkedAt : status.checkedAt}
-                  refusedAt={byKey ? keyStatus.refusedAt : null}
-                  failedAt={byKey ? null : status.failedAt}
+                <FieldMark
+                  keys={[
+                    `providers.${provider}.default_model`,
+                    `providers.${provider}.default_effort`,
+                  ]}
                 />
+                <FieldProblem keys={[`providers.${provider}.default_model`]} />
               </>
             }
           />
-          <MarkSlot>
-            <FieldMark keys={[`providers.${provider}.authentication`]} />
-          </MarkSlot>
-        </Marked>
-      </Row>
-      <CredentialRow role="group" aria-label={`${label} credential`}>
-        <Actions>
-          {credential}
-          {failed && (
-            <Button
-              size="sm"
-              variant="link"
-              // Not `disabled`: a browser blurs a focused button it disables, and the focus is
-              // needed for the hand-off when the button goes.
-              aria-disabled={checking}
-              onClick={() => {
-                if (!checking) {
-                  onCheckAgain()
-                }
-              }}
-              onFocus={() => {
-                checkHeld.current = true
-              }}
-              onBlur={() => {
-                checkHeld.current = false
-              }}
-            >
-              Check again
-            </Button>
-          )}
-        </Actions>
-        <Notes>
-          {/* First, so a save's refusal is never the note a narrow card cuts. */}
-          <FieldProblem
-            keys={[`credentials.${provider}.subscription`, `credentials.${provider}.api_key`]}
-          />
-          {pending?.kind === 'hold' && <Note>New {noun} · unsaved</Note>}
-          {pending?.kind === 'remove' && (
-            <Note>{noun === 'sign-in' ? 'Signs out on save' : 'Removed on save'}</Note>
-          )}
-          {!byKey && status.refreshing && <Note>Checking…</Note>}
-          {byKey && keyStatus.refusedAt && (
-            <Warning>
-              Refused · <EventTime at={keyStatus.refusedAt} />
-            </Warning>
-          )}
-          {!byKey && status.failedAt && (
-            <Warning>
-              Session sign-in failed · <EventTime at={status.failedAt} />
-            </Warning>
-          )}
-        </Notes>
-      </CredentialRow>
-      <Model role="group" aria-labelledby={`${provider}-model-label`}>
-        <ModelHead>
-          <RowLabel id={`${provider}-model-label`}>Default model and effort</RowLabel>
-          <HelpButton
-            label={`About ${label}’s model list`}
-            explanation={catalogLine(list, clock)}
-          />
-          {listWarning && <ListWarning title={listWarning}>{listWarning}</ListWarning>}
-        </ModelHead>
-        <ModelEffortRow
-          label="Default model"
-          labelHidden
-          effortLabel="Default effort"
-          providers={[provider]}
-          // A provider's own default model can be chosen before it is turned on.
-          selectable={{ claude: true, codex: true }}
-          value={
-            settings.default_model
-              ? { provider, model: settings.default_model, effort: settings.default_effort }
-              : null
-          }
-          catalogs={catalogs}
-          runs={`New sessions on ${label}’s default model`}
-          onRetry={onRetry}
-          onChange={(next) => {
-            if (!next) {
-              return
-            }
-            setValue(`providers.${provider}.default_model`, next.model, { shouldDirty: true })
-            setValue(`providers.${provider}.default_effort`, next.effort, { shouldDirty: true })
-            edited()
-          }}
-          note={
-            <>
-              <FieldMark
-                keys={[
-                  `providers.${provider}.default_model`,
-                  `providers.${provider}.default_effort`,
-                ]}
-              />
-              <FieldProblem keys={[`providers.${provider}.default_model`]} />
-            </>
-          }
-        />
-      </Model>
+        </Model>
+      </Body>
     </Card>
   )
 }
@@ -276,23 +282,59 @@ const Card = styled.div`
   display: flex;
   flex: 1 1 280px;
   flex-direction: column;
-  align-items: flex-start;
-  gap: ${space[4]};
   min-width: 0;
-  padding: ${space[6]};
+  overflow: hidden;
   border: 1px solid ${color.lineStrong};
   border-radius: ${radius.btn};
   background: ${color.surface};
 `
 
-// One line in every state: a pill too long for a narrow card is cut short, never wrapped.
-const Head = styled.div`
+// One line in every state: a pill too long for a narrow card is cut short, never wrapped. A
+// provider that is off has a darker strip and a muted name.
+const Head = styled.div<{ $off: boolean }>`
   display: flex;
+  flex: none;
   align-items: center;
   justify-content: space-between;
   gap: ${space[4]};
+  box-sizing: border-box;
+  height: 52px;
+  padding: 0 ${space[6]};
+  border-bottom: 1px solid;
+  border-bottom-color: ${color.line};
+  background-color: ${({ $off }) => ($off ? color.surface2 : 'transparent')};
+  b {
+    color: ${({ $off }) => ($off ? color.muted : 'inherit')};
+  }
+`
+
+const Body = styled.div`
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: ${space[5]};
+  padding: ${space[5]} ${space[6]};
+`
+
+// A label above its control.
+const Field = styled.div`
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: ${space[2]};
   width: 100%;
-  min-height: ${size.control};
+`
+
+const LabelRow = styled.div`
+  display: flex;
+  align-items: center;
+  gap: ${space[2]};
+  min-height: 28px;
+`
+
+const FieldLabel = styled.span`
+  ${type.label}
+  color: ${color.muted};
 `
 
 const Name = styled.div`
@@ -312,17 +354,6 @@ const StatusPill = styled.span`
   min-width: 0;
   overflow: hidden;
   border-radius: ${radius.pill};
-`
-
-// A row is as tall with nothing in it as with a control, so a card's height doesn't follow its
-// state.
-const Row = styled.div`
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: ${space[4]};
-  width: 100%;
-  min-height: ${size.touch};
 `
 
 // Two lines of fixed height: the buttons, then the notes across the card's whole width, so no
@@ -363,31 +394,10 @@ const Notes = styled.div`
   }
 `
 
-// The unsaved mark hangs beside the help button without taking a place in the row.
-const Marked = styled.span`
-  position: relative;
-  display: flex;
-  flex: none;
-`
-
-const MarkSlot = styled.span`
-  position: absolute;
-  top: 50%;
-  left: 100%;
-  margin-left: ${space[2]};
-  white-space: nowrap;
-  transform: translateY(-50%);
-`
-
-const RowLabel = styled.span`
-  font-size: ${typeVar.small.size};
-  font-weight: ${typeVar.label.weight};
-`
-
 const Model = styled.div`
   display: flex;
   flex-direction: column;
-  gap: ${space[2]};
+  gap: ${space[1]};
   width: 100%;
   max-width: 440px;
 `

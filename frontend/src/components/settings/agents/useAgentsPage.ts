@@ -13,6 +13,7 @@ import { HistoryChanged } from '#/lifecycle/write-gate'
 import { useMountedRef } from '#/lifecycle/useMountedRef'
 import { newestRevision } from '#/components/settings/newest-revision'
 import { releaseHold } from '#/components/agents/credential-release'
+import { credentialView, sameCredential, type CredentialView } from './credential-view'
 import {
   changedElsewhere,
   changesSince,
@@ -139,14 +140,22 @@ function refusal(caught: unknown, resend: boolean): Sent {
   return !resend && ATTEMPT_REFUSED.has(caught.code) ? { kind: 'refused' } : { kind: 'unconfirmed' }
 }
 
+/** A credential as the last status read has it. */
+export type CredentialStatus = {
+  /** Whether one is in use; undefined until the agent VM has said. */
+  inPlace: boolean | undefined
+  /** A save changed the provider's credentials and no status read since has landed. */
+  reading: boolean
+}
+
 type Options = {
   client: AgentsClient
   /** The shared settings read, which an untouched page follows. */
   loaded: AgentSettingsDto
   /** Whether each sign-in method's credential is in place, as far as the agent VM has said. */
   presence: CredentialFacts['presence']
-  /** Whether a sign-in method has a credential in use; undefined until the agent VM has said. */
-  inPlace: (provider: AgentProviderId, method: AgentCredentialMethod) => boolean | undefined
+  /** What the agent VM's status says of a sign-in method's credential. */
+  credentialStatus: (provider: AgentProviderId, method: AgentCredentialMethod) => CredentialStatus
   /** Publishes settings a save or read confirmed to the shared read. */
   publish: (settings: AgentSettingsDto) => void
   /** A save was confirmed, or may have applied; `changes` names what it changed. */
@@ -166,7 +175,7 @@ export function useAgentsPage({
   client,
   loaded,
   presence,
-  inPlace,
+  credentialStatus,
   publish,
   onSaved,
   onSavedAfterLeaving,
@@ -219,7 +228,21 @@ export function useAgentsPage({
   // A save known to have applied is what is saved, though the read of it failed.
   const changes =
     appliedUnread && frozen ? pageChangesAfter(values, frozen.values) : pageChanges(values, saved)
-  const changed = new Set(changes.map((change) => change.key))
+
+  /** The one view of a credential that the card, its dialogs and the leave prompt all show. */
+  function credential(provider: AgentProviderId, method: AgentCredentialMethod): CredentialView {
+    const { inPlace, reading } = credentialStatus(provider, method)
+    const applied =
+      appliedUnread && frozen ? frozen.values.credentials[provider][method] : undefined
+
+    return credentialView({
+      draft: values.credentials[provider][method],
+      applied,
+      status: inPlace,
+      reading,
+    })
+  }
+
   // What a save attempt left behind is about a draft: with no change and no save out, it is over.
   const over = changes.length === 0 && frozen === null && status.kind !== 'saving'
   const elsewhere = changedElsewhere({
@@ -248,7 +271,7 @@ export function useAgentsPage({
         return presence(other, otherMethod)
       }
 
-      return inPlace(provider, method) ? 'present' : 'missing'
+      return credential(provider, method).inPlace === 'yes' ? 'present' : 'missing'
     }
 
     const rest = pageProblems(withoutCredential(values, key), behind, expired)
@@ -456,7 +479,7 @@ export function useAgentsPage({
         if (!carried) {
           continue
         }
-        if (JSON.stringify(credentials[provider][method]) === JSON.stringify(carried)) {
+        if (sameCredential(credentials[provider][method], carried)) {
           credentials[provider][method] = null
         }
       }
@@ -716,12 +739,7 @@ export function useAgentsPage({
     savedTimes,
     edited,
     setCredential,
-    /**
-     * The credential change a save would still carry: none once a save known to have applied
-     * carried it, as `changes` says.
-     */
-    pendingCredential: (provider: AgentProviderId, method: AgentCredentialMethod) =>
-      changed.has(credentialKey(provider, method)) ? values.credentials[provider][method] : null,
+    credential,
     save: () => save(),
     saveRest,
     tryAgain,

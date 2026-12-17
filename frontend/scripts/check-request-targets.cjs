@@ -39,9 +39,9 @@ const SETTLE_MS = 4000
 const ROUTES = [
   { path: '/', shows: headed('New batch') },
   {
-    // Only the loaded settings form renders this card; a failed read shows the subsections only.
+    // Only the loaded settings form renders this control; a failed read shows the subsections only.
     path: '/?load=settings#settings/agents',
-    shows: `Boolean(document.querySelector('section[aria-label="Default provider"]'))`,
+    shows: `Boolean(document.querySelector('[role="group"][aria-label="Default provider"]'))`,
   },
   {
     path: '/?load=agents#agents',

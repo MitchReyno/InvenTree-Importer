@@ -57,6 +57,7 @@ export function PageSaveBar() {
     return (
       <StickyFooter
         label="Unsaved changes"
+        span="window"
         summary={
           <Summary role="alert">
             <b>These settings were changed in another tab or window</b>
@@ -223,6 +224,7 @@ export function PageSaveBar() {
   return (
     <StickyFooter
       label="Unsaved changes"
+      span="window"
       summary={<Summary role={urgent ? 'alert' : 'status'}>{summary}</Summary>}
       primary={<Actions>{actions}</Actions>}
     />

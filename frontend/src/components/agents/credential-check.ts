@@ -38,7 +38,7 @@ const TEXT = {
     otherMethod: {
       pattern: /^sk-ant-api/,
       problem:
-        'That looks like an API key, not a subscription token. Use the token claude setup-token prints, or switch the sign-in to API key.',
+        'That looks like an API key, not a subscription token. Ensure the token you provide is generated using the instructions above, or switch to API key authentication.',
     },
   },
   'claude.api_key': {
@@ -50,7 +50,7 @@ const TEXT = {
     otherMethod: {
       pattern: /^sk-ant-oat/,
       problem:
-        'That looks like a subscription token, not an API key. Use a key from the Claude Console, or switch the sign-in to Subscription.',
+        'That looks like a subscription token, not an API key. Ensure the key you provide is generated using the instructions above, or switch to subscription token authentication.',
     },
   },
   'codex.api_key': {
@@ -61,7 +61,8 @@ const TEXT = {
     pattern: OPENAI_KEY,
     otherMethod: {
       pattern: /^sk-ant-/,
-      problem: 'That looks like an Anthropic credential, not an OpenAI API key.',
+      problem:
+        'That looks like an Anthropic credential, not an OpenAI API key. Ensure the key you provide is generated using the instructions above.',
     },
   },
 } satisfies Record<string, KindText>
@@ -148,7 +149,7 @@ export function checkProblem(kind: PastedKind, failure: CredentialFailure): Chec
   }
   if (failure.code === 'credential_refused') {
     return {
-      text: `${vendor} refused this ${noun}. Check it was copied whole, or make a new one.`,
+      text: `Invalid ${noun}: ${vendor} refused it. Ensure the ${noun} you provide is generated using the instructions above. Nothing saved has changed.`,
       again: true,
     }
   }

@@ -105,6 +105,12 @@ describe('one Save for the page', () => {
     await wait(5000)
     expect(server.sent()).toHaveLength(0)
     expect(bar().getByText('3 unsaved changes')).toBeVisible()
+    // Across the whole window, not the settings column.
+    expect(screen.getByRole('region', { name: 'Unsaved changes' })).toHaveStyle({
+      position: 'fixed',
+      left: '0px',
+      right: '0px',
+    })
     expect(
       bar().getByText('Sessions at once, New-batch instructions, Tag suggestions'),
     ).toBeVisible()

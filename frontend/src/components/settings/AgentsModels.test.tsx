@@ -10,7 +10,6 @@ import {
 } from '@invimport/contracts'
 import type { agentsClient } from '@invimport/contracts/client'
 import { eventTimeText } from '#/components/ui'
-import { resetCodexQueue } from '#/components/agents/useChatGPTSignIn'
 import { credentialClient, held } from '#/test/credential-api'
 import { deferred } from '#/test/deferred'
 import { render } from '#/test/render'
@@ -140,7 +139,6 @@ beforeEach(() => {
 })
 
 afterEach(() => {
-  resetCodexQueue()
   vi.unstubAllGlobals()
   vi.useRealTimers()
 })

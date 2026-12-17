@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type {
   AgentCredentialMethod,
   AgentProviderId,
@@ -7,14 +7,13 @@ import type {
 import type { agentsClient } from '@invimport/contracts/client'
 import { Button } from '#/components/ui'
 import { useAgentsPageDraft } from '#/context'
-import type { CredentialsInPlace } from '#/components/agents/useProviderStatus'
 import { CardCredentialDialog } from './CardCredentialDialog'
-import type { CredentialDraft } from './page-draft'
+import { credentialButton, type CredentialView } from './credential-view'
+import { credentialNoun } from './page-draft'
 
 type Props = {
   client: ReturnType<typeof agentsClient>
   provider: AgentProviderId
-  inPlace: CredentialsInPlace
   /**
    * This profile runs agents on the host, where credentials live outside the app. Undefined
    * until the status has said which kind of profile this is.
@@ -33,40 +32,38 @@ const LABEL = {
   'codex.api_key': { replace: 'Replace API key…', add: 'Add API key…' },
 } as const
 
+/** What Undo takes back, for a screen reader: the visible label says only "Undo". */
+function undoes(view: CredentialView, noun: string) {
+  if (view.pending === 'remove') {
+    return noun === 'sign-in' ? 'Undo the sign-out' : `Undo removing the ${noun}`
+  }
+
+  return `Undo the new ${noun}`
+}
+
 /**
  * The credential button of one provider card, for the sign-in method the card shows, and the
  * dialog it opens. What a dialog checks is added to the page's draft; sign-out and removal are
- * draft changes too. Nothing is in place until the page saves.
+ * draft changes too, and Undo takes any of them back. Nothing is in place until the page saves.
  */
-export function CardCredential({ client, provider, inPlace, host }: Props) {
+export function CardCredential({ client, provider, host }: Props) {
   const page = useAgentsPageDraft()
   const method = page.form.watch(`providers.${provider}.authentication`)
-  const draft: CredentialDraft | null = page.values.credentials[provider][method]
+  const view = page.credential(provider, method)
   // Only closing the open dialog, or using what it checked, ends it: a status read that changes
   // the button leaves it open, and it stays the kind of dialog it was opened as.
   const [opened, setOpened] = useState<Opened | null>(null)
-  const saved = inPlace[method] === true
-  // What the page would leave in place if it saved now.
-  const kept = draft ? draft.kind === 'hold' : saved
-  const label = LABEL[`${provider}.${method}`][kept ? 'replace' : 'add']
-  // A ChatGPT sign-in in place is signed out before another account signs in.
-  const signsOut =
-    host === false && provider === 'codex' && method === 'subscription' && saved && draft === null
+  const button = useRef<HTMLButtonElement>(null)
+  const offer = credentialButton(view, { provider, method, host })
+  const keeps = offer.does === 'open' && offer.keeps
+  const label = LABEL[`${provider}.${method}`][keeps ? 'replace' : 'add']
   const hostLabel = method === 'api_key' ? 'API key…' : 'Sign-in…'
 
-  // What the button does follows what is in place, which a save just changed and no read shows yet.
-  const waiting =
-    host === undefined
-      ? 'Waiting for the sign-in status.'
-      : inPlace.reading
-        ? 'Reading the sign-in status after the save.'
-        : undefined
-
   function press() {
-    if (host === undefined || waiting) {
+    if (offer.does === 'wait' || host === undefined) {
       return
     }
-    if (signsOut) {
+    if (offer.does === 'sign_out') {
       remove(method)
 
       return
@@ -85,24 +82,41 @@ export function CardCredential({ client, provider, inPlace, host }: Props) {
 
   /** Removes what is in place, on save; with nothing in place, drops the drafted credential. */
   function remove(changed: AgentCredentialMethod) {
-    const removal = inPlace[changed] === true ? ({ kind: 'remove' } as const) : null
-    page.setCredential(provider, changed, removal)
+    const inPlace = page.credential(provider, changed).inPlace === 'yes'
+    page.setCredential(provider, changed, inPlace ? { kind: 'remove' } : null)
     setOpened(null)
+  }
+
+  function undo() {
+    page.setCredential(provider, method, null)
+    // Undo goes with the change it took back; the focus it held stays on the card.
+    button.current?.focus()
   }
 
   return (
     <>
       {/* One button whatever it does, so a dialog that outlives its label returns focus to it. */}
       <Button
-        variant={host === true || signsOut || kept ? 'secondary' : 'primary'}
+        ref={button}
+        variant={offer.does === 'open' && !offer.keeps ? 'primary' : 'secondary'}
         // Which dialog it opens isn't known until the status says what kind of profile this is.
-        disabledReason={waiting}
+        disabledReason={offer.does === 'wait' ? offer.reason : undefined}
         reasonDisplay="quiet"
         onClick={press}
       >
         {host === true && hostLabel}
-        {host !== true && (signsOut ? 'Sign out' : label)}
+        {host !== true && (offer.does === 'sign_out' ? 'Sign out' : label)}
       </Button>
+      {view.pending !== 'none' && (
+        <Button
+          size="sm"
+          variant="link"
+          aria-label={undoes(view, credentialNoun(provider, method))}
+          onClick={undo}
+        >
+          Undo
+        </Button>
+      )}
       {opened && (
         <CardCredentialDialog
           // Its check belongs to one method.
@@ -110,7 +124,6 @@ export function CardCredential({ client, provider, inPlace, host }: Props) {
           client={client}
           provider={provider}
           method={opened.method}
-          saved={inPlace[opened.method] === true}
           host={opened.host}
           onUse={(hold) => use(opened.method, hold)}
           onRemove={() => remove(opened.method)}

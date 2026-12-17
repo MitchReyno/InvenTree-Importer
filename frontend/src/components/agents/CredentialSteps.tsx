@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import styled from 'styled-components'
-import { color, space, typeVar } from '#/theme/generated/tokens'
+import { color, radius, space, type, typeVar } from '#/theme/generated/tokens'
 import { kindKey, type PastedKind, type PastedKindKey } from './credential-check'
 
 function Outside({ href, children }: { href: string; children: ReactNode }) {
@@ -81,6 +81,13 @@ export const Steps = styled.ol`
   gap: ${space[3]};
   margin: 0;
   padding-left: ${space[6]};
+  /* What to type or look for stands out from the sentence around it. */
+  code {
+    padding: 1px ${space[2]};
+    border-radius: ${radius.sm};
+    background: ${color.surface2};
+    ${type.mono}
+  }
 `
 
 export const Note = styled.p`

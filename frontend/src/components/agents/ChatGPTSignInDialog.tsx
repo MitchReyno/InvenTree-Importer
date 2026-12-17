@@ -71,7 +71,10 @@ export function ChatGPTSignInDialog({ client, saved, inDraft, onUse, onSignOut, 
           start again for a new code.
         </Note>
         {state.phase === 'pending' && !state.problem && (
-          <p role="status">Waiting for you to approve it…</p>
+          <p role="status">
+            Waiting for you to approve it… Once ChatGPT confirms, Use this sign-in adds it to the
+            page, and the page’s Save puts it in place.
+          </p>
         )}
         {state.phase === 'pending' && state.problem && <Bad role="alert">{state.problem}</Bad>}
         {state.phase === 'held' && (

@@ -19,7 +19,6 @@ import { freshReads } from '#/queries/fresh-reads'
 import { deferred } from '#/test/deferred'
 import type { SettingsSectionId } from '#/navigation/app-route'
 import { Settings } from './Settings'
-import { resetCodexQueue } from '#/components/agents/useChatGPTSignIn'
 import {
   apiJson,
   CODEX_HOLD_STATUS,
@@ -223,7 +222,6 @@ beforeEach(() => {
 })
 
 afterEach(() => {
-  resetCodexQueue()
   vi.unstubAllGlobals()
   vi.useRealTimers()
 })
@@ -889,6 +887,56 @@ describe('a credential a dialog checks waits in the page’s draft', () => {
     expect(send).not.toHaveBeenCalled()
   })
 
+  test('Undo takes a drafted sign-out back, keeping the page’s other edits', async () => {
+    const api = client()
+    api.providerStatus.mockResolvedValue(providerStatus({ codex: codex('signed_in') }))
+    await renderAgents(api)
+    await waitFor(() => expectCard('Codex', 'Signed in'))
+    const row = credentialRow('Codex')
+    expect(row.queryByRole('button', { name: /^Undo/ })).not.toBeInTheDocument()
+    fireEvent.click(
+      within(screen.getByRole('group', { name: 'Codex' })).getByRole('switch', { name: 'On' }),
+    )
+    fireEvent.click(row.getByRole('button', { name: 'Sign out' }))
+    expect(saveBar().getByText('2 unsaved changes')).toBeVisible()
+    fireEvent.click(row.getByRole('button', { name: 'Undo the sign-out' }))
+
+    expect(row.queryByText('Signs out on save')).not.toBeInTheDocument()
+    const signOut = row.getByRole('button', { name: 'Sign out' })
+    expect(signOut).toHaveFocus()
+    expect(row.queryByRole('button', { name: /^Undo/ })).not.toBeInTheDocument()
+    expect(saveBar().getByText('1 unsaved change')).toBeVisible()
+    expect(send).not.toHaveBeenCalled()
+    expect(api.saveSettings).not.toHaveBeenCalled()
+  })
+
+  test('Undo drops a checked key from the draft and releases it once', async () => {
+    const api = client()
+    api.providerStatus.mockResolvedValue(providerStatus({ credentials: versionsInUse('saved') }))
+    await renderAgents(api)
+    fireEvent.click(
+      within(screen.getByRole('group', { name: 'Claude' })).getByRole('button', {
+        name: 'API key',
+      }),
+    )
+    checks.push(held(1))
+    const row = credentialRow('Claude')
+    fireEvent.click(await row.findByRole('button', { name: 'Replace API key…' }))
+    await useKey(API_KEY)
+    fireEvent.click(row.getByRole('button', { name: 'Undo the new key' }))
+
+    await waitFor(() =>
+      expect(sentCalls(send).map(({ path, body }) => [path, body?.hold_id])).toEqual([
+        [HOLDS, undefined],
+        [RELEASE, holdId(1)],
+      ]),
+    )
+    expect(row.queryByText('New key · unsaved')).not.toBeInTheDocument()
+    expect(row.getByRole('button', { name: 'Replace API key…' })).toBeVisible()
+    // The sign-in method it switched to is still an unsaved change.
+    expect(saveBar().getByText('1 unsaved change')).toBeVisible()
+  })
+
   test('a ChatGPT sign-in is held by its dialog and takes effect with the page’s Save', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     const api = await renderAgents()
@@ -950,12 +998,14 @@ describe('a credential a dialog checks waits in the page’s draft', () => {
     api.providerStatus.mockReturnValue(fresh.promise)
     await saved(() => expect(api.saveSettings).toHaveBeenCalledTimes(1))
 
-    // The read before the save still says signed in; the button doesn't act on it.
-    const button = await row.findByRole('button', { name: 'Sign out' })
+    // The read before the save still says signed in; the button neither says so nor acts on it.
+    const button = await row.findByRole('button', { name: 'Sign in to ChatGPT…' })
     await waitFor(() =>
       expect(button).toHaveAccessibleDescription('Reading the sign-in status after the save.'),
     )
+    expect(row.queryByRole('button', { name: 'Sign out' })).not.toBeInTheDocument()
     fireEvent.click(button)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(row.queryByText('Signs out on save')).not.toBeInTheDocument()
 
     await act(async () => fresh.resolve(providerStatus({ codex: codex('signed_out') })))
@@ -1343,6 +1393,78 @@ const bothOn = agentSettings(
     stage_selections: { research: { provider: 'codex', model: 'gpt-6-luna' } },
   },
 )
+
+describe('the provider cards as the design draws them', () => {
+  /** The top strip of a card: its name, pill and switch. */
+  function strip(provider: string) {
+    const name = within(screen.getByRole('group', { name: provider })).getByText(provider, {
+      selector: 'b',
+    })
+
+    return { name, strip: name.parentElement?.parentElement as HTMLElement }
+  }
+
+  test('a light border parts the top strip from the body, and a provider that is off has a darker strip and a muted name', async () => {
+    await renderAgents()
+    const on = strip('Claude')
+    expect(on.strip).toHaveStyle({
+      'border-bottom-style': 'solid',
+      'border-bottom-width': '1px',
+      'border-bottom-color': 'var(--line)',
+    })
+    expect(on.strip).not.toHaveStyle({ 'background-color': 'var(--surface-2)' })
+    expect(on.name).not.toHaveStyle({ color: 'var(--muted)' })
+
+    fireEvent.click(
+      within(screen.getByRole('group', { name: 'Claude' })).getByRole('switch', { name: 'On' }),
+    )
+    const off = strip('Claude')
+    expect(off.strip).toHaveStyle({ 'background-color': 'var(--surface-2)' })
+    expect(off.name).toHaveStyle({ color: 'var(--muted)' })
+  })
+
+  test('a field’s label is grey and uppercase, above its control', async () => {
+    await renderAgents()
+    const card = within(screen.getByRole('group', { name: 'Claude' }))
+    for (const text of ['Sign-in', 'Default model and effort']) {
+      const label = card.getByText(text)
+      expect(label).toHaveStyle({ 'text-transform': 'uppercase', color: 'var(--muted)' })
+    }
+    const label = card.getByText('Sign-in')
+    const control = card.getByRole('group', { name: 'Claude sign-in' })
+    expect(label.compareDocumentPosition(control)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    // Stacked: the label's row and the control share a column, not a line.
+    expect(label.parentElement?.parentElement).toHaveStyle({ 'flex-direction': 'column' })
+    expect(label.parentElement?.parentElement).toContainElement(control)
+  })
+
+  test('each explanation sits behind an info button: the sign-in’s beside the credential button', async () => {
+    await renderAgents()
+    const card = within(screen.getByRole('group', { name: 'Claude' }))
+    const row = within(card.getByRole('group', { name: 'Claude credential' }))
+    const help = row.getByRole('button', { name: 'About Claude’s sign-in' })
+    // The design's "i" in a circle, not a question mark.
+    expect(help.querySelector('circle')).not.toBeNull()
+    expect(
+      within(screen.getByRole('group', { name: 'Claude' }))
+        .getByRole('button', { name: 'About Claude’s model list' })
+        .querySelector('circle'),
+    ).not.toBeNull()
+  })
+
+  test('Default provider is a plain row under the cards, not a card of its own', async () => {
+    await renderAgents()
+    const control = screen.getByRole('group', { name: 'Default provider' })
+    expect(screen.getByRole('button', { name: 'About the default provider' })).toBeVisible()
+    expect(control.closest('section')).toBe(
+      screen.getByRole('group', { name: 'Claude' }).closest('section'),
+    )
+    expect(screen.queryByRole('region', { name: 'Default provider' })).not.toBeInTheDocument()
+    // No separator line above it.
+    const row = control.parentElement?.parentElement as HTMLElement
+    expect(getComputedStyle(row).borderTopStyle).not.toBe('solid')
+  })
+})
 
 test('a provider card’s switch, sign-in and default model save with the steps, in one request', async () => {
   const api = await renderAgents()

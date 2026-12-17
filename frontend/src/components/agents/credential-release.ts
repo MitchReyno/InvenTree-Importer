@@ -28,9 +28,14 @@ function stillHeld(error: unknown) {
 /**
  * Releases a hold nothing will use, so it stops counting against the holds waiting to be saved.
  * A release that got no answer, or that the API couldn't take just then, is sent again as the
- * same request a few times. One still not taken is left: the hold runs out within the hour.
+ * same request a few times, while `resend` allows it. One still not taken is left: the hold runs
+ * out within the hour.
  */
-export async function releaseHold(client: AgentsClient, holdId: string) {
+export async function releaseHold(
+  client: AgentsClient,
+  holdId: string,
+  resend: () => boolean = () => true,
+) {
   const request = { idempotency_key: crypto.randomUUID(), hold_id: holdId }
   for (let retries = 0; ; retries += 1) {
     try {
@@ -42,6 +47,9 @@ export async function releaseHold(client: AgentsClient, holdId: string) {
         return
       }
       await new Promise((resolve) => setTimeout(resolve, RELEASE_RETRY_MS))
+      if (!resend()) {
+        return
+      }
     }
   }
 }

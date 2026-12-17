@@ -8,12 +8,14 @@ import { agentSettingsServer } from '#/test/agent-settings-server'
 import { holdId } from '#/test/credential-api'
 import { credentialVm } from '#/test/credential-vm'
 import type { BeforeLeave } from '#/navigation/useNavigationGuard'
-import { draftFields, FIELD_KEYS, pageProblems } from './page-draft'
+import { credentialButton, removable } from './credential-view'
+import { credentialKey, draftFields, FIELD_KEYS, METHODS, pageProblems } from './page-draft'
+import { PROVIDERS } from './provider-form'
 import { fieldValue, sameField } from './settings-fields'
 import { useAgentsPage } from './useAgentsPage'
 
 /*
- * Six rules, checked after every step of random sequences of edits, saves, lost answers, refusals,
+ * Eight rules, checked after every step of random sequences of edits, saves, lost answers, refusals,
  * other tabs' saves, the notices of them, pruned receipts, reloads, discards, leave prompts, and
  * checked keys that are used, replaced and run out:
  *
@@ -30,6 +32,11 @@ import { useAgentsPage } from './useAgentsPage'
  * 5. The page says its settings changed elsewhere only when another tab saved, never of its own
  *    saves, and sends no new save while it says so.
  * 6. A draft another tab saved under says so once the page has been told, with no save unsettled.
+ * 7. One view of each credential: the Save bar counts a credential change exactly when its card
+ *    shows one pending, and the leave prompt names no other. Every pending change can be taken
+ *    back with the page's other edits kept. After a save the page was told of changed the key,
+ *    the card's button offers nothing until a status read since then has answered or failed.
+ * 8. No hold is released twice.
  */
 
 const claude = { provider: 'claude', authentication: 'subscription', model: 'opus' } as const
@@ -59,6 +66,9 @@ const reach = {
   sawNotice: false,
   sawRefusedSave: false,
   sawReload: false,
+  sawUndo: false,
+  sawButtonWait: false,
+  sawStatusFail: false,
 }
 
 function generator(seed: number) {
@@ -116,6 +126,12 @@ async function run(seed: number, steps: number) {
   let saidElsewhere = false
   let clock = 0
   let lastAction = ''
+  // The agent VM's status of Claude's key as the page last read it, and whether a save's fresh
+  // read is still out, as `useProviderStatus` tells the page.
+  let statusRead: boolean | undefined = vm.inUse('claude', 'api_key') !== null
+  let reading = false
+  // What a save the page was told of did to the key, until a status read since has ended.
+  let unread: 'put' | 'removed' | null = null
   // What a request broke, noted where it was seen and asserted outside the client the hook calls.
   const broken: string[] = []
   // Saves the browser gave up on, which the server may still apply.
@@ -198,11 +214,20 @@ async function run(seed: number, steps: number) {
         loaded,
         // As the page has it before it reads the agent VM: the server's check decides.
         presence: () => 'unknown',
-        inPlace: (provider, method) => vm.inUse(provider, method) !== null,
+        credentialStatus: (provider, method) =>
+          provider === 'claude' && method === 'api_key'
+            ? { inPlace: statusRead, reading }
+            : { inPlace: vm.inUse(provider, method) !== null, reading: false },
         publish: (settings) => {
           queueMicrotask(() => act(() => show(settings)))
         },
-        onSaved: () => {},
+        // As `AgentsSection.readAfterSave`: a save that changed a credential starts a fresh read.
+        onSaved: (changes) => {
+          if (changes.includes('credentials.claude.api_key')) {
+            reading = true
+            unread = vm.inUse('claude', 'api_key') === null ? 'removed' : 'put'
+          }
+        },
         onSavedAfterLeaving: () => undefined,
         onDirtyChange: (value, beforeLeave) => {
           dirty = value
@@ -235,9 +260,42 @@ async function run(seed: number, steps: number) {
     }
   }
 
+  const KEY_SUBJECT = { provider: 'claude', method: 'api_key', host: false } as const
+
+  /** Rule 7: every part of the page shows one view of each credential. */
+  function checkCredentials(where: string) {
+    const { changes, leaving, credential } = page()
+    for (const provider of PROVIDERS) {
+      for (const method of METHODS) {
+        const key = credentialKey(provider, method)
+        const pending = credential(provider, method).pending !== 'none'
+        expect(
+          changes.some((change) => change.key === key),
+          `Save bar and card disagree on ${key}; ${where}`,
+        ).toBe(pending)
+        if (leaving?.dropped.includes(key)) {
+          expect(pending, `leave prompt names ${key}, which no card shows; ${where}`).toBe(true)
+        }
+      }
+    }
+    if (unread === null) {
+      return
+    }
+    const view = credential('claude', 'api_key')
+    const button = credentialButton(view, KEY_SUBJECT)
+    reach.sawButtonWait ||= button.does === 'wait'
+    expect(button.does, `the button acts on a status read before the save; ${where}`).toBe('wait')
+    expect(view.inPlace, `shows the key as before the save; ${where}`).not.toBe(
+      unread === 'put' ? 'no' : 'yes',
+    )
+  }
+
   function check() {
+    // The status model's values reach the page at its next render.
+    hook.rerender({ loaded: shown })
     const { status, changes, announced, unsettled, leaving, problems, values } = page()
     const where = `seed ${seed} after: ${log.join(' → ')}`
+    checkCredentials(where)
     const last = seen.at(-1)
     const unknown = last !== undefined && applied.has(last) && !learned.has(last)
     expect(broken, where).toEqual([])
@@ -318,6 +376,10 @@ async function run(seed: number, steps: number) {
     if (named) {
       expect(released.has(named), `released the hold the draft names; ${where}`).toBe(false)
     }
+    // Rule 8.
+    expect(releaseCredential.mock.calls.length, `a hold released twice; ${where}`).toBe(
+      released.size,
+    )
     for (const id of handed) {
       if (id !== named && !sentHolds.has(id)) {
         expect(released.has(id), `a dropped hold was left held; ${where}`).toBe(true)
@@ -340,10 +402,49 @@ async function run(seed: number, steps: number) {
     return draft?.kind === 'hold' ? draft.hold.hold_id : undefined
   }
 
+  /** Whether the card's button opens the key's dialog now. */
+  function dialogOpens() {
+    return credentialButton(page().credential('claude', 'api_key'), KEY_SUBJECT).does === 'open'
+  }
+
+  /** A status read lands with what the agent VM has now, or fails. */
+  function readStatus(lands = random() < 0.8) {
+    log.push(lands ? 'status read' : 'status read fails')
+    reach.sawStatusFail ||= !lands
+    statusRead = lands ? vm.inUse('claude', 'api_key') !== null : undefined
+    reading = false
+    unread = null
+    act(() => hook.rerender({ loaded: shown }))
+  }
+
+  /** The operator takes back the key change its card shows pending, as the card's Undo does. */
+  function undoKey() {
+    const before = page()
+    if (before.credential('claude', 'api_key').pending === 'none') {
+      return
+    }
+    const others = before.changes
+      .map((change) => change.key)
+      .filter((key) => key !== 'credentials.claude.api_key')
+    log.push('undo key')
+    reach.sawUndo = true
+    lastAction = 'edit'
+    clock += 1
+    act(() => page().setCredential('claude', 'api_key', null))
+    const where = `seed ${seed} after: ${log.join(' → ')}`
+    expect(page().credential('claude', 'api_key').pending, `Undo left it pending; ${where}`).toBe(
+      'none',
+    )
+    expect(
+      page().changes.map((change) => change.key),
+      `Undo dropped another edit; ${where}`,
+    ).toEqual(others)
+  }
+
   /** The operator removes the Claude API key in use, as its dialog's Remove does. */
   function removeKey() {
     const inUse = vm.inUse('claude', 'api_key')
-    if (inUse === null) {
+    if (inUse === null || !dialogOpens() || !removable(page().credential('claude', 'api_key'))) {
       return
     }
     log.push('remove key')
@@ -378,6 +479,9 @@ async function run(seed: number, steps: number) {
 
   /** The operator checks a Claude API key in its dialog and uses it. */
   function takeKey() {
+    if (!dialogOpens()) {
+      return
+    }
     let checked
     try {
       checked = vm.check(KEY, `check-${handed.length}`, true, 3)
@@ -681,6 +785,9 @@ async function run(seed: number, steps: number) {
         keyElsewhere,
         notice,
         notice,
+        () => readStatus(),
+        () => readStatus(),
+        undoKey,
         removalAfterOtherTab,
         runOut,
         runOut,
@@ -752,7 +859,7 @@ function pageWithLostSave() {
         client: server.client as unknown as Parameters<typeof useAgentsPage>[0]['client'],
         loaded,
         presence: () => 'unknown',
-        inPlace: () => undefined,
+        credentialStatus: () => ({ inPlace: undefined, reading: false }),
         publish: (settings) => {
           queueMicrotask(() => act(() => hook.rerender({ loaded: settings })))
         },
@@ -842,5 +949,12 @@ test('random sequences of edits, saves, lost answers, refusals and other tabs ke
     return
   }
   // A lost save with another after it is too rare to require here; the tests above walk it.
-  expect(reach).toEqual({ sawNotice: true, sawRefusedSave: true, sawReload: true })
+  expect(reach).toEqual({
+    sawNotice: true,
+    sawRefusedSave: true,
+    sawReload: true,
+    sawUndo: true,
+    sawButtonWait: true,
+    sawStatusFail: true,
+  })
 }, 300_000)

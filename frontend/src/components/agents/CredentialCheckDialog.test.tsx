@@ -220,7 +220,7 @@ test('a key the provider refuses keeps the dialog open, offers no Use and holds 
   press('Check key')
 
   expect(await screen.findByRole('alert')).toHaveTextContent(
-    'Anthropic refused this key. Check it was copied whole, or make a new one.',
+    'Invalid key: Anthropic refused it. Ensure the key you provide is generated using the instructions above. Nothing saved has changed.',
   )
   expect(screen.getByRole('button', { name: 'Check again' })).toBeEnabled()
   expect(screen.queryByRole('button', { name: /^Use this/ })).not.toBeInTheDocument()

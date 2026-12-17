@@ -15,26 +15,23 @@ import { credentialVm, holdRouteReply } from '#/test/credential-vm'
 import { deferred } from '#/test/deferred'
 import { render } from '#/test/render'
 import { ChatGPTSignInDialog } from './ChatGPTSignInDialog'
-import { POLL_MS, resetCodexQueue } from './useChatGPTSignIn'
+import { POLL_MS } from './useChatGPTSignIn'
 
 /*
- * Eight rules, checked over random sequences of polls, approvals, declines, lost answers, Cancel
+ * Six rules, checked over random sequences of polls, approvals, declines, lost answers, Cancel
  * sign-in, new codes, Use, closing and reopening. The server is the shared model in
  * `#/test/credential-vm`, which cites the intake-server code each of its answers follows.
  *
  * 1. The dialog polls and cancels only logins it was told it started.
  * 2. The sign-in it hands over is one the server holds, and it never releases that one.
- * 3. Once it has closed and every answer has landed, each sign-in it was told is held is the one
- *    handed over or has been released.
- * 4. It then leaves no login pending that it was told of, unless a request about that login was
- *    lost, in which case the guest ends the login when its code expires.
- * 5. It never asks for a start the guest refuses for a login of its own that it has not yet
- *    ended, unless a poll or cancel of that login was lost, or the login's start was passed to
- *    the guest and its answer never kept, so no request can find it. A start lost any other way
- *    is no excuse: the same start is sent again and finds its login.
- * 6. It sends a start only while a dialog is open.
- * 7. It never releases a sign-in twice, unless the first release's answer was lost.
- * 8. It never sends a start again once the server has said that start can never answer.
+ * 3. A login gets at most one cancel, and no request is sent again as itself, but a release
+ *    that got no answer while its dialog was open.
+ * 4. With no dialog open nothing starts and nothing is polled: a closed dialog sends only the
+ *    one cancel of its close and one release for each sign-in an answer hands it.
+ * 5. Each sign-in an answer told it is held gets one release, unless it is the one handed over.
+ * 6. Every start is a new one, under a new key.
+ *
+ * A login left pending is the guest's to end: the next start replaces it, or its code expires.
  */
 
 function generator(seed: number) {
@@ -69,42 +66,65 @@ async function run(seed: number, steps: number) {
 
   const pick = <T,>(items: readonly T[]) => items[Math.floor(random() * items.length)] as T
 
-  resetCodexQueue()
   const log: string[] = []
   const broken: string[] = []
   const out: Sent[] = []
   const vm = credentialVm()
   const told = new Set<string>()
   const toldHeld = new Set<string>()
-  const lost = new Set<string>()
-  // Logins a poll or cancel was lost for, which the dialog can't know it ended.
-  const lostEnding = new Set<string>()
-  // Logins whose start was passed to the guest with no answer kept: no request can find them.
-  const unreachable = new Set<string>()
   const lostReleases = new Set<string>()
-  // Start keys the dialog was told can never answer.
-  const spent = new Set<string>()
-  const startKeys = new Set<string>()
+  const cancelled = new Set<string>()
+  /** The key of the one release each sign-in gets. */
+  const releases = new Map<string, string>()
+  const keys = new Set<string>()
   let used: CredentialHoldDto | undefined
 
   /** The model's answer to one request, with what the rules note of it. */
   function serve({ path, body }: Sent): Response {
-    const pendingBefore = vm.pendingLogin
     if (path === RELEASE) {
       const hold = String(body.hold_id)
       if (vm.holdState(hold) === 'released' && !lostReleases.has(hold)) {
         broken.push(`released sign-in ${hold} twice`)
       }
     }
-    const response = holdRouteReply(vm, { path, body })
-    const refusedStart = body.action === 'start' && response.status === 503
-    const excused =
-      pendingBefore === undefined || lostEnding.has(pendingBefore) || unreachable.has(pendingBefore)
-    if (refusedStart && !excused) {
-      broken.push(`a start refused for its own login ${pendingBefore}`)
-    }
 
-    return response
+    return holdRouteReply(vm, { path, body })
+  }
+
+  /** What rules 3, 4 and 6 say of a request as it is sent. */
+  function noteSent({ path, body }: Sent) {
+    const open = screen.queryByRole('dialog') !== null
+    const key = String(body.idempotency_key)
+    const again = keys.has(key)
+    keys.add(key)
+    if (path === RELEASE) {
+      const hold = String(body.hold_id)
+      const first = releases.get(hold)
+      if (first !== undefined && first !== key) {
+        broken.push(`a second release of sign-in ${hold}`)
+      }
+      if (again && !open) {
+        broken.push(`a release of sign-in ${hold} sent again with no dialog open`)
+      }
+      releases.set(hold, key)
+
+      return
+    }
+    if (again) {
+      broken.push(`${String(body.action ?? 'poll')} sent again as itself`)
+    }
+    if (body.action === 'cancel') {
+      const login = String(body.login_id)
+      if (cancelled.has(login)) {
+        broken.push(`a second cancel of login ${login}`)
+      }
+      cancelled.add(login)
+
+      return
+    }
+    if (!open) {
+      broken.push(`${String(body.action ?? 'poll')} sent with no dialog open`)
+    }
   }
 
   const send = vi.fn<typeof fetch>((...request) => {
@@ -121,17 +141,7 @@ async function run(seed: number, steps: number) {
     if (sent.path === RELEASE && used?.hold_id === sent.body.hold_id) {
       broken.push('released the sign-in it handed over')
     }
-    const startKey = sent.body.action === 'start' ? String(sent.body.idempotency_key) : undefined
-    // With no dialog open, only a start whose answer was lost is sent again, to end its login.
-    if (startKey !== undefined && !screen.queryByRole('dialog') && !startKeys.has(startKey)) {
-      broken.push('a new start sent with no dialog open')
-    }
-    if (startKey !== undefined) {
-      startKeys.add(startKey)
-    }
-    if (sent.body.action === 'start' && spent.has(String(sent.body.idempotency_key))) {
-      broken.push('a start sent again after the server said it can never answer')
-    }
+    noteSent(sent)
     out.push(sent)
 
     return sent.answer.promise
@@ -159,15 +169,14 @@ async function run(seed: number, steps: number) {
     }
     const subject = next.path === RELEASE ? 'release' : (next.body.action ?? 'poll')
     log.push(`${how} ${String(subject)}`)
-    const known = vm.pendingLogin
     if (how === 'lost-before') {
-      noteLost(next, known)
+      noteLost(next)
       next.answer.reject(new TypeError('network_failed'))
 
       return
     }
     if (how === 'unavailable') {
-      noteLost(next, known)
+      noteLost(next)
       next.answer.resolve(apiError('credential_unavailable', 503))
 
       return
@@ -181,22 +190,15 @@ async function run(seed: number, steps: number) {
     free?.()
     if (how === 'lost-unkept' && next.path === CODEX_HOLDS && !replay) {
       vm.loseAnswer(key)
-      const started = next.body.action === 'start' ? vm.pendingLogin : undefined
-      if (started !== undefined && started !== known) {
-        unreachable.add(started)
-      }
     }
     if (how !== 'answer' && how !== 'busy') {
-      noteLost(next, known ?? vm.pendingLogin)
+      noteLost(next)
       next.answer.reject(new TypeError('network_failed'))
 
       return
     }
-    // A busy worker's refusal of a poll or cancel reached no guest, and the dialog is to send
-    // it again: its login is not excused. Any other refusal leaves the login as it was.
-    const owed = how === 'busy' && next.body.action !== 'start'
-    if (!response.ok && !owed) {
-      noteLost(next, known)
+    if (!response.ok) {
+      noteLost(next)
     }
     const body: unknown = await response.clone().json()
     noteTold(next, response, body as Record<string, unknown>)
@@ -208,23 +210,13 @@ async function run(seed: number, steps: number) {
     if (sent.body.action === 'start' && response.ok) {
       told.add(String(body.login_id))
     }
-    if (sent.body.action === 'start' && body.code === 'credential_command_dispatched') {
-      spent.add(String(sent.body.idempotency_key))
-    }
     if (sent.path === CODEX_HOLD_STATUS && body.state === 'held') {
       toldHeld.add((body.hold as CredentialHoldDto).hold_id)
     }
   }
 
-  /** A lost request leaves the login it was about for the guest to end by itself. */
-  function noteLost(sent: Sent, pendingLogin: string | undefined) {
-    const login = sent.body.login_id === undefined ? pendingLogin : String(sent.body.login_id)
-    if (login !== undefined) {
-      lost.add(login)
-      if (sent.body.action !== 'start') {
-        lostEnding.add(login)
-      }
-    }
+  /** A release that wasn't taken leaves its sign-in held until it runs out. */
+  function noteLost(sent: Sent) {
     if (sent.path === RELEASE) {
       lostReleases.add(String(sent.body.hold_id))
     }
@@ -296,14 +288,14 @@ async function run(seed: number, steps: number) {
         () => operator('declined'),
         () => press('Cancel sign-in'),
         () => press('Cancel sign-in'),
-        // Twice as likely, so a start often follows a cancel whose requests are still out.
+        // Twice as likely, so a start often follows a cancel whose answer is still out.
         () => press('Get a new code'),
         () => press('Get a new code'),
         () => press('Check again'),
         () => press('Use this sign-in'),
         () => press('Use this sign-in'),
         () => press('Close'),
-        // Reopened while the closed dialog's requests may still be out or queued.
+        // Reopened while the closed dialog's requests may still be out.
         () => press('Open'),
         () => press('Open'),
       ])
@@ -326,10 +318,6 @@ async function run(seed: number, steps: number) {
       if (hold !== used?.hold_id && !lostReleases.has(hold)) {
         expect(vm.holdState(hold), `left sign-in ${hold} held; ${where}`).toBe('released')
       }
-    }
-    const left = vm.pendingLogin
-    if (left !== undefined && told.has(left)) {
-      expect(lost.has(left), `left login ${left} pending; ${where}`).toBe(true)
     }
   } catch (caught) {
     throw new Error(`seed ${seed}: ${log.join(' → ')}`, { cause: caught })

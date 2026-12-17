@@ -207,7 +207,10 @@ export function credentialVm({ now = () => Date.now(), inUse = {} }: Options = {
       return { hold_id: id, released: true as const }
     },
 
-    /** `codexHoldCommand` start: one login at a time (`performPending`, `codexAcknowledgement`). */
+    /**
+     * `codexHoldCommand` start: one login at a time, and a start replaces this database's pending
+     * one (`performPending`, `replaceLogin` in the guest's `codex-login.ts`; `codexAcknowledgement`).
+     */
     startLogin(key: string) {
       return once(
         'codex',
@@ -217,9 +220,6 @@ export function credentialVm({ now = () => Date.now(), inUse = {} }: Options = {
           if (endExpired()) {
             // A start that only ended an expired attempt started nothing.
             throw refusal('codex_sign_in_expired', 409)
-          }
-          if (pending) {
-            throw refusal('credential_unavailable', 503)
           }
           logins += 1
           pending = { id: loginId(logins), operator: 'waiting', expires: now() + LOGIN_LIFETIME_MS }
@@ -233,17 +233,18 @@ export function credentialVm({ now = () => Date.now(), inUse = {} }: Options = {
       )
     },
 
-    /** `codexHoldCommand` cancel: ends the login it names; with none pending it has what it asked. */
+    /**
+     * `codexHoldCommand` cancel: ends the login it names. With none pending, or for a login this
+     * database replaced or ended, it has what it asked and the pending one is left alone
+     * (`performPending`; `codexAcknowledgement` answers the guest's `expired` as disconnected).
+     */
     cancelLogin(key: string, login: string) {
       return once(
         'codex',
         key,
         () => undefined,
         () => {
-          if (!endExpired() && pending) {
-            if (pending.id !== login) {
-              throw refusal('credential_unavailable', 503)
-            }
+          if (!endExpired() && pending?.id === login) {
             pending = undefined
           }
 
@@ -259,11 +260,9 @@ export function credentialVm({ now = () => Date.now(), inUse = {} }: Options = {
       if (earlier && earlier.until > now()) {
         return { state: 'held', hold: rememberSignIn(earlier.version) }
       }
-      if (endExpired() || !pending) {
+      // A poll of a login this database replaced or ended reads as expired (`performPending`).
+      if (endExpired() || pending?.id !== login) {
         return { state: 'disconnected' }
-      }
-      if (pending.id !== login) {
-        throw refusal('credential_unavailable', 503)
       }
       if (pending.operator === 'waiting') {
         return {

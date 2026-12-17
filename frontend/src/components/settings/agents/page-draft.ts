@@ -13,6 +13,7 @@ import {
   type CredentialFacts,
   type CredentialHoldDto,
 } from '@invimport/contracts'
+import { sameCredential } from './credential-view'
 import { PROVIDER_LABEL, PROVIDERS, STAGE_LABEL, type StepChoice } from './provider-form'
 import { sameField, withFields, type FieldKey, type SettingsFields } from './settings-fields'
 
@@ -342,7 +343,7 @@ export function changesSince(values: PageValues, sent: PageValues): ChangeKey[] 
   for (const provider of PROVIDERS) {
     for (const method of METHODS) {
       const now = values.credentials[provider][method]
-      if (JSON.stringify(now) !== JSON.stringify(sent.credentials[provider][method])) {
+      if (!sameCredential(now, sent.credentials[provider][method])) {
         keys.push(credentialKey(provider, method))
       }
     }

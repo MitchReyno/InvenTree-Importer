@@ -1,6 +1,5 @@
 import { useState } from 'react'
 import { S, sessionList, sessionRow } from '#/test/agent-sessions'
-import styled from 'styled-components'
 import type {
   AgentSettingsDto,
   AgentSettingsUpdateDto,
@@ -16,10 +15,10 @@ import { createServerQueryClient } from '#/queries/client'
 import { serverQueryKey } from '#/queries/scope'
 import { ServerStateProvider } from '#/components/query/ServerStateProvider'
 import { GlobalStyle } from '#/components/GlobalStyle'
+import { Main, PageContent } from '#/components/AppLayout'
 import { ApiClientsProvider, HeaderObservationsProvider } from '#/context'
 import { settingsSection, settingsSubsection } from '#/navigation/app-route'
 import { useNavigationGuard } from '#/navigation/useNavigationGuard'
-import { space } from '#/theme/generated/tokens'
 import type { HeaderClient } from '#/header/types'
 import { Settings } from '../Settings'
 import {
@@ -250,26 +249,22 @@ export function SettingsProof() {
       <GlobalStyle />
       <HeaderObservationsProvider client={header}>
         <ApiClientsProvider value={{ catalogue, batchDefaults }}>
-          <Page>
-            <Settings
-              section={settingsSection(route)}
-              subsection={settingsSubsection(route)}
-              routeFromScroll={routeFromScroll}
-              replaceSubsection={replaceSubsection}
-              onSubsectionReopened={reopenSubsection}
-              returnTo={`${batchId}/processing/overview`}
-              agents={agents}
-              onDirtyChange={onDirtyChange}
-            />
-          </Page>
+          <Main>
+            <PageContent $width="content">
+              <Settings
+                section={settingsSection(route)}
+                subsection={settingsSubsection(route)}
+                routeFromScroll={routeFromScroll}
+                replaceSubsection={replaceSubsection}
+                onSubsectionReopened={reopenSubsection}
+                returnTo={`${batchId}/processing/overview`}
+                agents={agents}
+                onDirtyChange={onDirtyChange}
+              />
+            </PageContent>
+          </Main>
         </ApiClientsProvider>
       </HeaderObservationsProvider>
     </ServerStateProvider>
   )
 }
-
-const Page = styled.main`
-  max-width: 1100px;
-  margin: 0 auto;
-  padding: ${space[12]} ${space[8]};
-`

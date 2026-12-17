@@ -199,22 +199,8 @@ export function AgentsSection({
         status={providerStatus}
         catalog={catalog}
         credentials={{
-          claude: (
-            <CardCredential
-              client={client}
-              provider="claude"
-              inPlace={providerStatus.inPlace.claude}
-              host={providerStatus.noVm}
-            />
-          ),
-          codex: (
-            <CardCredential
-              client={client}
-              provider="codex"
-              inPlace={providerStatus.inPlace.codex}
-              host={providerStatus.noVm}
-            />
-          ),
+          claude: <CardCredential client={client} provider="claude" host={providerStatus.noVm} />,
+          codex: <CardCredential client={client} provider="codex" host={providerStatus.noVm} />,
         }}
         sessions={sessionsSubsection(saved.session_concurrency)}
       />
@@ -234,7 +220,10 @@ export function AgentsSection({
       client={client}
       loaded={shown}
       presence={PRESENCE_UNKNOWN}
-      inPlace={(provider, method) => providerStatus.inPlace[provider][method]}
+      credentialStatus={(provider, method) => ({
+        inPlace: providerStatus.inPlace[provider][method],
+        reading: providerStatus.inPlace[provider].reading,
+      })}
       publish={publish}
       onSaved={readAfterSave}
       onSavedAfterLeaving={() => void queryClient.invalidateQueries({ queryKey: settingsKey })}
