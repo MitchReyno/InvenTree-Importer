@@ -237,7 +237,6 @@ export function AgentsSection({
       inPlace={(provider, method) => providerStatus.inPlace[provider][method]}
       publish={publish}
       onSaved={readAfterSave}
-      onCredentialConflict={providerStatus.reread}
       onSavedAfterLeaving={() => void queryClient.invalidateQueries({ queryKey: settingsKey })}
       onDirtyChange={onDirtyChange}
     >

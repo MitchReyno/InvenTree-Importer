@@ -14,21 +14,18 @@ import { useMountedRef } from '#/lifecycle/useMountedRef'
 import { newestRevision } from '#/components/settings/newest-revision'
 import { releaseHold } from '#/components/agents/credential-release'
 import {
+  changedElsewhere,
   changesSince,
   credentialKey,
   credentialOf,
   describeProblems,
   draftFields,
-  credentialDrafts,
   heldCredentials,
-  ownVersions,
-  unreadSaves,
-  versionAfter,
+  editsOnTop,
   pageChanges,
   pageChangesAfter,
   pageProblems,
   pageValues,
-  rebaseDraft,
   saveRequest,
   withoutCredential,
   type ChangeKey,
@@ -36,7 +33,6 @@ import {
   type CredentialKey,
   type PageProblem,
   type PageValues,
-  type SentVersion,
 } from './page-draft'
 import type { SettingsFields } from './settings-fields'
 
@@ -58,8 +54,6 @@ export type SaveStatus =
   | { kind: 'unprovable' }
   /** Saved, but the settings it left couldn't be read; Reload reads them. */
   | { kind: 'savedUnread' }
-  /** Settings changed elsewhere; the edits now sit on top of them. */
-  | { kind: 'conflict'; at: Date }
   /** Save was refused for the page's problems, which are marked where they are. */
   | { kind: 'invalid' }
   /** A held credential ran out before the save; the rest can save when the page is valid without it. */
@@ -75,8 +69,9 @@ type FrozenSave = {
 
 /** What one send of a save established. */
 type Sent =
-  | { kind: 'saved'; settings: AgentSettingsDto }
-  | { kind: 'savedUnread' }
+  /** `revision` is the one this save produced; `settings` may be a later read. */
+  | { kind: 'saved'; settings: AgentSettingsDto; revision: string }
+  | { kind: 'savedUnread'; revision: string }
   | { kind: 'conflict' }
   | { kind: 'invalid'; problems: readonly AgentPageProblem[] }
   | { kind: 'refused' }
@@ -156,11 +151,6 @@ type Options = {
   publish: (settings: AgentSettingsDto) => void
   /** A save was confirmed, or may have applied; `changes` names what it changed. */
   onSaved: (changes: readonly ChangeKey[]) => void
-  /**
-   * A save met newer settings while the draft changes a credential, which may be newer too.
-   * Reads what is in use again; Save waits for the read to end, however it ends.
-   */
-  onCredentialConflict: () => Promise<unknown>
   /** A save applied after the page was left: the settings any page now shows are read again. */
   onSavedAfterLeaving: () => void
   /** Reports unsaved changes to the navigation guard, with how leaving asks about them. */
@@ -179,13 +169,12 @@ export function useAgentsPage({
   inPlace,
   publish,
   onSaved,
-  onCredentialConflict,
   onSavedAfterLeaving,
   onDirtyChange,
 }: Options) {
   const mounted = useMountedRef()
   // The settings the draft sits on. An untouched page follows the read once it is newer; a
-  // touched one stays on these until a save, a conflict or Discard moves it.
+  // touched one stays on these until a save, Reload or Discard moves it.
   const [pinned, setPinned] = useState(loaded)
   const [touched, setTouched] = useState(false)
   const base = touched ? pinned : newestRevision(pinned, loaded)
@@ -194,7 +183,8 @@ export function useAgentsPage({
     values: touched ? undefined : pageValues(fieldsOf(base)),
   })
   const [status, setStatus] = useState<StoredStatus>({ kind: 'idle' })
-  const [both, setBoth] = useState<readonly ChangeKey[]>([])
+  // A save was refused for its revision: the settings changed elsewhere, read or not.
+  const [conflicted, setConflicted] = useState(false)
   // Holds the server said had run out; they stay in the draft, marked, until replaced.
   const [expired, setExpired] = useState<ReadonlySet<string>>(new Set())
   const [serverProblems, setServerProblems] = useState<readonly PageProblem[]>([])
@@ -205,13 +195,11 @@ export function useAgentsPage({
   const [savedTimes, setSavedTimes] = useState(0)
   // Whether the last thing that happened on the page was a confirmed save.
   const [announced, setAnnounced] = useState(false)
-  // The unsettled save is known to have applied; only the read of what it left is missing.
-  const [appliedUnread, setAppliedUnread] = useState(false)
+  // The revision the unsettled save is known to have produced, when only the read of what it
+  // left is missing.
+  const [appliedAt, setAppliedAt] = useState<string | null>(null)
+  const appliedUnread = appliedAt !== null
   // The navigation waiting on the leave prompt, so a save that settles everything can let it go.
-  // What a conflicted save carried, kept until the newer settings are read: until then the draft
-  // can't be told from the settings it started on, so the page stays unsettled.
-  const unrebased = useRef<PageValues | null>(null)
-  const [conflictUnread, setConflictUnread] = useState(false)
   const departure = useRef<((answer: true | 'stay') => void) | null>(null)
   // Holds a later edit dropped while an unsettled save still names them.
   const deferredReleases = useRef(new Set<string>())
@@ -219,11 +207,6 @@ export function useAgentsPage({
   // a second press sends nothing, and its holds aren't released from an older render.
   const pending = useRef<FrozenSave | null>(null)
   const sending = useRef(false)
-  // The versions this visit's saves named for credentials, in the order sent. A save known not
-  // to have applied is forgotten.
-  const [sentVersions, setSentVersions] = useState<readonly SentVersion[]>([])
-  // Reads of what is in use that a conflict started and that haven't ended.
-  const [inUseReads, setInUseReads] = useState(0)
   const latest = useRef({ base, frozen, onDirtyChange })
   useEffect(() => {
     latest.current = { base, frozen, onDirtyChange }
@@ -237,11 +220,15 @@ export function useAgentsPage({
   const changes =
     appliedUnread && frozen ? pageChangesAfter(values, frozen.values) : pageChanges(values, saved)
   const changed = new Set(changes.map((change) => change.key))
-  // A field set to the newer value is no longer in conflict, and a draft with none left is settled.
-  const stillBoth = both.filter((key) => changed.has(key))
   // What a save attempt left behind is about a draft: with no change and no save out, it is over.
-  const over =
-    changes.length === 0 && frozen === null && !conflictUnread && status.kind !== 'saving'
+  const over = changes.length === 0 && frozen === null && status.kind !== 'saving'
+  const elsewhere = changedElsewhere({
+    unsettled: frozen !== null,
+    dirty: changes.length > 0,
+    conflicted,
+    baseRevision: base.revision,
+    readRevision: loaded.revision,
+  })
 
   /**
    * "Wasn't saved in time", as the draft stands now: over once the credential that ran out is no
@@ -301,12 +288,9 @@ export function useAgentsPage({
   /** What leaving now would do, said in the prompt as it stands when it is shown. */
   function leavePrompt(answer: LeavePrompt['answer']): LeavePrompt {
     if (!frozen) {
-      // A value set back since a conflicted save is still the operator's until the newer settings
-      // are read.
-      const setBack = unrebased.current ? changesSince(values, unrebased.current) : []
-      const keys = new Set([...changes.map((change) => change.key), ...setBack])
+      const keys = changes.map((change) => change.key)
 
-      return { sent: 'none', count: keys.size, dropped: [...keys], answer }
+      return { sent: 'none', count: keys.length, dropped: keys, answer }
     }
     const since = changesSince(values, frozen.values)
 
@@ -321,8 +305,7 @@ export function useAgentsPage({
 
   /** Tells the guard whether the page holds unsaved work, from the handler that changed it. */
   function report(next: PageValues, against: AgentSettingsDto, unsettled: boolean) {
-    const dirty =
-      unsettled || unrebased.current !== null || pageChanges(next, fieldsOf(against)).length > 0
+    const dirty = unsettled || pageChanges(next, fieldsOf(against)).length > 0
     latest.current.onDirtyChange(dirty, dirty ? confirmLeave : undefined)
     const go = departure.current
     if (!dirty && go) {
@@ -347,14 +330,15 @@ export function useAgentsPage({
     const now = new Set(
       pageChanges(form.getValues(), fieldsOf(against)).map((change) => change.key),
     )
-    // A field set to the newer value is settled, and stays so if it is changed again.
-    setBoth((keys) => keys.filter((key) => now.has(key)))
-    if (pending.current === null && unrebased.current === null && now.size === 0) {
-      // The draft a past attempt spoke of is gone; a new edit starts with nothing said.
+    if (pending.current === null && now.size === 0) {
+      // The draft a past attempt spoke of is gone: the page follows the settings read again, and
+      // a new edit starts with nothing said.
+      setTouched(false)
+      setConflicted(false)
       setStatus({ kind: 'idle' })
       setMarking(false)
     }
-    report(form.getValues(), against, frozen !== null || unrebased.current !== null)
+    report(form.getValues(), against, frozen !== null)
   }
 
   function release(holdId: string) {
@@ -368,10 +352,7 @@ export function useAgentsPage({
     void releaseHold(client, holdId)
   }
 
-  /**
-   * Sets, replaces or clears one sign-in method's credential change, releasing a hold it drops.
-   * `next.seen` is the one version in use the agent VM's status showed as the change was made.
-   */
+  /** Sets, replaces or clears one sign-in method's credential change, releasing a hold it drops. */
   function setCredential(
     provider: AgentProviderId,
     method: AgentCredentialMethod,
@@ -385,12 +366,7 @@ export function useAgentsPage({
       release(current.hold.hold_id)
     }
     const key = credentialKey(provider, method)
-    // What this page's own saves put in use is its doing, which a later change accounts for:
-    // the status the card read may predate a save just confirmed, or one still unsettled.
-    const read = next?.seen?.[0]
-    const accounted =
-      next && read !== undefined ? { ...next, unread: unreadSaves(sentVersions, key, read) } : next
-    form.setValue(`credentials.${provider}.${method}`, accounted, { shouldDirty: true })
+    form.setValue(`credentials.${provider}.${method}`, next, { shouldDirty: true })
     setServerProblems((shown) => shown.filter((problem) => problem.key !== key))
     edited()
   }
@@ -406,27 +382,28 @@ export function useAgentsPage({
   /**
    * Drops the draft. Leaving also abandons a save still unsettled: whether it applied shows the
    * next time the page opens, and whether its holds were taken is unknown, so they are left to
-   * run out.
+   * run out. `onto` is a read newer than any the page has been given.
    */
-  function discardDraft({ abandon = false } = {}) {
+  function discardDraft({
+    abandon = false,
+    onto,
+  }: { abandon?: boolean; onto?: AgentSettingsDto } = {}) {
     for (const { hold } of heldCredentials(form.getValues())) {
       release(hold.hold_id)
     }
     if (abandon) {
       pending.current = null
       setFrozen(null)
-      setAppliedUnread(false)
+      setAppliedAt(null)
       deferredReleases.current.clear()
     }
-    unrebased.current = null
-    setConflictUnread(false)
+    setConflicted(false)
     setStatus({ kind: 'idle' })
     setAnnounced(false)
-    setBoth([])
     setMarking(false)
     setServerProblems([])
     setExpired(new Set())
-    const current = newestRevision(pinned, loaded)
+    const current = newestRevision(onto ?? pinned, pinned, loaded)
     restart(current, pageValues(fieldsOf(current)), !abandon && frozen !== null)
   }
 
@@ -438,13 +415,13 @@ export function useAgentsPage({
       return refusal(caught, resend)
     }
     if (!('replayed' in answer)) {
-      return { kind: 'saved', settings: answer }
+      return { kind: 'saved', settings: answer, revision: answer.revision }
     }
     // A replay answers only the revision; later saves may have changed the settings since.
     try {
-      return { kind: 'saved', settings: await client.settings() }
+      return { kind: 'saved', settings: await client.settings(), revision: answer.revision }
     } catch {
-      return { kind: 'savedUnread' }
+      return { kind: 'savedUnread', revision: answer.revision }
     }
   }
 
@@ -461,12 +438,17 @@ export function useAgentsPage({
   }
 
   /**
-   * The draft after `sent` was saved as `settings`: edits made since it was sent stay on top, and
-   * a credential it carried is in place, so it is no longer a change.
+   * The draft after `sent` was saved at `revision` and `settings` were read: edits made since it
+   * was sent stay on top, and a credential it carried is in place, so it is no longer a change.
+   * A null `revision` is a save that can't be proven: the read is all that is known.
    */
-  function afterSaved(settings: AgentSettingsDto, sent: FrozenSave, confirmed = true) {
+  function afterSaved(
+    settings: AgentSettingsDto,
+    sent: FrozenSave,
+    revision: string | null,
+    confirmed = true,
+  ) {
     const current = form.getValues()
-    const rebased = rebaseDraft(current, draftFields(sent.values), fieldsOf(settings)).values
     const credentials = structuredClone(current.credentials)
     for (const provider of ['claude', 'codex'] as const) {
       for (const method of ['subscription', 'api_key'] as const) {
@@ -479,8 +461,7 @@ export function useAgentsPage({
         }
       }
     }
-    unrebased.current = null
-    setConflictUnread(false)
+    const kept = { ...current, credentials }
     publish(settings)
     // TODO(#967): on an unconfirmed Reload these are the attempted changes, not what was saved.
     onSaved(sent.changes)
@@ -488,52 +469,47 @@ export function useAgentsPage({
     if (confirmed) {
       setSavedTimes((times) => times + 1)
     }
-    setBoth([])
+    setConflicted(false)
     setMarking(false)
     setServerProblems([])
     setStatus({ kind: 'idle' })
-    restart(settings, { ...rebased, credentials })
+    const followed = revision !== null && BigInt(settings.revision) > BigInt(revision)
+    if (!followed) {
+      restart(settings, editsOnTop(kept, sent.values, fieldsOf(settings)))
+
+      return
+    }
+    // Another save followed this page's own. The draft stays on what its own save left, so an
+    // edit made since is kept and the newer read shows as a change elsewhere.
+    const own = draftFields(sent.values)
+    if (pageChanges(kept, own).length > 0) {
+      restart({ ...own, revision }, kept)
+
+      return
+    }
+    restart(settings, pageValues(fieldsOf(settings)))
   }
 
-  async function afterConflict(sent: FrozenSave) {
-    const carried = unrebased.current ?? sent.values
+  /** The save was refused for its revision: nothing was saved, and the newer settings are read. */
+  async function afterConflict() {
+    if (pageChanges(form.getValues(), fieldsOf(latest.current.base)).length > 0) {
+      setConflicted(true)
+    } else {
+      // Set back while the save was out: with nothing unsaved the page follows the read.
+      setTouched(false)
+    }
+    setStatus({ kind: 'idle' })
+    report(form.getValues(), latest.current.base, false)
     let newer: AgentSettingsDto
     try {
       newer = await client.settings()
     } catch {
-      // Nothing was saved; the next Save meets the same conflict and reads again.
-      if (mounted.current) {
-        unrebased.current = carried
-        setConflictUnread(true)
-        setStatus({ kind: 'failed' })
-        report(form.getValues(), latest.current.base, true)
-      }
-
+      // Reload reads them again.
       return
     }
-    if (!mounted.current) {
-      return
+    if (mounted.current) {
+      publish(newer)
     }
-    const rebased = rebaseDraft(
-      form.getValues(),
-      fieldsOf(latest.current.base),
-      fieldsOf(newer),
-      draftFields(carried),
-    )
-    unrebased.current = null
-    setConflictUnread(false)
-    publish(newer)
-    if (credentialDrafts(form.getValues()).length > 0) {
-      setInUseReads((reads) => reads + 1)
-      void onCredentialConflict()
-        .catch(() => undefined)
-        .finally(() => setInUseReads((reads) => reads - 1))
-    }
-    // Edits the newer settings already hold leave nothing to check or save.
-    const left = pageChanges(rebased.values, fieldsOf(newer)).length > 0
-    setBoth(left ? rebased.both : [])
-    setStatus(left ? { kind: 'conflict', at: new Date() } : { kind: 'idle' })
-    restart(newer, rebased.values)
   }
 
   function afterInvalid(refused: readonly AgentPageProblem[], sent: PageValues) {
@@ -562,11 +538,6 @@ export function useAgentsPage({
       return
     }
     setStatus({ kind: 'invalid' })
-  }
-
-  /** A save known not to have applied put nothing in use. */
-  function forgetSent(saveId: string) {
-    setSentVersions((sent) => sent.filter((version) => version.saveId !== saveId))
   }
 
   async function settle(sent: FrozenSave, resend = false) {
@@ -605,7 +576,7 @@ export function useAgentsPage({
     }
     if (outcome.kind === 'unprovable' || outcome.kind === 'savedUnread') {
       // Still unsettled for the guard until Reload reads what is saved.
-      setAppliedUnread(outcome.kind === 'savedUnread')
+      setAppliedAt(outcome.kind === 'savedUnread' ? outcome.revision : null)
       setStatus({ kind: outcome.kind })
       if (outcome.kind === 'savedUnread') {
         // The save is known to have applied: what it changed is read now, not at Reload.
@@ -616,15 +587,12 @@ export function useAgentsPage({
     }
     pending.current = null
     setFrozen(null)
-    setAppliedUnread(false)
+    setAppliedAt(null)
     settleDeferred(outcome.kind === 'saved')
-    if (outcome.kind !== 'saved') {
-      forgetSent(sent.request.save_id)
-    }
     if (outcome.kind === 'saved') {
-      afterSaved(outcome.settings, sent)
+      afterSaved(outcome.settings, sent, outcome.revision)
     } else if (outcome.kind === 'conflict') {
-      await afterConflict(sent)
+      await afterConflict()
     } else if (
       outcome.kind === 'invalid' &&
       outcome.problems.length > 0 &&
@@ -641,10 +609,10 @@ export function useAgentsPage({
 
   /** Checks the page, then sends it once. A refused check sends nothing. */
   function save(draft: PageValues = form.getValues()) {
-    if (pending.current || inUseReads > 0) {
+    if (pending.current || elsewhere) {
       return
     }
-    if (pageChanges(draft, saved).length === 0 && unrebased.current === null) {
+    if (pageChanges(draft, saved).length === 0) {
       // Nothing to send: the draft was set back to what is saved.
       setStatus({ kind: 'idle' })
 
@@ -664,14 +632,7 @@ export function useAgentsPage({
 
       return
     }
-    setBoth([])
     const saveId = crypto.randomUUID()
-    const named = credentialDrafts(draft).map(({ key, draft: change }) => ({
-      key,
-      saveId,
-      version: versionAfter(change),
-    }))
-    setSentVersions((sent) => [...sent, ...named])
     void settle({
       request: saveRequest(draft, base.revision, saveId),
       values: structuredClone(draft),
@@ -702,7 +663,10 @@ export function useAgentsPage({
     save()
   }
 
-  /** Reads what is saved once a save's outcome can't be proven, keeping later edits on top. */
+  /**
+   * Reads what is saved. After a save whose outcome can't be proven, later edits stay on top;
+   * after a change elsewhere, the draft is dropped and its held credentials released.
+   */
   async function reload() {
     const sent = frozen
     const before = status
@@ -723,21 +687,17 @@ export function useAgentsPage({
     }
     pending.current = null
     setFrozen(null)
-    setAppliedUnread(false)
-    // Reload takes what is saved: no older conflict is left to read past.
-    unrebased.current = null
-    setConflictUnread(false)
+    setAppliedAt(null)
     // Whether its holds were taken is unknown: they are neither released nor kept in the draft.
     deferredReleases.current.clear()
     if (sent) {
       // Only a replayed save is known to have applied; the other may never have reached the server.
-      afterSaved(settings, sent, appliedUnread)
+      afterSaved(settings, sent, appliedAt, appliedUnread)
 
       return
     }
     publish(settings)
-    setStatus({ kind: 'idle' })
-    restart(settings, pageValues(fieldsOf(settings)))
+    discardDraft({ onto: settings })
   }
 
   return {
@@ -746,13 +706,12 @@ export function useAgentsPage({
     saved,
     changes,
     problems,
-    both: stillBoth,
     status: shown,
     /** Whether a save's outcome is still unknown, so no other save can be sent. */
-    unsettled: frozen !== null || conflictUnread,
+    unsettled: frozen !== null,
+    /** The settings were saved elsewhere under unsaved changes: only Reload goes on. */
+    changedElsewhere: elsewhere,
     busy: status.kind === 'saving',
-    /** A conflict's read of what is in use is still out, so the cards may not show it yet. */
-    readingInUse: inUseReads > 0,
     /** How many saves this visit confirmed, so the page can say so and take focus back. */
     savedTimes,
     edited,
@@ -763,13 +722,6 @@ export function useAgentsPage({
      */
     pendingCredential: (provider: AgentProviderId, method: AgentCredentialMethod) =>
       changed.has(credentialKey(provider, method)) ? values.credentials[provider][method] : null,
-    /** What this page's own saves may have put in use since a credential's draft change was made. */
-    ownVersions: (provider: AgentProviderId, method: AgentCredentialMethod) =>
-      ownVersions(
-        values.credentials[provider][method],
-        credentialKey(provider, method),
-        sentVersions,
-      ),
     save: () => save(),
     saveRest,
     tryAgain,

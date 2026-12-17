@@ -74,32 +74,18 @@ export function CardCredential({ client, provider, inPlace, host }: Props) {
     setOpened({ method, host })
   }
 
-  /** The version in use as this change is made, for the card to tell a later change elsewhere. */
-  function seenNow(changed: AgentCredentialMethod) {
-    const version = inPlace.version[changed]
-    if (version !== undefined) {
-      return [version]
-    }
-
-    // The server's records name no version and the status says none is in place: one that
-    // appears later was put there since. One in place but not yet on record is left unknown.
-    return inPlace.recorded && inPlace[changed] === false ? [null] : undefined
-  }
-
   function use(changed: AgentCredentialMethod, hold: CredentialHoldDto) {
     const { hold_id, checked_at, expires_at, model_count } = hold
     page.setCredential(provider, changed, {
       kind: 'hold',
       hold: { hold_id, checked_at, expires_at, model_count },
-      seen: seenNow(changed),
     })
     setOpened(null)
   }
 
   /** Removes what is in place, on save; with nothing in place, drops the drafted credential. */
   function remove(changed: AgentCredentialMethod) {
-    const removal =
-      inPlace[changed] === true ? ({ kind: 'remove', seen: seenNow(changed) } as const) : null
+    const removal = inPlace[changed] === true ? ({ kind: 'remove' } as const) : null
     page.setCredential(provider, changed, removal)
     setOpened(null)
   }

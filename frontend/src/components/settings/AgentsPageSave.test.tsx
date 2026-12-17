@@ -331,52 +331,6 @@ describe('a page the server refuses', () => {
     expect(server.sent()).toHaveLength(1)
   })
 
-  test('a value set back after a lost save stays the operator’s when the retry conflicts', async () => {
-    const { server } = await renderAgents()
-    moreSessions()
-    server.deliver('lost-before-commit')
-    press('Save changes')
-    await wait()
-    fewerSessions()
-    server.otherTab({ session_concurrency: 2 })
-    press('Try again')
-    await wait()
-
-    expect(stepper().getByRole('status')).toHaveTextContent('3')
-    expect(bar().getByText(/Agent settings changed elsewhere at/)).toBeVisible()
-    expect(screen.getByText('Changed in both places')).toBeVisible()
-    press('Save changes')
-    await wait()
-    expect(server.saved.session_concurrency).toBe(3)
-  })
-
-  test('a value set back after a lost save survives a conflict whose read fails', async () => {
-    const { server, dirty } = await renderAgents()
-    moreSessions()
-    server.deliver('lost-before-commit')
-    press('Save changes')
-    await wait()
-    fewerSessions()
-    server.otherTab({ session_concurrency: 2 })
-    server.client.settings.mockRejectedValueOnce(new TypeError('network_failed'))
-    press('Try again')
-    await wait()
-
-    expect(dirty()).toBe(true)
-    // A refusal of the next attempt leaves the conflict unread, so the guard still holds.
-    server.client.saveSettings.mockRejectedValueOnce(new IntakeRequestError(403, 'access_denied'))
-    press('Try again')
-    await wait()
-    expect(dirty()).toBe(true)
-    press('Try again')
-    await wait()
-    expect(stepper().getByRole('status')).toHaveTextContent('3')
-    expect(screen.getByText('Changed in both places')).toBeVisible()
-    press('Save changes')
-    await wait()
-    expect(server.saved.session_concurrency).toBe(3)
-  })
-
   test('a refusal of a resent save marks nothing on a draft that was fixed meanwhile', async () => {
     const { server } = await renderAgents(bothOn)
     server.credentials({
@@ -402,8 +356,10 @@ describe('a page the server refuses', () => {
 })
 
 describe('settings changed elsewhere', () => {
-  test('the edits are kept on top of them, a field changed in both places is marked, and Save then applies', async () => {
-    const { server } = await renderAgents()
+  const MESSAGE = 'These settings were changed in another tab or window'
+
+  test('a save refused for its revision asks for a reload, keeps the edits on screen and sends nothing more', async () => {
+    const { server, dirty } = await renderAgents()
     moreSessions()
     toggleTags()
     server.otherTab({ session_concurrency: 2, new_batch_instructions: 'From the other tab' })
@@ -411,63 +367,86 @@ describe('settings changed elsewhere', () => {
     await wait()
 
     expect(server.saved.revision).toBe('8')
-    expect(bar().getByText(/Agent settings changed elsewhere at/)).toBeVisible()
-    expect(
-      bar().getByText(
-        'Your 2 edits are kept on top of them. 1 field you changed was also changed there, and marked. Check, then save.',
-      ),
-    ).toBeVisible()
+    expect(bar().getByText(MESSAGE)).toBeVisible()
+    expect(bar().getByText(/Your 2 edits stay on screen until you do/)).toBeVisible()
+    // Nothing is merged: the page still shows the operator's values, and none of the other tab's.
     expect(stepper().getByRole('status')).toHaveTextContent('4')
+    expect(
+      screen.getByRole('textbox', { name: 'Instructions for every new batch' }),
+    ).not.toHaveValue('From the other tab')
+    press('Save changes')
+    await wait()
+    expect(server.sent()).toHaveLength(1)
+
+    press('Reload')
+    await wait()
+    expect(noBar()).toBe(true)
+    expect(dirty()).toBe(false)
+    expect(stepper().getByRole('status')).toHaveTextContent('2')
     expect(screen.getByRole('textbox', { name: 'Instructions for every new batch' })).toHaveValue(
       'From the other tab',
     )
-    expect(screen.getByText('Changed in both places')).toBeVisible()
-    press('Show it')
-    expect(document.activeElement).toHaveTextContent('Changed in both places')
+    expect(server.sent()).toHaveLength(1)
+    expect(server.saved.revision).toBe('8')
+  })
 
+  test('after Reload the page saves again, under the newer revision', async () => {
+    const { server } = await renderAgents()
+    moreSessions()
+    server.otherTab({ new_batch_instructions: 'From the other tab' })
     press('Save changes')
     await wait()
+    press('Reload')
+    await wait()
+    moreSessions()
+    press('Save changes')
+    await wait()
+
     expect(server.sent()[1]).toMatchObject({ expected_revision: '8', session_concurrency: 4 })
     expect(server.saved).toMatchObject({
       session_concurrency: 4,
-      auto_tags_default: true,
       new_batch_instructions: 'From the other tab',
     })
     expect(noBar()).toBe(true)
   })
 
-  test('setting the conflicting field to the newer value leaves nothing to save', async () => {
-    const { server } = await renderAgents()
-    moreSessions()
-    server.otherTab({ session_concurrency: 5 })
-    press('Save changes')
-    await wait()
-    expect(bar().getByText(/Agent settings changed elsewhere at/)).toBeVisible()
-    moreSessions()
-
-    expect(noBar()).toBe(true)
-    expect(server.sent()).toHaveLength(1)
-  })
-
-  test('a conflicting field set to the newer value loses its mark while other edits wait', async () => {
-    const { server } = await renderAgents()
-    moreSessions()
+  test('an edit set back after the refusal leaves nothing to reload: the page shows the newer settings', async () => {
+    const { server, dirty } = await renderAgents()
     toggleTags()
-    server.otherTab({ session_concurrency: 5 })
+    server.otherTab({ session_concurrency: 2 })
     press('Save changes')
     await wait()
-    expect(screen.getByText('Changed in both places')).toBeVisible()
-    moreSessions()
+    expect(bar().getByText(MESSAGE)).toBeVisible()
+    toggleTags()
+    await wait()
 
-    expect(screen.queryByText('Changed in both places')).toBeNull()
-    expect(bar().queryByRole('button', { name: 'Show it' })).toBeNull()
-    press('Save changes')
-    await wait()
-    expect(server.saved).toMatchObject({ session_concurrency: 5, auto_tags_default: true })
     expect(noBar()).toBe(true)
+    expect(dirty()).toBe(false)
+    expect(stepper().getByRole('status')).toHaveTextContent('2')
   })
 
-  test('a step the server stores in its own key order is no change, and another tab’s choice for it is kept', async () => {
+  test('a Reload whose read fails keeps the message and the edits', async () => {
+    const { server } = await renderAgents()
+    moreSessions()
+    server.otherTab({ auto_tags_default: false })
+    // Neither the read after the refusal nor Reload's own gets through.
+    server.client.settings.mockRejectedValueOnce(new TypeError('network_failed'))
+    press('Save changes')
+    await wait()
+    expect(bar().getByText(MESSAGE)).toBeVisible()
+    server.client.settings.mockRejectedValueOnce(new TypeError('network_failed'))
+    press('Reload')
+    await wait()
+
+    expect(bar().getByText(MESSAGE)).toBeVisible()
+    expect(stepper().getByRole('status')).toHaveTextContent('4')
+    press('Reload')
+    await wait()
+    expect(noBar()).toBe(true)
+    expect(stepper().getByRole('status')).toHaveTextContent('3')
+  })
+
+  test('a step the server stores in its own key order is no change', async () => {
     // PostgreSQL's jsonb answers a step's keys in its own order, not the page's.
     const stored = { model: 'opus', provider: 'claude' } as const
     const { server } = await renderAgents(
@@ -476,27 +455,11 @@ describe('settings changed elsewhere', () => {
     expect(noBar()).toBe(true)
     moreSessions()
     expect(bar().getByText('1 unsaved change')).toBeVisible()
-    const theirs = { model: 'opus', effort: 'high', provider: 'claude' } as const
-    server.otherTab({ stage_selections: { research: theirs } })
-    press('Save changes')
-    await wait()
     press('Save changes')
     await wait()
 
-    expect(server.saved.stage_selections.research).toEqual(theirs)
+    expect(server.saved.stage_selections.research).toEqual(stored)
     expect(server.saved.session_concurrency).toBe(4)
-    expect(noBar()).toBe(true)
-  })
-
-  test('edits the newer settings already hold leave nothing to save', async () => {
-    const { server } = await renderAgents()
-    moreSessions()
-    server.otherTab({ session_concurrency: 4 })
-    press('Save changes')
-    await wait()
-
-    expect(server.saved.revision).toBe('8')
-    expect(stepper().getByRole('status')).toHaveTextContent('4')
     expect(noBar()).toBe(true)
   })
 })

@@ -1,5 +1,5 @@
 import { act, renderHook } from '@testing-library/react'
-import { executedTuples, runs } from '@invimport/test-kit'
+import { executedTuples, fullCorpus, runs } from '@invimport/test-kit'
 import { expect, test, vi } from 'vitest'
 import type { AgentSettingsDto, AgentSettingsUpdateDto } from '@invimport/contracts'
 import { IntakeRequestError } from '@invimport/contracts/client'
@@ -8,14 +8,14 @@ import { agentSettingsServer } from '#/test/agent-settings-server'
 import { holdId } from '#/test/credential-api'
 import { credentialVm } from '#/test/credential-vm'
 import type { BeforeLeave } from '#/navigation/useNavigationGuard'
-import { changedElsewhere, draftFields, FIELD_KEYS, pageProblems } from './page-draft'
+import { draftFields, FIELD_KEYS, pageProblems } from './page-draft'
 import { fieldValue, sameField } from './settings-fields'
 import { useAgentsPage } from './useAgentsPage'
 
 /*
- * Five rules, checked after every step of random sequences of edits, saves, lost answers, refusals,
- * other tabs' saves, pruned receipts, reloads, discards, leave prompts, and checked keys that are
- * used, replaced and run out:
+ * Six rules, checked after every step of random sequences of edits, saves, lost answers, refusals,
+ * other tabs' saves, the notices of them, pruned receipts, reloads, discards, leave prompts, and
+ * checked keys that are used, replaced and run out:
  *
  * 1. Only evidence about one save changes what the page says of it. The page never says "saved" of
  *    a save the server didn't apply, never says "nothing changed" of one it did, and never starts
@@ -27,10 +27,9 @@ import { useAgentsPage } from './useAgentsPage'
  *    saved in time" is said only of a hold the draft still names.
  * 4. Save the rest is offered only for a page the server takes without the credential that ran
  *    out: the save it sends is never refused as an invalid page.
- * 5. Until another tab changes the key, the draft's key is never one "changed in both places":
- *    what this page's own saves put in use, settled or not, is accounted for.
- * 6. Once another tab has replaced or removed the key, and each of this page's saves of it has
- *    settled, the draft is marked exactly when saving it would overwrite what that tab did.
+ * 5. The page says its settings changed elsewhere only when another tab saved, never of its own
+ *    saves, and sends no new save while it says so.
+ * 6. A draft another tab saved under says so once the page has been told, with no save unsettled.
  */
 
 const claude = { provider: 'claude', authentication: 'subscription', model: 'opus' } as const
@@ -54,6 +53,13 @@ const EDITS = {
 const KEY = { provider: 'claude', authentication: 'api_key' } as const
 
 type Edited = keyof typeof EDITS
+
+// The ways the page comes to say its settings changed elsewhere, and its way out, as reached.
+const reach = {
+  sawNotice: false,
+  sawRefusedSave: false,
+  sawReload: false,
+}
 
 function generator(seed: number) {
   let state = seed >>> 0
@@ -101,14 +107,13 @@ async function run(seed: number, steps: number) {
   const mine = new Map<Edited, { value: unknown; at: number; soft?: boolean }>()
   let frozenAt = 0
   let heldAt = 0
-  // Saves the server answered, and those it refused outright: the page knows what each did.
-  const answered = new Set<string>()
-  const refused = new Set<string>()
-  // The newest change another tab made to the key in use: when, and how many of this page's own
-  // key changes had applied by then.
-  let elsewhere: { at: number; ownApplied: number } | undefined
-  // The key in use when the draft's key change was made.
-  let draftOver: string | null = null
+  // The settings the page's shared read shows: the newest it was told of.
+  let shown = server.saved
+  // Whether another tab has saved, and whether it saved under a draft still unsaved since.
+  let foreign = false
+  let staleDraft = false
+  // Whether the page said so as the last action was taken.
+  let saidElsewhere = false
   let clock = 0
   let lastAction = ''
   // What a request broke, noted where it was seen and asserted outside the client the hook calls.
@@ -123,6 +128,10 @@ async function run(seed: number, steps: number) {
       // Rule 1: no new save while an earlier one applied without the page knowing.
       if (seen.some((earlier) => applied.has(earlier) && !learned.has(earlier))) {
         broken.push('new save over one that applied unknown to the page')
+      }
+      // Rule 5: nothing is saved over a change elsewhere.
+      if (saidElsewhere) {
+        broken.push('new save while the page said its settings changed elsewhere')
       }
       // Rule 2: each field is the operator's own value, or else what the server held then.
       const base = history.get(request.expected_revision)
@@ -146,7 +155,6 @@ async function run(seed: number, steps: number) {
     try {
       const answer = await inner(request)
       learned.add(request.save_id)
-      answered.add(request.save_id)
 
       return answer
     } catch (caught) {
@@ -154,12 +162,6 @@ async function run(seed: number, steps: number) {
         late.push(request.save_id)
       }
       const problems = caught instanceof IntakeRequestError ? (caught.problems ?? []) : []
-      if (
-        caught instanceof IntakeRequestError &&
-        ['revision_conflict', 'invalid_agent_settings'].includes(caught.code)
-      ) {
-        refused.add(request.save_id)
-      }
       // Rule 4: Save the rest dropped the hold that ran out, so the rest must stand without it.
       if (fresh && lastAction === 'save the rest' && problems.length > 0) {
         broken.push(`Save the rest was refused: ${problems.map(({ code }) => code).join(', ')}`)
@@ -198,10 +200,9 @@ async function run(seed: number, steps: number) {
         presence: () => 'unknown',
         inPlace: (provider, method) => vm.inUse(provider, method) !== null,
         publish: (settings) => {
-          queueMicrotask(() => act(() => hook.rerender({ loaded: settings })))
+          queueMicrotask(() => act(() => show(settings)))
         },
         onSaved: () => {},
-        onCredentialConflict: () => Promise.resolve(),
         onSavedAfterLeaving: () => undefined,
         onDirtyChange: (value, beforeLeave) => {
           dirty = value
@@ -212,6 +213,14 @@ async function run(seed: number, steps: number) {
   )
 
   const page = () => hook.result.current
+
+  /** The shared read takes settings it is given, and never goes back to older ones. */
+  function show(settings: AgentSettingsDto) {
+    if (BigInt(settings.revision) > BigInt(shown.revision)) {
+      shown = settings
+    }
+    hook.rerender({ loaded: shown })
+  }
 
   const settle = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)))
 
@@ -227,9 +236,8 @@ async function run(seed: number, steps: number) {
   }
 
   function check() {
-    const { status, changes, both, announced, unsettled, leaving, problems, values } = page()
+    const { status, changes, announced, unsettled, leaving, problems, values } = page()
     const where = `seed ${seed} after: ${log.join(' → ')}`
-    const changed = new Set(changes.map((change) => change.key))
     const last = seen.at(-1)
     const unknown = last !== undefined && applied.has(last) && !learned.has(last)
     expect(broken, where).toEqual([])
@@ -239,20 +247,28 @@ async function run(seed: number, steps: number) {
       problems.filter((problem) => !real.includes(problem.key)),
       `stale problem; ${where}`,
     ).toEqual([])
-    // Rule 2: marks and the conflict message describe fields still changed.
-    expect(
-      both.every((key) => changed.has(key)),
-      `stale conflict mark; ${where}`,
-    ).toBe(true)
-    expect(status.kind === 'conflict' && changes.length === 0, `empty conflict; ${where}`).toBe(
-      false,
-    )
+    // Rule 5: its own saves are never a change elsewhere, and the message is about a draft.
+    if (page().changedElsewhere) {
+      reach.sawNotice ||= lastAction === 'notice'
+      reach.sawRefusedSave ||= lastAction === 'save'
+      expect(foreign, `its own save read as a change elsewhere; ${where}`).toBe(true)
+      expect(changes.length > 0 && !unsettled, `changed elsewhere with no draft; ${where}`).toBe(
+        true,
+      )
+    }
+    if (changes.length === 0) {
+      staleDraft = false
+    }
+    // Rule 6: told of another tab's save under its draft, the page says so.
+    if (staleDraft && !unsettled && shown === server.saved) {
+      expect(page().changedElsewhere, `a change elsewhere not said; ${where}`).toBe(true)
+    }
     expect(dirty, `guard out of step; ${where}`).toBe(changes.length > 0 || unsettled)
     // Rule 1: what is said of the last save is what the server did with it.
     if (announced) {
       expect(last !== undefined && applied.has(last), `announced unapplied; ${where}`).toBe(true)
       expect(
-        ['save', 'save the rest', 'try again', 'reload', 'answer'],
+        ['save', 'save the rest', 'try again', 'reload', 'answer', 'notice'],
         `stale announcement; ${where}`,
       ).toContain(lastAction)
     }
@@ -307,20 +323,6 @@ async function run(seed: number, steps: number) {
         expect(released.has(id), `a dropped hold was left held; ${where}`).toBe(true)
       }
     }
-    const keyDraft = values.credentials.claude.api_key
-    const keyInUse = vm.inUse('claude', 'api_key')
-    const marked = changedElsewhere(keyDraft, keyInUse, page().ownVersions('claude', 'api_key'))
-    if (elsewhere === undefined || elsewhere.ownApplied < ownKeySaves().applied) {
-      // Rule 5.
-      expect(marked, `its own save read as a change elsewhere; ${where}`).toBe(false)
-    } else if (keyDraft && heldAt < elsewhere.at && ownKeySaves().inDoubt === 0) {
-      // Rule 6: with every save of its own settled, the draft is marked when saving it would
-      // overwrite what another tab put in use since. A key removed in both places overwrites
-      // nothing, and neither does a draft over what is in use once more.
-      const sameRemoval = keyDraft.kind === 'remove' && keyInUse === null
-      const overwrites = keyInUse !== draftOver && !sameRemoval
-      expect(marked, `a change elsewhere marked wrongly; ${where}`).toBe(overwrites)
-    }
     if (status.kind === 'expired') {
       expect(status.key, `expired names another credential; ${where}`).toBe(
         'credentials.claude.api_key',
@@ -338,17 +340,6 @@ async function run(seed: number, steps: number) {
     return draft?.kind === 'hold' ? draft.hold.hold_id : undefined
   }
 
-  /** This page's saves that named the key: those that applied, and those it can't know about. */
-  function ownKeySaves() {
-    const named = server.sent().filter((request) => request.credentials?.claude?.api_key)
-    const ids = [...new Set(named.map((request) => request.save_id))]
-
-    return {
-      applied: ids.filter((id) => applied.has(id)).length,
-      inDoubt: ids.filter((id) => !answered.has(id) && !refused.has(id)).length,
-    }
-  }
-
   /** The operator removes the Claude API key in use, as its dialog's Remove does. */
   function removeKey() {
     const inUse = vm.inUse('claude', 'api_key')
@@ -359,8 +350,7 @@ async function run(seed: number, steps: number) {
     lastAction = 'edit'
     clock += 1
     heldAt = clock
-    draftOver = inUse
-    act(() => page().setCredential('claude', 'api_key', { kind: 'remove', seen: [inUse] }))
+    act(() => page().setCredential('claude', 'api_key', { kind: 'remove' }))
   }
 
   /** Another tab replaces the key in use with one it checked, or removes it, and saves. */
@@ -383,9 +373,7 @@ async function run(seed: number, steps: number) {
     log.push(remove ? 'other tab removes the key' : 'other tab replaces the key')
     clock += 1
     vm.apply({ credentials: { claude: { api_key: change } } })
-    server.otherTab({})
-    record()
-    elsewhere = { at: clock, ownApplied: ownKeySaves().applied }
+    savedElsewhere({})
   }
 
   /** The operator checks a Claude API key in its dialog and uses it. */
@@ -403,13 +391,10 @@ async function run(seed: number, steps: number) {
     lastAction = 'edit'
     clock += 1
     heldAt = clock
-    draftOver = vm.inUse('claude', 'api_key')
     act(() =>
       page().setCredential('claude', 'api_key', {
         kind: 'hold',
         hold: { hold_id, checked_at, expires_at, model_count },
-        // As the card records it: the version in use when the key is used.
-        seen: [draftOver],
       }),
     )
   }
@@ -444,7 +429,6 @@ async function run(seed: number, steps: number) {
       mine.delete(key)
     } else if (out && asSent) {
       // Back to what the save that is out carries: that save's edit again, not a later one.
-      // TODO(#964): the page tells edits by value, so the model does too.
       mine.set(key, { value, at: frozenAt })
     } else if (held !== JSON.stringify(value)) {
       // Setting the value it already has is no new edit.
@@ -490,9 +474,21 @@ async function run(seed: number, steps: number) {
     const theirs = EDITS[key].find((value) => value !== saved && value !== mine.get(key)?.value)
     if (theirs !== undefined) {
       log.push(`other tab ${JSON.stringify({ [key]: theirs })}`)
-      server.otherTab({ [key]: theirs })
-      record()
+      savedElsewhere({ [key]: theirs })
     }
+  }
+
+  /** While a save is out, the operator makes a new edit and another tab then saves. */
+  function editThenOtherTab() {
+    const out = server.sent().at(-1)
+    if (!out || !page().unsettled) {
+      return
+    }
+    const value = EDITS.new_batch_instructions.find(
+      (text) => text !== fieldValue(out, 'new_batch_instructions'),
+    )
+    edit('new_batch_instructions', value)
+    otherTab()
   }
 
   function otherTab() {
@@ -502,8 +498,24 @@ async function run(seed: number, steps: number) {
         ? { stage_selections: pick(STEPS.map((step) => (step ? { research: step } : {}))) }
         : { [key]: pick<unknown>(EDITS[key]) }
     log.push(`other tab ${JSON.stringify(change)}`)
+    savedElsewhere(change)
+  }
+
+  /** Another tab's save, which this page hears of only by a notice or a refused save. */
+  function savedElsewhere(change: Parameters<typeof server.otherTab>[0]) {
     server.otherTab(change)
     record()
+    foreign = true
+    if (page().changes.length > 0 && !page().unsettled) {
+      staleDraft = true
+    }
+  }
+
+  /** The live socket's notice lands, and the shared read shows what is saved. */
+  function notice() {
+    log.push('notice')
+    lastAction = 'notice'
+    act(() => show(server.saved))
   }
 
   /** How the next save is answered, as the operator's network and server would. */
@@ -544,6 +556,7 @@ async function run(seed: number, steps: number) {
     lastAction = action
     const sentBefore = seen.length
     const status = page().status.kind
+    saidElsewhere = page().changedElsewhere
     act(() => {
       if (action === 'save') {
         page().save()
@@ -579,10 +592,18 @@ async function run(seed: number, steps: number) {
       }
     }
     const request = server.sent().at(-1)
-    if (action === 'discard') {
+    if (
+      action === 'discard' ||
+      (action === 'reload' && saidElsewhere && !page().changedElsewhere)
+    ) {
+      // Reload after a change elsewhere drops the draft, as Discard does.
       mine.clear()
+      staleDraft = false
+      reach.sawReload ||= action === 'reload'
     } else if (action === 'reload' && page().status.kind !== status) {
       // The read shows what is saved; edits made before the save was sent are not kept.
+      // Later ones sit on that read, so nothing saved elsewhere is under them.
+      staleDraft = false
       for (const id of seen) {
         learned.add(id)
       }
@@ -658,6 +679,8 @@ async function run(seed: number, steps: number) {
         removeKey,
         keyElsewhere,
         keyElsewhere,
+        notice,
+        notice,
         removalAfterOtherTab,
         runOut,
         runOut,
@@ -666,6 +689,8 @@ async function run(seed: number, steps: number) {
         offered.push(
           setBack,
           setBack,
+          editThenOtherTab,
+          editThenOtherTab,
           () => press('try again'),
           () => press('try again'),
         )
@@ -678,6 +703,14 @@ async function run(seed: number, steps: number) {
         offered.push(
           () => press('try again'),
           () => press('discard'),
+        )
+      } else if (page().changedElsewhere) {
+        offered.push(
+          () => press('reload'),
+          () => press('reload'),
+          () => press('discard'),
+          // Sends nothing: the save mock records one that is sent.
+          () => press('save'),
         )
       } else if (changes.length > 0 && !unsettled) {
         offered.push(
@@ -710,7 +743,91 @@ async function run(seed: number, steps: number) {
   return reached
 }
 
-test('random sequences of edits, saves, lost answers, refusals and other tabs keep both rules', async () => {
+/** A page over a server at revision 7 whose first save applies and loses its answer. */
+function pageWithLostSave() {
+  const server = agentSettingsServer(agentSettings('7', claude), credentialVm())
+  const hook = renderHook(
+    ({ loaded }: { loaded: AgentSettingsDto }) =>
+      useAgentsPage({
+        client: server.client as unknown as Parameters<typeof useAgentsPage>[0]['client'],
+        loaded,
+        presence: () => 'unknown',
+        inPlace: () => undefined,
+        publish: (settings) => {
+          queueMicrotask(() => act(() => hook.rerender({ loaded: settings })))
+        },
+        onSaved: () => {},
+        onSavedAfterLeaving: () => undefined,
+        onDirtyChange: () => {},
+      }),
+    { initialProps: { loaded: server.saved } },
+  )
+
+  const page = () => hook.result.current
+
+  const settle = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)))
+
+  function set(key: 'session_concurrency' | 'new_batch_instructions', value: number | string) {
+    act(() => {
+      page().form.setValue(key, value as never, { shouldDirty: true })
+      page().edited()
+    })
+  }
+
+  return { server, page, settle, set, unmount: () => hook.unmount() }
+}
+
+test('a lost save settled as saved, with another save after it and an edit since, asks for a reload', async () => {
+  const { server, page, settle, set, unmount } = pageWithLostSave()
+  set('session_concurrency', 5)
+  server.deliver('lost-after-commit')
+  act(() => page().save())
+  await settle()
+  expect(page().status.kind).toBe('unconfirmed')
+
+  set('new_batch_instructions', 'Count twice.')
+  server.otherTab({ auto_tags_default: false })
+  act(() => page().tryAgain())
+  await settle()
+  await settle()
+
+  // The page's own save is accounted for; the other tab's is the change elsewhere.
+  expect(page().changedElsewhere).toBe(true)
+  expect(page().changes.map((change) => change.key)).toEqual(['new_batch_instructions'])
+  expect(page().values.new_batch_instructions).toBe('Count twice.')
+  const sent = server.sent().length
+  act(() => page().save())
+  await settle()
+  expect(server.sent()).toHaveLength(sent)
+
+  act(() => page().reload())
+  await settle()
+  await settle()
+  expect(page().changedElsewhere).toBe(false)
+  expect(page().changes).toEqual([])
+  expect(page().values.auto_tags_default).toBe(false)
+  expect(page().values.session_concurrency).toBe(5)
+  unmount()
+})
+
+test('a lost save settled as saved, with another save after it and no edit since, shows the newer settings', async () => {
+  const { server, page, settle, set, unmount } = pageWithLostSave()
+  set('session_concurrency', 5)
+  server.deliver('lost-after-commit')
+  act(() => page().save())
+  await settle()
+  server.otherTab({ auto_tags_default: false })
+  act(() => page().tryAgain())
+  await settle()
+  await settle()
+
+  expect(page().changedElsewhere).toBe(false)
+  expect(page().changes).toEqual([])
+  expect(page().values.auto_tags_default).toBe(false)
+  unmount()
+})
+
+test('random sequences of edits, saves, lost answers, refusals and other tabs keep the rules', async () => {
   const seeds = runs('frontend/agents-page')
   const executed = executedTuples('frontend/agents-page', 'default')
   try {
@@ -720,4 +837,10 @@ test('random sequences of edits, saves, lost answers, refusals and other tabs ke
   } finally {
     executed.report()
   }
+  // The quick profile runs too few seeds to reach every case.
+  if (!fullCorpus()) {
+    return
+  }
+  // A lost save with another after it is too rare to require here; the tests above walk it.
+  expect(reach).toEqual({ sawNotice: true, sawRefusedSave: true, sawReload: true })
 }, 300_000)

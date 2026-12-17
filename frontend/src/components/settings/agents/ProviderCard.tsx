@@ -15,15 +15,11 @@ import {
 import { useAgentsPageDraft } from '#/context'
 import { color, radius, size, space, typeVar } from '#/theme/generated/tokens'
 import { checkFailed } from '#/components/agents/provider-status'
-import type {
-  CredentialsInPlace,
-  KeyCardStatus,
-  ProviderCardStatus,
-} from '#/components/agents/useProviderStatus'
+import type { KeyCardStatus, ProviderCardStatus } from '#/components/agents/useProviderStatus'
 import { catalogLine, type CatalogViews, type ProviderCatalogView } from '#/agents/model-catalog'
 import { ModelEffortRow } from './ModelEffortRow'
 import { FieldMark, FieldProblem } from './FieldMark'
-import { changedElsewhere, credentialNoun } from './page-draft'
+import { credentialNoun } from './page-draft'
 import { PROVIDER_LABEL } from './provider-form'
 import { SignInFacts } from './SignInFacts'
 
@@ -40,10 +36,6 @@ const LIST_WARNING: Partial<Record<ProviderCatalogView['state'], string>> = {
   failed: 'Couldn’t read the list just now',
 }
 
-const METHODS = ['subscription', 'api_key'] as const
-
-const NOUN_TITLE = { token: 'Token', key: 'Key', 'sign-in': 'Sign-in' } as const
-
 type Props = {
   provider: AgentProviderId
   /** Its subscription sign-in, read from the agent VM. */
@@ -56,7 +48,6 @@ type Props = {
   /** The credential button of the sign-in method the card shows, with its dialog. */
   credential: ReactNode
   /** The credential version in use for each sign-in method, as the agent VM last said. */
-  inUse: CredentialsInPlace['version']
   /** Each provider's model list; this card's picker lists its own. */
   catalogs: CatalogViews
   /** Try again, inside its list after a failed read. */
@@ -77,23 +68,13 @@ export function ProviderCard({
   checking,
   onCheckAgain,
   credential,
-  inUse,
   catalogs,
   onRetry,
 }: Props) {
-  const { form, edited, pendingCredential, ownVersions } = useAgentsPageDraft()
+  const { form, edited, pendingCredential } = useAgentsPageDraft()
   const { setValue } = form
   const settings = form.watch(`providers.${provider}`)
   const pending = pendingCredential(provider, settings.authentication)
-  // Each draft change a save would carry over a credential put in use elsewhere since, the
-  // sign-in method the card isn't showing included: Save sends that change too.
-  const bothPlaces = METHODS.filter((method) =>
-    changedElsewhere(
-      pendingCredential(provider, method),
-      inUse[method],
-      ownVersions(provider, method),
-    ),
-  )
   const noun = credentialNoun(provider, settings.authentication)
   const label = PROVIDER_LABEL[provider]
   const statusId = `${provider}-card-status`
@@ -179,13 +160,6 @@ export function ProviderCard({
                       : `The ${noun} is removed when you save the page. Until then sessions keep using it.`}
                   </p>
                 )}
-                {bothPlaces.map((method) => (
-                  <p key={method}>
-                    {NOUN_TITLE[credentialNoun(provider, method)]} changed in both places: it was
-                    also changed somewhere else, such as another tab, after the change waiting here
-                    was made. Saving the page puts this page’s change in use over that one.
-                  </p>
-                ))}
                 <SignInFacts
                   status={pill.word}
                   savedAt={byKey ? keyStatus.savedAt : status.savedAt}
@@ -232,14 +206,6 @@ export function ProviderCard({
           <FieldProblem
             keys={[`credentials.${provider}.subscription`, `credentials.${provider}.api_key`]}
           />
-          {/* Before the draft's own note, which a narrow card cuts first. */}
-          {bothPlaces.map((method) => (
-            <Note key={method}>
-              {method === settings.authentication
-                ? 'Changed in both places'
-                : `${NOUN_TITLE[credentialNoun(provider, method)]} changed in both places`}
-            </Note>
-          ))}
           {pending?.kind === 'hold' && <Note>New {noun} · unsaved</Note>}
           {pending?.kind === 'remove' && (
             <Note>{noun === 'sign-in' ? 'Signs out on save' : 'Removed on save'}</Note>

@@ -3,12 +3,10 @@ import { validate } from '@invimport/contracts'
 import { agentSettings } from '#/test/agent-settings'
 import {
   changedElsewhere,
-  ownVersions,
-  unreadSaves,
+  editsOnTop,
   pageChanges,
   pageProblems,
   pageValues,
-  rebaseDraft,
   saveRequest,
   withoutCredential,
   type PageValues,
@@ -138,39 +136,33 @@ describe('pageChanges', () => {
   })
 })
 
-describe('rebaseDraft', () => {
-  test('keeps the operator’s edits on newer settings and marks a field both changed', () => {
-    const base = fields({ session_concurrency: 3 })
-    const values = edited(
-      (draft) => {
-        draft.session_concurrency = 5
-        draft.stages.research = { provider: 'claude', model: 'sonnet' }
-        draft.credentials.claude.subscription = { kind: 'hold', hold: HOLD }
-      },
-      { session_concurrency: 3 },
-    )
-    const newer = fields({ session_concurrency: 2, auto_tags_default: false })
-    const rebased = rebaseDraft(values, base, newer)
+describe('editsOnTop', () => {
+  test('an edit made since the save was sent stays; every other field is as read', () => {
+    const sent = edited((draft) => {
+      draft.session_concurrency = 5
+    })
+    const now = structuredClone(sent)
+    now.stages.research = { provider: 'claude', model: 'sonnet' }
+    now.credentials.claude.subscription = { kind: 'hold', hold: HOLD }
+    // The read after a save that can't be proven: it never applied, and 2 was saved elsewhere.
+    const read = fields({ session_concurrency: 2 })
+    const draft = editsOnTop(now, sent, read)
 
-    expect(rebased.both).toEqual(['session_concurrency'])
-    expect(rebased.values.session_concurrency).toBe(5)
-    expect(rebased.values.stages.research).toEqual({ provider: 'claude', model: 'sonnet' })
-    // A field only the other tab changed takes its value.
-    expect(rebased.values.auto_tags_default).toBe(false)
-    expect(rebased.values.credentials.claude.subscription).toEqual({ kind: 'hold', hold: HOLD })
-    expect(pageChanges(rebased.values, newer).map((change) => change.key)).toEqual([
-      'session_concurrency',
+    expect(draft.session_concurrency).toBe(2)
+    expect(draft.credentials.claude.subscription).toEqual({ kind: 'hold', hold: HOLD })
+    expect(pageChanges(draft, read).map((change) => change.key)).toEqual([
       'stage_selections.research',
       'credentials.claude.subscription',
     ])
   })
 
-  test('an untouched draft becomes the newer settings', () => {
-    const newer = fields({ session_concurrency: 2 })
-    const rebased = rebaseDraft(pageValues(fields()), fields(), newer)
+  test('a draft not edited since becomes the saved settings', () => {
+    const sent = edited((draft) => {
+      draft.session_concurrency = 5
+    })
+    const saved = fields({ session_concurrency: 5 })
 
-    expect(rebased.both).toEqual([])
-    expect(pageChanges(rebased.values, newer)).toEqual([])
+    expect(pageChanges(editsOnTop(structuredClone(sent), sent, saved), saved)).toEqual([])
   })
 })
 
@@ -254,68 +246,31 @@ describe('withoutCredential', () => {
   })
 })
 
-describe('a page’s own saves of a credential', () => {
-  const OLD = 'b'.repeat(32)
-  const OTHER = 'c'.repeat(32)
-  const KEY = 'credentials.claude.api_key'
-  const sent = [
-    { key: KEY, saveId: 'first', version: OLD },
-    { key: 'credentials.codex.api_key', saveId: 'first', version: 'd'.repeat(32) },
-    { key: KEY, saveId: 'second', version: null },
-    { key: KEY, saveId: 'third', version: OTHER },
-  ] as const
-
-  test('a status that shows none of them leaves them all unread', () => {
-    expect(unreadSaves(sent, KEY, 'e'.repeat(32))).toEqual(['first', 'second', 'third'])
-  })
-
-  test('a status that shows one leaves only the saves sent after it', () => {
-    expect(unreadSaves(sent, KEY, OLD)).toEqual(['second', 'third'])
-    expect(unreadSaves(sent, KEY, null)).toEqual(['third'])
-    expect(unreadSaves(sent, KEY, OTHER)).toEqual([])
-  })
-
-  test('a draft accounts for its unread saves only while they may have applied', () => {
-    const draft = { kind: 'hold', hold: HOLD, seen: [OLD], unread: ['second', 'third'] } as const
-
-    expect(ownVersions(draft, KEY, sent)).toEqual([null, OTHER])
-    expect(changedElsewhere(draft, null, ownVersions(draft, KEY, sent))).toBe(false)
-    // The second save was refused, and forgotten: nothing in use is then someone else's doing.
-    const left = sent.filter(({ saveId }) => saveId !== 'second')
-    expect(ownVersions(draft, KEY, left)).toEqual([OTHER])
-    expect(changedElsewhere(draft, null, ownVersions(draft, KEY, left))).toBe(true)
-  })
-})
-
 describe('changedElsewhere', () => {
-  const OLD = 'b'.repeat(32)
-  const OTHER = 'c'.repeat(32)
+  const page = {
+    unsettled: false,
+    dirty: true,
+    conflicted: false,
+    baseRevision: '11',
+    readRevision: '12',
+  }
 
-  test('a change is in both places once another version than it was made over is in use', () => {
-    const replace = { kind: 'hold', hold: HOLD, seen: [OLD] } as const
-    expect(changedElsewhere(replace, OLD)).toBe(false)
-    expect(changedElsewhere(replace, OTHER)).toBe(true)
-    expect(changedElsewhere(replace, null)).toBe(true)
-
-    const remove = { kind: 'remove', seen: [OLD] } as const
-    expect(changedElsewhere(remove, OLD)).toBe(false)
-    expect(changedElsewhere(remove, OTHER)).toBe(true)
-    // Removed elsewhere already: the page's own removal changes nothing more.
-    expect(changedElsewhere(remove, null)).toBe(false)
-
-    const added = { kind: 'hold', hold: HOLD, seen: [null] } as const
-    expect(changedElsewhere(added, null)).toBe(false)
-    expect(changedElsewhere(added, OTHER)).toBe(true)
+  test('a later revision under unsaved changes is a change elsewhere', () => {
+    expect(changedElsewhere(page)).toBe(true)
+    // Revisions compare as numbers, not text.
+    expect(changedElsewhere({ ...page, baseRevision: '9', readRevision: '10' })).toBe(true)
+    expect(changedElsewhere({ ...page, readRevision: '11' })).toBe(false)
+    expect(changedElsewhere({ ...page, baseRevision: '12', readRevision: '11' })).toBe(false)
   })
 
-  test('the page’s own doing is not elsewhere: its hold in use, or an unsettled save’s', () => {
-    expect(changedElsewhere({ kind: 'hold', hold: HOLD, seen: [OLD] }, HOLD.hold_id)).toBe(false)
-    expect(changedElsewhere({ kind: 'hold', hold: HOLD, seen: [OLD, OTHER] }, OTHER)).toBe(false)
+  test('a refused save says so before the newer settings are read', () => {
+    expect(changedElsewhere({ ...page, readRevision: '11', conflicted: true })).toBe(true)
   })
 
-  test('nothing is said while the agent VM hasn’t said what is in use, then or now', () => {
-    expect(changedElsewhere({ kind: 'hold', hold: HOLD }, OTHER)).toBe(false)
-    expect(changedElsewhere({ kind: 'hold', hold: HOLD, seen: [OLD] }, undefined)).toBe(false)
-    expect(changedElsewhere(null, OTHER)).toBe(false)
+  test('nothing unsaved has nothing to lose, and an unsettled save may be what moved it', () => {
+    expect(changedElsewhere({ ...page, dirty: false })).toBe(false)
+    expect(changedElsewhere({ ...page, dirty: false, conflicted: true })).toBe(false)
+    expect(changedElsewhere({ ...page, unsettled: true })).toBe(false)
+    expect(changedElsewhere({ ...page, unsettled: true, conflicted: true })).toBe(false)
   })
 })

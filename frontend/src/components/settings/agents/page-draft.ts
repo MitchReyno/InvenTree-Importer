@@ -27,70 +27,26 @@ export type HeldCredential = Pick<
   'hold_id' | 'checked_at' | 'expires_at' | 'model_count'
 >
 
-/**
- * What the draft does to one sign-in method's credential when the page saves. `seen` holds the
- * version in use the agent VM's status showed when the change was made (null for none), and is
- * absent when the agent VM hadn't said. `unread` names this page's saves that status may not
- * have shown yet (`unreadSaves`).
- */
-export type CredentialDraft = ({ kind: 'hold'; hold: HeldCredential } | { kind: 'remove' }) & {
-  seen?: readonly (string | null)[] | undefined
-  unread?: readonly string[] | undefined
-}
-
-/** A version one of this page's saves named for a credential, while that save may have applied. */
-export type SentVersion = { key: CredentialKey; saveId: string; version: string | null }
+/** What the draft does to one sign-in method's credential when the page saves. */
+export type CredentialDraft = { kind: 'hold'; hold: HeldCredential } | { kind: 'remove' }
 
 /**
- * This page's saves of one credential that a status read may not show yet: those sent after the
- * last one whose version the read does show. A save the read has caught up with needs no
- * accounting, so a later change elsewhere to what it left is still told apart.
+ * Whether the settings were saved elsewhere since the draft was opened, so the draft can't be
+ * saved and the page asks for a reload. `conflicted` is a save refused for its revision. Nothing
+ * is reported while a save of this page is unsettled: it may be what moved the revision.
  */
-export function unreadSaves(sent: readonly SentVersion[], key: CredentialKey, read: string | null) {
-  const own = sent.filter((version) => version.key === key)
-  const shown = own.findLastIndex(({ version }) => version === read)
-
-  return own.slice(shown + 1).map(({ saveId }) => saveId)
-}
-
-/**
- * What this page's own saves may have put in use since the status a draft change was made over:
- * the versions of its `unread` saves still in `sent`, which drops a save known not to have applied.
- */
-export function ownVersions(
-  draft: CredentialDraft | null,
-  key: CredentialKey,
-  sent: readonly SentVersion[],
-) {
-  const unread = draft?.unread ?? []
-
-  return sent
-    .filter((version) => version.key === key && unread.includes(version.saveId))
-    .map(({ version }) => version)
-}
-
-/** The version a draft change leaves in use once its save applies: null for none. */
-export function versionAfter(draft: CredentialDraft) {
-  return draft.kind === 'hold' ? draft.hold.hold_id : null
-}
-
-/**
- * Whether what is in use changed elsewhere since a draft change was made, so saving it would
- * overwrite a credential put in use, or put back one removed. `inUse` is what the agent VM last
- * said: undefined while it hasn't. `own` is what this page's own saves may have put in use since
- * (`ownVersions`).
- */
-export function changedElsewhere(
-  draft: CredentialDraft | null,
-  inUse: string | null | undefined,
-  own: readonly (string | null)[] = [],
-) {
-  if (!draft?.seen || inUse === undefined) {
+export function changedElsewhere(page: {
+  unsettled: boolean
+  dirty: boolean
+  conflicted: boolean
+  baseRevision: string
+  readRevision: string
+}) {
+  if (page.unsettled || !page.dirty) {
     return false
   }
 
-  // Its own hold in use is this page's save, applied before its answer was read.
-  return inUse !== versionAfter(draft) && !draft.seen.includes(inUse) && !own.includes(inUse)
+  return page.conflicted || BigInt(page.readRevision) > BigInt(page.baseRevision)
 }
 
 export type CredentialKey = `credentials.${AgentProviderId}.${AgentCredentialMethod}`
@@ -395,17 +351,6 @@ export function changesSince(values: PageValues, sent: PageValues): ChangeKey[] 
   return keys
 }
 
-/** Each credential change the draft holds, which its next save carries. */
-export function credentialDrafts(values: PageValues) {
-  return PROVIDERS.flatMap((provider) =>
-    METHODS.flatMap((method) => {
-      const draft = values.credentials[provider][method]
-
-      return draft ? [{ key: credentialKey(provider, method), draft }] : []
-    }),
-  )
-}
-
 /** The credentials the draft holds, which a discard or an abandoned page must release. */
 export function heldCredentials(values: PageValues) {
   const held: { provider: AgentProviderId; method: AgentCredentialMethod; hold: HeldCredential }[] =
@@ -423,26 +368,17 @@ export function heldCredentials(values: PageValues) {
 }
 
 /**
- * The draft moved onto newer settings: every field the operator changed since `base` keeps their
- * value, every other field takes the newer one, and credential changes stay. A field set back to
- * its `base` value after a save carried it as `sent` is the operator's change too. `both` names
- * the fields changed in both places.
+ * The draft after its own save `sent`, over the settings read as `saved`: every field edited
+ * since it was sent keeps that edit, every other field takes the read value, and credential
+ * changes stay. The read is not always what was sent: a save that can't be proven may not have
+ * applied.
  */
-export function rebaseDraft(
-  values: PageValues,
-  base: SettingsFields,
-  newer: SettingsFields,
-  sent: SettingsFields = base,
-) {
+export function editsOnTop(values: PageValues, sent: PageValues, saved: SettingsFields) {
   const draft = draftFields(values)
-  // TODO(#964): a value the operator chose that equals `base` and `sent` is not kept as theirs.
-  const edited = FIELD_KEYS.filter(
-    (key) => !sameField(draft, base, key) || !sameField(draft, sent, key),
-  )
-  const rebased = pageValues(withFields(newer, draft, edited))
-  const both = edited.filter((key) => !sameField(base, newer, key))
+  const carried = draftFields(sent)
+  const edited = FIELD_KEYS.filter((key) => !sameField(draft, carried, key))
 
-  return { values: { ...rebased, credentials: values.credentials }, both }
+  return { ...pageValues(withFields(saved, draft, edited)), credentials: values.credentials }
 }
 
 /** The draft without one held credential, as Save the rest sends it. */

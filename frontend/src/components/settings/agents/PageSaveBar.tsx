@@ -1,10 +1,10 @@
 import type { ReactNode } from 'react'
 import styled from 'styled-components'
 import type { AgentCredentialMethod, AgentProviderId } from '@invimport/contracts'
-import { Button, EventTime, StickyFooter } from '#/components/ui'
+import { Button, StickyFooter } from '#/components/ui'
 import { useAgentsPageDraft } from '#/context'
 import { color, space } from '#/theme/generated/tokens'
-import { changeMark, problemAnchorId } from './FieldMark'
+import { problemAnchorId } from './FieldMark'
 import { credentialNoun, type CredentialKey } from './page-draft'
 import { PROVIDER_LABEL } from './provider-form'
 
@@ -30,7 +30,7 @@ function heldName(key: CredentialKey) {
  */
 export function PageSaveBar() {
   const page = useAgentsPageDraft()
-  const { changes, problems, both, status, busy } = page
+  const { changes, problems, status, busy } = page
   // A refused page whose problems have all been fixed reads as an ordinary draft again.
   const refused = status.kind === 'invalid' && problems.length > 0
   const settled = status.kind === 'idle' || (status.kind === 'invalid' && !refused)
@@ -44,14 +44,7 @@ export function PageSaveBar() {
     </Button>
   )
   const save = (
-    <Button
-      variant="primary"
-      disabled={busy}
-      // After a conflict, the cards mark a credential changed elsewhere only once this read lands.
-      disabledReason={page.readingInUse ? 'Reading which credentials are in use.' : undefined}
-      reasonDisplay="quiet"
-      onClick={page.save}
-    >
+    <Button variant="primary" disabled={busy} onClick={page.save}>
       Save changes
     </Button>
   )
@@ -59,7 +52,38 @@ export function PageSaveBar() {
   let actions: ReactNode
   let urgent = true
   const firstProblem = problems[0]
-  const firstBoth = both[0]
+
+  if (page.changedElsewhere) {
+    return (
+      <StickyFooter
+        label="Unsaved changes"
+        summary={
+          <Summary role="alert">
+            <b>These settings were changed in another tab or window</b>
+            <Detail>
+              Reload to continue. Your {counted(changes.length, 'edit stays', 'edits stay')} on
+              screen until you do, so you can copy {changes.length === 1 ? 'it' : 'them'}. Reload
+              discards {changes.length === 1 ? 'it' : 'them'} and releases any checked credential.
+            </Detail>
+          </Summary>
+        }
+        primary={
+          <Actions>
+            <Button
+              variant="primary"
+              disabledReason="These settings were changed in another tab or window."
+              reasonDisplay="quiet"
+            >
+              Save changes
+            </Button>
+            <Button variant="primary" disabled={busy} onClick={page.reload}>
+              Reload
+            </Button>
+          </Actions>
+        }
+      />
+    )
+  }
 
   switch (status.kind) {
     case 'saving':
@@ -130,27 +154,6 @@ export function PageSaveBar() {
         <Button variant="primary" onClick={page.reload}>
           Reload
         </Button>
-      )
-      break
-    case 'conflict':
-      summary = (
-        <>
-          <b>
-            Agent settings changed elsewhere at <EventTime at={status.at.toISOString()} />
-          </b>
-          <Detail>
-            Your {counted(changes.length, 'edit is', 'edits are')} kept on top of them.
-            {both.length > 0 &&
-              ` ${counted(both.length, 'field you changed was', 'fields you changed were')} also changed there, and marked. Check, then save.`}
-          </Detail>
-        </>
-      )
-      actions = (
-        <>
-          {firstBoth && <Button onClick={() => show(changeMark(firstBoth))}>Show it</Button>}
-          {discard}
-          {save}
-        </>
       )
       break
     case 'expired':

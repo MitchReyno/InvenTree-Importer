@@ -808,10 +808,9 @@ describe('a credential a dialog checks waits in the page’s draft', () => {
     expect(savedCredentials(api)).toEqual({ codex: { api_key: { hold_id: holdId(2) } } })
   })
 
-  test('a key replaced by another tab’s save is marked as changed in both places after the conflict', async () => {
+  test('a save refused for its revision keeps the checked key until Reload, which releases it once', async () => {
     const api = client()
-    const inUse = versionsInUse('saved')
-    api.providerStatus.mockResolvedValue(providerStatus({ credentials: inUse }))
+    api.providerStatus.mockResolvedValue(providerStatus({ credentials: versionsInUse('saved') }))
     await renderAgents(api)
     fireEvent.click(
       within(screen.getByRole('group', { name: 'Claude' })).getByRole('button', {
@@ -822,92 +821,27 @@ describe('a credential a dialog checks waits in the page’s draft', () => {
     checks.push(held(1))
     fireEvent.click(await row.findByRole('button', { name: 'Replace API key…' }))
     await useKey(API_KEY)
-    expect(row.queryByText('Changed in both places')).not.toBeInTheDocument()
 
-    // Another tab saved a key of its own: the settings moved on, and another version is in use.
-    const replaced = {
-      ...inUse,
-      claude: { ...inUse.claude, api_key: { ...inUse.claude.api_key, version_id: holdId(8) } },
-    }
-    api.providerStatus.mockResolvedValue(providerStatus({ credentials: replaced }))
     api.settings.mockResolvedValue({ ...bothOn, revision: '8' })
     api.saveSettings.mockRejectedValueOnce(new IntakeRequestError(412, 'revision_conflict'))
-    const readsBefore = api.providerStatus.mock.calls.length
     await saved(() => expect(api.saveSettings).toHaveBeenCalledTimes(1))
 
-    const conflict = await row.findByText('Changed in both places')
-    expect(conflict).toBeVisible()
-    // The held key stays in the draft, and the status was read once more, not afresh.
-    const unsaved = row.getByText('New key · unsaved')
-    expect(unsaved).toBeVisible()
-    expect(refreshes(api).slice(readsBefore)).toEqual([false])
+    expect(
+      await saveBar().findByText('These settings were changed in another tab or window'),
+    ).toBeVisible()
+    // The held key stays in the draft: nothing is released, and nothing is sent again.
+    expect(row.getByText('New key · unsaved')).toBeVisible()
     expect(sentCalls(send).map(({ path }) => path)).toEqual([HOLDS])
-    // A narrow card cuts its notes from the end, so the conflict comes first, and the help
-    // says it in full.
-    expect(conflict.compareDocumentPosition(unsaved)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
-    expect(signInHelp('Claude').getByText(/^Key changed in both places:/)).toBeVisible()
-  })
 
-  test('a change to the sign-in method the card isn’t showing is marked too, by name', async () => {
-    const api = client()
-    const inUse = versionsInUse('saved')
-    api.providerStatus.mockResolvedValue(providerStatus({ credentials: inUse }))
-    await renderAgents(api)
-    await waitFor(() => expectCard('Claude', 'Token saved'))
-    const card = within(screen.getByRole('group', { name: 'Claude' }))
-    const row = credentialRow('Claude')
-    fireEvent.click(row.getByRole('button', { name: 'Subscription token…' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Remove token' }))
-    // The removal stays in the draft, and Save would send it, with the card on the other method.
-    fireEvent.click(card.getByRole('button', { name: 'API key' }))
-    expect(row.queryByText(/changed in both places/i)).not.toBeInTheDocument()
-
-    // Another tab saved a token of its own.
-    const replaced = { ...inUse, claude: { ...inUse.claude, subscription: holdId(8) } }
-    api.providerStatus.mockResolvedValue(providerStatus({ credentials: replaced }))
-    api.settings.mockResolvedValue({ ...bothOn, revision: '8' })
-    api.saveSettings.mockRejectedValueOnce(new IntakeRequestError(412, 'revision_conflict'))
-    await saved(() => expect(api.saveSettings).toHaveBeenCalledTimes(1))
-
-    expect(await row.findByText('Token changed in both places')).toBeVisible()
-    expect(row.queryByText('Changed in both places')).not.toBeInTheDocument()
-  })
-
-  test('a removal a refused save carried doesn’t hide a later removal in another tab', async () => {
-    const api = client()
-    const inUse = versionsInUse('saved')
-    api.providerStatus.mockResolvedValue(providerStatus({ credentials: inUse }))
-    await renderAgents(api)
-    await waitFor(() => expectCard('Claude', 'Token saved'))
-    const card = within(screen.getByRole('group', { name: 'Claude' }))
-    const row = credentialRow('Claude')
-    fireEvent.click(row.getByRole('button', { name: 'Subscription token…' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Remove token' }))
-    fireEvent.click(card.getByRole('button', { name: 'API key' }))
-    // Another tab changed a setting, so the save carrying the removal is refused.
-    api.settings.mockResolvedValue({ ...bothOn, revision: '8' })
-    api.saveSettings.mockRejectedValueOnce(new IntakeRequestError(412, 'revision_conflict'))
-    await saved(() => expect(api.saveSettings).toHaveBeenCalledTimes(1))
-
-    // The removal is replaced by a new token, checked while the old one is still in use.
-    fireEvent.click(card.getByRole('button', { name: 'Subscription' }))
-    checks.push(held(1, { authentication: 'subscription' }))
-    fireEvent.click(await row.findByRole('button', { name: 'Add subscription token…' }))
-    fireEvent.change(screen.getByLabelText('Subscription token'), {
-      target: { value: `sk-ant-oat01-${'c'.repeat(24)}` },
-    })
-    fireEvent.click(screen.getByRole('button', { name: 'Check token' }))
-    fireEvent.click(await screen.findByRole('button', { name: 'Use this token' }))
-    expect(row.queryByText('Changed in both places')).not.toBeInTheDocument()
-
-    // Another tab then removes the old token.
-    const removed = { ...inUse, claude: { ...inUse.claude, subscription: null } }
-    api.providerStatus.mockResolvedValue(providerStatus({ credentials: removed }))
-    api.settings.mockResolvedValue({ ...bothOn, revision: '9' })
-    api.saveSettings.mockRejectedValueOnce(new IntakeRequestError(412, 'revision_conflict'))
-    await saved(() => expect(api.saveSettings).toHaveBeenCalledTimes(2))
-
-    expect(await row.findByText('Changed in both places')).toBeVisible()
+    fireEvent.click(saveBar().getByRole('button', { name: 'Reload' }))
+    await waitFor(() =>
+      expect(sentCalls(send).map(({ path, body }) => [path, body?.hold_id])).toEqual([
+        [HOLDS, undefined],
+        [RELEASE, holdId(1)],
+      ]),
+    )
+    expect(screen.queryByText('New key · unsaved')).not.toBeInTheDocument()
+    expect(api.saveSettings).toHaveBeenCalledTimes(1)
   })
 
   test('Remove in the token dialog is a draft change, which Save refuses while the provider is on', async () => {
@@ -1145,68 +1079,6 @@ describe('a credential a dialog checks waits in the page’s draft', () => {
     expect(await screen.findByLabelText('Subscription token')).toBeVisible()
   })
 
-  test('a first token drafted over none on record is marked once another tab’s token is in use', async () => {
-    const api = client()
-    // A fresh profile: the server's records name no subscription version for Claude at all.
-    const none = { state: 'unknown', version_id: null, saved_at: null, checked_at: null } as const
-    const fresh = { claude: { api_key: none }, codex: { api_key: none } }
-    const noToken = {
-      state: 'not_saved',
-      checked_at: CHECKED_AT,
-      last_sign_in_failure: null,
-    } as const
-    api.providerStatus.mockResolvedValue(providerStatus({ claude: noToken, credentials: fresh }))
-    await renderAgents(api)
-    const row = credentialRow('Claude')
-    await waitFor(() => expectCard('Claude', 'No token'))
-    checks.push(held(1, { authentication: 'subscription' }))
-    fireEvent.click(row.getByRole('button', { name: 'Add subscription token…' }))
-    fireEvent.change(screen.getByLabelText('Subscription token'), {
-      target: { value: `sk-ant-oat01-${'c'.repeat(24)}` },
-    })
-    fireEvent.click(screen.getByRole('button', { name: 'Check token' }))
-    fireEvent.click(await screen.findByRole('button', { name: 'Use this token' }))
-    expect(row.queryByText('Changed in both places')).not.toBeInTheDocument()
-
-    // Another tab saved a token of its own.
-    const theirs = { ...fresh, claude: { ...fresh.claude, subscription: holdId(8) } }
-    api.providerStatus.mockResolvedValue(providerStatus({ credentials: theirs }))
-    api.settings.mockResolvedValue({ ...bothOn, revision: '8' })
-    api.saveSettings.mockRejectedValueOnce(new IntakeRequestError(412, 'revision_conflict'))
-    await saved(() => expect(api.saveSettings).toHaveBeenCalledTimes(1))
-
-    expect(await row.findByText('Changed in both places')).toBeVisible()
-  })
-
-  test('a token in place but not yet on record gives a replacement no baseline, so its first record is not a change', async () => {
-    const api = client()
-    // An imported token: the status says one is saved, and the records don't name it yet.
-    const none = { state: 'unknown', version_id: null, saved_at: null, checked_at: null } as const
-    const unrecorded = { claude: { api_key: none }, codex: { api_key: none } }
-    api.providerStatus.mockResolvedValue(providerStatus({ credentials: unrecorded }))
-    await renderAgents(api)
-    const row = credentialRow('Claude')
-    await waitFor(() => expectCard('Claude', 'Token saved'))
-    checks.push(held(1, { authentication: 'subscription' }))
-    fireEvent.click(row.getByRole('button', { name: 'Subscription token…' }))
-    fireEvent.change(screen.getByLabelText('Subscription token'), {
-      target: { value: `sk-ant-oat01-${'c'.repeat(24)}` },
-    })
-    fireEvent.click(screen.getByRole('button', { name: 'Check token' }))
-    fireEvent.click(await screen.findByRole('button', { name: 'Use this token' }))
-
-    // Another tab saved a setting; the read after the conflict is the first to name the token.
-    const recorded = { ...unrecorded, claude: { ...unrecorded.claude, subscription: holdId(8) } }
-    api.providerStatus.mockResolvedValue(providerStatus({ credentials: recorded }))
-    api.settings.mockResolvedValue({ ...bothOn, revision: '8' })
-    api.saveSettings.mockRejectedValueOnce(new IntakeRequestError(412, 'revision_conflict'))
-    await saved(() => expect(api.saveSettings).toHaveBeenCalledTimes(1))
-    const save = screen.getByRole('button', { name: 'Save changes' })
-    await waitFor(() => expect(save).not.toHaveAccessibleDescription())
-
-    expect(row.queryByText('Changed in both places')).not.toBeInTheDocument()
-  })
-
   test('a key whose save is confirmed, though its read failed, is no longer marked unsaved on the card', async () => {
     const api = client()
     api.providerStatus.mockResolvedValue(providerStatus({ credentials: versionsInUse('refused') }))
@@ -1357,45 +1229,6 @@ describe('a credential a dialog checks waits in the page’s draft', () => {
         [RELEASE, holdId(1)],
       ]),
     )
-  })
-
-  test('after a conflict, Save waits for the read of which credentials are in use', async () => {
-    const api = client()
-    const inUse = versionsInUse('saved')
-    api.providerStatus.mockResolvedValue(providerStatus({ credentials: inUse }))
-    await renderAgents(api)
-    fireEvent.click(
-      within(screen.getByRole('group', { name: 'Claude' })).getByRole('button', {
-        name: 'API key',
-      }),
-    )
-    const row = credentialRow('Claude')
-    checks.push(held(1))
-    fireEvent.click(await row.findByRole('button', { name: 'Replace API key…' }))
-    await useKey(API_KEY)
-
-    // Another tab saved a key of its own; the read that would show it is still out.
-    const replaced = {
-      ...inUse,
-      claude: { ...inUse.claude, api_key: { ...inUse.claude.api_key, version_id: holdId(8) } },
-    }
-    const statusRead = deferred<ProviderStatusDto>()
-    api.providerStatus.mockReturnValue(statusRead.promise)
-    api.settings.mockResolvedValue({ ...bothOn, revision: '8' })
-    api.saveSettings.mockRejectedValueOnce(new IntakeRequestError(412, 'revision_conflict'))
-    await saved(() => expect(api.saveSettings).toHaveBeenCalledTimes(1))
-    const save = await saveBar().findByRole('button', { name: 'Save changes' })
-    await waitFor(() =>
-      expect(save).toHaveAccessibleDescription('Reading which credentials are in use.'),
-    )
-    fireEvent.click(save)
-    expect(api.saveSettings).toHaveBeenCalledTimes(1)
-
-    await act(async () => statusRead.resolve(providerStatus({ credentials: replaced })))
-    expect(await row.findByText('Changed in both places')).toBeVisible()
-    await waitFor(() => expect(save).not.toHaveAttribute('aria-disabled', 'true'))
-    fireEvent.click(save)
-    await waitFor(() => expect(api.saveSettings).toHaveBeenCalledTimes(2))
   })
 
   test('after a save that replaces a refused key, the card says Checking, not the old refusal', async () => {
@@ -1677,7 +1510,10 @@ test('picking a model holds the navigation guard until its save confirms', async
   await saved(() => expect(dirty).toHaveBeenLastCalledWith(false, undefined))
 })
 
-test('a refresh never mixes into a draft, which is sent under the revision it was made over', async () => {
+const MESSAGE = 'These settings were changed in another tab or window'
+
+/** A page with one unsaved edit, told of settings another tab saved with Claude off. */
+async function draftUnderNewerSettings() {
   const api = client()
   api.settings.mockResolvedValueOnce(bothOn).mockResolvedValue({
     ...bothOn,
@@ -1689,24 +1525,53 @@ test('a refresh never mixes into a draft, which is sent under the revision it wa
     default_provider: 'codex',
     stage_selections: {},
   })
-  api.saveSettings.mockRejectedValue(new IntakeRequestError(412, 'revision_conflict'))
   await renderAgents(api)
-  const claude = within(screen.getByRole('group', { name: 'Claude' }))
-  const codex = within(screen.getByRole('group', { name: 'Codex' }))
-  pick(codex.getByRole('combobox', { name: 'Default model' }), 'GPT-6-Luna gpt-6-luna')
+  pick(
+    within(screen.getByRole('group', { name: 'Codex' })).getByRole('combobox', {
+      name: 'Default model',
+    }),
+    'GPT-6-Luna gpt-6-luna',
+  )
   fireEvent.click(screen.getByRole('button', { name: 'Read settings again' }))
   await waitFor(() => expect(api.settings).toHaveBeenCalledTimes(2))
-  await new Promise((done) => setTimeout(done, 20))
-  expect(claude.getByRole('switch', { name: 'On' })).toBeChecked()
-  await saved(() =>
-    expect(api.saveSettings).toHaveBeenCalledWith(
-      expect.objectContaining({ expected_revision: '7' }),
-    ),
-  )
-  // The edit now sits on the newer settings.
-  expect(await screen.findByText(/Agent settings changed elsewhere at/)).toBeVisible()
-  expect(claude.getByRole('switch', { name: 'On' })).not.toBeChecked()
+  expect(await screen.findByText(MESSAGE)).toBeVisible()
+
+  return api
+}
+
+function pageBar() {
+  return within(screen.getByRole('region', { name: 'Unsaved changes' }))
+}
+
+function claudeSwitch() {
+  return within(screen.getByRole('group', { name: 'Claude' })).getByRole('switch', { name: 'On' })
+}
+
+test('a newer read under unsaved changes asks for a reload, and nothing is saved over it', async () => {
+  const api = await draftUnderNewerSettings()
+  const codex = within(screen.getByRole('group', { name: 'Codex' }))
+  // The draft stays on screen as it was.
+  expect(claudeSwitch()).toBeChecked()
   expect(codex.getByText('GPT-6-Luna')).toBeVisible()
+  const save = pageBar().getByRole('button', { name: 'Save changes' })
+  expect(save).toHaveAccessibleDescription(`${MESSAGE}.`)
+  fireEvent.click(save)
+  expect(api.saveSettings).not.toHaveBeenCalled()
+
+  fireEvent.click(pageBar().getByRole('button', { name: 'Reload' }))
+  await waitFor(() => expect(claudeSwitch()).not.toBeChecked())
+  expect(screen.queryByText(MESSAGE)).not.toBeInTheDocument()
+  expect(codex.queryByText('GPT-6-Luna')).not.toBeInTheDocument()
+  expect(api.saveSettings).not.toHaveBeenCalled()
+})
+
+test('leaving and returning while the message shows opens the form on the newer settings', async () => {
+  await draftUnderNewerSettings()
+  fireEvent.click(screen.getByRole('button', { name: 'Leave Agents' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Return to Agents' }))
+
+  await waitFor(() => expect(claudeSwitch()).not.toBeChecked())
+  expect(screen.queryByText(MESSAGE)).not.toBeInTheDocument()
 })
 
 test('an untouched page follows a newer read', async () => {

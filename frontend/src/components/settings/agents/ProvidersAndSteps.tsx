@@ -67,7 +67,6 @@ export function ProvidersAndSteps({
                 void catalog.refresh(provider)
               }}
               credential={credentials[provider]}
-              inUse={status.inPlace[provider].version}
               catalogs={catalogs}
               onRetry={(listed) => void catalog.refresh(listed)}
             />

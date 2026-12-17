@@ -71,8 +71,6 @@ export type VersionInUse = string | null | undefined
 export type CredentialsInPlace = {
   subscription: boolean | undefined
   api_key: boolean | undefined
-  /** The server answered with its record of the credentials in use, which may name none. */
-  recorded: boolean
   /** A save changed the provider's credential and its fresh read is still out: the rest is old. */
   reading: boolean
   version: { subscription: VersionInUse; api_key: VersionInUse }
@@ -570,7 +568,6 @@ export function useProviderStatus(client: StatusSource) {
       return {
         subscription: undefined,
         api_key: undefined,
-        recorded: false,
         reading,
         version: { subscription: undefined, api_key: undefined },
       }
@@ -584,7 +581,6 @@ export function useProviderStatus(client: StatusSource) {
     return {
       subscription,
       api_key: inUse ? inUse.api_key.version_id !== null : undefined,
-      recorded: inUse !== undefined,
       reading,
       version: { subscription: inUse?.subscription, api_key: inUse?.api_key.version_id },
     }
@@ -620,8 +616,6 @@ export function useProviderStatus(client: StatusSource) {
     checkAgain,
     signInChanged,
     credentialsSaved,
-    /** Reads the status again, as its polling would, without marking anything as changed. */
-    reread: () => query.refetch(),
   }
 }
 
