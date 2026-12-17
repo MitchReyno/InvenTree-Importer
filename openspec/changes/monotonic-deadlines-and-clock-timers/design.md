@@ -66,7 +66,7 @@ Every in-process deadline/budget moves from `clock.epochMs()` to `clock.now()`, 
 ### D3: Add a dedicated local ESLint rule `clock/no-direct-timers` with an independently owned `timer-legacy-shrinks.cjs`
 
 - **Choice:**
-  - Add `legacyTimers` (initially the **58** files with ESLint-reported timer calls), `realTimeTimers` (`{ file, timers, reason }`) and `socketTimeouts` (`{ file, calls, reason }` for the 9 member `.setTimeout` calls across 4 files) to `intake-server/clock-rule.json`.
+  - Add `legacyTimers` (initially the **60** files with ESLint-reported timer calls on `main` after BI-063; 58 at the pre-rebase plan snapshot `42f72d969`), `realTimeTimers` (`{ file, timers, reason }`) and `socketTimeouts` (`{ file, calls, reason }` for the 9 member `.setTimeout` calls across 4 files) to `intake-server/clock-rule.json`.
   - Add a small local ESLint plugin rule `clock/no-direct-timers` in `tooling/eslint/clock.mjs` applied to all non-test files under `intake-server/src` except `src/time/clock.ts` and `legacyTimers`, reporting:
     - global `setTimeout` / `setInterval` references or calls,
     - `globalThis.setTimeout`, `globalThis.setInterval` and `AbortSignal.timeout`,
@@ -81,7 +81,7 @@ Every in-process deadline/budget moves from `clock.epochMs()` to `clock.now()`, 
 - **Rejected alternatives:**
   - Sharing `no-restricted-properties` / `no-restricted-imports` with BI-055 — a disable comment for a read exception on a line would also suppress `AbortSignal.timeout` on that line (and vice versa), and flat config replaces shared rule options across blocks.
   - Sharing `tooling/clock/legacy-shrinks.cjs` with BI-055 — BI-055 task 11.2 deletes that script and its workflow step.
-- **Accepted trade-off:** Adds a ~40-line local ESLint rule inside `tooling/eslint/clock.mjs` and temporarily carries two shrinking lists (`legacy` and `legacyTimers`) in `clock-rule.json` until BI-055 PR-F merges.
+- **Accepted trade-off:** Adds a local ESLint rule inside `tooling/eslint/clock.mjs` (backed by shared `tooling/clock/ast-helpers.cjs`) and carries `legacyTimers` in `clock-rule.json` until PR-G removes it (BI-055 PR-F already removed `legacy`).
 
 ### D4: Speed up slow timer-bound tests with `manualClock`, barriers, and a test-only `registerHooks` preload
 
