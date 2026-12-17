@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { mkdtemp, realpath, rm } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -134,20 +133,20 @@ describe('session-evidence-citations', () => {
             relies_on: { fields: ['quantity'], sources: [cited] },
           },
         })
-        assert.equal((await tools.propose(token, proposal())).result.ok, false)
+        assert.strictEqual((await tools.propose(token, proposal())).result.ok, false)
         const fetched = await tools.fetch_evidence(token, args)
         validate('SessionToolResult', fetched.result)
-        assert.equal(fetched.images?.length, 1)
+        assert.strictEqual(fetched.images?.length, 1)
         assert.ok(fetched.result.ok)
         if (!fetched.result.ok) {
           throw new Error('expected fetched evidence')
         }
         assert.deepEqual(fetched.result.source, source)
-        assert.notEqual(source.sha256, sha256Hex(preview))
+        assert.notStrictEqual(source.sha256, sha256Hex(preview))
         if (mode === 'original') {
           assert.deepEqual(Buffer.from(fetched.images![0]!.base64, 'base64'), original)
-          assert.equal(fetched.result.delivered?.scale, 1)
-          assert.equal(fetched.result.delivered?.sha256, sha256Hex(original))
+          assert.strictEqual(fetched.result.delivered?.scale, 1)
+          assert.strictEqual(fetched.result.delivered?.sha256, sha256Hex(original))
           const releases = new TurnEvidenceReleases()
           const { releaseId } = releases.prepare(
             1,
@@ -171,7 +170,7 @@ describe('session-evidence-citations', () => {
                   : { attemptId: session.attempt, page: release.page },
               ),
             )
-          assert.equal((await tools.propose(token, proposal())).result.ok, false)
+          assert.strictEqual((await tools.propose(token, proposal())).result.ok, false)
           confirm()
           confirm()
           assert.throws(
@@ -187,12 +186,12 @@ describe('session-evidence-citations', () => {
           [wrong.result.ok, !wrong.result.ok && wrong.result.error],
           [false, 'source_not_delivered'],
         )
-        assert.equal((await tools.propose(token, proposal())).result.ok, true)
+        assert.strictEqual((await tools.propose(token, proposal())).result.ok, true)
         const restarted = sessionTools({ ...context, deliveredMedia: new Map() })
-        assert.equal((await restarted.propose(token, proposal())).result.ok, false)
+        assert.strictEqual((await restarted.propose(token, proposal())).result.ok, false)
         context.imageBudget.set(sha256Hex(Buffer.from(token)), SESSION_IMAGE_BUDGET_BYTES)
         const exhausted = await restarted.fetch_evidence(token, args)
-        assert.equal(exhausted.images, undefined)
+        assert.strictEqual(exhausted.images, undefined)
         assert.ok(exhausted.result.ok && exhausted.result.source === undefined)
         const fileBudget = new Map([[sha256Hex(Buffer.from(token)), SESSION_IMAGE_BUDGET_BYTES]])
         const filed = sessionTools({
@@ -210,10 +209,16 @@ describe('session-evidence-citations', () => {
           "SELECT count(*)::int AS views FROM agent_session_outbox WHERE session_id=$1 AND kind='photo_view'",
           [session.attempt],
         )
-        assert.equal(deliveredAnyway.images?.length, 1)
-        assert.equal(deliveredAnyway.result.ok && deliveredAnyway.result.source !== undefined, true)
-        assert.equal(fileBudget.get(sha256Hex(Buffer.from(token))), SESSION_IMAGE_BUDGET_BYTES)
-        assert.equal(viewsAfter.rows[0]!.views, viewsBefore.rows[0]!.views + 1)
+        assert.strictEqual(deliveredAnyway.images?.length, 1)
+        assert.strictEqual(
+          deliveredAnyway.result.ok && deliveredAnyway.result.source !== undefined,
+          true,
+        )
+        assert.strictEqual(
+          fileBudget.get(sha256Hex(Buffer.from(token))),
+          SESSION_IMAGE_BUDGET_BYTES,
+        )
+        assert.strictEqual(viewsAfter.rows[0]!.views, viewsBefore.rows[0]!.views + 1)
         const unsetBudget = new Map([[sha256Hex(Buffer.from(token)), SESSION_IMAGE_BUDGET_BYTES]])
         const unset = sessionTools({
           ...context,
@@ -222,8 +227,11 @@ describe('session-evidence-citations', () => {
           deliveredMedia: new Map(),
         })
         const byDefault = await unset.fetch_evidence(token, args)
-        assert.equal(byDefault.images?.length, 1)
-        assert.equal(unsetBudget.get(sha256Hex(Buffer.from(token))), SESSION_IMAGE_BUDGET_BYTES)
+        assert.strictEqual(byDefault.images?.length, 1)
+        assert.strictEqual(
+          unsetBudget.get(sha256Hex(Buffer.from(token))),
+          SESSION_IMAGE_BUDGET_BYTES,
+        )
         context.imageBudget.clear()
         const cropped = await restarted.fetch_evidence(token, {
           ...args,
@@ -241,12 +249,15 @@ describe('session-evidence-citations', () => {
         if (cropped.result.ok) {
           assert.deepEqual(cropped.result.source, source)
         }
-        assert.equal(cropped.images?.length, 1)
-        assert.equal((await restarted.propose(token, proposal())).result.ok, mode !== 'original')
+        assert.strictEqual(cropped.images?.length, 1)
+        assert.strictEqual(
+          (await restarted.propose(token, proposal())).result.ok,
+          mode !== 'original',
+        )
         if (mode === 'original')
           assert.notDeepEqual(Buffer.from(cropped.images![0]!.base64, 'base64'), original)
         const read = await fixture.http(`/batches/${capture.batch.id}/processing`)
-        assert.equal(read.status, 200, 'a delivered citation keeps Processing readable')
+        assert.strictEqual(read.status, 200, 'a delivered citation keeps Processing readable')
         if (mode === 'notice') {
           const emptyStore = await BlobStore.initialize(
             join(root, 'empty-blobs'),
@@ -259,8 +270,8 @@ describe('session-evidence-citations', () => {
             deliveredMedia: new Map(),
           }
           const missing = sessionTools(missingContext)
-          await assert.rejects(missing.fetch_evidence(token, args))
-          assert.equal(missingContext.deliveredMedia.size, 0)
+          await expect(missing.fetch_evidence(token, args)).rejects.toThrow()
+          assert.strictEqual(missingContext.deliveredMedia.size, 0)
           const foreign = await fixture.seedCapture()
           const foreignPhoto = await seedPhoto(
             fixture,
@@ -283,14 +294,17 @@ describe('session-evidence-citations', () => {
             evidence_id: foreignPhoto.evidence,
             version_id: foreignPhoto.version,
           })
-          assert.equal(foreignResult.result.ok, false)
-          assert.equal(context.deliveredMedia.get(session.job)?.has(foreignPhoto.version), false)
+          assert.strictEqual(foreignResult.result.ok, false)
+          assert.strictEqual(
+            context.deliveredMedia.get(session.job)?.has(foreignPhoto.version),
+            false,
+          )
         }
         const outside = await tools.fetch_evidence(token, {
           evidence_id: randomUUID(),
           version_id: photo.version,
         })
-        assert.equal(outside.result.ok, false)
+        assert.strictEqual(outside.result.ok, false)
         if (mode === 'notice') {
           const read = store.read.bind(store)
           store.read = async (sha: string) => {
@@ -302,9 +316,9 @@ describe('session-evidence-citations', () => {
           }
           const revokedContext = { ...context, imageBudget: new Map(), deliveredMedia: new Map() }
           const revoked = await sessionTools(revokedContext).fetch_evidence(token, args)
-          assert.equal(revoked.result.ok, false)
-          assert.equal(revoked.images, undefined)
-          assert.equal(revokedContext.deliveredMedia.size, 0)
+          assert.strictEqual(revoked.result.ok, false)
+          assert.strictEqual(revoked.images, undefined)
+          assert.strictEqual(revokedContext.deliveredMedia.size, 0)
         }
       } finally {
         await fixture.dispose()

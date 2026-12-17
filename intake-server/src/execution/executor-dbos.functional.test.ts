@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import { fork, execFile, type ChildProcess } from 'node:child_process'
 import { once } from 'node:events'
 import { fileURLToPath } from 'node:url'
@@ -49,26 +48,25 @@ describe('executor-dbos', () => {
           systemDatabasePoolSize: 2,
         })
         const run = await f.reserve()
-        assert.equal(await deliverStockCommand(f.db.pool, scheduler, run.commandId), 'acked')
-        assert.equal(await deliverStockCommand(f.db.pool, scheduler, run.commandId), 'acked')
+        assert.strictEqual(await deliverStockCommand(f.db.pool, scheduler, run.commandId), 'acked')
+        assert.strictEqual(await deliverStockCommand(f.db.pool, scheduler, run.commandId), 'acked')
         const command = (
           await f.db.pool.query('SELECT * FROM command WHERE id=$1', [run.commandId])
         ).rows[0]
         assert.deepEqual((await scheduler.getWorkflow(command.workflow_id))?.input, [
           strictJson(command.payload_bytes.toString('utf8')),
         ])
-        assert.equal((await f.fake.records()).length, 0)
-        assert.equal(
+        assert.strictEqual((await f.fake.records()).length, 0)
+        assert.strictEqual(
           (await f.db.pool.query('SELECT count(*) FROM executor_intent')).rows[0].count,
           '0',
         )
-        await assert.rejects(
-          deliverStockCommand(f.db.pool, scheduler, randomUUID()),
+        await expect(deliverStockCommand(f.db.pool, scheduler, randomUUID())).rejects.toThrow(
           /stock_command_authority_missing/,
         )
         // A genuine command and scheduler identity with a changed payload may not be adopted.
         await transaction(f.db.pool, (client) => cancelRun(client, run.runId, f.authority.actor))
-        assert.equal((await f.apply(run.runId)).state, 'settled_incomplete')
+        assert.strictEqual((await f.apply(run.runId)).state, 'settled_incomplete')
         // Different retained original contribution, not a new namespace for the old operation.
         const contributionKey = randomUUID()
         const next = await f.reserve(
@@ -96,8 +94,11 @@ describe('executor-dbos', () => {
           },
           { runId: next.runId, approvalId: next.approvalId, planDigest: 'changed' },
         )
-        assert.equal(await deliverStockCommand(f.db.pool, scheduler, next.commandId), 'conflict')
-        assert.equal(
+        assert.strictEqual(
+          await deliverStockCommand(f.db.pool, scheduler, next.commandId),
+          'conflict',
+        )
+        assert.strictEqual(
           (
             await f.db.pool.query('SELECT conflict_code FROM outbox WHERE command_id=$1', [
               next.commandId,
@@ -105,7 +106,7 @@ describe('executor-dbos', () => {
           ).rows[0].conflict_code,
           'payload_conflict',
         )
-        assert.equal((await f.fake.records()).length, 0)
+        assert.strictEqual((await f.fake.records()).length, 0)
       } finally {
         await scheduler?.destroy()
         await f.dispose()
@@ -125,20 +126,19 @@ describe('executor-dbos', () => {
       try {
         const input = f.reservation()
         proxy.dropNextCommit()
-        await assert.rejects(
+        await expect(
           transaction(proxied.pool, (client) => reserveApprovedStock(client, input)),
-          /Connection terminated/,
-        )
-        assert.equal(proxy.losses, 1)
-        assert.equal(
+        ).rejects.toThrow(/Connection terminated/)
+        assert.strictEqual(proxy.losses, 1)
+        assert.strictEqual(
           (await f.db.pool.query('SELECT count(*) FROM executor_approval')).rows[0].count,
           '1',
         )
         const adopted = await f.reserve(input)
-        assert.equal(adopted.runId, input.runId)
+        assert.strictEqual(adopted.runId, input.runId)
         claim = await f.gate.claim()
         await writer.acquire(f.plan.deploymentId)
-        await assert.rejects(
+        await expect(
           executeRun(
             {
               pool: proxied.pool,
@@ -153,17 +153,19 @@ describe('executor-dbos', () => {
             },
             input.runId,
           ),
-          /Connection terminated/,
+        ).rejects.toThrow(/Connection terminated/)
+        assert.strictEqual(proxy.losses, 2)
+        assert.strictEqual(
+          (await f.fake.records()).filter((row) => row.method === 'POST').length,
+          0,
         )
-        assert.equal(proxy.losses, 2)
-        assert.equal((await f.fake.records()).filter((row) => row.method === 'POST').length, 0)
-        assert.equal((await snapshot(f.db.pool, input.runId)).state, 'recovery_required')
-        assert.equal(
+        assert.strictEqual((await snapshot(f.db.pool, input.runId)).state, 'recovery_required')
+        assert.strictEqual(
           (await f.db.pool.query("SELECT count(*) FROM executor_intent WHERE kind='create_stock'"))
             .rows[0].count,
           '1',
         )
-        await assert.rejects(
+        await expect(
           transaction(f.db.pool, (client) =>
             selectRecovery(
               client,
@@ -172,8 +174,7 @@ describe('executor-dbos', () => {
               f.authority.actor,
             ),
           ),
-          /create_not_recoverable/,
-        )
+        ).rejects.toThrow(/create_not_recoverable/)
       } finally {
         await writer.close()
         await claim?.releaseAfterReap()
@@ -227,12 +228,12 @@ describe('executor-dbos', () => {
           child = undefined
           await claim.releaseAfterReap()
           const output = await f.apply(run.runId)
-          assert.equal(
+          assert.strictEqual(
             output.state,
             phase === 'intent_committed' ? 'recovery_required' : 'settled_complete',
           )
           assert.deepEqual(output.confirmedStockIds, phase === 'intent_committed' ? [] : ['7101'])
-          assert.equal(
+          assert.strictEqual(
             (await f.fake.records()).filter((row) => row.method === 'POST').length,
             phase === 'intent_committed' ? 0 : 1,
           )
@@ -284,7 +285,7 @@ describe('executor-dbos', () => {
           { timeoutMs: 10_000 },
         )
         const pid = messages.find((row) => row.kind === 'writer')!.pid
-        assert.equal(
+        assert.strictEqual(
           (await f.db.pool.query('SELECT pg_terminate_backend($1) AS terminated', [pid])).rows[0]
             .terminated,
           true,
@@ -297,24 +298,26 @@ describe('executor-dbos', () => {
         } finally {
           await other.close()
         }
-        assert.equal(child.exitCode, null)
-        await assert.rejects(
+        assert.strictEqual(child.exitCode, null)
+        await expect(
           startApply({
             databaseUrl: f.db.url,
             gateRoot: f.root,
             runId: run.runId,
             profile: f.profile,
           }),
-          /EEXIST/,
+        ).rejects.toThrow(/EEXIST/)
+        assert.strictEqual(
+          (await f.fake.records()).filter((row) => row.method === 'POST').length,
+          0,
         )
-        assert.equal((await f.fake.records()).filter((row) => row.method === 'POST').length, 0)
         const exit = once(child, 'exit')
         child.send({ kind: 'continue' })
         await exit
         child = undefined
         await claim.releaseAfterReap()
         // No send happened: positive original-process pre-dispatch refusal is retained.
-        assert.equal((await snapshot(f.db.pool, run.runId)).operations[0].certainty, 'none')
+        assert.strictEqual((await snapshot(f.db.pool, run.runId)).operations[0].certainty, 'none')
         const recovery = await transaction(f.db.pool, (client) =>
           selectRecovery(client, run.runId, f.plan.operations[0].operationKey, f.authority.actor),
         )
@@ -341,20 +344,22 @@ describe('executor-dbos', () => {
           { attempt: 2, outcome: 'response', certainty: 'confirmed', remote_pk: '7101' },
         ])
         const matching = await verifyKnownStock(f.db.pool, f.profile, input)
-        assert.equal(matching.remotePk, '7101')
-        assert.equal(matching.outcome, 'matches')
+        assert.strictEqual(matching.remotePk, '7101')
+        assert.strictEqual(matching.outcome, 'matches')
         await f.db.pool.query("UPDATE fake_stock SET quantity='0' WHERE pk=7101")
-        assert.equal(
+        assert.strictEqual(
           (await verifyKnownStock(f.db.pool, f.profile, input)).outcome,
           'missing_or_changed',
         )
         await f.db.pool.query('DELETE FROM fake_stock WHERE pk=7101')
-        assert.equal(
+        assert.strictEqual(
           (await verifyKnownStock(f.db.pool, f.profile, input)).outcome,
           'missing_or_changed',
         )
         assert.deepEqual((await f.apply(run.runId)).confirmedStockIds, ['7101'])
-        await assert.rejects(f.reserve(f.reservation()), /original_contribution_already_approved/)
+        await expect(f.reserve(f.reservation())).rejects.toThrow(
+          /original_contribution_already_approved/,
+        )
         assert.deepEqual(
           (
             await f.db.pool.query(
@@ -367,12 +372,15 @@ describe('executor-dbos', () => {
             ['7101', 'missing_or_changed'],
           ],
         )
-        assert.equal(
+        assert.strictEqual(
           (await f.fake.records()).filter((row) => row.path === '/api/stock/7101/').length,
           3,
         )
         assert.deepEqual(await f.fake.stocks(), [])
-        assert.equal((await f.fake.records()).filter((row) => row.method === 'POST').length, 1)
+        assert.strictEqual(
+          (await f.fake.records()).filter((row) => row.method === 'POST').length,
+          1,
+        )
       } finally {
         if (child) {
           await reap(child)
@@ -431,16 +439,15 @@ describe('executor-dbos', () => {
         assert.ok(physicalPid)
         await reap(supervisor)
         supervisor = undefined
-        assert.notEqual(await processState(), '')
-        await assert.rejects(
+        assert.notStrictEqual(await processState(), '')
+        await expect(
           startApply({
             databaseUrl: f.db.url,
             gateRoot: f.root,
             runId: run.runId,
             profile: f.profile,
           }),
-          /EEXIST/,
-        )
+        ).rejects.toThrow(/EEXIST/)
         await f.fake.fault('none')
         await until(
           'physical writer exited',
@@ -448,21 +455,23 @@ describe('executor-dbos', () => {
           (value) => value === '' || value.startsWith('Z'),
           { timeoutMs: 10_000 },
         )
-        assert.equal((await f.fake.records()).filter((row) => row.method === 'POST').length, 1)
+        assert.strictEqual(
+          (await f.fake.records()).filter((row) => row.method === 'POST').length,
+          1,
+        )
         assert.deepEqual(
           (await f.fake.stocks()).map((row) => row.pk),
           ['7101'],
         )
         // Even AFTER orphan exit, no timeout/PID check steals the parent's retained claim.
-        await assert.rejects(
+        await expect(
           startApply({
             databaseUrl: f.db.url,
             gateRoot: f.root,
             runId: run.runId,
             profile: f.profile,
           }),
-          /EEXIST/,
-        )
+        ).rejects.toThrow(/EEXIST/)
       } finally {
         if (supervisor) await reap(supervisor)
         await f.fake.fault('none')

@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import { ownedResources } from '@invimport/test-kit/owned'
 import { provisionStageRunnerConnections } from '#/dev/connection-limit.ts'
 import { until } from '@invimport/test-kit/io'
@@ -52,8 +51,8 @@ describe('effects-activation', () => {
         },
       )
       const result: EffectsActivation & { event: string } = JSON.parse(stdout)
-      assert.equal(result.event, 'effects_activation_complete')
-      assert.equal(result.outcome, 'activated')
+      assert.strictEqual(result.event, 'effects_activation_complete')
+      assert.strictEqual(result.outcome, 'activated')
       const paths = { stage: result.stageRunnerConfigPath, verify: result.verifyRunnerConfigPath }
 
       await provisionStageRunnerConnections(fixture.db.pool, fixture.runnerConfig)
@@ -63,7 +62,7 @@ describe('effects-activation', () => {
       const writes = (await fixture.fake.records()).filter((r) => r.method !== 'GET').length
       const stock = settled.supported_effects!.find((effect) => effect.kind === 'create_stock')!
       const selected = await recover(fixture, runId, { assessment_keys: [stock.operation_key] })
-      assert.equal(selected.status, 200, JSON.stringify(selected.value))
+      assert.strictEqual(selected.status, 200, JSON.stringify(selected.value))
       const verified = await until(
         'stock effect verified as matching',
         () => run(fixture, runId),
@@ -74,14 +73,14 @@ describe('effects-activation', () => {
           ),
         { timeoutMs: 60_000 },
       )
-      assert.equal(verified.state, 'settled_complete')
-      assert.equal(
+      assert.strictEqual(verified.state, 'settled_complete')
+      assert.strictEqual(
         (await fixture.fake.records()).filter((r) => r.method !== 'GET').length,
         writes,
         'the verify-only runner sends only reads',
       )
-      assert.equal(verify.exitCode, null)
-      assert.equal(fixture.runnerChild!.exitCode, null)
+      assert.strictEqual(verify.exitCode, null)
+      assert.strictEqual(fixture.runnerChild!.exitCode, null)
     },
   )
 })

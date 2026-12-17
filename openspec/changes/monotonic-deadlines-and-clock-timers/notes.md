@@ -315,3 +315,42 @@
   1. Added `withWatchdog` real-time timeout around `reserveDispatcher` and the stalled-body drain barrier so paused-clock I/O stalls fail promptly instead of waiting 60 s.
   2. Verified `/reserve` and `/activate` carry zero-length bodies in the stalled-body mock server.
 - **Merged `origin/main` (`ea88474fc`, including PR-B `#981` and `#987`)** and verified `dispatcher-client.test.ts`, `timer-legacy-shrinks.cjs`, `typecheck:intake`, and `lint:tests`.
+
+## PR-D implementation notes
+
+### Departures from the plan
+
+- **17 `legacyTimers` files delisted (15 planned + 2 BI-063 split files):** `src/agents/credentials/credential-cleanup.service.ts` and `src/agents/credentials/credential-receipt.service.ts` (split out during BI-063) were converted alongside the 15 planned files. `src/agents/credentials/credential-routes.ts` remains tracked in `socketTimeouts` (`calls: 2`).
+- **Partial fix for `#931` (`Related: #931`, not `Fixes #931`):** Updated `src/agents/credential-command-channel.test.ts`'s wall-rollback replay-fence test to use `dispatch_key: null` and removed its tracking comment; `src/agents/raw-output/raw-output.test.ts:1162` still carries the other half of `#931`.
+- **`notifyBefore` signature:** Updated to `(pool, channel, payload, localDeadline, expiresAt?, proceed?)` and updated all 4 callers (`provider-status-channel.ts`, `credential-command-channel.ts` ×2, `credential-cleanup.service.ts`).
+
+### PR-D pre-review impact check & adversarial pass
+
+- **Impact check:** Grepped all `notifyBefore` callers across `intake-server/` (4 sites, all updated to monotonic `localDeadline` with optional wall `expiresAt`), verified `credential-routes.ts` stays in `socketTimeouts`, verified `raw-output/raw-output.ts` keeps `setImmediate` and its 2 `realTime` slicer reads, verified `tools/handlers.service.ts` keeps `status()`'s PostgreSQL outbox rate-limit comparison on `clock.epochMs()`, and verified `session-runner.service.ts` leaves the cross-file `RawOutputSink` cutoff untouched for PR-E.
+- **Adversarial pass:**
+  1. Verified `rawOutputConnectionAvailable` `stepNow()` late-reply guard by temporarily removing `clock.now() < until`: `storage.service.startup-check.test.ts` failed (`true !== false`) and passed in 5 ms after restore.
+  2. Verified `notifyBefore` pre-send monotonic guard under `stepNow()` + compensating backward `stepWall()` by temporarily removing `withinLocal`: `provider-status-channel.test.ts` failed (`true !== false`) and passed after restore.
+  3. Verified `nondecreasingClock` rollback replay-fence by temporarily replacing it with raw `clock.epochMs()`: `credential-command-channel.test.ts` failed on both the `dispatch_key: null` replay-fence test (`3 !== 2`) and the post-rollback `REPLY_MARGIN_MS` test (`2 !== 1`), and passed after restore.
+  4. Verified `armDeadline` rounds up with `Math.ceil` and rearms on early-firing clocks, `serveProviderStatusRequests` coalescer bounds each waiter by its own `workDeadline` without cancelling shared reads or leaking unhandled rejections, and post-send `pg_notify` expiry governs connection cleanup only (never returning `false`/`not_sent`).
+  5. Verified `model-catalog/worker.service.ts` `lastPoll` cadence ignores both forward and backward `stepWall()` jumps in `model-catalog.functional.test.ts`.
+
+### 2026-12-17 — PR-D Review Round 1 (Codex `gpt-6.2-sol`, reviewed `5bd54cb2e`)
+
+- **Findings (0 Critical, 2 Important, 1 Minor, 0 Nitpick):**
+  1. Important (`provider-status-channel.ts:419`): `within(sending)` raced `pg_notify` against `ended` (which also resolved on a timely reply), dropping a reply delivered before `ReadyForQuery`. Separated `stopped` (deadline or lost connection) from `answered`, preserved `received` on `within(sending)` failure or error, and added a two-case regression (timely settle and stalled send after timely reply).
+  2. Important (`provider-status-channel.ts:438`): `settlesWithin` computed a relative deadline after issuing `UNLISTEN` and did not recheck monotonic time on settlement. Changed `settlesWithin` to take an absolute `cleanupDeadline = Math.min(localDeadline, now + CLEANUP_MS)` computed before issuing `UNLISTEN` and recheck `clock.now() < deadline` before returning `true`, with a `stepNow()` regression asserting the timely reply is preserved and `release(true)`.
+  3. Minor (`provider-status-channel.test.ts:348`): recorded requested `after(ms, ...)` delays in the early-fire test and asserted `[101, 1]` for `Math.ceil` rounding on initial arm and rearm.
+- **Pre-review impact check (Round 2):** Checked all callers of `settlesWithin` (local to `provider-status-channel.ts`) and `within` (local to `exchange`), verified `credential-command-channel.ts` already keeps `received` independent of `notifyBefore`, and ran `provider-status-channel.test.ts`, `credential-command-channel.test.ts`, `typecheck:intake`, `lint:readability`, `lint:tests`, and `format:check`.
+
+### 2026-12-17 — PR-D Review Round 2 (Codex `gpt-6.2-sol`, reviewed `e1d311691`)
+
+- **Findings (0 Critical, 1 Important, 0 Minor, 0 Nitpick):**
+  1. Important (`provider-status-channel.ts:510`): `notifyBefore` marked `healthy &&= sent === true` without rechecking `clock.now() < localDeadline`, so a `pg_notify` settling after `stepNow()` crossed `localDeadline` (before the timer fired) returned the connection to the pool instead of discarding it. Fixed to `healthy &&= sent === true && clock.now() < localDeadline` and extended the deferred-`pg_notify` test in `credential-command-channel.test.ts` to assert `release(true)` on late acknowledgement alongside a timely-acknowledgement `release(undefined)` control.
+- **Pre-review impact check (Round 3):** Audited every `Promise.race` against a monotonic deadline in `provider-status-channel.ts` (`settlesWithin`, `exchange` checkout/`LISTEN`/`pg_notify`, `notifyBefore` checkout/`pg_notify`, `serveProviderStatusRequests` `answer`) and `credential-command-channel.ts` (`send` readiness/reply/`receive`) to confirm every post-settle path enforces the same `clock.now() < deadline` invariant; ran `provider-status-channel.test.ts` (19/19) and `credential-command-channel.test.ts` (14/14).
+
+### 2026-12-17 — PR-D Review Round 3 (Codex `gpt-6.2-sol`, reviewed `c522d05b8`)
+
+- **Findings (0 Critical, 1 Important, 1 Minor, 0 Nitpick):**
+  1. Important (`provider-status-channel.ts:415`): `exchange()` checked `clock.now() >= localDeadline` before `sign(binding, 'request', request)` instead of immediately before `client.query('SELECT pg_notify(...)')`. Moved `sign(...)` before the monotonic check so no synchronous work sits between the pre-send guard and `client.query()`.
+  2. Minor (`credential-command-channel.test.ts:476,517`): fractional-budget and wall-rollback tests stubbed Codex `status` responses with Claude-only `outcome: 'stale'`. Switched both to valid Codex bridge `outcome: 'service_unavailable'`.
+- **Convergence note:** Rounds 1–3 each found one micro-deadline-ordering case in `provider-status-channel.ts` (0 findings in the other 16 files); all 3 are fixed and escalated to Mitch per the non-convergence rule.

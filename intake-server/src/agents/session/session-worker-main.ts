@@ -1,5 +1,5 @@
 import '#/time/install.ts'
-import { clock } from '#/time/clock.ts'
+import { clock, sleep } from '#/time/clock.ts'
 import {
   CLEANUP_CHANNEL,
   cleanCredentials,
@@ -23,7 +23,6 @@ import { bridgeProtectedHosts } from '#/agents/shared-vm/protected-hosts.ts'
 import { join } from 'node:path'
 import { DBOS, DBOSClient } from '@dbos-inc/dbos-sdk'
 import { Pool, type PoolClient } from 'pg'
-import { setTimeout as delay } from 'node:timers/promises'
 import {
   DEFAULT_POOL_CONNECTIONS,
   database,
@@ -575,12 +574,7 @@ async function main() {
     })
 
     const startSettledRecheck = () => {
-      if (
-        settledRecheck ||
-        shutdown.signal.aborted ||
-        clock.epochMs() < recheckNotBefore ||
-        !owner
-      ) {
+      if (settledRecheck || shutdown.signal.aborted || clock.now() < recheckNotBefore || !owner) {
         return
       }
       const supervisor = owner
@@ -601,7 +595,7 @@ async function main() {
         )
         .finally(() => {
           settledRecheck = undefined
-          recheckNotBefore = clock.epochMs() + SETTLED_REAP_RECHECK_MS
+          recheckNotBefore = clock.now() + SETTLED_REAP_RECHECK_MS
         })
     }
 
@@ -641,7 +635,7 @@ async function main() {
       catalogPass()
       // A slot whose turn already ended is asked again. The check does not block this pass.
       startSettledRecheck()
-      await delay(500, undefined, { signal: shutdown.signal }).catch(() => undefined)
+      await sleep(500, { signal: shutdown.signal }).catch(() => undefined)
     }
     if (ownerLost) {
       throw new Error('agent_supervisor_lock_lost', { cause: ownerError })

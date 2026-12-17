@@ -1,5 +1,4 @@
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import { fork } from 'node:child_process'
 import { once } from 'node:events'
 import { mkdtemp, rm, writeFile, chmod } from 'node:fs/promises'
@@ -87,21 +86,21 @@ describe('apply-child-log', () => {
           },
         )
 
-        assert.equal(code, 1)
+        assert.strictEqual(code, 1)
         const lines = stderr.split('\n').filter(Boolean)
-        assert.equal(lines.length, 1, stderr)
+        assert.strictEqual(lines.length, 1, stderr)
         const record = JSON.parse(lines[0]!) as Record<string, unknown>
-        assert.equal(record.event, 'apply_run_failed')
-        assert.equal(record.role, 'apply')
-        assert.equal(record.run_id, '00000000-0000-4000-8000-000000000001')
+        assert.strictEqual(record.event, 'apply_run_failed')
+        assert.strictEqual(record.role, 'apply')
+        assert.strictEqual(record.run_id, '00000000-0000-4000-8000-000000000001')
         const cause = (record.error as { cause: Record<string, unknown> }).cause
-        assert.equal(cause.code, '28P01')
+        assert.strictEqual(cause.code, '28P01')
         assert.match(
           String(cause.message),
           /^role refused \[redacted: [^\]]+\] and \[redacted: [^\]]+\]$/,
         )
-        assert.equal(stderr.includes(PASSWORD), false)
-        assert.equal(stderr.includes(CREDENTIAL), false)
+        assert.strictEqual(stderr.includes(PASSWORD), false)
+        assert.strictEqual(stderr.includes(CREDENTIAL), false)
       } finally {
         database.close()
         await rm(gateRoot, { recursive: true, force: true })
@@ -125,9 +124,11 @@ describe('apply-child-log', () => {
           },
         )
 
-        assert.equal(code, 1)
+        assert.strictEqual(code, 1)
         // The claim directory is made only by a claim, so its absence shows none was taken.
-        await assert.rejects(writeFile(join(gateRoot, 'writer', 'probe'), ''), { code: 'ENOENT' })
+        await expect(writeFile(join(gateRoot, 'writer', 'probe'), '')).rejects.toMatchObject({
+          code: 'ENOENT',
+        })
       } finally {
         await rm(gateRoot, { recursive: true, force: true })
       }

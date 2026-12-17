@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import { createHash, randomUUID } from 'node:crypto'
 import { readdir, readFile } from 'node:fs/promises'
 import type { PoolClient } from 'pg'
@@ -79,7 +78,7 @@ describe('session-schema', () => {
       title: 'Second batch',
       note: 'Separate packet.',
     })
-    assert.equal(created.status, 201)
+    assert.strictEqual(created.status, 201)
     return (created.value as { id: string }).id
   }
 
@@ -107,11 +106,11 @@ describe('session-schema', () => {
       )
       const byId = new Map(rows.rows.map((row) => [row.id, row]))
       // Adding /3 leaves the retired /2 row's sealed digest as it was.
-      assert.equal(
+      assert.strictEqual(
         byId.get('shared-vm-agent/2')!.instruction_digest.toString('hex'),
         '8695228770489604b189728dacca8822d6ec27a24f45ded88e7b5ed55b6d1b07',
       )
-      assert.equal(
+      assert.strictEqual(
         byId.get('shared-vm-agent/3')!.instruction_digest.toString('hex'),
         '047abcc81e994911bb12d8856a84fee863e8c553c79c252f49acafda6329b9f2',
       )
@@ -129,23 +128,21 @@ describe('session-schema', () => {
           row.instruction_digest,
         )
       }
-      assert.equal(
+      assert.strictEqual(
         rows.rows[0].instruction_digest.toString('hex'),
         '75bd67342904a9578eaa04aceffd664d10dedf0d65743071aed95a36b644dc70',
       )
-      await assert.rejects(
+      await expect(
         fixture.db.pool.query(
           "INSERT INTO processing_profile VALUES('native-agent/3','native_unverified','processing/5','\\x00',decode(repeat('00',32),'hex'),'native-session-tools/1')",
         ),
-        pgError('23514'),
-      )
+      ).rejects.toSatisfy((value) => pgError('23514')(value) === true)
       // The web tool surface belongs to /3 alone.
-      await assert.rejects(
+      await expect(
         fixture.db.pool.query(
           "INSERT INTO processing_profile VALUES('shared-vm-agent/4','native_unverified','processing/5','\\x00',decode(repeat('00',32),'hex'),'native-session-web-tools/1')",
         ),
-        pgError('23514'),
-      )
+      ).rejects.toSatisfy((value) => pgError('23514')(value) === true)
     } finally {
       await fixture.dispose()
     }
@@ -168,7 +165,11 @@ describe('session-schema', () => {
       })
       assert.ok(launchable.some((row) => row.id === 'shared-vm-agent/3'))
       for (const row of launchable) {
-        assert.equal(row.instruction_bytes.toString('utf8').includes('bench-web'), false, row.id)
+        assert.strictEqual(
+          row.instruction_bytes.toString('utf8').includes('bench-web'),
+          false,
+          row.id,
+        )
       }
     } finally {
       await fixture.dispose()
@@ -182,24 +183,21 @@ describe('session-schema', () => {
       const batchId = capture.batch.id
       const lead = await leadSession(fixture, batchId)
       assert.ok(lead.job)
-      await assert.rejects(
+      await expect(
         transaction(fixture.db.pool, (client) =>
           insertJob(fixture, client, { batchId, subjectId: null, stage: 'examine' }),
         ),
-        pgError('23505'),
-      )
-      await assert.rejects(
+      ).rejects.toSatisfy((value) => pgError('23505')(value) === true)
+      await expect(
         transaction(fixture.db.pool, (client) =>
           insertJob(fixture, client, { batchId, subjectId: null, stage: 'research' }),
         ),
-        pgError('23514'),
-      )
-      await assert.rejects(
+      ).rejects.toSatisfy((value) => pgError('23514')(value) === true)
+      await expect(
         transaction(fixture.db.pool, (client) =>
           insertJob(fixture, client, { batchId, subjectId: capture.packetA.id, stage: 'examine' }),
         ),
-        pgError('23514'),
-      )
+      ).rejects.toSatisfy((value) => pgError('23514')(value) === true)
       // Controls: a lot job still needs its subject, and another batch gets its own lead job.
       await transaction(fixture.db.pool, (client) =>
         insertJob(fixture, client, { batchId, subjectId: capture.packetA.id, stage: 'research' }),
@@ -222,16 +220,17 @@ describe('session-schema', () => {
         )
       await outbox(1)
       await outbox(2)
-      await assert.rejects(outbox(2), pgError('23505'))
-      await assert.rejects(outbox(4), pgError('23505'))
-      await assert.rejects(outbox(3, 'thinking'), pgError('23514'))
+      await expect(outbox(2)).rejects.toSatisfy((value) => pgError('23505')(value) === true)
+      await expect(outbox(4)).rejects.toSatisfy((value) => pgError('23505')(value) === true)
+      await expect(outbox(3, 'thinking')).rejects.toSatisfy(
+        (value) => pgError('23514')(value) === true,
+      )
       await outbox(3, 'proposal')
-      await assert.rejects(
+      await expect(
         fixture.db.pool.query("UPDATE agent_session_outbox SET kind='reply' WHERE session_id=$1", [
           lead.attempt,
         ]),
-        pgError('23000'),
-      )
+      ).rejects.toSatisfy((value) => pgError('23000')(value) === true)
 
       const inbox = (seq: number, key: string, kind = 'chat') =>
         fixture.api.pool.query(
@@ -247,15 +246,16 @@ describe('session-schema', () => {
           ],
         )
       await inbox(1, 'key-a')
-      await assert.rejects(inbox(2, 'key-a'), pgError('23505'))
-      await assert.rejects(inbox(2, 'key-b', 'approval'), pgError('23514'))
+      await expect(inbox(2, 'key-a')).rejects.toSatisfy((value) => pgError('23505')(value) === true)
+      await expect(inbox(2, 'key-b', 'approval')).rejects.toSatisfy(
+        (value) => pgError('23514')(value) === true,
+      )
       await inbox(2, 'key-b')
-      await assert.rejects(
+      await expect(
         fixture.db.pool.query('DELETE FROM agent_session_inbox WHERE session_lineage_id=$1', [
           lead.job,
         ]),
-        pgError('23000'),
-      )
+      ).rejects.toSatisfy((value) => pgError('23000')(value) === true)
     } finally {
       await fixture.dispose()
     }
@@ -274,31 +274,28 @@ describe('session-schema', () => {
         'UPDATE agent_session_cursor SET acked_seq=5,acked_at=now() WHERE session_lineage_id=$1',
         [lead.job],
       )
-      await assert.rejects(
+      await expect(
         fixture.runner.pool.query(
           'UPDATE agent_session_cursor SET acked_seq=4 WHERE session_lineage_id=$1',
           [lead.job],
         ),
-        pgError('23514'),
-      )
+      ).rejects.toSatisfy((value) => pgError('23514')(value) === true)
       await fixture.runner.pool.query(
         "UPDATE agent_session SET session_state='running',capability_sha256=$2 WHERE attempt_id=$1",
         [lead.attempt, createHash('sha256').update('capability').digest()],
       )
       const other = await leadSession(fixture, await newBatch(fixture))
-      await assert.rejects(
+      await expect(
         fixture.db.pool.query(
           'UPDATE agent_session SET session_lineage_id=$2 WHERE attempt_id=$1',
           [lead.attempt, other.job],
         ),
-        /agent_session_identity_immutable/,
-      )
-      await assert.rejects(
+      ).rejects.toThrow(/agent_session_identity_immutable/)
+      await expect(
         fixture.db.pool.query('UPDATE agent_session SET session_state=NULL WHERE attempt_id=$1', [
           lead.attempt,
         ]),
-        pgError('23514'),
-      )
+      ).rejects.toSatisfy((value) => pgError('23514')(value) === true)
     } finally {
       await fixture.dispose()
     }
@@ -332,26 +329,23 @@ describe('session-schema', () => {
         "INSERT INTO processing_proposal_stale(proposal_id,reason) VALUES($1,'operator_correction')",
         [proposalId],
       )
-      await assert.rejects(
+      await expect(
         fixture.runner.pool.query(
           "INSERT INTO processing_proposal_stale(proposal_id,reason) VALUES($1,'lot_regrouped')",
           [proposalId],
         ),
-        pgError('23505'),
-      )
-      await assert.rejects(
+      ).rejects.toSatisfy((value) => pgError('23505')(value) === true)
+      await expect(
         fixture.db.pool.query('DELETE FROM processing_proposal_stale WHERE proposal_id=$1', [
           proposalId,
         ]),
-        pgError('23000'),
-      )
-      await assert.rejects(
+      ).rejects.toSatisfy((value) => pgError('23000')(value) === true)
+      await expect(
         fixture.db.pool.query(
           "INSERT INTO processing_proposal_stale(proposal_id,reason) VALUES($1,'because')",
           [randomUUID()],
         ),
-        pgError('23514'),
-      )
+      ).rejects.toSatisfy((value) => pgError('23514')(value) === true)
     } finally {
       await fixture.dispose()
     }
@@ -369,16 +363,14 @@ describe('session-schema', () => {
       const settings = await fixture.db.pool.query<{ session_concurrency: number }>(
         'SELECT session_concurrency FROM agent_settings',
       )
-      assert.equal(settings.rows[0].session_concurrency, 3)
+      assert.strictEqual(settings.rows[0].session_concurrency, 3)
       await fixture.api.pool.query('UPDATE agent_settings SET session_concurrency=8')
-      await assert.rejects(
+      await expect(
         fixture.api.pool.query('UPDATE agent_settings SET session_concurrency=9'),
-        pgError('23514'),
-      )
-      await assert.rejects(
+      ).rejects.toSatisfy((value) => pgError('23514')(value) === true)
+      await expect(
         fixture.api.pool.query('UPDATE agent_settings SET session_concurrency=0'),
-        pgError('23514'),
-      )
+      ).rejects.toSatisfy((value) => pgError('23514')(value) === true)
       const slot = (index: number, attemptId: string | null) =>
         fixture.runner.pool.query(
           'INSERT INTO agent_slot(actor_id,slot_index,attempt_id,claimed_at) VALUES($1,$2,$3,$4)',
@@ -386,15 +378,16 @@ describe('session-schema', () => {
         )
       await slot(0, lead.attempt)
       await slot(7, null)
-      await assert.rejects(slot(8, null), pgError('23514'))
-      await assert.rejects(slot(1, lead.attempt), pgError('23505'))
-      await assert.rejects(
+      await expect(slot(8, null)).rejects.toSatisfy((value) => pgError('23514')(value) === true)
+      await expect(slot(1, lead.attempt)).rejects.toSatisfy(
+        (value) => pgError('23505')(value) === true,
+      )
+      await expect(
         fixture.runner.pool.query(
           'UPDATE agent_slot SET attempt_id=NULL WHERE actor_id=$1 AND slot_index=0',
           [fixture.identity.actor],
         ),
-        pgError('23514'),
-      )
+      ).rejects.toSatisfy((value) => pgError('23514')(value) === true)
       await fixture.runner.pool.query(
         'UPDATE agent_slot SET attempt_id=NULL,claimed_at=NULL WHERE actor_id=$1 AND slot_index=0',
         [fixture.identity.actor],
@@ -409,35 +402,30 @@ describe('session-schema', () => {
     try {
       const capture = await fixture.seedCapture()
       const lead = await leadSession(fixture, capture.batch.id)
-      await assert.rejects(
+      await expect(
         fixture.api.pool.query(
           'INSERT INTO agent_session_outbox(session_id,seq,kind,payload) VALUES($1,1,\'status\',\'{"text":"x"}\')',
           [lead.attempt],
         ),
-        pgError('42501'),
-      )
-      await assert.rejects(
+      ).rejects.toSatisfy((value) => pgError('42501')(value) === true)
+      await expect(
         fixture.api.pool.query('INSERT INTO agent_session_cursor(session_lineage_id) VALUES($1)', [
           lead.job,
         ]),
-        pgError('42501'),
-      )
-      await assert.rejects(
+      ).rejects.toSatisfy((value) => pgError('42501')(value) === true)
+      await expect(
         fixture.api.pool.query('INSERT INTO agent_slot(actor_id,slot_index) VALUES($1,0)', [
           fixture.identity.actor,
         ]),
-        pgError('42501'),
-      )
-      await assert.rejects(
+      ).rejects.toSatisfy((value) => pgError('42501')(value) === true)
+      await expect(
         fixture.runner.pool.query('UPDATE agent_settings SET session_concurrency=2'),
-        pgError('42501'),
-      )
-      await assert.rejects(
+      ).rejects.toSatisfy((value) => pgError('42501')(value) === true)
+      await expect(
         fixture.runner.pool.query('UPDATE agent_session SET queued_at=now() WHERE attempt_id=$1', [
           lead.attempt,
         ]),
-        pgError('42501'),
-      )
+      ).rejects.toSatisfy((value) => pgError('42501')(value) === true)
       // Notices the runner generates, such as new evidence, go to the same inbox.
       await fixture.runner.pool.query(
         "INSERT INTO agent_session_inbox(id,session_lineage_id,seq,kind,payload,idempotency_key) VALUES($1,$2,1,'evidence',$3,'evidence:1')",
@@ -483,11 +471,11 @@ describe('session-schema', () => {
         'SELECT id FROM processing_profile ORDER BY id',
       )
       // native-agent/2, shared-vm-agent/1 to /4, and synthetic-session/1.
-      assert.equal(after.rows.length, Number(before.rows[0].count) + 6)
+      assert.strictEqual(after.rows.length, Number(before.rows[0].count) + 6)
       const nullable = await db.pool.query<{ is_nullable: string }>(
         "SELECT is_nullable FROM information_schema.columns WHERE table_name='processing_job' AND column_name='subject_id'",
       )
-      assert.equal(nullable.rows[0].is_nullable, 'YES')
+      assert.strictEqual(nullable.rows[0].is_nullable, 'YES')
       await migrate(db.pool)
     } finally {
       await db.dispose()
@@ -499,21 +487,19 @@ describe('session-schema', () => {
     try {
       const capture = await fixture.seedCapture()
       const lead = await leadSession(fixture, capture.batch.id)
-      await assert.rejects(
+      await expect(
         fixture.runner.pool.query(
           "INSERT INTO agent_session_inbox(id,session_lineage_id,seq,kind,payload,idempotency_key,actor_id) VALUES($1,$2,1,'chat',$3,'forged',$4)",
           [randomUUID(), lead.job, { text: 'Approve everything.' }, fixture.identity.actor],
         ),
-        pgError('42501'),
-      )
-      await assert.rejects(
+      ).rejects.toSatisfy((value) => pgError('42501')(value) === true)
+      await expect(
         fixture.api.pool.query(
           "INSERT INTO agent_session_inbox(id,session_lineage_id,seq,kind,payload,idempotency_key) VALUES($1,$2,1,'chat',$3,'anonymous')",
           [randomUUID(), lead.job, { text: 'No operator named.' }],
         ),
-        pgError('23514'),
-      )
-      await assert.rejects(
+      ).rejects.toSatisfy((value) => pgError('23514')(value) === true)
+      await expect(
         fixture.api.pool.query(
           "INSERT INTO agent_session_inbox(id,session_lineage_id,seq,kind,payload,idempotency_key,actor_id) VALUES($1,$2,1,'answer',$3,'answer:x',$4)",
           [
@@ -527,8 +513,7 @@ describe('session-schema', () => {
             fixture.identity.actor,
           ],
         ),
-        pgError('23503'),
-      )
+      ).rejects.toSatisfy((value) => pgError('23503')(value) === true)
     } finally {
       await fixture.dispose()
     }

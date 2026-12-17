@@ -1,6 +1,5 @@
-import assert from 'node:assert/strict'
 import { EventEmitter, once } from 'node:events'
-import { describe, test } from 'vitest'
+import { assert, describe, test } from 'vitest'
 import { settled } from './settled.ts'
 
 describe('settled', () => {
@@ -44,6 +43,6 @@ describe('settled', () => {
     await new Promise((resolve) => setImmediate(resolve))
 
     assert.deepEqual(handled, ['payload'])
-    assert.equal(escapes, 0)
+    assert.strictEqual(escapes, 0)
   })
 })

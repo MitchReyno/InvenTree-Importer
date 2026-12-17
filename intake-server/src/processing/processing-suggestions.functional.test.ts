@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { afterAll, beforeAll, test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, afterAll, beforeAll, test, describe } from 'vitest'
 import type { ProcessingEnvelopeV2Dto } from '@invimport/contracts'
 import { strictJson } from '@invimport/contracts/json'
 import { processingFixture } from '#test/support/processing.ts'
@@ -64,14 +63,14 @@ describe('processing-suggestions', () => {
   async function setup(note = '') {
     const fixture = await processingFixture()
     const created = await fixture.http('/batches', { title: 'Estimated packets', note })
-    assert.equal(created.status, 201)
+    assert.strictEqual(created.status, 201)
     let batch = created.value
     async function edit(change: unknown) {
       const result = await fixture.http(`/batches/${batch.id}/edits`, {
         expected_revision: batch.revision,
         change,
       })
-      assert.equal(result.status, 200, JSON.stringify(result.value))
+      assert.strictEqual(result.status, 200, JSON.stringify(result.value))
       batch = result.value
     }
     await edit({ kind: 'add_part', label: 'Shared reel' })
@@ -94,7 +93,7 @@ describe('processing-suggestions', () => {
         subject_ids: [subjectId],
         stages: ['reading'],
       })
-      assert.equal(started.status, 202, JSON.stringify(started.value))
+      assert.strictEqual(started.status, 202, JSON.stringify(started.value))
       return claim(fixture, started.value.attempt_ids[0])
     }
     return {
@@ -130,16 +129,15 @@ describe('processing-suggestions', () => {
         const reading = await s.start(s.lotId)
         const accept = (envelope: ProcessingEnvelopeV2Dto) =>
           acceptEnvelope(s.fixture.runner.pool, s.fixture.config, reading.channelToken, envelope)
-        await assert.rejects(
+        await expect(
           accept(
             proposal(reading, '1', {
               ...base(s.lotId, s.source),
               tags: ['smd'],
             }),
           ),
-          /auto_tags_not_requested/,
-        )
-        assert.equal(
+        ).rejects.toThrow(/auto_tags_not_requested/)
+        assert.strictEqual(
           await accept(
             proposal(reading, '1', {
               ...base(s.lotId, s.source),
@@ -173,7 +171,7 @@ describe('processing-suggestions', () => {
           sha256: partPhoto.version.digest,
         }
         const part = await s.start(s.partId)
-        await assert.rejects(
+        await expect(
           acceptEnvelope(
             s.fixture.runner.pool,
             s.fixture.config,
@@ -183,8 +181,7 @@ describe('processing-suggestions', () => {
               quantity: { value: '40', status: 'estimated' },
             }),
           ),
-          /invalid_proposal|runner_source_mismatch/,
-        )
+        ).rejects.toThrow(/invalid_proposal|runner_source_mismatch/)
       } finally {
         await s.media.dispose?.()
         await s.fixture.dispose()
@@ -218,7 +215,7 @@ describe('processing-suggestions', () => {
         )
         const accept = (envelope: ProcessingEnvelopeV2Dto) =>
           acceptEnvelope(s.fixture.runner.pool, s.fixture.config, reading.channelToken, envelope)
-        assert.equal(
+        assert.strictEqual(
           await accept(
             proposal(reading, '1', {
               ...base(s.lotId, s.source),
@@ -231,7 +228,7 @@ describe('processing-suggestions', () => {
 
         // A newer human count makes the attempt's input stale; a later estimate is history only.
         await s.edit({ kind: 'lot', id: s.lotId, quantity: { mode: 'set', value: '37' } })
-        assert.equal(
+        assert.strictEqual(
           await accept(
             proposal(reading, '2', {
               ...base(s.lotId, s.source),
@@ -244,7 +241,7 @@ describe('processing-suggestions', () => {
         const job = snapshot.value.jobs.find(
           (value: { attempt_id: string }) => value.attempt_id === reading.payload.attempt_id,
         )
-        assert.equal(job.proposals.length, 1)
+        assert.strictEqual(job.proposals.length, 1)
         assert.deepEqual(s.batch.lots[0].quantity, { mode: 'set', value: '37' })
       } finally {
         await s.media.dispose?.()
@@ -308,10 +305,10 @@ describe('processing-suggestions', () => {
           },
         })
         const reading = await s.start(s.lotId)
-        assert.equal(reading.manifest.schema_version, 'bench-intake-input/5')
+        assert.strictEqual(reading.manifest.schema_version, 'bench-intake-input/5')
         const accept = (envelope: ProcessingEnvelopeV2Dto) =>
           acceptEnvelope(s.fixture.runner.pool, s.fixture.config, reading.channelToken, envelope)
-        assert.equal(
+        assert.strictEqual(
           await accept(proposal(reading, '1', { ...base(s.lotId, s.source), tags: ['0603'] })),
           'accepted',
         )
@@ -324,9 +321,13 @@ describe('processing-suggestions', () => {
         const job = snapshot.value.jobs.find(
           (value: { attempt_id: string }) => value.attempt_id === reading.payload.attempt_id,
         )
-        assert.equal(job.state, 'ready', 'the create choice no longer makes the attempt stale')
+        assert.strictEqual(
+          job.state,
+          'ready',
+          'the create choice no longer makes the attempt stale',
+        )
         assert.deepEqual(job.proposals[0].value.tags, ['0603'])
-        assert.equal(snapshot.value.capture_revision, s.batch.revision)
+        assert.strictEqual(snapshot.value.capture_revision, s.batch.revision)
       } finally {
         await s.media.dispose?.()
         await s.fixture.dispose()
@@ -358,7 +359,7 @@ describe('processing-suggestions', () => {
           subject_ids: [s.lotId],
           stages: ['reading'],
         })
-        assert.equal(started.status, 202, JSON.stringify(started.value))
+        assert.strictEqual(started.status, 202, JSON.stringify(started.value))
         const commands = await s.fixture.db.pool.query(
           `SELECT command.workflow_id, command.payload_bytes
          FROM command JOIN processing_attempt attempt ON attempt.command_id = command.id
@@ -377,12 +378,12 @@ describe('processing-suggestions', () => {
         const job = snapshot.value.jobs.find(
           (value: { attempt_id: string }) => value.attempt_id === started.value.attempt_ids[0],
         )
-        assert.equal(job.state, 'ready')
+        assert.strictEqual(job.state, 'ready')
         const cited = job.proposals[0].value.sources.flatMap((source: { note_id?: string }) =>
           source.note_id ? [source.note_id] : [],
         )
         assert.ok(cited.length > 0, 'the real batch note is still cited')
-        assert.equal(cited.includes(automationNoteId(s.batch.id)), false)
+        assert.strictEqual(cited.includes(automationNoteId(s.batch.id)), false)
       } finally {
         await s.media.dispose?.()
         await s.fixture.dispose()

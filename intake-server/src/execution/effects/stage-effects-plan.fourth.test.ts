@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import { canonical } from '@invimport/contracts/json'
 import { sha256 } from '#/db/authority.ts'
 import { decodeEffectsPlan, effectsVersionFor } from '#/execution/effects/effects-plan.ts'
@@ -77,8 +76,8 @@ describe('fourth-effects-plan', () => {
 
   test('a /4 plan derives one link per stock line and one upload per stock attachment', () => {
     const { plan } = buildFourthEffectsPlan(input(), 'owned-fake-effects/4')
-    assert.equal(plan.version, 'bench-effects-plan/4')
-    assert.equal(plan.build, 'bench-effects/4')
+    assert.strictEqual(plan.version, 'bench-effects-plan/4')
+    assert.strictEqual(plan.build, 'bench-effects/4')
     assert.deepEqual(
       plan.effects.map((effect) => [effect.kind, effect.operationKey, effect.dependencies]),
       [
@@ -92,12 +91,12 @@ describe('fourth-effects-plan', () => {
   test('both /4 capabilities share the build and keep their own manifests', () => {
     const owned = buildFourthEffectsPlan(input(), 'owned-fake-effects/4').plan
     const designated = buildFourthEffectsPlan(input(), 'inventree-effects/1').plan
-    assert.equal(designated.build, owned.build)
-    assert.equal(designated.capability, 'inventree-effects/1')
-    assert.notEqual(designated.manifestDigest, owned.manifestDigest)
-    assert.equal(effectsVersionFor('inventree-effects/1'), 'bench-effects-plan/4')
-    assert.equal(effectsVersionFor('owned-fake-effects/4'), 'bench-effects-plan/4')
-    assert.equal(owned.manifestDigest, effectsManifestDigestFor('owned-fake-effects/4'))
+    assert.strictEqual(designated.build, owned.build)
+    assert.strictEqual(designated.capability, 'inventree-effects/1')
+    assert.notStrictEqual(designated.manifestDigest, owned.manifestDigest)
+    assert.strictEqual(effectsVersionFor('inventree-effects/1'), 'bench-effects-plan/4')
+    assert.strictEqual(effectsVersionFor('owned-fake-effects/4'), 'bench-effects-plan/4')
+    assert.strictEqual(owned.manifestDigest, effectsManifestDigestFor('owned-fake-effects/4'))
   })
 
   test('a /4 plan with a changed derived step or another capability digest is refused', () => {
@@ -124,21 +123,21 @@ describe('fourth-effects-plan', () => {
 
   test('/1–/3 manifests and /3 plan bytes are unchanged by /4', () => {
     for (const [version, digest] of Object.entries(EARLIER_MANIFEST_DIGESTS)) {
-      assert.equal(
+      assert.strictEqual(
         effectsManifestDigestFor(version as keyof typeof EARLIER_MANIFEST_DIGESTS),
         digest,
       )
     }
     const built = buildStageEffectsPlan(input())
-    assert.equal(built.plan.version, 'bench-effects-plan/3')
-    assert.equal(built.plan.effects.length, 0)
-    assert.equal(sha256(canonical(built.plan)).toString('hex'), THIRD_PLAN_DIGEST)
+    assert.strictEqual(built.plan.version, 'bench-effects-plan/3')
+    assert.strictEqual(built.plan.effects.length, 0)
+    assert.strictEqual(sha256(canonical(built.plan)).toString('hex'), THIRD_PLAN_DIGEST)
   })
 
   test('derived /4 steps do not use the catalogue effect budget', () => {
     const lines = Array.from({ length: 10 }, (_, n) => stock(n + 1))
     const { plan } = buildFourthEffectsPlan(input({ operations: lines }), 'owned-fake-effects/4')
-    assert.equal(plan.effects.length, 11)
-    assert.equal(planCapacityIssue(plan), null)
+    assert.strictEqual(plan.effects.length, 11)
+    assert.strictEqual(planCapacityIssue(plan), null)
   })
 })

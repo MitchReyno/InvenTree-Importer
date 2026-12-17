@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
+import { assert, expect, test, describe } from 'vitest'
 import { testCleanup, type TestHooks } from '@invimport/test-kit'
-import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -130,7 +129,7 @@ describe('agent-settings', () => {
     page.providers.codex.enabled = false
     page.default_provider = 'codex'
     page.providers.claude.default_model = ''
-    await assert.rejects(save(page), {
+    await expect(save(page)).rejects.toMatchObject({
       code: 'invalid_agent_settings',
       statusCode: 422,
       problems: [
@@ -147,28 +146,27 @@ describe('agent-settings', () => {
     }
     off.providers.claude.enabled = false
     off.providers.codex.enabled = false
-    await assert.rejects(save(off), {
+    await expect(save(off)).rejects.toMatchObject({
       code: 'invalid_agent_settings',
       problems: [{ field: 'providers', code: 'no_provider' }],
     })
-    await assert.rejects(
+    await expect(
       save({
         ...bothProviders('0'),
         credentials: { claude: { subscription: { remove: true } } },
       }),
-      { code: 'credential_changes_disabled' },
-    )
+    ).rejects.toMatchObject({ code: 'credential_changes_disabled' })
     for (const table of [
       'agent_settings',
       'agent_settings_save_receipt',
       'agent_credential_in_use',
     ]) {
-      assert.equal((await fixture.db.pool.query('SELECT * FROM ' + table)).rows.length, 0)
+      assert.strictEqual((await fixture.db.pool.query('SELECT * FROM ' + table)).rows.length, 0)
     }
     const valid = { ...bothProviders('0'), page_save: 1 as const }
-    assert.equal((await save(valid)).revision, '1')
+    assert.strictEqual((await save(valid)).revision, '1')
     assert.deepEqual(await save(valid), { save_id: valid.save_id, replayed: true, revision: '1' })
-    await assert.rejects(save(page), { code: 'revision_conflict', statusCode: 412 })
+    await expect(save(page)).rejects.toMatchObject({ code: 'revision_conflict', statusCode: 412 })
   })
 
   test('host page saves use only key presence reported by the worker', async (t) => {
@@ -177,11 +175,11 @@ describe('agent-settings', () => {
     const page = { ...bothProviders('0'), page_save: 1 as const }
     const save = (codex: boolean) =>
       saveAgentSettings(fixture.api.pool, fixture.config, page, { codex })
-    await assert.rejects(save(false), {
+    await expect(save(false)).rejects.toMatchObject({
       problems: [{ field: 'credentials.codex.api_key', code: 'missing_credential' }],
     })
-    assert.equal((await save(true)).revision, '1')
-    assert.equal((await save(false)).revision, '1')
+    assert.strictEqual((await save(true)).revision, '1')
+    assert.strictEqual((await save(false)).revision, '1')
   })
 
   test('a late default cannot undo removal or a guest reset and never overrides dispatch', async (t) => {
@@ -207,11 +205,11 @@ describe('agent-settings', () => {
     await observe(5, b, 0, b)
     await observe(4, a, 3, a)
     assert.deepEqual(await read(), [{ ...kind, selected: false, version_id: b }])
-    assert.equal(await dispatchVersion(runner, kind), undefined)
+    assert.strictEqual(await dispatchVersion(runner, kind), undefined)
     await fixture.db.pool.query(
       "INSERT INTO agent_credential_in_use(provider, authentication) VALUES ('claude','subscription')",
     )
-    assert.equal(await dispatchVersion(runner, kind), null)
+    assert.strictEqual(await dispatchVersion(runner, kind), null)
     await observe(6, b, 1, a)
     assert.deepEqual(await read(), [{ ...kind, selected: true, version_id: null }])
   })
@@ -240,11 +238,11 @@ describe('agent-settings', () => {
     const { fixture, first } = await credentialPageFixture(t)
     for (const state of ['released', 'deleting', 'deleted']) {
       await fixture.db.pool.query('UPDATE agent_credential_hold SET state=$1', [state])
-      await assert.rejects(saveAgentPage(fixture.api.pool, fixture.config, first), {
+      await expect(saveAgentPage(fixture.api.pool, fixture.config, first)).rejects.toMatchObject({
         problems: [{ field: 'credentials.claude.subscription', code: 'invalid_hold' }],
       })
     }
-    assert.equal(
+    assert.strictEqual(
       (await fixture.db.pool.query('SELECT * FROM agent_settings_save_receipt')).rowCount,
       0,
     )
@@ -263,14 +261,14 @@ describe('agent-settings', () => {
       page_save: 1,
       credentials: { claude: { subscription: { remove: true } } },
     })
-    assert.equal(
+    assert.strictEqual(
       await dispatchVersion(fixture.runner.pool, {
         provider: 'claude',
         authentication: 'subscription',
       }),
       null,
     )
-    assert.equal(
+    assert.strictEqual(
       (
         await fixture.db.pool.query(
           "SELECT version_id FROM agent_credential_hold WHERE state='retired'",
@@ -278,7 +276,7 @@ describe('agent-settings', () => {
       ).rows[0].version_id,
       'a'.repeat(32),
     )
-    await assert.rejects(save({ ...bothProviders('2'), page_save: 1 }), {
+    await expect(save({ ...bothProviders('2'), page_save: 1 })).rejects.toMatchObject({
       problems: [{ field: 'credentials.claude.subscription', code: 'missing_credential' }],
     })
   })
@@ -308,7 +306,9 @@ describe('agent-settings', () => {
           return key === 'connect' ? async () => lost : Reflect.get(target, key)
         },
       })
-      await assert.rejects(saveAgentPage(disconnected, fixture.config, first), /connection_lost/)
+      await expect(saveAgentPage(disconnected, fixture.config, first)).rejects.toThrow(
+        /connection_lost/,
+      )
       const expected = outcome === 'COMMIT' ? 1 : 0
       for (const table of [
         'agent_settings',
@@ -316,15 +316,15 @@ describe('agent-settings', () => {
         'agent_credential_in_use',
         'agent_vm_model_catalog',
       ]) {
-        assert.equal((await pool.query('SELECT * FROM ' + table)).rowCount, expected, table)
+        assert.strictEqual((await pool.query('SELECT * FROM ' + table)).rowCount, expected, table)
       }
-      assert.equal(
+      assert.strictEqual(
         (await pool.query("SELECT * FROM agent_credential_hold WHERE state='adopted'")).rowCount,
         expected,
       )
       const result = await saveAgentPage(pool, fixture.config, first)
-      assert.equal('replayed' in result, outcome === 'COMMIT')
-      assert.equal(result.revision, '1')
+      assert.strictEqual('replayed' in result, outcome === 'COMMIT')
+      assert.strictEqual(result.revision, '1')
     })
   }
 
@@ -384,30 +384,31 @@ describe('agent-settings', () => {
     const state = async (id: string) =>
       (await pool.query('SELECT state FROM agent_credential_hold WHERE version_id=$1', [id]))
         .rows[0].state
-    assert.equal((await save(first)).revision, '1')
+    assert.strictEqual((await save(first)).revision, '1')
     assert.deepEqual(await selected(), [{ version_id: a }])
-    assert.equal(await state(a), 'adopted')
-    await assert.rejects(save(page('1', expired)), {
+    assert.strictEqual(await state(a), 'adopted')
+    await expect(save(page('1', expired))).rejects.toMatchObject({
       problems: [{ field: 'credentials.claude.subscription', code: 'expired_hold' }],
     })
-    await assert.rejects(
+    await expect(
       save({ ...page('1', b), credentials: { codex: { api_key: { hold_id: b } } } }),
-      { code: 'invalid_agent_settings' },
-    )
-    await assert.rejects(
+    ).rejects.toMatchObject({ code: 'invalid_agent_settings' })
+    await expect(
       save({ ...page('1', b), credentials: { claude: { subscription: { remove: true } } } }),
-      { code: 'invalid_agent_settings' },
-    )
+    ).rejects.toMatchObject({ code: 'invalid_agent_settings' })
     assert.deepEqual(await selected(), [{ version_id: a }])
-    assert.equal(await state(b), 'held')
-    assert.equal((await save(page('1', b))).revision, '2')
-    assert.equal(await state(a), 'retired')
-    assert.equal(await state(b), 'adopted')
+    assert.strictEqual(await state(b), 'held')
+    assert.strictEqual((await save(page('1', b))).revision, '2')
+    assert.strictEqual(await state(a), 'retired')
+    assert.strictEqual(await state(b), 'adopted')
     assert.deepEqual(await selected(), [{ version_id: b }])
     await pool.query("UPDATE agent_credential_hold SET state='deleted' WHERE version_id=$1", [a])
     assert.deepEqual(await save(first), { save_id: first.save_id, revision: '1', replayed: true })
     assert.deepEqual(await selected(), [{ version_id: b }])
-    assert.equal((await pool.query('SELECT * FROM agent_settings_save_receipt')).rows.length, 2)
+    assert.strictEqual(
+      (await pool.query('SELECT * FROM agent_settings_save_receipt')).rows.length,
+      2,
+    )
   })
 
   test('both providers, step choices and the new fields round-trip under one revision', async () => {
@@ -428,17 +429,16 @@ describe('agent-settings', () => {
         authentication: 'subscription',
         model: 'sonnet',
       })
-      await assert.rejects(
+      await expect(
         saveAgentSettings(fixture.api.pool, fixture.config, bothProviders('0')),
-        {
-          message: 'revision_conflict',
-        },
-      )
+      ).rejects.toMatchObject({
+        message: 'revision_conflict',
+      })
       const next = await saveAgentSettings(fixture.api.pool, fixture.config, {
         ...bothProviders('1'),
         default_provider: 'codex',
       })
-      assert.equal(next.revision, '2')
+      assert.strictEqual(next.revision, '2')
       assert.deepEqual(await legacyColumns(fixture), {
         provider: 'codex',
         authentication: 'api_key',
@@ -494,13 +494,12 @@ describe('agent-settings', () => {
         ],
       ]
       for (const [name, input] of cases) {
-        await assert.rejects(
+        await expect(
           saveAgentSettings(fixture.api.pool, fixture.config, input),
-          { message: 'invalid_agent_settings' },
           name,
-        )
+        ).rejects.toMatchObject({ message: 'invalid_agent_settings' })
       }
-      assert.equal((await readAgentSettings(fixture.api.pool, fixture.config)).revision, '1')
+      assert.strictEqual((await readAgentSettings(fixture.api.pool, fixture.config)).revision, '1')
     } finally {
       await fixture.dispose()
     }
@@ -511,8 +510,8 @@ describe('agent-settings', () => {
     try {
       const before = await readAgentSettings(fixture.api.pool, fixture.config)
       assert.deepEqual(before.lots_per_session, { research: 5, images: 8 })
-      assert.equal(lotsPerSession(before, 'research'), 5)
-      assert.equal(lotsPerSession(before, 'images'), 8)
+      assert.strictEqual(lotsPerSession(before, 'research'), 5)
+      assert.strictEqual(lotsPerSession(before, 'images'), 8)
 
       const first = await saveFresh(fixture, bothProviders('0'))
       assert.deepEqual(first.lots_per_session, { research: 5, images: 8 })
@@ -520,12 +519,12 @@ describe('agent-settings', () => {
         ...bothProviders('1'),
         lots_per_session: { research: 1, images: 20 },
       })
-      assert.equal(saved.revision, '2')
+      assert.strictEqual(saved.revision, '2')
 
       const after = await readAgentSettings(fixture.api.pool, fixture.config)
       assert.deepEqual(after.lots_per_session, { research: 1, images: 20 })
-      assert.equal(lotsPerSession(after, 'research'), 1)
-      assert.equal(lotsPerSession(after, 'images'), 20)
+      assert.strictEqual(lotsPerSession(after, 'research'), 1)
+      assert.strictEqual(lotsPerSession(after, 'images'), 20)
     } finally {
       await fixture.dispose()
     }
@@ -539,16 +538,15 @@ describe('agent-settings', () => {
         { research: 0, images: 8 },
         { research: 5, images: 21 },
       ]) {
-        await assert.rejects(
+        await expect(
           saveAgentSettings(fixture.api.pool, fixture.config, {
             ...bothProviders('1'),
             lots_per_session,
           }),
-          { message: 'invalid_contract' },
-        )
+        ).rejects.toMatchObject({ message: 'invalid_contract' })
       }
       const current = await readAgentSettings(fixture.api.pool, fixture.config)
-      assert.equal(current.revision, '1')
+      assert.strictEqual(current.revision, '1')
       assert.deepEqual(current.lots_per_session, { research: 5, images: 8 })
     } finally {
       await fixture.dispose()
@@ -565,15 +563,14 @@ describe('agent-settings', () => {
       const resend = await saveAgentSettings(fixture.api.pool, fixture.config, save)
       assert.deepEqual(resend, { save_id: save.save_id, revision: '2', replayed: true })
       // The digest covers the lots, so the same save ID with other lots is refused.
-      await assert.rejects(
+      await expect(
         saveAgentSettings(fixture.api.pool, fixture.config, {
           ...save,
           lots_per_session: { research: 3, images: 13 },
         }),
-        { message: 'save_receipt_mismatch' },
-      )
+      ).rejects.toMatchObject({ message: 'save_receipt_mismatch' })
       const current = await readAgentSettings(fixture.api.pool, fixture.config)
-      assert.equal(current.revision, '2')
+      assert.strictEqual(current.revision, '2')
       assert.deepEqual(current.lots_per_session, { research: 3, images: 12 })
     } finally {
       await fixture.dispose()
@@ -583,14 +580,13 @@ describe('agent-settings', () => {
   test('a style over 500 characters is refused and nothing is saved', async () => {
     const fixture = await processingFixture()
     try {
-      await assert.rejects(
+      await expect(
         saveAgentSettings(fixture.api.pool, fixture.config, {
           ...bothProviders('0'),
           part_description_style: 'x'.repeat(501),
         }),
-        { message: 'invalid_contract' },
-      )
-      assert.equal((await readAgentSettings(fixture.api.pool, fixture.config)).revision, '0')
+      ).rejects.toMatchObject({ message: 'invalid_contract' })
+      assert.strictEqual((await readAgentSettings(fixture.api.pool, fixture.config)).revision, '0')
     } finally {
       await fixture.dispose()
     }
@@ -620,10 +616,16 @@ describe('agent-settings', () => {
         authentication: 'subscription',
         model: 'sonnet',
       })
-      assert.equal(researchInput.settings_revision, '1')
-      assert.equal(imagesInput.settings_revision, '1')
-      assert.equal(researchInput.part_description_style, 'Type, key values, package, then variant')
-      assert.equal(imagesInput.part_description_style, 'Type, key values, package, then variant')
+      assert.strictEqual(researchInput.settings_revision, '1')
+      assert.strictEqual(imagesInput.settings_revision, '1')
+      assert.strictEqual(
+        researchInput.part_description_style,
+        'Type, key values, package, then variant',
+      )
+      assert.strictEqual(
+        imagesInput.part_description_style,
+        'Type, key values, package, then variant',
+      )
     } finally {
       await fixture.dispose()
     }
@@ -642,7 +644,10 @@ describe('agent-settings', () => {
       )
       const capture = await fixture.seedCapture()
       const attempt = await queueLotAttempt(fixture, capture, capture.packetA.id, 'research')
-      assert.equal('part_description_style' in (await sealedInput(fixture, attempt.inputId)), false)
+      assert.strictEqual(
+        'part_description_style' in (await sealedInput(fixture, attempt.inputId)),
+        false,
+      )
     } finally {
       await fixture.dispose()
     }
@@ -665,7 +670,7 @@ describe('agent-settings', () => {
        WHERE j.batch_id=$1 AND j.stage='examine'`,
         [capture.batch.id],
       )
-      assert.equal(lead.rows.length, 1)
+      assert.strictEqual(lead.rows.length, 1)
       assert.deepEqual((await sealedInput(fixture, lead.rows[0].input_id)).agent, {
         provider: 'codex',
         authentication: 'api_key',
@@ -688,14 +693,14 @@ describe('agent-settings', () => {
         triggerExamine(fixture.writer.pool, fixture.config, { quietMs: 0, retrying })
 
       assert.deepEqual((await sweep()).created, [])
-      assert.equal(log.records.length, 0)
+      assert.strictEqual(log.records.length, 0)
       assert.deepEqual([...retrying], [capture.batch.id])
 
       await saveAgentSettings(fixture.api.pool, fixture.config, {
         ...bothProviders('0'),
         stage_selections: { examine: { provider: 'codex', model: 'gpt-6-astra' } },
       })
-      assert.equal((await sweep()).created.length, 1)
+      assert.strictEqual((await sweep()).created.length, 1)
       assert.deepEqual(
         log.records.map((record) => [record.event, record.batch_id]),
         [['examine_trigger_recovered', capture.batch.id]],
@@ -793,22 +798,22 @@ describe('agent-settings', () => {
         },
       }
       await runSessionTurn(deps, attempt.attemptId, new AbortController().signal)
-      assert.equal(turns.length, 1)
+      assert.strictEqual(turns.length, 1)
       const opening = JSON.parse(turns[0].text) as {
         part_description_style?: string
         instructions: string
       }
       const style = 'Type, key values, package, then variant'
-      assert.equal(opening.part_description_style, style)
+      assert.strictEqual(opening.part_description_style, style)
       assert.match(opening.instructions, /in the pattern part_description_style gives/)
-      assert.equal(turns[0].instructions.includes(style), false)
-      assert.equal(
+      assert.strictEqual(turns[0].instructions.includes(style), false)
+      assert.strictEqual(
         createHash('sha256').update(turns[0].instructions, 'utf8').digest('hex'),
         sessionProfiles['native-agent/2'].instructionDigest,
       )
       // A resumed turn carries only its inbox count.
       const resumed = openingText(await sealedInput(fixture, attempt.inputId), 1, true)
-      assert.equal(resumed.includes(style), false)
+      assert.strictEqual(resumed.includes(style), false)
     } finally {
       await fixture.dispose()
       await rm(root, { recursive: true, force: true })
@@ -838,8 +843,8 @@ describe('agent-settings', () => {
         const mine = await readAgentSettings(fixture.api.pool, fixture.config, lock)
         assert.deepEqual(mine.providers, bothProviders('0').providers, `lock ${lock}`)
         const theirs = await readAgentSettings(fixture.api.pool, otherScope, lock)
-        assert.equal(theirs.providers.claude.default_model, 'opus')
-        assert.equal(theirs.providers.codex.enabled, false)
+        assert.strictEqual(theirs.providers.claude.default_model, 'opus')
+        assert.strictEqual(theirs.providers.codex.enabled, false)
       }
     } finally {
       await fixture.dispose()
@@ -861,14 +866,14 @@ describe('agent-settings', () => {
       const capture = await fixture.seedCapture()
       const attempt = await queueLotAttempt(fixture, capture, capture.packetA.id, 'research', read)
       const input = await sealedInput(fixture, attempt.inputId)
-      assert.equal(revision, '0')
-      assert.equal(input.settings_revision, '1')
+      assert.strictEqual(revision, '0')
+      assert.strictEqual(input.settings_revision, '1')
       assert.deepEqual(input.agent, {
         provider: 'codex',
         authentication: 'api_key',
         model: 'gpt-6-luna',
       })
-      assert.equal(input.part_description_style, 'Type, key values, package, then variant')
+      assert.strictEqual(input.part_description_style, 'Type, key values, package, then variant')
     } finally {
       await fixture.dispose()
     }
@@ -910,8 +915,8 @@ describe('agent-settings', () => {
         authentication: 'api_key',
         model: 'gpt-6-luna',
       })
-      assert.equal(sealed.reading.settings_revision, '1')
-      assert.equal(sealed.research.settings_revision, '1')
+      assert.strictEqual(sealed.reading.settings_revision, '1')
+      assert.strictEqual(sealed.research.settings_revision, '1')
     } finally {
       await fixture.dispose()
     }
@@ -939,11 +944,13 @@ describe('agent-settings', () => {
         },
         { ...base, stage_selections: { images: { provider: 'claude' as const, model: long } } },
       ]) {
-        await assert.rejects(saveAgentSettings(fixture.api.pool, fixture.config, input), {
+        await expect(
+          saveAgentSettings(fixture.api.pool, fixture.config, input),
+        ).rejects.toMatchObject({
           message: 'invalid_agent_settings',
         })
       }
-      assert.equal((await readAgentSettings(fixture.api.pool, fixture.config)).revision, '0')
+      assert.strictEqual((await readAgentSettings(fixture.api.pool, fixture.config)).revision, '0')
     } finally {
       await fixture.dispose()
     }
@@ -976,10 +983,10 @@ describe('agent-settings', () => {
           web: off,
         }),
       )
-      assert.equal(saved.revision, '2')
+      assert.strictEqual(saved.revision, '2')
       assert.deepEqual((await readAgentSettings(fixture.api.pool, fixture.config)).web, off)
       // A stale revision is refused and changes nothing.
-      await assert.rejects(
+      await expect(
         saveAgentSettings(
           fixture.api.pool,
           fixture.config,
@@ -988,8 +995,7 @@ describe('agent-settings', () => {
             selection: { provider: 'claude', authentication: 'api_key', model: 'sonnet' },
           }),
         ),
-        { message: 'revision_conflict' },
-      )
+      ).rejects.toMatchObject({ message: 'revision_conflict' })
       assert.deepEqual((await readAgentSettings(fixture.api.pool, fixture.config)).web, off)
     } finally {
       await fixture.dispose()
@@ -1029,11 +1035,11 @@ describe('agent-settings', () => {
       })
       const sealedWeb = await sealedInput(fixture, web.inputId)
       assert.deepEqual(sealedWeb.web, { public_pages: true, prefer_datasheets: true })
-      assert.equal(sealedWeb.settings_revision, '1')
+      assert.strictEqual(sealedWeb.settings_revision, '1')
       // An input retained before web research existed still decodes, with no web settings.
       const { web: _web, ...earlier } = sealedWeb
       const retained = sealed(earlier)
-      assert.equal('web' in decodeSessionInput(retained.bytes, retained.digest), false)
+      assert.strictEqual('web' in decodeSessionInput(retained.bytes, retained.digest), false)
       assert.deepEqual((await sealedInput(fixture, host.inputId)).web, {
         public_pages: false,
         prefer_datasheets: false,
@@ -1103,20 +1109,17 @@ describe('agent-settings', () => {
         await runSessionTurn(deps, attempt.attemptId, new AbortController().signal)
         const turn = turns.at(-1)!
         // The instructions the driver receives are the profile's digest-verified bytes.
-        assert.equal(
+        assert.strictEqual(
           createHash('sha256').update(turn.instructions, 'utf8').digest('hex'),
           sessionProfiles['shared-vm-agent/3'].instructionDigest,
         )
-        assert.doesNotMatch(
-          turn.instructions,
-          /Public web pages are|Prefer manufacturer datasheets/,
-        )
+        assert.notMatch(turn.instructions, /Public web pages are|Prefer manufacturer datasheets/)
         return (JSON.parse(turn.text) as { instructions: string }).instructions
       }
       // Mixed pairs, so each line follows its own setting.
       const pagesOnly = await opening({ public_pages: true, prefer_datasheets: false }, 'research')
       assert.match(pagesOnly, /Public web pages are allowed/)
-      assert.doesNotMatch(pagesOnly, /Prefer manufacturer datasheets/)
+      assert.notMatch(pagesOnly, /Prefer manufacturer datasheets/)
       const datasheetsOnly = await opening(
         { public_pages: false, prefer_datasheets: true },
         'images',
@@ -1124,7 +1127,7 @@ describe('agent-settings', () => {
       assert.match(datasheetsOnly, /Public web pages are not available/)
       assert.match(datasheetsOnly, /rely on search results and the staged evidence/)
       assert.match(datasheetsOnly, /Prefer manufacturer datasheets over distributor pages/)
-      assert.equal(turns.length, 2)
+      assert.strictEqual(turns.length, 2)
     } finally {
       await fixture.dispose()
       await rm(root, { recursive: true, force: true })
@@ -1141,7 +1144,7 @@ describe('agent-settings', () => {
       const capture = await fixture.seedCapture()
       const host = await queueLotAttempt(fixture, capture, capture.packetB.id, 'research')
       const text = openingText(await sealedInput(fixture, host.inputId), 0, false)
-      assert.doesNotMatch(text, /Public web pages|manufacturer datasheets/)
+      assert.notMatch(text, /Public web pages|manufacturer datasheets/)
     } finally {
       await fixture.dispose()
     }

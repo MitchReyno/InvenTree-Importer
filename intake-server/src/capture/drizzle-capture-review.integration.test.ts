@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
 import { transaction } from '#/db/database.ts'
@@ -133,9 +132,9 @@ describe('drizzle-capture-review', () => {
           recorded.map((row) => row.reason),
           ['drizzle insert', 'newer', 'older', 'tie higher id', 'tie lower id'],
         )
-        assert.equal(recorded[0]?.dependencyDigest, digest)
-        assert.equal(recorded[1]?.createdAt, '2001-06-01T00:00:00.000Z')
-        assert.equal(recorded[2]?.createdAt, '2001-01-01T00:00:00.000Z')
+        assert.strictEqual(recorded[0]?.dependencyDigest, digest)
+        assert.strictEqual(recorded[1]?.createdAt, '2001-06-01T00:00:00.000Z')
+        assert.strictEqual(recorded[2]?.createdAt, '2001-01-01T00:00:00.000Z')
 
         const instructions = await latestInstructions(client, batchId)
         assert.deepEqual(
@@ -154,17 +153,18 @@ describe('drizzle-capture-review', () => {
 
       const client = await db.pool.connect()
       try {
-        await assert.rejects(
-          () =>
-            recordInstruction(client, scope, {
-              expected_revision: ABOVE_SAFE_INTEGER,
-              group_id: randomUUID(),
-              text: 'Missing group',
-            }),
-          (error: unknown) =>
-            error instanceof CaptureError &&
-            error.code === 'group_not_found' &&
-            error.statusCode === 404,
+        await expect(() =>
+          recordInstruction(client, scope, {
+            expected_revision: ABOVE_SAFE_INTEGER,
+            group_id: randomUUID(),
+            text: 'Missing group',
+          }),
+        ).rejects.toSatisfy(
+          (value) =>
+            ((error: unknown) =>
+              error instanceof CaptureError &&
+              error.code === 'group_not_found' &&
+              error.statusCode === 404)(value) === true,
         )
       } finally {
         client.release()
@@ -176,8 +176,7 @@ describe('drizzle-capture-review', () => {
          VALUES($1,$2,1,$3)`,
           [batchId, lotD, actor],
         )
-        await assert.rejects(
-          () => loadReviewContext(client, batchId),
+        await expect(() => loadReviewContext(client, batchId)).rejects.toThrow(
           /capture_retirement_without_lineage/,
         )
       })

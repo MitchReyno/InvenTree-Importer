@@ -1,5 +1,4 @@
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import { PassThrough } from 'node:stream'
 import { Frames } from '#/agents/shared-vm/frames.ts'
 
@@ -27,9 +26,9 @@ describe('frames', () => {
     const header = Buffer.alloc(4)
     header.writeUInt32BE(0xffffffff)
     oversized.end(header)
-    await assert.rejects(new Frames(oversized).read(), /invalid_runner_frame/)
+    await expect(new Frames(oversized).read()).rejects.toThrow(/invalid_runner_frame/)
     const partial = new PassThrough()
     partial.end(Buffer.from([0, 0, 0, 3, 123]))
-    await assert.rejects(new Frames(partial).read(), /runner_disconnected/)
+    await expect(new Frames(partial).read()).rejects.toThrow(/runner_disconnected/)
   })
 })

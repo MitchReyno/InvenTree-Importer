@@ -1,5 +1,4 @@
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import { readdir, readFile } from 'node:fs/promises'
 import { join, relative } from 'node:path'
 import { LIVE_TOPICS } from '@invimport/contracts'
@@ -56,7 +55,7 @@ describe('event-kinds', () => {
       for (const kind of appendedKinds(await readFile(file, 'utf8'))) {
         const where = `${relative(SOURCE, file)}: ${kind}`
         // A cast would defeat the type that keeps an unmapped kind out of the journal.
-        assert.doesNotMatch(kind, /\bas\b|<\w+>/, where)
+        assert.notMatch(kind, /\bas\b|<\w+>/, where)
         const literal = /^'([a-z_]+)'$/.exec(kind)
         if (literal) {
           assert.ok(isEventKind(literal[1]), `unmapped kind at ${where}`)
@@ -139,7 +138,7 @@ describe('event-kinds', () => {
       ['session_status'],
     )
     for (const [kind, kindTopics] of Object.entries(EVENT_KIND_TOPICS)) {
-      assert.equal(kindTopics.length, 1, kind)
+      assert.strictEqual(kindTopics.length, 1, kind)
     }
   })
 
@@ -163,6 +162,6 @@ describe('event-kinds', () => {
       ['2', '3', '1'],
     )
     // The input order is left as it was.
-    assert.equal(publications[0].batchId.at(-1), '1')
+    assert.strictEqual(publications[0].batchId.at(-1), '1')
   })
 })

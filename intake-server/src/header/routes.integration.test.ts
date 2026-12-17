@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
+import { assert, test, describe } from 'vitest'
 import type { ConnectionStatusDto } from '@invimport/contracts'
-import assert from 'node:assert/strict'
 import { createServer } from '#/api/server.ts'
 import { devConfig } from '#/config.ts'
 import { registerHeader } from '#/header/routes.ts'
@@ -62,22 +61,22 @@ describe('header-routes', () => {
         url: '/api/v1/connection-status',
         headers: { host: 'foreign.invalid' },
       })
-      assert.equal(refused.statusCode, 403)
-      assert.equal(calls, 0)
+      assert.strictEqual(refused.statusCode, 403)
+      assert.strictEqual(calls, 0)
       const result = await app.inject({
         method: 'GET',
         url: '/api/v1/connection-status',
         headers: { host: '127.0.0.1:4333' },
       })
-      assert.equal(result.statusCode, 200)
-      assert.equal(result.json().target.navigation_url, null)
-      assert.equal(calls, 1)
+      assert.strictEqual(result.statusCode, 200)
+      assert.strictEqual(result.json().target.navigation_url, null)
+      assert.strictEqual(calls, 1)
       const unknown = await app.inject({
         method: 'GET',
         url: '/api/v1/header-work?origin=https://foreign.invalid',
         headers: { host: '127.0.0.1:4333' },
       })
-      assert.equal(unknown.statusCode, 400)
+      assert.strictEqual(unknown.statusCode, 400)
     } finally {
       await app.close()
     }
@@ -127,7 +126,7 @@ describe('header-routes', () => {
         url: '/api/v1/header-work',
         headers: { host: '127.0.0.1:4333' },
       })
-      assert.equal(result.statusCode, 200, result.body)
+      assert.strictEqual(result.statusCode, 200, result.body)
       assert.deepEqual(result.json().active_sessions[0].latest_status, latest)
     } finally {
       await app.close()
@@ -208,14 +207,14 @@ describe('header-routes', () => {
           })
         ).json()
       const current = await read('2')
-      assert.equal(current.work[0].parked, true)
+      assert.strictEqual(current.work[0].parked, true)
       assert.deepEqual(current.match_batches, [batch])
       assert.ok(current.batch_steps[0].match_work)
       for (const level of ['1', undefined]) {
         const old = await read(level)
-        assert.equal('parked' in old.work[0], false, String(level))
-        assert.equal('match_batches' in old, false, String(level))
-        assert.equal('match_work' in old.batch_steps[0], false, String(level))
+        assert.strictEqual('parked' in old.work[0], false, String(level))
+        assert.strictEqual('match_batches' in old, false, String(level))
+        assert.strictEqual('match_work' in old.batch_steps[0], false, String(level))
       }
     } finally {
       await app.close()
@@ -259,16 +258,16 @@ describe('header-routes', () => {
           url: '/api/v1/connection-status',
           headers: { host: '127.0.0.1:4333' },
         })
-        assert.equal(result.statusCode, 200)
-        assert.equal(result.json().target.state, 'unconfigured')
-        assert.equal(result.json().target.navigation_url, null)
-        assert.equal(probes, 0)
+        assert.strictEqual(result.statusCode, 200)
+        assert.strictEqual(result.json().target.state, 'unconfigured')
+        assert.strictEqual(result.json().target.navigation_url, null)
+        assert.strictEqual(probes, 0)
         const work = await app.inject({
           method: 'GET',
           url: '/api/v1/header-work',
           headers: { host: '127.0.0.1:4333' },
         })
-        assert.equal(work.statusCode, 503)
+        assert.strictEqual(work.statusCode, 503)
       } finally {
         await app.close()
       }
@@ -318,15 +317,15 @@ describe('header-routes', () => {
         url: '/api/v1/connection-status/check',
         headers: { ...headers, origin: config.origin },
       })
-      assert.equal(refused.statusCode, 403)
+      assert.strictEqual(refused.statusCode, 403)
       const token = (await app.inject({ url: '/api/v1/bootstrap', headers })).json().csrf_token
       const checked = await app.inject({
         method: 'POST',
         url: '/api/v1/connection-status/check',
         headers: { ...headers, origin: config.origin, ...clientLevel, 'x-intake-csrf': token },
       })
-      assert.equal(checked.statusCode, 200)
-      assert.equal(checked.json().target.failure_code, 'unauthorized')
+      assert.strictEqual(checked.statusCode, 200)
+      assert.strictEqual(checked.json().target.failure_code, 'unauthorized')
       assert.deepEqual(counts, { read: 0, check: 1 })
     } finally {
       await app.close()
@@ -364,8 +363,8 @@ describe('header-routes', () => {
           },
         })
         const observed = response.json().target
-        assert.equal(observed.root_responded, format === '2' ? true : undefined)
-        assert.equal(observed.failure_code, 'timeout')
+        assert.strictEqual(observed.root_responded, format === '2' ? true : undefined)
+        assert.strictEqual(observed.failure_code, 'timeout')
       }
     } finally {
       await app.close()

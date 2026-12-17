@@ -1,5 +1,4 @@
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { canonical } from '@invimport/contracts/json'
 import { validate } from '@invimport/contracts'
@@ -136,15 +135,15 @@ describe('stage-effects-plan', () => {
 
   test('a /3 plan binds its own build, capability and manifest and round-trips its bytes', () => {
     const built = buildStageEffectsPlan(input())
-    assert.equal(built.plan.version, 'bench-effects-plan/3')
-    assert.equal(built.plan.build, STAGE_EFFECTS_BUILD)
-    assert.equal(built.plan.capability, STAGE_EFFECTS_CAPABILITY)
-    assert.equal(built.plan.manifestDigest, effectsManifestDigestFor('bench-effects-plan/3'))
-    assert.notEqual(
+    assert.strictEqual(built.plan.version, 'bench-effects-plan/3')
+    assert.strictEqual(built.plan.build, STAGE_EFFECTS_BUILD)
+    assert.strictEqual(built.plan.capability, STAGE_EFFECTS_CAPABILITY)
+    assert.strictEqual(built.plan.manifestDigest, effectsManifestDigestFor('bench-effects-plan/3'))
+    assert.notStrictEqual(
       effectsManifestDigestFor('bench-effects-plan/3'),
       effectsManifestDigestFor('bench-effects-plan/2'),
     )
-    assert.equal(built.bytes.toString('utf8'), canonical(built.plan))
+    assert.strictEqual(built.bytes.toString('utf8'), canonical(built.plan))
     assert.deepEqual(built.digest, sha256(built.bytes))
     assert.deepEqual(decodeEffectsPlan(built.bytes, built.digest), built.plan)
   })
@@ -156,19 +155,19 @@ describe('stage-effects-plan', () => {
       plan.effects.map((effect) => effect.kind),
       ['part_image', 'datasheet_fill', 'parameter_fill', 'parameter_fill'],
     )
-    assert.equal(image.operationKey, partImageKey(plan.partImages![0]))
-    assert.equal(image.input.part, '144')
-    assert.equal(image.input.expected, 'no_image')
-    assert.equal(datasheet.operationKey, gapsFillKey(plan.gapsFills![0]))
-    assert.equal(datasheet.input.comment, 'Datasheet')
-    assert.equal(datasheet.input.expected, 'no_datasheet')
-    assert.equal(datasheet.input.media_type, 'application/pdf')
-    assert.equal(create.input.mode, 'create')
-    assert.equal(create.input.expected, 'no_row')
-    assert.equal(create.input.data, '4.7 kΩ')
-    assert.equal(update.input.mode, 'update')
-    assert.equal(update.input.parameter, '5501')
-    assert.equal(update.input.expected, 'empty_value')
+    assert.strictEqual(image.operationKey, partImageKey(plan.partImages![0]))
+    assert.strictEqual(image.input.part, '144')
+    assert.strictEqual(image.input.expected, 'no_image')
+    assert.strictEqual(datasheet.operationKey, gapsFillKey(plan.gapsFills![0]))
+    assert.strictEqual(datasheet.input.comment, 'Datasheet')
+    assert.strictEqual(datasheet.input.expected, 'no_datasheet')
+    assert.strictEqual(datasheet.input.media_type, 'application/pdf')
+    assert.strictEqual(create.input.mode, 'create')
+    assert.strictEqual(create.input.expected, 'no_row')
+    assert.strictEqual(create.input.data, '4.7 kΩ')
+    assert.strictEqual(update.input.mode, 'update')
+    assert.strictEqual(update.input.parameter, '5501')
+    assert.strictEqual(update.input.expected, 'empty_value')
     for (const effect of plan.effects) {
       assert.deepEqual(effect.dependencies, [], 'fills on an existing Part need no earlier effect')
     }
@@ -203,8 +202,8 @@ describe('stage-effects-plan', () => {
     }).plan
     const image = plan.effects.find((effect) => effect.kind === 'part_image')!
     assert.deepEqual(image.dependencies, [createKey])
-    assert.equal(image.input.part, '')
-    assert.equal(plan.effects[0].kind, 'create_part', 'the create comes before its image')
+    assert.strictEqual(image.input.part, '')
+    assert.strictEqual(plan.effects[0].kind, 'create_part', 'the create comes before its image')
   })
 
   test('a /3 plan keeps the /2 record effects and a new location consumed by stock', () => {
@@ -237,8 +236,8 @@ describe('stage-effects-plan', () => {
       evidence: [...base.evidence.slice(0, 2), ...images.slice(0, 8)],
       attachments: images.slice(0, 8).map((image) => stockAttachment(image, stockKey)),
     }
-    assert.equal(MAX_STOCK_ATTACHMENTS_PER_STOCK, 8)
-    assert.equal(buildStageEffectsPlan(eight).plan.attachments.length, 8)
+    assert.strictEqual(MAX_STOCK_ATTACHMENTS_PER_STOCK, 8)
+    assert.strictEqual(buildStageEffectsPlan(eight).plan.attachments.length, 8)
     assert.throws(
       () =>
         buildStageEffectsPlan({
@@ -271,7 +270,7 @@ describe('stage-effects-plan', () => {
       evidence: [...base.evidence.slice(0, 2), ...images],
       attachments,
     }).plan
-    assert.equal(plan.attachments.length, 12)
+    assert.strictEqual(plan.attachments.length, 12)
     const tooMany = Array.from({ length: 63 }, (_, index) =>
       version('image/png', index.toString(36)),
     ).map((item, index) => ({

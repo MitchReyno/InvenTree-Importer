@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { test, describe } from 'vitest'
+import { assert, test, describe } from 'vitest'
 import type { SessionBriefDto } from '@invimport/contracts'
 import { groupBrief } from '#/agents/session/group-opening.ts'
 import {
@@ -37,9 +36,9 @@ describe('group-opening', () => {
       lots.map((lot) => lot.lotId),
     )
     for (const section of opening.lots) {
-      assert.equal(section.entries.length, 1)
-      assert.equal(section.entries[0].kind, 'step_guidance')
-      assert.partialDeepStrictEqual(section.rest, {
+      assert.strictEqual(section.entries.length, 1)
+      assert.strictEqual(section.entries[0].kind, 'step_guidance')
+      assert.containSubset(section.rest, {
         shown: 1,
         total: 2,
         tool: 'read_lot',

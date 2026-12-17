@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { pinSourceDestination, publicSourceAddress } from '#/research/source-policy.ts'
@@ -69,35 +68,32 @@ describe('research-source', () => {
       'file:///etc/passwd',
     ]
     for (const url of refused) {
-      await assert.rejects(
+      await expect(
         pinSourceDestination(url, policy, new AbortController().signal, resolve),
-        /research_source_refused/,
-      )
+      ).rejects.toThrow(/research_source_refused/)
     }
-    assert.equal(resolutions, 0)
+    assert.strictEqual(resolutions, 0)
   })
 
   test('source policy rejects mixed DNS answers and protected aliases and pins one public result', async () => {
-    await assert.rejects(
+    await expect(
       pinSourceDestination(sourceUrl, policy, new AbortController().signal, async () => [
         { address: '8.8.8.8', family: 4 },
         { address: '127.0.0.1', family: 4 },
       ]),
-      /research_source_refused/,
-    )
-    await assert.rejects(
+    ).rejects.toThrow(/research_source_refused/)
+    await expect(
       pinSourceDestination(sourceUrl, policy, new AbortController().signal, async () => [
         { address: '8.8.8.8', family: 4 },
       ]),
-      /research_source_refused/,
-    )
+    ).rejects.toThrow(/research_source_refused/)
     const pinned = await pinSourceDestination(
       sourceUrl,
       policy,
       new AbortController().signal,
       publicResolver,
     )
-    assert.equal(pinned.url.href, sourceUrl)
+    assert.strictEqual(pinned.url.href, sourceUrl)
     assert.deepEqual(pinned.address, { address: '8.8.8.8', family: 4 })
   })
 
@@ -109,7 +105,7 @@ describe('research-source', () => {
     })
     const work = pinSourceDestination(sourceUrl, policy, controller.signal, async () => pending)
     controller.abort()
-    await assert.rejects(work, /research_cancelled/)
+    await expect(work).rejects.toThrow(/research_cancelled/)
     complete([{ address: '8.8.8.8', family: 4 }])
   })
 
@@ -119,36 +115,34 @@ describe('research-source', () => {
       resolve: publicResolver,
       transport: async (destination) => {
         sends += 1
-        assert.equal(destination.url.href, sourceUrl)
+        assert.strictEqual(destination.url.href, sourceUrl)
         assert.deepEqual(destination.address, { address: '8.8.8.8', family: 4 })
         return { status: 302, mediaType: 'text/plain', bytes: Buffer.from('redirect') }
       },
     })
-    await assert.rejects(
-      fetchSource(sourceUrl, new AbortController().signal),
+    await expect(fetchSource(sourceUrl, new AbortController().signal)).rejects.toThrow(
       /research_source_unavailable/,
     )
-    assert.equal(sends, 1)
+    assert.strictEqual(sends, 1)
 
-    await assert.rejects(
+    await expect(
       fetchSource('https://127.0.0.1/anything', new AbortController().signal),
-      /research_source_refused/,
-    )
-    assert.equal(sends, 1)
+    ).rejects.toThrow(/research_source_refused/)
+    assert.strictEqual(sends, 1)
   })
 
   test('actual pinned transport retains Host while connecting only to its supplied address with no credentials', async () => {
     let requests = 0
     const endpoint = createServer((request, response) => {
       requests += 1
-      assert.equal(
+      assert.strictEqual(
         request.headers.host,
         `source.invalid:${(endpoint.address() as AddressInfo).port}`,
       )
-      assert.equal(request.headers.authorization, undefined)
-      assert.equal(request.headers.cookie, undefined)
-      assert.equal(request.method, 'GET')
-      assert.equal(request.url, '/data?fixed=1')
+      assert.strictEqual(request.headers.authorization, undefined)
+      assert.strictEqual(request.headers.cookie, undefined)
+      assert.strictEqual(request.method, 'GET')
+      assert.strictEqual(request.url, '/data?fixed=1')
       response.writeHead(200, { 'content-type': 'text/plain' })
       response.end('literal source bytes')
     })
@@ -163,8 +157,8 @@ describe('research-source', () => {
         },
         AbortSignal.timeout(1000),
       )
-      assert.equal(response.bytes.toString(), 'literal source bytes')
-      assert.equal(requests, 1)
+      assert.strictEqual(response.bytes.toString(), 'literal source bytes')
+      assert.strictEqual(requests, 1)
     } finally {
       await new Promise<void>((resolve, reject) =>
         endpoint.close((error) => (error ? reject(error) : resolve())),
@@ -181,8 +175,7 @@ describe('research-source', () => {
         resolve: publicResolver,
         transport: async () => response,
       })
-      await assert.rejects(
-        fetchSource(sourceUrl, new AbortController().signal),
+      await expect(fetchSource(sourceUrl, new AbortController().signal)).rejects.toThrow(
         /research_(capacity|source_invalid)/,
       )
     }
@@ -192,7 +185,7 @@ describe('research-source', () => {
       transport: async () => ({ status: 200, mediaType: 'application/pdf', bytes }),
     })
     const result = await fetchSource(sourceUrl, new AbortController().signal)
-    assert.equal(result.url, sourceUrl)
+    assert.strictEqual(result.url, sourceUrl)
     assert.deepEqual(result.bytes, bytes)
   })
 })

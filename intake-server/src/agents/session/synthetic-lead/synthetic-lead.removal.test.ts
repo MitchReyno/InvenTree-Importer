@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 // The synthetic lead when Review removes a photo, and after Undo restores it.
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { syntheticLeadTurn } from './synthetic-lead.ts'
 import {
@@ -60,14 +59,14 @@ describe('synthetic-lead.removal', () => {
       )
       const recorded = () => tools.filter((tool) => tool === 'record_observation').length
       await syntheticLeadTurn(call, leadInput(), cwd, [])
-      assert.equal(lotCalls.length, 1)
+      assert.strictEqual(lotCalls.length, 1)
 
       // Undo restored the photo, so the next read lists its observation again.
       await syntheticLeadTurn(call, leadInput(), cwd, [])
 
-      assert.equal(recorded(), 1)
+      assert.strictEqual(recorded(), 1)
       assert.deepEqual(lotCalls[1].observation_ids, lotCalls[0].observation_ids)
-      assert.equal(proposals.length, 1)
+      assert.strictEqual(proposals.length, 1)
     })
   })
 
@@ -77,13 +76,13 @@ describe('synthetic-lead.removal', () => {
         fetchReplies: [{ ok: false, error: 'media_evidence_removed' }],
       })
       await syntheticLeadTurn(call, leadInput(), cwd, [])
-      assert.equal(lotCalls.length, 0)
-      assert.equal((await saved(cwd)).examined.includes(PHOTO.versionId), false)
+      assert.strictEqual(lotCalls.length, 0)
+      assert.strictEqual((await saved(cwd)).examined.includes(PHOTO.versionId), false)
 
       await syntheticLeadTurn(call, leadInput(), cwd, [])
 
-      assert.equal(tools.filter((tool) => tool === 'record_observation').length, 1)
-      assert.equal(lotCalls.length, 1)
+      assert.strictEqual(tools.filter((tool) => tool === 'record_observation').length, 1)
+      assert.strictEqual(lotCalls.length, 1)
     })
   })
 
@@ -112,14 +111,14 @@ describe('synthetic-lead.removal', () => {
         },
       )
       await syntheticLeadTurn(call, leadInput([photo]), cwd, [])
-      assert.equal(lotCalls.length, 0)
+      assert.strictEqual(lotCalls.length, 0)
 
       await syntheticLeadTurn(call, leadInput([photo]), cwd, [])
 
       // The first item is not recorded again; the refused one is recorded once more.
-      assert.equal(tools.filter((tool) => tool === 'record_observation').length, 3)
-      assert.equal(lotCalls.length, 2)
-      assert.equal(proposals.length, 2)
+      assert.strictEqual(tools.filter((tool) => tool === 'record_observation').length, 3)
+      assert.strictEqual(lotCalls.length, 2)
+      assert.strictEqual(proposals.length, 2)
     })
   })
 
@@ -132,13 +131,13 @@ describe('synthetic-lead.removal', () => {
         { fetchReplies: [FETCHED, { ok: false, error: 'media_evidence_removed' }] },
       )
       await syntheticLeadTurn(call, leadInput([PHOTO], 6), cwd, [])
-      assert.equal(lotCalls.length, 0)
+      assert.strictEqual(lotCalls.length, 0)
 
       await syntheticLeadTurn(call, leadInput([PHOTO], 6), cwd, [])
 
-      assert.equal(tools.filter((tool) => tool === 'record_observation').length, 1)
-      assert.equal(lotCalls.length, 1)
-      assert.equal(lotCalls[0].estimated_quantity, '5')
+      assert.strictEqual(tools.filter((tool) => tool === 'record_observation').length, 1)
+      assert.strictEqual(lotCalls.length, 1)
+      assert.strictEqual(lotCalls[0].estimated_quantity, '5')
     })
   })
 
@@ -170,15 +169,15 @@ describe('synthetic-lead.removal', () => {
       )
 
       await syntheticLeadTurn(call, leadInput(), cwd, [])
-      assert.equal(proposals.length, 0)
+      assert.strictEqual(proposals.length, 0)
       assert.deepEqual((await saved(cwd)).pending, [lotId])
 
       // Undo restored the photo, so the next read lists its observation in the lot again.
       removed = false
       await syntheticLeadTurn(call, leadInput(), cwd, [])
 
-      assert.equal(recorded(), 1)
-      assert.equal(proposals.length, 1)
+      assert.strictEqual(recorded(), 1)
+      assert.strictEqual(proposals.length, 1)
       assert.deepEqual((await saved(cwd)).pending, [])
     })
   })
@@ -225,7 +224,7 @@ describe('synthetic-lead.removal', () => {
       await syntheticLeadTurn(call, leadInput([first, second]), cwd, [])
 
       // The new identity replaces the first, so it keeps the kept photo's reading, note and count.
-      assert.equal(proposals.length, 2)
+      assert.strictEqual(proposals.length, 2)
       assert.deepEqual(citedIn(proposals[1]).sort(), [kept, hidden].sort())
       const notes = (proposals[1].sources as { note_id: string }[]).map((source) => source.note_id)
       assert.deepEqual(notes.sort(), [noteIdOf(first), noteIdOf(second)].sort())
@@ -257,12 +256,12 @@ describe('synthetic-lead.removal', () => {
       }
 
       await syntheticLeadTurn(call, leadInput([photo], 6), cwd, [])
-      assert.equal(proposals.length, 0)
+      assert.strictEqual(proposals.length, 0)
       assert.deepEqual((await saved(cwd)).pending, [lotId])
 
       await syntheticLeadTurn(call, leadInput([photo], 6), cwd, [])
 
-      assert.equal(proposals.length, 1)
+      assert.strictEqual(proposals.length, 1)
       assert.deepEqual((await saved(cwd)).pending, [])
     })
   })
@@ -285,15 +284,15 @@ describe('synthetic-lead.removal', () => {
       )
 
       await syntheticLeadTurn(call, leadInput([PHOTO], 6), cwd, [])
-      assert.equal(proposals.length, 1)
+      assert.strictEqual(proposals.length, 1)
       assert.deepEqual((await saved(cwd)).pending, [lotId])
 
       await syntheticLeadTurn(call, leadInput([PHOTO], 6), cwd, [])
 
       // The removal made the first identity stale, so it is stated again before the estimate.
-      assert.equal(proposals.length, 3)
-      assert.equal('quantity' in proposals[1], false)
-      assert.equal('quantity' in proposals[2], true)
+      assert.strictEqual(proposals.length, 3)
+      assert.strictEqual('quantity' in proposals[1], false)
+      assert.strictEqual('quantity' in proposals[2], true)
     })
   })
 
@@ -320,7 +319,7 @@ describe('synthetic-lead.removal', () => {
 
       await syntheticLeadTurn(call, leadInput(), cwd, [])
 
-      assert.equal(proposals.length, 0)
+      assert.strictEqual(proposals.length, 0)
       assert.deepEqual((await saved(cwd)).pending, [])
     })
   })
@@ -373,7 +372,7 @@ describe('synthetic-lead.removal', () => {
           ? { ok: false, error: 'media_evidence_removed' }
           : scripts(tool, args)
       await syntheticLeadTurn(call, leadInput([first, other]), cwd, [])
-      assert.equal(proposals.length, 2)
+      assert.strictEqual(proposals.length, 2)
 
       firstRemoved = true
       await syntheticLeadTurn(call, leadInput([first, other]), cwd, [deliveredNotice(labelled)])
@@ -384,7 +383,7 @@ describe('synthetic-lead.removal', () => {
       firstRemoved = false
       await syntheticLeadTurn(call, leadInput([first, other]), cwd, [])
 
-      assert.equal(proposals.length, 4)
+      assert.strictEqual(proposals.length, 4)
       assert.deepEqual(citedIn(proposals[3]).sort(), [published, added].sort())
       assert.deepEqual((await saved(cwd)).pending, [])
     })
@@ -473,12 +472,12 @@ describe('synthetic-lead.removal', () => {
       const call: typeof scripts = async (tool, args) =>
         fetchFails && tool === 'fetch_evidence' ? TOOL_FAILED : scripts(tool, args)
       await syntheticLeadTurn(call, leadInput([first, second], 6), cwd, [])
-      assert.equal(proposals.length, 1)
+      assert.strictEqual(proposals.length, 1)
 
       fetchFails = true
       await syntheticLeadTurn(call, leadInput([first, second], 6), cwd, [])
 
-      assert.equal(proposals.length, 1)
+      assert.strictEqual(proposals.length, 1)
       assert.deepEqual((await saved(cwd)).pending, [lotId])
     })
   })
@@ -504,22 +503,21 @@ describe('synthetic-lead.removal', () => {
         removed && tool === 'fetch_evidence'
           ? { ok: false, error: 'media_evidence_removed' }
           : scripts(tool, args)
-      await assert.rejects(
-        syntheticLeadTurn(call, leadInput([PHOTO], 6), cwd, []),
+      await expect(syntheticLeadTurn(call, leadInput([PHOTO], 6), cwd, [])).rejects.toThrow(
         /synthetic_estimate_refused/,
       )
 
       removed = true
       await syntheticLeadTurn(call, leadInput([PHOTO], 6), cwd, [])
-      assert.equal(proposals.length, 1)
+      assert.strictEqual(proposals.length, 1)
 
       // Undo restores the photo; the removal made the identity stale, so it is stated again.
       removed = false
       await syntheticLeadTurn(call, leadInput([PHOTO], 6), cwd, [])
 
-      assert.equal(proposals.length, 3)
-      assert.equal('quantity' in proposals[1], false)
-      assert.equal('quantity' in proposals[2], true)
+      assert.strictEqual(proposals.length, 3)
+      assert.strictEqual('quantity' in proposals[1], false)
+      assert.strictEqual('quantity' in proposals[2], true)
     })
   })
 
@@ -545,7 +543,7 @@ describe('synthetic-lead.removal', () => {
 
       await syntheticLeadTurn(call, leadInput([photo], 6), cwd, [])
 
-      assert.equal(proposals.length, 0)
+      assert.strictEqual(proposals.length, 0)
       assert.deepEqual((await saved(cwd)).pending, [lotId])
     })
   })
@@ -576,7 +574,7 @@ describe('synthetic-lead.removal', () => {
 
       await syntheticLeadTurn(call, leadInput(), cwd, [])
 
-      assert.equal(proposals.length, 0)
+      assert.strictEqual(proposals.length, 0)
       assert.deepEqual((await saved(cwd)).pending, [])
     })
   })
@@ -607,7 +605,7 @@ describe('synthetic-lead.removal', () => {
 
       await syntheticLeadTurn(call, leadInput(), cwd, [])
 
-      assert.equal(proposals.length, 0)
+      assert.strictEqual(proposals.length, 0)
       assert.deepEqual((await saved(cwd)).pending, [])
     })
   })
@@ -670,7 +668,7 @@ describe('synthetic-lead.removal', () => {
       }
 
       await syntheticLeadTurn(examine, leadInput([labelled, sealed]), cwd, [])
-      assert.equal(proposals.length, 0)
+      assert.strictEqual(proposals.length, 0)
       assert.deepEqual((await saved(cwd)).pending.sort(), [lotId, otherLot].sort())
 
       removed = false
@@ -730,14 +728,14 @@ describe('synthetic-lead.removal', () => {
       }
       removed = true
       await syntheticLeadTurn(call, leadInput(), cwd, [removal])
-      assert.equal(proposals.length, 1)
+      assert.strictEqual(proposals.length, 1)
       assert.deepEqual((await saved(cwd)).pending, [lotId])
       removed = false
 
       // Undo restores it.
       await syntheticLeadTurn(call, leadInput(), cwd, [])
 
-      assert.equal(proposals.length, 2)
+      assert.strictEqual(proposals.length, 2)
       assert.deepEqual((await saved(cwd)).pending, [])
     })
   })
@@ -820,19 +818,25 @@ describe('synthetic-lead.removal', () => {
       )
       await syntheticLeadTurn(call, leadInput([labelled, sealed]), cwd, [])
       const stated = proposals.filter((proposal) => proposal.subject_id === lotId).length
-      assert.equal(stated, 1)
+      assert.strictEqual(stated, 1)
 
       removed = true
       await syntheticLeadTurn(call, leadInput([labelled, sealed]), cwd, [
         removalNotice(sealed.evidenceId, [ids.get(lotId)!, ids.get(otherLot)!]),
       ])
-      assert.equal(proposals.filter((proposal) => proposal.subject_id === lotId).length, stated)
+      assert.strictEqual(
+        proposals.filter((proposal) => proposal.subject_id === lotId).length,
+        stated,
+      )
       assert.ok((await saved(cwd)).pending.includes(lotId))
 
       removed = false
       await syntheticLeadTurn(call, leadInput([labelled, sealed]), cwd, [])
 
-      assert.equal(proposals.filter((proposal) => proposal.subject_id === lotId).length, stated + 1)
+      assert.strictEqual(
+        proposals.filter((proposal) => proposal.subject_id === lotId).length,
+        stated + 1,
+      )
     })
   })
 
@@ -858,13 +862,13 @@ describe('synthetic-lead.removal', () => {
       const replaced = ids.get(lotId)!
       version = '2'
       await syntheticLeadTurn(call, leadInput(), cwd, [deliveredNotice(later)])
-      assert.equal(proposals.length, 2)
+      assert.strictEqual(proposals.length, 2)
 
       // The notice about the first identity arrives again, after the second replaced it.
       const notice = removalNotice(randomUUID(), [replaced])
       await syntheticLeadTurn(call, leadInput(), cwd, [notice])
 
-      assert.equal(proposals.length, 2)
+      assert.strictEqual(proposals.length, 2)
     })
   })
 
@@ -894,7 +898,7 @@ describe('synthetic-lead.removal', () => {
         payload: { fields: ['identity'], reason: 'The operator deleted evidence from this batch.' },
       }
       await syntheticLeadTurn(call, leadInput([PHOTO], 6), cwd, [notice])
-      assert.equal(proposals.length, stated)
+      assert.strictEqual(proposals.length, stated)
       assert.deepEqual((await saved(cwd)).pending, [lotId])
 
       removed = false
@@ -902,7 +906,7 @@ describe('synthetic-lead.removal', () => {
 
       // The identity and the estimate the removal made stale are both sent again.
       const restated = proposals.slice(stated)
-      assert.equal(restated.length, 2)
+      assert.strictEqual(restated.length, 2)
       assert.deepEqual(restated[1].quantity, { value: '5', status: 'estimated' })
       assert.deepEqual((await saved(cwd)).pending, [])
     })
@@ -934,7 +938,7 @@ describe('synthetic-lead.removal', () => {
 
       await syntheticLeadTurn(call, leadInput(), cwd, [])
 
-      assert.equal(proposals.length, 0)
+      assert.strictEqual(proposals.length, 0)
       assert.deepEqual((await saved(cwd)).pending, [])
     })
   })
@@ -977,7 +981,7 @@ describe('synthetic-lead.removal', () => {
       await syntheticLeadTurn(call, leadInput([PHOTO, second]), cwd, [])
 
       // The corrected reading is the operator's now, so nothing is left to cite.
-      assert.equal(proposals.length, 0)
+      assert.strictEqual(proposals.length, 0)
     })
   })
 
@@ -1002,7 +1006,7 @@ describe('synthetic-lead.removal', () => {
 
       await syntheticLeadTurn(call, leadInput(), cwd, [])
 
-      assert.equal(proposals.length, 0)
+      assert.strictEqual(proposals.length, 0)
       assert.deepEqual((await saved(cwd)).pending, [])
     })
   })

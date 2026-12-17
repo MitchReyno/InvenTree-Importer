@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 // The synthetic lead's stale proposals, and which observations an identity cites.
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import { createHash, randomUUID } from 'node:crypto'
 import { sha256Hex } from '@invimport/test-kit'
 import { syntheticLeadTurn } from './synthetic-lead.ts'
@@ -37,9 +36,9 @@ describe('synthetic-lead.stale', () => {
 
       await syntheticLeadTurn(call, leadInput(), cwd, [])
 
-      assert.equal(lotCalls.length, 2)
-      assert.equal(lotCalls[1].base_revision, '6')
-      assert.equal(proposals.length, 1)
+      assert.strictEqual(lotCalls.length, 2)
+      assert.strictEqual(lotCalls[1].base_revision, '6')
+      assert.strictEqual(proposals.length, 1)
     })
   })
 
@@ -78,11 +77,11 @@ describe('synthetic-lead.stale', () => {
         },
       ])
 
-      assert.equal(lotCalls[1].lot_id, lotId)
-      assert.equal(lotCalls[2].lot_id, undefined)
-      assert.equal(lotCalls[2].label, 'led 0603 red')
-      assert.equal(proposals.length, 2)
-      assert.equal(proposals[1].subject_id, replacement)
+      assert.strictEqual(lotCalls[1].lot_id, lotId)
+      assert.strictEqual(lotCalls[2].lot_id, undefined)
+      assert.strictEqual(lotCalls[2].label, 'led 0603 red')
+      assert.strictEqual(proposals.length, 2)
+      assert.strictEqual(proposals[1].subject_id, replacement)
     })
   })
 
@@ -95,18 +94,17 @@ describe('synthetic-lead.stale', () => {
         { lotReplies: [STALE, STALE, STALE] },
       )
       const recorded = () => tools.filter((tool) => tool === 'record_observation').length
-      await assert.rejects(
-        syntheticLeadTurn(call, leadInput(), cwd, []),
+      await expect(syntheticLeadTurn(call, leadInput(), cwd, [])).rejects.toThrow(
         /synthetic_examination_incomplete/,
       )
-      assert.equal(lotCalls.length, 3)
+      assert.strictEqual(lotCalls.length, 3)
       assert.deepEqual((await saved(cwd)).examined, [])
 
       await syntheticLeadTurn(call, leadInput(), cwd, [])
 
-      assert.equal(recorded(), 1)
+      assert.strictEqual(recorded(), 1)
       assert.deepEqual(lotCalls[3].observation_ids, lotCalls[0].observation_ids)
-      assert.equal(proposals.length, 1)
+      assert.strictEqual(proposals.length, 1)
     })
   })
 
@@ -118,7 +116,7 @@ describe('synthetic-lead.stale', () => {
 
       await syntheticLeadTurn(call, leadInput(), cwd, [])
 
-      assert.equal(proposals.length, 0)
+      assert.strictEqual(proposals.length, 0)
     })
   })
 
@@ -144,7 +142,7 @@ describe('synthetic-lead.stale', () => {
 
       await syntheticLeadTurn(call, leadInput([PHOTO, second]), cwd, [])
 
-      assert.equal(proposals.length, 1)
+      assert.strictEqual(proposals.length, 1)
       const cited = (proposals[0].markings as { observation_id: string }[]).map(
         (marking) => marking.observation_id,
       )
@@ -167,7 +165,7 @@ describe('synthetic-lead.stale', () => {
 
       await syntheticLeadTurn(call, leadInput(), cwd, [])
 
-      assert.equal(proposals.length, 0)
+      assert.strictEqual(proposals.length, 0)
       assert.deepEqual((await saved(cwd)).pending, [])
     })
   })
@@ -181,7 +179,7 @@ describe('synthetic-lead.stale', () => {
 
       await syntheticLeadTurn(call, leadInput(), cwd, [])
 
-      assert.equal(proposals.length, 0)
+      assert.strictEqual(proposals.length, 0)
       assert.deepEqual((await saved(cwd)).pending, [])
     })
   })
@@ -199,7 +197,7 @@ describe('synthetic-lead.stale', () => {
 
       await syntheticLeadTurn(call, leadInput(), cwd, [])
 
-      assert.equal(proposals.length, 0)
+      assert.strictEqual(proposals.length, 0)
     })
   })
 
@@ -245,7 +243,7 @@ describe('synthetic-lead.stale', () => {
 
       await syntheticLeadTurn(call, leadInput(), cwd, [])
 
-      assert.equal(proposals.length, 1)
+      assert.strictEqual(proposals.length, 1)
       const relied = (
         proposals[0].relies_on as {
           sources: { kind: string; evidence_observation_id?: string; revision?: string }[]
@@ -301,7 +299,7 @@ describe('synthetic-lead.stale', () => {
 
       await syntheticLeadTurn(call, leadInput(), cwd, [])
 
-      assert.equal(proposals.length, 0)
+      assert.strictEqual(proposals.length, 0)
     })
   })
 
@@ -316,20 +314,18 @@ describe('synthetic-lead.stale', () => {
         [TOOL_FAILED, STALE],
         { recordReplies: [{ ok: true, id: observed, revision: '2' }] },
       )
-      await assert.rejects(
-        syntheticLeadTurn(call, leadInput(), cwd, []),
+      await expect(syntheticLeadTurn(call, leadInput(), cwd, [])).rejects.toThrow(
         /synthetic_identity_refused/,
       )
       // Carried now, the lot's identity is refused as stale, which is not final.
-      await assert.rejects(
-        syntheticLeadTurn(call, leadInput(), cwd, []),
+      await expect(syntheticLeadTurn(call, leadInput(), cwd, [])).rejects.toThrow(
         /synthetic_identity_refused/,
       )
       assert.deepEqual((await saved(cwd)).pending, [lotId])
 
       await syntheticLeadTurn(call, leadInput(), cwd, [])
 
-      assert.equal(proposals.length, 1)
+      assert.strictEqual(proposals.length, 1)
       const sources = (proposals[0].relies_on as { sources: Record<string, unknown>[] }).sources
       assert.deepEqual(
         sources.filter((source) => source.kind !== 'note'),
@@ -349,7 +345,7 @@ describe('synthetic-lead.stale', () => {
 
       await syntheticLeadTurn(call, leadInput([PHOTO], 6), cwd, [])
 
-      assert.equal(lotCalls.length, 0)
+      assert.strictEqual(lotCalls.length, 0)
     })
   })
 
@@ -425,15 +421,14 @@ describe('synthetic-lead.stale', () => {
         server,
         () => (removedYet ? survived : LOT_PAGE),
       )
-      await assert.rejects(
-        syntheticLeadTurn(call, leadInput([PHOTO, second]), cwd, []),
+      await expect(syntheticLeadTurn(call, leadInput([PHOTO, second]), cwd, [])).rejects.toThrow(
         /synthetic_identity_refused/,
       )
 
       // The retry is refused as Review removes the photo, and is planned again in the same turn.
       await syntheticLeadTurn(call, leadInput([PHOTO, second]), cwd, [])
 
-      assert.equal(proposals.length, 1)
+      assert.strictEqual(proposals.length, 1)
       const cited = (proposals[0].markings as { observation_id: string }[]).map(
         (marking) => marking.observation_id,
       )
@@ -465,16 +460,15 @@ describe('synthetic-lead.stale', () => {
           notes: { [second.versionId]: second.note },
         },
       )
-      await assert.rejects(
-        syntheticLeadTurn(call, leadInput([PHOTO, second], 6), cwd, []),
+      await expect(syntheticLeadTurn(call, leadInput([PHOTO, second], 6), cwd, [])).rejects.toThrow(
         /synthetic_estimate_refused/,
       )
 
       await syntheticLeadTurn(call, leadInput([PHOTO, second], 6), cwd, [])
 
-      assert.equal(proposals.length, 3)
-      assert.equal('quantity' in proposals[1], false)
-      assert.equal('quantity' in proposals[2], true)
+      assert.strictEqual(proposals.length, 3)
+      assert.strictEqual('quantity' in proposals[1], false)
+      assert.strictEqual('quantity' in proposals[2], true)
     })
   })
 
@@ -494,12 +488,12 @@ describe('synthetic-lead.stale', () => {
       // The delivered photo's note was not sealed, but its reading joins the lot and moves the set.
       await syntheticLeadTurn(call, leadInput([PHOTO]), cwd, [deliveredNotice(delivered)])
 
-      assert.equal(proposals.length, 2)
+      assert.strictEqual(proposals.length, 2)
       assert.deepEqual(citedIn(proposals[1]), [sealedReading])
       const set = (
         proposals[1].relies_on as { sources: { kind: string; version?: string }[] }
       ).sources.find((source) => source.kind === 'observation_set')
-      assert.equal(set?.version, '2')
+      assert.strictEqual(set?.version, '2')
     })
   })
 
@@ -518,7 +512,7 @@ describe('synthetic-lead.stale', () => {
 
       await syntheticLeadTurn(call, leadInput(), cwd, [deliveredNotice(later)])
 
-      assert.equal(proposals.length, 1)
+      assert.strictEqual(proposals.length, 1)
       assert.deepEqual((await saved(cwd)).pending, [])
     })
   })

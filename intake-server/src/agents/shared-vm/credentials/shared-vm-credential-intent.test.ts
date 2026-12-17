@@ -3,9 +3,8 @@ import { useSystemClock } from '#test/support/clocks.ts'
 // Every multi-step credential change records its intent first (design decision 3). Each change
 // here is stopped after its Nth step, for every N, then the management process "restarts": new
 // store and account objects run the same start-up the process runs, and the invariants are checked.
-import { test, describe } from 'vitest'
+import { assert, expect, test, describe } from 'vitest'
 import { cleanupScope, testCleanup, type TestHooks } from '@invimport/test-kit'
-import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -276,10 +275,10 @@ describe('shared-vm-credential-intent', () => {
 
       // The import decided on the older release's token; its own cleanup never undid that.
       const chosen = (await restarted.list()).default
-      assert.notEqual(chosen, null)
-      assert.equal(await restarted.readSecret(chosen!), olderToken)
+      assert.notStrictEqual(chosen, null)
+      assert.strictEqual(await restarted.readSecret(chosen!), olderToken)
       assert.ok(!keeper.retired.has(chosen!))
-      assert.equal(readClaudeToken(g.paths.claudeStore), undefined)
+      assert.strictEqual(readClaudeToken(g.paths.claudeStore), undefined)
       await assertNoChangeRecorded(restarted)
       return finished
     })
@@ -301,7 +300,7 @@ describe('shared-vm-credential-intent', () => {
       const restarted = g.store('token')
       await startClaude(g, restarted, keeper)
 
-      assert.equal((await restarted.list()).default, null)
+      assert.strictEqual((await restarted.list()).default, null)
       await assertNoChangeRecorded(restarted)
       return finished
     })
@@ -338,19 +337,22 @@ describe('shared-vm-credential-intent', () => {
       await startCodex(g, restarted.store, restarted.account, keeper)
 
       const chosen = (await restarted.store.list()).default
-      assert.notEqual(chosen, null)
-      assert.equal(
+      assert.notStrictEqual(chosen, null)
+      assert.strictEqual(
         await readFile(join(restarted.store.path(chosen!), 'auth.json'), 'utf8'),
         JSON.stringify({ account: 'acct-1-refreshed' }),
       )
       assert.ok(!keeper.retired.has(chosen!))
       assert.ok(!existsSync(home))
       const threads = g.paths.codexThreads
-      assert.equal(
+      assert.strictEqual(
         await readFile(join(threads, 'sessions', '2026', '12', '10', 'rollout-a.jsonl'), 'utf8'),
         '{"turn":1}\n{"turn":2}\n',
       )
-      assert.equal(await readFile(join(threads, 'sqlite', 'state_5.sqlite'), 'utf8'), 'state-db-2')
+      assert.strictEqual(
+        await readFile(join(threads, 'sqlite', 'state_5.sqlite'), 'utf8'),
+        'state-db-2',
+      )
       // The store's WAL predates the older release's database, so it must not be replayed into it.
       assert.ok(!existsSync(join(threads, 'sqlite', 'state_5.sqlite-wal')))
       await assertNoChangeRecorded(restarted.store)
@@ -393,13 +395,16 @@ describe('shared-vm-credential-intent', () => {
       await startCodex(g, restarted.store, restarted.account, keeper)
 
       // Signed out, and the signed-out home's credential never comes back.
-      assert.equal((await restarted.store.list()).default, null)
+      assert.strictEqual((await restarted.store.list()).default, null)
       const threads = g.paths.codexThreads
-      assert.equal(
+      assert.strictEqual(
         await readFile(join(threads, 'sessions', '2026', '12', '10', 'rollout-a.jsonl'), 'utf8'),
         '{"turn":1}\n{"turn":2}\n',
       )
-      assert.equal(await readFile(join(threads, 'sqlite', 'state_5.sqlite'), 'utf8'), 'state-db-2')
+      assert.strictEqual(
+        await readFile(join(threads, 'sqlite', 'state_5.sqlite'), 'utf8'),
+        'state-db-2',
+      )
       assert.ok(!existsSync(join(g.paths.codexState, 'signed-out-after-rollback')))
       assert.ok(!existsSync(join(threads, 'sessions', 'rollout-ancient.jsonl')))
       assert.ok(existsSync(join(g.paths.codexState, 'kept-signed-out-ancient')))
@@ -428,7 +433,7 @@ describe('shared-vm-credential-intent', () => {
       await startCodex(g, restarted, fresh, keeper)
 
       // Never a default the keeper has retired and so never mounts.
-      assert.equal((await restarted.list()).default, null)
+      assert.strictEqual((await restarted.list()).default, null)
       assert.deepEqual((await restarted.list()).versions, [])
       assert.ok(!existsSync(restarted.path(signedIn)))
       assert.ok(!keeper.retired.has(signedIn))
@@ -458,7 +463,7 @@ describe('shared-vm-credential-intent', () => {
         const staged = (await readdir(setup.directory)).filter((name) =>
           name.startsWith('.incoming-'),
         )
-        assert.equal(staged.length, 1)
+        assert.strictEqual(staged.length, 1)
         const reserved = staged[0]!.slice('.incoming-'.length)
         // Another sign-in is the default by the time the login completes: a hold leaves it, and
         // today's flow replaces it and removes it.
@@ -487,7 +492,7 @@ describe('shared-vm-credential-intent', () => {
         assert.ok(!keeper.retired.has(listed.default!))
         if (promote) {
           assert.deepEqual(placed, [reserved])
-          assert.equal(listed.default, reserved)
+          assert.strictEqual(listed.default, reserved)
           assert.ok(!existsSync(restarted.path(earlier)))
           assert.ok(!keeper.retired.has(earlier))
           assert.deepEqual(await fresh.action('status', loginId), { state: 'connected' })
@@ -496,10 +501,10 @@ describe('shared-vm-credential-intent', () => {
           }
         } else {
           assert.deepEqual(placed.sort(), [earlier, reserved].sort())
-          assert.equal(listed.default, earlier)
+          assert.strictEqual(listed.default, earlier)
           const saved = listed.versions.find((version) => version.version_id === reserved)
-          assert.equal(saved?.owner_id, owner)
-          const expected = { state: 'held', versionId: reserved }
+          assert.strictEqual(saved?.owner_id, owner)
+          const expected = { state: 'held' as const, versionId: reserved }
           assert.deepEqual(await fresh.action('poll_sign_in_hold', loginId, owner), expected)
           assert.deepEqual(await fresh.action('poll_sign_in_hold', loginId, otherOwner), {
             state: 'expired',
@@ -509,7 +514,7 @@ describe('shared-vm-credential-intent', () => {
           }
         }
         for (const file of await everyFile(g.root)) {
-          assert.doesNotMatch(await readFile(file, 'utf8').catch(() => ''), new RegExp(userCode))
+          assert.notMatch(await readFile(file, 'utf8').catch(() => ''), new RegExp(userCode))
         }
         assert.deepEqual(
           (await readdir(restarted.directory)).filter((name) => name.startsWith('.incoming-')),
@@ -533,12 +538,12 @@ describe('shared-vm-credential-intent', () => {
     const account = new CodexAccount(stopped, codex.factory, { keeper: keeper.client })
     await account.action('start_sign_in_hold', undefined, owner)
     codex.state.completion = { loginId, success: true }
-    assert.equal(
+    assert.strictEqual(
       await runStopped(crash, () => account.action('poll_sign_in_hold', loginId, owner)),
       false,
     )
     const recorded = (await g.store('signin').intent()).pending
-    assert.equal(recorded?.op, 'complete_login')
+    assert.strictEqual(recorded?.op, 'complete_login')
 
     const restarted = g.store('signin')
     // The sweep alone spares it; the finish then places it.
@@ -551,7 +556,7 @@ describe('shared-vm-credential-intent', () => {
       state: 'held',
       versionId,
     })
-    assert.equal(
+    assert.strictEqual(
       (await restarted.list()).versions.find((v) => v.version_id === versionId)?.owner_id,
       owner,
     )
@@ -570,25 +575,31 @@ describe('shared-vm-credential-intent', () => {
     const crash = crashAfter(1)
     const stopped = g.store('signin', crash.checkpoint)
     const account = new CodexAccount(stopped, codex.factory, { keeper: keeper.client })
-    assert.equal(await runStopped(crash, () => account.action('disconnect')), false)
+    assert.strictEqual(await runStopped(crash, () => account.action('disconnect')), false)
 
     // A turn starts on the default before the process comes back.
     keeper.inUse.add(held)
     const restarted = g.store('signin')
     const fresh = new CodexAccount(restarted, codex.factory, { keeper: keeper.client })
     await startCodex(g, restarted, fresh, keeper)
-    assert.equal((await restarted.list()).default, held)
-    assert.equal(await readFile(join(restarted.path(held), 'auth.json'), 'utf8'), '{"signed":"in"}')
-    assert.equal((await restarted.intent()).pending?.op, 'sign_out')
+    assert.strictEqual((await restarted.list()).default, held)
+    assert.strictEqual(
+      await readFile(join(restarted.path(held), 'auth.json'), 'utf8'),
+      '{"signed":"in"}',
+    )
+    assert.strictEqual((await restarted.intent()).pending?.op, 'sign_out')
     // Settings shows the sign-out asked for, not a sign-in the next turn will lose.
     assert.deepEqual(await fresh.readStatus(), { state: 'signed_out', ageMs: 0, refreshing: false })
     assert.deepEqual(await fresh.action('status'), { state: 'disconnected' })
     const owner = '11111111-1111-4111-8111-111111111111'
-    await assert.rejects(fresh.action('start_sign_in_hold', undefined, owner))
+    await expect(fresh.action('start_sign_in_hold', undefined, owner)).rejects.toThrow()
 
     keeper.inUse.delete(held)
-    assert.equal((await fresh.action('start_sign_in_hold', undefined, owner)).state, 'pending')
-    assert.equal((await restarted.list()).default, null)
+    assert.strictEqual(
+      (await fresh.action('start_sign_in_hold', undefined, owner)).state,
+      'pending',
+    )
+    assert.strictEqual((await restarted.list()).default, null)
     assert.ok(!existsSync(restarted.path(held)))
     await fresh.action('cancel_sign_in_hold', loginId, owner)
   })
@@ -609,26 +620,29 @@ describe('shared-vm-credential-intent', () => {
     keeper.state.failures = 4
     const restarted = g.store('signin')
     const fresh = new CodexAccount(restarted, codex.factory, { keeper: keeper.client })
-    await assert.rejects(startCodex(g, restarted, fresh, keeper), /keeper_retire_closed/)
-    assert.equal((await restarted.intent()).pending?.op, 'sign_out')
+    await expect(startCodex(g, restarted, fresh, keeper)).rejects.toThrow(/keeper_retire_closed/)
+    assert.strictEqual((await restarted.intent()).pending?.op, 'sign_out')
 
     // Back within the retries: the sign-out finishes before the start completes.
     keeper.state.failures = 2
     const log = captureLogs(t)
     const again = new CodexAccount(restarted, codex.factory, { keeper: keeper.client })
     await startCodex(g, restarted, again, keeper)
-    assert.equal((await restarted.list()).default, null)
+    assert.strictEqual((await restarted.list()).default, null)
     assert.ok(!existsSync(restarted.path(kept)))
     await assertNoChangeRecorded(restarted)
     // One record when the retries start, with the keeper's error, and one when the removal finishes.
-    assert.partialDeepStrictEqual(log.records, [
+    const removal = [
       {
         event: 'credential_removal_retrying',
         error: { cause: { message: 'keeper_retire_closed' } },
       },
       { event: 'credential_removal_recovered' },
-    ])
-    assert.equal(log.records.length, 2)
+    ]
+    assert.strictEqual(log.records.length, removal.length)
+    for (const [index, expected] of removal.entries()) {
+      assert.containSubset(log.records[index], expected)
+    }
   })
 
   test('a recorded sign-out whose logout fails on the next start is given up, and the process still starts', async (t) => {
@@ -645,7 +659,7 @@ describe('shared-vm-credential-intent', () => {
     const crash = crashAfter(2)
     const stopped = g.store('signin', crash.checkpoint)
     const account = new CodexAccount(stopped, codex.factory, { keeper: keeper.client })
-    assert.equal(await runStopped(crash, () => account.action('disconnect')), false)
+    assert.strictEqual(await runStopped(crash, () => account.action('disconnect')), false)
     assert.ok(keeper.retired.has(kept))
 
     codex.state.logoutFails = true
@@ -662,11 +676,11 @@ describe('shared-vm-credential-intent', () => {
       log.records.map((record) => record.event),
       ['codex_logout_failed', 'credential_removal_given_up'],
     )
-    assert.partialDeepStrictEqual(log.records[0], {
+    assert.containSubset(log.records[0], {
       error: { cause: { message: 'codex_account_unavailable' } },
     })
     // The default is usable again: still chosen, signed in and no longer retired.
-    assert.equal((await restarted.list()).default, kept)
+    assert.strictEqual((await restarted.list()).default, kept)
     assert.ok(!keeper.retired.has(kept))
     await assertNoChangeRecorded(restarted)
   })
@@ -701,7 +715,7 @@ describe('shared-vm-credential-intent', () => {
         assert.ok(!existsSync(restarted.path(replaced)))
       } else {
         // Stopped before the default moved: the save never answered, and nothing was removed.
-        assert.equal(secret, firstToken)
+        assert.strictEqual(secret, firstToken)
         assert.ok(!finished)
       }
       assert.ok(!keeper.retired.has(replaced))
@@ -753,7 +767,7 @@ describe('shared-vm-credential-intent', () => {
 
           const chosen = (await store.list()).default!
           assert.ok(!keeper.retired.has(chosen))
-          assert.equal(chosen === earlier, reachable)
+          assert.strictEqual(chosen === earlier, reachable)
         })
       }
     }
@@ -764,7 +778,7 @@ describe('shared-vm-credential-intent', () => {
     const store = g.store('token')
     await store.list()
     await writeFile(join(store.directory, 'rolled-back'), '2026-12-11T00:00:00.000Z')
-    assert.equal((await store.intent()).rolledBack, true)
+    assert.strictEqual((await store.intent()).rolledBack, true)
     // The older release removed the token: the import records that, and the marker goes with it.
     await importLegacyClaude(g.paths.claudeStore, store)
     assert.ok(!existsSync(join(store.directory, 'rolled-back')))
@@ -778,19 +792,19 @@ describe('shared-vm-credential-intent', () => {
     await g.store('token').list()
     const crash = crashAfter(3)
     // Stopped after the import recorded its decision, before the legacy token was removed.
-    assert.equal(
+    assert.strictEqual(
       await runStopped(crash, () =>
         importLegacyClaude(g.paths.claudeStore, g.store('token', crash.checkpoint), keeper.client),
       ),
       false,
     )
-    assert.equal((await g.store('token').intent()).pending?.op, 'import')
+    assert.strictEqual((await g.store('token').intent()).pending?.op, 'import')
     await rollback(g)
-    assert.equal(readClaudeToken(g.paths.claudeStore), firstToken)
+    assert.strictEqual(readClaudeToken(g.paths.claudeStore), firstToken)
     saveLegacyToken(g.paths.claudeStore, olderToken)
     const restarted = g.store('token')
     await startClaude(g, restarted, keeper)
-    assert.equal(await restarted.readSecret((await restarted.list()).default!), olderToken)
+    assert.strictEqual(await restarted.readSecret((await restarted.list()).default!), olderToken)
   })
 
   /**
@@ -840,19 +854,22 @@ describe('shared-vm-credential-intent', () => {
       }
       const assertNewest = async (g: Guest) => {
         if (provider === 'claude') {
-          assert.equal(readClaudeToken(g.paths.claudeStore), reupgrade ? olderToken : firstToken)
+          assert.strictEqual(
+            readClaudeToken(g.paths.claudeStore),
+            reupgrade ? olderToken : firstToken,
+          )
           return
         }
-        assert.equal(
+        assert.strictEqual(
           await readFile(join(home(g), 'auth.json'), 'utf8'),
           JSON.stringify({ account: newest }),
         )
-        assert.equal(
+        assert.strictEqual(
           await readFile(join(home(g), 'sessions', '2026', '12', '10', 'rollout-a.jsonl'), 'utf8'),
           reupgrade ? '{"turn":1}\n{"turn":2}\n' : '{"turn":1}\n',
         )
         assert.ok(existsSync(join(home(g), 'archived_sessions', 'rollout-old.jsonl')))
-        assert.equal(await readFile(join(home(g), 'state_5.sqlite'), 'utf8'), 'state-db-1')
+        assert.strictEqual(await readFile(join(home(g), 'state_5.sqlite'), 'utf8'), 'state-db-1')
       }
 
       // Before the import made anything.
@@ -888,7 +905,7 @@ describe('shared-vm-credential-intent', () => {
           const restarted = g.store(provider === 'claude' ? 'token' : 'signin')
           if (provider === 'claude') {
             await startClaude(g, restarted, keeper)
-            assert.equal(
+            assert.strictEqual(
               await restarted.readSecret((await restarted.list()).default!),
               reupgrade ? olderToken : firstToken,
             )
@@ -897,7 +914,7 @@ describe('shared-vm-credential-intent', () => {
               keeper: keeper.client,
             })
             await startCodex(g, restarted, account, keeper)
-            assert.equal(
+            assert.strictEqual(
               await readFile(
                 join(restarted.path((await restarted.list()).default!), 'auth.json'),
                 'utf8',

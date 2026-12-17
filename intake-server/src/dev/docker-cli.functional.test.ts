@@ -1,8 +1,7 @@
-import assert from 'node:assert/strict'
 import { mkdtemp, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { test, describe } from 'vitest'
+import { assert, test, describe } from 'vitest'
 import {
   dockerDaemonDown,
   dockerNotRunning,
@@ -29,17 +28,17 @@ describe('docker-cli', () => {
   }
 
   test('a stopped engine is recognised from Docker diagnostics', () => {
-    assert.equal(dockerDaemonDown(STOPPED), true)
-    assert.equal(dockerDaemonDown(NEWER_CLIENT), true)
-    assert.equal(
+    assert.strictEqual(dockerDaemonDown(STOPPED), true)
+    assert.strictEqual(dockerDaemonDown(NEWER_CLIENT), true)
+    assert.strictEqual(
       dockerDaemonDown(
         'error during connect: this error may indicate that the docker daemon is not running',
       ),
       true,
     )
-    assert.equal(dockerDaemonDown(DENIED), false)
-    assert.equal(dockerDaemonDown('Error response from daemon: conflict'), false)
-    assert.equal(dockerDaemonDown(''), false)
+    assert.strictEqual(dockerDaemonDown(DENIED), false)
+    assert.strictEqual(dockerDaemonDown('Error response from daemon: conflict'), false)
+    assert.strictEqual(dockerDaemonDown(''), false)
   })
 
   test('requireDockerDaemon refuses only a stopped engine', async () => {
@@ -47,10 +46,21 @@ describe('docker-cli', () => {
 echo ${JSON.stringify(STOPPED)} >&2
 exit 1
 `)
-    assert.throws(
-      () => requireDockerDaemon(stopped, {}),
-      (error) => isDockerNotRunning(error) && error.explained === false,
-    )
+    {
+      let thrown: unknown = undefined
+      let didThrow = false
+      try {
+        ;(() => requireDockerDaemon(stopped, {}))()
+      } catch (error) {
+        didThrow = true
+        thrown = error
+      }
+      assert.strictEqual(didThrow, true)
+      assert.strictEqual(
+        ((error) => isDockerNotRunning(error) && error.explained === false)(thrown),
+        true,
+      )
+    }
 
     const denied = await fakeDocker(`#!/bin/sh
 echo ${JSON.stringify(DENIED)} >&2
@@ -70,22 +80,41 @@ exit 0
 echo ${JSON.stringify(STOPPED)} >&2
 exit 1
 `)
-    assert.throws(() => runner(stopped, {})('ps'), isDockerNotRunning)
+    {
+      let thrown: unknown = undefined
+      let didThrow = false
+      try {
+        ;(() => runner(stopped, {})('ps'))()
+      } catch (error) {
+        didThrow = true
+        thrown = error
+      }
+      assert.strictEqual(didThrow, true)
+      assert.strictEqual(isDockerNotRunning(thrown), true)
+    }
 
     const missing = await fakeDocker(`#!/bin/sh
 echo 'Error: No such container: absent' >&2
 exit 1
 `)
-    assert.throws(
-      () => runner(missing, {})('inspect', 'absent'),
-      (error) => !isDockerNotRunning(error),
-    )
+    {
+      let thrown: unknown = undefined
+      let didThrow = false
+      try {
+        ;(() => runner(missing, {})('inspect', 'absent'))()
+      } catch (error) {
+        didThrow = true
+        thrown = error
+      }
+      assert.strictEqual(didThrow, true)
+      assert.strictEqual(((error) => !isDockerNotRunning(error))(thrown), true)
+    }
   })
 
   test('an explained refusal is the same code with the sentence already printed', () => {
     const error = dockerNotRunning(true)
-    assert.equal(isDockerNotRunning(error), true)
-    assert.equal(error.explained, true)
-    assert.equal(error.message, 'docker_not_running')
+    assert.strictEqual(isDockerNotRunning(error), true)
+    assert.strictEqual(error.explained, true)
+    assert.strictEqual(error.message, 'docker_not_running')
   })
 })

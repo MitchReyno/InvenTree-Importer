@@ -167,12 +167,12 @@ export interface ConnectionSource extends ConnectionOptions {
 /** A pooled connection by `until`; one that arrives later goes straight back. */
 async function connectBy(pool: ConnectionSource, until: number, signal?: AbortSignal) {
   const connecting = pool.connect()
-  let timer: ReturnType<typeof setTimeout> | undefined
+  let cancelTimer: (() => void) | undefined
   let stop: (() => void) | undefined
   // Gives up at the deadline or on abort, even while the checkout is still queued.
   const late = new Promise<never>((_, reject) => {
     stop = () => reject(new StoreDeadline())
-    timer = setTimeout(stop, Math.max(0, until - clock.now()))
+    cancelTimer = clock.after(Math.max(0, until - clock.now()), stop)
     signal?.addEventListener('abort', stop, { once: true })
   })
   try {
@@ -182,7 +182,7 @@ async function connectBy(pool: ConnectionSource, until: number, signal?: AbortSi
     connecting.then((client) => client.release()).catch(() => undefined)
     throw error
   } finally {
-    clearTimeout(timer)
+    cancelTimer?.()
     signal?.removeEventListener('abort', stop!)
   }
 }
@@ -226,14 +226,14 @@ async function boundedClient<T>(
   }
 
   client.on('error', onError)
-  let timer: ReturnType<typeof setTimeout> | undefined
+  let cancelTimer: (() => void) | undefined
   let cut: (() => void) | undefined
   const ended = new Promise<never>((_, reject) => {
     cut = () => {
       broken ??= new StoreDeadline()
       reject(broken)
     }
-    timer = setTimeout(cut, Math.max(0, until - clock.now()))
+    cancelTimer = clock.after(Math.max(0, until - clock.now()), cut)
     signal?.addEventListener('abort', cut, { once: true })
   })
   // Checked as each statement is sent, not when a timer gets to run.
@@ -258,7 +258,7 @@ async function boundedClient<T>(
     broken ??= error instanceof Error ? error : new Error('raw_output_store_failed')
     throw error
   } finally {
-    clearTimeout(timer)
+    cancelTimer?.()
     signal?.removeEventListener('abort', cut!)
     // A statement still running on the server is cancelled, not left holding locks once the
     // connection is gone.
@@ -333,11 +333,11 @@ export class RawOutputConnection implements ConnectionSource {
     const client = new Client(options)
     client.on('error', () => undefined)
     const connecting = client.connect()
-    let timer: ReturnType<typeof setTimeout> | undefined
+    let cancelTimer: (() => void) | undefined
     let stop: (() => void) | undefined
     const late = new Promise<never>((_, reject) => {
       stop = () => reject(new StoreDeadline())
-      timer = setTimeout(stop, Math.max(0, until - clock.now()))
+      cancelTimer = clock.after(Math.max(0, until - clock.now()), stop)
       signal?.addEventListener('abort', stop, { once: true })
     })
     try {
@@ -353,7 +353,7 @@ export class RawOutputConnection implements ConnectionSource {
       connecting.then(() => client.end()).catch(() => undefined)
       throw error
     } finally {
-      clearTimeout(timer)
+      cancelTimer?.()
       signal?.removeEventListener('abort', stop!)
     }
     return new RawOutputConnection(client, options)
@@ -394,12 +394,15 @@ export class RawOutputConnection implements ConnectionSource {
     if (wasLost) {
       return
     }
-    let timer: ReturnType<typeof setTimeout> | undefined
+    let cancelTimer: (() => void) | undefined
     const given = new Promise<void>((resolve) => {
-      timer = setTimeout(resolve, CLOSE_WAIT_MS)
+      cancelTimer = clock.after(CLOSE_WAIT_MS, resolve)
     })
-    await Promise.race([this.client.end().catch(() => undefined), given])
-    clearTimeout(timer)
+    try {
+      await Promise.race([this.client.end().catch(() => undefined), given])
+    } finally {
+      cancelTimer?.()
+    }
     this.destroySocket()
   }
 
@@ -466,9 +469,9 @@ const RECOVER_WAIT_MS = 10_000
  * stopped and a `ROLLBACK` (a no-op outside a transaction) completes, both within the wait.
  */
 async function recoverConnection(client: PoolClient, sent: Promise<unknown>) {
-  let timer: ReturnType<typeof setTimeout> | undefined
+  let cancelTimer: (() => void) | undefined
   const given = new Promise<false>((resolve) => {
-    timer = setTimeout(() => resolve(false), RECOVER_WAIT_MS)
+    cancelTimer = clock.after(RECOVER_WAIT_MS, () => resolve(false))
   })
   try {
     const stopped = await Promise.race([sent.then(() => true), given])
@@ -483,7 +486,7 @@ async function recoverConnection(client: PoolClient, sent: Promise<unknown>) {
       given,
     ])
   } finally {
-    clearTimeout(timer)
+    cancelTimer?.()
   }
 }
 
@@ -662,7 +665,7 @@ export function startRawOutputSweep(
   options: { intervalMs?: number } = {},
 ) {
   let running: Promise<void> | undefined
-  let timer: ReturnType<typeof setTimeout> | undefined
+  let cancelTimer: (() => void) | undefined
   let closed = false
 
   const run = () => {
@@ -679,13 +682,15 @@ export function startRawOutputSweep(
       .finally(() => {
         running = undefined
         if (!closed && !signal.aborted) {
-          timer = setTimeout(run, options.intervalMs ?? SWEEP_INTERVAL_MS)
-          timer.unref()
+          cancelTimer = clock.after(options.intervalMs ?? SWEEP_INTERVAL_MS, run, { unref: true })
         }
       })
   }
 
-  const stop = () => clearTimeout(timer)
+  const stop = () => {
+    cancelTimer?.()
+    cancelTimer = undefined
+  }
 
   signal.addEventListener('abort', stop, { once: true })
   run()

@@ -1,5 +1,4 @@
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import { tagKey } from '@invimport/contracts'
 import { approvedTagNamesValid } from '#/inventory/tags.ts'
 
@@ -14,7 +13,7 @@ describe('tags', () => {
       ['reel', 'reels'],
     ]
     for (const [a, b] of pairs) {
-      assert.equal(approvedTagNamesValid([a, b]), tagKey(a) !== tagKey(b), `${a} / ${b}`)
+      assert.strictEqual(approvedTagNamesValid([a, b]), tagKey(a) !== tagKey(b), `${a} / ${b}`)
     }
   })
 })

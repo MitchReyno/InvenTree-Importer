@@ -1,7 +1,6 @@
 import { systemClock } from '#/time/clock.ts'
 import { useSystemClock, withClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import { once } from 'node:events'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -52,7 +51,7 @@ describe('image-tools.dispatcher', () => {
   }
 
   function accepted(output: SessionToolOutput) {
-    assert.equal(output.result.ok, true, JSON.stringify(output.result))
+    assert.strictEqual(output.result.ok, true, JSON.stringify(output.result))
     return output
   }
 
@@ -139,7 +138,10 @@ describe('image-tools.dispatcher', () => {
       const preview = accepted(
         await session.preview_images(imager, { crops: [{ label: 'part', recipe }] }),
       )
-      assert.equal((preview.result as { crops: { state: string }[] }).crops[0].state, 'rendered')
+      assert.strictEqual(
+        (preview.result as { crops: { state: string }[] }).crops[0].state,
+        'rendered',
+      )
       accepted(
         await session.match_logo(await running(fixture, research.attempt_id), {
           evidence_id: photo.evidence_id,
@@ -147,7 +149,7 @@ describe('image-tools.dispatcher', () => {
         }),
       )
       // The session's preview, then these three.
-      assert.equal(dispatcher.launched(), 4)
+      assert.strictEqual(dispatcher.launched(), 4)
 
       // Its crop renders through the dispatcher, and a day later the sweep keeps it.
       const binding = {
@@ -155,7 +157,7 @@ describe('image-tools.dispatcher', () => {
         targetId: fixture.config.targetId,
         targetContextId: fixture.config.targetContextId,
       }
-      assert.equal(
+      assert.strictEqual(
         await renderFigureStep(
           fixture.db.pool,
           batch.store!,
@@ -168,7 +170,7 @@ describe('image-tools.dispatcher', () => {
       const swept = await withClock({ ...systemClock, wallNow: later }, () =>
         sweepFigureRenders(fixture.db.pool, batch.store!, binding),
       )
-      assert.equal(swept.deleted, 0)
+      assert.strictEqual(swept.deleted, 0)
       const after = await readImagesReview(fixture.api.pool, fixture.config, batch.batchId)
       assert.deepEqual(
         after.proposals

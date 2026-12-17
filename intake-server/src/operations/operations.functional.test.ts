@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import { randomUUID, createHash } from 'node:crypto'
 import { mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -56,9 +55,9 @@ describe('operations', () => {
           blobRoot: join(fixture.root, 'blobs'),
           archive: join(root, 'archive'),
         }
-        assert.equal((await backupArchive(fixture.db.pool, config, ownedPgTools)).blobs, 1)
+        assert.strictEqual((await backupArchive(fixture.db.pool, config, ownedPgTools)).blobs, 1)
         const manifest = JSON.parse(await readFile(join(config.archive, 'manifest.json'), 'utf8'))
-        assert.equal(manifest.credentials, 'excluded')
+        assert.strictEqual(manifest.credentials, 'excluded')
         assert.deepEqual((await readdir(config.archive)).sort(), [
           'blobs',
           'database.dump',
@@ -74,30 +73,30 @@ describe('operations', () => {
           },
           ownedPgTools,
         )
-        assert.equal(result.status, 'restored-quarantined')
-        assert.equal((await requireDisabledGate(fixture.gateRoot)).activation.enabled, false)
-        assert.equal(await compatibleSchema(restored.pool), true)
+        assert.strictEqual(result.status, 'restored-quarantined')
+        assert.strictEqual((await requireDisabledGate(fixture.gateRoot)).activation.enabled, false)
+        assert.strictEqual(await compatibleSchema(restored.pool), true)
         const store = await BlobStore.initialize(join(root, 'restored-blobs'), manifest.store_id)
         assert.ok(
           (await store.read(createHash('sha256').update(PART_ATTACHMENT_PNG).digest('hex'))).equals(
             PART_ATTACHMENT_PNG,
           ),
         )
-        assert.equal(
+        assert.strictEqual(
           (await restored.pool.query('SELECT count(*) FROM media_version')).rows[0].count,
           '1',
         )
         // The restored database is another history, so open tabs can't carry state across it.
         const original = await readHistoryId(fixture.db.pool)
         const rotated = await restored.pool.query<{ id: string }>('SELECT id FROM history_identity')
-        assert.equal(rotated.rows.length, 1)
-        assert.notEqual(rotated.rows[0].id, original)
+        assert.strictEqual(rotated.rows.length, 1)
+        assert.notStrictEqual(rotated.rows[0].id, original)
         // And another credential owner, so it never deletes the source's versions in a shared VM.
         const owner = 'SELECT owner_id FROM agent_credential_owner'
         const restoredOwner = await restored.pool.query<{ owner_id: string }>(owner)
         const sourceOwner = await fixture.db.pool.query<{ owner_id: string }>(owner)
-        assert.equal(restoredOwner.rows.length, 1)
-        assert.notEqual(restoredOwner.rows[0].owner_id, sourceOwner.rows[0].owner_id)
+        assert.strictEqual(restoredOwner.rows.length, 1)
+        assert.notStrictEqual(restoredOwner.rows[0].owner_id, sourceOwner.rows[0].owner_id)
         // A restricted web role on the restored database reads the rotated identity and boots cleanly.
         const webRole = `intake_${randomUUID().replaceAll('-', '')}`
         const webPassword = randomUUID()
@@ -112,13 +111,15 @@ describe('operations', () => {
         let restoredApp: ReturnType<typeof createServer> | undefined
         try {
           const webHistory = await readHistoryId(webDb.pool)
-          assert.equal(webHistory, rotated.rows[0].id)
+          assert.strictEqual(webHistory, rotated.rows[0].id)
           for (const statement of [
             'UPDATE history_identity SET id=gen_random_uuid()',
             'DELETE FROM history_identity',
             'INSERT INTO history_identity(singleton,id) VALUES (false,gen_random_uuid())',
           ]) {
-            await assert.rejects(webDb.pool.query(statement), { code: '42501' }, statement)
+            await expect(webDb.pool.query(statement), statement).rejects.toMatchObject({
+              code: '42501',
+            })
           }
           restoredApp = createServer(fixture.config, { mediaEnabled: false, historyId: webHistory })
           registerReadiness(restoredApp, webDb.pool, fixture.config, false, 'synthetic-session/1')
@@ -128,22 +129,22 @@ describe('operations', () => {
             url: '/api/v1/bootstrap',
             headers: { host },
           })
-          assert.equal(bootResponse.statusCode, 200, bootResponse.body)
-          assert.equal(bootResponse.headers['x-intake-history'], webHistory)
-          assert.equal(bootResponse.json().history_id, webHistory)
+          assert.strictEqual(bootResponse.statusCode, 200, bootResponse.body)
+          assert.strictEqual(bootResponse.headers['x-intake-history'], webHistory)
+          assert.strictEqual(bootResponse.json().history_id, webHistory)
           const readyResponse = await restoredApp.inject({
             method: 'GET',
             url: '/api/v1/readiness',
             headers: { host },
           })
-          assert.equal(readyResponse.statusCode, 200, readyResponse.body)
-          assert.equal(readyResponse.headers['x-intake-history'], webHistory)
+          assert.strictEqual(readyResponse.statusCode, 200, readyResponse.body)
+          assert.strictEqual(readyResponse.headers['x-intake-history'], webHistory)
         } finally {
           await restoredApp?.close()
           await webDb.close()
           await restored.pool.query(`DROP OWNED BY ${webRole}; DROP ROLE ${webRole}`)
         }
-        await assert.rejects(
+        await expect(
           restoreArchive(
             restored.pool,
             {
@@ -154,9 +155,8 @@ describe('operations', () => {
             },
             ownedPgTools,
           ),
-          /restore_database_not_empty/,
-        )
-        await assert.rejects(backupArchive(fixture.db.pool, config, ownedPgTools), /EEXIST/)
+        ).rejects.toThrow(/restore_database_not_empty/)
+        await expect(backupArchive(fixture.db.pool, config, ownedPgTools)).rejects.toThrow(/EEXIST/)
       } finally {
         await restored.dispose()
         await fixture.dispose()
@@ -178,27 +178,24 @@ describe('operations', () => {
           gateRoot: fixture.gateRoot,
           archive: join(root, 'archive'),
         }
-        await assert.rejects(
-          backupArchive(fixture.db.pool, config, ownedPgTools),
+        await expect(backupArchive(fixture.db.pool, config, ownedPgTools)).rejects.toThrow(
           /externally_disabled_apply_required/,
         )
         await disabled(fixture.gateRoot)
-        await assert.rejects(
+        await expect(
           backupArchive(
             fixture.db.pool,
             { ...config, schedulerDatabaseUrl: restored.url },
             ownedPgTools,
           ),
-          /coherent_scheduler_database_required/,
-        )
-        await assert.rejects(
+        ).rejects.toThrow(/coherent_scheduler_database_required/)
+        await expect(
           backupArchive(
             fixture.db.pool,
             { ...config, databaseUrl: restored.url, schedulerDatabaseUrl: restored.url },
             ownedPgTools,
           ),
-          /operational_database_mismatch/,
-        )
+        ).rejects.toThrow(/operational_database_mismatch/)
         await backupArchive(fixture.db.pool, config, ownedPgTools)
         const activationPath = join(fixture.gateRoot, 'activation.json')
         const activation = await readFile(activationPath, 'utf8')
@@ -207,7 +204,7 @@ describe('operations', () => {
           JSON.stringify({ ...JSON.parse(activation), epoch: randomUUID() }),
           { mode: 0o600 },
         )
-        await assert.rejects(
+        await expect(
           restoreArchive(
             restored.pool,
             {
@@ -218,11 +215,10 @@ describe('operations', () => {
             },
             ownedPgTools,
           ),
-          /archive_external_binding_mismatch/,
-        )
+        ).rejects.toThrow(/archive_external_binding_mismatch/)
         await writeFile(activationPath, activation, { mode: 0o600 })
         await writeFile(join(config.archive, 'database.dump'), 'Corrupt archive', { mode: 0o600 })
-        await assert.rejects(
+        await expect(
           restoreArchive(
             restored.pool,
             {
@@ -233,14 +229,13 @@ describe('operations', () => {
             },
             ownedPgTools,
           ),
-          /database_archive_corrupt/,
-        )
-        assert.equal(
+        ).rejects.toThrow(/database_archive_corrupt/)
+        assert.strictEqual(
           (await restored.pool.query("SELECT count(*) FROM pg_tables WHERE schemaname='public'"))
             .rows[0].count,
           '0',
         )
-        assert.equal((await requireDisabledGate(fixture.gateRoot)).activation.enabled, false)
+        assert.strictEqual((await requireDisabledGate(fixture.gateRoot)).activation.enabled, false)
       } finally {
         await restored.dispose()
         await fixture.dispose()
@@ -280,7 +275,7 @@ describe('operations', () => {
           blobRoot: join(fixture.root, 'blobs'),
           archive: join(root, 'archive'),
         }
-        assert.equal((await backupArchive(fixture.db.pool, config, ownedPgTools)).blobs, 1)
+        assert.strictEqual((await backupArchive(fixture.db.pool, config, ownedPgTools)).blobs, 1)
         const manifest = JSON.parse(await readFile(join(config.archive, 'manifest.json'), 'utf8'))
         const original = createHash('sha256').update(PART_ATTACHMENT_PNG).digest('hex')
         assert.deepEqual(
@@ -301,8 +296,11 @@ describe('operations', () => {
             },
             ownedPgTools,
           )
-          assert.equal(result.status, 'restored-quarantined')
-          assert.equal((await requireDisabledGate(fixture.gateRoot)).activation.enabled, false)
+          assert.strictEqual(result.status, 'restored-quarantined')
+          assert.strictEqual(
+            (await requireDisabledGate(fixture.gateRoot)).activation.enabled,
+            false,
+          )
           const restoredStore = await BlobStore.initialize(
             join(root, 'restored-blobs'),
             manifest.store_id,
@@ -314,14 +312,13 @@ describe('operations', () => {
 
         // The original's file going missing is never skipped: a version references it.
         await rm(join(config.blobRoot, 'objects', original.slice(0, 2), original))
-        await assert.rejects(
+        await expect(
           backupArchive(
             fixture.db.pool,
             { ...config, archive: join(root, 'second') },
             ownedPgTools,
           ),
-          /archive_blob_missing/,
-        )
+        ).rejects.toThrow(/archive_blob_missing/)
       } finally {
         await fixture.dispose()
         await rm(root, { recursive: true, force: true })
@@ -339,11 +336,11 @@ describe('operations', () => {
         url: '/api/v1/readiness',
         headers: { host: new URL(fixture.config.origin).host },
       })
-      assert.equal(response.statusCode, 200, response.body)
-      assert.equal(response.json().web, 'unavailable')
+      assert.strictEqual(response.statusCode, 200, response.body)
+      assert.strictEqual(response.json().web, 'unavailable')
       // Started without a deployment, as a read-only target is, approvals write nowhere.
-      assert.equal(response.json().apply, 'separately-supervised')
-      assert.equal(response.json().apply_target, 'none')
+      assert.strictEqual(response.json().apply, 'separately-supervised')
+      assert.strictEqual(response.json().apply_target, 'none')
       const ownedApp = createServer(fixture.config)
       registerReadiness(
         ownedApp,
@@ -359,8 +356,8 @@ describe('operations', () => {
           url: '/api/v1/readiness',
           headers: { host: new URL(fixture.config.origin).host },
         })
-        assert.equal(owned.json().apply_target, 'owned_test')
-        assert.equal(owned.body.includes(fixture.fake.origin), false)
+        assert.strictEqual(owned.json().apply_target, 'owned_test')
+        assert.strictEqual(owned.body.includes(fixture.fake.origin), false)
       } finally {
         await ownedApp.close()
       }
@@ -375,13 +372,13 @@ describe('operations', () => {
             url: '/api/v1/readiness',
             headers: { host: new URL(fixture.config.origin).host },
           })
-          assert.equal(vm.json().web, 'available', profile)
+          assert.strictEqual(vm.json().web, 'available', profile)
         } finally {
           await vmApp.close()
         }
       }
-      assert.equal(response.body.includes(fixture.config.apiKey), false)
-      assert.equal(response.body.includes(fixture.db.url), false)
+      assert.strictEqual(response.body.includes(fixture.config.apiKey), false)
+      assert.strictEqual(response.body.includes(fixture.db.url), false)
       const shadow = await fixture.db.pool.connect()
       try {
         await shadow.query(
@@ -391,7 +388,7 @@ describe('operations', () => {
           'UPDATE public.schema_migration SET sha256=$1 WHERE name=(SELECT min(name) FROM public.schema_migration)',
           ['0'.repeat(64)],
         )
-        assert.equal(
+        assert.strictEqual(
           await compatibleSchema(shadow),
           false,
           'temporary valid hashes cannot hide public migration drift',
@@ -399,14 +396,17 @@ describe('operations', () => {
       } finally {
         shadow.release(true)
       }
-      assert.equal(await compatibleSchema(fixture.api.pool), false)
+      assert.strictEqual(await compatibleSchema(fixture.api.pool), false)
       const stale = await app.inject({
         method: 'GET',
         url: '/api/v1/readiness',
         headers: { host: new URL(fixture.config.origin).host },
       })
-      assert.equal(stale.statusCode, 503)
-      assert.equal((await fixture.fake.records()).filter((row) => row.method === 'POST').length, 0)
+      assert.strictEqual(stale.statusCode, 503)
+      assert.strictEqual(
+        (await fixture.fake.records()).filter((row) => row.method === 'POST').length,
+        0,
+      )
     } finally {
       await app.close()
       await fixture.dispose()

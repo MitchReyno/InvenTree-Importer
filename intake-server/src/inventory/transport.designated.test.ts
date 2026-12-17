@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import { createServer, type Server } from 'node:http'
 import {
   inventoryTransport,
@@ -109,20 +108,17 @@ describe('transport.designated', () => {
       ]
       for (const [name, overrides] of refusedProfiles) {
         const transport = inventoryTransport(designated(overrides), send)
-        await assert.rejects(
+        await expect(
           transport.sendSupported(binding, 'create_stock', '{"part":"7"}'),
-          /mutation_target_refused/,
           name,
-        )
-        await assert.rejects(
-          transport.readSupported(binding, 'create_stock', '7'),
+        ).rejects.toThrow(/mutation_target_refused/)
+        await expect(transport.readSupported(binding, 'create_stock', '7'), name).rejects.toThrow(
           /mutation_target_refused/,
-          name,
         )
       }
 
       assert.deepEqual(calls, [], 'no refused send reaches any transport')
-      assert.equal(guarded.requests(), 0, 'the protected endpoint records no request')
+      assert.strictEqual(guarded.requests(), 0, 'the protected endpoint records no request')
     } finally {
       await guarded.close()
     }
@@ -143,13 +139,12 @@ describe('transport.designated', () => {
       ).text()
 
       const aliased = inventoryTransport({ ...local, origin: 'http://localhost:4320' }, send)
-      await assert.rejects(
-        aliased.sendSupported(binding, 'create_stock', '{}'),
+      await expect(aliased.sendSupported(binding, 'create_stock', '{}')).rejects.toThrow(
         /mutation_target_refused/,
       )
 
       assert.deepEqual(calls, ['POST http://127.0.0.1:4320/api/stock/'])
-      assert.equal(app.requests() + fake.requests(), 0)
+      assert.strictEqual(app.requests() + fake.requests(), 0)
     } finally {
       await app.close()
       await fake.close()
@@ -165,21 +160,18 @@ describe('transport.designated', () => {
       'owned-fake-effects/4',
     ] as const) {
       const transport = inventoryTransport(designated({ effectsCapability: capability }), send)
-      await assert.rejects(
+      await expect(
         transport.sendSupported(binding, 'create_stock', '{}'),
-        /effects_capability_refused/,
         capability,
-      )
-      await assert.rejects(
+      ).rejects.toThrow(/effects_capability_refused/)
+      await expect(
         transport.sendPartImage(binding, '7', Buffer.from('x'), multipart),
-        /effects_capability_refused/,
         capability,
-      )
-      await assert.rejects(
+      ).rejects.toThrow(/effects_capability_refused/)
+      await expect(
         transport.readSupported(binding, 'create_stock', '7'),
-        /effects_read_refused/,
         capability,
-      )
+      ).rejects.toThrow(/effects_read_refused/)
     }
     const owned = inventoryTransport(
       {
@@ -192,8 +184,7 @@ describe('transport.designated', () => {
       },
       send,
     )
-    await assert.rejects(
-      owned.sendSupported(binding, 'create_stock', '{}'),
+    await expect(owned.sendSupported(binding, 'create_stock', '{}')).rejects.toThrow(
       /effects_capability_refused/,
     )
 
@@ -207,8 +198,8 @@ describe('transport.designated', () => {
       send,
     )
 
-    await assert.rejects(transport.sendStock(binding, '{}'), /mutation_target_refused/)
-    await assert.rejects(
+    await expect(transport.sendStock(binding, '{}')).rejects.toThrow(/mutation_target_refused/)
+    await expect(
       transport.sendAttachment(
         binding,
         {
@@ -220,8 +211,7 @@ describe('transport.designated', () => {
         },
         Buffer.from('x'),
       ),
-      /mutation_target_refused|attachment_capability_refused/,
-    )
+    ).rejects.toThrow(/mutation_target_refused|attachment_capability_refused/)
 
     assert.deepEqual(calls, [])
   })
@@ -265,7 +255,7 @@ describe('transport.designated', () => {
       'https://Inventory.example',
       'http://127.0.0.1:4321',
     ]) {
-      assert.equal(isDesignatedOrigin(origin), false, origin)
+      assert.strictEqual(isDesignatedOrigin(origin), false, origin)
     }
   })
 })

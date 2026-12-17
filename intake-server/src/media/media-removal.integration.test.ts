@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import { createHash, randomUUID } from 'node:crypto'
 import { validate, type ManualPreviewDto, type MediaSnapshotDto } from '@invimport/contracts'
 import { manualFixture } from '#test/support/manual.ts'
@@ -35,7 +34,7 @@ describe('media-removal', () => {
 
   async function operatorIssues(fixture: Fixture, batchId: string, lotId: string) {
     const review = await fixture.http(`/batches/${batchId}/operator-review`)
-    assert.equal(review.status, 200, JSON.stringify(review.value))
+    assert.strictEqual(review.status, 200, JSON.stringify(review.value))
     const lot = (review.value.lots as { lot_id: string; issues: { code: string }[] }[]).find(
       (item) => item.lot_id === lotId,
     )!
@@ -45,10 +44,10 @@ describe('media-removal', () => {
   async function prepare(fixture: Fixture, batch: { id: string; revision: string }, lotId: string) {
     const scope = { expected_batch_revision: batch.revision, selected_lot_ids: [lotId] }
     const reviewed = await fixture.http(`/batches/${batch.id}/reviews`, scope)
-    assert.equal(reviewed.status, 200, JSON.stringify(reviewed.value))
+    assert.strictEqual(reviewed.status, 200, JSON.stringify(reviewed.value))
     const result = await fixture.http(`/batches/${batch.id}/preparations`, scope)
-    assert.equal(result.status, 200, JSON.stringify(result.value))
-    assert.equal(result.value.status, 'prepared', JSON.stringify(result.value))
+    assert.strictEqual(result.status, 200, JSON.stringify(result.value))
+    assert.strictEqual(result.value.status, 'prepared', JSON.stringify(result.value))
     return result.value.preparation as ManualPreviewDto
   }
 
@@ -73,7 +72,7 @@ describe('media-removal', () => {
         expected_revision: capture.batch.revision,
         change: { kind: 'add_lot', label: 'Packet C', note: '', part_subject_id: null },
       })
-      assert.equal(added.status, 200, JSON.stringify(added.value))
+      assert.strictEqual(added.status, 200, JSON.stringify(added.value))
       const lotC = (added.value.lots as { id: string; label: string }[]).find(
         (lot) => lot.label === 'Packet C',
       )!
@@ -129,8 +128,8 @@ describe('media-removal', () => {
         { subject_id: capture.b.id, destination: 'lot_attachment' },
       ])
       // Packet B keeps its written note, and Packet C its tray photo.
-      assert.equal(item(label.evidence).sole_evidence_lot_ids, undefined)
-      assert.equal(item(label.evidence).pinned_by, undefined)
+      assert.strictEqual(item(label.evidence).sole_evidence_lot_ids, undefined)
+      assert.strictEqual(item(label.evidence).pinned_by, undefined)
       assert.ok(
         !(await operatorIssues(fixture, batchId, lotC.id)).includes('no_supporting_evidence'),
       )
@@ -142,7 +141,7 @@ describe('media-removal', () => {
       )
       assert.deepEqual(refusal(stale), [412, 'revision_conflict'])
       const none = await fixture.db.pool.query('SELECT 1 FROM media_evidence_removal')
-      assert.equal(none.rowCount, 0)
+      assert.strictEqual(none.rowCount, 0)
 
       // Prepare Packet B before the delete; approving it afterwards is refused.
       const batch = (await fixture.http(`/batches/${batchId}`)).value as {
@@ -158,7 +157,7 @@ describe('media-removal', () => {
       )
       assert.ok(!('refused' in removed))
       validate('MediaSnapshot', removed)
-      assert.equal(BigInt(removed.revision), BigInt(before.revision) + 1n)
+      assert.strictEqual(BigInt(removed.revision), BigInt(before.revision) + 1n)
       assert.deepEqual(
         removed.evidence.map((evidence) => evidence.id).sort(),
         [attached.evidence, tray.evidence].sort(),
@@ -213,13 +212,13 @@ describe('media-removal', () => {
 
       // Approval refuses the earlier preparation citing the removed file and pins nothing.
       const refusedApproval = await approve(fixture, preparedB)
-      assert.equal(refusedApproval.status, 409, JSON.stringify(refusedApproval.value))
-      assert.equal(refusedApproval.value.code, 'approval_evidence_removed')
+      assert.strictEqual(refusedApproval.status, 409, JSON.stringify(refusedApproval.value))
+      assert.strictEqual(refusedApproval.value.code, 'approval_evidence_removed')
       const pinsOfLabel = await fixture.db.pool.query(
         'SELECT 1 FROM media_approval_pin WHERE version_id=$1',
         [label.version],
       )
-      assert.equal(pinsOfLabel.rowCount, 0)
+      assert.strictEqual(pinsOfLabel.rowCount, 0)
 
       // Every other edit of the removed item is refused, and nothing changes.
       const recipe = {
@@ -266,44 +265,44 @@ describe('media-removal', () => {
           change.kind,
         )
       }
-      assert.equal((await media.snapshot()).revision, removed.revision)
+      assert.strictEqual((await media.snapshot()).revision, removed.revision)
 
       // Its original, full previews and region crops are refused; its thumbnail still loads.
       const content = mediaContent(fixture.api.pool, fixture.config, store)
-      assert.equal(
+      assert.strictEqual(
         await contentRefusal(content.original(batchId, label.version)),
         'media_evidence_removed',
       )
-      assert.equal(
+      assert.strictEqual(
         await contentRefusal(content.preview(batchId, label.preview, 'full')),
         'media_evidence_removed',
       )
-      assert.equal(
+      assert.strictEqual(
         await contentRefusal(content.preview(batchId, label.preview, 'card')),
         'media_evidence_removed',
       )
       const thumb = await content.preview(batchId, label.preview, 'thumb')
       assert.ok(thumb.bytes.equals(label.previewBytes))
-      assert.equal(await contentRefusal(content.original(batchId, tray.version)), 'served')
+      assert.strictEqual(await contentRefusal(content.original(batchId, tray.version)), 'served')
 
       // Removed items keep counting towards capacity.
       const counted = await fixture.db.pool.query<{ count: number }>(
         'SELECT count(*)::int AS count FROM media_evidence WHERE batch_id=$1',
         [batchId],
       )
-      assert.equal(counted.rows[0].count, 3)
+      assert.strictEqual(counted.rows[0].count, 3)
 
       // Ungrouping moves the removed member out too; restore returns it ungrouped.
       await media.applied({ kind: 'ungroup', group_id: group.id })
       const restored = await media.applied({ kind: 'restore', evidence_ids: [label.evidence] })
       const back = restored.evidence.find((evidence) => evidence.id === label.evidence)!
-      assert.equal(back.group_id, null)
-      assert.equal(back.note?.text, 'Reel side')
-      assert.equal(restored.removed, undefined)
+      assert.strictEqual(back.group_id, null)
+      assert.strictEqual(back.note?.text, 'Reel side')
+      assert.strictEqual(restored.removed, undefined)
       const stillCleared = restored.attachments.find(
         (selection) => selection.subject_id === capture.b.id,
       )!
-      assert.equal(stillCleared.mode, 'unset')
+      assert.strictEqual(stillCleared.mode, 'unset')
       assert.deepEqual(
         refusal(await media.edit({ kind: 'restore', evidence_ids: [label.evidence] })),
         [409, 'media_evidence_not_removed'],
@@ -322,16 +321,16 @@ describe('media-removal', () => {
       }
       const preparedA = await prepare(fixture, current, capture.a.id)
       const accepted = await approve(fixture, preparedA)
-      assert.equal(accepted.status, 200, JSON.stringify(accepted.value))
+      assert.strictEqual(accepted.status, 200, JSON.stringify(accepted.value))
       const pinned = await media.snapshot()
       const pinnedItem = pinned.evidence.find((evidence) => evidence.id === attached.evidence)!
-      assert.equal(pinnedItem.pinned_by?.approval_id, accepted.value.approval_id)
+      assert.strictEqual(pinnedItem.pinned_by?.approval_id, accepted.value.approval_id)
       assert.ok(!Number.isNaN(Date.parse(pinnedItem.pinned_by!.approved_at)))
       assert.deepEqual(
         refusal(await media.edit({ kind: 'remove', evidence_ids: [attached.evidence] })),
         [409, 'media_removal_refused'],
       )
-      assert.equal(
+      assert.strictEqual(
         (await media.snapshot()).evidence.some((evidence) => evidence.id === attached.evidence),
         true,
       )
@@ -342,7 +341,7 @@ describe('media-removal', () => {
         expected_revision: latest.revision,
         change: { kind: 'batch', archived: true },
       })
-      assert.equal(archived.status, 200, JSON.stringify(archived.value))
+      assert.strictEqual(archived.status, 200, JSON.stringify(archived.value))
       assert.deepEqual(
         refusal(await media.edit({ kind: 'restore', evidence_ids: [tray.evidence] })),
         [409, 'batch_archived'],
@@ -369,10 +368,12 @@ describe('media-removal', () => {
         'UPDATE media_evidence_removal SET removed=false',
         'DELETE FROM media_evidence_removal',
       ]) {
-        await assert.rejects(fixture.db.pool.query(statement), /authority|immutable|reject/i)
+        await expect(fixture.db.pool.query(statement)).rejects.toThrow(
+          /authority|immutable|reject/i,
+        )
       }
       // The runtime role has no such grant either.
-      await assert.rejects(fixture.api.pool.query('DELETE FROM media_evidence_removal'))
+      await expect(fixture.api.pool.query('DELETE FROM media_evidence_removal')).rejects.toThrow()
     } finally {
       await fixture.dispose()
     }
@@ -383,7 +384,7 @@ describe('media-removal', () => {
       expected_revision: batch.revision,
       change: { kind: 'add_lot', label: 'Packet C', note: '', part_subject_id: null },
     })
-    assert.equal(added.status, 200, JSON.stringify(added.value))
+    assert.strictEqual(added.status, 200, JSON.stringify(added.value))
     return (added.value.lots as { id: string; label: string }[]).find(
       (lot) => lot.label === 'Packet C',
     )!
@@ -432,12 +433,12 @@ describe('media-removal', () => {
       // Alone, each leaves the other supporting Packet C.
       for (const photo of [front, back]) {
         const item = snapshot.evidence.find((evidence) => evidence.id === photo.evidence)!
-        assert.equal(item.sole_evidence_lot_ids, undefined)
+        assert.strictEqual(item.sole_evidence_lot_ids, undefined)
       }
       const read = await fixture.http(
         `/batches/${batchId}/media/removal-impact?evidence_ids=${[back.evidence, front.evidence].join(',')}`,
       )
-      assert.equal(read.status, 200, JSON.stringify(read.value))
+      assert.strictEqual(read.status, 200, JSON.stringify(read.value))
       validate('MediaRemovalImpact', read.value)
       assert.deepEqual(read.value, {
         evidence_ids: [back.evidence, front.evidence].sort(),
@@ -448,7 +449,7 @@ describe('media-removal', () => {
       const unknown = await fixture.http(
         `/batches/${batchId}/media/removal-impact?evidence_ids=${randomUUID()}`,
       )
-      assert.equal(unknown.status, 404)
+      assert.strictEqual(unknown.status, 404)
       const impact = (ids: string) =>
         fixture.http(`/batches/${batchId}/media/removal-impact?evidence_ids=${ids}`)
       for (const ids of [
@@ -505,7 +506,7 @@ describe('media-removal', () => {
         }))
       const before = await listed()
       assert.deepEqual(before.counts, { photos: 2, documents: 0, other: 0 })
-      assert.equal(before.thumbnail?.preview_id, first.preview)
+      assert.strictEqual(before.thumbnail?.preview_id, first.preview)
       await mediaEditor(fixture.api.pool, fixture.config, batchId).applied({
         kind: 'remove',
         evidence_ids: [first.evidence],
@@ -580,10 +581,10 @@ describe('media-removal', () => {
       await holder.query('ROLLBACK')
 
       const approved = await approval
-      assert.equal(approved.status, 200, JSON.stringify(approved.value))
+      assert.strictEqual(approved.status, 200, JSON.stringify(approved.value))
       assert.deepEqual(refusal(await removal), [409, 'media_removal_refused'])
       const removals = await fixture.db.pool.query('SELECT 1 FROM media_evidence_removal')
-      assert.equal(removals.rowCount, 0)
+      assert.strictEqual(removals.rowCount, 0)
     } finally {
       await holder.query('ROLLBACK').catch(() => undefined)
       holder.release()

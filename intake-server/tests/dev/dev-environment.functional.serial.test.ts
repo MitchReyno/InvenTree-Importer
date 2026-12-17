@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import assert from 'node:assert/strict'
-import { test, describe } from 'vitest'
+import { assert, test, describe } from 'vitest'
 import { createServer } from 'node:http'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { once } from 'node:events'
@@ -134,13 +133,13 @@ describe('dev-environment', () => {
         }
         if (!expectReady) {
           const [code] = await once(child, 'close', { signal: AbortSignal.timeout(30000) })
-          assert.notEqual(code, 0)
-          assert.equal(output.includes(key), false)
+          assert.notStrictEqual(code, 0)
+          assert.strictEqual(output.includes(key), false)
           return
         }
         await processingCheckpoint(
           async () => {
-            assert.equal(child!.exitCode, null, output)
+            assert.strictEqual(child!.exitCode, null, output)
             return output
           },
           (value) => value.includes('Development app ready:'),
@@ -155,7 +154,7 @@ describe('dev-environment', () => {
           const closed = once(child, 'close', { signal: AbortSignal.timeout(45000) })
           child.kill('SIGTERM')
           const [code] = await closed
-          assert.equal(code, 0, output)
+          assert.strictEqual(code, 0, output)
         }
       }
       try {
@@ -166,14 +165,14 @@ describe('dev-environment', () => {
           () => request('/connection-status'),
           (result) => result.value.target?.freshness === 'fresh',
         )
-        assert.equal(connection.status, 200)
-        assert.equal(connection.value.target.state, 'reachable')
-        assert.equal(connection.value.target.kind, 'configured')
-        assert.equal(connection.value.target.navigation_url, target.origin + '/')
+        assert.strictEqual(connection.status, 200)
+        assert.strictEqual(connection.value.target.state, 'reachable')
+        assert.strictEqual(connection.value.target.kind, 'configured')
+        assert.strictEqual(connection.value.target.navigation_url, target.origin + '/')
         for (const suffix of ['', '?raw']) {
           const blocked = await fetch(`${origin}/@fs${envFile}${suffix}`)
-          assert.equal(blocked.status, 403)
-          assert.equal((await blocked.text()).includes(key), false)
+          assert.strictEqual(blocked.status, 403)
+          assert.strictEqual((await blocked.text()).includes(key), false)
         }
         const running = JSON.parse(await readFile(join(root, 'running.json'), 'utf8'))
         // The default scripted sessions run in the session worker.
@@ -186,19 +185,19 @@ describe('dev-environment', () => {
         assert.match(output, /Processing: synthetic-session\/1\./)
         const stateBytes = await readFile(join(root, 'app.json'), 'utf8')
         const state = JSON.parse(stateBytes)
-        assert.equal(state.version, 2)
-        assert.equal(stateBytes.includes(key), false)
-        assert.equal(stateBytes.includes('synthetic-provider'), false)
-        assert.equal(output.includes(key), false)
+        assert.strictEqual(state.version, 2)
+        assert.strictEqual(stateBytes.includes(key), false)
+        assert.strictEqual(stateBytes.includes('synthetic-provider'), false)
+        assert.strictEqual(output.includes(key), false)
         // One connection: the dev API child holds the rest of the web role's budget.
         const db = database(state.apiUrl, 1)
         try {
-          assert.equal(
+          assert.strictEqual(
             (await db.pool.query('SELECT count(*)::text AS count FROM executor_deployment')).rows[0]
               .count,
             '0',
           )
-          assert.equal(
+          assert.strictEqual(
             (await db.pool.query('SELECT profile FROM target WHERE id=$1', [state.identity.target]))
               .rows[0].profile,
             'protected-read-only',
@@ -210,21 +209,21 @@ describe('dev-environment', () => {
           title: 'Readonly target context',
           note: 'Controlled human note.',
         })
-        assert.equal(created.status, 201, JSON.stringify(created.value))
+        assert.strictEqual(created.status, 201, JSON.stringify(created.value))
         let batch = created.value
         async function edit(change: unknown) {
           const result = await request(`/batches/${batch.id}/edits`, {
             expected_revision: batch.revision,
             change,
           })
-          assert.equal(result.status, 200, JSON.stringify(result.value))
+          assert.strictEqual(result.status, 200, JSON.stringify(result.value))
           batch = result.value
         }
         await edit({ kind: 'add_part', label: 'Existing controlled Part' })
         const part = batch.parts[0].id
         async function observed(model: string, pk: string) {
           const result = await request(`/batches/${batch.id}/observations`, { model, pk })
-          assert.equal(result.status, 201)
+          assert.strictEqual(result.status, 201)
           return {
             mode: 'set',
             value: {
@@ -247,8 +246,8 @@ describe('dev-environment', () => {
         await edit({ kind: 'lot', id: lot, quantity: { mode: 'set', value: '17' } })
         const selection = { expected_batch_revision: batch.revision, selected_lot_ids: [lot] }
         const preparation = await request(`/batches/${batch.id}/preparations`, selection)
-        assert.equal(preparation.status, 200)
-        assert.notEqual(preparation.value.status, 'prepared')
+        assert.strictEqual(preparation.status, 200)
+        assert.notStrictEqual(preparation.value.status, 'prepared')
         assert.ok(
           preparation.value.issues.some(
             (issue: { code: string }) => issue.code === 'unsupported_capability',
@@ -262,16 +261,19 @@ describe('dev-environment', () => {
             (value) => value.method === 'GET' && value.authorization === `Token ${key}`,
           ),
         )
-        assert.equal(JSON.stringify(connection.value).includes(key), false)
+        assert.strictEqual(JSON.stringify(connection.value).includes(key), false)
         await stop()
         await start()
-        assert.equal((await request(`/batches/${batch.id}`)).value.title, 'Readonly target context')
+        assert.strictEqual(
+          (await request(`/batches/${batch.id}`)).value.title,
+          'Readonly target context',
+        )
         await stop()
         const requestCount = target.requests.length
         await writeSettings(externalTarget(other.origin))
         await start(false)
-        assert.equal(target.requests.length, requestCount)
-        assert.equal(other.requests.length, 0)
+        assert.strictEqual(target.requests.length, requestCount)
+        assert.strictEqual(other.requests.length, 0)
         assert.deepEqual(
           JSON.parse(await readFile(join(root, 'app.json'), 'utf8')).target,
           state.target,
@@ -285,9 +287,9 @@ describe('dev-environment', () => {
         await start(false)
         assert.match(output, /retired_development_setting/)
         assert.match(output, /INTAKE_DEV_API_KEY: use INTAKE_INVENTREE_TOKEN/)
-        assert.equal(output.includes(key), false)
-        assert.equal(target.requests.length, requestCount)
-        assert.equal(await readFile(join(root, 'app.json'), 'utf8'), stateBytes)
+        assert.strictEqual(output.includes(key), false)
+        assert.strictEqual(target.requests.length, requestCount)
+        assert.strictEqual(await readFile(join(root, 'app.json'), 'utf8'), stateBytes)
       } finally {
         await stop()
         await target.close()
@@ -329,23 +331,23 @@ describe('dev-environment', () => {
       try {
         await processingCheckpoint(
           async () => {
-            assert.equal(child.exitCode, null, output)
+            assert.strictEqual(child.exitCode, null, output)
             return output
           },
           // The supervisor prints the standard log line. The API process still emits the JSON event.
           (value) => value.includes('web ready'),
         )
         const response = await fetch(`${origin}/api/v1/bootstrap`)
-        assert.equal(response.status, 200)
+        assert.strictEqual(response.status, 200)
         const bytes = await response.text()
-        assert.equal(JSON.parse(bytes).status, 'configured')
-        assert.equal(bytes.includes(token), false)
-        assert.equal(output.includes(token), false)
+        assert.strictEqual(JSON.parse(bytes).status, 'configured')
+        assert.strictEqual(bytes.includes(token), false)
+        assert.strictEqual(output.includes(token), false)
       } finally {
         if (child.exitCode === null && child.signalCode === null) {
           const closed = once(child, 'close', { signal: AbortSignal.timeout(10000) })
           child.kill('SIGTERM')
-          assert.equal((await closed)[0], 0)
+          assert.strictEqual((await closed)[0], 0)
         }
       }
     },
@@ -403,7 +405,7 @@ describe('dev-environment', () => {
       try {
         await processingCheckpoint(
           async () => {
-            assert.equal(child.exitCode, null, output)
+            assert.strictEqual(child.exitCode, null, output)
             return output
           },
           (value) => value.includes('Development app ready:'),
@@ -423,17 +425,21 @@ describe('dev-environment', () => {
           'ui',
         ])
         const connection = await request('/connection-status')
-        assert.equal(connection.value.target.kind, 'owned_test', JSON.stringify(connection.value))
+        assert.strictEqual(
+          connection.value.target.kind,
+          'owned_test',
+          JSON.stringify(connection.value),
+        )
 
         const created = await request('/batches', { title: 'Read-only mock', note: 'Controlled.' })
-        assert.equal(created.status, 201, JSON.stringify(created.value))
+        assert.strictEqual(created.status, 201, JSON.stringify(created.value))
         let batch = created.value
         async function edit(change: unknown) {
           const result = await request(`/batches/${batch.id}/edits`, {
             expected_revision: batch.revision,
             change,
           })
-          assert.equal(result.status, 200, JSON.stringify(result.value))
+          assert.strictEqual(result.status, 200, JSON.stringify(result.value))
           batch = result.value
         }
         await edit({ kind: 'add_part', label: 'Mock part' })
@@ -449,8 +455,8 @@ describe('dev-environment', () => {
           expected_batch_revision: batch.revision,
           selected_lot_ids: [lot],
         })
-        assert.equal(preparation.status, 200, JSON.stringify(preparation.value))
-        assert.notEqual(preparation.value.status, 'prepared')
+        assert.strictEqual(preparation.status, 200, JSON.stringify(preparation.value))
+        assert.notStrictEqual(preparation.value.status, 'prepared')
         // Without a deployment the API cannot authorize an effect, as for a real server.
         assert.ok(
           preparation.value.issues.some(
@@ -463,7 +469,7 @@ describe('dev-environment', () => {
           const closed = once(child, 'close', { signal: AbortSignal.timeout(45000) })
           child.kill('SIGTERM')
           const [code] = await closed
-          assert.equal(code, 0, output)
+          assert.strictEqual(code, 0, output)
         }
       }
     },

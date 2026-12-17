@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
 import { captureService } from '#/capture/capture.service.ts'
@@ -33,7 +32,7 @@ describe('capture-settings', () => {
       let saved = await checked(
         repo.create(randomUUID(), { title: 'Original', note: 'Keep packets separate' }),
       )
-      assert.equal(saved.context, undefined)
+      assert.strictEqual(saved.context, undefined)
       const key = randomUUID()
       const input = {
         expected_revision: saved.revision,
@@ -47,16 +46,16 @@ describe('capture-settings', () => {
         },
       }
       saved = await checked(repo.edit(saved.id, key, input))
-      assert.equal(saved.title, 'New title')
+      assert.strictEqual(saved.title, 'New title')
       assert.deepEqual(saved.defaults.quantity, input.change.quantity)
       assert.deepEqual(saved.context?.[0].value, context)
-      assert.equal(saved.context?.[0].actor_id, identity.actor)
-      assert.equal(saved.notes.at(-1)?.text, 'Counted exactly')
+      assert.strictEqual(saved.context?.[0].actor_id, identity.actor)
+      assert.strictEqual(saved.notes.at(-1)?.text, 'Counted exactly')
       assert.deepEqual(await repo.read(saved.id), saved)
       assert.deepEqual(await repo.edit(saved.id, key, input), saved)
-      await assert.rejects(
+      await expect(
         repo.edit(saved.id, key, { ...input, change: { ...input.change, title: 'Other' } }),
-      )
+      ).rejects.toThrow()
       for (const invalid of [
         { ...context, purchase_date: { mode: 'set' as const, value: '2026-02-30' } },
         {
@@ -72,7 +71,7 @@ describe('capture-settings', () => {
           },
         },
       ]) {
-        await assert.rejects(
+        await expect(
           repo.edit(saved.id, randomUUID(), {
             expected_revision: saved.revision,
             change: {
@@ -82,10 +81,10 @@ describe('capture-settings', () => {
               note: 'Must not append',
             },
           }),
-        )
+        ).rejects.toThrow()
         assert.deepEqual(await repo.read(saved.id), saved)
       }
-      await assert.rejects(repo.edit(saved.id, randomUUID(), input))
+      await expect(repo.edit(saved.id, randomUUID(), input)).rejects.toThrow()
     } finally {
       await db.dispose()
     }
@@ -149,7 +148,7 @@ describe('capture-settings', () => {
         mapping: { kind: 'company' as const, manufacturer: true, supplier: false },
       }
       await repo.observe(saved.id, randomUUID(), notSupplier)
-      await assert.rejects(
+      await expect(
         repo.edit(saved.id, randomUUID(), {
           expected_revision: saved.revision,
           change: {
@@ -168,9 +167,8 @@ describe('capture-settings', () => {
             },
           },
         }),
-        /invalid_supplier_reference/,
-      )
-      await assert.rejects(
+      ).rejects.toThrow(/invalid_supplier_reference/)
+      await expect(
         repo.edit(saved.id, randomUUID(), {
           expected_revision: saved.revision,
           change: {
@@ -189,8 +187,7 @@ describe('capture-settings', () => {
             },
           },
         }),
-        /invalid_reference/,
-      )
+      ).rejects.toThrow(/invalid_reference/)
       const defaultRecord = saved.context![0]
       const lotContext = {
         supplier: { mode: 'clear' as const },
@@ -226,12 +223,12 @@ describe('capture-settings', () => {
         overrideRecord,
       )
       const retained = saved
-      await assert.rejects(
+      await expect(
         repo.edit(saved.id, randomUUID(), {
           expected_revision: saved.revision,
           change: { kind: 'lot', id: randomUUID(), context: lotContext },
         }),
-      )
+      ).rejects.toThrow()
       assert.deepEqual(await repo.read(saved.id), retained)
       saved = await checked(
         repo.edit(saved.id, randomUUID(), {
@@ -239,12 +236,12 @@ describe('capture-settings', () => {
           change: { kind: 'batch', archived: true },
         }),
       )
-      await assert.rejects(
+      await expect(
         repo.edit(saved.id, randomUUID(), {
           expected_revision: saved.revision,
           change: { kind: 'settings', title: 'Blocked' },
         }),
-      )
+      ).rejects.toThrow()
     } finally {
       await db.dispose()
     }
@@ -299,7 +296,7 @@ describe('capture-settings', () => {
         await applyRestructure(client, scope, input)
         return scope.commit(input)
       })
-      await assert.rejects(
+      await expect(
         repo.edit(saved.id, randomUUID(), {
           expected_revision: saved.revision,
           change: {
@@ -309,8 +306,7 @@ describe('capture-settings', () => {
             note_subject_id: originalId,
           },
         }),
-        /lot_retired/,
-      )
+      ).rejects.toThrow(/lot_retired/)
       assert.deepEqual(await repo.read(saved.id), saved)
       for (const lot of saved.lots.filter((lot) => lot.id !== originalId)) {
         assert.deepEqual(
@@ -374,9 +370,9 @@ describe('capture-settings', () => {
         targetContextId: identity.context,
       })
       let saved = await repo.read(batchId)
-      assert.equal(saved.context, undefined)
-      assert.equal(saved.title, 'Legacy title')
-      assert.equal(saved.source_id, sourceId)
+      assert.strictEqual(saved.context, undefined)
+      assert.strictEqual(saved.title, 'Legacy title')
+      assert.strictEqual(saved.source_id, sourceId)
       saved = await checked(
         repo.edit(batchId, randomUUID(), {
           expected_revision: saved.revision,
@@ -391,10 +387,9 @@ describe('capture-settings', () => {
         }),
       )
       assert.deepEqual(saved.context, retainedContext)
-      await assert.rejects(
+      await expect(
         db.pool.query('UPDATE capture_context SET value=$1 WHERE batch_id=$2', [{}, batchId]),
-        /immutable/,
-      )
+      ).rejects.toThrow(/immutable/)
     } finally {
       await db.dispose()
     }
@@ -405,22 +400,22 @@ describe('capture-settings', () => {
     const fixture = await manualFixture()
     try {
       const created = await fixture.http('/batches', { title: 'HTTP context', note: '' })
-      assert.equal(created.status, 201)
+      assert.strictEqual(created.status, 201)
       const batch = created.value as CaptureSnapshotDto
       const payload = {
         expected_revision: batch.revision,
         change: { kind: 'settings', title: 'Saved HTTP', context },
       }
       const response = await fixture.http(`/batches/${batch.id}/edits`, payload)
-      assert.equal(response.status, 200)
+      assert.strictEqual(response.status, 200)
       validate('CaptureSnapshot', response.value)
-      assert.equal(response.value.title, 'Saved HTTP')
+      assert.strictEqual(response.value.title, 'Saved HTTP')
       assert.deepEqual(response.value.context[0].value, context)
       const rejected = await fixture.http(`/batches/${batch.id}/edits`, {
         expected_revision: response.value.revision,
         change: { ...payload.change, create_purchase_order: true },
       })
-      assert.equal(rejected.status, 400)
+      assert.strictEqual(rejected.status, 400)
     } finally {
       await fixture.dispose()
     }
@@ -454,9 +449,9 @@ describe('capture-settings', () => {
           },
         }),
       )
-      assert.equal(saved.notes.at(-1)?.subject_id, partId)
-      assert.equal(saved.notes.at(-1)?.producer, 'human')
-      await assert.rejects(
+      assert.strictEqual(saved.notes.at(-1)?.subject_id, partId)
+      assert.strictEqual(saved.notes.at(-1)?.producer, 'human')
+      await expect(
         repo.edit(saved.id, randomUUID(), {
           expected_revision: saved.revision,
           change: {
@@ -466,7 +461,7 @@ describe('capture-settings', () => {
             note_subject_id: randomUUID(),
           },
         }),
-      )
+      ).rejects.toThrow()
       assert.deepEqual(await repo.read(saved.id), saved)
     } finally {
       await db.dispose()

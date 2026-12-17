@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import { mkdtemp, rm, readdir, chmod, writeFile, unlink, symlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -147,7 +146,7 @@ describe('session-admission', () => {
         )
         .digest('hex')
       await writeFile(join(root, `admission-${previous}`), previous, { mode: 0o600 })
-      assert.equal(await hasAdmission(root, selection, 'earlier'), false)
+      assert.strictEqual(await hasAdmission(root, selection, 'earlier'), false)
     } finally {
       await rm(root, { recursive: true })
     }
@@ -157,15 +156,18 @@ describe('session-admission', () => {
     const root = await mkdtemp(join(tmpdir(), 'session-admission-'))
     const selection = { provider: 'codex', authentication: 'api_key', model: 'test' } as const
     try {
-      assert.equal(await hasAdmission(root, selection, 'legacy'), false)
+      assert.strictEqual(await hasAdmission(root, selection, 'legacy'), false)
       await rememberAdmission(root, selection, 'new')
-      assert.equal(await hasAdmission(root, selection, 'new'), true)
-      assert.equal(await hasAdmission(root, selection, 'legacy'), false)
-      assert.equal(
+      assert.strictEqual(await hasAdmission(root, selection, 'new'), true)
+      assert.strictEqual(await hasAdmission(root, selection, 'legacy'), false)
+      assert.strictEqual(
         await hasAdmission(root, { ...selection, authentication: 'subscription' }, 'new'),
         false,
       )
-      assert.equal(await hasAdmission(root, { ...selection, provider: 'claude' }, 'new'), false)
+      assert.strictEqual(
+        await hasAdmission(root, { ...selection, provider: 'claude' }, 'new'),
+        false,
+      )
     } finally {
       await rm(root, { recursive: true })
     }
@@ -178,14 +180,16 @@ describe('session-admission', () => {
       await rememberAdmission(root, selection, 'new')
       const file = join(root, (await readdir(root))[0])
       await chmod(file, 0o644)
-      assert.equal(await hasAdmission(root, selection, 'new'), false)
+      assert.strictEqual(await hasAdmission(root, selection, 'new'), false)
       await chmod(file, 0o600)
       await writeFile(file, 'corrupt')
-      assert.equal(await hasAdmission(root, selection, 'new'), false)
+      assert.strictEqual(await hasAdmission(root, selection, 'new'), false)
       await unlink(file)
       await writeFile(join(root, 'untrusted'), 'not a provenance marker')
       await symlink(join(root, 'untrusted'), file)
-      await assert.rejects(hasAdmission(root, selection, 'new'), /agent_admission_unavailable/)
+      await expect(hasAdmission(root, selection, 'new')).rejects.toThrow(
+        /agent_admission_unavailable/,
+      )
     } finally {
       await rm(root, { recursive: true })
     }

@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 // The synthetic lead's /6 estimates around a removed photo and its Undo.
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { syntheticLeadTurn } from './synthetic-lead.ts'
 import {
@@ -87,8 +86,8 @@ describe('synthetic-lead.estimates', () => {
       await syntheticLeadTurn(call, leadInput([labelled, sealed], 6), cwd, [])
 
       const after = proposals.slice(before).filter((proposal) => proposal.subject_id === lotId)
-      assert.equal(after.length, 2)
-      assert.equal((after[1].quantity as { value: string }).value, '4')
+      assert.strictEqual(after.length, 2)
+      assert.strictEqual((after[1].quantity as { value: string }).value, '4')
     })
   })
 
@@ -140,7 +139,7 @@ describe('synthetic-lead.estimates', () => {
       await syntheticLeadTurn(call, leadInput([PHOTO, second], 6), cwd, [])
 
       const restated = proposals.slice(before)
-      assert.equal(restated.length, 2)
+      assert.strictEqual(restated.length, 2)
       assert.deepEqual(restated[1].quantity, { value: '5', status: 'estimated' })
       assert.deepEqual((await saved(cwd)).pending, [])
     })
@@ -178,8 +177,7 @@ describe('synthetic-lead.estimates', () => {
       removed = true
       await syntheticLeadTurn(call, leadInput([PHOTO], 6), cwd, [legacyNotice()])
       removed = false
-      await assert.rejects(
-        syntheticLeadTurn(call, leadInput([PHOTO], 6), cwd, []),
+      await expect(syntheticLeadTurn(call, leadInput([PHOTO], 6), cwd, [])).rejects.toThrow(
         /synthetic_estimate_refused/,
       )
       const before = proposals.length
@@ -187,7 +185,7 @@ describe('synthetic-lead.estimates', () => {
       await syntheticLeadTurn(call, leadInput([PHOTO], 6), cwd, [])
 
       const retried = proposals.slice(before)
-      assert.equal(retried.length, 1)
+      assert.strictEqual(retried.length, 1)
       assert.deepEqual(retried[0].quantity, { value: '5', status: 'estimated' })
       assert.deepEqual((await saved(cwd)).pending, [])
     })
@@ -209,8 +207,8 @@ describe('synthetic-lead.estimates', () => {
 
       await syntheticLeadTurn(call, leadInput([PHOTO], 6), cwd, [])
 
-      assert.equal(proposals.length, 3)
-      assert.equal('quantity' in proposals[1], false)
+      assert.strictEqual(proposals.length, 3)
+      assert.strictEqual('quantity' in proposals[1], false)
       assert.deepEqual(proposals[2].quantity, { value: '5', status: 'estimated' })
       assert.deepEqual((await saved(cwd)).pending, [])
     })
@@ -265,7 +263,7 @@ describe('synthetic-lead.estimates', () => {
       removed = false
       await syntheticLeadTurn(call, leadInput([fewer, more], 6), cwd, [])
 
-      assert.equal(quantities().at(-1), '10')
+      assert.strictEqual(quantities().at(-1), '10')
       assert.deepEqual((await saved(cwd)).pending, [])
     })
   })
@@ -300,8 +298,8 @@ describe('synthetic-lead.estimates', () => {
 
       await syntheticLeadTurn(call, leadInput([twice], 6), cwd, [])
 
-      assert.equal(proposals.length, 1)
-      assert.equal('quantity' in proposals[0], false)
+      assert.strictEqual(proposals.length, 1)
+      assert.strictEqual('quantity' in proposals[0], false)
       assert.deepEqual((await saved(cwd)).pending, [lotId])
     })
   })
@@ -355,16 +353,15 @@ describe('synthetic-lead.estimates', () => {
       await syntheticLeadTurn(call, leadInput([fewer, more], 6), cwd, [])
 
       removed = true
-      await assert.rejects(
+      await expect(
         syntheticLeadTurn(call, leadInput([fewer, more], 6), cwd, [legacyNotice()]),
-        /synthetic_estimate_refused/,
-      )
+      ).rejects.toThrow(/synthetic_estimate_refused/)
       const before = proposals.length
 
       await syntheticLeadTurn(call, leadInput([fewer, more], 6), cwd, [])
 
       const retried = proposals.slice(before)
-      assert.equal(retried.length, 1)
+      assert.strictEqual(retried.length, 1)
       assert.deepEqual(retried[0].quantity, { value: '5', status: 'estimated' })
     })
   })
@@ -481,8 +478,8 @@ describe('synthetic-lead.estimates', () => {
       await syntheticLeadTurn(call, leadInput([sealed, labelled], 6), cwd, [])
 
       const ours = proposals.filter((proposal) => proposal.subject_id === lotId)
-      assert.equal(ours.length, 1)
-      assert.equal('quantity' in ours[0], false)
+      assert.strictEqual(ours.length, 1)
+      assert.strictEqual('quantity' in ours[0], false)
       assert.ok((await saved(cwd)).pending.includes(lotId))
     })
   })
@@ -522,7 +519,7 @@ describe('synthetic-lead.estimates', () => {
       removed = true
       await syntheticLeadTurn(call, leadInput([labelled, sealed], 6), cwd, [legacyNotice()])
 
-      assert.equal(proposals.length, stated)
+      assert.strictEqual(proposals.length, stated)
       assert.deepEqual((await saved(cwd)).pending, [lotId])
     })
   })

@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { utimes } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -100,7 +99,7 @@ describe('media-renditions', () => {
           assert.deepEqual([metadata.format, metadata.width], ['webp', row.width])
           const client = await db.pool.connect()
           try {
-            assert.equal(await blobReferenced(client, row.digest), true)
+            assert.strictEqual(await blobReferenced(client, row.digest), true)
           } finally {
             client.release()
           }
@@ -111,20 +110,23 @@ describe('media-renditions', () => {
           const count = await pool.query(
             'SELECT count(*)::int AS count FROM public.media_preview_rendition',
           )
-          assert.equal(count.rows[0].count, 3)
-          await assert.rejects(
+          assert.strictEqual(count.rows[0].count, 3)
+          await expect(
             pool.query('UPDATE public.media_preview_rendition SET width=width'),
-            {
-              code: '42501',
-            },
-          )
-          await assert.rejects(pool.query('DELETE FROM public.media_preview_rendition'), {
+          ).rejects.toMatchObject({
+            code: '42501',
+          })
+          await expect(
+            pool.query('DELETE FROM public.media_preview_rendition'),
+          ).rejects.toMatchObject({
             code: '42501',
           })
         }
         // The owner is refused too: renditions are immutable.
-        await assert.rejects(db.pool.query('UPDATE media_preview_rendition SET width=width'))
-        await assert.rejects(db.pool.query('DELETE FROM media_preview_rendition'))
+        await expect(
+          db.pool.query('UPDATE media_preview_rendition SET width=width'),
+        ).rejects.toThrow()
+        await expect(db.pool.query('DELETE FROM media_preview_rendition')).rejects.toThrow()
 
         // The SELECT-only collector keeps an aged rendition blob because a committed row references it.
         const aged = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000)
@@ -233,33 +235,39 @@ describe('media-renditions', () => {
           ['view', 2048],
         ] as const) {
           const response = await fetch(url(batch.id, large.preview_id, size))
-          assert.equal(response.status, 200)
-          assert.equal(response.headers.get('content-type'), 'image/webp')
-          assert.equal(response.headers.get('cache-control'), 'private, no-cache')
+          assert.strictEqual(response.status, 200)
+          assert.strictEqual(response.headers.get('content-type'), 'image/webp')
+          assert.strictEqual(response.headers.get('cache-control'), 'private, no-cache')
           const bytes = Buffer.from(await response.arrayBuffer())
-          assert.equal((await sharp(bytes).metadata()).width, width)
+          assert.strictEqual((await sharp(bytes).metadata()).width, width)
           assert.match(response.headers.get('etag')!, /^"[a-f0-9]{64}"$/)
         }
         const full = await fetch(url(batch.id, large.preview_id))
         const fullEtag = (response: Response) => response.headers.get('etag')!
-        assert.equal(full.headers.get('content-type'), 'image/png')
-        assert.equal((await sharp(Buffer.from(await full.arrayBuffer())).metadata()).width, 2400)
-        assert.equal(
+        assert.strictEqual(full.headers.get('content-type'), 'image/png')
+        assert.strictEqual(
+          (await sharp(Buffer.from(await full.arrayBuffer())).metadata()).width,
+          2400,
+        )
+        assert.strictEqual(
           (await fetch(url(batch.id, large.preview_id, 'full'))).headers.get('etag'),
           full.headers.get('etag'),
         )
 
         // A size the page has no rendition for is the full page, still revalidated.
         const fallback = await fetch(url(batch.id, tiny.preview_id, 'card'))
-        assert.equal(fallback.headers.get('content-type'), 'image/png')
-        assert.equal(fallback.headers.get('cache-control'), 'private, no-cache')
-        assert.equal((await sharp(Buffer.from(await fallback.arrayBuffer())).metadata()).width, 300)
+        assert.strictEqual(fallback.headers.get('content-type'), 'image/png')
+        assert.strictEqual(fallback.headers.get('cache-control'), 'private, no-cache')
+        assert.strictEqual(
+          (await sharp(Buffer.from(await fallback.arrayBuffer())).metadata()).width,
+          300,
+        )
 
         for (const header of [`W/${fullEtag(full)}`, `"other", ${fullEtag(full)}`, '*']) {
           const conditional = await fetch(url(batch.id, large.preview_id), {
             headers: { 'if-none-match': header },
           })
-          assert.equal(conditional.status, 304)
+          assert.strictEqual(conditional.status, 304)
         }
 
         // A repeat with the validator is authorized again, then answered 304 without bytes.
@@ -268,19 +276,19 @@ describe('media-renditions', () => {
         const unchanged = await fetch(url(batch.id, large.preview_id, 'thumb'), {
           headers: { 'if-none-match': etag },
         })
-        assert.equal(unchanged.status, 304)
-        assert.equal((await unchanged.arrayBuffer()).byteLength, 0)
+        assert.strictEqual(unchanged.status, 304)
+        assert.strictEqual((await unchanged.arrayBuffer()).byteLength, 0)
 
-        assert.equal((await fetch(url(batch.id, large.preview_id, 'huge'))).status, 400)
-        assert.equal((await fetch(url(other.id, large.preview_id, 'thumb'))).status, 404)
+        assert.strictEqual((await fetch(url(batch.id, large.preview_id, 'huge'))).status, 400)
+        assert.strictEqual((await fetch(url(other.id, large.preview_id, 'thumb'))).status, 404)
         // The same URL and validator under another target context never reach the cached bytes.
         const foreign = await serve(randomUUID())
         const elsewhere = await fetch(
           `${foreign}/api/v1/batches/${batch.id}/media/previews/${large.preview_id}?size=thumb`,
           { headers: { 'if-none-match': etag } },
         )
-        assert.notEqual(elsewhere.status, 200)
-        assert.notEqual(elsewhere.status, 304)
+        assert.notStrictEqual(elsewhere.status, 200)
+        assert.notStrictEqual(elsewhere.status, 304)
       } finally {
         for (const app of apps) {
           await app.close()
@@ -331,8 +339,7 @@ describe('media-renditions', () => {
             return typeof value === 'function' ? value.bind(target) : value
           },
         })
-        await assert.rejects(
-          decodeQueuedMedia(decoder.pool, failing, binding, image!),
+        await expect(decodeQueuedMedia(decoder.pool, failing, binding, image!)).rejects.toThrow(
           /injected_publication_failure/,
         )
         const counts = await db.pool.query<{
@@ -345,12 +352,12 @@ describe('media-renditions', () => {
                 (SELECT count(*)::int FROM media_preview_rendition) AS renditions`,
         )
         assert.deepEqual(counts.rows[0], { results: 0, previews: 0, renditions: 0 })
-        assert.equal(published.length, 2)
+        assert.strictEqual(published.length, 2)
         const client = await db.pool.connect()
         try {
           for (const digest of published) {
             // Written bytes are unreferenced orphans for the collector, never half-published rows.
-            assert.equal(await blobReferenced(client, digest), false)
+            assert.strictEqual(await blobReferenced(client, digest), false)
           }
         } finally {
           client.release()
@@ -426,17 +433,20 @@ describe('media-renditions', () => {
         const rev = observationCropRevision(version.id, 1, region)
 
         const thumb = await fetch(url(`?size=thumb&rev=${rev}`))
-        assert.equal(thumb.status, 200)
-        assert.equal(thumb.headers.get('content-type'), 'image/webp')
-        assert.equal(thumb.headers.get('cache-control'), 'private, no-cache')
+        assert.strictEqual(thumb.status, 200)
+        assert.strictEqual(thumb.headers.get('content-type'), 'image/webp')
+        assert.strictEqual(thumb.headers.get('cache-control'), 'private, no-cache')
         const thumbMeta = await sharp(Buffer.from(await thumb.arrayBuffer())).metadata()
         assert.deepEqual([thumbMeta.width, thumbMeta.height], [320, 213])
         const full = await fetch(url(''))
-        assert.equal(full.headers.get('content-type'), 'image/png')
-        assert.equal((await sharp(Buffer.from(await full.arrayBuffer())).metadata()).width, 1800)
+        assert.strictEqual(full.headers.get('content-type'), 'image/png')
+        assert.strictEqual(
+          (await sharp(Buffer.from(await full.arrayBuffer())).metadata()).width,
+          1800,
+        )
 
         const etag = thumb.headers.get('etag')!
-        assert.equal(
+        assert.strictEqual(
           (
             await fetch(url(`?size=thumb&rev=${rev}`), {
               headers: { 'if-none-match': `W/${etag}` },
@@ -444,9 +454,9 @@ describe('media-renditions', () => {
           ).status,
           304,
         )
-        assert.equal((await fetch(url('?size=huge'))).status, 400)
-        assert.equal((await fetch(url('?rev=not-a-revision'))).status, 400)
-        assert.equal(
+        assert.strictEqual((await fetch(url('?size=huge'))).status, 400)
+        assert.strictEqual((await fetch(url('?rev=not-a-revision'))).status, 400)
+        assert.strictEqual(
           (
             await fetch(
               url(`?size=thumb&rev=${observationCropRevision(version.id, 1, { ...region, x: 1 })}`),
@@ -461,12 +471,12 @@ describe('media-renditions', () => {
           observation,
           JSON.stringify(moved),
         ])
-        assert.equal((await fetch(url(`?size=thumb&rev=${rev}`))).status, 409)
+        assert.strictEqual((await fetch(url(`?size=thumb&rev=${rev}`))).status, 409)
         const edited = await fetch(
           url(`?size=thumb&rev=${observationCropRevision(version.id, 1, moved)}`),
         )
-        assert.equal(edited.status, 200)
-        assert.notEqual(edited.headers.get('etag'), etag)
+        assert.strictEqual(edited.status, 200)
+        assert.notStrictEqual(edited.headers.get('etag'), etag)
         const editedMeta = await sharp(Buffer.from(await edited.arrayBuffer())).metadata()
         assert.deepEqual([editedMeta.width, editedMeta.height], [320, 320])
       } finally {

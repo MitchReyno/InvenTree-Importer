@@ -1,8 +1,7 @@
-import assert from 'node:assert/strict'
 import { mkdtemp, writeFile, symlink, chmod, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { test, describe } from 'vitest'
+import { assert, expect, test, describe } from 'vitest'
 import { fakePool } from '@invimport/test-kit/fake-pool'
 import { AGENT_WRITER_FILE, readAgentWriterUrl, ensureAgentWriter } from '#/dev/agent-writer.ts'
 
@@ -19,21 +18,25 @@ describe('agent-writer', () => {
     await writeFile(join(root, AGENT_WRITER_FILE), JSON.stringify({ url: writerUrl }), {
       mode: 0o600,
     })
-    assert.equal(await readAgentWriterUrl(root, databaseName), writerUrl)
+    assert.strictEqual(await readAgentWriterUrl(root, databaseName), writerUrl)
     await rm(root, { recursive: true })
   })
 
   test('a missing writer file is absent, and a symlink or open file is refused', async () => {
     const root = await directory()
-    assert.equal(await readAgentWriterUrl(root, databaseName), undefined)
+    assert.strictEqual(await readAgentWriterUrl(root, databaseName), undefined)
     await symlink(join(root, 'elsewhere'), join(root, AGENT_WRITER_FILE))
-    await assert.rejects(readAgentWriterUrl(root, databaseName), /private_agent_writer_required/)
+    await expect(readAgentWriterUrl(root, databaseName)).rejects.toThrow(
+      /private_agent_writer_required/,
+    )
     await rm(join(root, AGENT_WRITER_FILE))
     await writeFile(join(root, AGENT_WRITER_FILE), JSON.stringify({ url: writerUrl }), {
       mode: 0o644,
     })
     await chmod(join(root, AGENT_WRITER_FILE), 0o644)
-    await assert.rejects(readAgentWriterUrl(root, databaseName), /private_agent_writer_required/)
+    await expect(readAgentWriterUrl(root, databaseName)).rejects.toThrow(
+      /private_agent_writer_required/,
+    )
     await rm(root, { recursive: true })
   })
 
@@ -47,7 +50,9 @@ describe('agent-writer', () => {
       }),
       { mode: 0o600 },
     )
-    await assert.rejects(readAgentWriterUrl(root, databaseName), /owned_dev_database_required/)
+    await expect(readAgentWriterUrl(root, databaseName)).rejects.toThrow(
+      /owned_dev_database_required/,
+    )
     await rm(root, { recursive: true })
   })
 
@@ -62,11 +67,10 @@ describe('agent-writer', () => {
         mode: 0o600,
       })
       const { pool, queries } = fakePool([])
-      await assert.rejects(
-        ensureAgentWriter(pool, root, writerUrl),
+      await expect(ensureAgentWriter(pool, root, writerUrl)).rejects.toThrow(
         /dedicated_agent_writer_required/,
       )
-      assert.equal(queries.length, 0)
+      assert.strictEqual(queries.length, 0)
     } finally {
       await rm(root, { recursive: true })
     }
@@ -81,16 +85,14 @@ describe('agent-writer', () => {
       const { pool, queries } = fakePool([
         { match: 'FROM pg_roles WHERE rolname', reply: () => [{ valid: false }] },
       ])
-      await assert.rejects(
+      await expect(
         ensureAgentWriter(pool, root, writerUrl.replace('55433', '55434')),
+      ).rejects.toThrow(/agent_writer_binding_mismatch/)
+      assert.strictEqual(queries.length, 0)
+      await expect(ensureAgentWriter(pool, root, writerUrl)).rejects.toThrow(
         /agent_writer_binding_mismatch/,
       )
-      assert.equal(queries.length, 0)
-      await assert.rejects(
-        ensureAgentWriter(pool, root, writerUrl),
-        /agent_writer_binding_mismatch/,
-      )
-      assert.equal(queries.length, 1)
+      assert.strictEqual(queries.length, 1)
       assert.match(queries[0].text, /^SELECT/)
     } finally {
       await rm(root, { recursive: true })

@@ -1,5 +1,4 @@
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import { recordGone } from '#/execution/response.ts'
 import { caseNamed } from '#test/support/inventree-recordings.ts'
 
@@ -20,8 +19,8 @@ describe('response', () => {
       ['part_read_deleted', 'Part', 'StockItem'],
     ] as const) {
       const read = recorded(name)
-      assert.equal(recordGone(read.status, read.bytes, model), true, name)
-      assert.equal(recordGone(read.status, read.bytes, other), false, `${name} as ${other}`)
+      assert.strictEqual(recordGone(read.status, read.bytes, model), true, name)
+      assert.strictEqual(recordGone(read.status, read.bytes, other), false, `${name} as ${other}`)
     }
   })
 
@@ -36,7 +35,7 @@ describe('response', () => {
       [404, Buffer.alloc(0)],
       [410, bytes({ detail: 'No StockItem matches the given query.' })],
     ] as const) {
-      assert.equal(recordGone(status, body, 'StockItem'), false, body.toString())
+      assert.strictEqual(recordGone(status, body, 'StockItem'), false, body.toString())
     }
   })
 })

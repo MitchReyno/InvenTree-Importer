@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
+import { assert, test, describe } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
-import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -77,7 +76,7 @@ describe('shared-vm-terminal', () => {
         await first.frames.send({
           provider: { providerSessionId: 'fixture-session', actualModel: 'haiku' },
         })
-        assert.equal((await first.frames.read()).ok, true)
+        assert.strictEqual((await first.frames.read()).ok, true)
         return 'done'
       })
       // A guest that can't answer probes is never asked; the probe starts another.
@@ -96,8 +95,8 @@ describe('shared-vm-terminal', () => {
       const probe = await next.frames.read()
       assert.deepEqual(probe, { inspectTerminal: command })
       await next.frames.send({ terminalOutcome: await recordedOutcome(path, command) })
-      assert.equal(await session, 'finished')
-      assert.equal(starts, 1)
+      assert.strictEqual(await session, 'finished')
+      assert.strictEqual(starts, 1)
       const persisted = await fixture.db.pool.query(
         `SELECT session_state, EXISTS (SELECT 1 FROM agent_slot WHERE attempt_id=$1) AS held
        FROM agent_session WHERE attempt_id=$1`,
@@ -172,21 +171,21 @@ describe('shared-vm-terminal', () => {
         await frames.send({
           provider: { providerSessionId: 'fixture-session', actualModel: 'haiku' },
         })
-        assert.equal((await frames.read()).ok, true)
+        assert.strictEqual((await frames.read()).ok, true)
         await frames.send({
           failure: 'agent_turn_failed',
           provider_error: reported,
           cause: reported.kind === 'invalid_request' ? 'agent_protocol_invalid' : 'agent_unknown',
         })
-        assert.equal(await session, 'failed')
+        assert.strictEqual(await session, 'failed')
         const failure = await fixture.db.pool.query(
           'SELECT diagnostic FROM agent_session_failure WHERE attempt_id=$1',
           [attempt],
         )
-        assert.equal(failure.rows[0].diagnostic.code, 'agent_turn_failed')
+        assert.strictEqual(failure.rows[0].diagnostic.code, 'agent_turn_failed')
         assert.deepEqual(failure.rows[0].diagnostic.provider_error, retained)
         // The guest's specific code is kept as a cause.
-        assert.equal(
+        assert.strictEqual(
           failure.rows[0].diagnostic.causes[0]?.code,
           reported.kind === 'invalid_request' ? 'agent_protocol_invalid' : 'agent_unknown',
         )

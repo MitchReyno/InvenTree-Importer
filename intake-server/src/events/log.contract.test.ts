@@ -1,5 +1,4 @@
-import { describe, test } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, describe, test } from 'vitest'
 import { manualClock, useClock } from '#test/support/clocks.ts'
 import {
   assertGuarantees,
@@ -61,7 +60,7 @@ describe('log contract', () => {
       shape.call(log)
     }
     const expected = CALL_SHAPES.filter((shape) => shape.level !== 'info').length
-    assert.equal(captured.lines.length, expected)
+    assert.strictEqual(captured.lines.length, expected)
     assert.deepEqual(
       captured.records.filter((record) => record.level === 'info'),
       [],

@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import type {
   CaptureSnapshotDto,
@@ -168,21 +167,21 @@ describe('batch-defaults', () => {
         supplier: null,
       })
       const saved = await api.saveDefaults('0', '11', '7')
-      assert.equal(saved.status, 200)
+      assert.strictEqual(saved.status, 200)
       assert.deepEqual(saved.value, {
         revision: '1',
         location: { pk: '11', label: 'Drawer 4', status: 'found' },
         supplier: { pk: '7', label: 'Mouser Electronics', status: 'found' },
       })
       const stale = await api.saveDefaults('0', '12', null)
-      assert.equal(stale.status, 412)
-      assert.equal(stale.value.code, 'revision_conflict')
+      assert.strictEqual(stale.status, 412)
+      assert.strictEqual(stale.value.code, 'revision_conflict')
       // A newly chosen record must exist, and must be checkable.
       const missing = await api.saveDefaults('1', '99', null)
-      assert.equal(missing.status, 422)
-      assert.equal(missing.value.code, 'batch_default_not_found')
+      assert.strictEqual(missing.status, 422)
+      assert.strictEqual(missing.value.code, 'batch_default_not_found')
       api.state.down = true
-      assert.equal((await api.saveDefaults('1', '12', '7')).status, 503)
+      assert.strictEqual((await api.saveDefaults('1', '12', '7')).status, 503)
       api.state.down = false
       // A saved record deleted later is reported, and an unchanged one can still be saved.
       api.state.deleted.add('location:11')
@@ -192,14 +191,14 @@ describe('batch-defaults', () => {
         status: 'not_found',
       })
       const kept = await api.saveDefaults('1', '11', null)
-      assert.equal(kept.status, 200)
-      assert.equal(kept.value.revision, '2')
-      assert.equal(kept.value.supplier, null)
+      assert.strictEqual(kept.status, 200)
+      assert.strictEqual(kept.value.revision, '2')
+      assert.strictEqual(kept.value.supplier, null)
       // A stale save is a conflict even when its record is missing or can't be checked.
       const staleMissing = await api.saveDefaults('1', '99', null)
-      assert.equal(staleMissing.status, 412)
+      assert.strictEqual(staleMissing.status, 412)
       api.state.down = true
-      assert.equal((await api.saveDefaults('1', '12', null)).status, 412)
+      assert.strictEqual((await api.saveDefaults('1', '12', null)).status, 412)
       api.state.down = false
       api.state.down = true
       assert.deepEqual((await api.http('/batch-defaults')).value.location, {
@@ -228,12 +227,12 @@ describe('batch-defaults', () => {
       )
       await api.saveDefaults('0', '11', '7')
       const batch = await api.createBatch()
-      assert.equal(batch.revision, '1')
-      assert.equal(batch.creation_notices, undefined)
+      assert.strictEqual(batch.revision, '1')
+      assert.strictEqual(batch.creation_notices, undefined)
       const location = batch.observations.find((item) => item.model === 'location')!
       const supplier = batch.observations.find((item) => item.model === 'company')!
-      assert.equal(location.pk, '11')
-      assert.equal(location.label, 'Drawer 4')
+      assert.strictEqual(location.pk, '11')
+      assert.strictEqual(location.label, 'Drawer 4')
       assert.deepEqual(supplier.mapping, { kind: 'company', manufacturer: false, supplier: true })
       assert.deepEqual(batch.defaults.location, {
         mode: 'set',
@@ -257,10 +256,10 @@ describe('batch-defaults', () => {
           },
         },
       })
-      assert.equal(intent.shared_tags.auto, true)
+      assert.strictEqual(intent.shared_tags.auto, true)
       // The derived batch context is what Processing and Review fingerprints read.
       const context = batch.context!.find((record) => record.subject_id === null)!
-      assert.equal(context.value.supplier.mode, 'set')
+      assert.strictEqual(context.value.supplier.mode, 'set')
       const instructions = await api.db.pool.query(
         'SELECT group_id,version,text,actor_id FROM capture_instruction WHERE batch_id=$1',
         [batch.id],
@@ -289,7 +288,7 @@ describe('batch-defaults', () => {
       // Review's fingerprint covers the copied supplier: without it the digest changes.
       const reviewed = materialize(withLot, [lot.id])
       const withoutContext = materialize({ ...withLot, context: [] }, [lot.id])
-      assert.notEqual(reviewed.digest, withoutContext.digest)
+      assert.notStrictEqual(reviewed.digest, withoutContext.digest)
 
       // A later change applies only to batches created after it.
       await api.saveDefaults('1', '12', null)
@@ -306,8 +305,11 @@ describe('batch-defaults', () => {
       const reread = (await api.http(`/batches/${batch.id}`)).value as CaptureSnapshotDto
       assert.deepEqual(reread.defaults.location, batch.defaults.location)
       const next = await api.createBatch()
-      assert.equal(next.observations.find((item) => item.model === 'location')!.label, 'Drawer 5')
-      assert.equal(
+      assert.strictEqual(
+        next.observations.find((item) => item.model === 'location')!.label,
+        'Drawer 5',
+      )
+      assert.strictEqual(
         next.observations.some((item) => item.model === 'company'),
         false,
       )
@@ -337,7 +339,7 @@ describe('batch-defaults', () => {
         missing.notes.map((item) => item.text),
         [''],
       )
-      assert.equal(
+      assert.strictEqual(
         missing.observations.some((item) => item.model === 'company'),
         true,
       )
@@ -348,7 +350,7 @@ describe('batch-defaults', () => {
         { field: 'location', code: 'default_unavailable' },
         { field: 'supplier', code: 'default_unavailable' },
       ])
-      assert.equal(unchecked.observations.length, 0)
+      assert.strictEqual(unchecked.observations.length, 0)
     } finally {
       await api.dispose()
     }
@@ -358,14 +360,14 @@ describe('batch-defaults', () => {
     const api = await captureApi()
     try {
       const batch = await api.createBatch()
-      assert.equal(api.state.lookups, 0)
-      assert.equal(batch.settings_intent, undefined)
-      assert.equal(batch.observations.length, 0)
+      assert.strictEqual(api.state.lookups, 0)
+      assert.strictEqual(batch.settings_intent, undefined)
+      assert.strictEqual(batch.observations.length, 0)
       const instructions = await api.db.pool.query(
         'SELECT 1 FROM capture_instruction WHERE batch_id=$1',
         [batch.id],
       )
-      assert.equal(instructions.rowCount, 0)
+      assert.strictEqual(instructions.rowCount, 0)
     } finally {
       await api.dispose()
     }
@@ -375,9 +377,9 @@ describe('batch-defaults', () => {
     const api = await captureApi()
     try {
       const candidates = await api.http('/catalogue/location/candidates')
-      assert.equal(candidates.status, 200)
-      assert.equal(candidates.value.candidates.length, 2)
-      assert.equal((await api.http('/catalogue/part/candidates')).status, 400)
+      assert.strictEqual(candidates.status, 200)
+      assert.strictEqual(candidates.value.candidates.length, 2)
+      assert.strictEqual((await api.http('/catalogue/part/candidates')).status, 400)
     } finally {
       await api.dispose()
     }
@@ -399,12 +401,12 @@ describe('batch-defaults', () => {
       ])
       const lookups = api.state.lookups
       const read = await api.http('/batch-defaults')
-      assert.equal(read.status, 409)
-      assert.equal(read.value.code, 'target_context_changed')
-      assert.equal(api.state.lookups, lookups, 'refused before any catalogue lookup')
+      assert.strictEqual(read.status, 409)
+      assert.strictEqual(read.value.code, 'target_context_changed')
+      assert.strictEqual(api.state.lookups, lookups, 'refused before any catalogue lookup')
       const created = await api.http('/batches', { title: 'After rotation', note: '' })
-      assert.equal(created.status, 409)
-      assert.equal(created.value.code, 'target_context_changed')
+      assert.strictEqual(created.status, 409)
+      assert.strictEqual(created.value.code, 'target_context_changed')
     } finally {
       await api.dispose()
     }
@@ -417,18 +419,18 @@ describe('batch-defaults', () => {
       const body = { title: 'Reel drawer', note: '' }
       const lookups = () => api.state.lookups
       let before = lookups()
-      assert.equal((await api.http('/batches', body, 'POST', null)).status, 400)
-      assert.equal(lookups(), before, 'missing key')
+      assert.strictEqual((await api.http('/batches', body, 'POST', null)).status, 400)
+      assert.strictEqual(lookups(), before, 'missing key')
       const key = randomUUID()
       const first = await api.http('/batches', body, 'POST', key)
-      assert.equal(first.status, 201)
+      assert.strictEqual(first.status, 201)
       before = lookups()
       const replay = await api.http('/batches', body, 'POST', key)
-      assert.equal(replay.status, 201)
+      assert.strictEqual(replay.status, 201)
       assert.deepEqual(replay.value, first.value)
       const conflict = await api.http('/batches', { ...body, title: 'Other' }, 'POST', key)
-      assert.equal(conflict.status, 409)
-      assert.equal(lookups(), before, 'replay and conflict')
+      assert.strictEqual(conflict.status, 409)
+      assert.strictEqual(lookups(), before, 'replay and conflict')
     } finally {
       await api.dispose()
     }
