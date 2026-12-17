@@ -1,5 +1,4 @@
-import { afterAll, beforeAll, test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, afterAll, beforeAll, test, describe } from 'vitest'
 import { createServer } from 'node:http'
 import { inventoryTransport, type TargetProfile } from '#/inventory/transport.ts'
 
@@ -89,7 +88,7 @@ describe('transport', () => {
           observedSend,
         )
         const response = await transport.sendStock(binding, '{"quantity":"3.125"}')
-        assert.equal(response.status, 200)
+        assert.strictEqual(response.status, 200)
         await response.text()
         assert.deepEqual({ transportCalls, requests }, { transportCalls: 1, requests: 1 })
       })
@@ -106,7 +105,7 @@ describe('transport', () => {
           },
           observedSend,
         )
-        await assert.rejects(transport.sendStock(binding, '{}'), /mutation_target_refused/)
+        await expect(transport.sendStock(binding, '{}')).rejects.toThrow(/mutation_target_refused/)
         assert.deepEqual({ transportCalls, requests }, { transportCalls: 0, requests: 0 })
       })
     }
@@ -149,26 +148,23 @@ describe('transport', () => {
           { ...base, ...overrides } as TargetProfile,
           observedSend,
         )
-        await assert.rejects(transport.sendStock(binding, '{}'), /mutation_target_refused/)
+        await expect(transport.sendStock(binding, '{}')).rejects.toThrow(/mutation_target_refused/)
       }
       const transport = inventoryTransport(base, observedSend)
-      await assert.rejects(
+      await expect(
         transport.read({ ...binding, contextId: 'other' }, { kind: 'get_part', pk: '1' }),
-        /binding_mismatch/,
-      )
-      await assert.rejects(
+      ).rejects.toThrow(/binding_mismatch/)
+      await expect(
         transport.read(binding, { kind: 'delete_part', pk: '1' } as never),
+      ).rejects.toThrow(/read_operation_refused/)
+      await expect(transport.read(binding, { kind: 'get_part', pk: '../delete' })).rejects.toThrow(
         /read_operation_refused/,
       )
-      await assert.rejects(
-        transport.read(binding, { kind: 'get_part', pk: '../delete' }),
-        /read_operation_refused/,
-      )
-      assert.equal(requests, 0)
-      assert.equal(transportCalls, 0)
+      assert.strictEqual(requests, 0)
+      assert.strictEqual(transportCalls, 0)
       const response = await transport.read(binding, { kind: 'get_part', pk: '1' })
       await response.text()
-      assert.equal(requests, 1)
+      assert.strictEqual(requests, 1)
       await (await transport.read(binding, { kind: 'get_location', pk: '19' })).text()
       assert.deepEqual(observations, [
         { method: 'GET', path: '/api/part/1/' },
@@ -213,14 +209,14 @@ describe('transport', () => {
     })
     try {
       await (await transport.sendStock(binding, '{"quantity":"7.125","location":"19"}')).text()
-      assert.equal(initialCount, 1)
+      assert.strictEqual(initialCount, 1)
       assert.deepEqual(observed, [
         { method: 'POST', path: '/api/stock/', body: '{"quantity":"7.125","location":"19"}' },
       ])
       redirect = true
-      await assert.rejects(transport.sendStock(binding, '{}'), /redirect_refused/)
-      assert.equal(initialCount, 2)
-      assert.equal(sinkCount, 0)
+      await expect(transport.sendStock(binding, '{}')).rejects.toThrow(/redirect_refused/)
+      assert.strictEqual(initialCount, 2)
+      assert.strictEqual(sinkCount, 0)
     } finally {
       await new Promise<void>((resolve) => endpoint.close(() => resolve()))
       await new Promise<void>((resolve) => sink.close(() => resolve()))
@@ -286,16 +282,18 @@ describe('transport', () => {
       },
       async (url, init) => {
         calls.push({ url: String(url), method: init?.method, redirect: init?.redirect })
-        assert.equal(new Headers(init?.headers).get('authorization'), 'Token synthetic-probe-key')
+        assert.strictEqual(
+          new Headers(init?.headers).get('authorization'),
+          'Token synthetic-probe-key',
+        )
         return new Response(null, { status: 302 })
       },
     )
-    await assert.rejects(
-      transport.probe({ ...binding, contextId: 'foreign' }),
+    await expect(transport.probe({ ...binding, contextId: 'foreign' })).rejects.toThrow(
       /target_binding_mismatch/,
     )
-    assert.equal(calls.length, 0)
-    await assert.rejects(transport.probe(binding), /target_redirect_refused/)
+    assert.strictEqual(calls.length, 0)
+    await expect(transport.probe(binding)).rejects.toThrow(/target_redirect_refused/)
     assert.deepEqual(calls, [
       {
         url: 'https://inventory.example.invalid/api/part/?limit=1',
@@ -323,12 +321,11 @@ describe('transport', () => {
         })
       },
     )
-    await assert.rejects(
-      transport.serverVersion({ ...binding, contextId: 'foreign' }),
+    await expect(transport.serverVersion({ ...binding, contextId: 'foreign' })).rejects.toThrow(
       /target_binding_mismatch/,
     )
     const response = await transport.serverVersion(binding)
-    assert.equal(response.status, 200)
+    assert.strictEqual(response.status, 200)
     assert.deepEqual(calls, ['GET https://inventory.example.invalid/api/ manual'])
   })
 
@@ -352,18 +349,15 @@ describe('transport', () => {
     const multipart = 'multipart/form-data; boundary=bench-0a1b'
     try {
       const legacy = inventoryTransport({ ...owned, effectsCapability: 'owned-fake-effects/1' })
-      await assert.rejects(
-        legacy.sendSupported(binding, 'create_location', '{}'),
+      await expect(legacy.sendSupported(binding, 'create_location', '{}')).rejects.toThrow(
         /effects_capability_refused/,
       )
-      await assert.rejects(
-        legacy.sendSupported(binding, 'create_company', '{}'),
+      await expect(legacy.sendSupported(binding, 'create_company', '{}')).rejects.toThrow(
         /effects_capability_refused/,
       )
-      await assert.rejects(
+      await expect(
         legacy.sendCompanyWithImage(binding, Buffer.from('x'), multipart),
-        /company_image_send_refused/,
-      )
+      ).rejects.toThrow(/company_image_send_refused/)
       for (const profile of [
         { ...owned, kind: 'protected-read-only' as const },
         { ...owned, origin: 'http://inventory.example:8000' },
@@ -373,14 +367,12 @@ describe('transport', () => {
           ...profile,
           effectsCapability: 'owned-fake-effects/2',
         })
-        await assert.rejects(
-          refused.sendSupported(binding, 'create_location', '{}'),
+        await expect(refused.sendSupported(binding, 'create_location', '{}')).rejects.toThrow(
           /mutation_target_refused/,
         )
-        await assert.rejects(
+        await expect(
           refused.sendCompanyWithImage(binding, Buffer.from('x'), multipart),
-          /mutation_target_refused/,
-        )
+        ).rejects.toThrow(/mutation_target_refused/)
       }
       assert.deepEqual(observed, [], 'no refused record create reaches any endpoint')
       const records = inventoryTransport({ ...owned, effectsCapability: 'owned-fake-effects/2' })
@@ -413,28 +405,22 @@ describe('transport', () => {
     try {
       for (const capability of ['owned-fake-effects/1', 'owned-fake-effects/2'] as const) {
         const earlier = inventoryTransport({ ...owned, effectsCapability: capability })
-        await assert.rejects(
+        await expect(
           earlier.sendPartImage(binding, '144', Buffer.from('x'), multipart),
+        ).rejects.toThrow(/effects_capability_refused/)
+        await expect(earlier.sendDatasheet(binding, Buffer.from('x'), multipart)).rejects.toThrow(
           /effects_capability_refused/,
         )
-        await assert.rejects(
-          earlier.sendDatasheet(binding, Buffer.from('x'), multipart),
+        await expect(earlier.sendParameterFill(binding, { mode: 'create' }, '{}')).rejects.toThrow(
           /effects_capability_refused/,
         )
-        await assert.rejects(
-          earlier.sendParameterFill(binding, { mode: 'create' }, '{}'),
-          /effects_capability_refused/,
-        )
-        await assert.rejects(
+        await expect(
           earlier.sendParameterFill(binding, { mode: 'update', pk: '5501' }, '{}'),
-          /effects_capability_refused/,
-        )
-        await assert.rejects(
-          earlier.readSupported(binding, 'part_image', '144'),
+        ).rejects.toThrow(/effects_capability_refused/)
+        await expect(earlier.readSupported(binding, 'part_image', '144')).rejects.toThrow(
           /effects_read_refused/,
         )
-        await assert.rejects(
-          earlier.sendSupported(binding, 'parameter_fill', '{}'),
+        await expect(earlier.sendSupported(binding, 'parameter_fill', '{}')).rejects.toThrow(
           /effects_capability_refused/,
         )
       }
@@ -443,25 +429,21 @@ describe('transport', () => {
         kind: 'protected-read-only',
         effectsCapability: 'owned-fake-effects/3',
       })
-      await assert.rejects(
+      await expect(
         refused.sendPartImage(binding, '144', Buffer.from('x'), multipart),
-        /mutation_target_refused/,
-      )
+      ).rejects.toThrow(/mutation_target_refused/)
       assert.deepEqual(observed, [], 'no refused send reaches any endpoint')
       const stage = inventoryTransport({ ...owned, effectsCapability: 'owned-fake-effects/3' })
-      await assert.rejects(
-        stage.sendPartImage(binding, '0', Buffer.from('x'), multipart),
+      await expect(stage.sendPartImage(binding, '0', Buffer.from('x'), multipart)).rejects.toThrow(
         /effects_capability_refused|part_image_send_refused/,
       )
-      await assert.rejects(
+      await expect(
         stage.sendPartImage(binding, '144', Buffer.from('x'), 'application/json'),
-        /part_image_send_refused/,
-      )
-      await assert.rejects(
+      ).rejects.toThrow(/part_image_send_refused/)
+      await expect(
         stage.sendSupported(binding, 'part_image', '{}'),
-        /effects_capability_refused/,
         'the new kinds have their own sends',
-      )
+      ).rejects.toThrow(/effects_capability_refused/)
       assert.deepEqual(observed, [])
       await (await stage.sendSupported(binding, 'create_location', '{"name":"Shelf"}')).text()
       await (await stage.sendPartImage(binding, '144', Buffer.from('x'), multipart)).text()

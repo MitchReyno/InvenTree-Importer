@@ -1,8 +1,7 @@
 import { systemClock } from '#/time/clock.ts'
 import { useClock, useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
+import { assert, expect, test, describe } from 'vitest'
 import { testCleanup, type TestHooks } from '@invimport/test-kit'
-import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { once } from 'node:events'
@@ -164,9 +163,9 @@ describe('inventory-credential', () => {
     const saved = await saveCredential(directory, PLANTED, TARGET)
 
     const file = join(directory, CREDENTIAL_FILE)
-    assert.equal(await storedToken(directory), PLANTED)
-    assert.equal((await stat(file)).mode & 0o777, 0o600)
-    assert.equal((await stat(directory)).mode & 0o777, 0o700)
+    assert.strictEqual(await storedToken(directory), PLANTED)
+    assert.strictEqual((await stat(file)).mode & 0o777, 0o600)
+    assert.strictEqual((await stat(directory)).mode & 0o777, 0o700)
     assert.deepEqual(await readdir(directory), [CREDENTIAL_FILE], 'no temporary file is left')
     assert.deepEqual(await loadSavedCredential(directory, TARGET), saved)
   })
@@ -181,7 +180,7 @@ describe('inventory-credential', () => {
 
     // The old file's contents are untouched: a reader mid-way never sees a mixture.
     assert.match(await old.readFile('utf8'), /first-token/)
-    assert.equal(await storedToken(directory), PLANTED)
+    assert.strictEqual(await storedToken(directory), PLANTED)
     assert.deepEqual(await readdir(directory), [CREDENTIAL_FILE])
   })
 
@@ -196,7 +195,7 @@ describe('inventory-credential', () => {
     const saved = await saveCredential(directory, PLANTED, TARGET, failing)
     await deleteCredential(directory, failing)
 
-    assert.equal(saved.token, PLANTED)
+    assert.strictEqual(saved.token, PLANTED)
     assert.deepEqual(await readdir(directory), [])
   })
 
@@ -206,21 +205,21 @@ describe('inventory-credential', () => {
     const file = join(directory, CREDENTIAL_FILE)
 
     await chmod(file, 0o644)
-    await assert.rejects(loadSavedCredential(directory, TARGET), {
+    await expect(loadSavedCredential(directory, TARGET)).rejects.toMatchObject({
       code: 'secret_file_permissions',
     })
 
     await chmod(file, 0o600)
     await chmod(directory, 0o750)
-    await assert.rejects(loadSavedCredential(directory, TARGET), {
+    await expect(loadSavedCredential(directory, TARGET)).rejects.toMatchObject({
       code: 'secret_file_permissions',
     })
 
     await rm(file)
-    await assert.rejects(loadSavedCredential(directory, TARGET), {
+    await expect(loadSavedCredential(directory, TARGET)).rejects.toMatchObject({
       code: 'secret_file_permissions',
     })
-    await assert.rejects(saveCredential(directory, PLANTED, TARGET), {
+    await expect(saveCredential(directory, PLANTED, TARGET)).rejects.toMatchObject({
       code: 'secret_file_permissions',
     })
   })
@@ -236,20 +235,20 @@ describe('inventory-credential', () => {
       const file = join(directory, CREDENTIAL_FILE)
 
       execFileSync('/bin/chmod', ['+a', 'everyone allow read', file])
-      assert.equal((await stat(file)).mode & 0o777, 0o600)
-      await assert.rejects(loadSavedCredential(directory, TARGET), {
+      assert.strictEqual((await stat(file)).mode & 0o777, 0o600)
+      await expect(loadSavedCredential(directory, TARGET)).rejects.toMatchObject({
         code: 'secret_file_permissions',
       })
 
       execFileSync('/bin/chmod', ['-N', file])
       execFileSync('/bin/chmod', ['+a', 'everyone allow read,file_inherit', directory])
-      await assert.rejects(loadSavedCredential(directory, TARGET), {
+      await expect(loadSavedCredential(directory, TARGET)).rejects.toMatchObject({
         code: 'secret_file_permissions',
       })
-      await assert.rejects(saveCredential(directory, 'next-token', TARGET), {
+      await expect(saveCredential(directory, 'next-token', TARGET)).rejects.toMatchObject({
         code: 'secret_file_permissions',
       })
-      assert.equal(await storedToken(directory), PLANTED)
+      assert.strictEqual(await storedToken(directory), PLANTED)
     },
   )
 
@@ -258,7 +257,7 @@ describe('inventory-credential', () => {
     const real = `${directory}-real`
     await mkdir(real, { mode: 0o700 })
     await symlink(real, directory)
-    await assert.rejects(loadSavedCredential(directory, TARGET), {
+    await expect(loadSavedCredential(directory, TARGET)).rejects.toMatchObject({
       code: 'secret_file_permissions',
     })
     await rm(directory)
@@ -266,13 +265,13 @@ describe('inventory-credential', () => {
     await mkdir(directory, { mode: 0o700 })
     await saveCredential(real, PLANTED, TARGET)
     await symlink(join(real, CREDENTIAL_FILE), join(directory, CREDENTIAL_FILE))
-    await assert.rejects(loadSavedCredential(directory, TARGET), {
+    await expect(loadSavedCredential(directory, TARGET)).rejects.toMatchObject({
       code: 'secret_file_permissions',
     })
     await rm(join(directory, CREDENTIAL_FILE))
 
     execFileSync('mkfifo', ['-m', '600', join(directory, CREDENTIAL_FILE)])
-    await assert.rejects(loadSavedCredential(directory, TARGET), {
+    await expect(loadSavedCredential(directory, TARGET)).rejects.toMatchObject({
       code: 'secret_file_permissions',
     })
   })
@@ -295,9 +294,9 @@ describe('inventory-credential', () => {
       headers: { host: '127.0.0.1:4334' },
     })
 
-    assert.equal(page.statusCode, 200)
+    assert.strictEqual(page.statusCode, 200)
     for (const response of [linkedFile, linkedDirectory]) {
-      assert.notEqual(response.statusCode, 200)
+      assert.notStrictEqual(response.statusCode, 200)
       assert.ok(!response.body.includes(PLANTED))
     }
   })
@@ -309,10 +308,10 @@ describe('inventory-credential', () => {
     await symlink(real, directory)
 
     for (const spelling of [`${directory}/`, `${directory}/.`, `${directory}/x/..`]) {
-      await assert.rejects(loadSavedCredential(spelling, TARGET), {
+      await expect(loadSavedCredential(spelling, TARGET)).rejects.toMatchObject({
         code: 'secret_file_permissions',
       })
-      await assert.rejects(saveCredential(spelling, PLANTED, TARGET), {
+      await expect(saveCredential(spelling, PLANTED, TARGET)).rejects.toMatchObject({
         code: 'secret_file_permissions',
       })
     }
@@ -335,12 +334,12 @@ describe('inventory-credential', () => {
     const answer = await waiting
     releases.forEach((release) => release())
 
-    assert.equal(answer.target.state, 'unknown')
-    assert.equal(answer.target.freshness, 'unobserved')
+    assert.strictEqual(answer.target.state, 'unknown')
+    assert.strictEqual(answer.target.freshness, 'unobserved')
     const next = status()
     await new Promise((resolve) => setImmediate(resolve))
     releases.shift()?.()
-    assert.equal((await next).target.state, 'reachable')
+    assert.strictEqual((await next).target.state, 'reachable')
   })
 
   test('a secrets directory under an ancestor others can write to is refused', async (t) => {
@@ -353,7 +352,7 @@ describe('inventory-credential', () => {
     await mkdir(sticky)
     await chmod(sticky, 0o1777)
 
-    await assert.rejects(openSecretsDir(join(shared, 'secrets')), {
+    await expect(openSecretsDir(join(shared, 'secrets'))).rejects.toMatchObject({
       code: 'secret_file_permissions',
     })
     // A sticky directory, like /tmp, lets only an entry's owner replace it.
@@ -377,7 +376,7 @@ describe('inventory-credential', () => {
     await symlink(other, join(own, 'link'))
     await saveCredential(resolved, PLANTED, TARGET)
 
-    assert.equal(resolved, join(await realpath(safe), 'secrets'))
+    assert.strictEqual(resolved, join(await realpath(safe), 'secrets'))
     assert.deepEqual(await readdir(join(safe, 'secrets')), [CREDENTIAL_FILE])
     assert.deepEqual(await readdir(other), [])
   })
@@ -386,7 +385,7 @@ describe('inventory-credential', () => {
     const directory = await secretsDir(t)
 
     const release = await claimStore(directory)
-    await assert.rejects(claimStore(directory), { code: 'secret_store_in_use' })
+    await expect(claimStore(directory)).rejects.toMatchObject({ code: 'secret_store_in_use' })
     await release()
     const again = await claimStore(directory)
     await again()
@@ -400,7 +399,7 @@ describe('inventory-credential', () => {
     await reclaimed()
     const successor = await claimStore(directory)
     await reclaimed()
-    await assert.rejects(claimStore(directory), { code: 'secret_store_in_use' })
+    await expect(claimStore(directory)).rejects.toMatchObject({ code: 'secret_store_in_use' })
     await successor()
   })
 
@@ -414,13 +413,13 @@ describe('inventory-credential', () => {
     const claims = await Promise.allSettled(Array.from({ length: 5 }, () => claimStore(directory)))
 
     const owners = claims.filter((claim) => claim.status === 'fulfilled')
-    assert.equal(owners.length, 1)
+    assert.strictEqual(owners.length, 1)
     for (const claim of claims) {
       if (claim.status === 'rejected') {
-        assert.equal((claim.reason as { code: string }).code, 'secret_store_in_use')
+        assert.strictEqual((claim.reason as { code: string }).code, 'secret_store_in_use')
       }
     }
-    assert.equal((await readFile(join(lock, 'pid'), 'utf8')).trim(), String(process.pid))
+    assert.strictEqual((await readFile(join(lock, 'pid'), 'utf8')).trim(), String(process.pid))
     await (owners[0] as PromiseFulfilledResult<() => Promise<void>>).value()
   })
 
@@ -444,7 +443,7 @@ describe('inventory-credential', () => {
         execFileSync('/bin/chmod', ['+a', 'everyone allow add_file,delete_child', granting])
 
         await openSecretsDir(join(denying, 'secrets'))
-        await assert.rejects(openSecretsDir(join(granting, 'secrets')), {
+        await expect(openSecretsDir(join(granting, 'secrets'))).rejects.toMatchObject({
           code: 'secret_file_permissions',
         })
       } finally {
@@ -466,8 +465,8 @@ describe('inventory-credential', () => {
     const longAgo = new Date(Date.now() - 24 * 60 * 60 * 1000)
     await utimes(recovery, longAgo, longAgo)
 
-    await assert.rejects(claimStore(directory), { code: 'secret_store_in_use' })
-    await assert.rejects(claimStore(directory), { code: 'secret_store_in_use' })
+    await expect(claimStore(directory)).rejects.toMatchObject({ code: 'secret_store_in_use' })
+    await expect(claimStore(directory)).rejects.toMatchObject({ code: 'secret_store_in_use' })
 
     await rm(recovery, { recursive: true })
     const owner = await claimStore(directory)
@@ -481,9 +480,13 @@ describe('inventory-credential', () => {
     await mkdir(lock, { mode: 0o700 })
     await writeFile(join(lock, 'pid'), 'not-a-pid', { mode: 0o600 })
 
-    await assert.rejects(claimStore(directory), { code: 'secret_store_in_use' })
+    await expect(claimStore(directory)).rejects.toMatchObject({ code: 'secret_store_in_use' })
 
-    assert.equal(await readFile(join(lock, 'pid'), 'utf8'), 'not-a-pid', 'the lock is untouched')
+    assert.strictEqual(
+      await readFile(join(lock, 'pid'), 'utf8'),
+      'not-a-pid',
+      'the lock is untouched',
+    )
   })
 
   test('a directory slipped in above the store by someone else is caught when the store is made', async (t) => {
@@ -495,8 +498,8 @@ describe('inventory-credential', () => {
     await chmod(slipped, 0o777)
     const directory = join(await realpath(parent), 'slipped', 'nested', 'secrets')
 
-    await assert.rejects(claimStore(directory), { code: 'secret_file_permissions' })
-    await assert.rejects(saveCredential(directory, PLANTED, TARGET), {
+    await expect(claimStore(directory)).rejects.toMatchObject({ code: 'secret_file_permissions' })
+    await expect(saveCredential(directory, PLANTED, TARGET)).rejects.toMatchObject({
       code: 'secret_file_permissions',
     })
   })
@@ -510,7 +513,7 @@ describe('inventory-credential', () => {
     await release()
 
     for (const created of ['a', 'a/b', 'a/b/secrets']) {
-      assert.equal((await stat(join(parent, created))).mode & 0o777, 0o700, created)
+      assert.strictEqual((await stat(join(parent, created))).mode & 0o777, 0o700, created)
     }
   })
 
@@ -528,11 +531,11 @@ describe('inventory-credential', () => {
     await symlink(elsewhere, join(own, 'secrets'))
 
     // Planted where others can write: refused, though the destination itself would pass.
-    await assert.rejects(openSecretsDir(join(shared, 'secrets')), {
+    await expect(openSecretsDir(join(shared, 'secrets'))).rejects.toMatchObject({
       code: 'secret_file_permissions',
     })
     // This user's own link in this user's own directory is fine to follow.
-    assert.equal(await openSecretsDir(join(own, 'secrets')), await realpath(elsewhere))
+    assert.strictEqual(await openSecretsDir(join(own, 'secrets')), await realpath(elsewhere))
   })
 
   test('a trusted link that leads through a link planted where others write is refused', async (t) => {
@@ -548,7 +551,7 @@ describe('inventory-credential', () => {
     await mkdir(own, { mode: 0o700 })
     await symlink(join(shared, 'inner'), join(own, 'secrets'))
 
-    await assert.rejects(openSecretsDir(join(own, 'secrets')), {
+    await expect(openSecretsDir(join(own, 'secrets'))).rejects.toMatchObject({
       code: 'secret_file_permissions',
     })
   })
@@ -559,9 +562,9 @@ describe('inventory-credential', () => {
 
     const opened = await openSecretsDir(join(parent, 'a', 'b', 'secrets'))
 
-    assert.equal(opened, join(await realpath(parent), 'a', 'b', 'secrets'))
+    assert.strictEqual(opened, join(await realpath(parent), 'a', 'b', 'secrets'))
     for (const made of ['a', 'a/b', 'a/b/secrets']) {
-      assert.equal((await stat(join(parent, made))).mode & 0o777, 0o700, made)
+      assert.strictEqual((await stat(join(parent, made))).mode & 0o777, 0o700, made)
     }
   })
 
@@ -593,7 +596,7 @@ describe('inventory-credential', () => {
 
     const [code] = await once(child, 'exit', { signal: AbortSignal.timeout(30_000) })
 
-    assert.equal(code, 1)
+    assert.strictEqual(code, 1)
     assert.match(output, /"code":"secret_file_permissions"/)
     assert.ok(!output.includes(PLANTED))
   })
@@ -614,12 +617,12 @@ describe('inventory-credential', () => {
       await mkdir(join(dist, 'secrets'), { mode: 0o700 })
       await saveCredential(join(dist, 'secrets'), PLANTED, TARGET)
 
-      await assert.rejects(requireUnpublished(aliased, [dist]), {
+      await expect(requireUnpublished(aliased, [dist])).rejects.toMatchObject({
         code: 'invalid_secrets_directory',
       })
       const serves = await servesOutside(aliased)
-      assert.equal(serves(join(dist, 'secrets', CREDENTIAL_FILE)), false)
-      assert.equal(serves(join(dist, 'index.html')), true)
+      assert.strictEqual(serves(join(dist, 'secrets', CREDENTIAL_FILE)), false)
+      assert.strictEqual(serves(join(dist, 'index.html')), true)
     },
   )
 
@@ -630,7 +633,7 @@ describe('inventory-credential', () => {
     await mkdir(join(own, 'inner'), { recursive: true, mode: 0o700 })
     await symlink('inner/../inner', join(own, 'secrets'))
 
-    await assert.rejects(openSecretsDir(join(own, 'secrets')), {
+    await expect(openSecretsDir(join(own, 'secrets'))).rejects.toMatchObject({
       code: 'secret_file_permissions',
     })
   })
@@ -642,10 +645,10 @@ describe('inventory-credential', () => {
     const claims = await Promise.allSettled(Array.from({ length: 5 }, () => claimStore(directory)))
 
     const owners = claims.filter((claim) => claim.status === 'fulfilled')
-    assert.equal(owners.length, 1)
+    assert.strictEqual(owners.length, 1)
     for (const claim of claims) {
       if (claim.status === 'rejected') {
-        assert.equal((claim.reason as { code: string }).code, 'secret_store_in_use')
+        assert.strictEqual((claim.reason as { code: string }).code, 'secret_store_in_use')
       }
     }
     await (owners[0] as PromiseFulfilledResult<() => Promise<void>>).value()
@@ -655,16 +658,16 @@ describe('inventory-credential', () => {
     const directory = await secretsDir(t)
     await saveCredential(directory, PLANTED, TARGET)
 
-    assert.equal(
+    assert.strictEqual(
       (await loadSavedCredential(directory, { ...TARGET, origin: 'https://other.invalid' }))?.token,
       undefined,
     )
-    assert.equal(
+    assert.strictEqual(
       (await loadSavedCredential(directory, { ...TARGET, targetContextId: 'context-2' }))?.token,
       undefined,
     )
-    assert.equal(await loadSavedCredential(directory, undefined), null)
-    assert.equal((await loadSavedCredential(directory, TARGET))?.token, PLANTED)
+    assert.strictEqual(await loadSavedCredential(directory, undefined), null)
+    assert.strictEqual((await loadSavedCredential(directory, TARGET))?.token, PLANTED)
   })
 
   test('a saved file that is not a token and its target is refused', async (t) => {
@@ -672,12 +675,14 @@ describe('inventory-credential', () => {
     await mkdir(directory, { mode: 0o700 })
     await writeFile(join(directory, CREDENTIAL_FILE), PLANTED, { mode: 0o600 })
 
-    await assert.rejects(loadSavedCredential(directory, TARGET), { code: 'secret_file_invalid' })
+    await expect(loadSavedCredential(directory, TARGET)).rejects.toMatchObject({
+      code: 'secret_file_invalid',
+    })
   })
 
   test('without a secrets directory nothing is saved or loaded', async () => {
-    assert.equal(await loadSavedCredential(undefined, TARGET), null)
-    await assert.rejects(saveCredential(undefined, PLANTED, TARGET), {
+    assert.strictEqual(await loadSavedCredential(undefined, TARGET), null)
+    await expect(saveCredential(undefined, PLANTED, TARGET)).rejects.toMatchObject({
       code: 'secret_store_unavailable',
     })
     await deleteCredential(undefined)
@@ -688,14 +693,15 @@ describe('inventory-credential', () => {
     const published = join(directory, '..', 'dist')
     await mkdir(published)
 
-    assert.throws(
-      () => devConfig({ INTAKE_SECRETS_DIR: 'secrets' }),
+    expect(() => devConfig({ INTAKE_SECRETS_DIR: 'secrets' })).toThrow(
       new Error('invalid_secrets_directory'),
     )
-    await assert.rejects(requireUnpublished(join(published, 'secrets'), [published]), {
-      code: 'invalid_secrets_directory',
-    })
-    await assert.rejects(requireUnpublished(join(directory, '..'), [published]), {
+    await expect(requireUnpublished(join(published, 'secrets'), [published])).rejects.toMatchObject(
+      {
+        code: 'invalid_secrets_directory',
+      },
+    )
+    await expect(requireUnpublished(join(directory, '..'), [published])).rejects.toMatchObject({
       code: 'invalid_secrets_directory',
     })
     await requireUnpublished(directory, [published])
@@ -722,19 +728,19 @@ describe('inventory-credential', () => {
     const pending = server.replace(PLANTED)
     await probed
     // While InvenTree is answering, nothing is written and the token in use is unchanged.
-    await assert.rejects(readdir(directory), { code: 'ENOENT' })
-    assert.equal(server.holder.current(), ENVIRONMENT_TOKEN)
+    await expect(readdir(directory)).rejects.toMatchObject({ code: 'ENOENT' })
+    assert.strictEqual(server.holder.current(), ENVIRONMENT_TOKEN)
     release()
     const response = await pending
 
-    assert.equal(response.statusCode, 200)
+    assert.strictEqual(response.statusCode, 200)
     const body = response.json() as { credential_source: string; credential_saved_at: string }
-    assert.equal(body.credential_source, 'saved')
+    assert.strictEqual(body.credential_source, 'saved')
     assert.ok(!Number.isNaN(Date.parse(body.credential_saved_at)))
-    assert.equal(server.holder.current(), PLANTED)
-    assert.equal(server.changes(), 1)
-    assert.equal(server.fences(), 2, 'before the probe and before the write')
-    assert.equal(await storedToken(directory), PLANTED)
+    assert.strictEqual(server.holder.current(), PLANTED)
+    assert.strictEqual(server.changes(), 1)
+    assert.strictEqual(server.fences(), 2, 'before the probe and before the write')
+    assert.strictEqual(await storedToken(directory), PLANTED)
     assert.ok(!response.body.includes(PLANTED))
   })
 
@@ -750,14 +756,14 @@ describe('inventory-credential', () => {
 
     const response = await server.replace(candidate)
 
-    assert.equal(response.statusCode, 503)
-    assert.equal((response.json() as { code: string }).code, 'target_unavailable')
+    assert.strictEqual(response.statusCode, 503)
+    assert.strictEqual((response.json() as { code: string }).code, 'target_unavailable')
     const failed = log.records.filter((record) => record.event === 'credential_probe_failed')
-    assert.equal(failed.length, 1)
-    assert.equal(failed[0]!.level, 'warn')
-    assert.equal(failed[0]!.refusal_code, 'target_unavailable')
+    assert.strictEqual(failed.length, 1)
+    assert.strictEqual(failed[0]!.level, 'warn')
+    assert.strictEqual(failed[0]!.refusal_code, 'target_unavailable')
     const line = log.lines.find((text) => text.includes('credential_probe_failed'))!
-    assert.equal(line.includes(candidate), false)
+    assert.strictEqual(line.includes(candidate), false)
     assert.match(line, /connect ECONNREFUSED while checking \[redacted: /)
   })
 
@@ -794,12 +800,12 @@ describe('inventory-credential', () => {
         probeWith: async () => answer(),
       })
       const response = await server.replace(PLANTED)
-      assert.equal(response.statusCode, 503, label)
+      assert.strictEqual(response.statusCode, 503, label)
       const failed = log.records.filter((record) => record.event === 'credential_probe_failed')
-      assert.equal(failed.length, 1, label)
+      assert.strictEqual(failed.length, 1, label)
       assert.deepEqual((failed[0]!.error as ErrorRecord).context, context, label)
-      assert.equal(JSON.stringify(failed[0]).includes('not a list'), false, label)
-      assert.equal(JSON.stringify(failed[0]).includes('<html>'), false, label)
+      assert.strictEqual(JSON.stringify(failed[0]).includes('not a list'), false, label)
+      assert.strictEqual(JSON.stringify(failed[0]).includes('<html>'), false, label)
     }
   })
 
@@ -814,12 +820,12 @@ describe('inventory-credential', () => {
         }),
     })
     const response = await server.replace(PLANTED)
-    assert.equal(response.statusCode, 503)
+    assert.strictEqual(response.statusCode, 503)
     const failed = log.records.filter((record) => record.event === 'credential_probe_failed')
-    assert.equal(failed.length, 1)
+    assert.strictEqual(failed.length, 1)
     const error = failed[0]!.error as ErrorRecord
-    assert.equal(error.message, 'probe_answer_not_json')
-    assert.equal(error.cause?.code, 'ERR_ENCODING_INVALID_ENCODED_DATA')
+    assert.strictEqual(error.message, 'probe_answer_not_json')
+    assert.strictEqual(error.cause?.code, 'ERR_ENCODING_INVALID_ENCODED_DATA')
   })
 
   test('a token loaded from the secrets directory is redacted from any record that quotes it', async (t) => {
@@ -827,11 +833,15 @@ describe('inventory-credential', () => {
     const token = 'loaded-from-disk-0123456789abcdef'
     await saveCredential(directory, token, TARGET)
     const diagnostic = `reading parts failed with ${token} in use`
-    assert.equal(processRedactor().redact(diagnostic), diagnostic, 'not registered before loading')
+    assert.strictEqual(
+      processRedactor().redact(diagnostic),
+      diagnostic,
+      'not registered before loading',
+    )
 
-    assert.equal((await loadSavedCredential(directory, TARGET))?.token, token)
+    assert.strictEqual((await loadSavedCredential(directory, TARGET))?.token, token)
 
-    assert.equal(
+    assert.strictEqual(
       processRedactor().redact(diagnostic),
       'reading parts failed with [redacted: inventory token] in use',
     )
@@ -865,17 +875,17 @@ describe('inventory-credential', () => {
     const failed = await unreachable.replace(PLANTED)
     const moved = await rotated.replace(PLANTED)
 
-    assert.equal(refused.statusCode, 422)
-    assert.equal((refused.json() as { code: string }).code, 'token_refused')
-    assert.equal(failed.statusCode, 503)
-    assert.equal((failed.json() as { code: string }).code, 'target_unavailable')
-    assert.equal(moved.statusCode, 409)
-    assert.equal((moved.json() as { code: string }).code, 'target_context_changed')
+    assert.strictEqual(refused.statusCode, 422)
+    assert.strictEqual((refused.json() as { code: string }).code, 'token_refused')
+    assert.strictEqual(failed.statusCode, 503)
+    assert.strictEqual((failed.json() as { code: string }).code, 'target_unavailable')
+    assert.strictEqual(moved.statusCode, 409)
+    assert.strictEqual((moved.json() as { code: string }).code, 'target_context_changed')
     for (const server of [refusing, unreachable, rotated]) {
-      assert.equal(server.holder.current(), ENVIRONMENT_TOKEN)
-      assert.equal(server.changes(), 0)
+      assert.strictEqual(server.holder.current(), ENVIRONMENT_TOKEN)
+      assert.strictEqual(server.changes(), 0)
     }
-    await assert.rejects(readdir(directory), { code: 'ENOENT' })
+    await expect(readdir(directory)).rejects.toMatchObject({ code: 'ENOENT' })
     for (const response of [refused, failed, moved]) {
       assert.ok(!response.body.includes(PLANTED))
     }
@@ -897,8 +907,8 @@ describe('inventory-credential', () => {
 
       const response = await server.replace(PLANTED)
 
-      assert.equal(response.statusCode, 200, body)
-      assert.equal(server.holder.current(), PLANTED)
+      assert.strictEqual(response.statusCode, 200, body)
+      assert.strictEqual(server.holder.current(), PLANTED)
     }
   })
 
@@ -939,11 +949,11 @@ describe('inventory-credential', () => {
 
       const response = await server.replace(PLANTED)
 
-      assert.equal(response.statusCode, 503)
-      assert.equal((response.json() as { code: string }).code, 'target_unavailable')
-      assert.equal(server.holder.current(), 'working-token')
-      assert.equal(server.changes(), 0)
-      assert.equal(await storedToken(directory), 'working-token')
+      assert.strictEqual(response.statusCode, 503)
+      assert.strictEqual((response.json() as { code: string }).code, 'target_unavailable')
+      assert.strictEqual(server.holder.current(), 'working-token')
+      assert.strictEqual(server.changes(), 0)
+      assert.strictEqual(await storedToken(directory), 'working-token')
     }
   })
 
@@ -970,10 +980,10 @@ describe('inventory-credential', () => {
     const second = await server.revert()
     release()
 
-    assert.equal(second.statusCode, 409)
-    assert.equal((second.json() as { code: string }).code, 'credential_change_in_progress')
-    assert.equal((await first).statusCode, 200)
-    assert.equal(server.holder.current(), PLANTED)
+    assert.strictEqual(second.statusCode, 409)
+    assert.strictEqual((second.json() as { code: string }).code, 'credential_change_in_progress')
+    assert.strictEqual((await first).statusCode, 200)
+    assert.strictEqual(server.holder.current(), PLANTED)
   })
 
   test('without a secrets directory or a read target, replacement is refused before InvenTree is asked', async () => {
@@ -983,12 +993,12 @@ describe('inventory-credential', () => {
     const noStore = await unstored.replace(PLANTED)
     const noTarget = await untargeted.replace(PLANTED)
 
-    assert.equal(noStore.statusCode, 503)
-    assert.equal((noStore.json() as { code: string }).code, 'secret_store_unavailable')
-    assert.equal(noTarget.statusCode, 503)
-    assert.equal((noTarget.json() as { code: string }).code, 'setup_required')
+    assert.strictEqual(noStore.statusCode, 503)
+    assert.strictEqual((noStore.json() as { code: string }).code, 'secret_store_unavailable')
+    assert.strictEqual(noTarget.statusCode, 503)
+    assert.strictEqual((noTarget.json() as { code: string }).code, 'setup_required')
     assert.deepEqual(unstored.probes, [])
-    assert.equal(unstored.holder.current(), ENVIRONMENT_TOKEN)
+    assert.strictEqual(unstored.holder.current(), ENVIRONMENT_TOKEN)
   })
 
   test('Use the environment token deletes the saved file and reads use the environment token', async (t) => {
@@ -1001,14 +1011,14 @@ describe('inventory-credential', () => {
 
     const response = await server.revert()
 
-    assert.equal(response.statusCode, 200)
+    assert.strictEqual(response.statusCode, 200)
     assert.deepEqual(response.json(), {
       credential_source: 'environment',
       credential_saved_at: null,
     })
-    assert.equal(server.holder.current(), ENVIRONMENT_TOKEN)
+    assert.strictEqual(server.holder.current(), ENVIRONMENT_TOKEN)
     assert.deepEqual(await readdir(directory), [])
-    assert.equal(server.changes(), 1)
+    assert.strictEqual(server.changes(), 1)
   })
 
   test('both commands need the CSRF token, and malformed tokens are refused without an echo', async (t) => {
@@ -1030,10 +1040,10 @@ describe('inventory-credential', () => {
     const malformed = await server.replace(`${PLANTED} with spaces`)
     const tooLong = await server.replace('x'.repeat(MAX_INVENTORY_TOKEN_LENGTH + 1) + PLANTED)
 
-    assert.equal(unauthorisedPut.statusCode, 403)
-    assert.equal(unauthorisedDelete.statusCode, 403)
-    assert.equal(await storedToken(directory), PLANTED, 'the refused DELETE removed nothing')
-    assert.equal(malformed.statusCode, 400)
+    assert.strictEqual(unauthorisedPut.statusCode, 403)
+    assert.strictEqual(unauthorisedDelete.statusCode, 403)
+    assert.strictEqual(await storedToken(directory), PLANTED, 'the refused DELETE removed nothing')
+    assert.strictEqual(malformed.statusCode, 400)
     assert.ok([400, 413].includes(tooLong.statusCode))
     assert.deepEqual(server.probes, [])
     for (const response of [unauthorisedPut, unauthorisedDelete, malformed, tooLong]) {
@@ -1048,7 +1058,7 @@ describe('inventory-credential', () => {
 
     const response = await server.replace(escaped)
 
-    assert.equal(response.statusCode, 200)
+    assert.strictEqual(response.statusCode, 200)
     assert.deepEqual(server.probes, [escaped])
   })
 
@@ -1123,7 +1133,7 @@ describe('inventory-credential', () => {
 
     for (let read = 0; read < 2; read += 1) {
       const response = await transport.read(target, { kind: 'get_location', pk: '7' })
-      await assert.rejects(response.text(), { code: 'target_echoed_token' })
+      await expect(response.text()).rejects.toMatchObject({ code: 'target_echoed_token' })
     }
   })
 
@@ -1159,7 +1169,7 @@ describe('inventory-credential', () => {
     )
 
     assert.deepEqual(await response.json(), { name: 'Drawer 4' })
-    assert.equal(response.headers.get('content-type'), 'application/json')
+    assert.strictEqual(response.headers.get('content-type'), 'application/json')
   })
 
   test('a reset ends the forced-check window and an older probe never lands', async (t) => {
@@ -1186,7 +1196,7 @@ describe('inventory-credential', () => {
 
     // A forced check opens the 5-second window.
     await status.check()
-    assert.equal(outcomes.length, 3)
+    assert.strictEqual(outcomes.length, 3)
     // The next forced check, started with the old token, is still running at the swap.
     clock = 6000
     const old = status.check()
@@ -1199,15 +1209,19 @@ describe('inventory-credential', () => {
     release()
     const settled = await old
 
-    assert.equal(fresh.target.state, 'reachable')
-    assert.equal(fresh.target.credential_source, 'saved')
-    assert.equal(settled.target.failure_code, null, 'the old probe never became the observation')
-    assert.equal(settled.target.credential_source, 'saved')
+    assert.strictEqual(fresh.target.state, 'reachable')
+    assert.strictEqual(fresh.target.credential_source, 'saved')
+    assert.strictEqual(
+      settled.target.failure_code,
+      null,
+      'the old probe never became the observation',
+    )
+    assert.strictEqual(settled.target.credential_source, 'saved')
     // The window is the new token's own, from 6000: at 11500 it has ended and a check probes.
     clock = 11500
     const remaining = outcomes.length
     await status.check()
-    assert.equal(outcomes.length, remaining - 1)
+    assert.strictEqual(outcomes.length, remaining - 1)
   })
 
   test('after a restart the transport reads with the saved token; bootstrap still follows the injected key', async (t) => {
@@ -1239,8 +1253,8 @@ describe('inventory-credential', () => {
     })
 
     assert.deepEqual(seen, [`Token ${PLANTED}`])
-    assert.equal(after.holder.state().credential_source, 'saved')
-    assert.equal(bootstrap(restarted).status, 'configured')
+    assert.strictEqual(after.holder.state().credential_source, 'saved')
+    assert.strictEqual(bootstrap(restarted).status, 'configured')
     assert.ok(!JSON.stringify(bootstrap(restarted)).includes(PLANTED))
   })
 
@@ -1267,7 +1281,7 @@ describe('inventory-credential', () => {
 
     const [code] = await once(child, 'exit', { signal: AbortSignal.timeout(30_000) })
 
-    assert.equal(code, 1)
+    assert.strictEqual(code, 1)
     assert.match(output, /"code":"secret_file_permissions"/)
     assert.ok(!output.includes(PLANTED))
   })

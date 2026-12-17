@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import assert from 'node:assert/strict'
-import { test, describe } from 'vitest'
+import { assert, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { isolatedDatabase } from '#test/support/database.ts'
 import { PROCESSING_CONNECTION_LIMIT } from '#/agents/raw-output-storage.service.ts'
@@ -27,10 +26,10 @@ describe('dev-connection-limit', () => {
         [Object.values(names)],
       )
       const limits = new Map(after.rows.map((row) => [row.rolname, row.rolconnlimit]))
-      assert.equal(PROCESSING_CONNECTION_LIMIT, 5)
-      assert.equal(limits.get(names.narrow), PROCESSING_CONNECTION_LIMIT)
-      assert.equal(limits.get(names.wide), PROCESSING_CONNECTION_LIMIT + 1)
-      assert.equal(limits.get(names.unlimited), -1)
+      assert.strictEqual(PROCESSING_CONNECTION_LIMIT, 5)
+      assert.strictEqual(limits.get(names.narrow), PROCESSING_CONNECTION_LIMIT)
+      assert.strictEqual(limits.get(names.wide), PROCESSING_CONNECTION_LIMIT + 1)
+      assert.strictEqual(limits.get(names.unlimited), -1)
     } finally {
       for (const name of Object.values(names)) {
         await db.pool.query(`DROP ROLE IF EXISTS ${name}`)

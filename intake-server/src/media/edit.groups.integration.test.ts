@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { validate, type MediaEditDto, type MediaSnapshotDto } from '@invimport/contracts'
 import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
@@ -57,7 +56,7 @@ describe('capture-groups', () => {
       saved = await edit({ kind: 'move_many', evidence_ids: evidenceIds, group_id: groupId })
       assert.ok(saved.evidence.every((evidence) => evidence.group_id === groupId))
       saved = await edit({ kind: 'rename_group', group_id: groupId, label: 'Front and back' })
-      assert.equal(saved.groups[0].label, 'Front and back')
+      assert.strictEqual(saved.groups[0].label, 'Front and back')
       const noteKey = randomUUID()
       const noteInput = {
         expected_revision: revision,
@@ -69,27 +68,25 @@ describe('capture-groups', () => {
       }
       saved = await edit(noteInput.change, noteKey)
       assert.deepEqual(await editMedia(db.pool, binding, batch.id, noteKey, noteInput), saved)
-      await assert.rejects(
+      await expect(
         editMedia(db.pool, binding, batch.id, noteKey, {
           ...noteInput,
           change: { ...noteInput.change, text: 'Changed payload' },
         }),
-        /payload_conflict/,
-      )
-      await assert.rejects(
+      ).rejects.toThrow(/payload_conflict/)
+      await expect(
         editMedia(db.pool, binding, batch.id, randomUUID(), {
           expected_revision: noteInput.expected_revision,
           change: { kind: 'move_many', evidence_ids: evidenceIds, group_id: null },
         }),
-        /revision_conflict/,
-      )
-      assert.equal(
+      ).rejects.toThrow(/revision_conflict/)
+      assert.strictEqual(
         saved.evidence.find((evidence) => evidence.id === evidenceIds[0])?.note?.text,
         'Read the reverse',
       )
-      await assert.rejects(
+      await expect(
         edit({ kind: 'move_many', evidence_ids: [evidenceIds[0], randomUUID()], group_id: null }),
-      )
+      ).rejects.toThrow()
       const foreignBatch = (await captureService(db.pool, binding).create(randomUUID(), {
         title: 'Other',
         note: '',
@@ -99,28 +96,27 @@ describe('capture-groups', () => {
         'INSERT INTO media_group(id,batch_id,label,actor_id) VALUES($1,$2,$3,$4)',
         [foreignGroupId, foreignBatch.id, 'Foreign', identity.actor],
       )
-      await assert.rejects(
+      await expect(
         edit({ kind: 'move_many', evidence_ids: evidenceIds, group_id: foreignGroupId }),
-        /not_found/,
-      )
+      ).rejects.toThrow(/not_found/)
       const memberships = await db.pool.query(
         'SELECT count(*)::int AS count FROM media_group_selection WHERE batch_id=$1',
         [batch.id],
       )
-      assert.equal(memberships.rows[0].count, 2)
+      assert.strictEqual(memberships.rows[0].count, 2)
       const capturedBeforeUngroup = await captureService(db.pool, binding).read(batch.id)
       saved = await edit({ kind: 'ungroup', group_id: groupId })
-      assert.equal(saved.groups.length, 0)
-      assert.equal(saved.evidence.length, 2)
+      assert.strictEqual(saved.groups.length, 0)
+      assert.strictEqual(saved.evidence.length, 2)
       assert.ok(saved.evidence.every((evidence) => evidence.group_id === null))
-      assert.equal(
+      assert.strictEqual(
         saved.evidence.find((evidence) => evidence.id === evidenceIds[0])?.note?.text,
         'Read the reverse',
       )
-      await assert.rejects(
+      await expect(
         edit({ kind: 'move_many', evidence_ids: evidenceIds, group_id: groupId }),
-      )
-      assert.equal(
+      ).rejects.toThrow()
+      assert.strictEqual(
         (
           await db.pool.query('SELECT count(*)::int AS count FROM media_group WHERE batch_id=$1', [
             batch.id,
@@ -128,7 +124,7 @@ describe('capture-groups', () => {
         ).rows[0].count,
         1,
       )
-      assert.equal(
+      assert.strictEqual(
         (
           await db.pool.query(
             'SELECT id FROM capture_instruction WHERE batch_id=$1 AND group_id=$2',
@@ -140,7 +136,7 @@ describe('capture-groups', () => {
       const { transaction } = await import('#/db/database.ts')
       const { lockCaptureForOperatorCommand } = await import('#/capture/capture.service.ts')
       const { recordInstruction } = await import('#/capture/operator-commands.service.ts')
-      await assert.rejects(
+      await expect(
         transaction(db.pool, async (client) => {
           const scope = await lockCaptureForOperatorCommand(
             client,
@@ -156,9 +152,8 @@ describe('capture-groups', () => {
           await recordInstruction(client, scope, input)
           await scope.commit(input)
         }),
-        /group_not_found/,
-      )
-      assert.equal(
+      ).rejects.toThrow(/group_not_found/)
+      assert.strictEqual(
         (
           await db.pool.query(
             'SELECT count(*)::int AS count FROM capture_instruction WHERE batch_id=$1 AND group_id=$2',
@@ -173,17 +168,15 @@ describe('capture-groups', () => {
         expected_revision: current.revision,
         change: { kind: 'batch', archived: true },
       })
-      await assert.rejects(
+      await expect(
         edit({ kind: 'evidence_note', evidence_id: evidenceIds[0], text: 'Blocked' }),
-        /batch_archived/,
-      )
-      await assert.rejects(
+      ).rejects.toThrow(/batch_archived/)
+      await expect(
         db.pool.query('UPDATE media_group_history SET label=$1 WHERE batch_id=$2', [
           'Changed',
           batch.id,
         ]),
-        /immutable/,
-      )
+      ).rejects.toThrow(/immutable/)
     } finally {
       await db.dispose()
     }

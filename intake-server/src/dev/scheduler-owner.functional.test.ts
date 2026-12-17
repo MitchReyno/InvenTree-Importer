@@ -1,5 +1,4 @@
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { fileURLToPath } from 'node:url'
@@ -45,14 +44,14 @@ describe('scheduler-owner', () => {
   test('a retained namespace keeps its Processing queue when switching profiles', async () => {
     const db = await isolatedDatabase({ migrate: false })
     try {
-      assert.equal(await register(db.url, 'bench-intake-dev-processing'), 'REGISTERED')
-      assert.equal(await register(db.url, processingApplication), 'REFUSED')
+      assert.strictEqual(await register(db.url, 'bench-intake-dev-processing'), 'REGISTERED')
+      assert.strictEqual(await register(db.url, processingApplication), 'REFUSED')
 
       await reownProcessingRows(db.url)
-      assert.equal(await register(db.url, processingApplication), 'REGISTERED')
+      assert.strictEqual(await register(db.url, processingApplication), 'REGISTERED')
 
       await reownProcessingRows(db.url)
-      assert.equal(await register(db.url, processingApplication), 'REGISTERED')
+      assert.strictEqual(await register(db.url, processingApplication), 'REGISTERED')
     } finally {
       await db.dispose()
     }

@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
+import { assert, test, describe } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
-import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import pg from 'pg'
 import { processingFixture } from '#test/support/processing.ts'
@@ -30,7 +29,7 @@ describe('database', () => {
       await relax(pool, 5000)
       // The very next login, with no retry, finds a slot.
       await other.connect()
-      assert.equal((await other.query('SELECT 1 AS one')).rows[0].one, 1)
+      assert.strictEqual((await other.query('SELECT 1 AS one')).rows[0].one, 1)
     } finally {
       await other.end().catch(() => undefined)
       await pool.end()
@@ -45,10 +44,10 @@ describe('database', () => {
     pool.on('error', () => undefined)
     try {
       await prewarm(pool, 3)
-      assert.equal(pool.totalCount, 3)
+      assert.strictEqual(pool.totalCount, 3)
       restoreIdleExpiry(pool, 50)
       await new Promise((resolve) => setTimeout(resolve, 400))
-      assert.equal(pool.totalCount, 0)
+      assert.strictEqual(pool.totalCount, 0)
     } finally {
       await pool.end()
     }

@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import { inventoryTransport, type TargetProfile } from '#/inventory/transport.ts'
 
 useSystemClock()
@@ -63,11 +62,10 @@ describe('transport-fourth', () => {
       { barcode: 5 },
       {},
     ]) {
-      await assert.rejects(
+      await expect(
         transport.scanOwnKey(binding, body as never),
-        /barcode_scan_refused/,
         JSON.stringify(body),
-      )
+      ).rejects.toThrow(/barcode_scan_refused/)
     }
     assert.deepEqual(calls, [])
   })
@@ -75,19 +73,19 @@ describe('transport-fourth', () => {
   test('a barcode link or stock attachment before the fourth effects version is refused', async () => {
     const { calls, send } = recordingSend()
     const transport = inventoryTransport(owned('owned-fake-effects/3'), send)
-    await assert.rejects(
-      transport.scanOwnKey(binding, { barcode: KEY }),
+    await expect(transport.scanOwnKey(binding, { barcode: KEY })).rejects.toThrow(
       /effects_capability_refused/,
     )
-    await assert.rejects(transport.sendStockLink(binding, KEY, '5'), /effects_capability_refused/)
-    await assert.rejects(
+    await expect(transport.sendStockLink(binding, KEY, '5')).rejects.toThrow(
+      /effects_capability_refused/,
+    )
+    await expect(
       transport.sendStockAttachment(
         binding,
         Buffer.from('x'),
         'multipart/form-data; boundary=bench-a1',
       ),
-      /effects_capability_refused/,
-    )
+    ).rejects.toThrow(/effects_capability_refused/)
     assert.deepEqual(calls, [])
   })
 
@@ -103,10 +101,14 @@ describe('transport-fourth', () => {
       },
     ])
     for (const pk of ['0', '-1', '9007199254740993', 'x']) {
-      await assert.rejects(transport.sendStockLink(binding, KEY, pk), /barcode_link_refused/)
+      await expect(transport.sendStockLink(binding, KEY, pk)).rejects.toThrow(
+        /barcode_link_refused/,
+      )
     }
-    await assert.rejects(transport.sendStockLink(binding, 'ABC', '5'), /barcode_link_refused/)
-    assert.equal(calls.length, 1)
+    await expect(transport.sendStockLink(binding, 'ABC', '5')).rejects.toThrow(
+      /barcode_link_refused/,
+    )
+    assert.strictEqual(calls.length, 1)
   })
 
   test('verification’s transport refuses every send before any request', async () => {
@@ -117,7 +119,7 @@ describe('transport-fourth', () => {
     assert.ok(sends.includes('sendStockLink') && sends.includes('sendStockAttachment'))
     for (const name of sends) {
       const method = transport[name as keyof typeof transport] as () => Promise<unknown>
-      await assert.rejects(method(), /verification_is_read_only/, name)
+      await expect(method(), name).rejects.toThrow(/verification_is_read_only/)
     }
     assert.deepEqual(calls, [])
   })

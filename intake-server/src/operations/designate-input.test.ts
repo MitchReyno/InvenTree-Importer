@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import { chmod, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -25,7 +24,7 @@ describe('designation-input', () => {
     await withDirectory(async (root) => {
       const good = join(root, 'writer-token')
       await writeFile(good, `${TOKEN}\n`, { mode: 0o600 })
-      assert.equal(await readTokenFile(good), TOKEN)
+      assert.strictEqual(await readTokenFile(good), TOKEN)
 
       const shared = join(root, 'shared-token')
       await writeFile(shared, TOKEN, { mode: 0o600 })
@@ -41,9 +40,9 @@ describe('designation-input', () => {
           () => assert.fail(`${path} was accepted`),
           (refusal: unknown) => refusal,
         )
-        assert.equal((error as Error).message, 'designation_token_file_refused')
+        assert.strictEqual((error as Error).message, 'designation_token_file_refused')
         const line = designationRefusalLine(error)
-        assert.equal(
+        assert.strictEqual(
           line,
           '{"event":"designation_refused","code":"designation_token_file_refused"}',
         )
@@ -54,16 +53,16 @@ describe('designation-input', () => {
 
   test('a refusal line carries only a fixed code and missing ruleset names', () => {
     const missing = new DesignationRefusal('designation_permission_missing', ['stock.add'])
-    assert.equal(
+    assert.strictEqual(
       designationRefusalLine(missing),
       '{"event":"designation_refused","code":"designation_permission_missing","missing":["stock.add"]}',
     )
     const leaking = new Error(`connect ECONNREFUSED with Token ${TOKEN} from /private/writer-token`)
-    assert.equal(
+    assert.strictEqual(
       designationRefusalLine(leaking),
       '{"event":"designation_refused","code":"designation_failed"}',
     )
-    assert.equal(
+    assert.strictEqual(
       designationRefusalLine('not an error'),
       '{"event":"designation_refused","code":"designation_failed"}',
     )

@@ -10,10 +10,9 @@ import {
   type DecoderWork,
 } from '#/media/dispatcher-client.ts'
 import { reservedLauncher, withWaitingAdmission } from '#/media/decoder-admission.ts'
-import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { Agent, request } from 'node:http'
-import { test, describe, vi } from 'vitest'
+import { assert, expect, test, describe, vi } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
 import type { AddressInfo } from 'node:net'
 import { createDecoderDispatcher } from '#/media/decoder-dispatcher.ts'
@@ -67,19 +66,19 @@ describe('decoder-admission', () => {
       })
     const first = await send(clients[0]!, '/reserve')
     const second = await send(clients[1]!, '/reserve')
-    assert.equal(first.status, 200)
-    assert.equal(second.status, 200)
+    assert.strictEqual(first.status, 200)
+    assert.strictEqual(second.status, 200)
     assert.ok(first.token && second.token && first.token !== second.token)
-    assert.equal((await send(clients[2]!, '/reserve')).status, 503)
+    assert.strictEqual((await send(clients[2]!, '/reserve')).status, 503)
     assert.deepEqual(executed, [])
-    assert.equal((await send(clients[2]!, '/decode', 'stolen', second.token)).status, 403)
-    assert.equal((await send(clients[1]!, '/activate', '', second.token)).status, 204)
-    assert.equal((await send(clients[1]!, '/decode', 'second', second.token)).status, 200)
-    assert.equal((await send(clients[2]!, '/reserve')).status, 503)
-    assert.equal((await send(clients[1]!, '/decode', 'duplicate', second.token)).status, 403)
-    assert.equal((await send(clients[2]!, '/reserve')).status, 200)
-    assert.equal((await send(clients[0]!, '/activate', '', first.token)).status, 204)
-    assert.equal((await send(clients[0]!, '/decode', 'first', first.token)).status, 200)
+    assert.strictEqual((await send(clients[2]!, '/decode', 'stolen', second.token)).status, 403)
+    assert.strictEqual((await send(clients[1]!, '/activate', '', second.token)).status, 204)
+    assert.strictEqual((await send(clients[1]!, '/decode', 'second', second.token)).status, 200)
+    assert.strictEqual((await send(clients[2]!, '/reserve')).status, 503)
+    assert.strictEqual((await send(clients[1]!, '/decode', 'duplicate', second.token)).status, 403)
+    assert.strictEqual((await send(clients[2]!, '/reserve')).status, 200)
+    assert.strictEqual((await send(clients[0]!, '/activate', '', first.token)).status, 204)
+    assert.strictEqual((await send(clients[0]!, '/decode', 'first', first.token)).status, 200)
     assert.deepEqual(executed, ['second', 'first'])
   })
 
@@ -96,7 +95,7 @@ describe('decoder-admission', () => {
     const first = await reserveDispatcher(socket, image)
     assert.ok(first)
     try {
-      assert.equal(await reserveDispatcher(socket, image), null)
+      assert.strictEqual(await reserveDispatcher(socket, image), null)
     } finally {
       first.release()
     }
@@ -104,7 +103,7 @@ describe('decoder-admission', () => {
     assert.ok(next)
     try {
       assert.deepEqual(await next.run(Buffer.from('one job')), Buffer.from('one job'))
-      await assert.rejects(next.run(Buffer.from('again')), /decoder_dispatch_refused/)
+      await expect(next.run(Buffer.from('again'))).rejects.toThrow(/decoder_dispatch_refused/)
     } finally {
       next.release()
     }
@@ -128,7 +127,7 @@ describe('decoder-admission', () => {
       vi.advanceTimersByTime(12_000)
       vi.useRealTimers()
       assert.deepEqual(await held.run(Buffer.from('staged')), Buffer.from('staged'))
-      assert.equal(await reserveDispatcher(socket, image), null)
+      assert.strictEqual(await reserveDispatcher(socket, image), null)
     } finally {
       held.release()
     }
@@ -150,7 +149,7 @@ describe('decoder-admission', () => {
       },
     )
     assert.deepEqual(attempts, ['rm', 'container', 'rm', 'container', 'rm', 'container'])
-    assert.equal(retries, 2)
+    assert.strictEqual(retries, 2)
   })
 
   test('disconnecting during a launch holds capacity through child exit and repeated drain', async () => {
@@ -168,14 +167,14 @@ describe('decoder-admission', () => {
     try {
       const first = await reserveDispatcher(socket, image)
       assert.ok(first)
-      const interrupted = assert.rejects(first.run(Buffer.from('in flight')))
+      const interrupted = expect(first.run(Buffer.from('in flight'))).rejects.toThrow()
       await started.promise
       first.release()
       await interrupted
-      assert.equal(await reserveDispatcher(socket, image), null)
+      assert.strictEqual(await reserveDispatcher(socket, image), null)
       const closing = server.drain()
-      assert.equal(server.drain(), closing)
-      assert.equal(await reserveDispatcher(socket, image), null)
+      assert.strictEqual(server.drain(), closing)
+      assert.strictEqual(await reserveDispatcher(socket, image), null)
       exited.resolve()
       await closing
     } finally {
@@ -200,7 +199,7 @@ describe('decoder-admission', () => {
       assert.ok(args.includes('label=bench.intake.decoder-owner=test-owner'))
       return id
     })
-    assert.equal(created, false)
+    assert.strictEqual(created, false)
     assert.deepEqual(calls[1], ['rm', '--force', id])
   })
 
@@ -213,7 +212,7 @@ describe('decoder-admission', () => {
         const offer = await reserveLocalDecoder(selected, 'decode', directory)
         assert.ok(offer)
         try {
-          assert.equal(
+          assert.strictEqual(
             await reserveLocalDecoder(selected === image ? other : image, 'decode', directory),
             null,
           )
@@ -245,15 +244,14 @@ describe('decoder-admission', () => {
     // An upload's decode holds the host's one slot.
     const upload = await reserveDispatcher(socket, image, 'decode')
     assert.ok(upload)
-    await assert.rejects(
-      withWaitingAdmission(image, 'figure', 300, decode, reserve),
+    await expect(withWaitingAdmission(image, 'figure', 300, decode, reserve)).rejects.toThrow(
       DecoderDispatcherBusyError,
     )
     assert.deepEqual(executed, [])
     // The slot frees while the tool waits, and the tool's decode runs through the owner.
     const waiting = withWaitingAdmission(image, 'figure', 5000, decode, reserve)
     setTimeout(() => upload.release(), 200)
-    assert.equal((await waiting).toString(), 'tool')
+    assert.strictEqual((await waiting).toString(), 'tool')
     assert.deepEqual(executed, ['tool'])
   })
 
@@ -264,12 +262,11 @@ describe('decoder-admission', () => {
       await delay(150)
       return { run: async (packet: Buffer) => packet, release: () => void released++ }
     }
-    await assert.rejects(
+    await expect(
       withWaitingAdmission(image, 'figure', 50, async () => void ran++, late),
-      DecoderDispatcherBusyError,
-    )
-    assert.equal(ran, 0)
-    assert.equal(released, 1)
+    ).rejects.toThrow(DecoderDispatcherBusyError)
+    assert.strictEqual(ran, 0)
+    assert.strictEqual(released, 1)
   })
 
   test('a decode whose launch fails answers 502 and records the error', async (t) => {
@@ -298,7 +295,7 @@ describe('decoder-admission', () => {
       req.end('page')
     })
 
-    assert.equal(status, 502)
+    assert.strictEqual(status, 502)
     assert.deepEqual(
       log.records.map((record) => record.event),
       ['decoder_decode_failed'],

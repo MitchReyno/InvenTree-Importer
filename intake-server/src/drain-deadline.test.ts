@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { describe, test } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, describe, test } from 'vitest'
 import { captureLogs } from '#test/support/logs.ts'
 import { exitAfterDrainDeadline } from './drain-deadline.ts'
 
@@ -21,7 +20,7 @@ describe('web drain deadline', () => {
 
   test('the deadline does not itself keep the process alive', () => {
     const timer = exitAfterDrainDeadline(60_000, () => undefined)
-    assert.equal(timer.hasRef(), false)
+    assert.strictEqual(timer.hasRef(), false)
     clearTimeout(timer)
   })
 })

@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import { randomBytes } from 'node:crypto'
 import { once } from 'node:events'
 import { connect, type Socket } from 'node:net'
@@ -358,7 +357,7 @@ describe('request-recorder-sequence', () => {
         const terminalIds = records
           .filter((record) => TERMINAL.has(String(record.event)))
           .map((record) => record.request_id)
-        assert.equal(
+        assert.strictEqual(
           new Set(terminalIds).size,
           terminalIds.length,
           'a request has two terminal records',

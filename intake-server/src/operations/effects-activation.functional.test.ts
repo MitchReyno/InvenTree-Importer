@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import {
@@ -59,7 +58,7 @@ describe('effects-activation', () => {
     })
 
   const noFence = async (fixture: Fixture) =>
-    assert.equal(
+    assert.strictEqual(
       (await fixture.db.pool.query('SELECT count(*)::int AS n FROM executor_effects_cutover'))
         .rows[0].n,
       0,
@@ -125,7 +124,7 @@ describe('effects-activation', () => {
     const capture = await fixture.seedCapture()
     const runId = await approved(fixture, await prepared(fixture, capture.batch, capture[lot].id))
     await start(fixture, runId)
-    assert.equal((await dispatch(fixture, runId)).state, 'settled_complete')
+    assert.strictEqual((await dispatch(fixture, runId)).state, 'settled_complete')
     return { capture, runId }
   }
 
@@ -145,7 +144,7 @@ describe('effects-activation', () => {
       timeout: 120000,
     },
     async () => {
-      assert.equal(EFFECTS_ACTIVATION_ENABLED, true)
+      assert.strictEqual(EFFECTS_ACTIVATION_ENABLED, true)
       const fixture = await manualFixture({ records: true })
       try {
         const { capture } = await settledRun(fixture)
@@ -205,7 +204,7 @@ describe('effects-activation', () => {
               setting: 'INTAKE_VM_AGENT_DRAIN',
             })
             for (const count of [running, queued, held_slots, held_lanes]) {
-              assert.equal(typeof count, 'number')
+              assert.strictEqual(typeof count, 'number')
             }
           } else {
             assert.deepEqual(refused, { event: 'effects_activation_refused', code: refusal })
@@ -213,7 +212,7 @@ describe('effects-activation', () => {
           assert.ok(!command.includes(fixture.root), 'no configuration path in the output')
           assert.deepEqual(await activationState(fixture), before)
         }
-        assert.equal(
+        assert.strictEqual(
           await refusalCode(
             activateEffectsDeployment(fixture.db.pool, activationInput(fixture), {
               enabled: false,
@@ -259,18 +258,18 @@ describe('effects-activation', () => {
         }
         const evidenceBefore = await gateEvidence()
         assert.ok(Object.keys(evidenceBefore.witnesses).length > 0, 'the /2 create left a witness')
-        assert.equal(evidenceBefore.claim.length, 1, 'the /2 writer bound the claim location')
+        assert.strictEqual(evidenceBefore.claim.length, 1, 'the /2 writer bound the claim location')
 
         const result = await activate(fixture)
-        assert.equal(result.outcome, 'activated')
+        assert.strictEqual(result.outcome, 'activated')
         assert.deepEqual(result.retiredRunIds, [])
         assert.deepEqual(await gateEvidence(), evidenceBefore, 'witnesses and claim location kept')
         // Beside the earlier runner's configuration, named for the /3 deployment.
-        assert.equal(
+        assert.strictEqual(
           result.stageRunnerConfigPath,
           join(fixture.root, `runner-effects-3-${result.deploymentId}.json`),
         )
-        assert.equal(
+        assert.strictEqual(
           result.verifyRunnerConfigPath,
           join(fixture.root, `runner-verify-${result.deploymentId}.json`),
         )
@@ -279,12 +278,16 @@ describe('effects-activation', () => {
             result.deploymentId,
           ])
         ).rows[0]
-        assert.equal(stage.build, STAGE_EFFECTS_BUILD)
-        assert.equal(stage.capability, STAGE_EFFECTS_CAPABILITY)
-        assert.equal(stage.target_id, earlier.target_id)
-        assert.equal(stage.context_id, earlier.context_id)
-        assert.equal(stage.origin, earlier.origin, 'the canonical spelling of the same listener')
-        assert.equal(stage.continuity, earlier.continuity)
+        assert.strictEqual(stage.build, STAGE_EFFECTS_BUILD)
+        assert.strictEqual(stage.capability, STAGE_EFFECTS_CAPABILITY)
+        assert.strictEqual(stage.target_id, earlier.target_id)
+        assert.strictEqual(stage.context_id, earlier.context_id)
+        assert.strictEqual(
+          stage.origin,
+          earlier.origin,
+          'the canonical spelling of the same listener',
+        )
+        assert.strictEqual(stage.continuity, earlier.continuity)
         const cutover = (
           await fixture.db.pool.query(
             `SELECT c.*,s.switched_at FROM executor_effects_cutover c
@@ -292,12 +295,12 @@ describe('effects-activation', () => {
             [earlier.target_id],
           )
         ).rows[0]
-        assert.equal(cutover?.deployment_id, result.deploymentId, 'fenced and switched')
-        assert.equal(cutover.id, result.cutoverId)
-        assert.equal(cutover.actor_id, fixture.identity.actor)
+        assert.strictEqual(cutover?.deployment_id, result.deploymentId, 'fenced and switched')
+        assert.strictEqual(cutover.id, result.cutoverId)
+        assert.strictEqual(cutover.actor_id, fixture.identity.actor)
 
         // The activation is replaced in place: the same gate directory, witnesses and claim location.
-        assert.equal(
+        assert.strictEqual(
           await readFile(join(fixture.gateRoot, 'activation.json'), 'utf8'),
           canonical({
             enabled: true,
@@ -312,21 +315,21 @@ describe('effects-activation', () => {
           }),
         )
         assert.deepEqual((await readdir(fixture.gateRoot)).sort(), ['activation.json', 'witnesses'])
-        assert.equal(
+        assert.strictEqual(
           (await new ExternalGate(fixture.gateRoot).activation()).deploymentId,
           stage.id,
           'a private activation the writer accepts',
         )
 
-        assert.equal(await readFile(fixture.runnerConfigPath, 'utf8'), runnerBytes)
+        assert.strictEqual(await readFile(fixture.runnerConfigPath, 'utf8'), runnerBytes)
         const verifyConfig = await readRunnerConfig(result.verifyRunnerConfigPath)
-        assert.equal(
+        assert.strictEqual(
           canonical(verifyConfig),
           canonical({ ...fixture.runnerConfig, verifyOnly: true }),
         )
         await requireVerifyOnlySwitched(fixture.runner.pool, verifyConfig)
         const stageConfig = await readRunnerConfig(result.stageRunnerConfigPath)
-        assert.equal(
+        assert.strictEqual(
           canonical(stageConfig),
           canonical({
             ...fixture.runnerConfig,
@@ -349,18 +352,18 @@ describe('effects-activation', () => {
         // The earlier /2 run keeps its verification through the verify-only runner.
         const settled = await run(fixture, runId)
         const stock = settled.supported_effects!.find((effect) => effect.kind === 'create_stock')!
-        assert.equal(stock.recovery_action, 'verify_effect')
+        assert.strictEqual(stock.recovery_action, 'verify_effect')
         const selected = await recover(fixture, runId, { assessment_keys: [stock.operation_key] })
-        assert.equal(selected.status, 200, JSON.stringify(selected.value))
+        assert.strictEqual(selected.status, 200, JSON.stringify(selected.value))
         const writes = (await fixture.fake.records()).filter((r) => r.method !== 'GET').length
         await dispatch(fixture, runId, verifyConfig)
         const verified = await run(fixture, runId)
-        assert.equal(
+        assert.strictEqual(
           verified.supported_effects!.find((effect) => effect.kind === 'create_stock')!
             .verification,
           'matches',
         )
-        assert.equal(
+        assert.strictEqual(
           (await fixture.fake.records()).filter((r) => r.method !== 'GET').length,
           writes,
           'verification sends only reads',
@@ -371,7 +374,7 @@ describe('effects-activation', () => {
         fixture.config.deploymentId = stage.id
         try {
           const preview = await prepared(fixture, capture.batch, capture.b.id)
-          assert.equal(preview.capability, STAGE_EFFECTS_CAPABILITY)
+          assert.strictEqual(preview.capability, STAGE_EFFECTS_CAPABILITY)
         } finally {
           fixture.config.deploymentId = earlierDeploymentId
         }
@@ -391,7 +394,7 @@ describe('effects-activation', () => {
         const before = await activationState(fixture)
         const port = Number(new URL(fixture.runnerConfig.profile.origin).port)
         const elsewhere = `http://127.0.0.1:${port === 65535 ? port - 1 : port + 1}`
-        assert.equal(
+        assert.strictEqual(
           await refusalCode(activate(fixture, { origin: elsewhere })),
           'cutover_inventory_mismatch',
         )
@@ -416,8 +419,8 @@ describe('effects-activation', () => {
         const earlierOrigin = fixture.runnerConfig.profile.origin
         assert.match(earlierOrigin, /^http:\/\/\[::1\]:/)
         const before = await activationState(fixture)
-        assert.equal(await refusalCode(activate(fixture)), 'effects_inventory_unconfirmed')
-        assert.equal(
+        assert.strictEqual(await refusalCode(activate(fixture)), 'effects_inventory_unconfirmed')
+        assert.strictEqual(
           await refusalCode(
             activate(fixture, { confirmInventory: earlierOrigin.replace('[::1]', 'localhost') }),
           ),
@@ -426,13 +429,13 @@ describe('effects-activation', () => {
         )
         assert.deepEqual(await activationState(fixture), before)
         const result = await activate(fixture, { confirmInventory: earlierOrigin })
-        assert.equal(result.outcome, 'activated')
+        assert.strictEqual(result.outcome, 'activated')
         const stage = (
           await fixture.db.pool.query('SELECT origin FROM executor_deployment WHERE id=$1', [
             result.deploymentId,
           ])
         ).rows[0]
-        assert.equal(stage.origin, earlierOrigin.replace('[::1]', '127.0.0.1'))
+        assert.strictEqual(stage.origin, earlierOrigin.replace('[::1]', '127.0.0.1'))
       } finally {
         await fixture.dispose()
       }
@@ -477,7 +480,7 @@ describe('effects-activation', () => {
           mode: 0o600,
         })
         const copiedBefore = await gateFiles(copied)
-        assert.equal(
+        assert.strictEqual(
           await refusalCode(activate(fixture, { runnerConfigPath: elsewhere })),
           'effects_gate_volume_mismatch',
         )
@@ -489,7 +492,7 @@ describe('effects-activation', () => {
         try {
           await copyGate(real, fixture.gateRoot, false)
           const otherBefore = await gateFiles(fixture.gateRoot)
-          assert.equal(await refusalCode(activate(fixture)), 'effects_gate_volume_mismatch')
+          assert.strictEqual(await refusalCode(activate(fixture)), 'effects_gate_volume_mismatch')
           assert.deepEqual(await gateFiles(fixture.gateRoot), otherBefore, 'the other volume too')
         } finally {
           await rename(fixture.gateRoot, join(fixture.root, 'other-volume'))
@@ -535,8 +538,12 @@ describe('effects-activation', () => {
           [[runId, 'queued']],
         )
         const fenced = await activationState(fixture)
-        assert.equal(fenced.cutovers.length, 1, 'the fence stays, so no earlier approval races it')
-        assert.equal(fenced.deployments.length, before.deployments.length + 1)
+        assert.strictEqual(
+          fenced.cutovers.length,
+          1,
+          'the fence stays, so no earlier approval races it',
+        )
+        assert.strictEqual(fenced.deployments.length, before.deployments.length + 1)
         assert.deepEqual(
           atFence,
           {
@@ -556,11 +563,11 @@ describe('effects-activation', () => {
         )
 
         await start(fixture, runId)
-        assert.equal((await dispatch(fixture, runId)).state, 'settled_complete')
+        assert.strictEqual((await dispatch(fixture, runId)).state, 'settled_complete')
         const result = await activate(fixture)
-        assert.equal(result.outcome, 'activated')
-        assert.equal(result.cutoverId, fenced.cutovers[0].id)
-        assert.equal(result.deploymentId, fenced.cutovers[0].deployment_id)
+        assert.strictEqual(result.outcome, 'activated')
+        assert.strictEqual(result.cutoverId, fenced.cutovers[0].id)
+        assert.strictEqual(result.deploymentId, fenced.cutovers[0].deployment_id)
       } finally {
         await fixture.dispose()
       }
@@ -577,7 +584,7 @@ describe('effects-activation', () => {
         const before = await activationState(fixture)
         // The writer would read a file in witnesses/ as a corrupt witness and refuse to apply.
         for (const configDir of [fixture.gateRoot, join(fixture.gateRoot, 'witnesses')]) {
-          assert.equal(
+          assert.strictEqual(
             await refusalCode(activate(fixture, { configDir })),
             'effects_runner_configuration_directory_refused',
           )
@@ -592,7 +599,7 @@ describe('effects-activation', () => {
         })
         for (const configDir of [other, join(other, 'witnesses'), join(fixture.root, 'missing')]) {
           const otherBefore = await otherGate()
-          assert.equal(
+          assert.strictEqual(
             await refusalCode(activate(fixture, { configDir })),
             'effects_runner_configuration_directory_refused',
           )
@@ -601,7 +608,7 @@ describe('effects-activation', () => {
         // A symlinked alias of the gate is the gate.
         const alias = join(fixture.root, 'gate-alias')
         await symlink(fixture.gateRoot, alias)
-        assert.equal(
+        assert.strictEqual(
           await refusalCode(activate(fixture, { configDir: alias })),
           'effects_runner_configuration_directory_refused',
         )
@@ -625,7 +632,7 @@ describe('effects-activation', () => {
         await settledRun(fixture)
         await mkdir(configDir, { mode: 0o500 })
         const before = await activationState(fixture)
-        assert.equal(
+        assert.strictEqual(
           await refusalCode(activate(fixture, { configDir })),
           'effects_runner_configuration_unwritable',
         )
@@ -649,25 +656,25 @@ describe('effects-activation', () => {
         const capture = await fixture.seedCapture()
         await approved(fixture, await prepared(fixture, capture.batch, capture.a.id))
         await bind(fixture)
-        assert.equal(await refusalCode(activate(fixture)), 'cutover_blocked')
+        assert.strictEqual(await refusalCode(activate(fixture)), 'cutover_blocked')
         const fenced = await activationState(fixture)
         const stageId = fenced.cutovers[0].deployment_id as string
         const verifyPath = join(fixture.root, `runner-verify-${stageId}.json`)
 
         // The right bytes, but a mode the runner refuses to read.
         await chmod(verifyPath, 0o644)
-        assert.equal(
+        assert.strictEqual(
           await refusalCode(activate(fixture)),
           'private_manual_runner_configuration_required',
         )
         // Moved away, leaving a symlink to where it was.
         await unlink(verifyPath)
         await symlink(join(fixture.root, 'moved-away.json'), verifyPath)
-        assert.equal(
+        assert.strictEqual(
           await refusalCode(activate(fixture)),
           'private_manual_runner_configuration_required',
         )
-        assert.equal((await activationState(fixture)).switches.length, 0, 'no switch')
+        assert.strictEqual((await activationState(fixture)).switches.length, 0, 'no switch')
       } finally {
         await fixture.dispose()
       }
@@ -682,11 +689,11 @@ describe('effects-activation', () => {
       try {
         // The earlier writer has never applied, so nothing has bound its gate.
         const before = await activationState(fixture)
-        assert.equal(before.claims.length, 0)
-        assert.equal(await refusalCode(activate(fixture)), 'claim_location_unbound')
+        assert.strictEqual(before.claims.length, 0)
+        assert.strictEqual(await refusalCode(activate(fixture)), 'claim_location_unbound')
         assert.deepEqual(await activationState(fixture), before)
         await bind(fixture)
-        assert.equal((await activate(fixture)).outcome, 'activated')
+        assert.strictEqual((await activate(fixture)).outcome, 'activated')
       } finally {
         await fixture.dispose()
       }
@@ -707,7 +714,7 @@ describe('effects-activation', () => {
           mode: 0o600,
         })
         const before = await activationState(fixture)
-        assert.equal(
+        assert.strictEqual(
           await refusalCode(activate(fixture, { runnerConfigPath: config })),
           'effects_gate_volume_mismatch',
         )
@@ -730,7 +737,7 @@ describe('effects-activation', () => {
         // From a newer snapshot of the database: a private, well-named witness of an unknown intent.
         const foreign = join(witnesses, `${randomUUID()}.json`)
         await writeFile(foreign, '{}', { mode: 0o600 })
-        assert.equal(await refusalCode(activate(fixture)), 'effects_gate_volume_mismatch')
+        assert.strictEqual(await refusalCode(activate(fixture)), 'effects_gate_volume_mismatch')
         await noFence(fixture)
         await unlink(foreign)
         assert.deepEqual(await activationState(fixture), before)
@@ -758,11 +765,11 @@ describe('effects-activation', () => {
             )
           }),
         )
-        assert.equal(code, 'claim_location_changed')
+        assert.strictEqual(code, 'claim_location_changed')
         const state = await activationState(fixture)
-        assert.equal(state.cutovers.length, 1, 'the fence stays')
-        assert.equal(state.switches.length, 0, 'no switch')
-        assert.equal(state.retirements.length, 0, 'no retirement')
+        assert.strictEqual(state.cutovers.length, 1, 'the fence stays')
+        assert.strictEqual(state.switches.length, 0, 'no switch')
+        assert.strictEqual(state.retirements.length, 0, 'no retirement')
       } finally {
         await fixture.dispose()
       }
@@ -786,12 +793,12 @@ describe('effects-activation', () => {
             await rename(`${path}.next`, path)
           }),
         )
-        assert.equal(code, 'effects_gate_activation_changed')
-        assert.equal(await readFile(path, 'utf8'), disabled, 'the disable stands')
+        assert.strictEqual(code, 'effects_gate_activation_changed')
+        assert.strictEqual(await readFile(path, 'utf8'), disabled, 'the disable stands')
         const state = await activationState(fixture)
         assert.deepEqual(state.gate, ['activation.json', 'witnesses'], 'nothing left aside')
-        assert.equal(Object.keys(state.configs).length, 2, 'written before the fence')
-        assert.equal(state.switches.length, 1, 'the recorded switch is forward-only')
+        assert.strictEqual(Object.keys(state.configs).length, 2, 'written before the fence')
+        assert.strictEqual(state.switches.length, 1, 'the recorded switch is forward-only')
       } finally {
         await fixture.dispose()
       }
@@ -810,20 +817,23 @@ describe('effects-activation', () => {
         const interrupt = async () => {
           throw new Error('interrupted')
         }
-        assert.equal(await refusalCode(activate(fixture, {}, undefined, interrupt)), 'interrupted')
+        assert.strictEqual(
+          await refusalCode(activate(fixture, {}, undefined, interrupt)),
+          'interrupted',
+        )
         assert.ok(
           !(await readdir(fixture.gateRoot)).includes('activation.json'),
           'stopped with the predecessor aside',
         )
         const result = await activate(fixture)
-        assert.equal(result.outcome, 'activated')
-        assert.equal(
+        assert.strictEqual(result.outcome, 'activated')
+        assert.strictEqual(
           JSON.parse(await readFile(path, 'utf8')).deploymentId,
           result.deploymentId,
           'the rerun published the /3 activation',
         )
         assert.deepEqual((await readdir(fixture.gateRoot)).sort(), ['activation.json', 'witnesses'])
-        assert.notEqual(await readFile(path, 'utf8'), earlierBytes)
+        assert.notStrictEqual(await readFile(path, 'utf8'), earlierBytes)
       } finally {
         await fixture.dispose()
       }
@@ -841,8 +851,8 @@ describe('effects-activation', () => {
         )
         // The operator disables apply while the gate has no activation.
         await writeFile(path, disabledBytes, { mode: 0o600 })
-        assert.equal(await refusalCode(activate(disabled)), 'effects_gate_activation_changed')
-        assert.equal(await readFile(path, 'utf8'), disabledBytes, 'the disable stands')
+        assert.strictEqual(await refusalCode(activate(disabled)), 'effects_gate_activation_changed')
+        assert.strictEqual(await readFile(path, 'utf8'), disabledBytes, 'the disable stands')
       } finally {
         await disabled.dispose()
       }
@@ -884,9 +894,9 @@ describe('effects-activation', () => {
             await symlink(other, link)
           }),
         )
-        assert.equal(code, 'effects_gate_volume_mismatch')
-        assert.equal(await readFile(join(fixture.gateRoot, 'activation.json'), 'utf8'), bound)
-        assert.equal(await readFile(join(other, 'gate', 'activation.json'), 'utf8'), bound)
+        assert.strictEqual(code, 'effects_gate_volume_mismatch')
+        assert.strictEqual(await readFile(join(fixture.gateRoot, 'activation.json'), 'utf8'), bound)
+        assert.strictEqual(await readFile(join(other, 'gate', 'activation.json'), 'utf8'), bound)
       } finally {
         await fixture.dispose()
       }
@@ -906,8 +916,8 @@ describe('effects-activation', () => {
         const result = await activate(fixture, {}, async () => {
           overlapping = await refusalCode(activate(fixture))
         })
-        assert.equal(overlapping, 'effects_activation_in_progress')
-        assert.equal(result.outcome, 'activated')
+        assert.strictEqual(overlapping, 'effects_activation_in_progress')
+        assert.strictEqual(result.outcome, 'activated')
         assert.deepEqual((await readdir(fixture.gateRoot)).sort(), ['activation.json', 'witnesses'])
       } finally {
         await fixture.dispose()
@@ -934,7 +944,7 @@ describe('effects-activation', () => {
           calls.push(['link', from, to])
           throw Object.assign(new Error('restore_fault'), { code: 'EIO' })
         }
-        assert.equal(
+        assert.strictEqual(
           await refusalCode(
             activate(fixture, {}, undefined, undefined, { publish, link: restore }),
           ),
@@ -954,10 +964,10 @@ describe('effects-activation', () => {
         const names = await readdir(fixture.gateRoot)
         assert.ok(!names.includes('activation.json'), 'nothing was linked')
         const asides = names.filter((name) => name.endsWith('.previous'))
-        assert.equal(asides.length, 1, 'the predecessor is kept aside')
-        assert.equal(await readFile(join(fixture.gateRoot, asides[0]), 'utf8'), earlierBytes)
+        assert.strictEqual(asides.length, 1, 'the predecessor is kept aside')
+        assert.strictEqual(await readFile(join(fixture.gateRoot, asides[0]), 'utf8'), earlierBytes)
         const result = await activate(fixture)
-        assert.equal(result.outcome, 'activated')
+        assert.strictEqual(result.outcome, 'activated')
         assert.deepEqual((await readdir(fixture.gateRoot)).sort(), ['activation.json', 'witnesses'])
       } finally {
         await fixture.dispose()
@@ -985,7 +995,7 @@ describe('effects-activation', () => {
           { mode: 0o600 },
         )
         const before = await activationState(fixture)
-        assert.equal(
+        assert.strictEqual(
           await refusalCode(activate(fixture, { runnerConfigPath: config })),
           'effects_runner_database_mismatch',
         )
@@ -1014,7 +1024,7 @@ describe('effects-activation', () => {
         const restoredBefore = await restored.db.pool.query(
           'SELECT * FROM executor_effects_cutover',
         )
-        assert.equal(
+        assert.strictEqual(
           await refusalCode(
             activateEffectsDeployment(restored.db.pool, activationInput(fixture), {
               enabled: true,
@@ -1055,7 +1065,7 @@ describe('effects-activation', () => {
           { mode: 0o600 },
         )
         const before = await activationState(fixture)
-        assert.equal(
+        assert.strictEqual(
           await refusalCode(activate(fixture, { runnerConfigPath: config })),
           'effects_runner_database_mismatch',
         )
@@ -1076,7 +1086,7 @@ describe('effects-activation', () => {
         await settledRun(fixture)
         const witnesses = join(fixture.gateRoot, 'witnesses')
         const noFence = async () =>
-          assert.equal(
+          assert.strictEqual(
             (await fixture.db.pool.query('SELECT count(*)::int AS n FROM executor_effects_cutover'))
               .rows[0].n,
             0,
@@ -1084,13 +1094,13 @@ describe('effects-activation', () => {
 
         await rename(witnesses, join(fixture.root, 'witnesses-real'))
         await symlink(join(fixture.root, 'witnesses-real'), witnesses)
-        assert.equal(await refusalCode(activate(fixture)), 'effects_gate_volume_mismatch')
+        assert.strictEqual(await refusalCode(activate(fixture)), 'effects_gate_volume_mismatch')
         await noFence()
         await unlink(witnesses)
         await rename(join(fixture.root, 'witnesses-real'), witnesses)
 
         await chmod(witnesses, 0o755)
-        assert.equal(await refusalCode(activate(fixture)), 'effects_gate_volume_mismatch')
+        assert.strictEqual(await refusalCode(activate(fixture)), 'effects_gate_volume_mismatch')
         await noFence()
         await chmod(witnesses, 0o700)
       } finally {
@@ -1102,8 +1112,8 @@ describe('effects-activation', () => {
       try {
         await bind(fresh)
         await rmdir(join(fresh.gateRoot, 'witnesses'))
-        assert.equal(await refusalCode(activate(fresh)), 'effects_gate_volume_mismatch')
-        assert.equal(
+        assert.strictEqual(await refusalCode(activate(fresh)), 'effects_gate_volume_mismatch')
+        assert.strictEqual(
           (await fresh.db.pool.query('SELECT count(*)::int AS n FROM executor_effects_cutover'))
             .rows[0].n,
           0,
@@ -1133,11 +1143,11 @@ describe('effects-activation', () => {
             )
           }),
         )
-        assert.equal(code, 'claim_location_witnesses_refused')
+        assert.strictEqual(code, 'claim_location_witnesses_refused')
         const state = await activationState(fixture)
-        assert.equal(state.cutovers.length, 1, 'the fence stays')
-        assert.equal(state.switches.length, 0, 'no switch')
-        assert.equal(state.retirements.length, 0, 'no retirement')
+        assert.strictEqual(state.cutovers.length, 1, 'the fence stays')
+        assert.strictEqual(state.switches.length, 0, 'no switch')
+        assert.strictEqual(state.retirements.length, 0, 'no retirement')
       } finally {
         await fixture.dispose()
       }
@@ -1169,14 +1179,14 @@ describe('effects-activation', () => {
         const target = 16384 - 10
         let padding = 1000
         padding += target - (await write(padding))
-        assert.equal(await write(padding), target)
+        assert.strictEqual(await write(padding), target)
         assert.ok(
           Buffer.byteLength(
             JSON.stringify({ ...(await readRunnerConfig(config)), verifyOnly: true }),
           ) > 16384,
         )
         const before = await activationState(fixture)
-        assert.equal(
+        assert.strictEqual(
           await refusalCode(activate(fixture, { runnerConfigPath: config })),
           'effects_runner_configuration_invalid',
         )
@@ -1207,7 +1217,7 @@ describe('effects-activation', () => {
           await writeFile(config, JSON.stringify({ ...fixture.runnerConfig, ...swap }), {
             mode: 0o600,
           })
-          assert.equal(
+          assert.strictEqual(
             await refusalCode(activate(fixture, { runnerConfigPath: config })),
             'effects_runner_role_mismatch',
             name,
@@ -1234,7 +1244,7 @@ describe('effects-activation', () => {
         await settledRun(fixture)
         await chmod(witnesses, 0o500)
         const before = await activationState(fixture)
-        assert.equal(await refusalCode(activate(fixture)), 'effects_gate_not_writable')
+        assert.strictEqual(await refusalCode(activate(fixture)), 'effects_gate_not_writable')
         assert.deepEqual(await activationState(fixture), before)
         await noFence(fixture)
       } finally {
@@ -1313,7 +1323,7 @@ describe('effects-activation', () => {
           `REVOKE INSERT ON executor_attachment_effect FROM ${fixture.apply.name}`,
         )
         const before = await activationState(fixture)
-        assert.equal(await refusalCode(activate(fixture)), 'effects_runner_role_mismatch')
+        assert.strictEqual(await refusalCode(activate(fixture)), 'effects_runner_role_mismatch')
         assert.deepEqual(await activationState(fixture), before)
         await noFence(fixture)
       } finally {
@@ -1339,7 +1349,7 @@ describe('effects-activation', () => {
               mode: 0o600,
             },
           )
-          assert.equal(
+          assert.strictEqual(
             await refusalCode(activate(fixture, { runnerConfigPath: config })),
             'effects_runner_role_refused',
             field,
@@ -1382,7 +1392,7 @@ describe('effects-activation', () => {
           { mode: 0o600 },
         )
         const before = await activationState(fixture)
-        assert.equal(
+        assert.strictEqual(
           await refusalCode(activate(fixture, { runnerConfigPath: config })),
           'effects_runner_role_mismatch',
         )
@@ -1423,7 +1433,7 @@ describe('effects-activation', () => {
           { mode: 0o600 },
         )
         const before = await activationState(fixture)
-        assert.equal(
+        assert.strictEqual(
           await refusalCode(activate(fixture, { runnerConfigPath: config })),
           'effects_runner_role_mismatch',
         )

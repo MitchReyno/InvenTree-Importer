@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { mkdtemp, realpath, rm } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -139,14 +138,14 @@ describe('session-photo-view-crops', () => {
         version_id: photo.version,
         region: { x: 40, y: 30, width: 200, height: 120, source_width: 1200, source_height: 800 },
       })
-      assert.equal(fetched.images?.length, 1, JSON.stringify(fetched.result))
+      assert.strictEqual(fetched.images?.length, 1, JSON.stringify(fetched.result))
       const delivered = Buffer.from(fetched.images![0].base64, 'base64')
       const regionCrop = await crop(
         fixture,
         cropPath(batchId, session.job, session.attempt, await viewSeq(fixture, session.attempt)),
       )
-      assert.equal(regionCrop.status, 200)
-      assert.equal(regionCrop.type, 'image/png')
+      assert.strictEqual(regionCrop.status, 200)
+      assert.strictEqual(regionCrop.type, 'image/png')
       // A small region is sent at its own size, as lossless PNG: the recut matches pixel for pixel.
       const [sent, recut] = [await raw(delivered), await raw(regionCrop.bytes)]
       assert.deepEqual([recut.info.width, recut.info.height], [200, 120])
@@ -156,7 +155,7 @@ describe('session-photo-view-crops', () => {
         cropPath(batchId, session.job, session.attempt, await viewSeq(fixture, session.attempt)),
         { 'if-none-match': regionCrop.etag! },
       )
-      assert.equal(unchanged.status, 304)
+      assert.strictEqual(unchanged.status, 304)
 
       // The lead session's overview is bounded to 768 px; its recut is bounded the same way.
       const lead = await leadSession(fixture, capture)
@@ -172,12 +171,12 @@ describe('session-photo-view-crops', () => {
         evidence_id: photo.evidence,
         version_id: photo.version,
       })
-      assert.equal(overview.images?.length, 1, JSON.stringify(overview.result))
+      assert.strictEqual(overview.images?.length, 1, JSON.stringify(overview.result))
       const page = await crop(
         fixture,
         cropPath(batchId, lead.job, lead.attempt, await viewSeq(fixture, lead.attempt)),
       )
-      assert.equal(page.status, 200)
+      assert.strictEqual(page.status, 200)
       const [shown, rebuilt] = [
         await raw(Buffer.from(overview.images![0].base64, 'base64')),
         await raw(page.bytes),
@@ -218,14 +217,14 @@ describe('session-photo-view-crops', () => {
         },
       })
       await transaction(fixture.runner.pool, async (client) => {
-        assert.equal(
+        assert.strictEqual(
           await appendSessionOutbox(client, session.attempt, {
             kind: 'photo_view',
             payload: view(0),
           }),
           1n,
         )
-        assert.equal(
+        assert.strictEqual(
           await appendSessionOutbox(client, retry.attempt, {
             kind: 'photo_view',
             payload: view(200),
@@ -238,7 +237,7 @@ describe('session-photo-view-crops', () => {
         [retry.attempt, 200],
       ] as const) {
         const response = await crop(fixture, cropPath(batchId, session.job, attemptId, '1'))
-        assert.equal(response.status, 200)
+        assert.strictEqual(response.status, 200)
         const expected = await raw(
           await sharp(photo.preview)
             .extract({ left: x, top: 0, width: 50, height: 40 })
@@ -272,7 +271,7 @@ describe('session-photo-view-crops', () => {
       )
       const path = cropPath(batchId, session.job, session.attempt, '1')
       const whole = await crop(fixture, path)
-      assert.equal(whole.status, 200)
+      assert.strictEqual(whole.status, 200)
       assert.deepEqual(
         [(await raw(whole.bytes)).info.width, (await raw(whole.bytes)).info.height],
         [200, 150],
@@ -283,13 +282,13 @@ describe('session-photo-view-crops', () => {
         cropPath(batchId, session.job, neighbour.attempt, '1'),
         cropPath(batchId, session.job, session.attempt, '2'),
       ]) {
-        assert.equal((await crop(fixture, outside)).status, 404, outside)
+        assert.strictEqual((await crop(fixture, outside)).status, 404, outside)
       }
       // A sequence beyond a signed 64-bit integer is refused before it reaches PostgreSQL.
       const overflow = cropPath(batchId, session.job, session.attempt, '9223372036854775808')
-      assert.equal((await crop(fixture, overflow)).status, 400)
+      assert.strictEqual((await crop(fixture, overflow)).status, 400)
       // Another account's binding finds nothing either.
-      await assert.rejects(
+      await expect(
         mediaContent(
           fixture.api.pool,
           { ...fixture.config, actorId: randomUUID() },
@@ -299,13 +298,12 @@ describe('session-photo-view-crops', () => {
           { jobId: session.job, attemptId: session.attempt, seq: '1' },
           join(setup.root, 'crops'),
         ),
-        { statusCode: 404 },
-      )
+      ).rejects.toMatchObject({ statusCode: 404 })
       await mediaEditor(fixture.api.pool, fixture.config, batchId).applied({
         kind: 'remove',
         evidence_ids: [photo.evidence],
       })
-      assert.equal((await crop(fixture, path)).status, 404)
+      assert.strictEqual((await crop(fixture, path)).status, 404)
     })
   })
 })

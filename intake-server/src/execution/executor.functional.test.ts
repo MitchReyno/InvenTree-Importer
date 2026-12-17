@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { readFile, writeFile, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -49,10 +48,10 @@ describe('executor', () => {
           { pk: '7101', part: '29', location: '43', quantity: '1.000001', barcode: BARCODE },
         ])
         await f.restartFake()
-        assert.equal((await f.fake.records()).length, 3)
-        assert.equal((await f.fake.stocks())[0].pk, '7101')
-        assert.equal((await f.apply(run.runId)).state, 'settled_complete')
-        assert.equal((await f.fake.records()).length, 3)
+        assert.strictEqual((await f.fake.records()).length, 3)
+        assert.strictEqual((await f.fake.stocks())[0].pk, '7101')
+        assert.strictEqual((await f.apply(run.runId)).state, 'settled_complete')
+        assert.strictEqual((await f.fake.records()).length, 3)
         // A second distinct contribution is allowed, not an accidental repeat of round A.
         const contributionKey = randomUUID()
         const secondPlan = {
@@ -77,21 +76,22 @@ describe('executor', () => {
           sourceAlias,
           f.plan.originalSourceKey,
         ])
-        await assert.rejects(
+        await expect(
           f.reserve(f.reservation({ ...f.plan, sourceId: sourceAlias })),
-          /original_contribution_already_approved/,
-        )
+        ).rejects.toThrow(/original_contribution_already_approved/)
         assert.deepEqual(
           (await f.fake.stocks()).map((row) => row.pk),
           ['7102'],
         )
-        assert.equal((await f.fake.records()).filter((row) => row.method === 'POST').length, 2)
-        await assert.rejects(
+        assert.strictEqual(
+          (await f.fake.records()).filter((row) => row.method === 'POST').length,
+          2,
+        )
+        await expect(
           transaction(f.db.pool, (client) =>
             selectRecovery(client, run.runId, f.plan.operations[0].operationKey, f.authority.actor),
           ),
-          /create_not_recoverable/,
-        )
+        ).rejects.toThrow(/create_not_recoverable/)
         const newOriginal = randomUUID(),
           newSource = randomUUID()
         await f.db.pool.query('INSERT INTO executor_source VALUES ($1,$2,$3)', [
@@ -110,8 +110,7 @@ describe('executor', () => {
             },
           ],
         }
-        await assert.rejects(
-          f.reserve(f.reservation(relabeled)),
+        await expect(f.reserve(f.reservation(relabeled))).rejects.toThrow(
           /original_contribution_already_approved/,
         )
       } finally {
@@ -131,16 +130,18 @@ describe('executor', () => {
         runId: randomUUID(),
         commandId: randomUUID(),
       })
-      assert.equal(replay.runId, run.runId)
-      await assert.rejects(
+      assert.strictEqual(replay.runId, run.runId)
+      await expect(
         f.reserve({
           ...input,
           ...encodePlan({ ...f.plan, operations: [{ ...f.plan.operations[0], quantity: '2' }] }),
         }),
-        /approval_payload_conflict/,
-      )
+      ).rejects.toThrow(/approval_payload_conflict/)
       for (const table of ['executor_approval', 'executor_run', 'executor_operation', 'command'])
-        assert.equal((await f.db.pool.query(`SELECT count(*) FROM ${table}`)).rows[0].count, '1')
+        assert.strictEqual(
+          (await f.db.pool.query(`SELECT count(*) FROM ${table}`)).rows[0].count,
+          '1',
+        )
       for (const table of [
         'executor_approval',
         'executor_run',
@@ -148,42 +149,37 @@ describe('executor', () => {
         'executor_source',
         'executor_deployment',
       ])
-        await assert.rejects(f.db.pool.query(`DELETE FROM ${table}`), /immutable_authority/)
-      await assert.rejects(
+        await expect(f.db.pool.query(`DELETE FROM ${table}`)).rejects.toThrow(/immutable_authority/)
+      await expect(
         f.db.pool.query('UPDATE executor_operation SET contribution_key=$1', [randomUUID()]),
-        /immutable_authority/,
-      )
-      await assert.rejects(
+      ).rejects.toThrow(/immutable_authority/)
+      await expect(
         f.db.pool.query('UPDATE executor_guard SET original_key=original_key'),
-        /immutable_authority/,
-      )
+      ).rejects.toThrow(/immutable_authority/)
       await transaction(f.db.pool, (client) => retainOriginalSource(client, f.plan))
-      await assert.rejects(
+      await expect(
         transaction(f.db.pool, (client) =>
           retainOriginalSource(client, { ...f.plan, originalSourceKey: randomUUID() }),
         ),
-        /original_source_binding_conflict/,
-      )
+      ).rejects.toThrow(/original_source_binding_conflict/)
       const other = randomUUID()
-      await assert.rejects(
+      await expect(
         f.db.pool.query(
           'INSERT INTO executor_intent(id,run_id,operation_key,attempt,kind,request_bytes,request_digest) VALUES ($1,$2,$3,1,$4,$5,$6)',
           [randomUUID(), run.runId, other, 'create_stock', Buffer.from('{}'), Buffer.alloc(32)],
         ),
-        /foreign key/,
-      )
-      await assert.rejects(
+      ).rejects.toThrow(/foreign key/)
+      await expect(
         transaction(f.db.pool, async (client) => {
           await cancelRun(client, run.runId, f.authority.actor)
           throw new Error('rollback_control')
         }),
-        /rollback_control/,
-      )
-      assert.equal(
+      ).rejects.toThrow(/rollback_control/)
+      assert.strictEqual(
         (await f.db.pool.query('SELECT count(*) FROM executor_cancel')).rows[0].count,
         '0',
       )
-      assert.equal((await f.fake.records()).length, 0)
+      assert.strictEqual((await f.fake.records()).length, 0)
     } finally {
       await f.dispose()
     }
@@ -195,20 +191,19 @@ describe('executor', () => {
       const run = await f.reserve()
       await f.fake.fault('drop_response')
       const result = await f.apply(run.runId)
-      assert.equal(result.state, 'recovery_required')
+      assert.strictEqual(result.state, 'recovery_required')
       assert.deepEqual(result.confirmedStockIds, [])
       assert.deepEqual(
         (await f.fake.stocks()).map((row) => row.pk),
         ['7101'],
       )
       await f.fake.fault('none')
-      assert.equal((await f.apply(run.runId)).state, 'recovery_required')
-      await assert.rejects(
+      assert.strictEqual((await f.apply(run.runId)).state, 'recovery_required')
+      await expect(
         transaction(f.db.pool, (client) =>
           selectRecovery(client, run.runId, f.plan.operations[0].operationKey, f.authority.actor),
         ),
-        /create_not_recoverable/,
-      )
+      ).rejects.toThrow(/create_not_recoverable/)
       const next = {
         ...f.plan,
         operations: [
@@ -219,9 +214,9 @@ describe('executor', () => {
         next.originalSourceKey,
         next.operations[0].contributionKey,
       )
-      await assert.rejects(f.reserve(f.reservation(next)), /source_reserved/)
-      assert.equal((await f.fake.records()).filter((row) => row.method === 'POST').length, 1)
-      assert.equal(
+      await expect(f.reserve(f.reservation(next))).rejects.toThrow(/source_reserved/)
+      assert.strictEqual((await f.fake.records()).filter((row) => row.method === 'POST').length, 1)
+      assert.strictEqual(
         (
           await f.db.pool.query(
             "SELECT outcome FROM executor_result r JOIN executor_intent i ON i.id=r.intent_id WHERE i.kind='create_stock'",
@@ -242,16 +237,18 @@ describe('executor', () => {
         if (phase === 'before_authorize' && kind === 'create_stock')
           await transaction(f.db.pool, (client) => cancelRun(client, run.runId, f.authority.actor))
       })
-      assert.equal(result.state, 'settled_incomplete')
-      assert.equal((await f.fake.records()).filter((row) => row.method === 'POST').length, 0)
-      await assert.rejects(f.reserve(f.reservation()), /original_contribution_already_approved/)
+      assert.strictEqual(result.state, 'settled_incomplete')
+      assert.strictEqual((await f.fake.records()).filter((row) => row.method === 'POST').length, 0)
+      await expect(f.reserve(f.reservation())).rejects.toThrow(
+        /original_contribution_already_approved/,
+      )
       const recovery = await transaction(f.db.pool, (client) =>
         selectRecovery(client, run.runId, f.plan.operations[0].operationKey, f.authority.actor),
       )
       assert.deepEqual((await f.apply(run.runId, undefined, [recovery])).confirmedStockIds, [
         '7101',
       ])
-      assert.equal((await f.fake.records()).filter((row) => row.method === 'POST').length, 1)
+      assert.strictEqual((await f.fake.records()).filter((row) => row.method === 'POST').length, 1)
     } finally {
       await f.dispose()
     }
@@ -278,20 +275,19 @@ describe('executor', () => {
         selectRecovery(client, run.runId, plan.operations[1].operationKey, f.authority.actor),
       )
       await f.fake.fault('drop_response')
-      assert.equal((await f.apply(run.runId)).state, 'recovery_required')
+      assert.strictEqual((await f.apply(run.runId)).state, 'recovery_required')
       await f.fake.fault('none')
-      await assert.rejects(
+      await expect(
         transaction(f.db.pool, (client) =>
           selectRecovery(client, run.runId, plan.operations[1].operationKey, f.authority.actor),
         ),
-        /create_not_recoverable/,
-      )
-      assert.equal(
+      ).rejects.toThrow(/create_not_recoverable/)
+      assert.strictEqual(
         (await f.apply(run.runId, undefined, [selectedBeforeUnknown])).state,
         'recovery_required',
       )
-      assert.equal((await f.fake.records()).length, 3)
-      assert.equal((await f.fake.records()).filter((row) => row.method === 'POST').length, 1)
+      assert.strictEqual((await f.fake.records()).length, 3)
+      assert.strictEqual((await f.fake.records()).filter((row) => row.method === 'POST').length, 1)
       assert.deepEqual(
         (await f.fake.stocks()).map((row) => row.pk),
         ['7101'],
@@ -311,19 +307,21 @@ describe('executor', () => {
         operationKey: f.plan.operations[0].operationKey,
         actorId: f.authority.actor,
       }
-      assert.equal((await verifyKnownStock(f.db.pool, f.profile, input)).outcome, 'matches')
+      assert.strictEqual((await verifyKnownStock(f.db.pool, f.profile, input)).outcome, 'matches')
       await f.db.pool.query("UPDATE fake_stock SET quantity='0' WHERE pk=7101")
-      assert.equal(
+      assert.strictEqual(
         (await verifyKnownStock(f.db.pool, f.profile, input)).outcome,
         'missing_or_changed',
       )
       await f.db.pool.query('DELETE FROM fake_stock WHERE pk=7101')
-      assert.equal(
+      assert.strictEqual(
         (await verifyKnownStock(f.db.pool, f.profile, input)).outcome,
         'missing_or_changed',
       )
       assert.deepEqual((await f.apply(run.runId)).confirmedStockIds, ['7101'])
-      await assert.rejects(f.reserve(f.reservation()), /original_contribution_already_approved/)
+      await expect(f.reserve(f.reservation())).rejects.toThrow(
+        /original_contribution_already_approved/,
+      )
       assert.deepEqual(
         (
           await f.db.pool.query(
@@ -332,8 +330,8 @@ describe('executor', () => {
         ).rows.map((row) => row.outcome),
         ['matches', 'missing_or_changed', 'missing_or_changed'],
       )
-      assert.equal((await f.fake.records()).filter((row) => row.method === 'POST').length, 1)
-      assert.equal(
+      assert.strictEqual((await f.fake.records()).filter((row) => row.method === 'POST').length, 1)
+      assert.strictEqual(
         (await f.fake.records()).filter((row) => row.path === '/api/stock/7101/').length,
         3,
       )
@@ -410,17 +408,16 @@ describe('executor', () => {
               attempt.pk,
             ])
         }
-        await assert.rejects(
+        await expect(
           verifyKnownStock(f.db.pool, f.profile, {
             runId: run.runId,
             operationKey: f.plan.operations[0].operationKey,
             actorId: f.authority.actor,
           }),
-          /known_output_required/,
           history.name,
-        )
-        assert.equal((await f.fake.records()).length, 0, history.name)
-        assert.equal(
+        ).rejects.toThrow(/known_output_required/)
+        assert.strictEqual((await f.fake.records()).length, 0, history.name)
+        assert.strictEqual(
           (await f.db.pool.query("SELECT count(*) FROM executor_intent WHERE kind='get_stock'"))
             .rows[0].count,
           '0',
@@ -449,13 +446,16 @@ describe('executor', () => {
           [],
           () => stopped,
         )
-        if (mode === 'crash') await assert.rejects(apply, /lost_commit_ack_fixture/)
+        if (mode === 'crash') await expect(apply).rejects.toThrow(/lost_commit_ack_fixture/)
         else await apply
-        assert.equal((await f.fake.records()).filter((row) => row.method === 'POST').length, 0)
+        assert.strictEqual(
+          (await f.fake.records()).filter((row) => row.method === 'POST').length,
+          0,
+        )
         const result = await snapshot(f.db.pool, run.runId)
-        assert.equal(result.operations[0].certainty, mode === 'crash' ? 'unknown' : 'none')
+        assert.strictEqual(result.operations[0].certainty, mode === 'crash' ? 'unknown' : 'none')
         if (mode === 'crash')
-          await assert.rejects(
+          await expect(
             transaction(f.db.pool, (client) =>
               selectRecovery(
                 client,
@@ -464,8 +464,7 @@ describe('executor', () => {
                 f.authority.actor,
               ),
             ),
-            /create_not_recoverable/,
-          )
+          ).rejects.toThrow(/create_not_recoverable/)
         else {
           const recovery = await transaction(f.db.pool, (client) =>
             selectRecovery(client, run.runId, f.plan.operations[0].operationKey, f.authority.actor),
@@ -493,22 +492,22 @@ describe('executor', () => {
         { build: 'changed' },
       ]) {
         await writeFile(activationPath, JSON.stringify({ ...JSON.parse(original), ...changes }))
-        await assert.rejects(f.apply(run.runId), /apply_disabled|external_epoch_mismatch/)
+        await expect(f.apply(run.runId)).rejects.toThrow(/apply_disabled|external_epoch_mismatch/)
       }
       await unlink(activationPath)
-      await assert.rejects(f.apply(run.runId), /ENOENT/)
+      await expect(f.apply(run.runId)).rejects.toThrow(/ENOENT/)
       await writeFile(activationPath, original, { mode: 0o600 })
       // Trusted DBA corruption fixture, not a product path or supported recovery action.
       await f.db.pool.query(
         'ALTER TABLE executor_approval DISABLE TRIGGER executor_approval_immutable',
       )
       await f.db.pool.query('UPDATE executor_approval SET plan_bytes=$1', [Buffer.from('{}')])
-      await assert.rejects(f.apply(run.runId), /retained_bytes_corrupt/)
+      await expect(f.apply(run.runId)).rejects.toThrow(/retained_bytes_corrupt/)
       await f.db.pool.query(
         'ALTER TABLE executor_approval ENABLE TRIGGER executor_approval_immutable',
       )
-      await assert.rejects(loadRun(f.db.pool, randomUUID()), /run_authority_missing/)
-      assert.equal((await f.fake.records()).length, 0)
+      await expect(loadRun(f.db.pool, randomUUID())).rejects.toThrow(/run_authority_missing/)
+      assert.strictEqual((await f.fake.records()).length, 0)
     } finally {
       await f.dispose()
     }
@@ -535,15 +534,18 @@ describe('executor', () => {
         if (phase === 'intent_committed' && kind === 'create_stock')
           await transaction(f.db.pool, (client) => cancelRun(client, run.runId, f.authority.actor))
       })
-      assert.equal(result.state, 'settled_incomplete')
+      assert.strictEqual(result.state, 'settled_incomplete')
       assert.deepEqual(result.confirmedStockIds, ['7101'])
-      assert.equal((await f.fake.records()).filter((row) => row.method === 'POST').length, 1)
+      assert.strictEqual((await f.fake.records()).filter((row) => row.method === 'POST').length, 1)
       const recovery = await transaction(f.db.pool, (client) =>
         selectRecovery(client, run.runId, plan.operations[1].operationKey, f.authority.actor),
       )
       await transaction(f.db.pool, (client) => cancelRun(client, run.runId, f.authority.actor))
-      assert.equal((await f.apply(run.runId, undefined, [recovery])).state, 'settled_incomplete')
-      assert.equal((await f.fake.records()).filter((row) => row.method === 'POST').length, 1)
+      assert.strictEqual(
+        (await f.apply(run.runId, undefined, [recovery])).state,
+        'settled_incomplete',
+      )
+      assert.strictEqual((await f.fake.records()).filter((row) => row.method === 'POST').length, 1)
     } finally {
       await f.dispose()
     }
@@ -556,20 +558,26 @@ describe('executor', () => {
         const run = await f.reserve()
         await f.fake.fault(fault)
         const result = await f.apply(run.runId)
-        assert.equal(result.state, 'recovery_required')
+        assert.strictEqual(result.state, 'recovery_required')
         assert.deepEqual(result.attributedStockIds, fault === 'malformed' ? ['7101'] : [])
         const effects = (await f.db.pool.query('SELECT certainty,remote_pk FROM executor_effect'))
           .rows
         assert.deepEqual(effects, [
           { certainty: 'unknown', remote_pk: fault === 'malformed' ? '7101' : null },
         ])
-        assert.equal((await f.fake.records()).filter((row) => row.method === 'POST').length, 1)
-        assert.equal(
+        assert.strictEqual(
+          (await f.fake.records()).filter((row) => row.method === 'POST').length,
+          1,
+        )
+        assert.strictEqual(
           (await f.fake.records()).filter((row) => row.path === '/forbidden-redirect-sink').length,
           0,
         )
-        assert.equal((await f.apply(run.runId)).state, 'recovery_required')
-        assert.equal((await f.fake.records()).filter((row) => row.method === 'POST').length, 1)
+        assert.strictEqual((await f.apply(run.runId)).state, 'recovery_required')
+        assert.strictEqual(
+          (await f.fake.records()).filter((row) => row.method === 'POST').length,
+          1,
+        )
       } finally {
         await f.dispose()
       }
@@ -588,8 +596,8 @@ describe('executor', () => {
       const client = await f.db.pool.connect()
       try {
         await client.query(`SET ROLE ${role}`)
-        assert.equal((await loadRun(client, run.runId)).runId, run.runId)
-        assert.equal(
+        assert.strictEqual((await loadRun(client, run.runId)).runId, run.runId)
+        assert.strictEqual(
           (await client.query('SELECT operation_key FROM executor_supported_operation')).rowCount,
           0,
         )
@@ -603,9 +611,13 @@ describe('executor', () => {
           'INSERT INTO executor_supported_operation SELECT * FROM executor_supported_operation',
           'UPDATE executor_supported_effect SET certainty=certainty',
         ])
-          await assert.rejects(client.query(sql), /permission denied|must be owner/)
-        await assert.rejects(client.query('UPDATE executor_run SET id=id'), /immutable_authority/)
-        await assert.rejects(client.query('UPDATE target SET profile=profile'), /permission denied/)
+          await expect(client.query(sql)).rejects.toThrow(/permission denied|must be owner/)
+        await expect(client.query('UPDATE executor_run SET id=id')).rejects.toThrow(
+          /immutable_authority/,
+        )
+        await expect(client.query('UPDATE target SET profile=profile')).rejects.toThrow(
+          /permission denied/,
+        )
         await client.query('BEGIN')
         await client.query('SELECT id FROM target FOR UPDATE')
         await client.query('SELECT id FROM executor_run FOR UPDATE')
@@ -653,7 +665,10 @@ describe('executor', () => {
             `INSERT INTO ${table} OVERRIDING SYSTEM VALUE SELECT * FROM owned_backup.${table}`,
           )
       })
-      assert.equal((await f.db.pool.query('SELECT count(*) FROM executor_run')).rows[0].count, '0')
+      assert.strictEqual(
+        (await f.db.pool.query('SELECT count(*) FROM executor_run')).rows[0].count,
+        '0',
+      )
       const alias = randomUUID()
       await f.db.pool.query('INSERT INTO executor_source VALUES ($1,$2,$3)', [
         f.plan.targetId,
@@ -661,12 +676,12 @@ describe('executor', () => {
         f.plan.originalSourceKey,
       ])
       const replacement = await f.reserve(f.reservation({ ...f.plan, sourceId: alias }))
-      await assert.rejects(f.apply(replacement.runId), /restore_history_missing/)
+      await expect(f.apply(replacement.runId)).rejects.toThrow(/restore_history_missing/)
       assert.deepEqual(
         (await f.fake.stocks()).map((row) => row.pk),
         ['7101'],
       )
-      assert.equal((await f.fake.records()).filter((row) => row.method === 'POST').length, 1)
+      assert.strictEqual((await f.fake.records()).filter((row) => row.method === 'POST').length, 1)
     } finally {
       await f.dispose()
     }

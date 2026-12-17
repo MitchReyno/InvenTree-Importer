@@ -1,5 +1,4 @@
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import { createHash } from 'node:crypto'
 import {
   partAttachmentMultipart,
@@ -29,15 +28,15 @@ describe('part-attachment-wire', () => {
   test('generic multipart binds exact approved bytes, Part content type, destination and documentary marker', () => {
     const first = partAttachmentMultipart(wire, bytes)
     const second = partAttachmentMultipart(wire, bytes)
-    assert.equal(first.body.toString('hex'), second.body.toString('hex'))
-    assert.equal(first.digest, createHash('sha256').update(first.body).digest('hex'))
+    assert.strictEqual(first.body.toString('hex'), second.body.toString('hex'))
+    assert.strictEqual(first.digest, createHash('sha256').update(first.body).digest('hex'))
     assert.match(first.body.toString('utf8'), /name="model_type"\r\n\r\npart\r\n/)
     assert.match(first.body.toString('utf8'), /name="model_id"\r\n\r\n9007199254740993\r\n/)
     assert.match(
       first.body.toString('utf8'),
       /name="attachment"; filename="bench-10000000-0000-4000-8000-000000000001.pdf"/,
     )
-    assert.equal(first.body.indexOf(bytes) > 0, true)
+    assert.strictEqual(first.body.indexOf(bytes) > 0, true)
     assert.throws(() => partAttachmentMultipart(wire, Buffer.from('changed')))
   })
 
@@ -51,7 +50,7 @@ describe('part-attachment-wire', () => {
       file_size: bytes.length,
       attachment: '/media/attachments/17.pdf',
     }
-    assert.equal(
+    assert.strictEqual(
       partAttachmentMetadata(Buffer.from(JSON.stringify(value)), '17', wire).partPk,
       wire.partPk,
     )
@@ -66,17 +65,17 @@ describe('part-attachment-wire', () => {
         partAttachmentMetadata(Buffer.from(JSON.stringify({ ...value, ...changed })), '17', wire),
       )
     }
-    assert.equal(samePartAttachmentBytes(bytes, wire), true)
-    assert.equal(samePartAttachmentBytes(Buffer.from('changed'), wire), false)
+    assert.strictEqual(samePartAttachmentBytes(bytes, wire), true)
+    assert.strictEqual(samePartAttachmentBytes(Buffer.from('changed'), wire), false)
   })
 
   test('only normalized same-origin qualified media paths pass; redirects/external/token/traversal spellings cannot be requested', () => {
     const origin = new URL('http://127.0.0.1:12345')
-    assert.equal(
+    assert.strictEqual(
       qualifiedAttachmentPath('/media/attachments/17.pdf', origin),
       '/media/attachments/17.pdf',
     )
-    assert.equal(
+    assert.strictEqual(
       qualifiedAttachmentPath('http://127.0.0.1:12345/media/attachments/17.pdf', origin),
       '/media/attachments/17.pdf',
     )
@@ -91,7 +90,7 @@ describe('part-attachment-wire', () => {
       'http://user:password@127.0.0.1:12345/media/attachments/17.pdf',
       '/media/attachments\\private',
     ]) {
-      assert.throws(() => qualifiedAttachmentPath(path, origin), path)
+      assert.throws(() => qualifiedAttachmentPath(path, origin), undefined, undefined, path)
     }
   })
 })

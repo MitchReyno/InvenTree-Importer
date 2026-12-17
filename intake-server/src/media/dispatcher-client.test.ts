@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import { createServer, type Server } from 'node:http'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -41,8 +40,8 @@ describe('dispatcher-client', () => {
     const held = await dispatcher(2)
     try {
       const output = await requestDecode(held.socket, 'decoder', Buffer.from('packet'), 5_000)
-      assert.equal(output.toString(), 'decoded')
-      assert.equal(held.requests(), 3)
+      assert.strictEqual(output.toString(), 'decoded')
+      assert.strictEqual(held.requests(), 3)
     } finally {
       await held.close()
     }
@@ -51,10 +50,9 @@ describe('dispatcher-client', () => {
   test('a dispatcher busy past the wait fails as busy, so the caller knows nothing ran', async () => {
     const held = await dispatcher(Number.POSITIVE_INFINITY)
     try {
-      await assert.rejects(
+      await expect(
         requestDecode(held.socket, 'decoder', Buffer.from('packet'), 200),
-        DecoderDispatcherBusyError,
-      )
+      ).rejects.toThrow(DecoderDispatcherBusyError)
     } finally {
       await held.close()
     }
@@ -101,16 +99,15 @@ describe('dispatcher-client', () => {
       const render = requestDecode(dispatch.socket, 'decoder', Buffer.from('render'), 0)
       await new Promise((resolve) => setTimeout(resolve, 50))
       const upload = requestDecode(dispatch.socket, 'decoder', Buffer.from('upload'))
-      assert.equal((await render).toString(), 'decoded')
-      assert.equal((await upload).toString(), 'decoded')
+      assert.strictEqual((await render).toString(), 'decoded')
+      assert.strictEqual((await upload).toString(), 'decoded')
 
       // An upload decode holds the slot; a render asks once and is told it is busy.
       const holding = requestDecode(dispatch.socket, 'decoder', Buffer.from('upload 2'))
       await new Promise((resolve) => setTimeout(resolve, 50))
-      await assert.rejects(
+      await expect(
         requestDecode(dispatch.socket, 'decoder', Buffer.from('render 2'), 0),
-        DecoderDispatcherBusyError,
-      )
+      ).rejects.toThrow(DecoderDispatcherBusyError)
       await holding
       assert.deepEqual(dispatch.ran, ['render', 'upload', 'upload 2'])
     } finally {

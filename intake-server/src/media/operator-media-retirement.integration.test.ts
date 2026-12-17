@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import sharp from 'sharp'
 import { validate, type CaptureSnapshotDto, type MediaReceiptDto } from '@invimport/contracts'
@@ -72,7 +71,7 @@ describe('operator-media-retirement', () => {
         },
       })
       const retired = captureValue(await capture.read(batch.id))
-      assert.equal(retired.lots.find((lot) => lot.id === lotId)?.retired, true)
+      assert.strictEqual(retired.lots.find((lot) => lot.id === lotId)?.retired, true)
       const active = retired.lots.filter((lot) => lot.id !== lotId)
       assert.ok(active.every((lot) => lot.retired === undefined))
 
@@ -105,21 +104,22 @@ describe('operator-media-retirement', () => {
           },
           body: JSON.stringify({ expected_revision: mediaRevision, change }),
         })
-        assert.equal(response.status, 409)
+        assert.strictEqual(response.status, 409)
         const error = await response.json()
-        assert.equal(error.code, 'lot_retired')
+        assert.strictEqual(error.code, 'lot_retired')
         assert.match(error.message, /active successor lot/)
         const unchanged = await media.snapshot(batch.id)
-        assert.equal(unchanged.revision, mediaRevision)
+        assert.strictEqual(unchanged.revision, mediaRevision)
         assert.deepEqual(unchanged.evidence[0].linked_subject_ids, [])
       }
       const refusedLink = editMedia(db.pool, binding, batch.id, randomUUID(), {
         expected_revision: mediaRevision,
         change: { kind: 'link', evidence_id: receipt.evidence_id, subject_id: lotId, linked: true },
       })
-      await assert.rejects(
-        refusedLink,
-        (error) => error instanceof CaptureError && error.code === 'lot_retired',
+      await expect(refusedLink).rejects.toSatisfy(
+        (value) =>
+          ((error) => error instanceof CaptureError && error.code === 'lot_retired')(value) ===
+          true,
       )
       const refusedAttachment = editMedia(db.pool, binding, batch.id, randomUUID(), {
         expected_revision: mediaRevision,
@@ -131,9 +131,10 @@ describe('operator-media-retirement', () => {
           destination: 'lot_attachment',
         },
       })
-      await assert.rejects(
-        refusedAttachment,
-        (error) => error instanceof CaptureError && error.code === 'lot_retired',
+      await expect(refusedAttachment).rejects.toSatisfy(
+        (value) =>
+          ((error) => error instanceof CaptureError && error.code === 'lot_retired')(value) ===
+          true,
       )
 
       const successor = active[0].id
