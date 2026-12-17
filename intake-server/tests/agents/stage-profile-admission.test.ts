@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import type { SessionInputDto } from '@invimport/contracts'
 import { devConfig, processingConfig } from '#/config.ts'
 import { configuredInputVersion } from '#/processing/stage-policy.service.ts'
@@ -20,12 +19,12 @@ describe('stage-profile-admission', () => {
 
   test('the default local session and the VM stage profile seal /7, while the synthetic bridge seals /6', () => {
     const local = processingConfig(development, {})
-    assert.equal(local.profileId, 'synthetic-session/1')
-    assert.equal(configuredInputVersion(local), 'bench-intake-input/7')
+    assert.strictEqual(local.profileId, 'synthetic-session/1')
+    assert.strictEqual(configuredInputVersion(local), 'bench-intake-input/7')
     const bridge = processingConfig(development, { INTAKE_SYNTHETIC_ROUTE: 'bridge' })
-    assert.equal(configuredInputVersion(bridge), 'bench-intake-input/6')
+    assert.strictEqual(configuredInputVersion(bridge), 'bench-intake-input/6')
     const vm = processingConfig(development, { INTAKE_PROCESSING_PROFILE: 'shared-vm-agent/4' })
-    assert.equal(configuredInputVersion(vm), 'bench-intake-input/7')
+    assert.strictEqual(configuredInputVersion(vm), 'bench-intake-input/7')
     assert.throws(
       () => processingConfig(development, { INTAKE_SYNTHETIC_ROUTE: 'unknown' }),
       /unsupported_synthetic_route/,
@@ -33,10 +32,10 @@ describe('stage-profile-admission', () => {
   })
 
   test('shared-vm-agent/4 has the web access /3 has: readiness, the egress policy and protected hosts', () => {
-    assert.equal(webAccess('shared-vm-agent/4'), 'available')
-    assert.equal(webAccess('shared-vm-agent/3'), 'available')
-    assert.equal(webAccess('shared-vm-agent/1'), 'unavailable')
-    assert.equal(webAccess('synthetic-session/1'), 'unavailable')
+    assert.strictEqual(webAccess('shared-vm-agent/4'), 'available')
+    assert.strictEqual(webAccess('shared-vm-agent/3'), 'available')
+    assert.strictEqual(webAccess('shared-vm-agent/1'), 'unavailable')
+    assert.strictEqual(webAccess('synthetic-session/1'), 'unavailable')
 
     const hosts = ['inventory.example.com']
     const sealed = (publicPages: boolean) =>
@@ -44,8 +43,8 @@ describe('stage-profile-admission', () => {
         profile_id: 'shared-vm-agent/4',
         web: { public_pages: publicPages, prefer_datasheets: true },
       }) as SessionInputDto
-    assert.equal(turnPolicy(sealed(true), hosts).public_pages, true)
-    assert.equal(turnPolicy(sealed(false), hosts).public_pages, false)
+    assert.strictEqual(turnPolicy(sealed(true), hosts).public_pages, true)
+    assert.strictEqual(turnPolicy(sealed(false), hosts).public_pages, false)
 
     const env = { INTAKE_AGENT_PROTECTED_ORIGINS: 'https://inventory.example.com' }
     assert.deepEqual(bridgeProtectedHosts(env, 'shared-vm-agent/4'), ['inventory.example.com'])
@@ -54,8 +53,8 @@ describe('stage-profile-admission', () => {
   })
 
   test('shared-vm-agent/4 reads subscription model lists in the guest, as /3 does', () => {
-    assert.equal(catalogRoute('shared-vm-agent/4', 'subscription'), 'guest')
-    assert.equal(catalogRoute('shared-vm-agent/4', 'api_key'), 'guest')
+    assert.strictEqual(catalogRoute('shared-vm-agent/4', 'subscription'), 'guest')
+    assert.strictEqual(catalogRoute('shared-vm-agent/4', 'api_key'), 'guest')
   })
 
   test('a session worker never launches decoders itself for its image tools', () => {
@@ -75,11 +74,11 @@ describe('stage-profile-admission', () => {
       }),
     )
     // Without the pinned image, or with neither a socket nor the local owner selected, they are refused.
-    assert.equal(configuredImageOperations({ INTAKE_MEDIA_DECODER_IMAGE: image }), undefined)
-    assert.equal(
+    assert.strictEqual(configuredImageOperations({ INTAKE_MEDIA_DECODER_IMAGE: image }), undefined)
+    assert.strictEqual(
       configuredImageOperations({ INTAKE_MEDIA_DISPATCH_SOCKET: '/run/decoder/worker.sock' }),
       undefined,
     )
-    assert.equal(configuredImageOperations({}), undefined)
+    assert.strictEqual(configuredImageOperations({}), undefined)
   })
 })

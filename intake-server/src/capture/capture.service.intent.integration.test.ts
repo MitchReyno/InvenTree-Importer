@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import { randomUUID, createHash } from 'node:crypto'
 import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
 import { database } from '#/db/database.ts'
@@ -153,7 +152,7 @@ describe('capture-intent', () => {
         }),
       )
       // Migration: legacy tags become manual intent with Auto off; nothing is rewritten.
-      assert.equal(saved.settings_intent, undefined)
+      assert.strictEqual(saved.settings_intent, undefined)
       assert.deepEqual(effectiveSettingsIntent(saved).shared_tags, {
         manual: ['incoming', 'Bench A'],
         auto: false,
@@ -183,10 +182,10 @@ describe('capture-intent', () => {
         drafts: [],
       })
       saved = await checked(f.repo.edit(saved.id, key, input))
-      assert.equal(saved.title, 'Reel intake')
+      assert.strictEqual(saved.title, 'Reel intake')
       assert.deepEqual(saved.settings_intent?.value, intent)
-      assert.equal(saved.settings_intent?.version, saved.revision)
-      assert.equal(saved.settings_intent?.actor_id, f.identity.actor)
+      assert.strictEqual(saved.settings_intent?.version, saved.revision)
+      assert.strictEqual(saved.settings_intent?.actor_id, f.identity.actor)
       assert.deepEqual(saved.defaults.location, { mode: 'set', value: ref(location) })
       assert.deepEqual(saved.defaults.quantity, { mode: 'set', value: '9999999999999.999999' })
       assert.deepEqual(
@@ -207,18 +206,18 @@ describe('capture-intent', () => {
         legacyLotContext,
         'explicit lot overrides survive the batch change unchanged',
       )
-      assert.equal(
+      assert.strictEqual(
         saved.notes.length,
         appendedNotes,
         'setting notes never append to immutable human notes',
       )
       assert.deepEqual(await f.repo.edit(saved.id, key, input), saved, 'exact replay')
-      await assert.rejects(
+      await expect(
         f.repo.edit(saved.id, key, {
           ...input,
           change: { ...(input.change as BatchSettingsChange), title: 'Other' },
         }),
-      )
+      ).rejects.toThrow()
 
       // Remove retires current batch text; history and the separate order note remain.
       const removedBatch = await checked(
@@ -257,22 +256,21 @@ describe('capture-intent', () => {
         'SELECT count(*)::int AS count FROM capture_settings_intent WHERE batch_id=$1',
         [saved.id],
       )
-      assert.equal(intentRows.rows[0].count, 1, 'unchanged intent is not re-versioned')
+      assert.strictEqual(intentRows.rows[0].count, 1, 'unchanged intent is not re-versioned')
 
       await f.restart()
       assert.deepEqual(await f.repo.read(saved.id), removedBatch)
-      await assert.rejects(
+      await expect(
         f
           .runtime()
           .pool.query('UPDATE capture_setting_note SET text=$1 WHERE batch_id=$2', [
             'rewritten',
             saved.id,
           ]),
-      )
-      await assert.rejects(
+      ).rejects.toThrow()
+      await expect(
         f.db.pool.query('DELETE FROM capture_settings_intent WHERE batch_id=$1', [saved.id]),
-        /immutable|authority/,
-      )
+      ).rejects.toThrow(/immutable|authority/)
     } finally {
       await f.dispose()
     }
@@ -322,13 +320,13 @@ describe('capture-intent', () => {
       )
       assert.deepEqual(saved.defaults.location, { mode: 'unset' })
       assert.deepEqual(saved.settings_intent?.value, intent)
-      assert.equal(saved.settings_intent?.default_location_draft, drawer)
+      assert.strictEqual(saved.settings_intent?.default_location_draft, drawer)
       assert.deepEqual(
         saved.context?.find((record) => record.subject_id === null)?.value.supplier,
         { mode: 'unknown' },
         'a pending new supplier is not an observed company',
       )
-      assert.equal(effectiveSettingsIntent(saved).supplier.selection.mode, 'draft')
+      assert.strictEqual(effectiveSettingsIntent(saved).supplier.selection.mode, 'draft')
 
       const invalid: Array<[string, Omit<BatchSettingsChange, 'kind'>]> = [
         ['kind change', { ...base, drafts: [{ ...drafts[1], draft_id: company }, drafts[1]] }],
@@ -395,7 +393,10 @@ describe('capture-intent', () => {
         ],
       ]
       for (const [label, change] of invalid) {
-        await assert.rejects(f.repo.edit(saved.id, randomUUID(), settings(saved, change)), label)
+        await expect(
+          f.repo.edit(saved.id, randomUUID(), settings(saved, change)),
+          label,
+        ).rejects.toThrow()
         assert.deepEqual(await f.repo.read(saved.id), saved, `${label} rolls back`)
       }
 
@@ -431,7 +432,9 @@ describe('capture-intent', () => {
         ],
       })
       const pdf = await media('application/pdf')
-      await assert.rejects(f.repo.edit(saved.id, randomUUID(), settings(saved, withLogo(pdf))))
+      await expect(
+        f.repo.edit(saved.id, randomUUID(), settings(saved, withLogo(pdf))),
+      ).rejects.toThrow()
       const png = await media('image/png')
       saved = await checked(f.repo.edit(saved.id, randomUUID(), settings(saved, withLogo(png))))
       const logoDraft = saved.reference_drafts?.find((draft) => draft.draft_id === company)
@@ -485,7 +488,7 @@ describe('capture-intent', () => {
         ),
       )
       assert.deepEqual(saved.setting_notes, undefined, 'no note version without text')
-      await assert.rejects(
+      await expect(
         f.repo.edit(saved.id, randomUUID(), {
           expected_revision: saved.revision,
           change: {
@@ -497,8 +500,7 @@ describe('capture-intent', () => {
             },
           },
         }),
-        /settings_intent_superseded/,
-      )
+      ).rejects.toThrow(/settings_intent_superseded/)
       // Legacy title/default edits without context remain compatible.
       saved = await checked(
         f.repo.edit(saved.id, randomUUID(), {
@@ -512,7 +514,7 @@ describe('capture-intent', () => {
           change: { kind: 'batch', archived: true },
         }),
       )
-      await assert.rejects(
+      await expect(
         f.repo.edit(
           saved.id,
           randomUUID(),
@@ -524,9 +526,8 @@ describe('capture-intent', () => {
             drafts: [],
           }),
         ),
-        /batch_archived/,
-      )
-      await assert.rejects(
+      ).rejects.toThrow(/batch_archived/)
+      await expect(
         f.repo.edit(
           saved.id,
           randomUUID(),
@@ -541,8 +542,7 @@ describe('capture-intent', () => {
             },
           ),
         ),
-        /revision_conflict/,
-      )
+      ).rejects.toThrow(/revision_conflict/)
     } finally {
       await f.dispose()
     }
@@ -682,9 +682,9 @@ describe('capture-intent', () => {
         )
       }
       const legacyContext = {
-        supplier: { mode: 'set', value: ref(supplier) },
-        purchase_date: { mode: 'set', value: '2024-02-29' },
-        tags: { mode: 'set', value: ['Ω resistor', 'incoming'] },
+        supplier: { mode: 'set' as const, value: ref(supplier) },
+        purchase_date: { mode: 'set' as const, value: '2024-02-29' },
+        tags: { mode: 'set' as const, value: ['Ω resistor', 'incoming'] },
       }
       await db.pool.query(
         'INSERT INTO capture_context(id,batch_id,subject_id,version,value,actor_id) VALUES($1,$2,NULL,1,$3,$4)',
@@ -737,7 +737,7 @@ describe('capture-intent', () => {
       })
 
       const archived = await checked(repo.read(archivedId))
-      await assert.rejects(
+      await expect(
         repo.edit(
           archivedId,
           randomUUID(),
@@ -749,8 +749,7 @@ describe('capture-intent', () => {
             drafts: [],
           }),
         ),
-        /batch_archived/,
-      )
+      ).rejects.toThrow(/batch_archived/)
 
       const draftId = randomUUID()
       const intent = { ...effectiveSettingsIntent(saved) }
@@ -804,12 +803,11 @@ describe('capture-intent', () => {
           'capture_reference_draft',
           'capture_reference_draft_identity',
         ]) {
-          await assert.rejects(
+          await expect(
             reopened.pool.query(`DELETE FROM ${table} WHERE batch_id=$1`, [batchId]),
-            {
-              code: '23000',
-            },
-          )
+          ).rejects.toMatchObject({
+            code: '23000',
+          })
         }
       } finally {
         await reopened.close()

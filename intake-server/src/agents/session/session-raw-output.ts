@@ -1,8 +1,12 @@
 import { homedir } from 'node:os'
 import type { AgentSelectionDto } from '@invimport/contracts'
 import type { NativeAgentHost } from '#/agents/environment.ts'
-import { RawOutputRecorder, type RawOutputRoute } from '#/agents/raw-output.ts'
-import { environmentSecrets } from '#/agents/raw-output-redaction.ts'
+import {
+  RawOutputRecorder,
+  type RawOutputCutoff,
+  type RawOutputRoute,
+} from '#/agents/raw-output/raw-output.ts'
+import { environmentSecrets } from '#/agents/raw-output/redaction.ts'
 import { claudeTokenReader } from '#/agents/shared-vm/credentials/claude-token-reader.ts'
 
 /**
@@ -40,8 +44,8 @@ export function sessionRawOutputRecorder(
   selection: AgentSelectionDto,
   env: NodeJS.ProcessEnv,
   capability: { variable: string; value: string },
-  /** The turn's capture cutoff, on the `performance.now()` clock. */
-  cutoff?: number,
+  /** The turn's capture cutoff, on the local `clock.now()` monotonic clock. */
+  cutoff?: RawOutputCutoff,
 ) {
   return new RawOutputRecorder({
     cutoff,

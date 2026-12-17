@@ -319,17 +319,31 @@ class SelectionTests(unittest.TestCase):
         self.assert_checks(["tooling/test-placement/README.md"], "markdown")
 
     def test_the_coverage_runner_selects_both_test_jobs(self):
-        # Both coverage jobs call the runner, and its tests run with the tooling suite.
+        # The test jobs of both apps measure through it, and its tests run with the tooling suite.
         self.assert_checks(
             ["tooling/test-coverage/run.cjs"], "frontend", "intake", "formatting"
         )
         self.assert_checks(["tooling/test-coverage/README.md"], "markdown")
 
+    def test_the_obligations_tooling_selects_both_test_jobs(self):
+        # Every coverage config reads the inventory, and the coverage runner reads the levels.
+        for path in (
+            "tooling/test-obligations/inventory.cjs",
+            "tooling/test-obligations/levels.cjs",
+            "tooling/test-obligations/check.cjs",
+            "tooling/tests/test-obligations.test.mjs",
+        ):
+            with self.subTest(path=path):
+                self.assert_checks([path], "frontend", "intake", "formatting")
+        # A tooling test reads the gap list's format, so the list runs it.
+        self.assert_checks(["tooling/test-obligations/gaps.txt"], "frontend", "intake")
+        self.assert_checks(["tooling/test-obligations/README.md"], "markdown")
+
     def test_the_test_kit_selects_both_test_jobs(self):
         for path in (
             "test-kit/src/profile.ts",
             "test-kit/package.json",
-            "test-kit/tests/unit/local/profile.test.ts",
+            "test-kit/src/profile.test.ts",
         ):
             with self.subTest(path=path):
                 self.assert_checks([path], "frontend", "intake", "formatting")
@@ -1049,6 +1063,7 @@ FRONTEND_TYPECHECK = "pnpm --filter @invimport/frontend typecheck"
 FRONTEND_TESTS = (
     "node tooling/test-budgets/vitest-projects.cjs"
     ' "$RUNNER_TEMP/test-reports" "$RUNNER_TEMP/test-reports/vitest-projects.json"'
+    " coverage"
 )
 PLACEMENT_LINT = "pnpm lint:tests"
 INTAKE_UNIT = (

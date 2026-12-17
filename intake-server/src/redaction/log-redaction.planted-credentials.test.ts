@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import { IntakeError } from '#/errors/intake-error.ts'
 import { log, withLogContext, type LogRecord } from '#/events/log.ts'
 import { startLogCapture } from '#test/support/logs.ts'
@@ -220,17 +219,21 @@ describe('log-redaction-property', () => {
     for (let seed = 1; seed <= SEEDS; seed += 1) {
       const { log, plants, inputs } = scenario(seed)
       const context = () => `seed ${seed}: ${JSON.stringify(inputs).slice(0, 4000)}`
-      assert.equal(log.lines.length, 1, context())
+      assert.strictEqual(log.lines.length, 1, context())
       const line = log.lines[0]!
       assert.ok(line.endsWith('\n') && !line.slice(0, -1).includes('\n'), context())
       const record = JSON.parse(line) as LogRecord
-      assert.equal(record.event, 'match_settle_failed', context())
-      assert.equal(record.level, 'warn', context())
-      assert.equal(record.role, 'web', context())
+      assert.strictEqual(record.event, 'match_settle_failed', context())
+      assert.strictEqual(record.level, 'warn', context())
+      assert.strictEqual(record.role, 'web', context())
       const texts = readings(record)
       for (const { secret } of plants) {
         const found = texts.find((text) => leaked(text, secret))
-        assert.equal(found, undefined, `${context()}\nleaked ${secret} in ${found?.slice(0, 300)}`)
+        assert.strictEqual(
+          found,
+          undefined,
+          `${context()}\nleaked ${secret} in ${found?.slice(0, 300)}`,
+        )
       }
     }
   })

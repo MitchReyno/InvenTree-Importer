@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { AgentChild } from '#/agents/child.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import { mkdtemp, readFile, writeFile, mkdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -80,8 +79,8 @@ describe('agents', () => {
             progress.push(value)
           },
         )
-        assert.equal(result.proposal?.summary, 'Controlled source-bound suggestion.')
-        assert.equal(progress.length, 1)
+        assert.strictEqual(result.proposal?.summary, 'Controlled source-bound suggestion.')
+        assert.strictEqual(progress.length, 1)
       })
     }
     for (const mode of ['tool', 'malformed', 'oversize']) {
@@ -89,7 +88,7 @@ describe('agents', () => {
         const host = await fixture(mode)
         const selection: AgentSelectionDto = { provider, authentication: 'api_key', model: 'test' }
         const run = provider === 'codex' ? runCodex : runClaude
-        await assert.rejects(
+        await expect(
           run(
             host,
             selection,
@@ -99,7 +98,7 @@ describe('agents', () => {
             AbortSignal.timeout(3000),
             async () => {},
           ),
-        )
+        ).rejects.toThrow()
       })
     }
     test(`${provider} cancellation reaps a CLI that ignores SIGTERM`, async () => {
@@ -116,7 +115,7 @@ describe('agents', () => {
         AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]),
         async () => {},
       )
-      const rejection = assert.rejects(pending)
+      const rejection = expect(pending).rejects.toThrow()
       let pid: number | undefined
       const deadline = Date.now() + 3000
       while (!pid && Date.now() < deadline) {
@@ -129,7 +128,7 @@ describe('agents', () => {
       assert.ok(pid, 'fixture reached its SIGTERM-resistant inference stand-in')
       controller.abort()
       await rejection
-      assert.throws(() => process.kill(pid!, 0), { code: 'ESRCH' })
+      expect(() => process.kill(pid!, 0)).toThrow(expect.objectContaining({ code: 'ESRCH' }))
     })
   }
 
@@ -146,8 +145,8 @@ describe('agents', () => {
         { provider, authentication: 'subscription', model: 'test' },
         host.stateRoot,
       )
-      assert.equal(subscription.OPENAI_API_KEY, undefined)
-      assert.equal(subscription.ANTHROPIC_API_KEY, undefined)
+      assert.strictEqual(subscription.OPENAI_API_KEY, undefined)
+      assert.strictEqual(subscription.ANTHROPIC_API_KEY, undefined)
       for (const name of [
         'INTAKE_DEV_API_KEY',
         'ANTHROPIC_AUTH_TOKEN',
@@ -155,15 +154,15 @@ describe('agents', () => {
         'HTTPS_PROXY',
         'OPENAI_BASE_URL',
       ]) {
-        assert.equal(subscription[name], undefined)
+        assert.strictEqual(subscription[name], undefined)
       }
     }
   })
 
   test('unsaved settings keep their default models now the pickers read the providers’ lists', () => {
     const { providers } = unsavedAgentSettings()
-    assert.equal(providers.claude.default_model, 'sonnet')
-    assert.equal(providers.codex.default_model, 'gpt-6.1-sol')
+    assert.strictEqual(providers.claude.default_model, 'sonnet')
+    assert.strictEqual(providers.codex.default_model, 'gpt-6.1-sol')
   })
 
   test('settings contracts and structured outcomes refuse credentials, missing models and ambiguous results', () => {
@@ -208,7 +207,7 @@ describe('agents', () => {
       ),
       controller.signal,
     )
-    const writing = assert.rejects(child.send({ text: 'x'.repeat(2 * 1024 * 1024) }))
+    const writing = expect(child.send({ text: 'x'.repeat(2 * 1024 * 1024) })).rejects.toThrow()
     await delay(200)
     controller.abort()
     await writing
@@ -222,7 +221,7 @@ describe('agents', () => {
       authentication: 'api_key',
       model: 'test',
     }
-    await assert.rejects(
+    await expect(
       runCodex(
         host,
         selection,
@@ -232,7 +231,6 @@ describe('agents', () => {
         AbortSignal.timeout(3000),
         async () => {},
       ),
-      { message: 'agent_tool_refused' },
-    )
+    ).rejects.toMatchObject({ message: 'agent_tool_refused' })
   })
 })

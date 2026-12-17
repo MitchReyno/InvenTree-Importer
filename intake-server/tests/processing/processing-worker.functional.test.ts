@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { afterAll, beforeAll, test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, afterAll, beforeAll, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { DBOSClient } from '@dbos-inc/dbos-sdk'
 import type { ProcessingSnapshotDto } from '@invimport/contracts'
@@ -37,7 +36,7 @@ describe('processing-worker', () => {
           subject_ids: [capture.packetA.id, capture.packetB.id],
           stages: ['reading', 'research'],
         })
-        assert.equal(started.status, 202)
+        assert.strictEqual(started.status, 202)
         await fixture.startWorker()
         const waiting = await processingCheckpoint(
           async () =>
@@ -59,8 +58,8 @@ describe('processing-worker', () => {
         await fixture.start()
         await fixture.startWorker()
         const reloaded = await fixture.http(`/batches/${capture.batch.id}/processing`)
-        assert.equal(reloaded.status, 200)
-        assert.equal(
+        assert.strictEqual(reloaded.status, 200)
+        assert.strictEqual(
           reloaded.value.jobs.find(
             (job: { subject_id: string; stage: string }) =>
               job.subject_id === capture.packetA.id && job.stage === 'reading',
@@ -75,7 +74,7 @@ describe('processing-worker', () => {
           input_sha256: question.input_sha256,
           value: { kind: 'quantity', value: '17', basis: 'counted' },
         }
-        assert.equal(
+        assert.strictEqual(
           (
             await fixture.http(
               `/batches/${capture.batch.id}/questions/${question.id}/answers`,
@@ -90,8 +89,8 @@ describe('processing-worker', () => {
               .value as ProcessingSnapshotDto,
           (snapshot) => snapshot.jobs.every((job) => job.state === 'ready'),
         )
-        assert.equal(complete.jobs.length, 4)
-        assert.equal(
+        assert.strictEqual(complete.jobs.length, 4)
+        assert.strictEqual(
           complete.jobs.find(
             (job) => job.subject_id === capture.packetA.id && job.stage === 'reading',
           )!.attempt_number,
@@ -139,14 +138,14 @@ describe('processing-worker', () => {
           id: capture.packetB.id,
           quantity: { mode: 'set', value: '31' },
         })
-        assert.equal(
+        assert.strictEqual(
           fixture.workerAlive,
           true,
           'the synthetic runner is physically alive and paused',
         )
         const active = await fixture.http('/processing-activity')
-        assert.equal(active.status, 200)
-        assert.equal(active.value.lane_occupied, true)
+        assert.strictEqual(active.status, 200)
+        assert.strictEqual(active.value.lane_occupied, true)
         assert.deepEqual(active.value.jobs, [
           {
             batch_id: capture.batch.id,
@@ -158,7 +157,7 @@ describe('processing-worker', () => {
           },
         ])
         const logical = await fixture.http(`/batches/${capture.batch.id}/processing`)
-        assert.equal(
+        assert.strictEqual(
           logical.value.jobs[0].state,
           'superseded',
           'logical freshness does not settle a physical runner',
@@ -170,21 +169,21 @@ describe('processing-worker', () => {
         assert.deepEqual(lane.rows, [{ attempt_id: originalAttempt }])
 
         await fixture.stopWorker('SIGKILL')
-        assert.equal(fixture.workerAlive, false)
+        assert.strictEqual(fixture.workerAlive, false)
         // The original child has been reaped before declaring its ephemeral callback interrupted.
         await interruptProcessing(fixture.runner.pool, fixture.config, originalAttempt)
         await fixture.startWorker()
         const oldState = await fixture.http(`/batches/${capture.batch.id}/processing`)
-        assert.equal(oldState.value.jobs[0].state, 'superseded')
+        assert.strictEqual(oldState.value.jobs[0].state, 'superseded')
         const interrupted = await fixture.db.pool.query(
           'SELECT state FROM processing_attempt WHERE id=$1',
           [originalAttempt],
         )
         assert.deepEqual(interrupted.rows, [{ state: 'interrupted' }])
         const released = await fixture.http('/processing-activity')
-        assert.equal(released.value.lane_occupied, false)
+        assert.strictEqual(released.value.lane_occupied, false)
         assert.deepEqual(released.value.jobs, [])
-        assert.equal(
+        assert.strictEqual(
           (
             await fixture.db.pool.query(
               'SELECT count(*) FROM processing_message WHERE attempt_id=$1',
@@ -198,8 +197,8 @@ describe('processing-worker', () => {
           { ...start, expected_capture_revision: capture.batch.revision },
           randomUUID(),
         )
-        assert.equal(replacement.status, 202)
-        assert.notEqual(replacement.value.attempt_ids[0], originalAttempt)
+        assert.strictEqual(replacement.status, 202)
+        assert.notStrictEqual(replacement.value.attempt_ids[0], originalAttempt)
         await processingCheckpoint(
           async () =>
             (await fixture.http(`/batches/${capture.batch.id}/processing`))
@@ -224,9 +223,12 @@ describe('processing-worker', () => {
         const retained = commands.rows[0]
         const payload = strictJson(retained.payload_bytes.toString('utf8'))
         const originalWorkflow = await scheduler.getWorkflow(retained.workflow_id)
-        assert.equal(originalWorkflow?.workflowName, 'intakeCommand')
+        assert.strictEqual(originalWorkflow?.workflowName, 'intakeCommand')
         assert.deepEqual(originalWorkflow?.input, [payload])
-        assert.equal(await deliverCommand(fixture.runner.pool, scheduler, retained.id), 'acked')
+        assert.strictEqual(
+          await deliverCommand(fixture.runner.pool, scheduler, retained.id),
+          'acked',
+        )
         // Independent workflow IDs prove full payload/version checks with unchanged retained commands.
         const conflictId = randomUUID()
         const conflictCommand = randomUUID()
@@ -256,11 +258,11 @@ describe('processing-worker', () => {
           },
           { value: 'changed' },
         )
-        assert.equal(
+        assert.strictEqual(
           await deliverCommand(fixture.runner.pool, scheduler, conflictCommand),
           'conflict',
         )
-        assert.equal(
+        assert.strictEqual(
           (
             await fixture.db.pool.query('SELECT conflict_code FROM outbox WHERE command_id=$1', [
               conflictCommand,
@@ -290,7 +292,7 @@ describe('processing-worker', () => {
           stages: ['reading'],
         }
         const started = await fixture.http(`/batches/${capture.batch.id}/processing`, input)
-        assert.equal(started.status, 202)
+        assert.strictEqual(started.status, 202)
         const originalAttempt = started.value.attempt_ids[0]
         await fixture.startWorker(false, originalAttempt)
         await processingCheckpoint(
@@ -309,11 +311,11 @@ describe('processing-worker', () => {
           async () => fixture.output,
           (output) => output.includes(`SYNTHETIC_PROPOSAL:${originalAttempt}`),
         )
-        assert.equal(fixture.workerAlive, true)
+        assert.strictEqual(fixture.workerAlive, true)
         const logical = await fixture.http(`/batches/${capture.batch.id}/processing`)
-        assert.equal(logical.value.jobs[0].state, 'superseded')
+        assert.strictEqual(logical.value.jobs[0].state, 'superseded')
         assert.deepEqual(logical.value.jobs[0].proposals, [])
-        assert.equal((await fixture.http('/processing-activity')).value.lane_occupied, true)
+        assert.strictEqual((await fixture.http('/processing-activity')).value.lane_occupied, true)
 
         const cancel = await fixture.http(
           `/batches/${capture.batch.id}/processing/${started.value.job_ids[0]}/cancellation`,
@@ -322,9 +324,9 @@ describe('processing-worker', () => {
             attempt_id: originalAttempt,
           },
         )
-        assert.equal(cancel.status, 200)
+        assert.strictEqual(cancel.status, 200)
         const cancelledActivity = await fixture.http('/processing-activity')
-        assert.equal(cancelledActivity.value.lane_occupied, true)
+        assert.strictEqual(cancelledActivity.value.lane_occupied, true)
         assert.deepEqual(cancelledActivity.value.jobs[0], {
           batch_id: capture.batch.id,
           job_id: started.value.job_ids[0],
@@ -340,9 +342,9 @@ describe('processing-worker', () => {
           ...input,
           expected_capture_revision: capture.batch.revision,
         })
-        assert.equal(replacement.status, 202)
+        assert.strictEqual(replacement.status, 202)
         const freshAttempt = replacement.value.attempt_ids[0]
-        assert.notEqual(freshAttempt, originalAttempt)
+        assert.notStrictEqual(freshAttempt, originalAttempt)
         const held = await fixture.db.pool.query(
           'SELECT attempt_id FROM processing_lane WHERE actor_id=$1',
           [fixture.identity.actor],
@@ -353,7 +355,7 @@ describe('processing-worker', () => {
           [freshAttempt],
         )
         assert.deepEqual(notClaimed.rows, [{ state: 'queued' }])
-        assert.equal(fixture.output.includes(`SYNTHETIC_CLAIMED:${freshAttempt}`), false)
+        assert.strictEqual(fixture.output.includes(`SYNTHETIC_CLAIMED:${freshAttempt}`), false)
 
         fixture.sendWorkerStep('terminal')
         const completed = await processingCheckpoint(
@@ -362,9 +364,9 @@ describe('processing-worker', () => {
               .value as ProcessingSnapshotDto,
           (snapshot) => snapshot.jobs[0].state === 'ready',
         )
-        assert.equal(completed.jobs[0].attempt_id, freshAttempt)
-        assert.equal(completed.jobs[0].proposals.length, 1)
-        assert.equal(fixture.workerAlive, true)
+        assert.strictEqual(completed.jobs[0].attempt_id, freshAttempt)
+        assert.strictEqual(completed.jobs[0].proposals.length, 1)
+        assert.strictEqual(fixture.workerAlive, true)
         const oldMessages = await fixture.db.pool.query(
           'SELECT sequence,disposition FROM processing_message WHERE attempt_id=$1 ORDER BY sequence',
           [originalAttempt],
@@ -378,7 +380,7 @@ describe('processing-worker', () => {
           saved.value.lots.find((lot: { id: string }) => lot.id === capture.packetB.id).quantity,
           { mode: 'set', value: '31' },
         )
-        assert.equal((await fixture.http('/processing-activity')).value.lane_occupied, false)
+        assert.strictEqual((await fixture.http('/processing-activity')).value.lane_occupied, false)
       } finally {
         await media?.dispose()
         await fixture.dispose()

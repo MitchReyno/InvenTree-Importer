@@ -1,5 +1,4 @@
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { canonical } from '@invimport/contracts/json'
 import { sha256 } from '#/db/authority.ts'
@@ -38,7 +37,7 @@ describe('executor-plan', () => {
         },
       ],
     }
-    assert.equal(
+    assert.strictEqual(
       stockBytes(plan.operations[0]).toString(),
       '{"barcode":"bi1:10000000-0000-4000-8000-000000000011:20000000-0000-4000-8000-000000000022","location":"43","part":"29","quantity":"1.000001"}',
     )
@@ -47,7 +46,7 @@ describe('executor-plan', () => {
         ...plan,
         operations: [{ ...plan.operations[0], quantity }],
       })
-      assert.equal(decodePlan(bytes, digest).operations[0].quantity, quantity)
+      assert.strictEqual(decodePlan(bytes, digest).operations[0].quantity, quantity)
     }
     for (const quantity of [
       '0',

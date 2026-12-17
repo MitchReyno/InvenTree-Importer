@@ -1,5 +1,6 @@
 // The status-only endpoint of a guest credential process, and the protocol the coordinator reads
 // it with. It offers one read and no action, and needs no management key.
+import { clock, timeoutSignal } from '#/time/clock.ts'
 import { mkdir, rm } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { once } from 'node:events'
@@ -287,44 +288,51 @@ async function readWithin(
   if (withinMs < MIN_STATUS_WITHIN_MS) {
     return { provider: options.provider, state: 'timeout' }
   }
-  const deadline = AbortSignal.timeout(withinMs - STATUS_CLEANUP_MS)
-  const signal = AbortSignal.any([closed, deadline])
-  const reading = options.read(signal, request.refresh, request.versionId).then(
-    (status) => {
-      reads.succeeded()
-      return { status, reaped: true }
-    },
-    (error: unknown) => {
-      const reaped = !(error instanceof ResearchReapPendingError)
-      // TODO(#841): a read past the deadline, or an unconfirmed reap, loses its cause here.
-      // An abandoned read's error is its abort; any other is kept before it becomes a code.
-      if (!signal.aborted) {
-        reads.failed({ error })
-      }
-      return { status: undefined, reaped }
-    },
-  )
-  const abandoned = new Promise<undefined>((resolve) => {
-    signal.addEventListener('abort', () => resolve(undefined), { once: true })
-  })
-  const first = await Promise.race([reading, abandoned])
-  if (first?.status) {
-    return first.status
+  const deadline = timeoutSignal(withinMs - STATUS_CLEANUP_MS, { signal: closed })
+  const signal = deadline.signal
+  try {
+    const reading = options.read(signal, request.refresh, request.versionId).then(
+      (status) => {
+        reads.succeeded()
+        return { status, reaped: true }
+      },
+      (error: unknown) => {
+        const reaped = !(error instanceof ResearchReapPendingError)
+        // TODO(#841): a read past the deadline, or an unconfirmed reap, loses its cause here.
+        // An abandoned read's error is its abort; any other is kept before it becomes a code.
+        if (!signal.aborted) {
+          reads.failed({ error })
+        }
+        return { status: undefined, reaped }
+      },
+    )
+    const abandoned = new Promise<undefined>((resolve) => {
+      signal.addEventListener('abort', () => resolve(undefined), { once: true })
+    })
+    const first = await Promise.race([reading, abandoned])
+    if (first?.status) {
+      return first.status
+    }
+    closed.throwIfAborted()
+    if (first && first.reaped && !signal.aborted) {
+      return { provider: options.provider, state: 'unavailable' }
+    }
+    // Let the abandoned read release what it holds before saying it timed out.
+    let cancelCleanup: (() => void) | undefined
+    const cleanup = new Promise<undefined>((resolve) => {
+      cancelCleanup = clock.after(STATUS_CLEANUP_MS, () => resolve(undefined), { unref: true })
+    })
+    let settled: { status: GuestProviderStatus | undefined; reaped: boolean } | undefined
+    try {
+      settled = await Promise.race([reading, cleanup])
+    } finally {
+      cancelCleanup?.()
+    }
+    if (!settled?.reaped) {
+      throw new Error('status_cleanup_unconfirmed')
+    }
+    return { provider: options.provider, state: 'timeout' }
+  } finally {
+    deadline.cancel()
   }
-  closed.throwIfAborted()
-  if (first && first.reaped && !deadline.aborted) {
-    return { provider: options.provider, state: 'unavailable' }
-  }
-  // Let the abandoned read release what it holds before saying it timed out.
-  const settled = await Promise.race([reading, delayed(STATUS_CLEANUP_MS, undefined)])
-  if (!settled?.reaped) {
-    throw new Error('status_cleanup_unconfirmed')
-  }
-  return { provider: options.provider, state: 'timeout' }
-}
-
-function delayed<T>(ms: number, value: T) {
-  return new Promise<T>((resolve) => {
-    setTimeout(() => resolve(value), ms).unref()
-  })
 }

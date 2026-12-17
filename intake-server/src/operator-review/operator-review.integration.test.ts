@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import type {
   BulkEditResultDto,
@@ -18,13 +17,13 @@ describe('operator-review', () => {
 
   async function capture(fixture: Fixture, batchId: string) {
     const result = await fixture.http(`/batches/${batchId}`)
-    assert.equal(result.status, 200)
+    assert.strictEqual(result.status, 200)
     return result.value as CaptureSnapshotDto
   }
 
   async function operator(fixture: Fixture, batchId: string) {
     const result = await fixture.http(`/batches/${batchId}/operator-review`)
-    assert.equal(result.status, 200, JSON.stringify(result.value))
+    assert.strictEqual(result.status, 200, JSON.stringify(result.value))
     return result.value as OperatorReviewDto
   }
 
@@ -106,10 +105,10 @@ describe('operator-review', () => {
       const batchId = seeded.batch.id
       const { a, b } = seeded
 
-      assert.equal((await review(fixture, batchId, [a.id, b.id])).status, 200)
+      assert.strictEqual((await review(fixture, batchId, [a.id, b.id])).status, 200)
       let current = await operator(fixture, batchId)
-      assert.equal(lotState(current, a.id), 'reviewed')
-      assert.equal(lotState(current, b.id), 'reviewed')
+      assert.strictEqual(lotState(current, a.id), 'reviewed')
+      assert.strictEqual(lotState(current, b.id), 'reviewed')
       assert.deepEqual(current.lots.find((lot) => lot.lot_id === a.id)?.shared_lot_ids, [b.id])
 
       const sharedKey = randomUUID()
@@ -124,13 +123,13 @@ describe('operator-review', () => {
         { ...bulkInput, preview: true },
         sharedKey,
       )
-      assert.equal(previewed.status, 200, JSON.stringify(previewed.value))
+      assert.strictEqual(previewed.status, 200, JSON.stringify(previewed.value))
       const preview = previewed.value as BulkEditResultDto
-      assert.equal(preview.status, 'previewed')
+      assert.strictEqual(preview.status, 'previewed')
       assert.deepEqual(preview.impact.invalidated_review_subject_ids, [b.id])
       assert.deepEqual(preview.impact.affected_lot_ids, [b.id])
-      assert.equal((await capture(fixture, batchId)).revision, seeded.batch.revision)
-      assert.equal(lotState(await operator(fixture, batchId), b.id), 'reviewed')
+      assert.strictEqual((await capture(fixture, batchId)).revision, seeded.batch.revision)
+      assert.strictEqual(lotState(await operator(fixture, batchId), b.id), 'reviewed')
       // A preview leaves no revision, event, selection or idempotency record behind.
       assert.deepEqual(await commandTraces(fixture, batchId, sharedKey), traces)
 
@@ -139,13 +138,13 @@ describe('operator-review', () => {
         { ...bulkInput, preview: false },
         sharedKey,
       )
-      assert.equal(applied.status, 200, JSON.stringify(applied.value))
-      assert.equal((applied.value as BulkEditResultDto).status, 'applied')
+      assert.strictEqual(applied.status, 200, JSON.stringify(applied.value))
+      assert.strictEqual((applied.value as BulkEditResultDto).status, 'applied')
       current = await operator(fixture, batchId)
-      assert.equal(lotState(current, a.id), 'reviewed')
-      assert.equal(lotState(current, b.id), 'changed_after_review')
+      assert.strictEqual(lotState(current, a.id), 'reviewed')
+      assert.strictEqual(lotState(current, b.id), 'changed_after_review')
 
-      assert.equal((await review(fixture, batchId, [a.id, b.id])).status, 200)
+      assert.strictEqual((await review(fixture, batchId, [a.id, b.id])).status, 200)
       const location = await fixture.http(`/batches/${batchId}/observations`, {
         model: 'location',
         pk: '44',
@@ -162,12 +161,12 @@ describe('operator-review', () => {
           },
         },
       })
-      assert.equal(defaultChange.status, 200)
+      assert.strictEqual(defaultChange.status, 200)
       current = await operator(fixture, batchId)
-      assert.equal(lotState(current, a.id), 'changed_after_review', 'A inherits the default')
-      assert.equal(lotState(current, b.id), 'reviewed', 'B keeps its explicit override')
+      assert.strictEqual(lotState(current, a.id), 'changed_after_review', 'A inherits the default')
+      assert.strictEqual(lotState(current, b.id), 'reviewed', 'B keeps its explicit override')
 
-      assert.equal((await review(fixture, batchId, [a.id, b.id])).status, 200)
+      assert.strictEqual((await review(fixture, batchId, [a.id, b.id])).status, 200)
       const part = await fixture.http(`/batches/${batchId}/observations`, {
         model: 'part',
         pk: '30',
@@ -185,10 +184,10 @@ describe('operator-review', () => {
           },
         },
       })
-      assert.equal(shared.status, 200)
+      assert.strictEqual(shared.status, 200)
       current = await operator(fixture, batchId)
-      assert.equal(lotState(current, a.id), 'changed_after_review')
-      assert.equal(lotState(current, b.id), 'changed_after_review')
+      assert.strictEqual(lotState(current, a.id), 'changed_after_review')
+      assert.strictEqual(lotState(current, b.id), 'changed_after_review')
     } finally {
       await fixture.dispose()
     }
@@ -210,10 +209,10 @@ describe('operator-review', () => {
         { quantity: { mode: 'unknown' } },
         false,
       )
-      assert.equal(partial.status, 404)
-      assert.equal(partial.value.code, 'subject_not_found')
-      assert.equal(await selectionCount(fixture, batchId), before)
-      assert.equal((await capture(fixture, batchId)).revision, revision)
+      assert.strictEqual(partial.status, 404)
+      assert.strictEqual(partial.value.code, 'subject_not_found')
+      assert.strictEqual(await selectionCount(fixture, batchId), before)
+      assert.strictEqual((await capture(fixture, batchId)).revision, revision)
 
       const exact = await bulk(
         fixture,
@@ -222,16 +221,16 @@ describe('operator-review', () => {
         { quantity: { mode: 'set', value: '9999999999999.999999' } },
         false,
       )
-      assert.equal(exact.status, 200, JSON.stringify(exact.value))
+      assert.strictEqual(exact.status, 200, JSON.stringify(exact.value))
       let saved = await capture(fixture, batchId)
       const savedA = saved.lots.find((lot) => lot.id === a.id)!
       const savedB = saved.lots.find((lot) => lot.id === b.id)!
       assert.deepEqual(savedA.quantity, { mode: 'set', value: '9999999999999.999999' })
       assert.deepEqual(savedA.location, { mode: 'inherit' })
-      assert.equal(savedB.location.mode, 'set')
+      assert.strictEqual(savedB.location.mode, 'set')
 
       const cleared = await bulk(fixture, batchId, [b.id], { location: { mode: 'clear' } }, false)
-      assert.equal(cleared.status, 200)
+      assert.strictEqual(cleared.status, 200)
       saved = await capture(fixture, batchId)
       assert.deepEqual(saved.lots.find((lot) => lot.id === b.id)!.quantity, {
         mode: 'set',
@@ -244,8 +243,8 @@ describe('operator-review', () => {
         lot_ids: [a.id],
         change: { quantity: { mode: 'unset' } },
       })
-      assert.equal(stale.status, 412)
-      assert.equal(stale.value.recovery, 'refresh')
+      assert.strictEqual(stale.status, 412)
+      assert.strictEqual(stale.value.recovery, 'refresh')
     } finally {
       await fixture.dispose()
     }
@@ -257,13 +256,13 @@ describe('operator-review', () => {
       const seeded = await fixture.seedCapture()
       const batchId = seeded.batch.id
       const { a, b } = seeded
-      assert.equal((await review(fixture, batchId, [a.id])).status, 200)
+      assert.strictEqual((await review(fixture, batchId, [a.id])).status, 200)
       const scope = {
         expected_batch_revision: (await capture(fixture, batchId)).revision,
         selected_lot_ids: [a.id],
       }
       const prepared = await fixture.http(`/batches/${batchId}/preparations`, scope)
-      assert.equal(prepared.value.status, 'prepared', JSON.stringify(prepared.value))
+      assert.strictEqual(prepared.value.status, 'prepared', JSON.stringify(prepared.value))
       const preparation = prepared.value.preparation as ManualPreviewDto
 
       const unrelated = await bulk(
@@ -296,11 +295,11 @@ describe('operator-review', () => {
           { label: 'Packet B2', quantity: '13' },
         ],
       })
-      assert.equal(split.status, 200, JSON.stringify(split.value))
+      assert.strictEqual(split.status, 200, JSON.stringify(split.value))
       const splitResult = split.value as RestructureResultDto
       assert.deepEqual(splitResult.impact.retired_lot_ids, [b.id])
       const childIds = splitResult.impact.created_lots.map((lot) => lot.lot_id!)
-      assert.equal(childIds.length, 2)
+      assert.strictEqual(childIds.length, 2)
 
       const afterSplit = await operator(fixture, batchId)
       assert.deepEqual(afterSplit.retired_lots[0].successor_lot_ids, [...childIds].sort())
@@ -314,26 +313,26 @@ describe('operator-review', () => {
       const savedChild = (await capture(fixture, batchId)).lots.find(
         (lot) => lot.id === childIds[0],
       )!
-      assert.equal(savedChild.location.mode, 'set', 'explicit location override is copied')
-      assert.equal(savedChild.part_subject_id, seeded.partId)
+      assert.strictEqual(savedChild.location.mode, 'set', 'explicit location override is copied')
+      assert.strictEqual(savedChild.part_subject_id, seeded.partId)
 
       const editRetired = await edit(fixture, batchId, { kind: 'lot', id: b.id, label: 'Renamed' })
-      assert.equal(editRetired.status, 409)
-      assert.equal(editRetired.value.code, 'lot_retired')
+      assert.strictEqual(editRetired.status, 409)
+      assert.strictEqual(editRetired.value.code, 'lot_retired')
       const noteRetired = await edit(fixture, batchId, {
         kind: 'note',
         subject_id: b.id,
         text: 'x',
       })
-      assert.equal(noteRetired.value.code, 'lot_retired')
+      assert.strictEqual(noteRetired.value.code, 'lot_retired')
       const reviewRetired = await review(fixture, batchId, [b.id])
-      assert.equal(reviewRetired.value.code, 'lot_retired')
+      assert.strictEqual(reviewRetired.value.code, 'lot_retired')
       const prepareRetired = await fixture.http(`/batches/${batchId}/preparations`, {
         expected_batch_revision: (await capture(fixture, batchId)).revision,
         selected_lot_ids: [b.id],
       })
-      assert.equal(prepareRetired.value.status, 'blocked')
-      assert.equal(prepareRetired.value.issues[0].code, 'lot_retired')
+      assert.strictEqual(prepareRetired.value.status, 'blocked')
+      assert.strictEqual(prepareRetired.value.issues[0].code, 'lot_retired')
       const splitAgain = await restructure(fixture, batchId, {
         kind: 'split_lot',
         lot_id: b.id,
@@ -342,7 +341,7 @@ describe('operator-review', () => {
           { label: 'y', quantity: '2' },
         ],
       })
-      assert.equal(splitAgain.value.code, 'lot_retired')
+      assert.strictEqual(splitAgain.value.code, 'lot_retired')
 
       const unconfirmed = await restructure(fixture, batchId, {
         kind: 'merge_lots',
@@ -351,7 +350,7 @@ describe('operator-review', () => {
         quantity: '23',
         part_subject_id: seeded.partId,
       })
-      assert.equal(unconfirmed.status, 400)
+      assert.strictEqual(unconfirmed.status, 400)
       const duplicate = await restructure(fixture, batchId, {
         kind: 'merge_lots',
         lot_ids: [childIds[0], childIds[0]],
@@ -360,7 +359,7 @@ describe('operator-review', () => {
         part_subject_id: seeded.partId,
         confirm_same_physical_contribution: true,
       })
-      assert.equal(duplicate.status, 400)
+      assert.strictEqual(duplicate.status, 400)
 
       const other = await fixture.http('/batches', { title: 'Other batch', note: 'Other' })
       const otherLot = await fixture.http(`/batches/${other.value.id}/edits`, {
@@ -375,7 +374,7 @@ describe('operator-review', () => {
         part_subject_id: null,
         confirm_same_physical_contribution: true,
       })
-      assert.equal(crossBatch.status, 404)
+      assert.strictEqual(crossBatch.status, 404)
 
       const merged = await restructure(fixture, batchId, {
         kind: 'merge_lots',
@@ -385,19 +384,19 @@ describe('operator-review', () => {
         part_subject_id: seeded.partId,
         confirm_same_physical_contribution: true,
       })
-      assert.equal(merged.status, 200, JSON.stringify(merged.value))
+      assert.strictEqual(merged.status, 200, JSON.stringify(merged.value))
       const mergedId = (merged.value as RestructureResultDto).impact.created_lots[0].lot_id!
       const afterMerge = await operator(fixture, batchId)
       assert.deepEqual(
         afterMerge.lots.find((lot) => lot.lot_id === mergedId)?.predecessor_lot_ids,
         [...childIds].sort(),
       )
-      assert.equal(afterMerge.retired_lots.length, 3)
+      assert.strictEqual(afterMerge.retired_lots.length, 3)
       const lineage = await fixture.db.pool.query(
         'SELECT count(*)::int AS count FROM capture_lot_lineage WHERE batch_id=$1',
         [batchId],
       )
-      assert.equal(lineage.rows[0].count, 4)
+      assert.strictEqual(lineage.rows[0].count, 4)
     } finally {
       await fixture.dispose()
     }
@@ -416,7 +415,7 @@ describe('operator-review', () => {
           { label: 'B2', quantity: '13' },
         ],
       })
-      assert.equal(split.status, 200, JSON.stringify(split.value))
+      assert.strictEqual(split.status, 200, JSON.stringify(split.value))
       const children = (split.value as RestructureResultDto).impact.created_lots.map(
         (lot) => lot.lot_id!,
       )
@@ -434,8 +433,8 @@ describe('operator-review', () => {
         part_subject_id: seeded.partId,
         confirm_same_physical_contribution: true,
       })
-      assert.equal(merged.status, 200, JSON.stringify(merged.value))
-      assert.equal((await capture(fixture, batchId)).revision, mergedRevision)
+      assert.strictEqual(merged.status, 200, JSON.stringify(merged.value))
+      assert.strictEqual((await capture(fixture, batchId)).revision, mergedRevision)
       const mergedId = (merged.value as RestructureResultDto).impact.created_lots[0].lot_id!
       const lineage = await fixture.db.pool.query<{
         predecessor_lot_id: string
@@ -462,10 +461,10 @@ describe('operator-review', () => {
         [...children].sort().map((id) => ({ lot_id: id, revision: mergedRevision })),
       )
       const projected = await operator(fixture, batchId)
-      assert.equal(projected.revision, mergedRevision)
+      assert.strictEqual(projected.revision, mergedRevision)
       for (const id of children) {
         const predecessor = projected.retired_lots.find((lot) => lot.lot_id === id)
-        assert.equal(predecessor?.retired_revision, mergedRevision)
+        assert.strictEqual(predecessor?.retired_revision, mergedRevision)
         assert.deepEqual(predecessor?.successor_lot_ids, [mergedId])
       }
     } finally {
@@ -478,7 +477,7 @@ describe('operator-review', () => {
     try {
       const seeded = await fixture.seedCapture()
       const batchId = seeded.batch.id
-      assert.equal((await review(fixture, batchId, [seeded.a.id])).status, 200)
+      assert.strictEqual((await review(fixture, batchId, [seeded.a.id])).status, 200)
       const prepared = await fixture.http(`/batches/${batchId}/preparations`, {
         expected_batch_revision: (await capture(fixture, batchId)).revision,
         selected_lot_ids: [seeded.a.id],
@@ -491,7 +490,7 @@ describe('operator-review', () => {
         selected_lot_ids: preview.selected_lot_ids,
         expected_target_revision: preview.target_revision,
       })
-      assert.equal(approved.status, 200, JSON.stringify(approved.value))
+      assert.strictEqual(approved.status, 200, JSON.stringify(approved.value))
 
       const refused = await restructure(fixture, batchId, {
         kind: 'split_lot',
@@ -501,15 +500,15 @@ describe('operator-review', () => {
           { label: 'A2', quantity: '10' },
         ],
       })
-      assert.equal(refused.status, 409)
-      assert.equal(refused.value.code, 'lot_already_approved')
+      assert.strictEqual(refused.status, 409)
+      assert.strictEqual(refused.value.code, 'lot_already_approved')
       const moved = await restructure(fixture, batchId, {
         kind: 'move_lots',
         lot_ids: [seeded.a.id],
         destination: { kind: 'none' },
       })
-      assert.equal(moved.value.code, 'lot_already_approved')
-      assert.equal(
+      assert.strictEqual(moved.value.code, 'lot_already_approved')
+      assert.strictEqual(
         (await operator(fixture, batchId)).lots.find((lot) => lot.lot_id === seeded.a.id)?.approved,
         true,
       )
@@ -532,7 +531,7 @@ describe('operator-review', () => {
       const lotC = (added.value as CaptureSnapshotDto).lots.find(
         (lot) => lot.label === 'Loose bag',
       )!
-      assert.equal(
+      assert.strictEqual(
         (
           await edit(fixture, batchId, {
             kind: 'lot',
@@ -544,13 +543,13 @@ describe('operator-review', () => {
       )
 
       const gated = await review(fixture, batchId, [lotC.id])
-      assert.equal(gated.status, 409)
-      assert.equal(gated.value.code, 'warning_unresolved')
+      assert.strictEqual(gated.status, 409)
+      assert.strictEqual(gated.value.code, 'warning_unresolved')
 
       const warning = (await operator(fixture, batchId)).lots
         .find((lot) => lot.lot_id === lotC.id)!
         .issues.find((value) => value.code === 'no_supporting_evidence')!
-      assert.equal(warning.severity, 'warning')
+      assert.strictEqual(warning.severity, 'warning')
       const revision = (await capture(fixture, batchId)).revision
       const dismiss = (body: Record<string, unknown>) =>
         fixture.http(`/batches/${batchId}/issue-dispositions`, {
@@ -561,18 +560,21 @@ describe('operator-review', () => {
           reason: 'Counted at the bench; the bag has no label.',
           ...body,
         })
-      assert.equal((await dismiss({ dependency_digest: '0'.repeat(64) })).value.code, 'stale_issue')
-      assert.equal(
+      assert.strictEqual(
+        (await dismiss({ dependency_digest: '0'.repeat(64) })).value.code,
+        'stale_issue',
+      )
+      assert.strictEqual(
         (await dismiss({ code: 'quantity_required' })).value.code,
         'issue_not_dismissible',
       )
       const missing = await dismiss({ subject_id: seeded.a.id })
-      assert.equal(missing.status, 404)
-      assert.equal(missing.value.code, 'issue_not_found')
+      assert.strictEqual(missing.status, 404)
+      assert.strictEqual(missing.value.code, 'issue_not_found')
 
       const accepted = await dismiss({})
-      assert.equal(accepted.status, 200, JSON.stringify(accepted.value))
-      assert.equal((await review(fixture, batchId, [lotC.id])).status, 200)
+      assert.strictEqual(accepted.status, 200, JSON.stringify(accepted.value))
+      assert.strictEqual((await review(fixture, batchId, [lotC.id])).status, 200)
 
       await fixture.stop()
       await fixture.start()
@@ -580,10 +582,10 @@ describe('operator-review', () => {
       let issue = restarted.lots
         .find((lot) => lot.lot_id === lotC.id)!
         .issues.find((value) => value.code === 'no_supporting_evidence')!
-      assert.equal(issue.disposition?.reason, 'Counted at the bench; the bag has no label.')
-      assert.equal(lotState(restarted, lotC.id), 'reviewed')
+      assert.strictEqual(issue.disposition?.reason, 'Counted at the bench; the bag has no label.')
+      assert.strictEqual(lotState(restarted, lotC.id), 'reviewed')
 
-      assert.equal(
+      assert.strictEqual(
         (
           await edit(fixture, batchId, {
             kind: 'lot',
@@ -597,8 +599,8 @@ describe('operator-review', () => {
       issue = restarted.lots
         .find((lot) => lot.lot_id === lotC.id)!
         .issues.find((value) => value.code === 'no_supporting_evidence')!
-      assert.equal(issue.disposition, null)
-      assert.equal(lotState(restarted, lotC.id), 'changed_after_review')
+      assert.strictEqual(issue.disposition, null)
+      assert.strictEqual(lotState(restarted, lotC.id), 'changed_after_review')
     } finally {
       await fixture.dispose()
     }
@@ -615,21 +617,21 @@ describe('operator-review', () => {
           group_id: groupId,
           text,
         })
-      assert.equal((await instruct('Same order, separate packets.')).status, 200)
+      assert.strictEqual((await instruct('Same order, separate packets.')).status, 200)
       const second = await instruct('Same order; packets B are counted.')
-      assert.equal(second.status, 200)
+      assert.strictEqual(second.status, 200)
       const instructions = (second.value as OperatorReviewDto).instructions
-      assert.equal(instructions.length, 1)
-      assert.equal(instructions[0].text, 'Same order; packets B are counted.')
+      assert.strictEqual(instructions.length, 1)
+      assert.strictEqual(instructions[0].text, 'Same order; packets B are counted.')
       const versions = await fixture.db.pool.query(
         'SELECT count(*)::int AS count FROM capture_instruction WHERE batch_id=$1',
         [batchId],
       )
-      assert.equal(versions.rows[0].count, 2)
+      assert.strictEqual(versions.rows[0].count, 2)
 
       const unknown = await instruct('Unknown group', randomUUID())
-      assert.equal(unknown.status, 404)
-      assert.equal(unknown.value.code, 'group_not_found')
+      assert.strictEqual(unknown.status, 404)
+      assert.strictEqual(unknown.value.code, 'group_not_found')
     } finally {
       await fixture.dispose()
     }
@@ -642,14 +644,14 @@ describe('operator-review', () => {
       try {
         const seeded = await fixture.seedCapture()
         const batchId = seeded.batch.id
-        assert.equal(
+        assert.strictEqual(
           (await edit(fixture, batchId, { kind: 'add_part', label: 'Separate proposal' })).status,
           200,
         )
         const separate = (await capture(fixture, batchId)).parts.find(
           (part) => part.id !== seeded.partId,
         )!
-        assert.equal(
+        assert.strictEqual(
           (
             await edit(fixture, batchId, {
               kind: 'lot',
@@ -659,7 +661,7 @@ describe('operator-review', () => {
           ).status,
           200,
         )
-        assert.equal((await review(fixture, batchId, [seeded.a.id])).status, 200)
+        assert.strictEqual((await review(fixture, batchId, [seeded.a.id])).status, 200)
         const scope = {
           expected_batch_revision: (await capture(fixture, batchId)).revision,
           selected_lot_ids: [seeded.a.id],
@@ -675,10 +677,10 @@ describe('operator-review', () => {
             }
             await new Promise((resolve) => setTimeout(resolve, 20))
           }
-          assert.equal((await fixture.fake.records()).length, count + 2)
+          assert.strictEqual((await fixture.fake.records()).length, count + 2)
         } else {
           const prepared = await fixture.http(`/batches/${batchId}/preparations`, scope)
-          assert.equal(prepared.value.status, 'prepared', JSON.stringify(prepared.value))
+          assert.strictEqual(prepared.value.status, 'prepared', JSON.stringify(prepared.value))
           preview = prepared.value.preparation as ManualPreviewDto
           assert.deepEqual(
             (await fixture.http(`/batches/${batchId}/manual`)).value.preparations.map(
@@ -690,7 +692,7 @@ describe('operator-review', () => {
         const original = (await capture(fixture, batchId)).parts.find(
           (part) => part.id === seeded.partId,
         )!
-        assert.equal(
+        assert.strictEqual(
           (
             await edit(fixture, batchId, {
               kind: 'part',
@@ -703,20 +705,20 @@ describe('operator-review', () => {
         if (duringReads) {
           await fixture.fake.fault('none')
           const blocked = await pending!
-          assert.equal(blocked.value.status, 'blocked', JSON.stringify(blocked.value))
-          assert.equal(
+          assert.strictEqual(blocked.value.status, 'blocked', JSON.stringify(blocked.value))
+          assert.strictEqual(
             blocked.value.issues.some(
               (item: { code: string }) => item.code === 'warning_unresolved',
             ),
             true,
           )
-          assert.equal(
+          assert.strictEqual(
             blocked.value.issues.some(
               (item: { code: string }) => item.code === 'stale_preparation',
             ),
             false,
           )
-          assert.equal(
+          assert.strictEqual(
             (await fixture.db.pool.query('SELECT count(*)::int AS n FROM manual_preparation'))
               .rows[0].n,
             0,
@@ -737,14 +739,14 @@ describe('operator-review', () => {
             dependency_digest: warning.dependency_digest,
             reason: 'Separate proposals intentionally reference the same existing Part.',
           })
-          assert.equal(dismissed.status, 200, JSON.stringify(dismissed.value))
+          assert.strictEqual(dismissed.status, 200, JSON.stringify(dismissed.value))
           const rereviewed = await review(fixture, batchId, [seeded.a.id])
-          assert.equal(rereviewed.status, 200, JSON.stringify(rereviewed.value))
+          assert.strictEqual(rereviewed.status, 200, JSON.stringify(rereviewed.value))
           const prepared = await fixture.http(`/batches/${batchId}/preparations`, {
             expected_batch_revision: (await capture(fixture, batchId)).revision,
             selected_lot_ids: [seeded.a.id],
           })
-          assert.equal(prepared.value.status, 'prepared', JSON.stringify(prepared.value))
+          assert.strictEqual(prepared.value.status, 'prepared', JSON.stringify(prepared.value))
           assert.deepEqual(
             (await fixture.http(`/batches/${batchId}/manual`)).value.preparations.map(
               (item: ManualPreviewDto) => item.id,
@@ -752,7 +754,7 @@ describe('operator-review', () => {
             [prepared.value.preparation.id],
           )
         }
-        assert.equal(
+        assert.strictEqual(
           (await fixture.fake.records()).filter((record) => record.method === 'POST').length,
           0,
         )
@@ -769,7 +771,7 @@ describe('operator-review', () => {
     try {
       const seeded = await fixture.seedCapture()
       const batchId = seeded.batch.id
-      assert.equal(
+      assert.strictEqual(
         (await edit(fixture, batchId, { kind: 'add_part', label: 'Unused proposal' })).status,
         200,
       )
@@ -779,17 +781,17 @@ describe('operator-review', () => {
       const other = (await capture(fixture, batchId)).parts.find(
         (part) => part.id !== seeded.partId,
       )!
-      assert.equal(
+      assert.strictEqual(
         (await edit(fixture, batchId, { kind: 'part', id: other.id, choice: original.choice }))
           .status,
         200,
       )
-      assert.equal((await review(fixture, batchId, [seeded.a.id])).status, 200)
+      assert.strictEqual((await review(fixture, batchId, [seeded.a.id])).status, 200)
       const prepared = await fixture.http(`/batches/${batchId}/preparations`, {
         expected_batch_revision: (await capture(fixture, batchId)).revision,
         selected_lot_ids: [seeded.a.id],
       })
-      assert.equal(prepared.value.status, 'prepared', JSON.stringify(prepared.value))
+      assert.strictEqual(prepared.value.status, 'prepared', JSON.stringify(prepared.value))
       const previewId = prepared.value.preparation.id
       const before = await capture(fixture, batchId)
       const change = {
@@ -798,7 +800,7 @@ describe('operator-review', () => {
         destination: { kind: 'existing', part_subject_id: other.id },
       }
       const preview = await restructure(fixture, batchId, change, true)
-      assert.equal(preview.status, 200, JSON.stringify(preview.value))
+      assert.strictEqual(preview.status, 200, JSON.stringify(preview.value))
       assert.deepEqual(preview.value.impact.stale_preparation_ids, [previewId])
       assert.deepEqual(await capture(fixture, batchId), before)
       assert.deepEqual(
@@ -808,10 +810,10 @@ describe('operator-review', () => {
         [previewId],
       )
       const applied = await restructure(fixture, batchId, change)
-      assert.equal(applied.status, 200, JSON.stringify(applied.value))
+      assert.strictEqual(applied.status, 200, JSON.stringify(applied.value))
       assert.deepEqual(applied.value.impact.stale_preparation_ids, [previewId])
       assert.deepEqual((await fixture.http(`/batches/${batchId}/manual`)).value.preparations, [])
-      assert.equal(
+      assert.strictEqual(
         (await fixture.fake.records()).filter((record) => record.method === 'POST').length,
         0,
       )
@@ -832,21 +834,21 @@ describe('operator-review', () => {
           expected_revision: current.revision,
           change: { kind: 'lot_exclusion', lot_id: a.id, reason },
         })
-        assert.equal(result.status, 200, JSON.stringify(result.value))
+        assert.strictEqual(result.status, 200, JSON.stringify(result.value))
       }
 
       await exclude('Bent leads')
       let current = await operator(fixture, batchId)
       const lot = current.lots.find((item) => item.lot_id === a.id)!
-      assert.equal(lot.excluded?.reason, 'Bent leads')
+      assert.strictEqual(lot.excluded?.reason, 'Bent leads')
       assert.ok(lot.issues.some((item) => item.code === 'lot_excluded'))
-      assert.notEqual((await review(fixture, batchId, [a.id])).status, 200)
+      assert.notStrictEqual((await review(fixture, batchId, [a.id])).status, 200)
 
       await exclude(null)
       current = await operator(fixture, batchId)
       const back = current.lots.find((item) => item.lot_id === a.id)!
-      assert.equal(back.excluded, undefined)
-      assert.equal(
+      assert.strictEqual(back.excluded, undefined)
+      assert.strictEqual(
         back.issues.some((item) => item.code === 'lot_excluded'),
         false,
       )
@@ -860,7 +862,7 @@ describe('operator-review', () => {
     try {
       const seeded = await fixture.seedCapture()
       const batchId = seeded.batch.id
-      assert.equal((await review(fixture, batchId, [seeded.a.id])).status, 200)
+      assert.strictEqual((await review(fixture, batchId, [seeded.a.id])).status, 200)
       const prepared = await fixture.http(`/batches/${batchId}/preparations`, {
         expected_batch_revision: (await capture(fixture, batchId)).revision,
         selected_lot_ids: [seeded.a.id],
@@ -873,18 +875,18 @@ describe('operator-review', () => {
         selected_lot_ids: preview.selected_lot_ids,
         expected_target_revision: preview.target_revision,
       })
-      assert.equal(approved.status, 200, JSON.stringify(approved.value))
+      assert.strictEqual(approved.status, 200, JSON.stringify(approved.value))
 
       const before = await capture(fixture, batchId)
       const refused = await fixture.http(`/batches/${batchId}/edits`, {
         expected_revision: before.revision,
         change: { kind: 'lot_exclusion', lot_id: seeded.a.id, reason: 'Changed my mind' },
       })
-      assert.equal(refused.status, 409, JSON.stringify(refused.value))
-      assert.equal(refused.value.code, 'lot_already_approved')
+      assert.strictEqual(refused.status, 409, JSON.stringify(refused.value))
+      assert.strictEqual(refused.value.code, 'lot_already_approved')
       const after = await capture(fixture, batchId)
-      assert.equal(after.revision, before.revision)
-      assert.equal(after.lots.find((lot) => lot.id === seeded.a.id)?.excluded, undefined)
+      assert.strictEqual(after.revision, before.revision)
+      assert.strictEqual(after.lots.find((lot) => lot.id === seeded.a.id)?.excluded, undefined)
     } finally {
       await fixture.dispose()
     }

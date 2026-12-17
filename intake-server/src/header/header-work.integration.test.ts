@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { validate, type ProcessingReceiptDto, type ManualPreviewDto } from '@invimport/contracts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { devConfig } from '#/config.ts'
 import { processingFixture } from '#test/support/processing.ts'
@@ -76,14 +75,14 @@ describe('header-work', () => {
       }
       const firstHistory = await listAgentSessions(fixture.api.pool, fixture.config)
       // One row for the job, whose occupied first attempt is beyond its folded earlier attempts.
-      assert.equal(firstHistory.sessions.length, 1)
-      assert.equal(firstHistory.sessions[0].earlier_attempt_count, 51)
+      assert.strictEqual(firstHistory.sessions.length, 1)
+      assert.strictEqual(firstHistory.sessions[0].earlier_attempt_count, 51)
       assert(
         !firstHistory.sessions[0].earlier_attempts.some(
           (attempt) => attempt.attempt_id === attemptId,
         ),
       )
-      assert.equal(firstHistory.totals.slots_in_use, 1)
+      assert.strictEqual(firstHistory.totals.slots_in_use, 1)
       const config = {
         ...devConfig({
           INTAKE_ORIGIN: 'http://127.0.0.1:4333',
@@ -93,23 +92,22 @@ describe('header-work', () => {
         ...fixture.config,
       }
       const result = await headerWork(fixture.api.pool, config, capture.batch.id)
-      assert.equal(result.active_sessions.length, 50)
-      assert.equal(result.sessions_truncated, true)
-      assert.equal(result.work_truncated, false)
-      assert.equal(result.active_sessions[0].state, 'cancelled')
-      assert.equal(result.active_sessions[0].occupies_lane, true)
-      assert.equal(result.lane_occupied, true)
-      assert.equal(result.active_sessions[0].attempt_id, attemptId)
+      assert.strictEqual(result.active_sessions.length, 50)
+      assert.strictEqual(result.sessions_truncated, true)
+      assert.strictEqual(result.work_truncated, false)
+      assert.strictEqual(result.active_sessions[0].state, 'cancelled')
+      assert.strictEqual(result.active_sessions[0].occupies_lane, true)
+      assert.strictEqual(result.lane_occupied, true)
+      assert.strictEqual(result.active_sessions[0].attempt_id, attemptId)
       assert(!JSON.stringify(result).includes('native_session_id'))
-      assert.equal(
+      assert.strictEqual(
         (await headerWork(fixture.api.pool, { ...config, actorId: randomUUID() })).active_sessions
           .length,
         0,
       )
-      await assert.rejects(
+      await expect(
         headerWork(fixture.api.pool, { ...config, targetContextId: randomUUID() }),
-        /target_context_changed/,
-      )
+      ).rejects.toThrow(/target_context_changed/)
     } finally {
       await fixture.dispose()
     }
@@ -128,14 +126,14 @@ describe('header-work', () => {
           return new Response('{}', { headers: { 'content-type': 'application/json' } })
         },
       )
-      assert.equal((await read()).target.state, 'unknown')
-      assert.equal((await read.check()).target.state, 'reachable')
-      assert.equal((await read()).target.state, 'reachable')
+      assert.strictEqual((await read()).target.state, 'unknown')
+      assert.strictEqual((await read.check()).target.state, 'reachable')
+      assert.strictEqual((await read()).target.state, 'reachable')
       await fixture.db.pool.query('UPDATE target SET current_context_id=NULL WHERE id=$1', [
         fixture.config.targetId,
       ])
-      await assert.rejects(read(), /target_context_changed/)
-      assert.equal(calls, 1)
+      await expect(read()).rejects.toThrow(/target_context_changed/)
+      assert.strictEqual(calls, 1)
       await fixture.db.pool.query('UPDATE target SET current_context_id=$2 WHERE id=$1', [
         fixture.config.targetId,
         fixture.config.targetContextId,
@@ -162,7 +160,7 @@ describe('header-work', () => {
         fixture.config.targetId,
       ])
       settle?.(new Response('{}', { headers: { 'content-type': 'application/json' } }))
-      await assert.rejects(late, /target_context_changed/)
+      await expect(late).rejects.toThrow(/target_context_changed/)
     } finally {
       await fixture.dispose()
     }
@@ -191,15 +189,15 @@ describe('header-work', () => {
         ...fixture.config,
       }
       const result = await headerWork(fixture.api.pool, config, second.batch.id)
-      assert.equal(result.work[0].batch_id, second.batch.id)
+      assert.strictEqual(result.work[0].batch_id, second.batch.id)
       assert(result.work.some((entry) => entry.batch_id === first.batch.id))
       const current = result.work.find(
         (entry) => entry.kind === 'processing' && entry.batch_id === second.batch.id,
       )
       assert(current && current.kind === 'processing')
       assert.deepEqual(current.steps, [{ stage: 'reading', state: 'queued' }])
-      assert.equal(current.steps_complete, false)
-      assert.equal(result.work_truncated, false)
+      assert.strictEqual(current.steps_complete, false)
+      assert.strictEqual(result.work_truncated, false)
     } finally {
       await fixture.dispose()
     }
@@ -281,9 +279,9 @@ describe('header-work', () => {
         selected_lot_ids: [capture.a.id],
       }
       const reviewed = await fixture.http(`/batches/${capture.batch.id}/reviews`, scope)
-      assert.equal(reviewed.status, 200)
+      assert.strictEqual(reviewed.status, 200)
       const prepared = await fixture.http(`/batches/${capture.batch.id}/preparations`, scope)
-      assert.equal(prepared.status, 200)
+      assert.strictEqual(prepared.status, 200)
       const preview = prepared.value.preparation as ManualPreviewDto
       const approved = await fixture.http(`/preparations/${preview.id}/approvals`, {
         preparation_id: preview.id,
@@ -292,7 +290,7 @@ describe('header-work', () => {
         selected_lot_ids: preview.selected_lot_ids,
         expected_target_revision: preview.target_revision,
       })
-      assert.equal(approved.status, 200)
+      assert.strictEqual(approved.status, 200)
       const result = await headerWork(
         fixture.api.pool,
         { ...fixture.config, channelSecret: 'synthetic-header-channel-only-0000000000000000' },
@@ -305,8 +303,8 @@ describe('header-work', () => {
         { name: 'dispatch', state: 'not_requested' },
         { name: 'inventory', state: 'none' },
       ])
-      assert.equal(run.steps_complete, false)
-      assert.equal(result.active_sessions.length, 0)
+      assert.strictEqual(run.steps_complete, false)
+      assert.strictEqual(result.active_sessions.length, 0)
     } finally {
       await fixture.dispose()
     }
@@ -354,9 +352,9 @@ describe('header-work', () => {
       const answer = await status()
 
       // The refusal of the old token is not handed out once the new one is in use.
-      assert.equal(answer.target.failure_code, null)
-      assert.equal(answer.target.freshness, 'unobserved')
-      assert.equal(answer.target.credential_source, 'saved')
+      assert.strictEqual(answer.target.failure_code, null)
+      assert.strictEqual(answer.target.freshness, 'unobserved')
+      assert.strictEqual(answer.target.credential_source, 'saved')
     } finally {
       await fixture.dispose()
     }

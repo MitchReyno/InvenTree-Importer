@@ -6,7 +6,7 @@ Commands run from the repository root with the pinned Node and pnpm versions and
 
 ## Layout and scripts
 
-Choose the kind by what the file actually needs to run. Both `src/` and `tests/` are searched recursively.
+Choose the kind by what the file actually needs to run. Both `src/` and `tests/` are searched recursively. A source file with logic has a unit test beside it; [What a change ships](../TESTING.md#what-a-change-ships) says what counts: here, only a file the `unit` project runs.
 
 | File ending                  | Script                       | What runs                                                                                                                                                                       |
 | ---------------------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -68,6 +68,8 @@ Code reads the process-wide `clock` (see the [code guidelines](CODE_GUIDELINES.m
 - **`useClock(t, clock)`** installs `clock` until the test ends, then puts back the clock from before the test. Call it again in the same test to change the clock between steps.
 - **`withClock(clock, work)`** installs `clock` for one awaited call. Use it where one step of a test runs at another time.
 
+To accelerate a spawned worker process without adding a test mode to `src/time/install.ts`, pass `--import tsx --import <resolved tests/support/workers/fast-clock-preload.ts>` and set `INTAKE_TEST_FAST_CLOCK_SPEED=<speed>` in the child's environment. The preload uses `node:module` `registerHooks` to intercept the resolved clock-install module URL before application imports load and invoke `useFastClock(speed, { scaleWall: false })`, so monotonic deadlines and clock timers run faster while wall timestamps stay aligned with PostgreSQL and the parent test process. Keep cases that compare a real-time external timeout (such as DBOS's 10 s shutdown wait) against an application cutoff on `systemClock` without the preload.
+
 The helpers nest: each puts back the clock from before it, and ending an outer one ends those started inside it. `tests/app/clocks.test.ts` checks that rule over seeded random sequences of `useClock`, `withClock` (returning and throwing) and nested cleanup scopes, with each seed's end checked by the last cleanup the seed registers.
 
 The clocks to install:
@@ -77,7 +79,7 @@ The clocks to install:
 - **`capturedClock()`** stays on real time after a later mock.
 - **`{ ...systemClock, wallNow: () => later }`** fakes one reading and leaves the others real.
 
-Each test file runs in its own process, so a file's clock reaches no other file. Within a file the clock is shared: tests that install different clocks must not run concurrently, and work left running after a test ends reads the next clock. A manual clock fires timers set through `clock.after` (including `sleep`, `every` and `timeoutSignal`), and does not fire direct `setTimeout` calls in unconverted `legacyTimers` files; a test that must control unconverted platform timers still fakes them with `vi.useFakeTimers`, or `t.mock.timers` in a `vm-mounted` file. The Match sweep's schedule is the only code that takes a `Clock` argument (`SweepOptions.clock`); a test that speeds the schedule passes `fastClock` there and leaves the installed clock real. Give a value's producer and its readers the same clock.
+Each test file runs in its own process, so a file's clock reaches no other file. Within a file the clock is shared: tests that install different clocks must not run concurrently, and work left running after a test ends reads the next clock. A manual clock fires timers set through `clock.after` (including `sleep`, `every` and `timeoutSignal`), and does not fire platform timers, such as the native `setTimeout` a `realTimeTimers` entry keeps or one a dependency schedules; a test that must control those fakes them with `vi.useFakeTimers`, or `t.mock.timers` in a `vm-mounted` file. The Match sweep's schedule is the only code that takes a `Clock` argument (`SweepOptions.clock`); a test that speeds the schedule passes `fastClock` there and leaves the installed clock real. Give a value's producer and its readers the same clock.
 
 The files the VM smoke tests mount over an app image (`tests/support/processing.ts`, `tests/support/vm-smoke-world.ts` and the `vm-mounted` tests) call the server with its current signatures, so the image must be built from the same checkout as the tests. An image built while those functions took a logger or a clock fails on its first call.
 

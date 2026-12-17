@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe, vi } from 'vitest'
+import { assert, expect, test, describe, vi } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
-import assert from 'node:assert/strict'
 import { tmpdir } from 'node:os'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -31,7 +30,7 @@ describe('child', () => {
   test('a host session keeps its small frame limit', async () => {
     const child = echo(IMAGE_RESULT_BYTES)
     try {
-      await assert.rejects(child.next(), /agent_frame_capacity/)
+      await expect(child.next()).rejects.toThrow(/agent_frame_capacity/)
     } finally {
       await child.close()
     }
@@ -41,8 +40,8 @@ describe('child', () => {
     const child = echo(IMAGE_RESULT_BYTES, TOOL_SESSION_LIMITS)
     try {
       const frame = (await child.next()) as { type: string; data: string }
-      assert.equal(frame.type, 'user')
-      assert.equal(frame.data.length, IMAGE_RESULT_BYTES)
+      assert.strictEqual(frame.type, 'user')
+      assert.strictEqual(frame.data.length, IMAGE_RESULT_BYTES)
     } finally {
       await child.close()
     }
@@ -51,7 +50,7 @@ describe('child', () => {
   test('a tool session still refuses a line beyond its own limit', async () => {
     const child = echo(TOOL_SESSION_LIMITS.frameBytes + 1, TOOL_SESSION_LIMITS)
     try {
-      await assert.rejects(child.next(), /agent_frame_capacity/)
+      await expect(child.next()).rejects.toThrow(/agent_frame_capacity/)
     } finally {
       await child.close()
     }
@@ -72,7 +71,7 @@ describe('child', () => {
     try {
       // Let the child print everything before reading anything.
       await new Promise((resolve) => setTimeout(resolve, 1500))
-      await assert.rejects(
+      await expect(
         (async () => {
           for (;;) {
             if ((await child.next()) === undefined) {
@@ -80,8 +79,7 @@ describe('child', () => {
             }
           }
         })(),
-        /agent_output_capacity/,
-      )
+      ).rejects.toThrow(/agent_output_capacity/)
     } finally {
       await child.close()
     }
@@ -121,24 +119,24 @@ describe('child', () => {
 
   test('a CLI killed while its container counts a new out-of-memory kill ran out of memory', async () => {
     const child = ending(KILLED, [2, 3])
-    assert.equal(await exitCode(child), 'agent_memory_exhausted')
-    assert.equal(child.killedForMemory, true)
+    assert.strictEqual(await exitCode(child), 'agent_memory_exhausted')
+    assert.strictEqual(child.killedForMemory, true)
   })
 
   test('a kill or exit the container does not count as out of memory keeps its process failure', async () => {
-    assert.equal(await exitCode(ending(KILLED, [2, 2])), 'agent_process_failed')
-    assert.equal(await exitCode(ending(KILLED)), 'agent_process_failed')
-    assert.equal(await exitCode(ending(KILLED, [undefined, 1])), 'agent_process_failed')
-    assert.equal(await exitCode(ending(KILLED, [0, undefined])), 'agent_process_failed')
-    assert.equal(await exitCode(ending('process.exit(1)', [0, 1])), 'agent_process_failed')
+    assert.strictEqual(await exitCode(ending(KILLED, [2, 2])), 'agent_process_failed')
+    assert.strictEqual(await exitCode(ending(KILLED)), 'agent_process_failed')
+    assert.strictEqual(await exitCode(ending(KILLED, [undefined, 1])), 'agent_process_failed')
+    assert.strictEqual(await exitCode(ending(KILLED, [0, undefined])), 'agent_process_failed')
+    assert.strictEqual(await exitCode(ending('process.exit(1)', [0, 1])), 'agent_process_failed')
   })
 
   test('a SIGKILL the app sends while stopping the CLI is never read as out of memory', async () => {
     const child = ending(STUBBORN, [0, 1])
     assert.deepEqual(await child.next(), { ready: true })
     await child.close()
-    await assert.rejects(child.next(), /agent_process_failed/)
-    assert.equal(child.killedForMemory, false)
+    await expect(child.next()).rejects.toThrow(/agent_process_failed/)
+    assert.strictEqual(child.killedForMemory, false)
   })
 
   test('a cancelled turn stays cancelled', async () => {
@@ -146,8 +144,8 @@ describe('child', () => {
     const child = ending(STUBBORN, [0, 1], controller.signal)
     assert.deepEqual(await child.next(), { ready: true })
     controller.abort()
-    assert.equal(await exitCode(child), 'agent_cancelled')
-    assert.equal(child.killedForMemory, false)
+    assert.strictEqual(await exitCode(child), 'agent_cancelled')
+    assert.strictEqual(child.killedForMemory, false)
   })
 
   test('a write that fails because the kernel killed the CLI reports the memory kill', async () => {
@@ -157,18 +155,17 @@ describe('child', () => {
       [0, 1],
     )
     assert.deepEqual(await child.next(), { ready: true })
-    await assert.rejects(
+    await expect(
       (async () => {
         for (;;) {
           await child.send({ type: 'user', text: 'x'.repeat(64 * 1024) })
         }
       })(),
-      /agent_input_closed/,
-    )
+    ).rejects.toThrow(/agent_input_closed/)
     // As the session adapter does, wait for the exit before deciding why the turn failed.
     await child.close()
-    assert.equal(child.killedForMemory, true)
-    await assert.rejects(child.next(), /agent_memory_exhausted/)
+    assert.strictEqual(child.killedForMemory, true)
+    await expect(child.next()).rejects.toThrow(/agent_memory_exhausted/)
   })
 
   test("a memory kill is read from the CLI's own exit, after the frames it completed", async () => {
@@ -183,10 +180,10 @@ describe('child', () => {
     await new Promise((resolve) => setTimeout(resolve, 300))
     assert.deepEqual(await child.next(), { last: true })
     // The next read fails before anything reaps the descendant.
-    await assert.rejects(child.next(), /agent_memory_exhausted/)
-    assert.equal(child.killedForMemory, true)
+    await expect(child.next()).rejects.toThrow(/agent_memory_exhausted/)
+    assert.strictEqual(child.killedForMemory, true)
     await child.close()
-    await assert.rejects(child.next(), /agent_memory_exhausted/)
+    await expect(child.next()).rejects.toThrow(/agent_memory_exhausted/)
   })
 
   test('frames a CLI completed before its memory kill are read after its output has closed', async () => {
@@ -198,7 +195,7 @@ describe('child', () => {
     // Read nothing until the CLI has exited and its output has closed.
     await new Promise((resolve) => setTimeout(resolve, 300))
     assert.deepEqual(await child.next(), { last: true })
-    await assert.rejects(child.next(), /agent_memory_exhausted/)
+    await expect(child.next()).rejects.toThrow(/agent_memory_exhausted/)
     await child.close()
   })
 
@@ -229,7 +226,7 @@ describe('child', () => {
       await writeFile(marker, '')
       assert.deepEqual(await within(reading), { last: true })
       vi.restoreAllMocks()
-      await assert.rejects(within(child.next()), /agent_memory_exhausted/)
+      await expect(within(child.next())).rejects.toThrow(/agent_memory_exhausted/)
     } finally {
       vi.restoreAllMocks()
       await child.close()
@@ -245,11 +242,11 @@ describe('child', () => {
         ')); setInterval(() => {}, 1000)',
       [0, 1],
     )
-    await assert.rejects(child.next(), /agent_frame_capacity/)
+    await expect(child.next()).rejects.toThrow(/agent_frame_capacity/)
     await child.close()
-    assert.equal(child.killedForMemory, true)
-    await assert.rejects(child.send({ type: 'user' }), /agent_frame_capacity/)
-    await assert.rejects(child.next(), /agent_frame_capacity/)
+    assert.strictEqual(child.killedForMemory, true)
+    await expect(child.send({ type: 'user' })).rejects.toThrow(/agent_frame_capacity/)
+    await expect(child.next()).rejects.toThrow(/agent_frame_capacity/)
   })
 
   /** Fails a read that takes longer than `ms`, so the test still reaches its cleanup. */
@@ -274,10 +271,10 @@ describe('child', () => {
     )
     try {
       await new Promise((resolve) => setTimeout(resolve, 900))
-      assert.equal(child.killedForMemory, true)
+      assert.strictEqual(child.killedForMemory, true)
       assert.deepEqual(await within(child.next()), { ready: true })
       assert.deepEqual(await within(child.next()), { last: true })
-      await assert.rejects(within(child.next()), /agent_memory_exhausted/)
+      await expect(within(child.next())).rejects.toThrow(/agent_memory_exhausted/)
     } finally {
       await child.close()
     }
@@ -305,7 +302,7 @@ describe('child', () => {
       await writeFile(marker, '')
       await new Promise((resolve) => setTimeout(resolve, 150))
       assert.deepEqual(await within(child.next()), { ready: true })
-      await assert.rejects(within(child.next()), /agent_memory_exhausted/)
+      await expect(within(child.next())).rejects.toThrow(/agent_memory_exhausted/)
     } finally {
       vi.restoreAllMocks()
       await child.close()
@@ -336,7 +333,7 @@ describe('child', () => {
       // Scheduled after the 200 ms drain timer and due later, so it runs after it.
       await new Promise((resolve) => setTimeout(resolve, 600))
       frozen = false
-      await assert.rejects(within(pending), /agent_memory_exhausted/)
+      await expect(within(pending)).rejects.toThrow(/agent_memory_exhausted/)
     } finally {
       vi.restoreAllMocks()
       await child.close()

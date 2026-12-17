@@ -5,7 +5,7 @@
 //
 // Usage:
 //   node tooling/test-placement/case-list.cjs compare <before.jsonl> <after.jsonl>
-//     [--mapping <mapping.json>]
+//     [--mapping <mapping.json>] [--paths <paths.json>]
 //
 // A list is the JSON lines inventory-reporter.mjs and vitest-inventory-reporter.mjs write:
 //   { "file", "names": [suite..., case], "type": "suite" | "case", "outcome": pass|fail|skip|todo }
@@ -31,6 +31,12 @@
 // `from` must match exactly one case row of the old list, or exactly `rows` of them, and an added
 // `to` exactly one case row of the new list that the old list, once mapped, does not carry. An old
 // row keeps its outcome.
+//
+// The path map is for a change that moves test files. It is a reviewed file, one object of
+// `"old path": "new path"`. Every old row in a mapped file is compared under its new path, so a
+// case the move dropped or doubled still shows. Each old path must be a file of the old list, and
+// no two files of the old list may end at one path, which could hide a dropped case. The
+// mapping still names a file by its old path.
 
 const { readFileSync } = require('node:fs')
 
@@ -286,23 +292,98 @@ function plural(count, one, many = `${one}s`) {
   return `${count} ${count === 1 ? one : many}`
 }
 
-/** Compares two lists of rows; `mapping` is the parsed mapping file, if there is one. */
-function compare(beforeRows, afterRows, mapping = null) {
-  const skippedWhole = [...suitesSkippedWhole(beforeRows), ...suitesSkippedWhole(afterRows)]
-  const isCase = (row) => row.type === 'case'
-  const mapped = mapping
-    ? applyMapping(beforeRows.filter(isCase), afterRows.filter(isCase), mapping)
-    : { before: beforeRows.filter(isCase), after: afterRows.filter(isCase), errors: [], applied: 0 }
-  if (mapped.errors.length > 0) {
-    return {
-      equal: false,
-      errors: mapped.errors,
-      missing: [],
-      extra: [],
-      changed: [],
-      summary: `case lists not compared: ${plural(mapped.errors.length, 'mapping error')}`,
+/** Why a path map cannot be used on a list, one line each. */
+function pathMapErrors(paths, rows) {
+  if (paths === null || typeof paths !== 'object' || Array.isArray(paths)) {
+    return ['the path map is not an object of old path to new path']
+  }
+  const files = new Set(rows.map((row) => row.file))
+  // Where each file of the old list ends up, to find two that would share a path.
+  const arrivals = new Map(
+    [...files].filter((file) => !Object.hasOwn(paths, file)).map((file) => [file, file]),
+  )
+  const errors = []
+  for (const [from, to] of Object.entries(paths)) {
+    if (typeof to !== 'string' || to === '') {
+      errors.push(`${from}: the new path is not a path`)
+    } else if (!files.has(from)) {
+      errors.push(`${from}: the old list has no row in this file`)
+    } else if (arrivals.has(to)) {
+      errors.push(`${from}: ${arrivals.get(to)} already ends at ${to}`)
+    } else {
+      arrivals.set(to, from)
     }
   }
+  return errors
+}
+
+/**
+ * The mapping keyed by each file's new path. A mapping names a file by its old path, and the rows
+ * it is applied to already carry the new one.
+ */
+function mappingUnderNewPaths(mapping, paths) {
+  if (paths === null || mapping === null || typeof mapping !== 'object' || Array.isArray(mapping)) {
+    return mapping
+  }
+  const moved = {}
+  for (const [file, entries] of Object.entries(mapping)) {
+    const target = Object.hasOwn(paths, file) ? paths[file] : file
+    const earlier = moved[target]
+    moved[target] =
+      Array.isArray(earlier) && Array.isArray(entries) ? [...earlier, ...entries] : entries
+  }
+  return moved
+}
+
+/** Mapping entries keyed by a moved file's new path, which would be read as rows of that file. */
+function newPathKeyErrors(mapping, paths) {
+  if (paths === null || mapping === null || typeof mapping !== 'object' || Array.isArray(mapping)) {
+    return []
+  }
+  const oldPathOf = new Map(Object.entries(paths).map(([from, to]) => [to, from]))
+  return Object.keys(mapping)
+    .filter((file) => oldPathOf.has(file) && !Object.hasOwn(paths, file))
+    .map((file) => `${file}: a mapping names a moved file by its old path, ${oldPathOf.get(file)}`)
+}
+
+function notCompared(errors, kind) {
+  return {
+    equal: false,
+    errors,
+    errorsTitle: kind === 'mapping error' ? 'Mapping errors' : 'Path map errors',
+    missing: [],
+    extra: [],
+    changed: [],
+    summary: `case lists not compared: ${plural(errors.length, kind)}`,
+  }
+}
+
+/**
+ * Compares two lists of rows. `mapping` is the parsed mapping file and `paths` the parsed path
+ * map, where there is one.
+ */
+function compare(originalRows, afterRows, mapping = null, paths = null) {
+  const pathErrors = paths === null ? [] : pathMapErrors(paths, originalRows)
+  if (pathErrors.length > 0) {
+    return notCompared(pathErrors, 'path map error')
+  }
+  const moved = (row) =>
+    paths !== null && Object.hasOwn(paths, row.file) ? { ...row, file: paths[row.file] } : row
+  const beforeRows = originalRows.map(moved)
+  const skippedWhole = [...suitesSkippedWhole(beforeRows), ...suitesSkippedWhole(afterRows)]
+  const isCase = (row) => row.type === 'case'
+  const keyErrors = newPathKeyErrors(mapping, paths)
+  if (keyErrors.length > 0) {
+    return notCompared(keyErrors, 'mapping error')
+  }
+  const cases = { before: beforeRows.filter(isCase), after: afterRows.filter(isCase) }
+  const mappedCases = mapping
+    ? applyMapping(cases.before, cases.after, mappingUnderNewPaths(mapping, paths))
+    : { ...cases, errors: [], applied: 0 }
+  if (mappedCases.errors.length > 0) {
+    return notCompared(mappedCases.errors, 'mapping error')
+  }
+  const mapped = { ...mappedCases, pathsMapped: paths === null ? 0 : Object.keys(paths).length }
 
   const inSkippedSuite = (row) => skippedWhole.some((suite) => isBeneath(row, suite))
   const isSkippedWhole = (row) =>
@@ -359,6 +440,9 @@ function equalSummary(compared, mapped, casesNotCompared) {
   if (mapped.applied > 0) {
     parts.push(`${plural(mapped.applied, 'mapping entry', 'mapping entries')} applied`)
   }
+  if (mapped.pathsMapped > 0) {
+    parts.push(`${plural(mapped.pathsMapped, 'path')} mapped`)
+  }
   if (suites > 0) {
     const inside = `${plural(casesNotCompared, 'case')} inside not compared`
     parts.push(`${plural(suites, 'suite')} skipped whole (${inside})`)
@@ -369,7 +453,7 @@ function equalSummary(compared, mapped, casesNotCompared) {
 function render(result) {
   const lines = [result.summary]
   for (const [title, entries] of [
-    ['Mapping errors', result.errors],
+    [result.errorsTitle ?? 'Mapping errors', result.errors],
     ['Missing from after', result.missing],
     ['Extra in after', result.extra],
     ['Outcome changed', result.changed],
@@ -382,26 +466,26 @@ function render(result) {
 }
 
 const USAGE =
-  'usage: node tooling/test-placement/case-list.cjs compare <before.jsonl> <after.jsonl> [--mapping <mapping.json>]'
+  'usage: node tooling/test-placement/case-list.cjs compare <before.jsonl> <after.jsonl> [--mapping <mapping.json>] [--paths <paths.json>]'
 
 function parseArguments(argv) {
   const [command, ...rest] = argv
-  const paths = []
-  let mapping = null
+  const lists = []
+  const files = { '--mapping': null, '--paths': null }
   for (let index = 0; index < rest.length; index += 1) {
-    if (rest[index] === '--mapping' && rest[index + 1]) {
-      mapping = rest[index + 1]
+    if (Object.hasOwn(files, rest[index]) && rest[index + 1]) {
+      files[rest[index]] = rest[index + 1]
       index += 1
     } else if (rest[index].startsWith('--')) {
       throw new UnusableInput(USAGE)
     } else {
-      paths.push(rest[index])
+      lists.push(rest[index])
     }
   }
-  if (command !== 'compare' || paths.length !== 2) {
+  if (command !== 'compare' || lists.length !== 2) {
     throw new UnusableInput(USAGE)
   }
-  return { before: paths[0], after: paths[1], mapping }
+  return { before: lists[0], after: lists[1], mapping: files['--mapping'], paths: files['--paths'] }
 }
 
 function readText(path) {
@@ -412,7 +496,7 @@ function readText(path) {
   }
 }
 
-function readMapping(path) {
+function readJson(path) {
   try {
     return JSON.parse(readText(path))
   } catch (error) {
@@ -423,12 +507,22 @@ function readMapping(path) {
   }
 }
 
+/** A mapping or path-map file. One that holds `null` or `false` would read as no file given. */
+function readMap(path) {
+  const parsed = readJson(path)
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new UnusableInput(`${path} does not hold an object`)
+  }
+  return parsed
+}
+
 function main(argv) {
   const options = parseArguments(argv)
   const before = parseCaseList(readText(options.before), options.before)
   const after = parseCaseList(readText(options.after), options.after)
-  const mapping = options.mapping ? readMapping(options.mapping) : null
-  return compare(before, after, mapping)
+  const mapping = options.mapping ? readMap(options.mapping) : null
+  const paths = options.paths ? readMap(options.paths) : null
+  return compare(before, after, mapping, paths)
 }
 
 module.exports = { compare, parseCaseList }

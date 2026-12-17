@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 // Identity, lot and Part changes, and what relied on the earlier ones.
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
 import { running } from '#test/support/stage-sessions.ts'
@@ -63,13 +62,13 @@ describe('stage-outputs-stale-identities', () => {
         proposal: { ...proposal, relies_on: { ...proposal.relies_on, sources: [note] } },
       }),
     )
-    assert.equal(unset.error, 'validation_failed', JSON.stringify(unset))
+    assert.strictEqual(unset.error, 'validation_failed', JSON.stringify(unset))
     assert.match(String(unset.message), /observation set/)
     assert.deepEqual(await batch.successors(led.id), queuedBefore)
     const onItself = await result(
       session.propose(lead, ledIdentity([{ kind: 'proposal', proposal_id: earlier }])),
     )
-    assert.equal(onItself.error, 'validation_failed')
+    assert.strictEqual(onItself.error, 'validation_failed')
     assert.deepEqual(
       (onItself.issues ?? []).map((issue) => issue.path),
       ['/proposal/relies_on/sources/2'],
@@ -91,7 +90,7 @@ describe('stage-outputs-stale-identities', () => {
         },
       }),
     )
-    assert.equal(dependent.ok, true, JSON.stringify(dependent))
+    assert.strictEqual(dependent.ok, true, JSON.stringify(dependent))
     // Nor on what was built on the one it retires: the earlier identity and the successors pinned
     // to it stay as they were.
     const successorsBefore = await batch.successors(led.id)
@@ -114,7 +113,7 @@ describe('stage-outputs-stale-identities', () => {
           },
         }),
       )
-      assert.equal(next.ok, true, JSON.stringify(next))
+      assert.strictEqual(next.ok, true, JSON.stringify(next))
       link = String(next.id)
     }
     const onChain = await result(
@@ -128,13 +127,13 @@ describe('stage-outputs-stale-identities', () => {
       'SELECT 1 FROM processing_proposal_stale WHERE proposal_id = ANY($1::uuid[])',
       [[earlier, dependent.id]],
     )
-    assert.equal(untouched.rowCount, 0)
+    assert.strictEqual(untouched.rowCount, 0)
     assert.deepEqual(
       (await batch.successors(led.id)).map((row) => row.attempt_id),
       successorsBefore.map((row) => row.attempt_id),
     )
     const republished = await result(session.propose(lead, ledIdentity([])))
-    assert.equal(republished.ok, true, JSON.stringify(republished))
+    assert.strictEqual(republished.ok, true, JSON.stringify(republished))
     const stale = await fixture.db.pool.query<{ proposal_id: string; reason: string }>(
       'SELECT proposal_id, reason FROM processing_proposal_stale WHERE proposal_id = ANY($1::uuid[]) ORDER BY proposal_id',
       [[earlier, dependent.id]],
@@ -183,7 +182,7 @@ describe('stage-outputs-stale-identities', () => {
       },
     }
     const published = await result(session.propose(await running(fixture, leadAttempt), beside))
-    assert.equal(published.ok, true, JSON.stringify(published))
+    assert.strictEqual(published.ok, true, JSON.stringify(published))
     const research = await stageJob(batch, '16 mhz crystal', 'research')
     const current = await snapshotOf(fixture, batchId)
     await operatorReviewService(fixture.db.pool, fixture.config).restructure(
@@ -205,10 +204,10 @@ describe('stage-outputs-stale-identities', () => {
     const facts = await transaction(fixture.runner.pool, (client) =>
       proposalCurrentnessFacts(client, batchId, [String(published.id)]),
     )
-    assert.notEqual(facts.get(String(published.id))?.stale, null)
+    assert.notStrictEqual(facts.get(String(published.id))?.stale, null)
     const again = await result(session.propose(await running(fixture, leadAttempt), beside))
-    assert.equal(again.error, 'stale', JSON.stringify(again))
-    assert.equal(
+    assert.strictEqual(again.error, 'stale', JSON.stringify(again))
+    assert.strictEqual(
       await runSessionTurn(batch.deps, research.attemptId, new AbortController().signal),
       'cancelled',
     )
@@ -250,7 +249,7 @@ describe('stage-outputs-stale-identities', () => {
         },
       }),
     )
-    assert.equal(identity.ok, true, JSON.stringify(identity))
+    assert.strictEqual(identity.ok, true, JSON.stringify(identity))
     const research = await stageJob(batch, '16 mhz crystal', 'research')
     const [ledIdentity] = (
       await inputOf(fixture, (await stageJob(batch, 'led 0603 red', 'research')).attemptId)
@@ -272,7 +271,7 @@ describe('stage-outputs-stale-identities', () => {
         ],
       }),
     )
-    assert.equal(asked.ok, true, JSON.stringify(asked))
+    assert.strictEqual(asked.ok, true, JSON.stringify(asked))
     const answered = await fixture.http(`/batches/${batchId}/questions/${asked.id}/answers`, {
       schema_version: 'bench-intake-answer/2',
       expected_question_revision: '1',
@@ -281,13 +280,13 @@ describe('stage-outputs-stale-identities', () => {
       input_sha256: (await inputOf(fixture, leadAttempt)).digest,
       steps: [{ step_id: 'freq', value: { kind: 'text', text: '16.000 MHz' } }],
     })
-    assert.equal(answered.status, 200, JSON.stringify(answered.value))
+    assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
     const facts = await transaction(fixture.runner.pool, (client) =>
       proposalCurrentnessFacts(client, batchId, [String(identity.id), ledIdentity]),
     )
-    assert.equal(facts.get(String(identity.id))?.stale, 'answer_received')
-    assert.equal(facts.get(ledIdentity)?.stale, null)
-    assert.equal(
+    assert.strictEqual(facts.get(String(identity.id))?.stale, 'answer_received')
+    assert.strictEqual(facts.get(ledIdentity)?.stale, null)
+    assert.strictEqual(
       await runSessionTurn(batch.deps, research.attemptId, new AbortController().signal),
       'cancelled',
     )
@@ -326,7 +325,7 @@ describe('stage-outputs-stale-identities', () => {
         },
       }),
     )
-    assert.equal(identity.ok, true, JSON.stringify(identity))
+    assert.strictEqual(identity.ok, true, JSON.stringify(identity))
     const research = await stageJob(batch, '16 mhz crystal', 'research')
     return {
       batch,
@@ -359,7 +358,7 @@ describe('stage-outputs-stale-identities', () => {
             part: { label: 'Amber LED' },
           }),
         )
-        assert.equal(relinked.ok, true, JSON.stringify(relinked))
+        assert.strictEqual(relinked.ok, true, JSON.stringify(relinked))
       },
     }
   }

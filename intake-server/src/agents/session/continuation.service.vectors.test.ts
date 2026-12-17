@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import { CONTINUATION_VECTORS, type ContinuationVectorView } from '@invimport/contracts/testing'
 import {
   decideContinuation,
@@ -48,6 +47,6 @@ describe('continuation', () => {
 
   test('the vectors list each view once', () => {
     const views = CONTINUATION_VECTORS.map((vector) => JSON.stringify(vector.view))
-    assert.equal(new Set(views).size, views.length)
+    assert.strictEqual(new Set(views).size, views.length)
   })
 })

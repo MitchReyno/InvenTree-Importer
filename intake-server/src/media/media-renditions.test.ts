@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import sharp from 'sharp'
 import { sha256Hex } from '@invimport/test-kit'
 import {
@@ -84,8 +83,8 @@ describe('media-renditions', () => {
     })
     const lossy = await image.clone().webp({ quality: 80 }).toBuffer()
     const lossless = await image.clone().webp({ lossless: true }).toBuffer()
-    assert.equal(lossy.subarray(12, 16).toString('latin1'), 'VP8 ')
-    assert.equal(lossless.subarray(12, 16).toString('latin1'), 'VP8L')
+    assert.strictEqual(lossy.subarray(12, 16).toString('latin1'), 'VP8 ')
+    assert.strictEqual(lossless.subarray(12, 16).toString('latin1'), 'VP8L')
     assert.deepEqual(webpDimensions(lossy), { width: 321, height: 123 })
     assert.deepEqual(webpDimensions(lossless), { width: 321, height: 123 })
   })
@@ -94,8 +93,8 @@ describe('media-renditions', () => {
     const bytes = framed(Array.from({ length: 30 }, () => ({ width: 3000, height: 1000 })))
     assert.ok(bytes.indexOf(10) > 8192, 'header exceeds the old 8192-byte bound')
     const result = parseDecoderOutput(bytes)
-    assert.equal(result.state, 'ready')
-    assert.equal(result.pages.length, 30)
+    assert.strictEqual(result.state, 'ready')
+    assert.strictEqual(result.pages.length, 30)
     assert.deepEqual(
       result.pages[29].renditions.map((item) => [item.size, item.width, item.height]),
       [
@@ -129,17 +128,17 @@ describe('media-renditions', () => {
   test('conditional requests use weak comparison over the whole If-None-Match list', async () => {
     const { matchesEntityTag } = await import('#/media/routes.ts')
     const etag = '"' + 'a'.repeat(64) + '"'
-    assert.equal(matchesEntityTag(undefined, etag), false)
-    assert.equal(matchesEntityTag(etag, etag), true)
-    assert.equal(matchesEntityTag(`W/${etag}`, etag), true)
-    assert.equal(matchesEntityTag(`"other", ${etag}`, etag), true)
-    assert.equal(matchesEntityTag('*', etag), true)
-    assert.equal(matchesEntityTag('"other"', etag), false)
+    assert.strictEqual(matchesEntityTag(undefined, etag), false)
+    assert.strictEqual(matchesEntityTag(etag, etag), true)
+    assert.strictEqual(matchesEntityTag(`W/${etag}`, etag), true)
+    assert.strictEqual(matchesEntityTag(`"other", ${etag}`, etag), true)
+    assert.strictEqual(matchesEntityTag('*', etag), true)
+    assert.strictEqual(matchesEntityTag('"other"', etag), false)
   })
 
   test('each rendition integrity guard refuses its own corruption', () => {
     const page = [{ width: 1000, height: 500, sizes: ['thumb', 'card'] }]
-    assert.equal(parseDecoderOutput(framed(page)).state, 'ready')
+    assert.strictEqual(parseDecoderOutput(framed(page)).state, 'ready')
     // Not a WebP container, with a digest matching the corrupt bytes.
     assert.throws(
       () =>
@@ -212,10 +211,10 @@ describe('media-renditions', () => {
 
   test('the worker drains prepared photos and backfill, pausing on idle or interrupted maintenance', async () => {
     const { pauseAfter } = await import('#/media/backfill.service.ts')
-    assert.equal(pauseAfter('decoded'), false)
-    assert.equal(pauseAfter('interrupted'), true)
-    assert.equal(pauseAfter('idle'), true)
-    assert.equal(pauseAfter('completed'), false)
-    assert.equal(pauseAfter('skipped_mismatch'), false)
+    assert.strictEqual(pauseAfter('decoded'), false)
+    assert.strictEqual(pauseAfter('interrupted'), true)
+    assert.strictEqual(pauseAfter('idle'), true)
+    assert.strictEqual(pauseAfter('completed'), false)
+    assert.strictEqual(pauseAfter('skipped_mismatch'), false)
   })
 })

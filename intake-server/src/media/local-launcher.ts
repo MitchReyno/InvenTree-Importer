@@ -1,9 +1,8 @@
-import { clock } from '#/time/clock.ts'
+import { clock, sleep } from '#/time/clock.ts'
 import { fork } from 'node:child_process'
 import { constants } from 'node:fs'
 import { lstat, mkdir, open } from 'node:fs/promises'
 import { join } from 'node:path'
-import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { reserveDispatcher, type DecoderWork } from './dispatcher-client.ts'
 import { LocalDecoderOwnerFailed, ownerFailure } from './stop-report.ts'
@@ -64,10 +63,12 @@ async function electOwner(directory: string) {
       env: { PATH: process.env.PATH, HOME: process.env.HOME },
     },
   )
-  let timeout: NodeJS.Timeout | undefined
+  let cancelTimeout: (() => void) | undefined
   try {
     await new Promise<void>((resolve, reject) => {
-      timeout = setTimeout(() => reject(new Error('local_decoder_owner_start_timeout')), 5000)
+      cancelTimeout = clock.after(5000, () =>
+        reject(new Error('local_decoder_owner_start_timeout')),
+      )
       child.once('error', (error) =>
         reject(new LocalDecoderOwnerFailed('local_decoder_owner_failed', { cause: error })),
       )
@@ -81,7 +82,7 @@ async function electOwner(directory: string) {
       })
     })
   } finally {
-    clearTimeout(timeout)
+    cancelTimeout?.()
     if (child.connected) {
       child.disconnect()
     }
@@ -111,7 +112,7 @@ export async function reserveLocalDecoder(
       } else if (code !== 'ECONNRESET') {
         throw error
       }
-      await delay(40)
+      await sleep(40)
     }
   } while (clock.now() < deadline)
   return null

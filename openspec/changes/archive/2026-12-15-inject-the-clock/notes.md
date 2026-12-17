@@ -65,12 +65,12 @@ None.
 ## Open items
 
 - `withLegacyClock` and `legacyClockOption` in `tests/support/clocks.ts` stay while a smoke-tested app image may still take clock arguments (one built between #895 and #919). Whether such an image is still in use was not established at archive, so they were not removed; BI-011 (`remove-unused-legacy-code`) owns their removal, and its index entry names them.
-- #901 (PR-C, the argument-style media conversion) stays an unmerged draft by Mitch's choice; PR-G1 redoes its ten files on the process-wide clock. Closing it is Mitch's call.
-- #902 (a staging test whose timer tick cannot fire the expiry) stays open; `TODO(#902)` is at its site in `decoder-admission.functional.test.ts`.
-- #928 (a placement entry that misdescribes `shared-vm-codex-threads.functional.test.ts`) is open, found in PR-E's review and unrelated to the clock.
-- #931 (two agent tests that pass with their guard removed) is open, found in PR-D's review; `TODO(#931)` is above each test.
-- #933 (the end-to-end fixture can report the session worker not drained) is open, seen once in PR-D's CI.
-- #481, #508 and #519 stay open; this change converts their files without fixing them. #481 is owned by BI-062.
+- \#901 (PR-C, the argument-style media conversion) stays an unmerged draft by Mitch's choice; PR-G1 redoes its ten files on the process-wide clock. Closing it is Mitch's call.
+- \#902 (a staging test whose timer tick cannot fire the expiry) stays open; `TODO(#902)` is at its site in `decoder-admission.functional.test.ts`.
+- \#928 (a placement entry that misdescribes `shared-vm-codex-threads.functional.test.ts`) is open, found in PR-E's review and unrelated to the clock.
+- \#931 (two agent tests that pass with their guard removed) is open, found in PR-D's review; `TODO(#931)` is above each test.
+- \#933 (the end-to-end fixture can report the session worker not drained) is open, seen once in PR-D's CI.
+- \#481, #508 and #519 stay open; this change converts their files without fixing them. #481 is owned by BI-062.
 - Deferred limits owned by BI-062 (`monotonic-deadlines-and-clock-timers`): wall-clock deadlines still follow clock steps, and a manual clock does not drive timers.
 
 ## Review rounds
@@ -205,7 +205,7 @@ No blocking finding; four non-blocking. 2026-12-15T02:05+11:00, fixed in one bat
 ### PR-E, before round 1
 
 - **2026-12-15T19:25+11:00, impact check.** Readers: every caller of the changed signatures (`offers.next`, `awaitTrailer`, `remainingMs`, `receivedCutoff`, `new VersionStore`, `credentialStore`, `new CodexAccount`, the two runners, `startCredentialProcess`) by search and typecheck; the callers outside tests are `coordinator.ts`, `tool-client.ts`, the two turn files and `credential-main.ts`. Siblings: searched the thirteen files for `Date.now`, `new Date()`, `performance.now`, `performance.timeOrigin`, `() => Date` and `() => number` time options; none is left outside comments, and the lint rule now covers the files. Fourteen more test files reach a converted file and gained `useSystemClock()`; no file under `tests/` changed, so the files mounted over an app image are as they were. Order: `receivedCutoff` still adds to the reading frozen at greeting or acceptance, taken at the same statement as before. State: none stored.
-- **2026-12-15T19:25+11:00, adversarial pass (done by the author).** Tried: a read that changed member (each `Date.now()` is `epochMs()`, each `new Date()` is `wallNow()`, each `performance.now()` is `now()`; `close()`'s reap deadline stays on the wall clock under `TODO(#481)`); a default parameter that froze a reading at a different time than before (`next`'s default was evaluated at the call, as the body read is now); a non-test launch path that builds a version store or credential store without an installed clock (every non-test file reaching the converted files is an entry point or reached only from one); a frozen `now()` starving another reader in the Codex status tests (they pass, 479 across 36 functional files); the ready marker changing content (same ISO string of the same origin). Found: my new `processStartedAt` test compared a truncated date with the fractional origin; fixed.
+- **2026-12-15T19:25+11:00, adversarial pass (done by the author).** Tried: a read that changed member (each `Date.now()` is `epochMs()`, each `new Date()` is `wallNow()`, each `performance.now()` is `now()`; `close()`'s reap deadline stays on the wall clock under the `#481` TODO); a default parameter that froze a reading at a different time than before (`next`'s default was evaluated at the call, as the body read is now); a non-test launch path that builds a version store or credential store without an installed clock (every non-test file reaching the converted files is an entry point or reached only from one); a frozen `now()` starving another reader in the Codex status tests (they pass, 479 across 36 functional files); the ready marker changing content (same ISO string of the same origin). Found: my new `processStartedAt` test compared a truncated date with the fractional origin; fixed.
 
 ### PR-E, round 1 (GPT-6.2 Sol, on `5e0cd4ca5`)
 

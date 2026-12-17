@@ -23,8 +23,7 @@ import {
   captureRevisions,
   captureEditPublications,
 } from '#/capture/schema.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import { getTableConfig } from 'drizzle-orm/pg-core'
 import { targets, streams } from '#/db/schema.ts'
 import { captureObservations, captureBatches, captureSubjects } from '#/capture/schema.ts'
@@ -111,7 +110,7 @@ describe('drizzle-phase-two', () => {
         const config = getTableConfig(table)
         for (const column of config.columns) {
           if (column.getSQLType() === 'bigint') {
-            assert.equal(column.dataType, 'bigint', `${config.name}.${column.name}`)
+            assert.strictEqual(column.dataType, 'bigint', `${config.name}.${column.name}`)
           }
         }
         const actual = await db.pool.query<{
@@ -181,7 +180,7 @@ describe('drizzle-phase-two', () => {
           contextId: fixture.identity.context,
           origin: fixture.fake.origin,
         })
-        assert.equal(deployment?.targetRevision, revision)
+        assert.strictEqual(deployment?.targetRevision, revision)
       } finally {
         client.release()
       }

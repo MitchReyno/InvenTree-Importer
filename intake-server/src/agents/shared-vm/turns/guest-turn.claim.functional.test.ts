@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
+import { assert, test, describe } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
-import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -57,10 +56,10 @@ describe('shared-vm-guest-claim', () => {
     await coordinator.read()
     // An idle connection has greeted but is not claimed.
     await new Promise((settle) => setTimeout(settle, 200))
-    assert.equal(claims.length, 0)
+    assert.strictEqual(claims.length, 0)
     // Even a packet the guest then refuses has claimed the connection.
     await coordinator.send({ inspectTerminal: { protocol: 'unknown' } })
     await serving
-    assert.equal(claims.length, 1)
+    assert.strictEqual(claims.length, 1)
   })
 })

@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import { SETTLEMENT_FENCE_RETRY_MS } from '#/agents/session/session-runner.service.ts'
 import {
   fencePermits,
@@ -76,7 +75,7 @@ describe('supervisor-fence', () => {
 
   for (const [name, holder, write, permitted] of cases) {
     test(`fence: ${name}`, () => {
-      assert.equal(fencePermits(fence, holder, write), permitted)
+      assert.strictEqual(fencePermits(fence, holder, write), permitted)
     })
   }
 

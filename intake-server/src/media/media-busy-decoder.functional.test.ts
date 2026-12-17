@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import sharp from 'sharp'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
@@ -99,19 +98,19 @@ describe('media-busy-decoder', () => {
     async () => {
       await busyFixture(1, async ({ dispatcher, upload, work, version, results }) => {
         await upload('IMG_4100')
-        assert.equal(await work(), true, 'the worker took the command')
-        assert.equal(dispatcher.replies.length, 1, 'one explicit refusal after admission')
+        assert.strictEqual(await work(), true, 'the worker took the command')
+        assert.strictEqual(dispatcher.replies.length, 1, 'one explicit refusal after admission')
         assert.ok(dispatcher.replies.every((reply) => reply === 'busy'))
-        assert.equal((await version('IMG_4100')).state, 'queued')
+        assert.strictEqual((await version('IMG_4100')).state, 'queued')
         assert.deepEqual(await results(), [], 'nothing ran, so nothing is recorded as its outcome')
 
         dispatcher.set('free')
-        assert.equal(await work(), true)
+        assert.strictEqual(await work(), true)
         const decoded = await version('IMG_4100')
-        assert.equal(decoded.state, 'ready')
-        assert.equal(decoded.pages.length, 1)
+        assert.strictEqual(decoded.state, 'ready')
+        assert.strictEqual(decoded.pages.length, 1)
         assert.deepEqual(await results(), ['ready'])
-        assert.equal(await work(), false, 'a decoded command is not taken again')
+        assert.strictEqual(await work(), false, 'a decoded command is not taken again')
       })
     },
   )
@@ -119,31 +118,31 @@ describe('media-busy-decoder', () => {
   test('a decode whose dispatcher fails after a busy reply still ends interrupted for good', async () => {
     await busyFixture(1, async ({ dispatcher, upload, work, version, results }) => {
       await upload('IMG_4101')
-      assert.equal(await work(), true)
+      assert.strictEqual(await work(), true)
       dispatcher.set('fail')
-      assert.equal(await work(), true)
-      assert.equal(dispatcher.replies[0], 'busy')
-      assert.equal(dispatcher.replies.at(-1), 'fail')
-      assert.equal((await version('IMG_4101')).state, 'interrupted')
+      assert.strictEqual(await work(), true)
+      assert.strictEqual(dispatcher.replies[0], 'busy')
+      assert.strictEqual(dispatcher.replies.at(-1), 'fail')
+      assert.strictEqual((await version('IMG_4101')).state, 'interrupted')
       assert.deepEqual(await results(), ['interrupted'])
 
       dispatcher.set('free')
-      assert.equal(await work(), false, 'an interrupted decode is never replayed')
+      assert.strictEqual(await work(), false, 'an interrupted decode is never replayed')
     })
   })
 
   test('two workers looking at once never both take a deferred decode', { skip }, async () => {
     await busyFixture(2, async ({ dispatcher, upload, work, version, results }) => {
       await upload('IMG_4102')
-      assert.equal(await work(0), true)
-      assert.equal((await version('IMG_4102')).state, 'queued')
+      assert.strictEqual(await work(0), true)
+      assert.strictEqual((await version('IMG_4102')).state, 'queued')
 
       dispatcher.set('free')
       const before = dispatcher.replies.length
       const outcomes = await Promise.all([work(0), work(1)])
       assert.deepEqual(outcomes.sort(), [false, true])
       assert.deepEqual(dispatcher.replies.slice(before), ['free'], 'one decode ran')
-      assert.equal((await version('IMG_4102')).state, 'ready')
+      assert.strictEqual((await version('IMG_4102')).state, 'ready')
       assert.deepEqual(await results(), ['ready'])
     })
   })

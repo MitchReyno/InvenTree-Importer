@@ -54,10 +54,8 @@ function check(t, files, { register, subjectPlacement = true } = {}) {
   }
   const result = checkPackages([
     {
-      name: 'intake-server',
+      ...PACKAGES.find((pkg) => pkg.name === 'intake-server'),
       directory: join(repository, 'intake-server'),
-      kinds: ['unit', 'policy', 'functional', 'integration', 'system'],
-      tiers: ['local', 'pg', 'process', 'serial'],
       subjectPlacement,
     },
   ])

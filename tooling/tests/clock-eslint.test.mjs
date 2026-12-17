@@ -12,7 +12,7 @@ const REPOSITORY = resolve(import.meta.dirname, '../..')
 
 const RULE = {
   entryPoints: ['src/main.ts', 'src/dev/fake-main.ts'],
-  // The rule file has no list of exempt read files, so this key exempts nothing.
+  // The rule file has no list of exempt read or timer files, so these keys exempt nothing.
   legacy: ['src/agents/exempt.ts'],
   legacyTimers: ['src/agents/legacy-timer.ts'],
   realTime: [{ file: 'src/agents/slicer.ts', reads: 1, reason: 'measures real work' }],
@@ -196,7 +196,7 @@ const REFUSED = {
   'agents/library.ts': [...READ_LINES, 10, 11, 13, 14, 15, 16, 17, 20, 21, 22, 23],
   'agents/timers.ts': TIMER_LINES,
   'agents/ambient-timer.ts': [3, 4],
-  'agents/legacy-timer.ts': [64],
+  'agents/legacy-timer.ts': [...TIMER_LINES, 64],
   'agents/real-timer.ts': [3],
   'agents/cross-category.ts': [2, 4],
   'agents/library.test.ts': [11, 12, 13],

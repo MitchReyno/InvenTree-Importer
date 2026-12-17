@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import { createHash, randomUUID } from 'node:crypto'
 import { validate, type BatchActivityDto, type SessionHistoryDto } from '@invimport/contracts'
 import { processingFixture } from '#test/support/processing.ts'
@@ -34,7 +33,7 @@ describe('batch-activity', () => {
   async function readActivity(fixture: Fixture, batchId: string, limit?: number) {
     const query = limit === undefined ? '' : `?limit=${limit}`
     const read = await fixture.http(`/batches/${batchId}/processing/activity${query}`)
-    assert.equal(read.status, 200, JSON.stringify(read.value))
+    assert.strictEqual(read.status, 200, JSON.stringify(read.value))
     validate('BatchActivity', read.value)
     return read.value as BatchActivityDto
   }
@@ -50,7 +49,7 @@ describe('batch-activity', () => {
     })
     return async (name: keyof typeof handlers, token: string, args: unknown) => {
       const output = await handlers[name](token, args)
-      assert.equal(output.result.ok, true, JSON.stringify(output.result))
+      assert.strictEqual(output.result.ok, true, JSON.stringify(output.result))
       return output.result as { ok: true; id?: string; revision?: string }
     }
   }
@@ -140,16 +139,16 @@ describe('batch-activity', () => {
       assert.deepEqual(kinds, ['question', 'lot', 'observation'])
       const [asked, lot, observation] = activity.entries
 
-      assert.equal(asked.job_id, research.job)
-      assert.equal(asked.stage, 'research')
-      assert.equal(asked.subject_id, capture.packetA.id)
-      assert.equal(asked.agent_note?.text, 'no public datasheet found')
+      assert.strictEqual(asked.job_id, research.job)
+      assert.strictEqual(asked.stage, 'research')
+      assert.strictEqual(asked.subject_id, capture.packetA.id)
+      assert.strictEqual(asked.agent_note?.text, 'no public datasheet found')
 
-      assert.equal(lot.job_id, lead.job)
-      assert.equal(lot.subject_id, null)
-      assert.equal(lot.entry.summary, 'Formed GE S2CN1 diodes')
+      assert.strictEqual(lot.job_id, lead.job)
+      assert.strictEqual(lot.subject_id, null)
+      assert.strictEqual(lot.entry.summary, 'Formed GE S2CN1 diodes')
       assert.ok(lot.entry.links.some((link) => link.kind === 'lot' && link.lot_id === formed.id))
-      assert.equal(lot.agent_note?.text, 'lot stable, examine complete')
+      assert.strictEqual(lot.agent_note?.text, 'lot stable, examine complete')
 
       // An observation made before any lot existed links to Capture and its place on the map.
       assert.deepEqual(
@@ -186,7 +185,7 @@ describe('batch-activity', () => {
         }),
       )
       const before = await readActivity(fixture, capture.batch.id)
-      assert.equal(before.entries[0].agent_note?.text, 'Reading the label')
+      assert.strictEqual(before.entries[0].agent_note?.text, 'Reading the label')
 
       // Start fresh replaces a session that can't resume. The new attempt has no status line yet,
       // and the first attempt's line is not carried over.
@@ -219,7 +218,7 @@ describe('batch-activity', () => {
         after.entries.map((item) => item.entry.id),
         [before.entries[0].entry.id],
       )
-      assert.equal(after.entries[0].agent_note, null)
+      assert.strictEqual(after.entries[0].agent_note, null)
     })
   })
 
@@ -237,7 +236,7 @@ describe('batch-activity', () => {
 
   async function readHistory(fixture: Fixture, batchId: string, jobId: string) {
     const read = await fixture.http(`/batches/${batchId}/processing/${jobId}/history`)
-    assert.equal(read.status, 200, JSON.stringify(read.value))
+    assert.strictEqual(read.status, 200, JSON.stringify(read.value))
     return read.value as SessionHistoryDto
   }
 
@@ -283,7 +282,7 @@ describe('batch-activity', () => {
           input_sha256: sealed(session.manifest).digest.toString('hex'),
           steps: [{ step_id: 'answer', value: { kind: 'number', value: '21', basis: 'counted' } }],
         })
-        assert.equal(answered.status, 200, JSON.stringify(answered.value))
+        assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
       }
       // Only Packet A's session reads its inbox, so the two cursors differ. Reading after a
       // sequence acknowledges everything up to it.
@@ -313,8 +312,8 @@ describe('batch-activity', () => {
         const entry = answers.find((item) => item.job_id === jobId)!.entry
         return 'read' in entry ? entry.read : undefined
       }
-      assert.equal(readOf(sessions[0].session.job), true)
-      assert.equal(readOf(sessions[1].session.job), false)
+      assert.strictEqual(readOf(sessions[0].session.job), true)
+      assert.strictEqual(readOf(sessions[1].session.job), false)
     })
   })
 
@@ -338,21 +337,20 @@ describe('batch-activity', () => {
       )
       // The owner reads it; the same batch under another actor, target or context is not found.
       const owned = await readBatchActivity(fixture.api.pool, fixture.config, capture.batch.id)
-      assert.equal(owned.entries.length, 1)
+      assert.strictEqual(owned.entries.length, 1)
       for (const field of ['actorId', 'targetId', 'targetContextId'] as const) {
-        await assert.rejects(
+        await expect(
           readBatchActivity(
             fixture.api.pool,
             { ...fixture.config, [field]: randomUUID() },
             capture.batch.id,
           ),
-          { code: 'not_found' },
-        )
+        ).rejects.toMatchObject({ code: 'not_found' })
       }
       const tooMany = await fixture.http(
         `/batches/${capture.batch.id}/processing/activity?limit=21`,
       )
-      assert.equal(tooMany.status, 400)
+      assert.strictEqual(tooMany.status, 400)
       const empty = await readActivity(fixture, (await fixture.seedCapture()).batch.id)
       assert.deepEqual(empty.entries, [])
     })

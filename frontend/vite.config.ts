@@ -195,14 +195,27 @@ export default defineConfig({
   },
   preview: { host: '127.0.0.1' },
   test: {
-    // Used by `test:coverage` only. Every source file counts, including those no test loads.
+    // A run measures coverage when TEST_COVERAGE_DIR names the directory its report goes in, as
+    // tooling/test-coverage/config.cjs does for the Node packages. Every source file counts,
+    // including those no test loads. The globs are the frontend's in
+    // tooling/test-obligations/inventory.cjs, which a tooling test holds equal: the image that
+    // builds the UI holds no tooling to import either from.
     coverage: {
       provider: 'v8',
+      enabled: Boolean(process.env.TEST_COVERAGE_DIR),
       include: ['src/**/*.{ts,tsx}'],
-      exclude: ['src/**/*.test.{ts,tsx}', 'src/test/**', 'src/test-setup.ts'],
-      reporter: ['text-summary', 'lcovonly', 'html'],
-      reportsDirectory: join(frontend, '../coverage/frontend'),
-      // Slower runs fail time-sensitive tests; the passing tests' coverage is still reported.
+      exclude: [
+        'src/**/*.test.{ts,tsx}',
+        'src/**/*.d.ts',
+        'src/test/**',
+        'src/test-setup.ts',
+        'src/theme/generated/**',
+      ],
+      reporter: ['lcovonly'],
+      ...(process.env.TEST_COVERAGE_DIR ? { reportsDirectory: process.env.TEST_COVERAGE_DIR } : {}),
+      // The directory comes from the environment, so Vitest is never left to empty it.
+      clean: false,
+      // A failing run still reports what its passing tests ran.
       reportOnFailure: true,
     },
     projects: [

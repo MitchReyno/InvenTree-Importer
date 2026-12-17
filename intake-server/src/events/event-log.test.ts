@@ -1,8 +1,7 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { startLogCapture } from '#test/support/logs.ts'
-import { afterEach, describe, test, type TestContext } from 'vitest'
+import { assert, afterEach, describe, test, type TestContext } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
-import assert from 'node:assert/strict'
 import { closeSync, mkdtempSync, openSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -44,8 +43,8 @@ import { SessionCapacityUnavailable } from '#/agents/session/session-adapters.ts
 import { SupervisorLockLostError } from '#/agents/supervisor-fence.service.ts'
 import { VersionLimitError } from '#/agents/shared-vm/credentials/credential-versions.ts'
 import { CatalogReadError } from '#/agents/model-catalog/normalise.ts'
-import { WalkRefused } from '#/agents/raw-output-frames.ts'
-import { RawOutputUnavailable } from '#/agents/raw-output-storage.service.ts'
+import { WalkRefused } from '#/agents/raw-output/frames.ts'
+import { RawOutputUnavailable } from '#/agents/raw-output/storage.service.ts'
 import { NativeSessionError } from '#/agents/failures/failure-model.ts'
 
 useSystemClock()
@@ -56,7 +55,7 @@ describe('event-log', () => {
   }
 
   function single(captured: { records: LogRecord[] }) {
-    assert.equal(captured.records.length, 1)
+    assert.strictEqual(captured.records.length, 1)
     return captured.records[0]!
   }
 
@@ -122,7 +121,7 @@ describe('event-log', () => {
     const file = fileLog(t)
     log.info({ event: 'target_health', outcome: 'reachable', elapsedMs: 12 })
     file.close()
-    assert.equal(file.lines().split('\n').length, 2)
+    assert.strictEqual(file.lines().split('\n').length, 2)
     const [record] = file.records()
     const { time, ...rest } = record!
     assert.match(String(time), /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/)
@@ -165,18 +164,29 @@ describe('event-log', () => {
   })
 
   test('INTAKE_LOG_LEVEL names one of the four levels, defaulting to info only when unset', () => {
-    assert.equal(parseLogLevel(undefined), 'info')
-    assert.equal(parseLogLevel('warn'), 'warn')
+    assert.strictEqual(parseLogLevel(undefined), 'info')
+    assert.strictEqual(parseLogLevel('warn'), 'warn')
     // An empty assignment in an env file is a value, and names no level.
     assert.throws(() => parseLogLevel(''), InvalidLogLevel)
-    assert.throws(
-      () => parseLogLevel('verbose'),
-      (error: unknown) => {
-        assert.ok(error instanceof InvalidLogLevel)
-        assert.equal(error.code, 'invalid_log_level')
-        return true
-      },
-    )
+    {
+      let thrown: unknown = undefined
+      let didThrow = false
+      try {
+        ;(() => parseLogLevel('verbose'))()
+      } catch (error) {
+        didThrow = true
+        thrown = error
+      }
+      assert.strictEqual(didThrow, true)
+      assert.strictEqual(
+        ((error: unknown) => {
+          assert.ok(error instanceof InvalidLogLevel)
+          assert.strictEqual(error.code, 'invalid_log_level')
+          return true
+        })(thrown),
+        true,
+      )
+    }
   })
 
   test('a closed stream stops writing without reaching the caller', (t) => {
@@ -192,10 +202,10 @@ describe('event-log', () => {
     const fields = { outcome: 'reachable', elapsedMs: 'slow', extra: 1 }
     log.info({ event: 'target_health', ...fields })
     const record = single(captured)
-    assert.equal(record.outcome, 'reachable')
-    assert.equal(record.elapsedMs, 'slow')
-    assert.equal(record.extra, 1)
-    assert.equal('dropped_fields' in record, false)
+    assert.strictEqual(record.outcome, 'reachable')
+    assert.strictEqual(record.elapsedMs, 'slow')
+    assert.strictEqual(record.extra, 1)
+    assert.strictEqual('dropped_fields' in record, false)
   })
 
   test('strings are clipped at 4096 characters and stacks at 16384, with how much was cut', () => {
@@ -204,8 +214,8 @@ describe('event-log', () => {
     error.stack = 's'.repeat(20000)
     log.warn({ event: 'match_scan_failed', error })
     const recorded = single(captured).error as ErrorRecord
-    assert.equal(recorded.message, `${'m'.repeat(4096)}…[904 more]`)
-    assert.equal(recorded.stack, `${'s'.repeat(16384)}…[3616 more]`)
+    assert.strictEqual(recorded.message, `${'m'.repeat(4096)}…[904 more]`)
+    assert.strictEqual(recorded.stack, `${'s'.repeat(16384)}…[3616 more]`)
   })
 
   test('a pg error keeps its message and PostgreSQL fields as the cause of our error', () => {
@@ -225,16 +235,16 @@ describe('event-log', () => {
       new TestFailure('lot write failed', { cause: pg, context: { lot_id: 'L-7' } }),
       'request_failed',
     )
-    assert.equal(record.type, 'TestFailure')
-    assert.equal(record.code, 'test_failure')
+    assert.strictEqual(record.type, 'TestFailure')
+    assert.strictEqual(record.code, 'test_failure')
     assert.deepEqual(record.context, { lot_id: 'L-7' })
     const cause = record.cause!
-    assert.equal(cause.type, 'DatabaseError')
-    assert.equal(cause.name, 'error')
-    assert.equal(cause.code, '23505')
-    assert.equal(cause.detail, 'Key (lot_id)=(L-7) already exists.')
-    assert.equal(cause.constraint, 'lots_pkey')
-    assert.equal(cause.table, 'lots')
+    assert.strictEqual(cause.type, 'DatabaseError')
+    assert.strictEqual(cause.name, 'error')
+    assert.strictEqual(cause.code, '23505')
+    assert.strictEqual(cause.detail, 'Key (lot_id)=(L-7) already exists.')
+    assert.strictEqual(cause.constraint, 'lots_pkey')
+    assert.strictEqual(cause.table, 'lots')
   })
 
   test('a system error keeps its syscall, errno, address and port', () => {
@@ -246,20 +256,20 @@ describe('event-log', () => {
       port: 5432,
     })
     const cause = errorRecord(system, 'match_scan_failed').cause!
-    assert.equal(cause.code, 'ECONNREFUSED')
-    assert.equal(cause.syscall, 'connect')
-    assert.equal(cause.errno, -61)
-    assert.equal(cause.address, '127.0.0.1')
-    assert.equal(cause.port, 5432)
+    assert.strictEqual(cause.code, 'ECONNREFUSED')
+    assert.strictEqual(cause.syscall, 'connect')
+    assert.strictEqual(cause.errno, -61)
+    assert.strictEqual(cause.address, '127.0.0.1')
+    assert.strictEqual(cause.port, 5432)
   })
 
   test('a foreign error is presented as unexpected_error naming the event that caught it', () => {
     const record = errorRecord(new TypeError('boom'), 'request_failed')
-    assert.equal(record.type, 'UnexpectedError')
-    assert.equal(record.code, 'unexpected_error')
-    assert.equal(record.caught_by, 'request_failed')
-    assert.equal(record.cause!.type, 'TypeError')
-    assert.equal(record.cause!.message, 'boom')
+    assert.strictEqual(record.type, 'UnexpectedError')
+    assert.strictEqual(record.code, 'unexpected_error')
+    assert.strictEqual(record.caught_by, 'request_failed')
+    assert.strictEqual(record.cause!.type, 'TypeError')
+    assert.strictEqual(record.cause!.message, 'boom')
   })
 
   test('a cause chain is recorded five deep and stops at a repeated error', () => {
@@ -273,15 +283,15 @@ describe('event-log', () => {
       node = node.cause
       depth += 1
     }
-    assert.equal(depth, 5)
+    assert.strictEqual(depth, 5)
 
     const first = new Error('first')
     const second = new Error('second', { cause: first })
     Object.assign(first, { cause: second })
     const cyclic = errorRecord(new TestFailure('wrap', { cause: first }), 'x')
-    assert.equal(cyclic.cause!.message, 'first')
-    assert.equal(cyclic.cause!.cause!.message, 'second')
-    assert.equal(cyclic.cause!.cause!.cause, undefined)
+    assert.strictEqual(cyclic.cause!.message, 'first')
+    assert.strictEqual(cyclic.cause!.cause!.message, 'second')
+    assert.strictEqual(cyclic.cause!.cause!.cause, undefined)
   })
 
   test('an AggregateError records its first five errors', () => {
@@ -294,7 +304,7 @@ describe('event-log', () => {
       record.errors!.map((error) => error.message),
       ['e0', 'e1', 'e2', 'e3', 'e4'],
     )
-    assert.equal(record.more_errors, 2)
+    assert.strictEqual(record.more_errors, 2)
   })
 
   test('a thrown string and an error whose getters throw are recorded without throwing', () => {
@@ -314,8 +324,8 @@ describe('event-log', () => {
       },
     })
     const cause = errorRecord(hostile, 'x').cause!
-    assert.equal(cause.type, 'Error')
-    assert.equal(cause.message, undefined)
+    assert.strictEqual(cause.type, 'Error')
+    assert.strictEqual(cause.message, undefined)
   })
 
   test('a record that fits once causes are reduced keeps every cause identity', () => {
@@ -330,7 +340,7 @@ describe('event-log', () => {
     assert.ok(Buffer.byteLength(captured.lines[0]!) <= MAX_RECORD_BYTES)
     const recorded = single(captured).error as ErrorRecord
     // Step 2 kept the leading error whole; step 3 would have clipped its message.
-    assert.equal(recorded.message, leading)
+    assert.strictEqual(recorded.message, leading)
     assert.deepEqual(
       recorded.cause!.errors!.map((error) => [error.code, error.message]),
       [
@@ -369,8 +379,8 @@ describe('event-log', () => {
         'role',
         'session_id',
       ])
-      assert.equal(rest.event, 'match_scan_failed')
-      assert.equal(
+      assert.strictEqual(rest.event, 'match_scan_failed')
+      assert.strictEqual(
         rest.request_id,
         `${'\u0001'.repeat(MAX_IDENTITY_CHARS)}…[${4096 - MAX_IDENTITY_CHARS} more]`,
       )
@@ -516,7 +526,7 @@ describe('event-log', () => {
     for (const [error, code] of instances) {
       const captured = recording()
       log.warn({ event: 'match_scan_failed', error })
-      assert.equal((single(captured).error as ErrorRecord).code, code, error.constructor.name)
+      assert.strictEqual((single(captured).error as ErrorRecord).code, code, error.constructor.name)
     }
     const projection = errorRecord(new ProjectionAborted('closed'), 'live_socket_closed')
     assert.deepEqual(projection.context, { reason: 'closed' })

@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
+import { assert, test, describe } from 'vitest'
 import { testCleanup, testStep, type TestHooks } from '@invimport/test-kit'
-import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
@@ -145,7 +144,7 @@ exec sleep 600
       }
       await delay(500)
     }
-    assert.equal(answer?.kind, 'read')
+    assert.strictEqual(answer?.kind, 'read')
     endpoint.seen.length = 0
     return { root, port, bridge, tokens, versionId, endpoint }
   }
@@ -188,9 +187,9 @@ exec sleep 600
     assert.ok(held.outcome === 'held')
     const read = await world.bridge.modelCatalog('claude', held.version_id, undefined, 'api_key')
     assert.ok(read.kind === 'read')
-    assert.equal(read.read.versionId, held.version_id)
-    assert.equal(world.endpoint.seen[0]?.get('x-api-key'), key)
-    assert.equal(world.endpoint.seen[0]?.get('authorization'), null)
+    assert.strictEqual(read.read.versionId, held.version_id)
+    assert.strictEqual(world.endpoint.seen[0]?.get('x-api-key'), key)
+    assert.strictEqual(world.endpoint.seen[0]?.get('authorization'), null)
     assert.deepEqual(
       await world.bridge.modelCatalog('claude', world.versionId, undefined, 'api_key'),
       { kind: 'failure', failure: 'signed_out' },
@@ -199,7 +198,7 @@ exec sleep 600
       kind: 'failure',
       failure: 'signed_out',
     })
-    assert.equal(world.endpoint.seen.length, 1)
+    assert.strictEqual(world.endpoint.seen.length, 1)
     world.endpoint.answer = async () =>
       Response.json({
         ...modelsPage(MODEL_IDS),
@@ -322,26 +321,26 @@ exec sleep 600
       for (let i = 0; i < 3 && during.kind !== 'read'; i++) {
         during = await world.bridge.modelCatalog('claude', world.versionId)
       }
-      assert.equal(during.kind, 'read')
+      assert.strictEqual(during.kind, 'read')
       const statusStarted = performance.now()
       const status = await world.bridge.providerStatus()
       assert.ok(performance.now() - statusStarted < 1800)
-      assert.equal(status.claude.state, 'saved')
+      assert.strictEqual(status.claude.state, 'saved')
       // Both answered while the read was held, so they ran beside it.
-      assert.equal(readSettled, false)
+      assert.strictEqual(readSettled, false)
       held.release()
       const answer = await reading
       assert.ok(answer.kind === 'read', JSON.stringify(answer))
-      assert.equal(answer.read.versionId, world.versionId)
-      assert.equal(answer.read.source, 'api')
-      assert.equal(answer.read.cliVersion, null)
+      assert.strictEqual(answer.read.versionId, world.versionId)
+      assert.strictEqual(answer.read.source, 'api')
+      assert.strictEqual(answer.read.cliVersion, null)
       assert.deepEqual(
         claudeApiModels(answer.read.raw as unknown[]).map((model) => model.id),
         MODEL_IDS,
       )
       // The token went to the models endpoint as a Bearer credential, and nowhere in the answer.
       for (const headers of world.endpoint.seen) {
-        assert.equal(headers.get('authorization'), `Bearer ${token}`)
+        assert.strictEqual(headers.get('authorization'), `Bearer ${token}`)
       }
       assert.ok(!JSON.stringify(answer).includes('sentinel'))
     },
@@ -363,7 +362,7 @@ exec sleep 600
         kind: 'failure',
         failure: 'signed_out',
       })
-      assert.equal(world.endpoint.seen.length, 0)
+      assert.strictEqual(world.endpoint.seen.length, 0)
       const answer = await world.bridge.modelCatalog('claude', replacement)
       assert.ok(answer.kind === 'read' && answer.read.versionId === replacement)
     },
@@ -381,7 +380,7 @@ exec sleep 600
       assert.ok(performance.now() - started < CATALOG_TIMING.readMs + 500)
       // The connection was kept: the next read answers.
       world.endpoint.answer = answerAtOnce
-      assert.equal((await world.bridge.modelCatalog('claude', world.versionId)).kind, 'read')
+      assert.strictEqual((await world.bridge.modelCatalog('claude', world.versionId)).kind, 'read')
     },
   )
 
@@ -444,7 +443,7 @@ exec sleep 600
         failure: 'timeout',
       })
       await delay(100)
-      assert.equal(received, 0)
+      assert.strictEqual(received, 0)
       const asked = performance.now()
       assert.deepEqual(await bridge.modelCatalog('claude', versionId), {
         kind: 'failure',

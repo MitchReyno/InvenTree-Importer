@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe, vi } from 'vitest'
+import { assert, test, describe, vi } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
-import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import { schemas } from '@invimport/contracts'
@@ -54,7 +53,7 @@ describe('session-tool-refusal', () => {
       const result = await client.callTool({ name: 'propose', arguments: { proposal: {} } })
       const output = result.structuredContent as { error?: string; issues?: unknown[] }
 
-      assert.equal(output.error, 'validation_failed')
+      assert.strictEqual(output.error, 'validation_failed')
       assert.ok(output.issues?.length)
       assert.deepEqual(heldAtListing, [0])
     } finally {
@@ -125,9 +124,9 @@ describe('session-tool-refusal', () => {
     })
     const second = await post()
 
-    assert.equal(first.status, 200)
-    assert.equal(second.status, 500)
-    assert.equal(second.reused, true, 'both requests used one connection')
+    assert.strictEqual(first.status, 200)
+    assert.strictEqual(second.status, 500)
+    assert.strictEqual(second.reused, true, 'both requests used one connection')
     const completed = () =>
       log.records.filter((record) => record.event === 'tool_request_completed')
     // Before the connection closes.
@@ -136,8 +135,8 @@ describe('session-tool-refusal', () => {
       completed().map((record) => record.status),
       [first.status, second.status],
     )
-    assert.notEqual(completed()[0].request_id, completed()[1].request_id)
-    assert.equal(
+    assert.notStrictEqual(completed()[0].request_id, completed()[1].request_id)
+    assert.strictEqual(
       log.records.some((record) => record.event === 'tool_request_failed'),
       false,
     )
@@ -174,10 +173,10 @@ describe('session-tool-refusal', () => {
       const result = await client.callTool({ name: 'read_inbox', arguments: { after_seq: '0' } })
       vi.restoreAllMocks()
 
-      assert.equal((result.structuredContent as { error?: string }).error, 'tool_failed')
+      assert.strictEqual((result.structuredContent as { error?: string }).error, 'tool_failed')
       const failed = log.records.filter((record) => record.event === 'session_tool_failed')
-      assert.equal(failed.length, 1)
-      assert.equal(failed[0]!.tool, 'read_inbox')
+      assert.strictEqual(failed.length, 1)
+      assert.strictEqual(failed[0]!.tool, 'read_inbox')
       const completed = () =>
         log.records.filter(
           (record) =>

@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
+import { assert, expect, test, describe } from 'vitest'
 import { testCleanup, type TestHooks } from '@invimport/test-kit'
-import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -179,7 +178,7 @@ describe('shared-vm-turn-capacity', () => {
     await peer.frames.send({ provider: { providerSessionId: 'p', actualModel: 'haiku' } })
 
     const second = context(claudeManifest('shared-vm-agent/3'), new AbortController().signal)
-    await assert.rejects(bridge.driver(turn, second.value), SessionCapacityUnavailable)
+    await expect(bridge.driver(turn, second.value)).rejects.toThrow(SessionCapacityUnavailable)
     // It sent nothing, so it recorded nothing.
     assert.deepEqual(second.children, [])
     firstControl.abort()
@@ -190,10 +189,11 @@ describe('shared-vm-turn-capacity', () => {
   test('a tool turn whose route has no connection fails with agent_vm_unavailable', async (t) => {
     const { bridge } = await bridgeFixture(t)
     const turnContext = context(claudeManifest('shared-vm-agent/3'), new AbortController().signal)
-    await assert.rejects(
-      bridge.driver(turn, turnContext.value),
-      (error: unknown) =>
-        error instanceof NativeSessionError && error.code === 'agent_vm_unavailable',
+    await expect(bridge.driver(turn, turnContext.value)).rejects.toSatisfy(
+      (value) =>
+        ((error: unknown) =>
+          error instanceof NativeSessionError && error.code === 'agent_vm_unavailable')(value) ===
+        true,
     )
     assert.deepEqual(turnContext.children, [])
   })
@@ -202,10 +202,11 @@ describe('shared-vm-turn-capacity', () => {
     const { bridge } = await bridgeFixture(t)
     const manifest = { profile_id: 'synthetic-session/1' } as SessionDriverContext['manifest']
     const turnContext = context(manifest, new AbortController().signal)
-    await assert.rejects(
-      bridge.driver(turn, turnContext.value),
-      (error: unknown) =>
-        error instanceof NativeSessionError && error.code === 'agent_vm_unavailable',
+    await expect(bridge.driver(turn, turnContext.value)).rejects.toSatisfy(
+      (value) =>
+        ((error: unknown) =>
+          error instanceof NativeSessionError && error.code === 'agent_vm_unavailable')(value) ===
+        true,
     )
     assert.deepEqual(turnContext.children, [])
   })
@@ -247,22 +248,24 @@ describe('shared-vm-turn-capacity', () => {
       },
       () => {},
     )
-    await assert.rejects(
-      running,
-      (error: unknown) =>
-        error instanceof NativeSessionError && error.code === 'agent_vm_unavailable',
+    await expect(running).rejects.toSatisfy(
+      (value) =>
+        ((error: unknown) =>
+          error instanceof NativeSessionError && error.code === 'agent_vm_unavailable')(value) ===
+        true,
     )
-    assert.equal(turnContext.children.length, 1)
-    assert.equal(received, false, 'Nothing reached the guest')
+    assert.strictEqual(turnContext.children.length, 1)
+    assert.strictEqual(received, false, 'Nothing reached the guest')
   })
 
   test('a subscription turn without tools and no connection still needs a sign-in', async (t) => {
     const { bridge } = await bridgeFixture(t)
     const turnContext = context(claudeManifest('shared-vm-agent/1'), new AbortController().signal)
-    await assert.rejects(
-      bridge.driver(turn, turnContext.value),
-      (error: unknown) =>
-        error instanceof NativeSessionError && error.code === 'agent_login_required',
+    await expect(bridge.driver(turn, turnContext.value)).rejects.toSatisfy(
+      (value) =>
+        ((error: unknown) =>
+          error instanceof NativeSessionError && error.code === 'agent_login_required')(value) ===
+        true,
     )
   })
 
@@ -315,19 +318,19 @@ describe('shared-vm-turn-capacity', () => {
   test('the VM turn capacity follows the memory the latest guest reports', async (t) => {
     const fixture = await bridgeFixture(t)
     // Nothing reported yet: one turn at a time.
-    assert.equal(fixture.bridge.turnCapacity(), 1)
+    assert.strictEqual(fixture.bridge.turnCapacity(), 1)
     await completedTurn(t, fixture, { memoryBytes: 4 * 1024 ** 3 })
-    assert.equal(fixture.bridge.turnCapacity(), 3)
+    assert.strictEqual(fixture.bridge.turnCapacity(), 3)
     // An older guest reports none, so the VM is again taken to hold one.
     await completedTurn(t, fixture)
-    assert.equal(fixture.bridge.turnCapacity(), 1)
+    assert.strictEqual(fixture.bridge.turnCapacity(), 1)
   })
 
   test('a lane offer gets its guest only once a turn needs one', async (t) => {
     const { root, port, bridge } = await bridgeFixture(t)
     const lane = await offer(t, port)
     await delay(300)
-    assert.equal(lane.received(), '')
+    assert.strictEqual(lane.received(), '')
 
     const control = new AbortController()
     const turnContext = context(claudeManifest('shared-vm-agent/3'), control.signal)
@@ -340,9 +343,9 @@ describe('shared-vm-turn-capacity', () => {
     // The guest the relay starts speaks TLS on the same connection and gets the turn's command.
     const started = await startedGuest(t, root, lane)
     const command = await started.frames.read()
-    assert.equal(command.attemptId, turnContext.value.identity.attemptId)
+    assert.strictEqual(command.attemptId, turnContext.value.identity.attemptId)
     await started.frames.send({ done: true })
-    assert.equal(await running, undefined)
+    assert.strictEqual(await running, undefined)
   })
 
   test('a second turn starts its guest only once the first is admitted', async (t) => {
@@ -360,7 +363,7 @@ describe('shared-vm-turn-capacity', () => {
     const leading = await startedGuest(t, root, leadingLane)
     await leading.frames.read()
     await delay(500)
-    assert.equal(otherLane.received(), '')
+    assert.strictEqual(otherLane.received(), '')
     await leading.frames.send({ provider: { providerSessionId: 'p', actualModel: 'haiku' } })
     const other = await startedGuest(t, root, otherLane)
     await Promise.race([other.frames.read(), delay(2000).then(() => assert.fail('late command'))])
@@ -413,7 +416,7 @@ describe('shared-vm-turn-capacity', () => {
   test('a greeting the coordinator refuses leaves the VM capacity as it was', async (t) => {
     const fixture = await bridgeFixture(t)
     await completedTurn(t, fixture, { memoryBytes: 4 * 1024 ** 3 })
-    assert.equal(fixture.bridge.turnCapacity(), 3)
+    assert.strictEqual(fixture.bridge.turnCapacity(), 3)
     // An older tool supervisor without the turn policy is refused after it greets.
     const offered = await guest(t, fixture.root, fixture.port, {
       turnPolicy: false,
@@ -427,7 +430,7 @@ describe('shared-vm-turn-capacity', () => {
       .catch((error: unknown) => error)
     const refused = await offered.greeted
     await once(refused.socket, 'close')
-    assert.equal(fixture.bridge.turnCapacity(), 3)
+    assert.strictEqual(fixture.bridge.turnCapacity(), 3)
     await running
   })
 
@@ -476,7 +479,7 @@ describe('shared-vm-turn-capacity', () => {
         outcome instanceof SessionCapacityUnavailable,
         `${provider}: ${outcome instanceof NativeSessionError ? outcome.code : String(outcome)}`,
       )
-      assert.equal(next.received(), '', provider)
+      assert.strictEqual(next.received(), '', provider)
     }
   })
 
@@ -486,7 +489,7 @@ describe('shared-vm-turn-capacity', () => {
     const turnContext = context(claudeManifest('shared-vm-agent/3'), new AbortController().signal)
     // The relay accepts go and keeps the connection open, but its guest never speaks.
     const error = await bridge.driver(turn, turnContext.value).catch((caught: unknown) => caught)
-    assert.equal(lane.received(), 'go default\n')
+    assert.strictEqual(lane.received(), 'go default\n')
     assert.ok(
       error instanceof NativeSessionError && error.code === 'agent_vm_unavailable',
       String(error),
@@ -525,8 +528,8 @@ describe('shared-vm-turn-capacity', () => {
     const { bridge, log } = await bridgeFixture(t)
     const events = timingEvents(log)
     const turnContext = context(claudeManifest('shared-vm-agent/3'), new AbortController().signal)
-    await assert.rejects(bridge.driver(turn, turnContext.value), NativeSessionError)
-    assert.equal(events('vm_turn_acquiring').length, 1)
+    await expect(bridge.driver(turn, turnContext.value)).rejects.toThrow(NativeSessionError)
+    assert.strictEqual(events('vm_turn_acquiring').length, 1)
     assert.deepEqual(events('vm_turn_admitted'), [])
   })
 
@@ -534,18 +537,17 @@ describe('shared-vm-turn-capacity', () => {
     const { root, port, bridge, log } = await bridgeFixture(t)
     const events = timingEvents(log)
     const manifest = claudeManifest('shared-vm-agent/3')
-    await assert.rejects(
+    await expect(
       bridge.driver(turn, context(manifest, new AbortController().signal).value),
-      NativeSessionError,
-    )
+    ).rejects.toThrow(NativeSessionError)
     // A removal probe starts a guest of its own between the two tries.
     const probing = await guest(t, root, port)
     const proof = bridge.confirmReaped(JSON.stringify({ manifest }), AbortSignal.timeout(3000))
     const probed = await probing.greeted
     await probed.frames.read()
     await probed.frames.send({ terminalOutcome: 'worker_removed' })
-    assert.equal(await proof, true)
-    assert.equal(probing.lane.received(), 'go probe\n')
+    assert.strictEqual(await proof, true)
+    assert.strictEqual(probing.lane.received(), 'go probe\n')
 
     const retrying = await guest(t, root, port)
     const running = bridge.driver(turn, context(manifest, new AbortController().signal).value)
@@ -557,15 +559,15 @@ describe('shared-vm-turn-capacity', () => {
     await running
 
     const [first, second] = events('vm_turn_acquiring')
-    assert.notEqual(first.sample_id, second.sample_id)
+    assert.notStrictEqual(first.sample_id, second.sample_id)
     const admitted = events('vm_turn_admitted')
-    assert.equal(admitted.length, 1)
-    assert.equal(admitted[0].sample_id, second.sample_id)
-    assert.equal(admitted[0].route, 'claude:tools')
-    assert.equal(admitted[0].peer, `127.0.0.1:${retried.socket.localPort}`)
+    assert.strictEqual(admitted.length, 1)
+    assert.strictEqual(admitted[0].sample_id, second.sample_id)
+    assert.strictEqual(admitted[0].route, 'claude:tools')
+    assert.strictEqual(admitted[0].peer, `127.0.0.1:${retried.socket.localPort}`)
     // Started for this try, after it began looking.
-    assert.equal(admitted[0].was_idle, false)
-    assert.equal(admitted[0].started_by, 'this_attempt')
+    assert.strictEqual(admitted[0].was_idle, false)
+    assert.strictEqual(admitted[0].started_by, 'this_attempt')
     assert.ok(admitted[0].at_ms >= second.at_ms)
   })
 
@@ -583,12 +585,12 @@ describe('shared-vm-turn-capacity', () => {
     await peer.frames.read()
     await peer.frames.send({ sentEffort: 'high' })
     await peer.frames.read()
-    assert.equal(events('vm_turn_admitted').length, 1)
+    assert.strictEqual(events('vm_turn_admitted').length, 1)
     await peer.frames.send(IDENTITY)
     await peer.frames.read()
     await peer.frames.send({ done: true })
     await running
-    assert.equal(events('vm_turn_admitted').length, 1)
+    assert.strictEqual(events('vm_turn_admitted').length, 1)
   })
 
   test("a probe's guest is closed when the probe gives up, not handed to a waiting turn", async (t) => {
@@ -606,14 +608,14 @@ describe('shared-vm-turn-capacity', () => {
     // The probe gives up before its guest greets: it mounts no credential, so no turn may use it.
     const closed = once(probeLane.socket, 'close')
     probing.abort()
-    assert.equal(await proof, false)
+    assert.strictEqual(await proof, false)
     await closed
     // A lane the turn could start arrives meanwhile.
     const turnLane = await offer(t, port)
     // Its stop holds back other starts while its containers may still be going, so the turn goes
     // back to the queue having sent nothing.
     assert.ok((await running) instanceof SessionCapacityUnavailable)
-    assert.equal(turnLane.received(), '')
+    assert.strictEqual(turnLane.received(), '')
     assert.deepEqual(events('vm_turn_admitted'), [])
     assert.deepEqual(
       events('vm_guest_go').map((go) => go.asked_by),
@@ -639,10 +641,10 @@ describe('shared-vm-turn-capacity', () => {
 
     const [acquiring] = events('vm_turn_acquiring')
     const [go] = events('vm_guest_go')
-    assert.equal(go.asked_by, 'turn')
-    assert.equal(go.sample_id, acquiring.sample_id)
+    assert.strictEqual(go.asked_by, 'turn')
+    assert.strictEqual(go.sample_id, acquiring.sample_id)
     const [admitted] = events('vm_turn_admitted')
-    assert.equal(admitted.started_by, 'this_attempt')
-    assert.equal(admitted.sample_id, acquiring.sample_id)
+    assert.strictEqual(admitted.started_by, 'this_attempt')
+    assert.strictEqual(admitted.sample_id, acquiring.sample_id)
   })
 })

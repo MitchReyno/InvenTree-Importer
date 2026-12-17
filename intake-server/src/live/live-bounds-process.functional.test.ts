@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import { once } from 'node:events'
 import WebSocket from 'ws'
 import { LIVE_PROTOCOL } from '@invimport/contracts'
@@ -67,10 +66,10 @@ describe('live-bounds-process', () => {
       const queued = await Promise.all([0, 1, 2].map(() => subscribe(h.origin, csrf_token)))
 
       const readiness = await promptly(`${h.origin}/api/v1/readiness`)
-      assert.equal(readiness.status, 200)
+      assert.strictEqual(readiness.status, 200)
       assert.ok(readiness.elapsed < 1000, `readiness took ${readiness.elapsed} ms`)
       const health = await promptly(`${h.origin}/api/v1/connection-status`)
-      assert.equal(health.status, 200)
+      assert.strictEqual(health.status, 200)
       assert.ok(health.elapsed < 1000, `health took ${health.elapsed} ms`)
 
       // Only the held pass reached PostgreSQL; abandoned and queued passes started no transaction.
@@ -79,10 +78,10 @@ describe('live-bounds-process', () => {
         WHERE usename=$1 AND application_name=$2 AND state='active' AND query ILIKE '%capture_batch%'`,
         [roleName, LIVE_PROJECTION_APPLICATION],
       )
-      assert.equal(Number(waiting.rows[0].count), 1)
+      assert.strictEqual(Number(waiting.rows[0].count), 1)
 
       const closed = await held.closed
-      assert.equal(closed.code, 1012)
+      assert.strictEqual(closed.code, 1012)
       const elapsed = closed.at - held.subscribedAt
       assert.ok(
         elapsed >= PROJECTION_DEADLINE_MS - 250 && elapsed < PROJECTION_DEADLINE_MS + 2000,
@@ -111,7 +110,7 @@ describe('live-bounds-process', () => {
       }
       assert.deepEqual(lingering, [])
       const after = await promptly(`${h.origin}/api/v1/readiness`)
-      assert.equal(after.status, 200)
+      assert.strictEqual(after.status, 200)
     } finally {
       await lock.query('ROLLBACK').catch(() => undefined)
       lock.release()

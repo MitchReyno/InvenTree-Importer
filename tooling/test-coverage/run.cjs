@@ -1,66 +1,33 @@
 'use strict'
 
-// `pnpm coverage`: runs each chosen suite with coverage on, leaves its lcov report in
-// `coverage/<suite>/lcov.info`, and prints one table of totals. Every suite runs even when an
-// earlier one fails. See TESTING.md, "Coverage".
+// `pnpm coverage`: makes the same measured test runs CI's test jobs make, for the chosen suites,
+// then gathers their reports into `coverage/<suite>/<level>/lcov.info` and prints one table of
+// totals. Every run happens even when an earlier one fails. See TESTING.md, "Coverage".
 //
-// Usage: node tooling/test-coverage/run.cjs [--tolerate-test-failures] [--summary-file <path>] [suite...]
+// Usage: node tooling/test-coverage/run.cjs [--summary-file <path>] [suite...]
 
 const { spawnSync } = require('node:child_process')
-const { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync } = require('node:fs')
+const { appendFileSync, rmSync } = require('node:fs')
 const { join } = require('node:path')
+
+const { collect, exitCode, renderSummary } = require('./collect.cjs')
+const { COVERAGE_DIRECTORY } = require('./config.cjs')
+const { FRONTEND_DEADLINES, MEASURED, SUITES, partDirectory } = require('./runs.cjs')
 
 const ROOT = join(__dirname, '../..')
 const COVERAGE = join(ROOT, 'coverage')
 
-// Each suite's package, the script that honours COVERAGE_DIR, and its Coveralls flag.
-const SUITES = {
-  frontend: {
-    directory: 'frontend',
-    package: '@invimport/frontend',
-    script: 'test:coverage',
-    flag: 'frontend',
-  },
-  contracts: {
-    directory: 'contracts',
-    package: '@invimport/contracts',
-    script: 'test',
-    flag: 'contracts',
-  },
-  'test-kit': {
-    directory: 'test-kit',
-    package: '@invimport/test-kit',
-    script: 'test',
-    flag: 'test-kit',
-  },
-  'media-decoder': {
-    directory: 'media-decoder',
-    package: '@invimport/media-decoder',
-    script: 'test',
-    flag: 'media-decoder',
-  },
-  'intake-server': {
-    directory: 'intake-server',
-    package: '@invimport/intake-server',
-    script: 'test',
-    flag: 'intake-server-unit',
-  },
-}
-
 const USAGE =
-  'usage: pnpm coverage [--tolerate-test-failures] [--summary-file <path>] [suite...]\n' +
+  'usage: pnpm coverage [--summary-file <path>] [suite...]\n' +
   `suites: ${Object.keys(SUITES).join(', ')}\n`
 
-/** The chosen suites in table order, every suite when none is named, and the flags. */
+/** The chosen suites in table order, every suite when none is named, and the summary file. */
 function parseArguments(argv) {
   const named = new Set()
-  let tolerateTestFailures = false
   let summaryFile = null
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index]
-    if (argument === '--tolerate-test-failures') {
-      tolerateTestFailures = true
-    } else if (argument === '--summary-file') {
+    if (argument === '--summary-file') {
       summaryFile = argv[index + 1]
       index += 1
       if (!summaryFile || summaryFile.startsWith('-')) {
@@ -76,151 +43,35 @@ function parseArguments(argv) {
   }
   const suites = Object.keys(SUITES).filter((suite) => named.size === 0 || named.has(suite))
 
-  return { suites, tolerateTestFailures, summaryFile }
+  return { suites, summaryFile }
 }
 
-const COUNTS = {
-  LF: ['lines', 'found'],
-  LH: ['lines', 'hit'],
-  FNF: ['functions', 'found'],
-  FNH: ['functions', 'hit'],
-  BRF: ['branches', 'found'],
-  BRH: ['branches', 'hit'],
+/** The pnpm arguments of one measured run: a package script, or one frontend project. */
+function runArguments(suite, run) {
+  const filter = ['--filter', SUITES[suite].package]
+  if (run.script) {
+    return [...filter, 'run', run.script]
+  }
+
+  return [...filter, 'exec', 'vitest', 'run', '--project', run.project, ...FRONTEND_DEADLINES]
 }
 
-function noCounts() {
-  return {
-    lines: { found: 0, hit: 0 },
-    functions: { found: 0, hit: 0 },
-    branches: { found: 0, hit: 0 },
-  }
-}
-
-/**
- * Sums an lcov report's per-file summary records. A record counts once it is complete, so one
- * cut off before its `end_of_record` adds nothing.
- */
-function lcovTotals(text) {
-  const totals = { files: 0, ...noCounts() }
-  let record = noCounts()
-  for (const line of text.split('\n')) {
-    const split = line.indexOf(':')
-    const key = line.slice(0, split)
-    if (line === 'end_of_record') {
-      totals.files += 1
-      for (const kind of Object.keys(record)) {
-        totals[kind].found += record[kind].found
-        totals[kind].hit += record[kind].hit
-      }
-      record = noCounts()
-    } else if (Object.hasOwn(COUNTS, key)) {
-      const [kind, count] = COUNTS[key]
-      record[kind][count] += Number(line.slice(split + 1))
-    }
+/** Makes one level's runs; true when every one passed. */
+function runLevel(suite, level) {
+  let passed = true
+  for (const run of MEASURED[suite][level].runs) {
+    const made = spawnSync('pnpm', runArguments(suite, run), {
+      cwd: ROOT,
+      env: {
+        ...process.env,
+        [COVERAGE_DIRECTORY]: partDirectory(COVERAGE, suite, level, run.part),
+      },
+      stdio: 'inherit',
+    })
+    passed = passed && made.status === 0
   }
 
-  return totals
-}
-
-/**
- * A suite's totals from its report under `directory`. Null when it wrote none, or one with no
- * complete source record: a run that collected nothing still leaves the reporter's empty file,
- * which is removed so that nothing uploads it.
- */
-function readTotals(directory, suite) {
-  const report = join(directory, suite, 'lcov.info')
-  if (!existsSync(report)) {
-    return null
-  }
-  const totals = lcovTotals(readFileSync(report, 'utf8'))
-  if (totals.files === 0) {
-    rmSync(report)
-    return null
-  }
-
-  return totals
-}
-
-function share({ found, hit }) {
-  if (found === 0) {
-    return '–'
-  }
-
-  return `${((hit / found) * 100).toFixed(1)}% (${hit}/${found})`
-}
-
-function addCounts(sum, { found, hit }) {
-  sum.found += found
-  sum.hit += hit
-}
-
-/** The Markdown table of each suite's totals, with failed and missing suites named below it. */
-function renderSummary(results) {
-  const total = lcovTotals('')
-  const rows = []
-  for (const { suite, passed, totals } of results) {
-    const tests = passed ? 'passed' : 'failed'
-    if (totals === null) {
-      rows.push(`| ${suite} | ${tests} | no report | – | – | – |`)
-      continue
-    }
-    total.files += totals.files
-    addCounts(total.lines, totals.lines)
-    addCounts(total.functions, totals.functions)
-    addCounts(total.branches, totals.branches)
-    rows.push(
-      `| ${suite} | ${tests} | ${totals.files} | ${share(totals.lines)} | ${share(totals.functions)} | ${share(totals.branches)} |`,
-    )
-  }
-  const lines = [
-    '### Coverage',
-    '',
-    '| Suite | Tests | Files | Lines | Functions | Branches |',
-    '| --- | --- | --- | --- | --- | --- |',
-    ...rows,
-    `| **Total** |  | ${total.files} | ${share(total.lines)} | ${share(total.functions)} | ${share(total.branches)} |`,
-    '',
-  ]
-  const failed = results.filter((result) => !result.passed).map((result) => result.suite)
-  if (failed.length > 0) {
-    lines.push(
-      `Tests failed under coverage in ${failed.join(', ')}; those figures are incomplete.`,
-      '',
-    )
-  }
-  const missing = results.filter((result) => result.totals === null).map((result) => result.suite)
-  if (missing.length > 0) {
-    lines.push(`No report from ${missing.join(', ')}.`, '')
-  }
-
-  return lines.join('\n')
-}
-
-/** Failed tests fail the run unless tolerated. A suite with no report always fails it. */
-function exitCode(results, { tolerateTestFailures }) {
-  if (results.some((result) => result.totals === null)) {
-    return 1
-  }
-  if (!tolerateTestFailures && results.some((result) => !result.passed)) {
-    return 1
-  }
-
-  return 0
-}
-
-/** Runs one suite's script into an emptied report directory; true when its tests passed. */
-function runSuite(suite) {
-  const { package: packageName, script } = SUITES[suite]
-  rmSync(join(COVERAGE, suite), { recursive: true, force: true })
-  mkdirSync(join(COVERAGE, suite), { recursive: true })
-  const run = spawnSync('pnpm', ['--filter', packageName, 'run', script], {
-    cwd: ROOT,
-    stdio: 'inherit',
-    // Relative to the package directory each script runs in, so no checkout path is expanded by sh.
-    env: { ...process.env, COVERAGE_DIR: '../coverage' },
-  })
-
-  return run.status === 0
+  return passed
 }
 
 function main(argv) {
@@ -231,21 +82,26 @@ function main(argv) {
     process.stderr.write(`coverage: ${error.message}\n${USAGE}`)
     return 2
   }
-  const results = []
+  const outcomes = new Map()
   for (const suite of options.suites) {
-    const passed = runSuite(suite)
-    results.push({ suite, passed, totals: readTotals(COVERAGE, suite) })
+    // Reports left by an earlier run are not this run's.
+    rmSync(join(COVERAGE, suite), { recursive: true, force: true })
+    for (const level of Object.keys(MEASURED[suite])) {
+      outcomes.set(`${suite} ${level}`, runLevel(suite, level) ? 'passed' : 'failed')
+    }
   }
-  const summary = renderSummary(results)
-  process.stdout.write(`\n${summary}\nReports: coverage/<suite>/lcov.info\n`)
+  const outcomeOf = (suite, level) => outcomes.get(`${suite} ${level}`)
+  const { results, suiteTotals } = collect(COVERAGE, options.suites, outcomeOf)
+  const summary = renderSummary(results, suiteTotals)
+  process.stdout.write(`\n${summary}\nReports: coverage/<suite>/<level>/lcov.info\n`)
   if (options.summaryFile) {
     appendFileSync(options.summaryFile, `${summary}\n`)
   }
 
-  return exitCode(results, options)
+  return exitCode(results, { failOnTests: true })
 }
 
-module.exports = { SUITES, exitCode, lcovTotals, parseArguments, readTotals, renderSummary }
+module.exports = { parseArguments, runArguments }
 
 if (require.main === module) {
   process.exitCode = main(process.argv.slice(2))

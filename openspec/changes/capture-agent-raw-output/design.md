@@ -40,7 +40,7 @@ The adapter's return value is dropped at every step on the way back:
 - `isolatedToolTurnAt` (`tool-client.ts`) returns nothing on `{ outcome: 'done' }`, and rebuilds errors with `workerOutcomeError`.
 - `nativeTurnOutcome` (`native-outcome.ts`) turns errors into journal outcomes, passing on only the provider error and the cause.
 - The guest runs `nativeTurn` directly for the direct route and `isolatedToolTurnAt` for tool sessions (`guest-turn.ts`). It sends `finalFrame`.
-- The coordinator checks the final frame (`coordinator.ts` ~:895).
+- The coordinator checks the final frame (`coordinator.ts` \~:895).
 - A cancelled or disconnected VM turn has no final frame. The coordinator asks only for proof that the worker is gone. A lost connection is settled from the guest's journal.
 
 ### How the runner settles a turn
@@ -93,21 +93,32 @@ Finalization runs after the outcome is latched, never before it. When the CLI cl
 Finalization is bounded so capture can never cost a turn its outcome.
 
 - **Work is budgeted in bytes, charged before each step starts.** Every scan, parse attempt, embedded-JSON attempt, redaction pass and serialization is charged its input size against 16 MiB per turn. A step that would pass the budget, or whose input is over 1 MiB, is not started, and its line or string becomes a size marker. A tool-result string over 256 KiB, which could never be kept whole anyway, is a size marker without being scanned, and one string gets at most 1,000 embedded-JSON attempts. So no single uninterruptible step handles more than 1 MiB, and the total is fixed.
+
 - **Two clocks, with different results.** The 500 ms work backstop, checked between steps, ends finalization early: the remaining lines become size markers and the record is marked `incomplete`. The turn's capture cutoff wins over everything: if it has passed when the CLI closes, or passes during finalization, the turn sends its outcome unchanged with no record. Finalization runs on the worker's event loop and yields after every 4 ms of work, so the capture wait's timer, a discard and shutdown are seen within one slice plus one line's walk of their time; the sink drops a record that arrives later than its wait.
+
 - **The capture cutoff is carried to where the CLI runs, outside the durable command.** The runner computes it as the turn's deadline minus 2 seconds; on host turns the adapter reads it directly. On VM turns it never enters the journaled command, so the command the journal and reap proof hash is unchanged.
   - **Negotiated.** Coordinator to guest: a new guest advertises `capabilities.raw_output: 1` in its existing greeting, using the `capabilities` map that BI-034 (`catch-version-skew-early`) defines in `shared-vm/greeting.ts`; only then does the coordinator wrap the command in an envelope `{ command, capture_ms }`. Otherwise it sends the exact legacy packet, and the turn has no cutoff and so no record. A missing name or map means the legacy packet, never a refusal. If BI-029 PR-C lands before BI-034, it sends a flat top-level `raw_output: 1` instead; BI-034's `parseTurnGreeting()` keeps reading that as an alias of `capabilities.raw_output`. Guest to tool worker: the socket keeps today's sequence (the supervisor sends the opening, the worker answers) unless the launcher opts both endpoints in. The launcher can't infer support from the image reference, because the `controlled-lifecycle` image replaces only the worker. So support is an explicit image label, `io.bench-intake.raw-output-handshake=1`, set in the `runner` stage of `runner.Dockerfile` and reset to `0` in `controlled-lifecycle`. `tool-turn.sh` reads the label and the immutable image ID in one `docker image inspect`, treats a missing or unreadable label as off, launches both the worker and the supervisor by that ID rather than the tag, and sets `INTAKE_VM_RAW_OUTPUT_HANDSHAKE=1` for both only when the label is `1`. A tag moved between inspection and launch therefore can't pair the handshake with a different image. Then, and only then, the worker sends a ready message first and the opening carries `capture_ms`. A mismatched pair never waits on a message the other side won't send.
   - **Anchored to the receiver's clock.** Each receiver notes its own time when it sends its greeting, or, for an opted-in tool worker, its ready message, for this turn. The sender stamps `capture_ms` when it sends, after `recordChild` on the coordinator. The receiver's budget is `capture_ms` minus the time since its own greeting or ready, so transit in both directions and any wait before dispatch count against it. That can only shorten the budget, never lengthen it.
   - **No cutoff, no record.** A turn recovered from the journal, or from an older coordinator, has no cutoff and so no record.
+
 - **Checked bytes are sent as they are.** The tool worker and the guest serialize the terminal frame once, check that serialization, and send those bytes, so nothing is serialized twice. The recorder counts as started only once the provider CLI itself is known to be running. That is its first stdout byte, or, when `AgentChild` runs the CLI directly, the child's `spawn` event. A wrapper's `spawn` doesn't count: the Codex VM subscription route launches through `flock -n`, which can spawn and then fail on a held lock or a missing executable. A turn that never started the provider returns no snapshot, so it settles with its existing diagnostic and no row. The cost is accepted on the `flock` route: a Codex CLI that starts there and exits having written only stderr is indistinguishable from a wrapper failure, so it also gets no row. That route is withheld anyway, so the only thing lost is a record of totals. Every chunk read from stdout or stderr counts toward `bytes_read`. After that, the recorder is called at these points:
 
 - **Each accepted line**, with its raw text and the frame `AgentChild` already parsed. A head line is walked from that frame; a tail line keeps only its bytes and is parsed again at close.
+
 - **The output-limit refusal**, raised before the chunk is split. The whole chunk counts as refused, with the marker `[N bytes refused: output limit]`.
+
 - **The frame-limit and queued-byte refusals inside the line loop.** The refused line and the rest of that chunk count as refused, with the marker `[N bytes refused: frame limit]` or `[… queue limit]`.
+
 - **The frame-limit refusal after the loop**, for an unterminated line. Same marker.
+
 - **A line that isn't valid JSON** (`agent_protocol_invalid`). It is kept only as a marker with its size.
+
 - **An unterminated line at close.** It gets the marker `[unterminated line: N bytes]`. `AgentChild` reports the turn however it does today.
+
 - **Output read after a failure or a drained memory exit.** It is counted as read and refused, not kept.
+
 - **Each stderr chunk, and the stderr-limit refusal**, which counts the chunk that passed 128 KiB as refused.
+
 - **The buffered partial stdout line**, counted as refused with a marker before `reject()` clears the buffer, whatever the refusal or cancellation.
 
 Every call is guarded. An exception marks the record `incomplete` and detaches the recorder.
@@ -134,6 +145,7 @@ Rejected: recording in the adapters after parsing. That would miss refused outpu
 ### Redaction that keeps text only when it can classify it
 
 1. **Stdout frames.** Each accepted stdout frame is the value `AgentChild` already parsed. The walk stops at depth 64 or after 100,000 nodes. Each string, property names included, is decoded and redacted by every rule, the patterns and home prefix included, before the value is serialized again. If that would make two property names in one object equal, the frame is kept only as a size marker:
+
    - known secret values;
    - base64 strings of 2 KiB or more, replaced with `[base64: N bytes]`;
    - the provider's own reasoning for this turn: Claude `thinking` and `redacted_thinking` blocks, and Codex `reasoning` items with `item/reasoning/*` and `reasoning*Delta` notifications (their summary, content and delta text).
@@ -141,6 +153,7 @@ Rejected: recording in the adapters after parsing. That would miss refused outpu
    Text is kept only for frames with a recognized layout. For Claude these are the stream-json `type` values `system`, `assistant`, `user`, `result` and `stream_event` with known content block types, plus the `control_response` replies to `initialize` and `mcp_status` that `claude-session-admission.ts` reads, with their reviewed fields. For Codex they are the JSON-RPC responses and notification methods in the fixtures. Any other layout, or an unknown content block type, is kept as a fixed marker giving only its size. Its `type` or `method` is untrusted text and isn't copied. A frame that hits a walk limit is kept only as a size marker, as is any stdout line that wasn't accepted as a frame. Text is kept only when the walk finished. Every reasoning shape the walk recognizes comes from the recorded fixtures of both CLIs.
 
 2. **Stderr.** Stderr text goes through:
+
    - known secret values in plain and JSON-escaped form;
    - base64 runs of 2 KiB or more;
    - `sk-ant-…`, `sk-…` and JSON Web Token patterns, matched in the text as it is, with no word start required;
@@ -157,7 +170,7 @@ Rejected: recording in the adapters after parsing. That would miss refused outpu
 
 **Tool output.** Tool output is kept as tool output, after secret and base64 redaction, with one more rule. A Claude VM agent has shell tools and its own transcript on disk, so a tool result can carry real provider reasoning, and the recorder can't tell where a tool's text came from. So inside tool-result text, every line or embedded JSON value that parses as a provider frame or item carrying a reasoning block has that block replaced by the same placeholder. The blocks are Claude `thinking` and `redacted_thinking` and their deltas, and every reasoning shape the pinned Codex CLI (0.166.0) prints or writes to its rollout files: the `reasoning` item with its `summary_text` and `reasoning_text` parts, the `agent_reasoning` and `agent_reasoning_raw_content` events and their `reasoning_content_delta` and `reasoning_raw_content_delta` deltas, and the `Reasoning` turn item with `summary_text` and `raw_content`. One registry of these types and their text fields serves both walkers and the residue check, so a shape added for one is checked by all three. JSON cut short can also hide its type: with keys reordered, as `jq -S` sorts them, a reasoning field comes before `type`, and a cut there leaves no type to match. A part that parses on its own, such as a notification's `params`, also loses the parent that classified it. So a string that leaves a JSON bracket open and uses a registered reasoning field name as a key keeps only its size, whatever order or nesting its keys have. It is read whole, before any part is parsed. Brackets are counted in the text as written and as decoded, where an escaped quote still reads as escaped, so a brace inside a string can't close an object early. The cost, Mitch's decisions on 2026-12-11: a cut JSON string with a `text`, `content`, `delta` or `data` key keeps only its size, even when its type came first and wasn't reasoning, and so does JSON quoted inside a string when it holds such a key, as its brackets read as open there. A bracket that closes out of order counts as open, and the string is judged whole, so a complete object with such a key beside a stray bracket elsewhere in the same output keeps only its size too (#666). Two known gaps remain: cut reasoning that a preview closes into balanced, invalid JSON without its type is kept (#664), and so is reasoning JSON printed with terminal colour codes (#665). A file that merely holds reasoning-shaped JSON loses those blocks too; that is the accepted cost. All other tool output is kept, including plain text. A tool that prints excerpts of the transcript without their JSON wrapper can't be told apart from any other text, so that reasoning stays in the record. This is a known limit, consistent with the best-effort decision for the Claude VM route: the guarantee covers structured reasoning only, and the record stays within the session's own read scope. The same scan runs on every string the record keeps, not only tool-result fields, so a block a tool printed and the model then quoted in its text or result is replaced in both; a string over 256 KiB keeps only its size wherever it sits. The residue check reads text both with backslashes dropped and with JSON whitespace escapes read as whitespace, since a backslash can be an escape or text.
 
-The code lives in `agents/raw-output.ts`, with file and environment access injected so tests use synthetic credentials.
+The code lives in `agents/raw-output/raw-output.ts`, with file and environment access injected so tests use synthetic credentials.
 
 Rejected: a text-only fallback for large frames, which can't recognize reasoning reliably.
 

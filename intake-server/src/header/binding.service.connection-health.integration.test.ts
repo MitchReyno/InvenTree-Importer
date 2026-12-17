@@ -1,7 +1,6 @@
-import { capturedClock, useClock, useSystemClock } from '#test/support/clocks.ts'
-import { test, describe, vi } from 'vitest'
+import { manualClock, useClock, useSystemClock } from '#test/support/clocks.ts'
+import { assert, expect, test, describe } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
-import assert from 'node:assert/strict'
 import { setTimeout as delay } from 'node:timers/promises'
 import { database } from '#/db/database.ts'
 import { captureLogs } from '#test/support/logs.ts'
@@ -46,7 +45,7 @@ describe('connection-health', () => {
         targetContextId: identity.context,
       }
       const blockedAt = performance.now()
-      await assert.rejects(requireHeaderContext(ordinary.pool, binding), /timeout/i)
+      await expect(requireHeaderContext(ordinary.pool, binding)).rejects.toThrow(/timeout/i)
       process.stdout.write(
         `ordinary pool checkout under saturation: ${Math.round(performance.now() - blockedAt)} ms\n`,
       )
@@ -55,19 +54,19 @@ describe('connection-health', () => {
       while (probes === 0 && performance.now() - start < 2000) {
         await delay(20)
       }
-      assert.equal(probes, 1, 'startup probes without a browser request')
+      assert.strictEqual(probes, 1, 'startup probes without a browser request')
       const readAt = performance.now()
       const snapshots = await Promise.all(Array.from({ length: 8 }, () => status()))
       process.stdout.write(`eight scoped snapshots: ${Math.round(performance.now() - readAt)} ms\n`)
       assert.ok(snapshots.every((snapshot) => snapshot.target.state === 'unavailable'))
-      assert.equal(probes, 1)
+      assert.strictEqual(probes, 1)
       reachable = true
       const deadline = performance.now() + 5000
       while (performance.now() < deadline && probes < 2) {
         await delay(20)
       }
-      assert.equal((await status()).target.state, 'reachable')
-      assert.equal(probes, 2)
+      assert.strictEqual((await status()).target.state, 'reachable')
+      assert.strictEqual(probes, 2)
     } finally {
       status.stop()
       for (const client of held) {
@@ -101,8 +100,8 @@ describe('connection-health', () => {
       const pending = status.check()
       status.stop()
       held.release()
-      assert.equal((await pending).target.state, 'unknown')
-      assert.equal(probes, 0)
+      assert.strictEqual((await pending).target.state, 'unknown')
+      assert.strictEqual(probes, 0)
     } finally {
       await health.close()
       await db.dispose()
@@ -135,31 +134,29 @@ describe('connection-health', () => {
       undefined,
       () => finished(),
     )
-    // Installed before `Date` is mocked, so the observation's age stays on real time.
-    useClock(t, capturedClock())
+    const manual = manualClock(1_700_000_000_000)
+    useClock(t, manual.clock)
     try {
-      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
       status.start()
-      vi.advanceTimersByTime(0)
+      manual.advance(0)
       await first
       reachable = true
-      vi.advanceTimersByTime(1000)
-      assert.equal((await status.check()).target.state, 'reachable')
-      vi.advanceTimersByTime(3500)
-      assert.equal((await status.check()).target.state, 'reachable')
-      assert.equal(probes, 2)
-      vi.advanceTimersByTime(26_499)
+      manual.advance(1000)
+      assert.strictEqual((await status.check()).target.state, 'reachable')
+      manual.advance(3500)
+      assert.strictEqual((await status.check()).target.state, 'reachable')
+      assert.strictEqual(probes, 2)
+      manual.advance(26_499)
       await status()
-      assert.equal(probes, 2)
+      assert.strictEqual(probes, 2)
       const next = new Promise<void>((resolve) => {
         finished = resolve
       })
-      vi.advanceTimersByTime(1)
+      manual.advance(1)
       await next
-      assert.equal(probes, 3)
+      assert.strictEqual(probes, 3)
     } finally {
       status.stop()
-      vi.useRealTimers()
       await db.dispose()
     }
   })
@@ -216,6 +213,6 @@ describe('connection-health', () => {
       scopeEvents().map((record) => record.event),
       ['target_health_scope_failed', 'target_health_scope_recovered'],
     )
-    assert.equal(log.records.at(-1)!.outcome, 'reachable')
+    assert.strictEqual(log.records.at(-1)!.outcome, 'reachable')
   })
 })

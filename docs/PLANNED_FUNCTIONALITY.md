@@ -662,7 +662,7 @@ Sweep the backend, frontend, contracts, scripts and skills for unused legacy cod
 Several source folders hold 50 to 125 files directly, which makes one feature's files hard to find. This change groups them into subfolders by responsibility, starting with the frontend's processing components and the agents' shared-vm folder, then the intake server's agents, media and processing modules. Each move is a rename with import rewrites, and every test still runs with the same outcome.
 
 - Change: `group-source-folders`
-- Status: Done — the frontend move (#907), the shared-vm move (#914) and the intake module move (#927) merged on 2026-12-15, each with its before-and-after test comparison. The `agents/raw-output` and `media/decoder` groups were left in place; the change's final notes say why.
+- Status: Done — the frontend move (#907), the shared-vm move (#914) and the intake module move (#927) merged on 2026-12-15, each with its before-and-after test comparison. The `agents/raw-output` and `media/decoder` groups were left in place; the change's final notes say why. `agents/raw-output` and `agents/session/synthetic-lead` have since moved into those folders. `media/decoder` stays until smoke stops loading `decoder-runner.ts` from an older app image.
 - Size: M — three move PRs, each a mapping, an import rewrite and a before-and-after test comparison.
 - Prerequisites: None for the frontend move. The shared-vm move follows #903 of [BI-055](../openspec/changes/archive/2026-12-15-inject-the-clock/); the intake modules follow the archive of [BI-052](../openspec/changes/archive/2026-12-15-intake-services-and-repositories/).
 - OpenSpec: [group-source-folders](../openspec/changes/archive/2026-12-15-group-source-folders/)
@@ -682,7 +682,7 @@ The intake server, contracts, media decoder and test kit ran their tests on Node
 The testing guides say where a test goes, but nothing says which tests a change must ship, and the measured coverage decides nothing. Each source file with logic gets a unit test beside it, files that run SQL, serve routes or start processes also owe an integration or functional test, and a register lists each core flow with the tests that prove it. A checker holds the rules for the five TypeScript packages: today's gaps sit on a list that a file joins only when untested code is moved or renamed into it, and the lines a pull request writes must be run by unit-level tests. Plans name the core flows they touch, and `contracts`, `test-kit` and `media-decoder` move their tests beside the source. Writing the missing tests for existing files is BI-067.
 
 - Change: `test-coverage-obligations`
-- Status: Planned
+- Status: In progress
 - Size: L — a checker about the size of the placement check, about 67 test files moved, a flow register mapped to the existing tests, planning-guide changes, and a staged move to two required checks, in eight PRs after the plan.
 - Prerequisites: None to start. Its last delivery task needs task 4 of [add-test-coverage](../openspec/changes/add-test-coverage/), which is not done.
 - OpenSpec: [test-coverage-obligations](../openspec/changes/test-coverage-obligations/)
@@ -734,10 +734,10 @@ Fifty-three intake-server files, 27 of them in `agents`, read the time directly 
 Fifty-five intake-server deadlines are measured on the wall clock, so a clock step can stretch or cut a wait; #481 is one of them. BI-055 injects every time read but leaves each on the clock it uses, and leaves timers on the real timer functions, so a manual clock controls readings and not when timers fire. This item extends `Clock.after` with `{ unref }` and `sleep`/`every`/`timeoutSignal` helpers, adds an ESLint timer rule with an independent shrinking `legacyTimers` list, moves deadlines to the monotonic reading and timers onto `clock` one budget at a time, and accelerates the five slowest timer-bound tests (three `allow.json` unit files plus `concurrent-relay-turns` and `stale-slots`).
 
 - Change: `monotonic-deadlines-and-clock-timers`
-- Status: In progress — plan merged (#942); PR-A in progress on `refactor/monotonic-deadlines-and-clock-timers-rule`.
+- Status: Done — plan merged in #942; PR-A to PR-G merged in #943, #981, #980, #990, #997, #992 and #1004, fixing #481. Deadlines are on the monotonic reading, timers are on `clock`, and the `legacyTimers` list is gone. The change is archived (no spec deltas). Open known issues from it: #993, #996, #998, #999, #1000, #1001, #1002 and #1003 (Low).
 - Size: L — 60 `legacyTimers` files on `main` (re-scanned after BI-063) plus 9 audited socket/server `.setTimeout` calls across 4 files and \~55 wall-clock deadline reads across `intake-server/src`, in seven delivery PRs (PR-A to PR-G) and an archive PR (PR-Z).
 - Prerequisites: [BI-055](../openspec/changes/archive/2026-12-15-inject-the-clock/), satisfied (archived in #935).
-- OpenSpec: [monotonic-deadlines-and-clock-timers](../openspec/changes/monotonic-deadlines-and-clock-timers/)
+- OpenSpec: [monotonic-deadlines-and-clock-timers](../openspec/changes/archive/2026-12-17-monotonic-deadlines-and-clock-timers/)
 
 #### BI-065 — Intake-server logging through Pino
 

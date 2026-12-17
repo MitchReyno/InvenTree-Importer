@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { test, describe } from 'vitest'
+import { assert, test, describe } from 'vitest'
 import { migrate } from '#/operations/migrate.service.ts'
 import { grantManual } from '#/review/grants.ts'
 import { grantRetainedRunner } from '#/dev/retained-grants.ts'
@@ -39,19 +38,19 @@ describe('dev-retained-grants', () => {
             )
           ).rows[0].permitted
         const [runner, apply] = roles
-        assert.equal(await reads(apply), false, 'migration alone grants nothing')
+        assert.strictEqual(await reads(apply), false, 'migration alone grants nothing')
         const state = {
           version: 1,
           runnerConfig: { runnerDatabaseUrl, applyDatabaseUrl },
         } as unknown as DevState
         await grantRetainedRunner(db.pool, state)
-        assert.equal(await reads(runner), true)
-        assert.equal(await reads(apply), true)
+        assert.strictEqual(await reads(runner), true)
+        assert.strictEqual(await reads(apply), true)
         const binds = await db.pool.query(
           "SELECT has_table_privilege($1, 'executor_target_claim', 'INSERT') AS permitted",
           [apply],
         )
-        assert.equal(binds.rows[0].permitted, true, 'the apply role binds the claim location')
+        assert.strictEqual(binds.rows[0].permitted, true, 'the apply role binds the claim location')
       } finally {
         for (const name of roles) {
           await db.pool.query(`DROP OWNED BY ${name}`)

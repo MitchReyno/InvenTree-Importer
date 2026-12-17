@@ -1,7 +1,6 @@
 import { once, EventEmitter } from 'node:events'
-import { test, describe } from 'vitest'
+import { assert, expect, test, describe } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
-import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -18,15 +17,14 @@ describe('journal', () => {
       'resume_unavailable',
     ] as const) {
       const path = join(root, outcome)
-      assert.equal(await journalTurn(path, { turn: 1 }, async () => outcome), outcome)
-      assert.equal(
+      assert.strictEqual(await journalTurn(path, { turn: 1 }, async () => outcome), outcome)
+      assert.strictEqual(
         await journalTurn(path, { turn: 1 }, async () => assert.fail('executed twice')),
         outcome,
       )
-      await assert.rejects(
+      await expect(
         journalTurn(path, { turn: 2 }, async () => assert.fail('executed conflicting command')),
-        /requires_reconciliation/,
-      )
+      ).rejects.toThrow(/requires_reconciliation/)
     }
   })
 
@@ -43,16 +41,14 @@ describe('journal', () => {
       throw new Error('guest_stopped')
     })
     await started
-    await assert.rejects(
+    await expect(
       journalTurn(path, {}, async () => assert.fail('duplicate launch')),
-      /requires_reconciliation/,
-    )
+    ).rejects.toThrow(/requires_reconciliation/)
     control.emit('stop')
-    await assert.rejects(launch, /guest_stopped/)
-    await assert.rejects(
+    await expect(launch).rejects.toThrow(/guest_stopped/)
+    await expect(
       journalTurn(path, {}, async () => assert.fail('restart replayed an uncertain launch')),
-      /requires_reconciliation/,
-    )
+    ).rejects.toThrow(/requires_reconciliation/)
   })
 
   test('disconnect during final progress leaves reconciliation required even if the provider maps it to failure', async (t) => {
@@ -60,7 +56,7 @@ describe('journal', () => {
     testCleanup(t).after(() => rm(root, { recursive: true, force: true }))
     const path = join(root, 'turn')
     const abort = new AbortController()
-    await assert.rejects(
+    await expect(
       journalTurn(
         path,
         {},
@@ -70,10 +66,8 @@ describe('journal', () => {
         },
         abort.signal,
       ),
-      { name: 'AbortError' },
-    )
-    await assert.rejects(
-      journalTurn(path, {}, async () => assert.fail('replayed')),
+    ).rejects.toMatchObject({ name: 'AbortError' })
+    await expect(journalTurn(path, {}, async () => assert.fail('replayed'))).rejects.toThrow(
       /requires_reconciliation/,
     )
   })
@@ -85,13 +79,12 @@ describe('journal', () => {
     testCleanup(t).after(() => rm(root, { recursive: true, force: true }))
     const path = join(root, 'journal')
     const command = { turn: '1', lineage: 'lineage', text: 'original' }
-    await assert.rejects(recordedOutcome(path, command), { code: 'ENOENT' })
-    await assert.rejects(readFile(path), { code: 'ENOENT' })
+    await expect(recordedOutcome(path, command)).rejects.toMatchObject({ code: 'ENOENT' })
+    await expect(readFile(path)).rejects.toMatchObject({ code: 'ENOENT' })
     await journalTurn(path, command, async () => 'done')
-    assert.equal(await recordedOutcome(path, command), 'done')
+    assert.strictEqual(await recordedOutcome(path, command), 'done')
     const bytes = await readFile(path)
-    await assert.rejects(
-      recordedOutcome(path, { ...command, text: 'changed' }),
+    await expect(recordedOutcome(path, { ...command, text: 'changed' })).rejects.toThrow(
       /requires_reconciliation/,
     )
     assert.deepEqual(await readFile(path), bytes)

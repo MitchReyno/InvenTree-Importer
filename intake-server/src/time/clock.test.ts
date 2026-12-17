@@ -1,9 +1,9 @@
-import assert from 'node:assert/strict'
-import { describe, it, vi } from 'vitest'
+import { assert, expect, describe, it, vi } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
 import { manualClock } from '#test/support/clocks.ts'
 
 import {
+  armDeadline,
   clock,
   every,
   installClock,
@@ -20,7 +20,7 @@ describe('clock', () => {
     it("reads the process's time origin, which a mocked Date does not move", () => {
       vi.useFakeTimers({ toFake: ['Date'], now: 86_400_000 })
 
-      assert.equal(processStartedAt().getTime(), Math.trunc(performance.timeOrigin))
+      assert.strictEqual(processStartedAt().getTime(), Math.trunc(performance.timeOrigin))
     })
   })
 
@@ -28,26 +28,26 @@ describe('clock', () => {
     it('reads epoch milliseconds through Date.now and leaves the date reading on the real clock', () => {
       vi.spyOn(Date, 'now').mockImplementation(() => 1_000)
 
-      assert.equal(systemClock.epochMs(), 1_000)
-      assert.notEqual(systemClock.wallNow().getTime(), 1_000)
+      assert.strictEqual(systemClock.epochMs(), 1_000)
+      assert.notStrictEqual(systemClock.wallNow().getTime(), 1_000)
     })
 
     it('reads both wall members from a mocked Date', () => {
       vi.useFakeTimers({ toFake: ['Date'], now: 86_400_000 })
 
-      assert.equal(systemClock.epochMs(), 86_400_000)
-      assert.equal(systemClock.wallNow().getTime(), 86_400_000)
+      assert.strictEqual(systemClock.epochMs(), 86_400_000)
+      assert.strictEqual(systemClock.wallNow().getTime(), 86_400_000)
 
       vi.advanceTimersByTime(250)
 
-      assert.equal(systemClock.epochMs(), 86_400_250)
-      assert.equal(systemClock.wallNow().toISOString(), '1970-01-02T00:00:00.250Z')
+      assert.strictEqual(systemClock.epochMs(), 86_400_250)
+      assert.strictEqual(systemClock.wallNow().toISOString(), '1970-01-02T00:00:00.250Z')
     })
 
     it('reads monotonic time through performance.now', () => {
       vi.spyOn(performance, 'now').mockImplementation(() => 42.5)
 
-      assert.equal(systemClock.now(), 42.5)
+      assert.strictEqual(systemClock.now(), 42.5)
     })
   })
 
@@ -76,20 +76,20 @@ describe('clock', () => {
       const removeSecond = installClock(fixed(2))
       testCleanup(t).after(removeSecond)
 
-      assert.equal(clock.epochMs(), 2)
+      assert.strictEqual(clock.epochMs(), 2)
     })
 
     it('reads the installed clock at each call, through a member kept in a variable too', (t) => {
       const { epochMs } = clock
       const removeFirst = installClock(fixed(10))
-      assert.equal(epochMs(), 10)
-      assert.equal(clock.now(), 10)
-      assert.equal(clock.wallNow().getTime(), 10)
+      assert.strictEqual(epochMs(), 10)
+      assert.strictEqual(clock.now(), 10)
+      assert.strictEqual(clock.wallNow().getTime(), 10)
 
       removeFirst()
       testCleanup(t).after(installClock(fixed(20)))
 
-      assert.equal(epochMs(), 20)
+      assert.strictEqual(epochMs(), 20)
     })
 
     it('leaves the clock in place when a stale remove is called after a later install', (t) => {
@@ -99,7 +99,7 @@ describe('clock', () => {
 
       removeFirst()
 
-      assert.equal(clock.epochMs(), 2)
+      assert.strictEqual(clock.epochMs(), 2)
     })
 
     it('leaves the clock in place when a stale remove follows a second install of the same clock', (t) => {
@@ -110,7 +110,7 @@ describe('clock', () => {
 
       removeFirst()
 
-      assert.equal(clock.epochMs(), 3)
+      assert.strictEqual(clock.epochMs(), 3)
     })
 
     it('passes a timer and its options to the installed clock and returns its cancel', (t) => {
@@ -131,7 +131,7 @@ describe('clock', () => {
       clock.after(250, () => undefined, { unref: true })()
 
       assert.deepEqual(calls, [{ ms: 250, options: { unref: true } }])
-      assert.equal(cancelled, 1)
+      assert.strictEqual(cancelled, 1)
     })
   })
 
@@ -194,12 +194,12 @@ describe('clock', () => {
       assert.deepEqual(fake.recorded, [{ ms: 50, unref: true }])
       fake.advance(49)
       await Promise.resolve()
-      assert.equal(settled, false)
+      assert.strictEqual(settled, false)
 
       fake.advance(1)
       await waiting
-      assert.equal(settled, true)
-      assert.equal(fake.pending(), 0)
+      assert.strictEqual(settled, true)
+      assert.strictEqual(fake.pending(), 0)
     })
 
     it('sleep rejects with AbortError, ABORT_ERR and cause on pre-abort and mid-wait abort', async (t) => {
@@ -209,21 +209,27 @@ describe('clock', () => {
       const cause = new Error('stop_now')
       const pre = new AbortController()
       pre.abort(cause)
-      await assert.rejects(sleep(50, { signal: pre.signal }), (error: unknown) => {
-        const err = error as Error & { code?: string; cause?: unknown }
-        return err.name === 'AbortError' && err.code === 'ABORT_ERR' && err.cause === cause
-      })
-      assert.equal(fake.pending(), 0)
+      await expect(sleep(50, { signal: pre.signal })).rejects.toSatisfy(
+        (value) =>
+          ((error: unknown) => {
+            const err = error as Error & { code?: string; cause?: unknown }
+            return err.name === 'AbortError' && err.code === 'ABORT_ERR' && err.cause === cause
+          })(value) === true,
+      )
+      assert.strictEqual(fake.pending(), 0)
 
       const mid = new AbortController()
       const waiting = sleep(50, { signal: mid.signal })
-      assert.equal(fake.pending(), 1)
+      assert.strictEqual(fake.pending(), 1)
       mid.abort(cause)
-      await assert.rejects(waiting, (error: unknown) => {
-        const err = error as Error & { code?: string; cause?: unknown }
-        return err.name === 'AbortError' && err.code === 'ABORT_ERR' && err.cause === cause
-      })
-      assert.equal(fake.pending(), 0)
+      await expect(waiting).rejects.toSatisfy(
+        (value) =>
+          ((error: unknown) => {
+            const err = error as Error & { code?: string; cause?: unknown }
+            return err.name === 'AbortError' && err.code === 'ABORT_ERR' && err.cause === cause
+          })(value) === true,
+      )
+      assert.strictEqual(fake.pending(), 0)
 
       // An earlier listener calling stopImmediatePropagation() must not prevent cancellation.
       const blockedController = new AbortController()
@@ -233,11 +239,16 @@ describe('clock', () => {
       const blockedWait = sleep(1_000, { signal: blockedController.signal })
       const blockedCause = new Error('stopped propagation')
       blockedController.abort(blockedCause)
-      await assert.rejects(blockedWait, (error: unknown) => {
-        const err = error as Error & { code?: string; cause?: unknown }
-        return err.name === 'AbortError' && err.code === 'ABORT_ERR' && err.cause === blockedCause
-      })
-      assert.equal(fake.pending(), 0)
+      await expect(blockedWait).rejects.toSatisfy(
+        (value) =>
+          ((error: unknown) => {
+            const err = error as Error & { code?: string; cause?: unknown }
+            return (
+              err.name === 'AbortError' && err.code === 'ABORT_ERR' && err.cause === blockedCause
+            )
+          })(value) === true,
+      )
+      assert.strictEqual(fake.pending(), 0)
 
       // An earlier abort listener advancing the clock past the deadline must still reject, not resolve.
       const advancingController = new AbortController()
@@ -247,11 +258,16 @@ describe('clock', () => {
       const advancingWait = sleep(1_000, { signal: advancingController.signal })
       const advancingCause = new Error('aborted before timer fired')
       advancingController.abort(advancingCause)
-      await assert.rejects(advancingWait, (error: unknown) => {
-        const err = error as Error & { code?: string; cause?: unknown }
-        return err.name === 'AbortError' && err.code === 'ABORT_ERR' && err.cause === advancingCause
-      })
-      assert.equal(fake.pending(), 0)
+      await expect(advancingWait).rejects.toSatisfy(
+        (value) =>
+          ((error: unknown) => {
+            const err = error as Error & { code?: string; cause?: unknown }
+            return (
+              err.name === 'AbortError' && err.code === 'ABORT_ERR' && err.cause === advancingCause
+            )
+          })(value) === true,
+      )
+      assert.strictEqual(fake.pending(), 0)
     })
 
     it('sleep rejects with AbortError when a synchronous clock aborts and fires inside after()', async (t) => {
@@ -272,11 +288,14 @@ describe('clock', () => {
           },
         }),
       )
-      await assert.rejects(sleep(10, { signal: syncController.signal }), (error: unknown) => {
-        const err = error as Error & { code?: string; cause?: unknown }
-        return err.name === 'AbortError' && err.code === 'ABORT_ERR' && err.cause === syncCause
-      })
-      assert.equal(syncCancelled, 1)
+      await expect(sleep(10, { signal: syncController.signal })).rejects.toSatisfy(
+        (value) =>
+          ((error: unknown) => {
+            const err = error as Error & { code?: string; cause?: unknown }
+            return err.name === 'AbortError' && err.code === 'ABORT_ERR' && err.cause === syncCause
+          })(value) === true,
+      )
+      assert.strictEqual(syncCancelled, 1)
     })
 
     it('every clamps zero intervals, cancels cleanly, and rearms from actual start with ceil rounding', (t) => {
@@ -293,7 +312,7 @@ describe('clock', () => {
       })
       fake.advance(5)
       assert.deepEqual(zeroTicks, [1, 2, 3])
-      assert.equal(fake.pending(), 0)
+      assert.strictEqual(fake.pending(), 0)
 
       // Delayed tick (stepNow) gets a full period from actual callback start with no burst.
       const base = fake.clock.now()
@@ -319,7 +338,7 @@ describe('clock', () => {
       assert.deepEqual(heartbeatTicks, [base + 19_999, base + 29_999.1])
 
       stopHeartbeat()
-      assert.equal(fake.pending(), 0)
+      assert.strictEqual(fake.pending(), 0)
       fake.advance(50_000)
       assert.deepEqual(heartbeatTicks, [base + 19_999, base + 29_999.1])
 
@@ -332,11 +351,50 @@ describe('clock', () => {
         }
       })
       assert.throws(() => fake.advance(100), /transient tick failure/)
-      assert.equal(fake.pending(), 1)
+      assert.strictEqual(fake.pending(), 1)
       fake.advance(100)
-      assert.equal(throwingTicks, 2)
+      assert.strictEqual(throwingTicks, 2)
       stopThrowing()
-      assert.equal(fake.pending(), 0)
+      assert.strictEqual(fake.pending(), 0)
+    })
+
+    it('armDeadline rounds the wait up, rearms when a timer fires early, and cancels', (t) => {
+      let now = 0
+      const timers: { ms: number; unref: boolean; fire: () => void; live: boolean }[] = []
+      testCleanup(t).after(
+        installClock({
+          now: () => now,
+          wallNow: () => new Date(0),
+          epochMs: () => 0,
+          after(ms, fire, options) {
+            const timer = { ms, unref: Boolean(options?.unref), fire, live: true }
+            timers.push(timer)
+            return () => (timer.live = false)
+          },
+        }),
+      )
+      let fired = 0
+
+      armDeadline(10.4, () => (fired += 1), true)
+      assert.deepEqual({ ms: timers[0].ms, unref: timers[0].unref }, { ms: 11, unref: true })
+      // The timer fires with the clock still short of the deadline.
+      now = 10
+      timers[0].fire()
+      assert.strictEqual(fired, 0)
+      assert.deepEqual({ ms: timers[1].ms, unref: timers[1].unref }, { ms: 1, unref: true })
+      now = 10.4
+      timers[1].fire()
+      assert.strictEqual(fired, 1)
+      assert.strictEqual(timers.length, 2)
+
+      const cancel = armDeadline(now + 5, () => (fired += 1), false)
+      assert.deepEqual({ ms: timers[2].ms, unref: timers[2].unref }, { ms: 5, unref: false })
+      cancel()
+      assert.strictEqual(timers[2].live, false)
+
+      armDeadline(now, () => (fired += 1), false)
+      assert.strictEqual(fired, 2, 'a passed deadline fires at once')
+      assert.strictEqual(timers.length, 3)
     })
 
     it('timeoutSignal fires TimeoutError, defaults unref true, and clears timer on cancel or parent abort', (t) => {
@@ -345,26 +403,26 @@ describe('clock', () => {
 
       const timed = timeoutSignal(100)
       assert.deepEqual(fake.recorded.at(-1), { ms: 100, unref: true })
-      assert.equal(timed.signal.aborted, false)
+      assert.strictEqual(timed.signal.aborted, false)
       fake.advance(100)
-      assert.equal(timed.signal.aborted, true)
-      assert.equal((timed.signal.reason as DOMException).name, 'TimeoutError')
-      assert.equal(fake.pending(), 0)
+      assert.strictEqual(timed.signal.aborted, true)
+      assert.strictEqual((timed.signal.reason as DOMException).name, 'TimeoutError')
+      assert.strictEqual(fake.pending(), 0)
 
       const cancelled = timeoutSignal(100, { unref: false })
       assert.deepEqual(fake.recorded.at(-1), { ms: 100, unref: false })
       cancelled.cancel()
-      assert.equal(fake.pending(), 0)
+      assert.strictEqual(fake.pending(), 0)
       fake.advance(200)
-      assert.equal(cancelled.signal.aborted, false)
+      assert.strictEqual(cancelled.signal.aborted, false)
 
       const parent = new AbortController()
       const composed = timeoutSignal(100, { signal: parent.signal })
-      assert.equal(fake.pending(), 1)
+      assert.strictEqual(fake.pending(), 1)
       parent.abort(new Error('caller_aborted'))
-      assert.equal(composed.signal.aborted, true)
-      assert.equal((composed.signal.reason as Error).message, 'caller_aborted')
-      assert.equal(fake.pending(), 0)
+      assert.strictEqual(composed.signal.aborted, true)
+      assert.strictEqual((composed.signal.reason as Error).message, 'caller_aborted')
+      assert.strictEqual(fake.pending(), 0)
 
       // An earlier parent listener calling stopImmediatePropagation() must not leave the timer queued.
       const blockedParent = new AbortController()
@@ -372,20 +430,20 @@ describe('clock', () => {
         event.stopImmediatePropagation()
       })
       const blockedComposed = timeoutSignal(500, { signal: blockedParent.signal })
-      assert.equal(fake.pending(), 1)
+      assert.strictEqual(fake.pending(), 1)
       blockedParent.abort(new Error('blocked parent'))
-      assert.equal(blockedComposed.signal.aborted, true)
-      assert.equal(fake.pending(), 0)
+      assert.strictEqual(blockedComposed.signal.aborted, true)
+      assert.strictEqual(fake.pending(), 0)
 
       // Pre-aborted parent schedules no timer and returns a distinct composed signal with the same reason.
       const preAborted = new AbortController()
       const preReason = new Error('already aborted')
       preAborted.abort(preReason)
       const preComposed = timeoutSignal(500, { signal: preAborted.signal })
-      assert.equal(fake.pending(), 0)
-      assert.notEqual(preComposed.signal, preAborted.signal)
-      assert.equal(preComposed.signal.aborted, true)
-      assert.equal(preComposed.signal.reason, preReason)
+      assert.strictEqual(fake.pending(), 0)
+      assert.notStrictEqual(preComposed.signal, preAborted.signal)
+      assert.strictEqual(preComposed.signal.aborted, true)
+      assert.strictEqual(preComposed.signal.reason, preReason)
     })
 
     it('timeoutSignal preserves first abort reason under synchronous fire-then-abort and abort-then-fire', (t) => {
@@ -405,9 +463,9 @@ describe('clock', () => {
       })
       try {
         const result = timeoutSignal(10, { signal: fireFirstParent.signal })
-        assert.equal(result.signal.aborted, true)
-        assert.equal((result.signal.reason as DOMException).name, 'TimeoutError')
-        assert.equal(fireFirstCancelled, 1)
+        assert.strictEqual(result.signal.aborted, true)
+        assert.strictEqual((result.signal.reason as DOMException).name, 'TimeoutError')
+        assert.strictEqual(fireFirstCancelled, 1)
       } finally {
         restoreFireFirst()
       }
@@ -430,9 +488,9 @@ describe('clock', () => {
         }),
       )
       const result = timeoutSignal(10, { signal: abortFirstParent.signal })
-      assert.equal(result.signal.aborted, true)
-      assert.equal(result.signal.reason, abortReason)
-      assert.equal(abortFirstCancelled, 1)
+      assert.strictEqual(result.signal.aborted, true)
+      assert.strictEqual(result.signal.reason, abortReason)
+      assert.strictEqual(abortFirstCancelled, 1)
     })
 
     it('every keeps the successor cancel handle when after() fires the first tick inline', (t) => {
@@ -458,13 +516,13 @@ describe('clock', () => {
       const stop = every(100, () => {
         ticks += 1
       })
-      assert.equal(ticks, 1)
-      assert.equal(manual.pendingTimers().length, 1)
+      assert.strictEqual(ticks, 1)
+      assert.strictEqual(manual.pendingTimers().length, 1)
 
       stop()
-      assert.equal(manual.pendingTimers().length, 0)
+      assert.strictEqual(manual.pendingTimers().length, 0)
       manual.advance(500)
-      assert.equal(ticks, 1)
+      assert.strictEqual(ticks, 1)
     })
 
     it('every cancels any successor timer if an inline first tick throws before every() returns', (t) => {
@@ -495,10 +553,10 @@ describe('clock', () => {
           }),
         /inline setup failure/,
       )
-      assert.equal(ticks, 1)
-      assert.equal(manual.pendingTimers().length, 0)
+      assert.strictEqual(ticks, 1)
+      assert.strictEqual(manual.pendingTimers().length, 0)
       manual.advance(500)
-      assert.equal(ticks, 1)
+      assert.strictEqual(ticks, 1)
     })
 
     it('sleep and timeoutSignal cancel immediately and idempotently when after() aborts without firing', async (t) => {
@@ -518,11 +576,16 @@ describe('clock', () => {
       })
       try {
         const wait = sleep(10, { signal: sleepController.signal })
-        assert.equal(sleepCancels, 1)
-        await assert.rejects(wait, (error: unknown) => {
-          const err = error as Error & { code?: string; cause?: unknown }
-          return err.name === 'AbortError' && err.code === 'ABORT_ERR' && err.cause === sleepReason
-        })
+        assert.strictEqual(sleepCancels, 1)
+        await expect(wait).rejects.toSatisfy(
+          (value) =>
+            ((error: unknown) => {
+              const err = error as Error & { code?: string; cause?: unknown }
+              return (
+                err.name === 'AbortError' && err.code === 'ABORT_ERR' && err.cause === sleepReason
+              )
+            })(value) === true,
+        )
       } finally {
         restoreSleep()
       }
@@ -544,11 +607,11 @@ describe('clock', () => {
         }),
       )
       const timed = timeoutSignal(10, { signal: timeoutController.signal })
-      assert.equal(timeoutCancels, 1)
-      assert.equal(timed.signal.aborted, true)
-      assert.equal(timed.signal.reason, timeoutReason)
+      assert.strictEqual(timeoutCancels, 1)
+      assert.strictEqual(timed.signal.aborted, true)
+      assert.strictEqual(timed.signal.reason, timeoutReason)
       timed.cancel()
-      assert.equal(timeoutCancels, 1)
+      assert.strictEqual(timeoutCancels, 1)
     })
   })
 })

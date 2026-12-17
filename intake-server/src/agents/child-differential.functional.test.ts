@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe, vi } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe, vi } from 'vitest'
 import { spawn as spawnReal } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { EventEmitter } from 'node:events'
@@ -8,7 +7,7 @@ import { createRequire, syncBuiltinESMExports } from 'node:module'
 import { performance } from 'node:perf_hooks'
 import { Writable } from 'node:stream'
 import { AgentChild, DEFAULT_LIMITS, type ChildLimits } from '#/agents/child.ts'
-import type { ChildOutputTap } from '#/agents/raw-output.ts'
+import type { ChildOutputTap } from './raw-output/raw-output.ts'
 import { AgentChild as ParentAgentChild } from '#test/support/parent-agent-child.ts'
 import { executedTuples, runs } from '@invimport/test-kit'
 
@@ -474,10 +473,11 @@ describe('child-differential', () => {
 
     clearTimeout(handle: unknown) {
       const timer = (handle as { timer?: Timer } | undefined)?.timer
-      this.log('clearTimeout', timer ? { id: timer.id, done: timer.done } : String(handle))
-      if (timer) {
-        timer.done = true
+      if (!timer) {
+        return
       }
+      this.log('clearTimeout', { id: timer.id, done: timer.done })
+      timer.done = true
     }
 
     delay(ms: number) {
@@ -495,7 +495,7 @@ describe('child-differential', () => {
         ref: true,
       }
       this.timers.push(timer)
-      this.log(`arm ${kind}`, { id: timer.id, ms })
+      this.log('arm timer', { id: timer.id, ms })
       return timer
     }
 
@@ -512,7 +512,11 @@ describe('child-differential', () => {
       if (signal === 'SIGKILL' && this.firing?.kind === 'timeout' && this.firing.ms === 250) {
         this.reached.add('escalation kill')
       }
-      if (signal === 'SIGKILL' && this.firing?.kind === 'delay') {
+      if (
+        signal === 'SIGKILL' &&
+        (this.firing?.kind === 'delay' ||
+          (this.firing?.kind === 'timeout' && this.firing.ms === 20))
+      ) {
         this.reached.add('reap kill')
       }
       if (result === 'ESRCH') {
@@ -706,8 +710,10 @@ describe('child-differential', () => {
       if (due.at < this.now) {
         this.reached.add('timer fired late')
       } else if (early && this.now < due.at) {
-        // Early by up to half a millisecond, never before the clock already reads.
-        this.now = Math.max(this.now, due.at - 0.5)
+        // Early by 1 ms (integer-aligned so ParentAgentChild's floored Date.now() and AgentChild's
+        // monotonic clock.now() agree on reap boundaries; fractional monotonic boundaries are
+        // verified separately below), never before the clock already reads.
+        this.now = Math.max(this.now, due.at - 1)
         if (this.now < due.at) {
           this.reached.add('timer fired early')
         }
@@ -1423,6 +1429,52 @@ describe('child-differential', () => {
         ['app read 1 ok null', 'app read 2 ok {"a":1}', 'app read 3 eof'],
         name,
       )
+    }
+  })
+
+  test('AgentChild reap deadline preserves fractional monotonic start (0.5 ms -> 2,000.5 ms)', async () => {
+    const [plan, chunks] = fixed([
+      { kind: 'spawn' },
+      { kind: 'exit', code: 0, signal: null, oomKills: 0, closeNow: true },
+      { kind: 'probesRefused' },
+      { kind: 'closeChild' },
+    ])
+    const world = new World(plan)
+    world.now = 1_000.5
+    const restore = install(world)
+    try {
+      const child = new AgentChild(
+        '/bin/cli',
+        [],
+        '/',
+        {},
+        world.controller.signal,
+        plan.framing,
+        SMALL_LIMITS,
+        undefined,
+        { tap: world.tap(), providerIsChild: false },
+      )
+      world.child = child
+      for (const step of plan.steps) {
+        await perform(world, plan, chunks, step)
+        await settle()
+      }
+      // At 2,000.0 ms elapsed (world.now = 3,000.0 < 3,000.5): still pending.
+      await world.advance(3_000)
+      await settle()
+      assert.strictEqual(
+        settled(world.trace).some((entry) => entry.startsWith('app close 1')),
+        false,
+        `reap must not time out at 2,000.0 ms when started at 0.5 ms: ${world.trace.slice(-6).join('\n')}`,
+      )
+      // At 2,000.5 ms elapsed (world.now = 3,000.5): next tick crosses the deadline and rejects.
+      await world.advance(3_020.5)
+      await settle()
+      assert.deepEqual(settled(world.trace), [
+        'app close 1 !! {"class":"ResearchReapPendingError","code":"research_reap_unconfirmed","message":"research_reap_unconfirmed"}',
+      ])
+    } finally {
+      restore()
     }
   })
 })

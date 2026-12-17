@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import { once } from 'node:events'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { createServer, type Socket } from 'node:net'
@@ -74,7 +73,7 @@ describe('shared-vm-tool-client', () => {
   })
 
   test('a tool worker operation outside the turn operations is refused', async () => {
-    await assert.rejects(relay([{ settings: {} }]), /tool_worker_refused/)
+    await expect(relay([{ settings: {} }])).rejects.toThrow(/tool_worker_refused/)
   })
 
   test('a montage reply over the normal frame limit reaches an image tool call in the worker', async () => {
@@ -91,10 +90,9 @@ describe('shared-vm-tool-client', () => {
       [true, true, true],
     )
     // Any other tool keeps the ordinary frame, so the same reply is refused.
-    await assert.rejects(
+    await expect(
       relay([{ mcp: mcp('read_guide') }], () => ({ status: 200, body })),
-      /runner_frame_limit/,
-    )
+    ).rejects.toThrow(/runner_frame_limit/)
   })
 
   test('a fetched original larger than the preview limit reaches the worker', async () => {
@@ -132,6 +130,6 @@ describe('shared-vm-tool-client', () => {
       params: { name: 'fetch_evidence', arguments: { evidence_id: 'e1' } },
     })
     const { received } = await relay([{ mcp: fetch }], () => ({ status: 200, body }))
-    assert.equal(received[0]?.body, body)
+    assert.strictEqual(received[0]?.body, body)
   })
 })

@@ -1,7 +1,6 @@
 import { failOnWarnings } from '#test/support/logs.ts'
-import { test, describe } from 'vitest'
+import { assert, test, describe } from 'vitest'
 import { useSystemClock } from '#test/support/clocks.ts'
-import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { mkdtemp, mkdir, rm } from 'node:fs/promises'
@@ -192,8 +191,8 @@ describe('stage-briefs', () => {
         subject_ids: [capture.packetA.id],
         stages: ['images'],
       })
-      assert.equal(start.status, 409)
-      assert.equal((start.value as { code: string }).code, 'match_waiting')
+      assert.strictEqual(start.status, 409)
+      assert.strictEqual((start.value as { code: string }).code, 'match_waiting')
       const root = await workerRoot()
       own(() => rm(root, { recursive: true, force: true }))
       const worker = await startWorker(fixture, root, 'local')
@@ -215,7 +214,7 @@ describe('stage-briefs', () => {
         (found) => found.length === 1,
         'the writer loop asks the operator about the unresolved identification',
       )
-      assert.equal(asked[0].kind, 'unresolved')
+      assert.strictEqual(asked[0].kind, 'unresolved')
       // Research has run its turn; Match now holds it, queued without a slot, for the answer.
       const [research] = await worker.until(
         () => successors(fixture, batchId, '16 mhz crystal'),
@@ -225,8 +224,8 @@ describe('stage-briefs', () => {
           ['waiting_input', 'queued'].includes(rows[0].sessionState),
         'Research settles its turn after Match publishes the question',
       )
-      assert.equal(await leadVersion(fixture, batchId), 'bench-intake-input/7')
-      assert.equal(research.version, 'bench-intake-input/7')
+      assert.strictEqual(await leadVersion(fixture, batchId), 'bench-intake-input/7')
+      assert.strictEqual(research.version, 'bench-intake-input/7')
 
       const status = await fixture.db.pool.query<{ text: string }>(
         `SELECT payload->>'text' AS text FROM agent_session_outbox
@@ -238,12 +237,12 @@ describe('stage-briefs', () => {
         'SELECT 1 FROM processing_brief_view WHERE attempt_id=$1',
         [research.attemptId],
       )
-      assert.equal(kept.rowCount, 1)
+      assert.strictEqual(kept.rowCount, 1)
       const questions = await fixture.db.pool.query(
         'SELECT 1 FROM processing_question WHERE batch_id=$1',
         [batchId],
       )
-      assert.equal(questions.rowCount, 1)
+      assert.strictEqual(questions.rowCount, 1)
       // The lead formed the lot without a count and published Examine's typed identity, and
       // Research published its identify-mode amendment, both accepted.
       assert.deepEqual(await publishedKinds(fixture, batchId, 'examine'), ['examine-identity/1'])
@@ -254,7 +253,7 @@ describe('stage-briefs', () => {
         [batchId],
       )
       const lotCommands = formed.rows.filter((row) => row.command.tool === 'propose_lot')
-      assert.equal(lotCommands.length, 1)
+      assert.strictEqual(lotCommands.length, 1)
       assert.ok(!('estimated_quantity' in lotCommands[0].command))
     },
   )
@@ -281,7 +280,7 @@ describe('stage-briefs', () => {
         (found) => found.length === 2 && found.every((row) => row.sessionState === 'waiting_input'),
         'the `/6` lead’s successors run and wait for their answers',
       )
-      assert.equal(await leadVersion(fixture, batchId), 'bench-intake-input/6')
+      assert.strictEqual(await leadVersion(fixture, batchId), 'bench-intake-input/6')
       // A `/6` lead and its lot sessions keep publishing `/5` proposals.
       assert.deepEqual(await publishedKinds(fixture, batchId, 'examine'), [
         'bench-intake-proposal/5',
@@ -308,7 +307,7 @@ describe('stage-briefs', () => {
         (found) => found.length === 2,
         'the retained lead queues the new lot’s successors',
       )
-      assert.equal(await leadVersion(fixture, batchId), 'bench-intake-input/6')
+      assert.strictEqual(await leadVersion(fixture, batchId), 'bench-intake-input/6')
       assert.deepEqual(
         queued.map((row) => [row.stage, row.version]),
         [
@@ -333,7 +332,7 @@ describe('stage-briefs', () => {
       { ...fixture.config, syntheticRoute: 'local' },
       { quietMs: 0 },
     )
-    assert.equal(await leadVersion(fixture, local.batch.id), 'bench-intake-input/7')
+    assert.strictEqual(await leadVersion(fixture, local.batch.id), 'bench-intake-input/7')
     const bridged = await fixture.seedCapture()
     await notedPhoto(fixture, bridged.batch.id, 'Paired tray', '10k resistor')
     const worker = await startWorker(fixture, root, 'bridge', {
@@ -374,13 +373,13 @@ describe('stage-briefs', () => {
       })
       own(() => worker.stop())
       const { code, output } = await worker.exit()
-      assert.equal(code, 1)
+      assert.strictEqual(code, 1)
       assert.match(output, /session_agent_configuration_required/)
       // Nothing was recovered, queued or started for the batch.
       const jobs = await fixture.db.pool.query('SELECT 1 FROM processing_job WHERE batch_id=$1', [
         capture.batch.id,
       ])
-      assert.equal(jobs.rowCount, 0)
+      assert.strictEqual(jobs.rowCount, 0)
 
       // The control: the same pairing without the switch gets past that check to the bridge,
       // which this unpaired fixture can't start, so it stops for another reason.
@@ -390,8 +389,8 @@ describe('stage-briefs', () => {
       })
       own(() => control.stop())
       const unpaired = await control.exit()
-      assert.equal(unpaired.code, 1)
-      assert.doesNotMatch(unpaired.output, /session_agent_configuration_required/)
+      assert.strictEqual(unpaired.code, 1)
+      assert.notMatch(unpaired.output, /session_agent_configuration_required/)
 
       // The stage profile runs `/7` in the VM, so its paired worker takes the switch and also
       // stops only at the bridge this fixture can't start.
@@ -403,8 +402,8 @@ describe('stage-briefs', () => {
       })
       own(() => stage.stop())
       const staged = await stage.exit()
-      assert.equal(staged.code, 1)
-      assert.doesNotMatch(staged.output, /session_agent_configuration_required/)
+      assert.strictEqual(staged.code, 1)
+      assert.notMatch(staged.output, /session_agent_configuration_required/)
     },
   )
 })

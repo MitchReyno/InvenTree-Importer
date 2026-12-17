@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -14,7 +13,7 @@ import {
   type SessionDriver,
 } from '#/agents/session/session-runner.service.ts'
 import { NativeSessionError } from '#/agents/failures/failure-model.ts'
-import { RawOutputRecorder, type RawOutputRoute } from '#/agents/raw-output.ts'
+import { RawOutputRecorder, type RawOutputRoute } from '#/agents/raw-output/raw-output.ts'
 
 useSystemClock()
 
@@ -83,8 +82,8 @@ describe('raw-output-runner', () => {
         seen.push({ capture, turn })
       },
     )
-    assert.equal(state, 'failed')
-    assert.equal(seen.length, 1)
+    assert.strictEqual(state, 'failed')
+    assert.strictEqual(seen.length, 1)
     assert.deepEqual(seen[0]!.turn, { attemptId: attempt, turn: 1n, next: 'failed' })
     assert.match(seen[0]!.capture!.stdout.text, /"subtype":"error_during_execution"/)
   })
@@ -111,8 +110,8 @@ describe('raw-output-runner', () => {
     const { state } = await runOnce(failingDriver(counted), shutdown.signal, (capture) => {
       seen.push(capture)
     })
-    assert.equal(reads, 1)
-    assert.equal(state, 'failed')
+    assert.strictEqual(reads, 1)
+    assert.strictEqual(state, 'failed')
     assert.deepEqual(seen, [undefined])
   })
 
@@ -124,8 +123,8 @@ describe('raw-output-runner', () => {
         throw new Error('observer_failed')
       },
     )
-    assert.equal(state, 'failed')
-    assert.equal(slots, 0)
+    assert.strictEqual(state, 'failed')
+    assert.strictEqual(slots, 0)
   })
 
   test('the capture observer runs once settlement has committed', async () => {
@@ -141,8 +140,8 @@ describe('raw-output-runner', () => {
         slotsSeen = held.rowCount
       },
     )
-    assert.equal(state, 'failed')
+    assert.strictEqual(state, 'failed')
     assert.ok(attempt)
-    assert.equal(slotsSeen, 0)
+    assert.strictEqual(slotsSeen, 0)
   })
 })

@@ -1,4 +1,4 @@
-import { clock } from '#/time/clock.ts'
+import { clock, sleep } from '#/time/clock.ts'
 import {
   evidenceDescription,
   evidenceVersionSource,
@@ -7,7 +7,6 @@ import {
 } from '#/media/reads.service.ts'
 import { channelToken } from '#/processing/attempts/attempts.service.ts'
 import { randomUUID } from 'node:crypto'
-import { setTimeout as delay } from 'node:timers/promises'
 import type { Pool, PoolClient } from 'pg'
 import {
   Id,
@@ -2169,17 +2168,17 @@ async function storeQuestionFigures(
  * after the deadline doesn't count, so a render settling late is still not ready.
  */
 async function settledPreviews(context: SessionToolContext, preview: QueuedPreview) {
-  const deadline = clock.epochMs() + (context.figurePreviewWaitMs ?? FIGURE_PREVIEW_WAIT_MS)
+  const deadline = clock.now() + (context.figurePreviewWaitMs ?? FIGURE_PREVIEW_WAIT_MS)
   for (;;) {
     // The read, its connection included, gets only the time left; a late answer doesn't count.
     const state = await beforeDeadline(previewState(context, preview, deadline), deadline)
-    if (state === LATE || clock.epochMs() > deadline) {
+    if (state === LATE || clock.now() > deadline) {
       return 'not_ready' as const
     }
     if (!state.renders.some((render) => render.state === 'queued')) {
       return state
     }
-    await delay(Math.min(FIGURE_PREVIEW_POLL_MS, deadline - clock.epochMs()))
+    await sleep(Math.min(FIGURE_PREVIEW_POLL_MS, deadline - clock.now()))
   }
 }
 
@@ -2189,11 +2188,11 @@ async function settledPreviews(context: SessionToolContext, preview: QueuedPrevi
  * server, so no read holds a connection past the wait and none starts after it.
  */
 async function previewState(context: SessionToolContext, preview: QueuedPreview, deadline: number) {
-  if (clock.epochMs() >= deadline) {
+  if (clock.now() >= deadline) {
     return LATE
   }
   const client = await context.pool.connect()
-  if (clock.epochMs() >= deadline) {
+  if (clock.now() >= deadline) {
     // Nothing was sent, so the connection goes back as it came.
     client.release()
     return LATE
@@ -2216,9 +2215,9 @@ async function previewState(context: SessionToolContext, preview: QueuedPreview,
   // A connection lost while checked out is reported here, not to the process. A discarded
   // connection keeps the handler, since it may still report its closing.
   client.on('error', onError)
-  const timer = setTimeout(closeAtDeadline, deadline - clock.epochMs())
+  const cancelTimer = clock.after(deadline - clock.now(), closeAtDeadline)
 
-  const past = () => released || clock.epochMs() >= deadline
+  const past = () => released || clock.now() >= deadline
 
   try {
     const renders = await previewRenders(client, preview.ids)
@@ -2240,7 +2239,7 @@ async function previewState(context: SessionToolContext, preview: QueuedPreview,
     broken = true
     throw error
   } finally {
-    clearTimeout(timer)
+    cancelTimer()
     if (!released) {
       released = true
       client.release(broken)
@@ -2258,19 +2257,19 @@ const LATE = Symbol('late')
  * its own; its result and any failure are dropped.
  */
 async function beforeDeadline<T>(work: Promise<T>, deadline: number): Promise<T | typeof LATE> {
-  const remaining = deadline - clock.epochMs()
+  const remaining = deadline - clock.now()
   if (remaining <= 0) {
     work.catch(() => undefined)
     return LATE
   }
-  let timer: ReturnType<typeof setTimeout> | undefined
+  let cancelTimer: (() => void) | undefined
   const late = new Promise<typeof LATE>((resolve) => {
-    timer = setTimeout(() => resolve(LATE), remaining)
+    cancelTimer = clock.after(remaining, () => resolve(LATE))
   })
   try {
     return await Promise.race([work, late])
   } finally {
-    clearTimeout(timer)
+    cancelTimer?.()
   }
 }
 

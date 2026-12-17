@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 // The revision notices sent to sessions, and how they name what changed.
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { formedBatch, settleClear } from '#test/support/lot-pipeline.ts'
 import { running } from '#test/support/stage-sessions.ts'
@@ -47,7 +46,7 @@ describe('stage-outputs-revisions', () => {
         }),
       }),
     )
-    assert.equal(published.ok, true, JSON.stringify(published))
+    assert.strictEqual(published.ok, true, JSON.stringify(published))
     const proposalId = String(published.id)
     const observation = (await snapshotOf(fixture, batchId)).evidence_observations!.find(
       (item) => item.id === observationId,
@@ -62,47 +61,47 @@ describe('stage-outputs-revisions', () => {
     })
 
     const reading = {
-      kind: 'reading',
+      kind: 'reading' as const,
       observation_id: observationId,
       reading_from: observation.readings,
       reading_to: { markings: ['16.000 MHz ECS'] },
     }
-    const operator = { kind: 'operator', actor_id: fixture.config.actorId }
+    const operator = { kind: 'operator' as const, actor_id: fixture.config.actorId }
     const [identityId] = manifest.pinned_proposal_ids
     // Examine's identity relied on the reading too, so it is stale with what was built on it.
     const identityStale = {
-      kind: 'proposal',
+      kind: 'proposal' as const,
       proposal_id: identityId,
-      proposal_kind: 'examine-identity/1',
-      state: 'stale',
-      reason: 'operator_correction',
+      proposal_kind: 'examine-identity/1' as const,
+      state: 'stale' as const,
+      reason: 'operator_correction' as const,
     }
     const [toLead] = await revisions(fixture, leadJob)
-    assert.equal(toLead.schema_version, 'bench-intake-revision/2')
+    assert.strictEqual(toLead.schema_version, 'bench-intake-revision/2')
     assert.deepEqual(toLead.changes, [reading, identityStale])
     assert.deepEqual(toLead.source, operator)
-    assert.equal(toLead.brief_revision, corrected.revision)
+    assert.strictEqual(toLead.brief_revision, corrected.revision)
     const toResearch = await revisions(fixture, research.jobId)
-    assert.equal(toResearch.length, 1, JSON.stringify(toResearch))
+    assert.strictEqual(toResearch.length, 1, JSON.stringify(toResearch))
     const researchStale = {
-      kind: 'proposal',
+      kind: 'proposal' as const,
       proposal_id: proposalId,
-      proposal_kind: 'research/1',
-      state: 'stale',
-      reason: 'operator_correction',
+      proposal_kind: 'research/1' as const,
+      state: 'stale' as const,
+      reason: 'operator_correction' as const,
     }
     // Changes name each stale proposal once, sorted by id.
     const sorted = (changes: object[]) =>
       [...changes].sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)))
     assert.deepEqual(sorted(toResearch[0].changes), sorted([reading, identityStale, researchStale]))
     const toImages = await revisions(fixture, images.jobId)
-    assert.equal(toImages.length, 1)
+    assert.strictEqual(toImages.length, 1)
     assert.deepEqual(toImages[0].changes, [reading, identityStale])
     const stale = await fixture.db.pool.query<{ reason: string }>(
       'SELECT reason FROM processing_proposal_stale WHERE proposal_id=$1',
       [proposalId],
     )
-    assert.equal(stale.rows[0].reason, 'operator_correction')
+    assert.strictEqual(stale.rows[0].reason, 'operator_correction')
 
     // Published after the correction, a proposal relying on the stale identity, or on the reading
     // at its earlier revision, is refused. Even a fresh reading cannot repair the session’s stale identity.
@@ -113,7 +112,7 @@ describe('stage-outputs-revisions', () => {
         }),
       }),
     )
-    assert.equal(onIdentity.error, 'stale')
+    assert.strictEqual(onIdentity.error, 'stale')
     const onReading = (revision: string) =>
       result(
         session.propose(researcher, {
@@ -133,20 +132,20 @@ describe('stage-outputs-revisions', () => {
           }),
         }),
       )
-    assert.equal((await onReading(observation.revision)).error, 'stale')
-    assert.equal((await onReading(corrected.revision)).error, 'stale')
+    assert.strictEqual((await onReading(observation.revision)).error, 'stale')
+    assert.strictEqual((await onReading(corrected.revision)).error, 'stale')
 
     // The finished lead has an unread item, which the wake sweep resumes it for; resumed, its
     // turn reads and acknowledges it.
     const pending = () =>
       transaction(fixture.runner.pool, (client) => pendingSessionInbox(client, leadJob))
-    assert.equal(await pending(), 1)
+    assert.strictEqual(await pending(), 1)
     await transaction(fixture.runner.pool, (client) => queueSessionResume(client, leadJob))
-    assert.equal(
+    assert.strictEqual(
       await runSessionTurn(batch.deps, leadAttempt, new AbortController().signal),
       'finished',
     )
-    assert.equal(await pending(), 0)
+    assert.strictEqual(await pending(), 0)
   })
 
   test('a correction on an earlier input tells no session and stales nothing, as before', async (t) => {
@@ -166,7 +165,7 @@ describe('stage-outputs-revisions', () => {
     })
     assert.deepEqual(await revisions(fixture, leadJob), [])
     const stale = await fixture.db.pool.query('SELECT 1 FROM processing_proposal_stale')
-    assert.equal(stale.rowCount, 0)
+    assert.strictEqual(stale.rowCount, 0)
   })
 
   test('each revision sender names its changes, who made them and the brief revision', async (t) => {
@@ -177,7 +176,7 @@ describe('stage-outputs-revisions', () => {
     const images = await stageJob(batch, '16 mhz crystal', 'images')
     const led = await stageJob(batch, 'led 0603 red', 'research')
     const [identityId] = (await inputOf(fixture, research.attemptId)).manifest.pinned_proposal_ids
-    const operator = { kind: 'operator', actor_id: fixture.config.actorId }
+    const operator = { kind: 'operator' as const, actor_id: fixture.config.actorId }
 
     // An answer: the asker gets the answer; the identity's owner and Images, pinned to it, are told
     // what was answered.
@@ -198,7 +197,8 @@ describe('stage-outputs-revisions', () => {
         ],
       }),
     )
-    assert.equal(asked.ok, true, JSON.stringify(asked))
+    assert.strictEqual(asked.ok, true, JSON.stringify(asked))
+    assert(asked.id)
     const { digest } = await inputOf(fixture, research.attemptId)
     // Longer than a short field: an answer that fits the inbox arrives whole.
     const printed = `16.000 MHz ${'ECS-160-20-4X '.repeat(42)}`.trim()
@@ -211,7 +211,7 @@ describe('stage-outputs-revisions', () => {
       input_sha256: digest,
       steps: [{ step_id: 'freq', value: { kind: 'text', text: printed } }],
     })
-    assert.equal(answered.status, 200, JSON.stringify(answered.value))
+    assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
     const answerRevision = (answered.value as { capture_revision: string }).capture_revision
     const fromAnswer = (await revisions(fixture, images.jobId)).at(-1)!
     // The answer as the operator gave it; a text answer changes no Capture field.
@@ -231,8 +231,8 @@ describe('stage-outputs-revisions', () => {
       },
     ])
     assert.deepEqual(fromAnswer.source, operator)
-    assert.equal(fromAnswer.brief_revision, answerRevision)
-    assert.equal((await revisions(fixture, leadJob)).at(-1)!.source.kind, 'operator')
+    assert.strictEqual(fromAnswer.brief_revision, answerRevision)
+    assert.strictEqual((await revisions(fixture, leadJob)).at(-1)!.source.kind, 'operator')
 
     // A republished identity releases a successor that has run: what it published is stale, it is
     // told why, and it is queued again from the new identity.
@@ -244,7 +244,8 @@ describe('stage-outputs-revisions', () => {
         }),
       }),
     )
-    assert.equal(ledResearch.ok, true, JSON.stringify(ledResearch))
+    assert.strictEqual(ledResearch.ok, true, JSON.stringify(ledResearch))
+    assert(ledResearch.id)
     await fixture.db.pool.query('UPDATE agent_session SET turn_count=1 WHERE attempt_id=$1', [
       led.attemptId,
     ])
@@ -277,7 +278,8 @@ describe('stage-outputs-revisions', () => {
         },
       }),
     )
-    assert.equal(identity.ok, true, JSON.stringify(identity))
+    assert.strictEqual(identity.ok, true, JSON.stringify(identity))
+    assert(identity.id)
     const republished = (await revisions(fixture, led.jobId)).at(-1)!
     const [earlierIdentity] = ledInput.pinned_proposal_ids
     assert.deepEqual(republished.changes, [
@@ -304,13 +306,13 @@ describe('stage-outputs-revisions', () => {
     ])
     await settleClear(fixture)
     const requeued = await stageJob(batch, 'led 0603 red', 'research')
-    assert.equal(requeued.jobId, led.jobId)
-    assert.notEqual(requeued.attemptId, led.attemptId)
+    assert.strictEqual(requeued.jobId, led.jobId)
+    assert.notStrictEqual(requeued.attemptId, led.attemptId)
     const old = await fixture.db.pool.query<{ state: string }>(
       'SELECT state FROM processing_attempt WHERE id=$1',
       [led.attemptId],
     )
-    assert.equal(old.rows[0].state, 'superseded')
+    assert.strictEqual(old.rows[0].state, 'superseded')
     const requeuedInput = (await inputOf(fixture, requeued.attemptId)).manifest
     assert.deepEqual(requeuedInput.pinned_proposal_ids, [identity.id])
     // The new attempt reads the revision from the lineage's inbox and publishes on the new identity.
@@ -328,7 +330,7 @@ describe('stage-outputs-revisions', () => {
         }),
       }),
     )
-    assert.equal(onNew.ok, true, JSON.stringify(onNew))
+    assert.strictEqual(onNew.ok, true, JSON.stringify(onNew))
     // The identity it replaced is retired, so it is never the lot's stable identity again, even
     // once the new one goes stale too.
     const stableNow = () =>
@@ -344,7 +346,7 @@ describe('stage-outputs-revisions', () => {
       stage: 'examine',
       attempt_id: leadAttempt,
     })
-    assert.equal(republished.brief_revision, (await snapshotOf(fixture, batchId)).revision)
+    assert.strictEqual(republished.brief_revision, (await snapshotOf(fixture, batchId)).revision)
 
     // An observation the operator moves out of a lot reaches the lot's running session.
     const moved = await edit(fixture, batchId, {
@@ -362,7 +364,7 @@ describe('stage-outputs-revisions', () => {
       },
     ])
     assert.deepEqual(fromMove.source, operator)
-    assert.equal(fromMove.brief_revision, moved.revision)
+    assert.strictEqual(fromMove.brief_revision, moved.revision)
 
     // Deleted evidence reaches the lead with the evidence removed, at the capture revision.
     await grantMedia(fixture.db.pool, fixture.api.name, 'api')
@@ -386,7 +388,7 @@ describe('stage-outputs-revisions', () => {
       removed: true,
     })
     assert.deepEqual(fromRemoval.source, operator)
-    assert.equal(fromRemoval.brief_revision, (await snapshotOf(fixture, batchId)).revision)
+    assert.strictEqual(fromRemoval.brief_revision, (await snapshotOf(fixture, batchId)).revision)
   })
 
   test('a session on an earlier input keeps getting the earlier revision shape', async (t) => {
@@ -403,7 +405,7 @@ describe('stage-outputs-revisions', () => {
     assert.deepEqual(await revisions(fixture, images.job_id), [])
     await edit(fixture, batchId, { kind: 'lot', id: crystal.id, part_subject_id: null })
     const told = await revisions(fixture, images.job_id)
-    assert.equal(told.length, 1)
+    assert.strictEqual(told.length, 1)
     assert.deepEqual(Object.keys(told[0]).sort(), ['fields', 'reason'])
   })
 
@@ -427,14 +429,14 @@ describe('stage-outputs-revisions', () => {
       readings: long,
     })
     const [toLead] = await revisions(fixture, leadJob)
-    assert.equal(toLead.values_in_brief, true)
+    assert.strictEqual(toLead.values_in_brief, true)
     assert.deepEqual(toLead.changes[0], {
       kind: 'reading_in_brief',
       observation_id: observation.id,
       revision: corrected.revision,
     })
     assert.deepEqual(toLead.source, { kind: 'operator', actor_id: fixture.config.actorId })
-    assert.equal(toLead.brief_revision, corrected.revision)
+    assert.strictEqual(toLead.brief_revision, corrected.revision)
 
     // Removed before the lead reads it, the correction is given as the evidence's removal.
     await grantMedia(fixture.db.pool, fixture.api.name, 'api')
@@ -475,7 +477,8 @@ describe('stage-outputs-revisions', () => {
         })),
       }),
     )
-    assert.equal(asked.ok, true, JSON.stringify(asked))
+    assert.strictEqual(asked.ok, true, JSON.stringify(asked))
+    assert(asked.id)
     // The answer the asker is given must fit the inbox itself, so its last step is cut until it
     // just does; the revision's own fields and stale proposals then take it past the bound.
     const answerSteps = (last: number) =>
@@ -510,22 +513,22 @@ describe('stage-outputs-revisions', () => {
       input_sha256: digest,
       steps: answerSteps(last),
     })
-    assert.equal(answered.status, 200, JSON.stringify(answered.value))
+    assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
     const receipt = answered.value as { answer_id: string; capture_revision: string }
     const toImages = (await revisions(fixture, images.jobId)).at(-1)!
-    assert.equal(toImages.values_in_brief, true)
+    assert.strictEqual(toImages.values_in_brief, true)
     assert.deepEqual(toImages.changes[0], {
       kind: 'answer_in_brief',
       question_id: asked.id,
       answer_id: receipt.answer_id,
     })
     // A text answer changed no Capture field, so the answer is the only change besides the stale.
-    assert.equal(
+    assert.strictEqual(
       toImages.changes.filter((change) => change.kind === 'field' || change.kind === 'answer')
         .length,
       0,
     )
-    assert.equal(toImages.brief_revision, receipt.capture_revision)
+    assert.strictEqual(toImages.brief_revision, receipt.capture_revision)
     // After another edit the session's current brief still holds the whole answer.
     await edit(fixture, batchId, { kind: 'lot', id: research.lot.id, label: 'Crystal, relabelled' })
     const brief = await result(
@@ -547,7 +550,7 @@ describe('stage-outputs-revisions', () => {
       (entry) => entry.kind === 'answer' && entry.answer_id === receipt.answer_id,
     )
     assert.ok(answer && answer.kind === 'answer')
-    assert.equal(answer.steps[3].value, '𝄞'.repeat(last))
+    assert.strictEqual(answer.steps[3].value, '𝄞'.repeat(last))
   })
 
   test('a revision with more changes than one item holds arrives whole, in ordered parts', async (t) => {
@@ -598,7 +601,7 @@ describe('stage-outputs-revisions', () => {
       ),
     )
     const offloaded = (await revisions(fixture, research.jobId)).at(-1)!
-    assert.equal(offloaded.values_in_brief, true)
+    assert.strictEqual(offloaded.values_in_brief, true)
     assert.deepEqual(
       offloaded.changes.map((change) => change.kind),
       ['answer_in_brief', 'field'],
@@ -647,9 +650,10 @@ describe('stage-outputs-revisions', () => {
         },
       }),
     )
-    assert.equal(relied.ok, true, JSON.stringify(relied))
+    assert.strictEqual(relied.ok, true, JSON.stringify(relied))
     const question = syntheticQuestion(research.lot.id)
     const asked = await result(session.ask(await running(fixture, research.attemptId), question))
+    assert(asked.id)
     const { digest } = await inputOf(fixture, research.attemptId)
     const answered = await fixture.http(`/batches/${batchId}/questions/${asked.id}/answers`, {
       schema_version: 'bench-intake-answer/2',
@@ -662,7 +666,7 @@ describe('stage-outputs-revisions', () => {
         { step_id: 'packing', value: { kind: 'choice', other: 'In a tube' } },
       ],
     })
-    assert.equal(answered.status, 200, JSON.stringify(answered.value))
+    assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
     const told = (await revisions(fixture, leadJob)).at(-1)!
     assert.deepEqual(
       told.changes.filter((change) => change.kind !== 'proposal'),

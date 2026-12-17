@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { mkdtemp, realpath, rm } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -124,7 +123,7 @@ describe('session-evidence-bounds', () => {
   async function delivery(output: SessionToolOutput) {
     validate('SessionToolResult', output.result)
     assert.ok(output.result.ok, JSON.stringify(output.result))
-    assert.equal(output.images?.length, 1)
+    assert.strictEqual(output.images?.length, 1)
     const image = output.images![0]!
     const bytes = Buffer.from(image.base64, 'base64')
     const { width, height } = await sharp(bytes).metadata()
@@ -153,7 +152,7 @@ describe('session-evidence-bounds', () => {
       assert.ok(reads.length > 0 && !reads.includes(sha256Hex(run.original)), JSON.stringify(reads))
       const { image, bytes, width, height, described } = await delivery(output)
       assert.deepEqual([width, height], [1932, 2576])
-      assert.equal(image.mediaType, 'image/jpeg')
+      assert.strictEqual(image.mediaType, 'image/jpeg')
       assert.deepEqual(described, {
         page: 1,
         width: 1932,
@@ -171,7 +170,10 @@ describe('session-evidence-bounds', () => {
           sha256: sha256Hex(run.original),
         })
       }
-      assert.equal(run.context.deliveredMedia.get(run.session.job)?.has(run.photo.version), true)
+      assert.strictEqual(
+        run.context.deliveredMedia.get(run.session.job)?.has(run.photo.version),
+        true,
+      )
     } finally {
       await run.dispose()
     }
@@ -188,8 +190,8 @@ describe('session-evidence-bounds', () => {
         }),
       )
       assert.deepEqual([large.width, large.height], [2004, 2576])
-      assert.equal(large.image.mediaType, 'image/jpeg')
-      assert.equal(large.described?.scale, 0.7156)
+      assert.strictEqual(large.image.mediaType, 'image/jpeg')
+      assert.strictEqual(large.described?.scale, 0.7156)
       assert.deepEqual(large.described?.region, { x: 0, y: 0, width: 2800, height: 3600 })
       const small = await delivery(
         await run.tools.fetch_evidence(run.token, {
@@ -198,8 +200,8 @@ describe('session-evidence-bounds', () => {
         }),
       )
       assert.deepEqual([small.width, small.height], [300, 400])
-      assert.equal(small.image.mediaType, 'image/png')
-      assert.equal(small.described?.scale, 1)
+      assert.strictEqual(small.image.mediaType, 'image/png')
+      assert.strictEqual(small.described?.scale, 1)
     } finally {
       await run.dispose()
     }
@@ -215,8 +217,8 @@ describe('session-evidence-bounds', () => {
         }),
       )
       assert.deepEqual([overview.width, overview.height], [576, 768])
-      assert.equal(overview.described?.width, 576)
-      assert.equal(overview.described?.scale, 0.192)
+      assert.strictEqual(overview.described?.width, 576)
+      assert.strictEqual(overview.described?.scale, 0.192)
     } finally {
       await run.dispose()
     }
@@ -235,8 +237,8 @@ describe('session-evidence-bounds', () => {
         [output.result.ok, !output.result.ok && output.result.error],
         [false, 'validation_failed'],
       )
-      assert.equal(output.images, undefined)
-      assert.equal(run.context.deliveredMedia.size, 0)
+      assert.strictEqual(output.images, undefined)
+      assert.strictEqual(run.context.deliveredMedia.size, 0)
     } finally {
       await run.dispose()
     }
@@ -254,8 +256,8 @@ describe('session-evidence-bounds', () => {
         }),
       )
       assert.deepEqual([crop.width, crop.height], [2000, 2000])
-      assert.equal(crop.described?.scale, 1)
-      assert.equal(crop.image.mediaType, 'image/jpeg')
+      assert.strictEqual(crop.described?.scale, 1)
+      assert.strictEqual(crop.image.mediaType, 'image/jpeg')
     } finally {
       await run.dispose()
     }
@@ -282,9 +284,9 @@ describe('session-evidence-bounds', () => {
         [output.result.ok, !output.result.ok && output.result.error],
         [false, 'media_evidence_removed'],
       )
-      assert.equal(output.images, undefined)
-      assert.equal(run.context.deliveredMedia.size, 0)
-      assert.equal(run.context.imageBudget.size, 0)
+      assert.strictEqual(output.images, undefined)
+      assert.strictEqual(run.context.deliveredMedia.size, 0)
+      assert.strictEqual(run.context.imageBudget.size, 0)
     } finally {
       await run.dispose()
     }

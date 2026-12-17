@@ -1,4 +1,4 @@
-import { clock } from '#/time/clock.ts'
+import { clock, every } from '#/time/clock.ts'
 import { rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { AgentChild, record } from '#/agents/child.ts'
@@ -112,7 +112,7 @@ class LoginRpc {
 
   async request(method: string, params: unknown) {
     const id = ++this.sequence
-    const timer = setTimeout(() => this.abort.abort(), 20000)
+    const cancelTimer = clock.after(20000, () => this.abort.abort())
     try {
       await this.child.send({ id, method, params })
       for (;;) {
@@ -132,7 +132,7 @@ class LoginRpc {
         }
       }
     } finally {
-      clearTimeout(timer)
+      cancelTimer()
     }
   }
 
@@ -246,7 +246,7 @@ export interface CodexAccountOptions {
  */
 export class CodexAccount {
   private pending?: Login
-  private timer?: ReturnType<typeof setInterval>
+  private stopTimer?: () => void
   private busy = false
   private readonly status: CodexStatusOptions
   private readonly keeper: RetireClient
@@ -292,7 +292,8 @@ export class CodexAccount {
   private async abandon() {
     const login = this.pending
     this.pending = undefined
-    clearInterval(this.timer)
+    this.stopTimer?.()
+    this.stopTimer = undefined
     if (login) {
       await login.rpc.close()
       await rm(login.home, { recursive: true, force: true })
@@ -551,7 +552,9 @@ export class CodexAccount {
   private startCheck(versionId: string) {
     const generation = this.generation
     const stop = new AbortController()
-    const timer = setTimeout(() => stop.abort(new CheckTimedOut()), this.status.refreshTimeoutMs)
+    const cancelTimer = clock.after(this.status.refreshTimeoutMs, () =>
+      stop.abort(new CheckTimedOut()),
+    )
     this.lastCheckStartedAt = clock.now()
     const done = this.readAccount(this.store.path(versionId), stop.signal).then(
       (state) => {
@@ -585,7 +588,7 @@ export class CodexAccount {
     const check: StatusCheck = { stop, done }
     this.check = check
     void done.finally(() => {
-      clearTimeout(timer)
+      cancelTimer()
       if (generation === this.generation) {
         this.lastCheckEndedAt = clock.now()
       }
@@ -865,7 +868,8 @@ export class CodexAccount {
   private async complete(login: Login): Promise<CodexActionResult> {
     await login.rpc.close()
     this.pending = undefined
-    clearInterval(this.timer)
+    this.stopTimer?.()
+    this.stopTimer = undefined
     const completion: Extract<PendingChange, { op: 'complete_login' }> = {
       op: 'complete_login',
       login_id: login.device.loginId,
@@ -994,11 +998,11 @@ export class CodexAccount {
         promote,
         ownerId,
       }
-      this.timer = setInterval(() => {
+      this.stopTimer = every(10000, () => {
         if (this.pending && clock.epochMs() >= this.pending.expires) {
           void this.action('cancel', device.loginId).catch(() => {})
         }
-      }, 10000)
+      })
       return { state: 'pending', ...device }
     } catch (error) {
       await rpc.close()

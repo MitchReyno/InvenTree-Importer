@@ -1,6 +1,5 @@
-import { test, describe } from 'vitest'
+import { assert, expect, test, describe } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
-import assert from 'node:assert/strict'
 import { ChildProcess, spawn } from 'node:child_process'
 import { ownedResources, stoppable } from '@invimport/test-kit/owned'
 
@@ -49,7 +48,7 @@ describe('owned-resources', () => {
       throw new Error('worker_still_running')
     })
 
-    await assert.rejects(hooks[0](), /test_cleanup_stopped: 1 earlier resources kept/)
+    await expect(hooks[0]()).rejects.toThrow(/test_cleanup_stopped: 1 earlier resources kept/)
     assert.deepEqual(released, [])
   })
 
@@ -67,11 +66,14 @@ describe('owned-resources', () => {
       released.push('bridge')
     })
 
-    await assert.rejects(hooks[0](), (error: AggregateError) => {
-      assert.match(error.message, /test_cleanup_failed: 1 releases failed/)
-      assert.match(String(error.errors[0]), /socket_close_failed/)
-      return true
-    })
+    await expect(hooks[0]()).rejects.toSatisfy(
+      (value) =>
+        ((error: AggregateError) => {
+          assert.match(error.message, /test_cleanup_failed: 1 releases failed/)
+          assert.match(String(error.errors[0]), /socket_close_failed/)
+          return true
+        })(value) === true,
+    )
     assert.deepEqual(released, ['bridge', 'directory'])
   })
 
@@ -87,7 +89,7 @@ describe('owned-resources', () => {
 
     await stop()
 
-    assert.equal(child.signalCode, 'SIGTERM')
+    assert.strictEqual(child.signalCode, 'SIGTERM')
   })
 
   test('a stop escalates to SIGKILL and waits for the exit that follows', async () => {
@@ -111,7 +113,7 @@ describe('owned-resources', () => {
     const stopping = stop()
     await killSent
     assert.deepEqual(sent, ['SIGTERM', 'SIGKILL'])
-    assert.equal(await pending(stopping), true, 'the stop waits for the exit')
+    assert.strictEqual(await pending(stopping), true, 'the stop waits for the exit')
     child.emit('exit', null, 'SIGKILL')
 
     await stopping
@@ -125,7 +127,7 @@ describe('owned-resources', () => {
 
     await stop()
 
-    assert.equal(child.pid, undefined)
+    assert.strictEqual(child.pid, undefined)
   })
 
   test('a signal that fails to send is not taken as the child exiting', async () => {
@@ -140,7 +142,7 @@ describe('owned-resources', () => {
     }
     const stop = stoppable(child, 20)
 
-    await assert.rejects(stop(), /child_not_reaped:4242/)
+    await expect(stop()).rejects.toThrow(/child_not_reaped:4242/)
     assert.deepEqual(sent, ['SIGTERM', 'SIGKILL'])
   })
 })

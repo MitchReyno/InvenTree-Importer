@@ -1,5 +1,4 @@
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import {
   jsonStringBytes,
   storedPrefixEnd,
@@ -45,7 +44,7 @@ describe('raw-output-serialize', () => {
       for (let index = 0; index < length; index += 1) {
         text += PICKS[next() % PICKS.length]
       }
-      assert.equal(
+      assert.strictEqual(
         jsonStringBytes(text),
         Buffer.byteLength(JSON.stringify(text), 'utf8'),
         `round ${round}: ${JSON.stringify(text)}`,
@@ -64,7 +63,7 @@ describe('raw-output-serialize', () => {
       }
       const budget = next() % 60
       const label = `round ${round}: ${JSON.stringify(text)} in ${budget}`
-      assert.equal(storedTextBytes(text), stored(text), label)
+      assert.strictEqual(storedTextBytes(text), stored(text), label)
       const end = storedPrefixEnd(text, budget)
       const start = storedSuffixStart(text, budget)
       assert.ok(stored(text.slice(0, end)) <= budget, label)

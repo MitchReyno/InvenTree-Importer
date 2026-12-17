@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import assert from 'node:assert/strict'
-import { test, describe } from 'vitest'
+import { assert, expect, test, describe } from 'vitest'
 import { Pool } from 'pg'
 import { processingFixture, type ProcessingFixtureAllocation } from '#test/support/processing.ts'
 import { ProcessingFixtureHttpError } from '#test/support/processing-http.ts'
@@ -40,58 +39,57 @@ describe('processing-fixture-lifetime', () => {
 
       const earlyFailure = new Error('synthetic_role_allocation_failure')
       let earlyAllocation: ProcessingFixtureAllocation | undefined
-      await assert.rejects(
-        () =>
-          processingFixture({
-            onAllocation: (allocation) => {
-              earlyAllocation = allocation
-              if (allocation.roleNames.length === 1) {
-                throw earlyFailure
-              }
-            },
-          }),
-        (error: unknown) => error === earlyFailure,
-      )
+      await expect(() =>
+        processingFixture({
+          onAllocation: (allocation) => {
+            earlyAllocation = allocation
+            if (allocation.roleNames.length === 1) {
+              throw earlyFailure
+            }
+          },
+        }),
+      ).rejects.toSatisfy((value) => ((error: unknown) => error === earlyFailure)(value) === true)
       assert.ok(earlyAllocation)
-      assert.equal(earlyAllocation.roleNames.length, 1)
-      assert.notEqual(earlyAllocation.databaseName, sentinelAllocation.databaseName)
+      assert.strictEqual(earlyAllocation.roleNames.length, 1)
+      assert.notStrictEqual(earlyAllocation.databaseName, sentinelAllocation.databaseName)
       assert.deepEqual(await allocationExists(audit, earlyAllocation), {
         database: false,
         roles: [],
       })
 
       let bootstrapAllocation: ProcessingFixtureAllocation | undefined
-      await assert.rejects(
-        () =>
-          processingFixture({
-            bootstrapFault: 'close_socket',
-            onAllocation: (allocation) => {
-              bootstrapAllocation = allocation
-            },
-          }),
-        (error: unknown) => {
-          assert.ok(error instanceof ProcessingFixtureHttpError)
-          assert.equal(error.path, '/bootstrap')
-          assert.equal(error.phase, 'request')
-          assert.ok(error.cause instanceof TypeError)
-          return true
-        },
+      await expect(() =>
+        processingFixture({
+          bootstrapFault: 'close_socket',
+          onAllocation: (allocation) => {
+            bootstrapAllocation = allocation
+          },
+        }),
+      ).rejects.toSatisfy(
+        (value) =>
+          ((error: unknown) => {
+            assert.ok(error instanceof ProcessingFixtureHttpError)
+            assert.strictEqual(error.path, '/bootstrap')
+            assert.strictEqual(error.phase, 'request')
+            assert.ok(error.cause instanceof TypeError)
+            return true
+          })(value) === true,
       )
       assert.ok(bootstrapAllocation?.origin)
-      assert.equal(bootstrapAllocation.roleNames.length, 4)
-      assert.notEqual(bootstrapAllocation.databaseName, sentinelAllocation.databaseName)
+      assert.strictEqual(bootstrapAllocation.roleNames.length, 4)
+      assert.notStrictEqual(bootstrapAllocation.databaseName, sentinelAllocation.databaseName)
       assert.deepEqual(await allocationExists(audit, bootstrapAllocation), {
         database: false,
         roles: [],
       })
       const closedOrigin = bootstrapAllocation.origin
-      await assert.rejects(() =>
+      await expect(() =>
         fetch(`${closedOrigin}/api/v1/health`, { signal: AbortSignal.timeout(1000) }),
-      )
+      ).rejects.toThrow()
 
       // The negative control is another live allocation, not a prefix scan or guessed orphan name.
       assert.deepEqual(await allocationExists(audit, sentinelAllocation), sentinelBefore)
-      assert.equal((await sentinel.http('/health')).status, 200)
+      assert.strictEqual((await sentinel.http('/health')).status, 200)
     } finally {
       await sentinel.dispose()
       await audit.end()

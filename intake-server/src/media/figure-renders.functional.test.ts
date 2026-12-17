@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { createDecoderDispatcher } from '#/media/decoder-dispatcher.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { once } from 'node:events'
@@ -195,7 +194,7 @@ describe('figure-renders', () => {
         })
         await processingCheckpoint(
           async () => {
-            assert.equal(consumer!.process.exitCode, null, consumer!.output())
+            assert.strictEqual(consumer!.process.exitCode, null, consumer!.output())
             return consumer!.output()
           },
           (text) => text.includes('FIGURE_RENDER_READY'),
@@ -204,7 +203,7 @@ describe('figure-renders', () => {
 
         const recovered = await processingCheckpoint(
           async () => {
-            assert.equal(consumer!.process.exitCode, null, consumer!.output())
+            assert.strictEqual(consumer!.process.exitCode, null, consumer!.output())
             const rows = await fixture.db.pool.query<{
               state: string
               attempts: number
@@ -271,7 +270,7 @@ describe('figure-renders', () => {
         const before = dispatcher.launched()
         const output = await tools.ask(token, figureQuestion(lot, figures, true))
         const previewed = accepted(output)
-        assert.equal(output.images?.length, 5)
+        assert.strictEqual(output.images?.length, 5)
         const expected = [
           ...specs.map((spec) =>
             expectedLayout({
@@ -301,13 +300,17 @@ describe('figure-renders', () => {
           previewed.preview?.map((entry) => ({ width: entry.width, height: entry.height })),
           expected,
         )
-        assert.equal(dispatcher.launched() - before, 5, 'each preview rendered in the decoder')
+        assert.strictEqual(
+          dispatcher.launched() - before,
+          5,
+          'each preview rendered in the decoder',
+        )
         assert.ok(renders(consumer.output()) >= 6, consumer.output())
         const stored = await fixture.db.pool.query<{ count: number }>(
           'SELECT count(*)::int AS count FROM processing_question WHERE job_id=$1',
           [session.job],
         )
-        assert.equal(stored.rows[0]!.count, 1, 'the preview posted no question')
+        assert.strictEqual(stored.rows[0]!.count, 1, 'the preview posted no question')
       } finally {
         await consumer?.stop()
         await dispatcher.close()
@@ -445,7 +448,7 @@ describe('figure-renders', () => {
         })
         await processingCheckpoint(
           async () => {
-            assert.equal(mediaChild!.process.exitCode, null, mediaChild!.output())
+            assert.strictEqual(mediaChild!.process.exitCode, null, mediaChild!.output())
             return mediaChild!.output()
           },
           (text) => text.includes('DEV_MEDIA_READY'),
@@ -469,7 +472,7 @@ describe('figure-renders', () => {
           ),
         )
         const previewed = accepted(output)
-        assert.equal(output.images?.length, 1)
+        assert.strictEqual(output.images?.length, 1)
         assert.deepEqual(
           previewed.preview?.map((entry) => ({ width: entry.width, height: entry.height })),
           [
@@ -484,7 +487,7 @@ describe('figure-renders', () => {
             }),
           ],
         )
-        assert.equal(renders(mediaChild.output()), 1, mediaChild.output())
+        assert.strictEqual(renders(mediaChild.output()), 1, mediaChild.output())
       } finally {
         await mediaChild?.stop()
         for (const pool of pools) {

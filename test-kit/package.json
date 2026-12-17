@@ -12,8 +12,9 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "vitest run ${COVERAGE_DIR:+--coverage --coverage.reportsDirectory=$COVERAGE_DIR/test-kit} && tsx --test --test-timeout=60000 --import ../tooling/test-placement/guard.mjs --test-reporter=spec --test-reporter-destination=stdout ${TEST_JUNIT:+--test-reporter=junit --test-reporter-destination=$TEST_JUNIT} 'tests/unit/local/owned.test.ts'",
-    "test:unit": "vitest run --project unit && tsx --test --test-timeout=60000 --import ../tooling/test-placement/guard.mjs 'tests/unit/local/owned.test.ts'"
+    "test": "vitest run && tsx --test --test-timeout=60000 --import ../tooling/test-placement/guard.mjs --test-reporter=spec --test-reporter-destination=stdout ${TEST_JUNIT:+--test-reporter=junit --test-reporter-destination=$TEST_JUNIT} 'src/owned.test.ts'",
+    "test:unit": "vitest run --project unit && tsx --test --test-timeout=60000 --import ../tooling/test-placement/guard.mjs --test-reporter=spec --test-reporter-destination=stdout ${TEST_JUNIT:+--test-reporter=junit --test-reporter-destination=$TEST_JUNIT} 'src/owned.test.ts'",
+    "test:other": "vitest run --project integration"
   },
   "devDependencies": {
     "@types/node": "24.19.2",

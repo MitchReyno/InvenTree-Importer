@@ -2,10 +2,9 @@ import { systemClock } from '#/time/clock.ts'
 import { useClock, useSystemClock } from '#test/support/clocks.ts'
 // A VM turn's raw output record at each hop: the trailing frame's checks, the bounded reader that
 // owns the connection after the terminal frame, and each endpoint's send and receipt of it.
-import { test, describe } from 'vitest'
+import { assert, expect, test, describe } from 'vitest'
 import { testCleanup, type TestHooks } from '@invimport/test-kit'
-import assert from 'node:assert/strict'
-import { rawOutputEvents } from '#/agents/raw-output-events.ts'
+import { rawOutputEvents } from '#/agents/raw-output/events.ts'
 import { once } from 'node:events'
 import { randomUUID } from 'node:crypto'
 import { createConnection, createServer as createNetServer, type Socket } from 'node:net'
@@ -25,7 +24,7 @@ import {
   trailerSource,
   type TrailerDrop,
 } from '#/agents/shared-vm/raw-output-trailer.ts'
-import { RawOutputSink } from '#/agents/raw-output.ts'
+import { rawOutputCutoff, RawOutputSink } from '#/agents/raw-output/raw-output.ts'
 import { serveGuestTurn } from './turns/guest-turn.ts'
 import { isolatedToolTurnAt } from '#/agents/shared-vm/tool-client.ts'
 import { serveWorkerTurn } from './turns/worker-turn.ts'
@@ -157,9 +156,9 @@ describe('shared-vm-raw-output', () => {
 
   test('the sender checks the record and its frame size before sending', async () => {
     const events = await dropEvents(async () => {
-      assert.equal(trailerBytes({ ...capture(), redactions: -1 }, 'worker'), undefined)
+      assert.strictEqual(trailerBytes({ ...capture(), redactions: -1 }, 'worker'), undefined)
       // No record within its field limits passes the frame limit, so a smaller one stands in.
-      assert.equal(trailerBytes(capture(), 'final', 64), undefined)
+      assert.strictEqual(trailerBytes(capture(), 'final', 64), undefined)
     })
     assert.deepEqual(events, [
       { event: 'raw_output_dropped', hop: 'worker', reason: 'invalid' },
@@ -181,10 +180,13 @@ describe('shared-vm-raw-output', () => {
       capture(),
     )
     const events = await dropEvents(async () => {
-      assert.equal(readTrailer({ raw_output: capture(), extra: 1 }, claude, 'final'), undefined)
-      assert.equal(readTrailer({ raw_output: { stdout: 'x' } }, claude, 'worker'), undefined)
+      assert.strictEqual(
+        readTrailer({ raw_output: capture(), extra: 1 }, claude, 'final'),
+        undefined,
+      )
+      assert.strictEqual(readTrailer({ raw_output: { stdout: 'x' } }, claude, 'worker'), undefined)
       // A Codex subscription keeps totals only, however well formed its text is.
-      assert.equal(readTrailer({ raw_output: capture() }, codex, 'worker'), undefined)
+      assert.strictEqual(readTrailer({ raw_output: capture() }, codex, 'worker'), undefined)
     })
     assert.deepEqual(
       events.map((event) => event.reason),
@@ -200,7 +202,7 @@ describe('shared-vm-raw-output', () => {
       socket: reader,
       route: claude,
       hop: 'final',
-      cutoff: performance.now() + 10_000,
+      cutoff: rawOutputCutoff(performance.now() + 10_000),
     })
     assert.deepEqual(record, capture())
     await closes(reader)
@@ -236,7 +238,7 @@ describe('shared-vm-raw-output', () => {
       socket: reader,
       route: claude,
       hop: 'final',
-      cutoff: started + RAW_OUTPUT_TRAILER_WAIT_MS,
+      cutoff: rawOutputCutoff(started + RAW_OUTPUT_TRAILER_WAIT_MS),
     })
     assert.deepEqual(read, record)
   })
@@ -256,7 +258,7 @@ describe('shared-vm-raw-output', () => {
         socket: reader,
         route: claude,
         hop: 'final',
-        cutoff: performance.now() + 10_000,
+        cutoff: rawOutputCutoff(performance.now() + 10_000),
       })
       assert.deepEqual(read, record)
     }
@@ -299,12 +301,14 @@ describe('shared-vm-raw-output', () => {
         socket: reader,
         route: claude,
         hop: 'final',
-        cutoff: started + 10_000,
+        cutoff: rawOutputCutoff(started + 10_000),
         signal: abort?.signal,
         waitMs: 300,
       })
       abort?.abort()
-      const events = await dropEvents(async () => assert.equal(await waiting, undefined, name))
+      const events = await dropEvents(async () =>
+        assert.strictEqual(await waiting, undefined, name),
+      )
       assert.ok(performance.now() - started < 1_000, `${name} settled in time`)
       assert.deepEqual(
         events.map((event) => event.reason),
@@ -319,13 +323,13 @@ describe('shared-vm-raw-output', () => {
     const { frames, reader, sender } = await pair(t)
     sender.write(frameBytes({ raw_output: capture() }))
     const events = await dropEvents(async () => {
-      assert.equal(
+      assert.strictEqual(
         await awaitTrailer({
           frames,
           socket: reader,
           route: claude,
           hop: 'final',
-          cutoff: performance.now() - 1,
+          cutoff: rawOutputCutoff(performance.now() - 1),
         }),
         undefined,
       )
@@ -344,13 +348,13 @@ describe('shared-vm-raw-output', () => {
     const readings = [1_000, 1_600]
     useClock(t, { ...systemClock, now: () => readings.shift() ?? 1_600 })
     const events = await dropEvents(async () => {
-      assert.equal(
+      assert.strictEqual(
         await awaitTrailer({
           frames,
           socket: reader,
           route: claude,
           hop: 'final',
-          cutoff: 60_000,
+          cutoff: rawOutputCutoff(60_000),
         }),
         undefined,
       )
@@ -376,13 +380,13 @@ describe('shared-vm-raw-output', () => {
       },
     } as const
     const events = await dropEvents(async () => {
-      assert.equal(
+      assert.strictEqual(
         await awaitTrailer({
           frames,
           socket: reader,
           route,
           hop: 'final',
-          cutoff: 60_000,
+          cutoff: rawOutputCutoff(60_000),
         }),
         undefined,
       )
@@ -395,9 +399,9 @@ describe('shared-vm-raw-output', () => {
   })
 
   test("a received cutoff counts from the command's arrival", () => {
-    assert.equal(receivedCutoff({ cutoff_ms: 5_000 }, 1_000), 6_000)
-    assert.equal(receivedCutoff({ cutoff_ms: -1 }, 1_000), undefined)
-    assert.equal(receivedCutoff({ cutoff_ms: 1.5 }, 1_000), undefined)
+    assert.strictEqual(receivedCutoff({ cutoff_ms: 5_000 }, 1_000), 6_000)
+    assert.strictEqual(receivedCutoff({ cutoff_ms: -1 }, 1_000), undefined)
+    assert.strictEqual(receivedCutoff({ cutoff_ms: 1.5 }, 1_000), undefined)
   })
 
   /**
@@ -467,7 +471,7 @@ describe('shared-vm-raw-output', () => {
         'claude',
         workerSends,
       )
-      const sink = new RawOutputSink(performance.now() + 10_000)
+      const sink = new RawOutputSink(rawOutputCutoff(performance.now() + 10_000))
       const ended = await isolatedToolTurnAt(worker.socketPath, worker.credential)(
         {
           manifest: guestManifest('shared-vm-agent/3', 'claude'),
@@ -518,7 +522,7 @@ describe('shared-vm-raw-output', () => {
         runNative: leaves(capture(), new NativeSessionError('agent_turn_failed')),
       })
       const greeting = await turn.coordinator.frame()
-      assert.equal(greeting.raw_output, true, name)
+      assert.strictEqual(greeting.raw_output, true, name)
       turn.coordinator.send(directCommand(asked ? { cutoff_ms: 10_000 } : undefined))
       assert.deepEqual(await turn.coordinator.frame(), { failure: 'agent_turn_failed' }, name)
       if (asked) {
@@ -559,7 +563,7 @@ describe('shared-vm-raw-output', () => {
       ['not offered', false, false],
     ] as const) {
       const peerOffer = await fixture.guest(false, 'claude', offers ? { raw_output: true } : {})
-      const sink = new RawOutputSink(performance.now() + 10_000)
+      const sink = new RawOutputSink(rawOutputCutoff(performance.now() + 10_000))
       const running = fixture.bridge
         .driver(coordinatorTurn, { ...coordinatorContext('claude'), rawOutput: sink })
         .then(
@@ -568,7 +572,7 @@ describe('shared-vm-raw-output', () => {
         )
       const peer = await peerOffer.greeted
       const command = await peer.frames.read()
-      assert.equal('raw_output' in command, offers, name)
+      assert.strictEqual('raw_output' in command, offers, name)
       if (offers) {
         const cutoff = (command.raw_output as { cutoff_ms: number }).cutoff_ms
         assert.ok(cutoff > 8_000 && cutoff <= 10_000, name)
@@ -589,7 +593,7 @@ describe('shared-vm-raw-output', () => {
   test("the runner's routine abort after the result leaves the trailer to arrive", async (t) => {
     const fixture = await bridgeFixture(t)
     const peerOffer = await fixture.guest(false, 'claude', { raw_output: true })
-    const sink = new RawOutputSink(performance.now() + 10_000)
+    const sink = new RawOutputSink(rawOutputCutoff(performance.now() + 10_000))
     const control = new AbortController()
     const running = fixture.bridge.driver(coordinatorTurn, {
       ...coordinatorContext('claude'),
@@ -609,7 +613,7 @@ describe('shared-vm-raw-output', () => {
   test('the cutoff is the time left when the command is sent, after the child is recorded', async (t) => {
     const fixture = await bridgeFixture(t)
     const peerOffer = await fixture.guest(false, 'claude', { raw_output: true })
-    const sink = new RawOutputSink(performance.now() + 10_000)
+    const sink = new RawOutputSink(rawOutputCutoff(performance.now() + 10_000))
     const running = fixture.bridge
       .driver(coordinatorTurn, {
         ...coordinatorContext('claude'),
@@ -629,7 +633,7 @@ describe('shared-vm-raw-output', () => {
   test('a turn settled from the journal has no record', async (t) => {
     const fixture = await bridgeFixture(t)
     const peerOffer = await fixture.guest(true, 'claude', { raw_output: true })
-    const sink = new RawOutputSink(performance.now() + 10_000)
+    const sink = new RawOutputSink(rawOutputCutoff(performance.now() + 10_000))
     const running = fixture.bridge
       .driver(coordinatorTurn, { ...coordinatorContext('claude'), rawOutput: sink })
       .then(
@@ -642,12 +646,15 @@ describe('shared-vm-raw-output', () => {
     peer.socket.destroy()
     const prober = await proberOffer.greeted
     const probe = await prober.frames.read()
-    assert.equal('raw_output' in (probe.inspectTerminal as Record<string, unknown>), false)
-    assert.equal(command.attemptId, (probe.inspectTerminal as Record<string, unknown>).attemptId)
+    assert.strictEqual('raw_output' in (probe.inspectTerminal as Record<string, unknown>), false)
+    assert.strictEqual(
+      command.attemptId,
+      (probe.inspectTerminal as Record<string, unknown>).attemptId,
+    )
     await prober.frames.send({ terminalOutcome: 'done' })
     await prober.frames.send({ raw_output: capture() })
-    assert.equal(await running, undefined)
-    assert.equal(await sink.take(), undefined)
+    assert.strictEqual(await running, undefined)
+    assert.strictEqual(await sink.take(), undefined)
   })
 
   test('text from a Codex subscription turn is dropped at both receivers, the outcome unchanged', async (t) => {
@@ -658,7 +665,7 @@ describe('shared-vm-raw-output', () => {
       'codex',
       true,
     )
-    const atGuest = new RawOutputSink(performance.now() + 10_000)
+    const atGuest = new RawOutputSink(rawOutputCutoff(performance.now() + 10_000))
     const guestEvents = await dropEvents(async () => {
       const ended = await isolatedToolTurnAt(worker.socketPath, worker.credential)(
         {
@@ -675,7 +682,7 @@ describe('shared-vm-raw-output', () => {
         (error: unknown) => error,
       )
       assert.ok(ended instanceof NativeSessionError)
-      assert.equal(await atGuest.take(), undefined)
+      assert.strictEqual(await atGuest.take(), undefined)
     })
     await worker.running
     assert.deepEqual(
@@ -685,7 +692,7 @@ describe('shared-vm-raw-output', () => {
 
     const fixture = await bridgeFixture(t)
     const peerOffer = await fixture.guest(false, 'codex', { raw_output: true })
-    const atCoordinator = new RawOutputSink(performance.now() + 10_000)
+    const atCoordinator = new RawOutputSink(rawOutputCutoff(performance.now() + 10_000))
     const coordinatorEvents = await dropEvents(async () => {
       const running = fixture.bridge.driver(coordinatorTurn, {
         ...coordinatorContext('codex'),
@@ -696,7 +703,7 @@ describe('shared-vm-raw-output', () => {
       await peer.frames.send({ done: true })
       await running
       await peer.frames.send({ raw_output: capture() })
-      assert.equal(await atCoordinator.take(), undefined)
+      assert.strictEqual(await atCoordinator.take(), undefined)
     })
     assert.deepEqual(
       coordinatorEvents.map(({ hop, reason }) => ({ hop, reason })),
@@ -725,7 +732,7 @@ describe('shared-vm-raw-output', () => {
   test("a worker shutting down during the coordinator's wait keeps the failure and drops the record", async (t) => {
     const fixture = await bridgeFixture(t)
     const peerOffer = await fixture.guest(false, 'claude', { raw_output: true })
-    const sink = new RawOutputSink(performance.now() + 10_000)
+    const sink = new RawOutputSink(rawOutputCutoff(performance.now() + 10_000))
     const shutdown = new AbortController()
     const running = fixture.bridge
       .driver(coordinatorTurn, {
@@ -749,8 +756,8 @@ describe('shared-vm-raw-output', () => {
     await closes(peer.socket)
     assert.ok(performance.now() - discarded < 200, 'the reader closes the connection at once')
     assert.ok(error instanceof NativeSessionError)
-    assert.equal(error.code, 'agent_turn_failed')
-    assert.equal(await sink.take(), undefined)
+    assert.strictEqual(error.code, 'agent_turn_failed')
+    assert.strictEqual(await sink.take(), undefined)
   })
 
   test('a turn whose resume is unavailable keeps its outcome and its record across both hops', async (t) => {
@@ -761,7 +768,7 @@ describe('shared-vm-raw-output', () => {
       'claude',
       true,
     )
-    const atGuest = new RawOutputSink(performance.now() + 10_000)
+    const atGuest = new RawOutputSink(rawOutputCutoff(performance.now() + 10_000))
     const ended = await isolatedToolTurnAt(worker.socketPath, worker.credential)(
       {
         manifest: guestManifest('shared-vm-agent/3', 'claude'),
@@ -788,7 +795,7 @@ describe('shared-vm-raw-output', () => {
     })
     await turn.coordinator.frame()
     turn.coordinator.send(directCommand({ cutoff_ms: 10_000 }))
-    assert.equal((await turn.coordinator.frame()).failure, 'resume_unavailable')
+    assert.strictEqual((await turn.coordinator.frame()).failure, 'resume_unavailable')
     assert.deepEqual(await turn.coordinator.frame(), { raw_output: capture() })
     await serving
   })
@@ -813,8 +820,8 @@ describe('shared-vm-raw-output', () => {
       opening: { text: 'Opening', instructions: 'Rules', tools: [] },
       raw_output: { cutoff_ms: 400 },
     })
-    assert.equal((await frames.read()).outcome, 'done')
-    await assert.rejects(frames.read(), 'the worker sends no trailer past its cutoff')
+    assert.strictEqual((await frames.read()).outcome, 'done')
+    await expect(frames.read(), 'the worker sends no trailer past its cutoff').rejects.toThrow()
     await worker.running
 
     const root = await guestRoot(t)
@@ -843,7 +850,7 @@ describe('shared-vm-raw-output', () => {
       reads += 1
       return read(...args)
     }
-    const sink = new RawOutputSink(performance.now() + 10_000)
+    const sink = new RawOutputSink(rawOutputCutoff(performance.now() + 10_000))
     sink.collect(
       trailerSource(
         'claude',
@@ -863,16 +870,16 @@ describe('shared-vm-raw-output', () => {
     )
     // Settlement would run here; the trailer waits, unread.
     await sleep(50)
-    assert.equal(reads, 0)
+    assert.strictEqual(reads, 0)
     assert.deepEqual(await sink.take(), capture())
-    assert.equal(reads, 1)
+    assert.strictEqual(reads, 1)
   })
 
   test('a trailer source discarded before it is taken closes its socket unread', async (t) => {
     const { frames, reader, sender } = await pair(t)
     sender.write(frameBytes({ raw_output: capture() }))
     let reads = 0
-    const sink = new RawOutputSink(performance.now() + 10_000)
+    const sink = new RawOutputSink(rawOutputCutoff(performance.now() + 10_000))
     sink.collect(
       trailerSource(
         'claude',
@@ -893,7 +900,7 @@ describe('shared-vm-raw-output', () => {
     )
     sink.discard()
     await closes(reader)
-    assert.equal(reads, 0)
+    assert.strictEqual(reads, 0)
   })
 
   test('the tool worker takes its record only once its terminal frame is written', async () => {
@@ -910,7 +917,7 @@ describe('shared-vm-raw-output', () => {
       },
     })
     let taken = 0
-    const sink = new RawOutputSink(performance.now() + 10_000)
+    const sink = new RawOutputSink(rawOutputCutoff(performance.now() + 10_000))
     const take = sink.take.bind(sink)
     sink.take = (...args) => {
       taken += 1
@@ -924,16 +931,16 @@ describe('shared-vm-raw-output', () => {
     }
     // The terminal frame is still being written.
     await sleep(30)
-    assert.equal(taken, 0)
+    assert.strictEqual(taken, 0)
     releaseWrite!()
     await serving
-    assert.equal(taken, 1)
+    assert.strictEqual(taken, 1)
   })
 
   test('a trailer still unread at the cutoff has its socket closed', async (t) => {
     const { frames, reader, sender } = await pair(t)
     sender.write(frameBytes({ raw_output: capture() }))
-    const sink = new RawOutputSink(performance.now() + 50)
+    const sink = new RawOutputSink(rawOutputCutoff(performance.now() + 50))
     let reads = 0
     sink.collect(
       trailerSource(
@@ -955,8 +962,8 @@ describe('shared-vm-raw-output', () => {
     )
     // Settlement still running past the cutoff: the socket closes without being read.
     await closes(reader)
-    assert.equal(reads, 0)
-    assert.equal(await sink.take(), undefined)
+    assert.strictEqual(reads, 0)
+    assert.strictEqual(await sink.take(), undefined)
   })
 
   test('a tool worker whose terminal frame fails to send keeps no record', async () => {
@@ -971,7 +978,7 @@ describe('shared-vm-raw-output', () => {
     })
     socket.on('error', () => undefined)
     let taken = 0
-    const sink = new RawOutputSink(performance.now() + 10_000)
+    const sink = new RawOutputSink(rawOutputCutoff(performance.now() + 10_000))
     const take = sink.take.bind(sink)
     sink.take = (...args) => {
       taken += 1
@@ -980,8 +987,8 @@ describe('shared-vm-raw-output', () => {
     await serveWorkerTurn(socket, async (_frames, raw) => {
       raw.sink = sink
     })
-    assert.equal(taken, 0)
-    assert.equal(sink.discarded.aborted, true)
+    assert.strictEqual(taken, 0)
+    assert.strictEqual(sink.discarded.aborted, true)
   })
 
   test('a tool worker turn that rejects without a reason still reports a failure', async () => {
@@ -999,7 +1006,7 @@ describe('shared-vm-raw-output', () => {
     await serveWorkerTurn(socket, () => Promise.reject(undefined))
     const bytes = Buffer.concat(written)
     const frame = JSON.parse(bytes.subarray(4, 4 + bytes.readUInt32BE(0)).toString('utf8'))
-    assert.notEqual(frame.outcome, 'done')
+    assert.notStrictEqual(frame.outcome, 'done')
   })
 
   test('reading the terminal frame leaves an already-buffered trailer unread in the socket', async (t) => {
@@ -1013,7 +1020,7 @@ describe('shared-vm-raw-output', () => {
       await sleep(10)
     }
     assert.deepEqual(await frames.read(), { done: true })
-    assert.equal(reader.readableLength, trailer.length)
+    assert.strictEqual(reader.readableLength, trailer.length)
   })
 
   test('a socket error between frame reads is held for the next read, not thrown', async () => {
@@ -1026,6 +1033,6 @@ describe('shared-vm-raw-output', () => {
     const frames = new Frames(socket)
     // No read is waiting: without the reader's own listener this would be an uncaught error.
     socket.emit('error', new Error('reset by peer'))
-    await assert.rejects(frames.read(), /reset by peer/)
+    await expect(frames.read()).rejects.toThrow(/reset by peer/)
   })
 })

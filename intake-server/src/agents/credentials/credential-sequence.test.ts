@@ -1,6 +1,5 @@
 import type { CredentialResolution } from './credential-holds.repository.ts'
-import assert from 'node:assert/strict'
-import { describe, test } from 'vitest'
+import { assert, describe, test } from 'vitest'
 import { canRetire } from './credential-cleanup.service.ts'
 import type { CleanupRow } from './credential-cleanup.repository.ts'
 import { pageFacts } from '#/agents/agent-page.service.ts'
@@ -134,7 +133,7 @@ function run(seed: number, trace: string[]) {
           if (!canRetire(row, protectedVersions)) continue
           if (row.state === 'held') assert.ok(row.expired)
           if (row.state === 'retired') assert.ok(row.age_ms >= 600000)
-          assert.notEqual(row.state, 'adopted')
+          assert.notStrictEqual(row.state, 'adopted')
           row.state = 'deleting'
           pending.push({ version_id: row.version_id, tracked: true })
         }
@@ -157,10 +156,10 @@ function run(seed: number, trace: string[]) {
         if (target && !journal.has(target.version_id)) {
           const entry = guest.get(target.version_id)
           if (entry) {
-            assert.notEqual(target.version_id, sharedDefault)
-            assert.equal(entry.owner_id, ownerA)
+            assert.notStrictEqual(target.version_id, sharedDefault)
+            assert.strictEqual(entry.owner_id, ownerA)
             if (target.tracked) {
-              assert.equal(rows.get(target.version_id)?.state, 'deleting')
+              assert.strictEqual(rows.get(target.version_id)?.state, 'deleting')
             } else {
               assert.ok(entry.age_ms >= 3600000)
               assert.ok(!rows.has(target.version_id))
@@ -203,7 +202,7 @@ function run(seed: number, trace: string[]) {
     assert.ok(guest.has(sharedDefault))
     assert.ok(guest.has(foreignVersion))
     if (selected) assert.ok(guest.has(selected))
-    if (mounted) assert.equal(mounted, dispatched)
+    if (mounted) assert.strictEqual(mounted, dispatched)
     for (const id of journal) assert.ok(guest.has(id))
     for (const row of rows.values()) {
       if (row.state === 'held' || row.state === 'adopted') assert.ok(guest.has(row.version_id))
@@ -212,8 +211,8 @@ function run(seed: number, trace: string[]) {
     const resolution: CredentialResolution = { ...kind, version_id: selected, selected: true }
     const available =
       pageFacts([resolution], []).presence(kind.provider, kind.authentication) === 'present'
-    assert.equal(available, projectReadiness(settings, [resolution], []).state === 'ready')
-    assert.equal(available, !!selected)
+    assert.strictEqual(available, projectReadiness(settings, [resolution], []).state === 'ready')
+    assert.strictEqual(available, !!selected)
   }
 }
 

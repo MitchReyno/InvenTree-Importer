@@ -1,5 +1,5 @@
 import '#/time/install.ts'
-import { clock } from '#/time/clock.ts'
+import { clock, sleep } from '#/time/clock.ts'
 import {
   CLEANUP_CHANNEL,
   cleanCredentials,
@@ -14,8 +14,8 @@ import {
   startRawOutputSweep,
   startRawOutputWriter,
   type RawOutputWriter,
-} from '#/agents/raw-output-storage.service.ts'
-import { rawOutputEvents } from '#/agents/raw-output-events.ts'
+} from '#/agents/raw-output/storage.service.ts'
+import { rawOutputEvents } from '#/agents/raw-output/events.ts'
 import { dispatchVersion, nextObserver } from '#/agents/credentials/credential-holds.repository.ts'
 import { observeDefault } from '#/agents/credentials/credential-default.service.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
@@ -23,7 +23,6 @@ import { bridgeProtectedHosts } from '#/agents/shared-vm/protected-hosts.ts'
 import { join } from 'node:path'
 import { DBOS, DBOSClient } from '@dbos-inc/dbos-sdk'
 import { Pool, type PoolClient } from 'pg'
-import { setTimeout as delay } from 'node:timers/promises'
 import {
   DEFAULT_POOL_CONNECTIONS,
   database,
@@ -349,10 +348,14 @@ async function main() {
     // From the worker's own pool: its role's connection limit leaves no room for another, so the
     // catalogue's refresh notifications share the status listener's connection.
     // Credential commands arrive on that same connection, sealed; replies are short pool queries.
+    const commandBridge = bridge
     credentialCommands = credentialCommandServer(
       db.pool,
       config,
-      bridge?.credentialCommand ?? commandNotConfigured,
+      commandBridge
+        ? (command, budgetMs, workDeadline) =>
+            commandBridge.credentialCommand(command, budgetMs, undefined, workDeadline)
+        : commandNotConfigured,
     )
     // The scheduler takes over recovered work, so it must accept a connection first.
     await schedulerReachable(schedulerUrl)
@@ -449,20 +452,23 @@ async function main() {
         () => log.warn({ event: 'credential_cleanup_failed' }),
       )
     }
+    const statusBridge = bridge
     statusRequests = serveProviderStatusRequests(
       db.pool,
       config,
-      bridge?.providerStatus ??
-        (async () => {
-          const status = await statusNotConfigured()
-          if (config.profileId === 'native-agent/2') {
-            status.hostKeys = {
-              claude: Boolean(host.env.ANTHROPIC_API_KEY?.trim()),
-              codex: Boolean(host.env.OPENAI_API_KEY?.trim()),
+      statusBridge
+        ? (budgetMs, refresh, workDeadline) =>
+            statusBridge.providerStatus(budgetMs, refresh, workDeadline)
+        : async () => {
+            const status = await statusNotConfigured()
+            if (config.profileId === 'native-agent/2') {
+              status.hostKeys = {
+                claude: Boolean(host.env.ANTHROPIC_API_KEY?.trim()),
+                codex: Boolean(host.env.OPENAI_API_KEY?.trim()),
+              }
             }
-          }
-          return status
-        }),
+            return status
+          },
       {
         [MODEL_CATALOG_CHANNEL]: catalogPass,
         [CLEANUP_CHANNEL]: () => cleanup?.request(),
@@ -575,12 +581,7 @@ async function main() {
     })
 
     const startSettledRecheck = () => {
-      if (
-        settledRecheck ||
-        shutdown.signal.aborted ||
-        clock.epochMs() < recheckNotBefore ||
-        !owner
-      ) {
+      if (settledRecheck || shutdown.signal.aborted || clock.now() < recheckNotBefore || !owner) {
         return
       }
       const supervisor = owner
@@ -601,7 +602,7 @@ async function main() {
         )
         .finally(() => {
           settledRecheck = undefined
-          recheckNotBefore = clock.epochMs() + SETTLED_REAP_RECHECK_MS
+          recheckNotBefore = clock.now() + SETTLED_REAP_RECHECK_MS
         })
     }
 
@@ -641,7 +642,7 @@ async function main() {
       catalogPass()
       // A slot whose turn already ended is asked again. The check does not block this pass.
       startSettledRecheck()
-      await delay(500, undefined, { signal: shutdown.signal }).catch(() => undefined)
+      await sleep(500, { signal: shutdown.signal }).catch(() => undefined)
     }
     if (ownerLost) {
       throw new Error('agent_supervisor_lock_lost', { cause: ownerError })

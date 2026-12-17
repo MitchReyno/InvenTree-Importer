@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import { validate, type BatchRecordsDto, type CaptureSnapshotDto } from '@invimport/contracts'
@@ -92,7 +91,7 @@ describe('header-stage-counts', () => {
             ],
           },
         })
-        assert.equal((asked.structuredContent as { ok: boolean }).ok, true)
+        assert.strictEqual((asked.structuredContent as { ok: boolean }).ok, true)
       } finally {
         await client.close()
       }
@@ -239,8 +238,8 @@ describe('header-stage-counts', () => {
 
       const read = await attention(fixture)(open.batch.id)
       validate('BatchAttention', read)
-      assert.equal(read.processing.paused, true)
-      assert.equal(read.processing.lots, 3)
+      assert.strictEqual(read.processing.paused, true)
+      assert.strictEqual(read.processing.lots, 3)
       assert.deepEqual(read.processing.steps, expected)
 
       // The cancelled earlier attempt still holds its slot but is not the job's current one.
@@ -254,15 +253,15 @@ describe('header-stage-counts', () => {
           [later, true, false],
         ].sort(),
       )
-      assert.equal(
+      assert.strictEqual(
         header.active_sessions.find((session) => session.attempt_id === lead.attempt)?.current,
         true,
       )
 
       await setBatchPause(fixture.db.pool, fixture.config, open.batch.id, false)
       const resumed = await headerWork(fixture.api.pool, headerConfig(fixture), open.batch.id)
-      assert.equal(counted(resumed, open.batch.id)?.paused, false)
-      assert.equal((await attention(fixture)(open.batch.id)).processing.paused, false)
+      assert.strictEqual(counted(resumed, open.batch.id)?.paused, false)
+      assert.strictEqual((await attention(fixture)(open.batch.id)).processing.paused, false)
       assert.deepEqual(resumed.paused_batches, [])
     } finally {
       await fixture.dispose()
@@ -281,12 +280,12 @@ describe('header-stage-counts', () => {
       const header = await headerWork(fixture.api.pool, headerConfig(fixture), open.batch.id)
       validate('HeaderWork', header)
       const entry = counted(header, other.batch.id)
-      assert.equal(entry?.paused, false)
-      assert.equal(entry?.lots, 2)
+      assert.strictEqual(entry?.paused, false)
+      assert.strictEqual(entry?.lots, 2)
       assert.deepEqual(entry?.steps.research, { ...none, jobs: 1, failed: 1 })
       assert.deepEqual(entry?.steps.images, { ...none, jobs: 1, running: 1 })
       // The failed job is not active work, so the work list alone could not show it.
-      assert.equal(
+      assert.strictEqual(
         header.work.some((item) => item.batch_id === other.batch.id && item.state === 'failed'),
         false,
       )
@@ -316,11 +315,11 @@ describe('header-stage-counts', () => {
       const seven = await headerWork(fixture.api.pool, headerConfig(fixture), open.batch.id)
       validate('HeaderWork', seven)
       // Five batches fill the step counts, yet every paused batch is listed for Resume.
-      assert.equal(seven.batch_steps?.length, 5)
-      assert.equal(counted(seven, empty.batch.id), undefined)
-      assert.equal(seven.paused_batches.length, 7)
-      assert.equal(seven.paused_truncated, false)
-      assert.equal(seven.paused_batches[0].batch_id, open.batch.id)
+      assert.strictEqual(seven.batch_steps?.length, 5)
+      assert.strictEqual(counted(seven, empty.batch.id), undefined)
+      assert.strictEqual(seven.paused_batches.length, 7)
+      assert.strictEqual(seven.paused_truncated, false)
+      assert.strictEqual(seven.paused_batches[0].batch_id, open.batch.id)
       assert.deepEqual(
         seven.paused_batches.find((batch) => batch.batch_id === empty.batch.id),
         { batch_id: empty.batch.id, title: 'Synthetic manual processing' },
@@ -332,28 +331,28 @@ describe('header-stage-counts', () => {
 
       for (let index = 0; index < 14; index += 1) {
         const created = await fixture.http('/batches', { title: `Paused ${index}`, note: '' })
-        assert.equal(created.status, 201)
+        assert.strictEqual(created.status, 201)
         await pause((created.value as CaptureSnapshotDto).id)
       }
       const many = await headerWork(fixture.api.pool, headerConfig(fixture), open.batch.id)
       validate('HeaderWork', many)
-      assert.equal(many.paused_batches.length, 20)
-      assert.equal(many.paused_truncated, true)
-      assert.equal(many.paused_batches[0].batch_id, open.batch.id)
+      assert.strictEqual(many.paused_batches.length, 20)
+      assert.strictEqual(many.paused_truncated, true)
+      assert.strictEqual(many.paused_batches[0].batch_id, open.batch.id)
 
       // An archived batch runs nothing, so it is not offered for Resume.
       const archived = await fixture.http(`/batches/${empty.batch.id}/edits`, {
         expected_revision: empty.batch.revision,
         change: { kind: 'batch', archived: true },
       })
-      assert.equal(archived.status, 200, JSON.stringify(archived.value))
+      assert.strictEqual(archived.status, 200, JSON.stringify(archived.value))
       const after = await headerWork(fixture.api.pool, headerConfig(fixture))
-      assert.equal(after.paused_truncated, false)
-      assert.equal(
+      assert.strictEqual(after.paused_truncated, false)
+      assert.strictEqual(
         after.paused_batches.some((batch) => batch.batch_id === empty.batch.id),
         false,
       )
-      assert.equal(
+      assert.strictEqual(
         (await headerWork(fixture.api.pool, { ...headerConfig(fixture), actorId: randomUUID() }))
           .paused_batches.length,
         0,

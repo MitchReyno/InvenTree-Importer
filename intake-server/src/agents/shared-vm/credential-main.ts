@@ -6,7 +6,7 @@ import { STATUS_SOCKET } from './provider-status.ts'
 import { COMMAND_SOCKET } from './credentials/credential-command.ts'
 import { CATALOG_SOCKET } from './model-catalog.ts'
 import { keeperRetireClient } from './keeper-retire.ts'
-import { rawOutputEvents } from '#/agents/raw-output-events.ts'
+import { rawOutputEvents } from '#/agents/raw-output/events.ts'
 import { runEntrypoint } from '#/events/entrypoint.ts'
 
 async function main() {

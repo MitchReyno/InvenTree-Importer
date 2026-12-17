@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { describe, test } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, describe, test } from 'vitest'
 import { loggedErrorLine } from '#test/support/logs.ts'
 import { parseDevState } from './state.ts'
 
@@ -17,12 +16,12 @@ describe('state', () => {
       channelSecret: CHANNEL_SECRET,
     })
     // An incomplete state is refused, but its credentials were registered when it was parsed.
-    await assert.rejects(parseDevState('/nonexistent', text))
+    await expect(parseDevState('/nonexistent', text)).rejects.toThrow()
 
     const line = loggedErrorLine(
       new Error(`worker refused ${STATE_PASSWORD} with ${CHANNEL_SECRET}`),
     )
-    assert.equal(line.includes(STATE_PASSWORD), false, line)
-    assert.equal(line.includes(CHANNEL_SECRET), false, line)
+    assert.strictEqual(line.includes(STATE_PASSWORD), false, line)
+    assert.strictEqual(line.includes(CHANNEL_SECRET), false, line)
   })
 })

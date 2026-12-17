@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
+import { assert, test, describe } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
-import assert from 'node:assert/strict'
 import { connect } from 'node:net'
 import { once } from 'node:events'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
@@ -42,16 +41,16 @@ describe('web-logging', () => {
     })
     testCleanup(t).after(() => server.app.close())
     const response = await server.send({ path: '/api/v1/test/broken' })
-    assert.equal(response.status, 500)
+    assert.strictEqual(response.status, 500)
     const id = response.json().correlation_id
     await until(() => server.log.records.some((record) => record.event === 'request_completed'))
     const failed = server.log.records.filter((record) => record.event === 'request_failed')
-    assert.equal(failed.length, 1)
-    assert.equal(failed[0]!.request_id, id)
-    assert.equal(failed[0]!.route, '/api/v1/test/broken')
+    assert.strictEqual(failed.length, 1)
+    assert.strictEqual(failed[0]!.request_id, id)
+    assert.strictEqual(failed[0]!.route, '/api/v1/test/broken')
     const error = failed[0]!.error as ErrorRecord
-    assert.equal(error.code, 'unexpected_error')
-    assert.equal(error.cause!.code, '23505')
+    assert.strictEqual(error.code, 'unexpected_error')
+    assert.strictEqual(error.cause!.code, '23505')
     const completed = server.log.records.filter((record) => record.request_id === id)
     assert.deepEqual(
       completed.map((record) => [record.event, record.status]),
@@ -77,15 +76,15 @@ describe('web-logging', () => {
       headers: server.commandHeaders,
       body: JSON.stringify({ padding: 'x'.repeat(70_000) }),
     })
-    assert.equal(response.status, 200)
+    assert.strictEqual(response.status, 200)
     await until(() => server.log.records.some((record) => record.event === 'request_completed'))
     const below = server.log.records.filter((record) => record.event === 'below_route')
-    assert.equal(below.length, 1)
+    assert.strictEqual(below.length, 1)
     const completed = server.log.records.find(
       (record) => record.event === 'request_completed' && record.method === 'POST',
     )
-    assert.equal(typeof below[0]!.request_id, 'string')
-    assert.equal(below[0]!.request_id, completed!.request_id)
+    assert.strictEqual(typeof below[0]!.request_id, 'string')
+    assert.strictEqual(below[0]!.request_id, completed!.request_id)
   })
 
   test('a 409 refusal writes only its request_completed', async (t) => {
@@ -95,7 +94,7 @@ describe('web-logging', () => {
     testCleanup(t).after(() => server.app.close())
     const before = server.log.records.length
     const response = await server.send({ path: '/api/v1/test/conflict' })
-    assert.equal(response.status, 409)
+    assert.strictEqual(response.status, 409)
     await until(() => server.log.records.length > before)
     assert.deepEqual(
       server.log.records.slice(before).map((record) => [record.event, record.status]),
@@ -111,11 +110,11 @@ describe('web-logging', () => {
     await server.send({ path: '/api/v1/bootstrap', headers: { 'x-request-id': 'client-chosen' } })
     await until(() => server.log.records.length >= before + 2)
     const ids = server.log.records.slice(before).map((record) => record.request_id as string)
-    assert.equal(ids.length, 2)
+    assert.strictEqual(ids.length, 2)
     for (const id of ids) {
       assert.match(id, UUID)
     }
-    assert.notEqual(ids[0], ids[1])
+    assert.notStrictEqual(ids[0], ids[1])
   })
 
   test('health requests log at debug, and records carry the route pattern, not the path', async (t) => {
@@ -130,8 +129,8 @@ describe('web-logging', () => {
     const [health, item] = server.log.records.slice(before)
     assert.deepEqual([health!.level, health!.route], ['debug', '/api/v1/health'])
     assert.deepEqual([item!.level, item!.route], ['info', '/api/v1/test/items/:id'])
-    assert.equal(JSON.stringify(server.log.records).includes('secret-path-id'), false)
-    assert.equal(JSON.stringify(server.log.records).includes('hidden'), false)
+    assert.strictEqual(JSON.stringify(server.log.records).includes('secret-path-id'), false)
+    assert.strictEqual(JSON.stringify(server.log.records).includes('hidden'), false)
   })
 
   test('Fastify writes one listen record without an address, a client error at debug and no record for a bad body', async (t) => {
@@ -145,7 +144,7 @@ describe('web-logging', () => {
       listening.map((record) => [record.level, record.message]),
       [['info', 'listening']],
     )
-    assert.equal(JSON.stringify(listening).includes('127.0.0.1'), false)
+    assert.strictEqual(JSON.stringify(listening).includes('127.0.0.1'), false)
 
     const before = server.log.records.length
     const socket = connect(server.port, '127.0.0.1')
@@ -169,7 +168,7 @@ describe('web-logging', () => {
       headers: server.commandHeaders,
       body: '{"unterminated',
     })
-    assert.equal(response.status, 400)
+    assert.strictEqual(response.status, 400)
     await until(() => server.log.records.length > afterClientError)
     assert.deepEqual(
       server.log.records.slice(afterClientError).map((record) => [record.event, record.status]),
@@ -202,12 +201,15 @@ describe('web-logging', () => {
       }),
     )
     const [code] = (await once(socket, 'close')) as [number]
-    assert.equal(code, 1012)
+    assert.strictEqual(code, 1012)
     await until(() => server.log.records.some((record) => record.event === 'live_socket_closed'))
     const closed = server.log.records.find((record) => record.event === 'live_socket_closed')!
-    assert.equal(closed.level, 'warn')
-    assert.equal(closed.reason, 'projection_unavailable')
-    assert.equal((closed.error as ErrorRecord).cause!.message, 'projection database unreachable')
+    assert.strictEqual(closed.level, 'warn')
+    assert.strictEqual(closed.reason, 'projection_unavailable')
+    assert.strictEqual(
+      (closed.error as ErrorRecord).cause!.message,
+      'projection database unreachable',
+    )
     const live = server.log.records.filter(
       (record) => record.event === 'request_completed' && record.route === '/api/v1/live',
     )
@@ -266,16 +268,16 @@ describe('web-logging', () => {
       ['target_health_scope_failed'],
     )
     const warning = scopeEvents()[0]!
-    assert.equal(warning.level, 'warn')
-    assert.equal(JSON.stringify(warning.error).includes('connection refused'), true)
-    assert.equal(JSON.stringify(warning.error).includes('ECONNREFUSED'), true)
+    assert.strictEqual(warning.level, 'warn')
+    assert.strictEqual(JSON.stringify(warning.error).includes('connection refused'), true)
+    assert.strictEqual(JSON.stringify(warning.error).includes('ECONNREFUSED'), true)
     report('reachable', 5)
     report('reachable', 5)
     assert.deepEqual(
       scopeEvents().map((record) => record.event),
       ['target_health_scope_failed', 'target_health_scope_recovered'],
     )
-    assert.equal(log.records.filter((record) => record.event === 'target_health').length, 4)
+    assert.strictEqual(log.records.filter((record) => record.event === 'target_health').length, 4)
   })
 
   /** A request-ID's `request_failed` error, once its terminal record is in. */
@@ -288,7 +290,7 @@ describe('web-logging', () => {
     const failed = server.log.records.filter(
       (record) => record.request_id === id && record.event === 'request_failed',
     )
-    assert.equal(failed.length, 1)
+    assert.strictEqual(failed.length, 1)
     return failed[0]!.error as ErrorRecord
   }
 
@@ -301,12 +303,12 @@ describe('web-logging', () => {
     })
     testCleanup(t).after(() => server.app.close())
     const response = await server.send({ path: `/api/v1/batches/${batch}/attention` })
-    assert.equal(response.status, 500)
-    assert.equal(response.json().code, 'internal_error')
+    assert.strictEqual(response.status, 500)
+    assert.strictEqual(response.json().code, 'internal_error')
     const error = await failedError(server, response.json().correlation_id as string)
-    assert.equal(error.code, 'attention_read_failed')
+    assert.strictEqual(error.code, 'attention_read_failed')
     assert.deepEqual(error.context, { batch_id: batch })
-    assert.equal(error.cause!.code, '23505')
+    assert.strictEqual(error.cause!.code, '23505')
   })
 
   test("a database failure in Operator Review's routes leads with its own error and the batch id", async (t) => {
@@ -320,9 +322,9 @@ describe('web-logging', () => {
     })
     testCleanup(t).after(() => server.app.close())
     const response = await server.send({ path: `/api/v1/batches/${batch}/operator-review` })
-    assert.equal(response.status, 500, response.text)
+    assert.strictEqual(response.status, 500, response.text)
     const error = await failedError(server, response.json().correlation_id as string)
-    assert.equal(error.code, 'operator_review_failed')
+    assert.strictEqual(error.code, 'operator_review_failed')
     assert.deepEqual(error.context, { batch_id: batch })
     assert.match(JSON.stringify(error.cause), /ECONNREFUSED/)
   })
@@ -336,8 +338,8 @@ describe('web-logging', () => {
     testCleanup(t).after(() => server.app.close())
     const asset = await server.send({ path: '/app.js' })
     const missing = await server.send({ path: '/api/v1/no-such-endpoint?secret=never-logged' })
-    assert.equal(asset.status, 200)
-    assert.equal(missing.status, 404)
+    assert.strictEqual(asset.status, 200)
+    assert.strictEqual(missing.status, 404)
     await until(
       () => server.log.records.filter((record) => record.event === 'request_completed').length >= 3,
     )
@@ -349,7 +351,7 @@ describe('web-logging', () => {
       ['/*', 200, 'debug'],
       [null, 404, 'info'],
     ])
-    assert.equal(JSON.stringify(server.log.records).includes('never-logged'), false)
-    assert.equal(JSON.stringify(server.log.records).includes('no-such-endpoint'), false)
+    assert.strictEqual(JSON.stringify(server.log.records).includes('never-logged'), false)
+    assert.strictEqual(JSON.stringify(server.log.records).includes('no-such-endpoint'), false)
   })
 })

@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, type TestContext, describe } from 'vitest'
+import { assert, expect, test, type TestContext, describe } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
-import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -165,7 +164,7 @@ describe('vm-agent-drain', () => {
      WHERE j.batch_id=$1 AND j.subject_id IS NULL AND j.stage='examine'`,
       [batchId],
     )
-    assert.equal(rows.rowCount, 1)
+    assert.strictEqual(rows.rowCount, 1)
     return rows.rows[0]
   }
 
@@ -192,7 +191,7 @@ describe('vm-agent-drain', () => {
       await quietTurn(provider, context)
       await chat(fixture, queued.job, text)
     }
-    assert.equal(await turn(queued.attempt, midTurn), 'queued')
+    assert.strictEqual(await turn(queued.attempt, midTurn), 'queued')
   }
 
   /** Calls one session tool as the turn's CLI would, through the real tool server. */
@@ -268,8 +267,8 @@ describe('vm-agent-drain', () => {
       const [row] = await fenceRow(fixture)
       await fence(fixture, second)
       assert.deepEqual(await fenceRow(fixture), [row])
-      assert.equal(row.set_by, first)
-      assert.equal(row.completed_at, null)
+      assert.strictEqual(row.set_by, first)
+      assert.strictEqual(row.completed_at, null)
     }
   })
 
@@ -292,35 +291,33 @@ describe('vm-agent-drain', () => {
     await fence(fixture)
     const before = await vm3Attempts(fixture)
 
-    await assert.rejects(
+    await expect(
       startProcessing(fixture.api.pool, fixture.config, capture.batch.id, randomUUID(), {
         schema_version: 'bench-intake-processing/1',
         expected_capture_revision: capture.batch.revision,
         subject_ids: [capture.packetB.id],
         stages: ['research'],
       }),
-      { code: 'vm_agent_draining', statusCode: 409 },
-    )
-    await assert.rejects(
+    ).rejects.toMatchObject({ code: 'vm_agent_draining', statusCode: 409 })
+    await expect(
       replaceSession(fixture.api.pool, fixture.config, capture.batch.id, interrupted.job, 'r', {
         expected_capture_revision: capture.batch.revision,
         expected_revision: '1',
         attempt_id: interrupted.attempt,
       }),
-      { code: 'vm_agent_draining', statusCode: 409 },
-    )
+    ).rejects.toMatchObject({ code: 'vm_agent_draining', statusCode: 409 })
     const swept = await triggerExamine(fixture.writer.pool, fixture.config, {
       quietMs: 0,
     })
     assert.deepEqual(swept.created, [])
-    assert.equal(await vm3Attempts(fixture), before)
+    assert.strictEqual(await vm3Attempts(fixture), before)
     // The replaced attempt was not superseded: the refusal came before any write.
-    assert.equal((await session(fixture, interrupted.attempt)).session_state, 'interrupted')
+    assert.strictEqual((await session(fixture, interrupted.attempt)).session_state, 'interrupted')
     const leads = await fixture.db.pool.query(
       "SELECT 1 FROM processing_job WHERE batch_id=$1 AND stage='examine'",
       [other.batch.id],
     )
-    assert.equal(leads.rowCount, 0)
+    assert.strictEqual(leads.rowCount, 0)
   })
 
   test('with the setting off and no fence ever set, Start, replacement and the trigger work as today', async (t) => {
@@ -351,7 +348,7 @@ describe('vm-agent-drain', () => {
         stages: ['research'],
       },
     )) as { attempt_ids: string[] }
-    assert.equal(started.attempt_ids.length, 1)
+    assert.strictEqual(started.attempt_ids.length, 1)
     const replaced = (await replaceSession(
       fixture.api.pool,
       fixture.config,
@@ -364,13 +361,13 @@ describe('vm-agent-drain', () => {
         attempt_id: interrupted.attempt,
       },
     )) as { attempt_id: string }
-    assert.notEqual(replaced.attempt_id, interrupted.attempt)
+    assert.notStrictEqual(replaced.attempt_id, interrupted.attempt)
     const swept = await triggerExamine(fixture.writer.pool, fixture.config, {
       quietMs: 0,
     })
-    assert.equal(swept.created.length, 1)
+    assert.strictEqual(swept.created.length, 1)
     // The interrupted attempt, Start's, the replacement and the new lead.
-    assert.equal(await vm3Attempts(fixture), 4)
+    assert.strictEqual(await vm3Attempts(fixture), 4)
     assert.deepEqual(await fenceRow(fixture), [])
   })
 
@@ -398,7 +395,7 @@ describe('vm-agent-drain', () => {
         `fenced=${fenced}`,
       )
       // The lead was queued before the fence, so it ran: the drain finishes its work.
-      assert.equal((await session(fixture, leadAttempt)).session_state, 'finished')
+      assert.strictEqual((await session(fixture, leadAttempt)).session_state, 'finished')
     }
   })
 
@@ -409,12 +406,12 @@ describe('vm-agent-drain', () => {
       state: 'queued',
       profile: VM3_PROFILE,
     })
-    assert.equal(await turn(done.attempt, quietTurn), 'finished')
+    assert.strictEqual(await turn(done.attempt, quietTurn), 'finished')
     await fence(fixture)
     await chat(fixture, done.job)
     assert.deepEqual(await sweep(fixture), [])
-    assert.equal((await session(fixture, done.attempt)).session_state, 'finished')
-    assert.equal(await pending(fixture, done.job), 1)
+    assert.strictEqual((await session(fixture, done.attempt)).session_state, 'finished')
+    assert.strictEqual(await pending(fixture, done.job), 1)
   })
 
   test('without the fence, chat to a finished /3 session queues its resume as today', async (t) => {
@@ -424,10 +421,10 @@ describe('vm-agent-drain', () => {
       state: 'queued',
       profile: VM3_PROFILE,
     })
-    assert.equal(await turn(done.attempt, quietTurn), 'finished')
+    assert.strictEqual(await turn(done.attempt, quietTurn), 'finished')
     await chat(fixture, done.job)
     assert.deepEqual(await sweep(fixture), [done.attempt])
-    assert.equal((await session(fixture, done.attempt)).session_state, 'queued')
+    assert.strictEqual((await session(fixture, done.attempt)).session_state, 'queued')
   })
 
   test('a retained queued /3 attempt drains: its turn runs and settles finished with items left pending', async (t) => {
@@ -455,7 +452,7 @@ describe('vm-agent-drain', () => {
     ).rows[0].job_id
     await fence(fixture)
     const scheduled = scheduler()
-    assert.equal(
+    assert.strictEqual(
       await dispatchProcessingCommands(fixture.runner.pool, scheduled.client(), fixture.config),
       1,
     )
@@ -465,7 +462,7 @@ describe('vm-agent-drain', () => {
       await chat(fixture, job)
     }
     const [workflow] = scheduled.enqueued()
-    assert.equal(await scheduled.run(workflow, deps(midTurn)), 'finished')
+    assert.strictEqual(await scheduled.run(workflow, deps(midTurn)), 'finished')
     assert.deepEqual(await session(fixture, attempt), {
       session_state: 'finished',
       turn_count: '1',
@@ -473,7 +470,7 @@ describe('vm-agent-drain', () => {
       parked: null,
       slot: false,
     })
-    assert.equal(await pending(fixture, job), 1)
+    assert.strictEqual(await pending(fixture, job), 1)
     assert.deepEqual(await sweep(fixture), [])
   })
 
@@ -550,15 +547,15 @@ describe('vm-agent-drain', () => {
     const during = () =>
       chat(fixture, queued.job, 'Sent while the turn runs.').then(() => undefined)
     const driver = readsInbox(seen, () => lastSeq(fixture, queued.job), during)
-    assert.equal(await turn(queued.attempt, driver), 'finished')
-    assert.equal(promptedInbox(seen.prompt), 0)
+    assert.strictEqual(await turn(queued.attempt, driver), 'finished')
+    assert.strictEqual(promptedInbox(seen.prompt), 0)
     assert.deepEqual(seen.live, [])
     assert.deepEqual(seen.reads, [
       { items: 0, pending: 0 },
       { items: 0, pending: 0 },
     ])
-    assert.equal(await ackedSeq(fixture, queued.job), '0')
-    assert.equal(await pending(fixture, queued.job), 3)
+    assert.strictEqual(await ackedSeq(fixture, queued.job), '0')
+    assert.strictEqual(await pending(fixture, queued.job), 3)
   })
 
   test('a /3 turn claimed before the fence keeps its inbox when the fence is set mid-turn', async (t) => {
@@ -575,17 +572,17 @@ describe('vm-agent-drain', () => {
       await chat(fixture, queued.job, 'Sent after the fence.')
     }
     const driver = readsInbox(seen, () => lastSeq(fixture, queued.job), during)
-    assert.equal(await turn(queued.attempt, driver), 'finished')
-    assert.equal((await fenceRow(fixture)).length, 1)
-    assert.equal(promptedInbox(seen.prompt), 1)
-    assert.equal(seen.live.length, 1)
+    assert.strictEqual(await turn(queued.attempt, driver), 'finished')
+    assert.strictEqual((await fenceRow(fixture)).length, 1)
+    assert.strictEqual(promptedInbox(seen.prompt), 1)
+    assert.strictEqual(seen.live.length, 1)
     // Read from the start, both are still pending; the second read acknowledges them.
     assert.deepEqual(seen.reads, [
       { items: 2, pending: 2 },
       { items: 0, pending: 0 },
     ])
-    assert.equal(await ackedSeq(fixture, queued.job), await lastSeq(fixture, queued.job))
-    assert.equal(await pending(fixture, queued.job), 0)
+    assert.strictEqual(await ackedSeq(fixture, queued.job), await lastSeq(fixture, queued.job))
+    assert.strictEqual(await pending(fixture, queued.job), 0)
   })
 
   test('a fresh /3 turn claimed under the fence counts no pending item in its opening; unfenced, it counts them', async (t) => {
@@ -608,11 +605,11 @@ describe('vm-agent-drain', () => {
       }
       await turn(queued.attempt, firstTurn)
       // The fresh form: the JSON opening, not the resumed sentence.
-      assert.equal(
+      assert.strictEqual(
         typeof (JSON.parse(opening) as { pending_inbox: unknown }).pending_inbox,
         'number',
       )
-      assert.equal(promptedInbox(opening), fencedFirst ? 0 : 2)
+      assert.strictEqual(promptedInbox(opening), fencedFirst ? 0 : 2)
     }
   })
 
@@ -627,12 +624,12 @@ describe('vm-agent-drain', () => {
     const asks: SessionDriver = async (provider, context) => {
       await quietTurn(provider, context)
       const asked = await callTool(provider, 'ask', syntheticQuestion(capture.packetA.id))
-      assert.notEqual(asked.isError, true)
+      assert.notStrictEqual(asked.isError, true)
       await chat(fixture, queued.job)
     }
-    assert.equal(await turn(queued.attempt, asks), 'waiting_input')
-    assert.equal((await session(fixture, queued.attempt)).parked, null)
-    assert.equal(await pending(fixture, queued.job), 1)
+    assert.strictEqual(await turn(queued.attempt, asks), 'waiting_input')
+    assert.strictEqual((await session(fixture, queued.attempt)).parked, null)
+    assert.strictEqual(await pending(fixture, queued.job), 1)
   })
 
   test('without the fence a turn with unread items goes back to the queue as today', async (t) => {
@@ -646,8 +643,8 @@ describe('vm-agent-drain', () => {
       await quietTurn(provider, context)
       await chat(fixture, queued.job)
     }
-    assert.equal(await turn(queued.attempt, midTurn), 'queued')
-    assert.equal((await session(fixture, queued.attempt)).parked, null)
+    assert.strictEqual(await turn(queued.attempt, midTurn), 'queued')
+    assert.strictEqual((await session(fixture, queued.attempt)).parked, null)
   })
 
   test('under the fence an unstarted turn and an admission timeout are parked, not requeued', async (t) => {
@@ -671,7 +668,7 @@ describe('vm-agent-drain', () => {
       throw guestAdmissionTimeout()
     }
 
-    assert.equal(await turn(unstarted.attempt, sendsNothing), 'queued')
+    assert.strictEqual(await turn(unstarted.attempt, sendsNothing), 'queued')
     assert.deepEqual(await session(fixture, unstarted.attempt), {
       session_state: 'queued',
       turn_count: '0',
@@ -679,7 +676,7 @@ describe('vm-agent-drain', () => {
       parked: 'unstarted',
       slot: false,
     })
-    assert.equal(await turn(timedOut.attempt, timesOut), 'queued')
+    assert.strictEqual(await turn(timedOut.attempt, timesOut), 'queued')
     assert.deepEqual(await session(fixture, timedOut.attempt), {
       session_state: 'queued',
       turn_count: '1',
@@ -692,9 +689,9 @@ describe('vm-agent-drain', () => {
     const mustNotRun: SessionDriver = async () => {
       ran = true
     }
-    assert.equal(await turn(unstarted.attempt, mustNotRun), 'queued')
-    assert.equal(await turn(timedOut.attempt, mustNotRun), 'queued')
-    assert.equal(ran, false)
+    assert.strictEqual(await turn(unstarted.attempt, mustNotRun), 'queued')
+    assert.strictEqual(await turn(timedOut.attempt, mustNotRun), 'queued')
+    assert.strictEqual(ran, false)
     const work = await retainedVmWork(fixture.db.pool, fixture.config.actorId)
     assert.deepEqual(work, { running: 0, queued: 0, heldSlots: 0, heldLanes: 0 })
   })
@@ -717,15 +714,15 @@ describe('vm-agent-drain', () => {
     const mustNotRun: SessionDriver = async () => {
       ran = true
     }
-    assert.equal(await turn(paused.attempt, mustNotRun), 'queued')
-    assert.equal((await session(fixture, paused.attempt)).parked, 'paused')
+    assert.strictEqual(await turn(paused.attempt, mustNotRun), 'queued')
+    assert.strictEqual((await session(fixture, paused.attempt)).parked, 'paused')
     await setBatchPause(fixture.api.pool, fixture.config, capture.batch.id, false)
-    assert.equal(await turn(paused.attempt, mustNotRun), 'queued')
-    assert.equal((await session(fixture, paused.attempt)).parked, 'paused')
+    assert.strictEqual(await turn(paused.attempt, mustNotRun), 'queued')
+    assert.strictEqual((await session(fixture, paused.attempt)).parked, 'paused')
     // Its Research and Images have no current results, so the Inventory gate is shut.
-    assert.equal(await turn(inventory.attempt, mustNotRun), 'queued')
-    assert.equal((await session(fixture, inventory.attempt)).parked, 'inventory_gate')
-    assert.equal(ran, false)
+    assert.strictEqual(await turn(inventory.attempt, mustNotRun), 'queued')
+    assert.strictEqual((await session(fixture, inventory.attempt)).parked, 'inventory_gate')
+    assert.strictEqual(ran, false)
   })
 
   test('without the fence a paused batch’s attempt stays queued and unparked, as today', async (t) => {
@@ -736,8 +733,8 @@ describe('vm-agent-drain', () => {
       profile: VM3_PROFILE,
     })
     await setBatchPause(fixture.api.pool, fixture.config, capture.batch.id, true)
-    assert.equal(await turn(paused.attempt, quietTurn), 'queued')
-    assert.equal((await session(fixture, paused.attempt)).parked, null)
+    assert.strictEqual(await turn(paused.attempt, quietTurn), 'queued')
+    assert.strictEqual((await session(fixture, paused.attempt)).parked, null)
     assert.deepEqual(await parkStrandedAttempts(fixture.runner.pool, fixture.config), [])
   })
 
@@ -768,7 +765,7 @@ describe('vm-agent-drain', () => {
     const stranded = await start(pausedBatch)
     const archived = await start(archivedBatch)
     // Before the drain: each command workflow runs its claim, which leaves the attempt queued.
-    assert.equal(
+    assert.strictEqual(
       await dispatchProcessingCommands(fixture.runner.pool, scheduler, fixture.config),
       2,
     )
@@ -777,8 +774,8 @@ describe('vm-agent-drain', () => {
       ran = true
     }
     for (const workflow of scheduled.enqueued()) {
-      assert.equal(await scheduled.run(workflow, deps(mustNotRun)), 'queued')
-      assert.equal(workflow.status, 'SUCCESS')
+      assert.strictEqual(await scheduled.run(workflow, deps(mustNotRun)), 'queued')
+      assert.strictEqual(workflow.status, 'SUCCESS')
     }
     for (const attemptId of [stranded, archived]) {
       assert.deepEqual(await session(fixture, attemptId), {
@@ -796,27 +793,29 @@ describe('vm-agent-drain', () => {
       expected_revision: current.revision,
       change: { kind: 'batch', archived: true },
     })
-    assert.equal(archiving.status, 200)
+    assert.strictEqual(archiving.status, 200)
 
     // The drain starts. The sweep wakes neither, so only the pass can let the drain finish.
     await enterDrain(fixture.runner.pool, fixture.config.actorId, 'worker')
-    assert.equal(await wakePendingSessions(fixture.runner.pool, fixture.config, scheduler), 0)
+    assert.strictEqual(await wakePendingSessions(fixture.runner.pool, fixture.config, scheduler), 0)
     assert.deepEqual(scheduled.enqueued(), [])
-    await assert.rejects(requireDrainComplete(fixture.db.pool, fixture.config.actorId), {
+    await expect(
+      requireDrainComplete(fixture.db.pool, fixture.config.actorId),
+    ).rejects.toMatchObject({
       message: 'vm_agent_drain_incomplete',
     })
     const parked = await parkStrandedAttempts(fixture.runner.pool, fixture.config)
     assert.deepEqual(parked.sort(), [stranded, archived].sort())
-    assert.equal((await session(fixture, stranded)).parked, 'paused')
-    assert.equal((await session(fixture, archived)).parked, 'archived')
+    assert.strictEqual((await session(fixture, stranded)).parked, 'paused')
+    assert.strictEqual((await session(fixture, archived)).parked, 'archived')
     // Run again, it changes nothing.
     assert.deepEqual(await parkStrandedAttempts(fixture.runner.pool, fixture.config), [])
     await requireDrainComplete(fixture.db.pool, fixture.config.actorId)
     const pause = await fixture.db.pool.query('SELECT 1 FROM agent_batch_pause WHERE batch_id=$1', [
       pausedBatch.batch.id,
     ])
-    assert.equal(pause.rowCount, 1)
-    assert.equal(ran, false)
+    assert.strictEqual(pause.rowCount, 1)
+    assert.strictEqual(ran, false)
   })
 
   test('during the drain, queued work of a profile this worker can’t run holds no place in the slot order or the wake scan', async (t) => {
@@ -845,16 +844,16 @@ describe('vm-agent-drain', () => {
     ])
     await enterDrain(fixture.runner.pool, fixture.config.actorId, 'worker')
     const scheduled = scheduler()
-    assert.equal(
+    assert.strictEqual(
       await wakePendingSessions(fixture.runner.pool, fixture.config, scheduled.client()),
       1,
     )
     const [resume] = scheduled.enqueued()
-    assert.equal(ScriptedScheduler.attemptOf(resume), retained.attempt)
+    assert.strictEqual(ScriptedScheduler.attemptOf(resume), retained.attempt)
     // The worker's one slot goes to the `/3` turn; the `/1` lead stays queued for a `/1` worker.
-    assert.equal(await scheduled.run(resume, deps(quietTurn)), 'finished')
-    assert.equal((await session(fixture, retained.attempt)).session_state, 'finished')
-    assert.equal((await session(fixture, lead.attempt)).session_state, 'queued')
+    assert.strictEqual(await scheduled.run(resume, deps(quietTurn)), 'finished')
+    assert.strictEqual((await session(fixture, retained.attempt)).session_state, 'finished')
+    assert.strictEqual((await session(fixture, lead.attempt)).session_state, 'queued')
     // The completion check counts `/3` work only, so the `/1` lead doesn't hold the drain.
     await requireDrainComplete(fixture.db.pool, fixture.config.actorId)
   })
@@ -885,7 +884,7 @@ describe('vm-agent-drain', () => {
     // ends with the lead still queued; then Resume.
     const capture = await fixture.seedCapture()
     await seedPhoto(fixture, capture.batch.id, { width: 768, height: 512 }, 'Tape front')
-    assert.equal(
+    assert.strictEqual(
       (
         await triggerExamine(fixture.writer.pool, fixture.config, {
           quietMs: 0,
@@ -897,25 +896,28 @@ describe('vm-agent-drain', () => {
     await setBatchPause(fixture.api.pool, fixture.config, capture.batch.id, true)
     const scheduled = scheduler()
     const client = scheduled.client()
-    assert.equal(await dispatchProcessingCommands(fixture.runner.pool, client, fixture.config), 1)
+    assert.strictEqual(
+      await dispatchProcessingCommands(fixture.runner.pool, client, fixture.config),
+      1,
+    )
     const [command] = scheduled.enqueued()
-    assert.equal(await scheduled.run(command, deps(quietTurn)), 'queued')
-    assert.equal(command.status, 'SUCCESS')
+    assert.strictEqual(await scheduled.run(command, deps(quietTurn)), 'queued')
+    assert.strictEqual(command.status, 'SUCCESS')
     await setBatchPause(fixture.api.pool, fixture.config, capture.batch.id, false)
 
     await enterDrain(fixture.runner.pool, fixture.config.actorId, 'worker')
     // Every lot claim waits for the lead, so the scan must reach it.
     await wakePendingSessions(fixture.runner.pool, fixture.config, client)
     const woken = scheduled.enqueued().map((workflow) => ScriptedScheduler.attemptOf(workflow))
-    assert.equal(woken[0], lead.attempt)
+    assert.strictEqual(woken[0], lead.attempt)
     // The lead takes the one slot, then the lots run in the order the sweeps wake them.
     for (let round = 0; round < 3; round++) {
       for (const workflow of scheduled.enqueued()) {
-        assert.equal(await scheduled.run(workflow, deps(quietTurn)), 'finished')
+        assert.strictEqual(await scheduled.run(workflow, deps(quietTurn)), 'finished')
       }
       await wakePendingSessions(fixture.runner.pool, fixture.config, client)
     }
-    assert.equal((await session(fixture, lead.attempt)).session_state, 'finished')
+    assert.strictEqual((await session(fixture, lead.attempt)).session_state, 'finished')
     await requireDrainComplete(fixture.db.pool, fixture.config.actorId)
   })
 
@@ -927,20 +929,20 @@ describe('vm-agent-drain', () => {
       triggerExamine(fixture.writer.pool, fixture.config, {
         quietMs: 0,
       })
-    assert.equal((await trigger()).created.length, 1)
+    assert.strictEqual((await trigger()).created.length, 1)
     const lead = await leadOf(fixture, capture.batch.id)
     const scheduled = scheduler()
     const client = scheduled.client()
     await dispatchProcessingCommands(fixture.runner.pool, client, fixture.config)
-    assert.equal(await scheduled.run(scheduled.enqueued()[0], deps(quietTurn)), 'finished')
+    assert.strictEqual(await scheduled.run(scheduled.enqueued()[0], deps(quietTurn)), 'finished')
     assert.deepEqual(await fenceRow(fixture), [])
     const actor = fixture.config.actorId
     await admitSwitchedChild(fixture.api.pool, actor, 'api')
     await chat(fixture, lead.job)
     await seedPhoto(fixture, capture.batch.id, { width: 768, height: 512 }, 'Back')
-    assert.equal((await trigger()).notified.length, 1)
-    assert.equal(await wakePendingSessions(fixture.runner.pool, fixture.config, client), 0)
-    assert.equal(await pending(fixture, lead.job), 2)
+    assert.strictEqual((await trigger()).notified.length, 1)
+    assert.strictEqual(await wakePendingSessions(fixture.runner.pool, fixture.config, client), 0)
+    assert.strictEqual(await pending(fixture, lead.job), 2)
     await admitSwitchedChild(fixture.runner.pool, actor, 'worker')
     await admitSwitchedChild(fixture.runner.pool, actor, 'worker')
     await requireDrainComplete(fixture.db.pool, actor)
@@ -954,23 +956,26 @@ describe('vm-agent-drain', () => {
       triggerExamine(fixture.writer.pool, fixture.config, {
         quietMs: 0,
       })
-    assert.equal((await trigger()).created.length, 1)
+    assert.strictEqual((await trigger()).created.length, 1)
     const lead = await leadOf(fixture, capture.batch.id)
     // The lead's first turn, run by its command workflow, sees chat arrive and settles queued.
     const scheduled = scheduler()
     const client = scheduled.client()
-    assert.equal(await dispatchProcessingCommands(fixture.runner.pool, client, fixture.config), 1)
+    assert.strictEqual(
+      await dispatchProcessingCommands(fixture.runner.pool, client, fixture.config),
+      1,
+    )
     const firstTurn: SessionDriver = async (provider, context) => {
       await quietTurn(provider, context)
       await chat(fixture, lead.job)
     }
-    assert.equal(await scheduled.run(scheduled.enqueued()[0], deps(firstTurn)), 'queued')
+    assert.strictEqual(await scheduled.run(scheduled.enqueued()[0], deps(firstTurn)), 'queued')
 
     await fence(fixture)
     const attempts = await vm3Attempts(fixture)
     await wakePendingSessions(fixture.runner.pool, fixture.config, client)
     const [resume] = scheduled.enqueued()
-    assert.equal(ScriptedScheduler.attemptOf(resume), lead.attempt)
+    assert.strictEqual(ScriptedScheduler.attemptOf(resume), lead.attempt)
     // The operator adds a photo while the lead's turn runs; the trigger notifies the lead.
     let notice: string | undefined
     const midTurn: SessionDriver = async (provider, context) => {
@@ -984,16 +989,16 @@ describe('vm-agent-drain', () => {
       assert.deepEqual(await trigger(), { created: [], notified: [back.version], failed: [] })
       notice = back.version
     }
-    assert.equal(await scheduled.run(resume, deps(midTurn)), 'finished')
+    assert.strictEqual(await scheduled.run(resume, deps(midTurn)), 'finished')
     const item = await fixture.db.pool.query<{ seq: string }>(
       `SELECT seq::text FROM agent_session_inbox
      WHERE session_lineage_id=$1 AND kind='evidence' AND payload->>'version_id'=$2`,
       [lead.job, notice],
     )
-    assert.equal(item.rowCount, 1)
+    assert.strictEqual(item.rowCount, 1)
     assert.ok(BigInt(item.rows[0].seq) > BigInt(await ackedSeq(fixture, lead.job)))
-    assert.equal((await session(fixture, lead.attempt)).session_state, 'finished')
-    assert.equal(await vm3Attempts(fixture), attempts)
+    assert.strictEqual((await session(fixture, lead.attempt)).session_state, 'finished')
+    assert.strictEqual(await vm3Attempts(fixture), attempts)
     assert.deepEqual(await sweep(fixture), [])
     await requireDrainComplete(fixture.db.pool, fixture.config.actorId)
   })
@@ -1035,8 +1040,8 @@ describe('vm-agent-drain', () => {
       await holder.query('ROLLBACK').catch(() => undefined)
       holder.release()
     }
-    assert.equal((await session(fixture, resumed.attempt)).parked, null)
-    assert.equal((await session(fixture, resumed.attempt)).session_state, 'queued')
+    assert.strictEqual((await session(fixture, resumed.attempt)).parked, null)
+    assert.strictEqual((await session(fixture, resumed.attempt)).session_state, 'queued')
   })
 
   /** The sessions waiting on a lock `holderPid` holds. */
@@ -1089,12 +1094,12 @@ describe('vm-agent-drain', () => {
         await new Promise((resolve) => setTimeout(resolve, 50))
       }
       await holder.query('COMMIT')
-      assert.equal(await claimed, 'queued')
+      assert.strictEqual(await claimed, 'queued')
     } finally {
       await holder.query('ROLLBACK').catch(() => undefined)
       holder.release()
     }
-    assert.equal(ran, false)
+    assert.strictEqual(ran, false)
     assert.deepEqual(await session(fixture, duplicate.attempt), {
       session_state: 'queued',
       turn_count: '1',
@@ -1133,10 +1138,10 @@ describe('vm-agent-drain', () => {
         outcome = value
       })
       while (outcome === undefined) {
-        assert.equal(await blockedBy(fixture, holderPid), false, 'the claim waited')
+        assert.strictEqual(await blockedBy(fixture, holderPid), false, 'the claim waited')
         await new Promise((resolve) => setTimeout(resolve, 50))
       }
-      assert.equal(outcome, 'session_not_queued')
+      assert.strictEqual(outcome, 'session_not_queued')
     } finally {
       await holder.query('ROLLBACK').catch(() => undefined)
       holder.release()
@@ -1173,7 +1178,7 @@ describe('vm-agent-drain', () => {
             expected_revision: current.revision,
             change: { kind: 'batch', archived: true },
           })
-          assert.equal(archiving.status, 200)
+          assert.strictEqual(archiving.status, 200)
         }
         // A tool call's transaction on the running session (`requireRunningSession` in
         // `src/agents/tools/handlers.service.ts`) holds its job, attempt and session rows.
@@ -1197,21 +1202,21 @@ describe('vm-agent-drain', () => {
             (error: Error) => (outcome = error.message),
           )
           while (outcome === undefined) {
-            assert.equal(await blockedBy(fixture, holderPid), false, 'the claim waited')
+            assert.strictEqual(await blockedBy(fixture, holderPid), false, 'the claim waited')
             await new Promise((resolve) => setTimeout(resolve, 50))
           }
-          assert.equal(outcome, 'queued')
+          assert.strictEqual(outcome, 'queued')
         } finally {
           await holder.query('ROLLBACK').catch(() => undefined)
           holder.release()
         }
-        assert.equal((await session(fixture, busy.attempt)).session_state, 'running')
+        assert.strictEqual((await session(fixture, busy.attempt)).session_state, 'running')
       } finally {
         // Released even when an assertion fails, so the first turn ends before the fixture.
         finish()
       }
       await first
-      assert.equal((await session(fixture, busy.attempt)).parked, null)
+      assert.strictEqual((await session(fixture, busy.attempt)).parked, null)
     })
   }
 
@@ -1265,14 +1270,14 @@ describe('vm-agent-drain', () => {
         await new Promise((resolve) => setTimeout(resolve, 50))
       }
       await holder.query('COMMIT')
-      assert.equal(await swept, '1')
-      assert.equal(await claimed, 'cancelled')
+      assert.strictEqual(await swept, '1')
+      assert.strictEqual(await claimed, 'cancelled')
     } finally {
       await holder.query('ROLLBACK').catch(() => undefined)
       holder.release()
     }
-    assert.equal(ran, false)
-    assert.equal((await session(fixture, cancelled.attempt)).session_state, 'cancelled')
+    assert.strictEqual(ran, false)
+    assert.strictEqual((await session(fixture, cancelled.attempt)).session_state, 'cancelled')
   })
 
   test('a stale claim that finds its session already running in a paused batch writes no parked mark', async (t) => {
@@ -1315,14 +1320,14 @@ describe('vm-agent-drain', () => {
         fixture.config.actorId,
       ])
       await holder.query('COMMIT')
-      assert.equal(await claimed, 'queued')
+      assert.strictEqual(await claimed, 'queued')
     } finally {
       await holder.query('ROLLBACK').catch(() => undefined)
       holder.release()
     }
-    assert.equal(ran, false)
-    assert.equal((await session(fixture, stale.attempt)).session_state, 'running')
-    assert.equal((await session(fixture, stale.attempt)).parked, null)
+    assert.strictEqual(ran, false)
+    assert.strictEqual((await session(fixture, stale.attempt)).session_state, 'running')
+    assert.strictEqual((await session(fixture, stale.attempt)).parked, null)
   })
 
   test('the drain completes at once with no unfinished /3 session', async (t) => {
@@ -1332,7 +1337,7 @@ describe('vm-agent-drain', () => {
       state: 'queued',
       profile: VM3_PROFILE,
     })
-    assert.equal(await turn(done.attempt, quietTurn), 'finished')
+    assert.strictEqual(await turn(done.attempt, quietTurn), 'finished')
     await fence(fixture)
     await requireDrainComplete(fixture.db.pool, fixture.config.actorId)
   })
@@ -1345,18 +1350,19 @@ describe('vm-agent-drain', () => {
       profile: VM3_PROFILE,
     })
     await fence(fixture)
-    await assert.rejects(
+    await expect(
       turn(cancelled.attempt, cancelledUnreaped(fixture, cancelled.job)),
-      ResearchReapPendingError,
-    )
+    ).rejects.toThrow(ResearchReapPendingError)
     const held = await retainedVmWork(fixture.db.pool, fixture.config.actorId)
-    assert.equal(held.heldSlots, 1)
+    assert.strictEqual(held.heldSlots, 1)
     const otherActor = randomUUID()
     const sameTarget = await retainedVmWork(fixture.db.pool, otherActor, fixture.identity.target)
-    assert.equal(sameTarget.heldSlots, 1)
+    assert.strictEqual(sameTarget.heldSlots, 1)
     const otherTarget = await retainedVmWork(fixture.db.pool, otherActor, randomUUID())
-    assert.equal(otherTarget.heldSlots, 0)
-    await assert.rejects(requireDrainComplete(fixture.db.pool, fixture.config.actorId), {
+    assert.strictEqual(otherTarget.heldSlots, 0)
+    await expect(
+      requireDrainComplete(fixture.db.pool, fixture.config.actorId),
+    ).rejects.toMatchObject({
       message: 'vm_agent_drain_incomplete',
     })
     await reapConfirmed(fixture)
@@ -1377,7 +1383,9 @@ describe('vm-agent-drain', () => {
       profile: VM3_PROFILE,
     })
     // A queued, claimable `/3` attempt, then a held slot, each refuse on their own.
-    await assert.rejects(requireDrainComplete(fixture.db.pool, fixture.config.actorId), {
+    await expect(
+      requireDrainComplete(fixture.db.pool, fixture.config.actorId),
+    ).rejects.toMatchObject({
       message: 'vm_agent_drain_incomplete',
       code: 'vm_agent_drain_incomplete',
       context: {
@@ -1388,7 +1396,7 @@ describe('vm-agent-drain', () => {
         setting: 'INTAKE_VM_AGENT_DRAIN',
       },
     })
-    assert.equal(await turn(queued.attempt, quietTurn), 'finished')
+    assert.strictEqual(await turn(queued.attempt, quietTurn), 'finished')
     // A `/1` turn from a launch with VM tools off, cancelled with its reap unconfirmed: no `/3`
     // work is left, but the actor's slot is still held.
     const vm1 = { ...VM3_PROFILE, id: 'shared-vm-agent/1' as const }
@@ -1401,23 +1409,24 @@ describe('vm-agent-drain', () => {
       config: { ...fixture.config, profileId: vm1.id },
       drivers: { [vm1.id]: cancelledUnreaped(fixture, earlier.job) },
     }
-    await assert.rejects(
+    await expect(
       ownedTask(own, (signal) => runSessionTurn(vm1Worker, earlier.attempt, signal)),
-      ResearchReapPendingError,
-    )
+    ).rejects.toThrow(ResearchReapPendingError)
     assert.deepEqual(await retainedVmWork(fixture.db.pool, fixture.config.actorId), {
       running: 0,
       queued: 0,
       heldSlots: 1,
       heldLanes: 0,
     })
-    await assert.rejects(requireDrainComplete(fixture.db.pool, fixture.config.actorId), {
+    await expect(
+      requireDrainComplete(fixture.db.pool, fixture.config.actorId),
+    ).rejects.toMatchObject({
       message: 'vm_agent_drain_incomplete',
     })
     await reapConfirmed(fixture)
     await requireDrainComplete(fixture.db.pool, fixture.config.actorId)
     // No fence was set, so there is nothing to stamp.
-    assert.equal(await stampDrainCompleted(fixture.db.pool, fixture.config.actorId), false)
+    assert.strictEqual(await stampDrainCompleted(fixture.db.pool, fixture.config.actorId), false)
     assert.deepEqual(await fenceRow(fixture), [])
   })
 
@@ -1429,15 +1438,20 @@ describe('vm-agent-drain', () => {
       profile: VM3_PROFILE,
     })
     await fence(fixture)
-    await assert.rejects(requireDrainComplete(fixture.db.pool, fixture.config.actorId), {
+    await expect(
+      requireDrainComplete(fixture.db.pool, fixture.config.actorId),
+    ).rejects.toMatchObject({
       message: 'vm_agent_drain_incomplete',
     })
-    assert.equal(await turn(queued.attempt, quietTurn), 'finished')
+    assert.strictEqual(await turn(queued.attempt, quietTurn), 'finished')
     await requireDrainComplete(fixture.db.pool, fixture.config.actorId)
-    assert.equal(await stampDrainCompleted(fixture.runner.pool, fixture.config.actorId), true)
+    assert.strictEqual(await stampDrainCompleted(fixture.runner.pool, fixture.config.actorId), true)
     const [stamped] = await fenceRow(fixture)
-    assert.notEqual(stamped.completed_at, null)
-    assert.equal(await stampDrainCompleted(fixture.runner.pool, fixture.config.actorId), false)
+    assert.notStrictEqual(stamped.completed_at, null)
+    assert.strictEqual(
+      await stampDrainCompleted(fixture.runner.pool, fixture.config.actorId),
+      false,
+    )
     assert.deepEqual(await fenceRow(fixture), [stamped])
     // Completed, the fence still refuses a `/3` resume.
     await chat(fixture, queued.job)

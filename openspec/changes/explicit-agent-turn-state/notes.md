@@ -58,20 +58,20 @@
 
 **Task 1.1: save points against the event list.** `grep -n "checkpoint()" synthetic-lead.ts` gives the twelve calls the design counts:
 
-| Line | Change saved | Design event |
-| --- | --- | --- |
-| `:462` | operator edits a read shows, once seen | `operatorEditSeen` |
-| `:609` | a photo version's items, text and text source, on first read | `itemsRead` |
-| `:644` | an item recording refused outright (`null`) | `observationRefused` |
-| `:659` | a recorded observation | `observationRecorded` |
-| `:769` | a group whose lot was refused outright | `groupUnformed` |
-| `:781` | a formed lot: the marking's lot, the readings' lot, pending | `groupPlaced` |
-| `:799` | photo versions examined, unconditionally | `photosExamined` |
-| `:850` | `settle`, also reached from `drop` | `lotSettled`, `lotDropped` |
-| `:907` | Review's notices, unconditionally after the loop | see below |
-| `:1129` | `forgetRemoved`: identity and estimate | `identityForgotten`, `estimateWithdrawn` |
+| Line    | Change saved                                                          | Design event                             |
+| ------- | --------------------------------------------------------------------- | ---------------------------------------- |
+| `:462`  | operator edits a read shows, once seen                                | `operatorEditSeen`                       |
+| `:609`  | a photo version's items, text and text source, on first read          | `itemsRead`                              |
+| `:644`  | an item recording refused outright (`null`)                           | `observationRefused`                     |
+| `:659`  | a recorded observation                                                | `observationRecorded`                    |
+| `:769`  | a group whose lot was refused outright                                | `groupUnformed`                          |
+| `:781`  | a formed lot: the marking's lot, the readings' lot, pending           | `groupPlaced`                            |
+| `:799`  | photo versions examined, unconditionally                              | `photosExamined`                         |
+| `:850`  | `settle`, also reached from `drop`                                    | `lotSettled`, `lotDropped`               |
+| `:907`  | Review's notices, unconditionally after the loop                      | see below                                |
+| `:1129` | `forgetRemoved`: identity and estimate                                | `identityForgotten`, `estimateWithdrawn` |
 | `:1178` | `forgetIfHidden`: either or both, when one relies on a hidden reading | `identityForgotten`, `estimateWithdrawn` |
-| `:1415` | `/6` `recordStated` | `identityStated` |
+| `:1415` | `/6` `recordStated`                                                   | `identityStated`                         |
 
 Changes saved with a later checkpoint: `revision` (`:449`, `:634`, `:717`, `:743`, `:762`, `revisionSeen`); a marking's cached lot deleted after a stale reply (`:747`, `lotForgotten`); `ownIdentity` before `/6` `recordStated` (`proposalOwned`); the `/7` proposal's ownership, key and selection, saved by the `settle` that follows (`identityPublished`); `estimateSent` before its `settle` (`:1554`); a photo found unreadable added to the turn's examined set (`:600`), saved by `:799`; and requeues from notices (`:865–905`, `lotRequeued`).
 
@@ -182,7 +182,7 @@ Pre-review impact check:
 
 - Readers of the changed fake state: `grep -n "revision\b\|nextRevision\|mediaRevision" tests/support/synthetic-lead-batch.ts` lists `view6`, `brief7`, `recordObservation`, `proposeLot`, `propose`, `correct`, the removal and Undo notices and `snapshot`. Only removal and Undo moved to the media counter; the `/6` view and `/7` brief still report the Capture revision; `snapshot()` keeps both. The two-key fixture's snapshot has no media revision and reads it as 1, and its history (a correction, `/6` identities) never used the media counter.
 - Siblings of the estimate write: the `/6` estimate stays `propose_lot`'s (`estimated_quantity`), which already advanced the lot; a `/6` `propose` of an estimate writes no lot estimate in production either.
-- Every `sweep` caller: `grep -n "await sweep(\|nextTurnAfter(" src/agents/session/synthetic-lead.resume.test.ts` finds the five scenario sweeps, the two-key sweep, the six `nextTurnAfter` cases and the control; all pass a full `SweepExpected`.
+- Every `sweep` caller: `grep -n "await sweep(\|nextTurnAfter(" src/agents/session/synthetic-lead/synthetic-lead.resume.test.ts` finds the five scenario sweeps, the two-key sweep, the six `nextTurnAfter` cases and the control; all pass a full `SweepExpected`.
 
 Checks: listed in the PR body.
 
@@ -190,9 +190,9 @@ Checks: listed in the PR body.
 
 **2026-12-08.** #375 merged after round 3 without a clean round, so the merge (`36c4eca7`) had a fresh review against its parent. The production code keeps the lead's behaviour and checkpoint format: each event, its save timing and the codec were compared with the pre-refactor lead line by line, and no behaviour or compatibility break was found. Four Low findings, all recorded, none fixed here:
 
-- #470: run against the pre-refactor lead, 12 of the resume file's 23 tests fail only because each save's fields are listed in key order; with the fields compared as a set, all 23 pass.
-- #471: a mutation that splits `drop` into two saves passes all 185 lead tests. One more case of the save-boundaries class: the sweep stops at every save its scenarios reach, and none reaches `lotDropped`, `groupUnformed` or `lotForgotten`.
-- #472: the unreadable-checkpoint guard lets an array through and has no test.
+- \#470: run against the pre-refactor lead, 12 of the resume file's 23 tests fail only because each save's fields are listed in key order; with the fields compared as a set, all 23 pass.
+- \#471: a mutation that splits `drop` into two saves passes all 185 lead tests. One more case of the save-boundaries class: the sweep stops at every save its scenarios reach, and none reaches `lotDropped`, `groupUnformed` or `lotForgotten`.
+- \#472: the unreadable-checkpoint guard lets an array through and has no test.
 - Plan drift, fixed in the findings PR rather than registered: the design listed a `refused` status the code keeps as `null`, and task 2.5 was unchecked though #375's CI ran the full PG and process tiers green at 5cc6684f.
 
 ## PR-B: `AgentChild` characterization
@@ -201,30 +201,30 @@ Checks: listed in the PR body.
 
 **Task 3.1: orderings against the design's event table.** Each input of the table, and the orderings the design's verification lists, with the case covering them. "Existing" means `agent-child.test.ts` already covered it; the new file covers it as well, so task 4 has one file to read.
 
-| Input or ordering | Case |
-| --- | --- |
-| constructor; abort before spawn | cancelled before the CLI starts never spawns it |
-| spawn `error` | a CLI that cannot be spawned fails as unavailable |
-| `exit` after the last output | a CLI that exits after its last frame is read to the end |
-| `exit` before the last output (clean exit, descendant still writing) | output after a clean exit is still read |
-| `close` with a partial line, final only at `close` | an unterminated last line is a truncated frame, at close |
-| `close`, `json` framing, trailing body in two chunks and malformed body, each final only at `close` | json framing parses the trailing body at close, and refuses a malformed one |
-| stdout refusals: output, queue, frame (terminated and not), UTF-8, JSON; stderr past 128 KiB | each output limit refuses the turn with its own code |
-| abort before output | cancelled before any output stays cancelled |
-| abort after output, with a frame queued; escalation of a group ignoring `SIGTERM` | a cancelled group … loses its queued output and is killed by the escalation |
-| `close()` reap needing several kills, after the CLI's streams have closed | after the streams close, the reap sends `SIGKILL` every tick until the group is gone |
-| `close()` reap deadline reached with the group still there after the streams closed | a group still there at the reap deadline after the streams close is reported pending, and reaped by a later close |
-| `send()` after the output closed and after `close()` | a send after the output has closed, and after close, is refused without a write |
-| stdin `error` (EPIPE) after a result, clean exit | today a write refused by a CLI that exits cleanly after its result discards the result |
-| stdin `error` (EPIPE), failing exit: `close` keeps `agent_input_closed` | today a write refused by a CLI that fails keeps the closed input |
-| stdin `error` (EPIPE), then a memory exit: `close` replaces `agent_input_closed` with `agent_memory_exhausted` | a write refused by a CLI the kernel then kills for memory reports the memory exit at close |
-| `send()` after `exit` was seen | a send once the CLI has exited fails only in its callback and does not fail the turn |
-| last queued frames read after the deadline by the clock, timer not run; memory exit on the next read | queued frames are read after the drain deadline has passed by the clock |
-| stdout past the deadline, before the timer | output past the drain deadline is discarded before the timer runs |
-| stderr past the deadline, before the timer | error output past the drain deadline is discarded before the timer runs |
-| `close()` before and after a memory exit's deadline | close before or after the drain deadline still reads the queued frames, then the memory exit |
-| drain timer firing early | a drain timer that fires just before its deadline waits again (existing: … still ends the read) |
-| failure, then memory exit | a failure followed by a memory exit keeps the failure (existing: a send refused after an earlier failure) |
+| Input or ordering                                                                                              | Case                                                                                                              |
+| -------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| constructor; abort before spawn                                                                                | cancelled before the CLI starts never spawns it                                                                   |
+| spawn `error`                                                                                                  | a CLI that cannot be spawned fails as unavailable                                                                 |
+| `exit` after the last output                                                                                   | a CLI that exits after its last frame is read to the end                                                          |
+| `exit` before the last output (clean exit, descendant still writing)                                           | output after a clean exit is still read                                                                           |
+| `close` with a partial line, final only at `close`                                                             | an unterminated last line is a truncated frame, at close                                                          |
+| `close`, `json` framing, trailing body in two chunks and malformed body, each final only at `close`            | json framing parses the trailing body at close, and refuses a malformed one                                       |
+| stdout refusals: output, queue, frame (terminated and not), UTF-8, JSON; stderr past 128 KiB                   | each output limit refuses the turn with its own code                                                              |
+| abort before output                                                                                            | cancelled before any output stays cancelled                                                                       |
+| abort after output, with a frame queued; escalation of a group ignoring `SIGTERM`                              | a cancelled group … loses its queued output and is killed by the escalation                                       |
+| `close()` reap needing several kills, after the CLI's streams have closed                                      | after the streams close, the reap sends `SIGKILL` every tick until the group is gone                              |
+| `close()` reap deadline reached with the group still there after the streams closed                            | a group still there at the reap deadline after the streams close is reported pending, and reaped by a later close |
+| `send()` after the output closed and after `close()`                                                           | a send after the output has closed, and after close, is refused without a write                                   |
+| stdin `error` (EPIPE) after a result, clean exit                                                               | today a write refused by a CLI that exits cleanly after its result discards the result                            |
+| stdin `error` (EPIPE), failing exit: `close` keeps `agent_input_closed`                                        | today a write refused by a CLI that fails keeps the closed input                                                  |
+| stdin `error` (EPIPE), then a memory exit: `close` replaces `agent_input_closed` with `agent_memory_exhausted` | a write refused by a CLI the kernel then kills for memory reports the memory exit at close                        |
+| `send()` after `exit` was seen                                                                                 | a send once the CLI has exited fails only in its callback and does not fail the turn                              |
+| last queued frames read after the deadline by the clock, timer not run; memory exit on the next read           | queued frames are read after the drain deadline has passed by the clock                                           |
+| stdout past the deadline, before the timer                                                                     | output past the drain deadline is discarded before the timer runs                                                 |
+| stderr past the deadline, before the timer                                                                     | error output past the drain deadline is discarded before the timer runs                                           |
+| `close()` before and after a memory exit's deadline                                                            | close before or after the drain deadline still reads the queued frames, then the memory exit                      |
+| drain timer firing early                                                                                       | a drain timer that fires just before its deadline waits again (existing: … still ends the read)                   |
+| failure, then memory exit                                                                                      | a failure followed by a memory exit keeps the failure (existing: a send refused after an earlier failure)         |
 
 The two refused-write cases task 5 changes are marked `TODAY'S REFUSED WRITE` in the file.
 
@@ -237,10 +237,10 @@ The two refused-write cases task 5 changes are marked `TODAY'S REFUSED WRITE` in
 
 **Task 3.4: runs.** The new file with `agent-child.test.ts`, 38 tests a run since review round 1 (35 before it). The table is from after review round 3:
 
-| Host | Runs | Pass | Fail | Hang | Time a run |
-| --- | --- | --- | --- | --- | --- |
-| macOS | 1 | 1 | 0 | 0 | 7.6 s |
-| Linux, `node:24.22.2-bookworm` under `docker run --init` | 30 | 30 | 0 | 0 | 7.2–8.4 s |
+| Host                                                     | Runs | Pass | Fail | Hang | Time a run |
+| -------------------------------------------------------- | ---- | ---- | ---- | ---- | ---------- |
+| macOS                                                    | 1    | 1    | 0    | 0    | 7.6 s      |
+| Linux, `node:24.22.2-bookworm` under `docker run --init` | 30   | 30   | 0    | 0    | 7.2–8.4 s  |
 
 The Linux runs copied the worktree without `node_modules`, installed it there (`pnpm install --frozen-lockfile --filter @invimport/intake-server...`) and ran each pass under `timeout 60`; a hang would exit 124. Before round 1, the 35-test file passed 30 of 30 on Linux too (7.2–11.2 s a run), as did an earlier loop before the early-timer fix. The intake-server fast suite passes, 989 of 989.
 
@@ -267,24 +267,24 @@ The Medium follow-up is a plan fix in this PR: the design's refused-write sectio
 
 Mutations, each made in `child.ts` after copying it aside and restored from the copy (`cmp` clean after):
 
-| Mutation | Cases that fail |
-| --- | --- |
-| `exit` ends the output | output after a clean exit; send once the CLI has exited; early drain timer; json framing |
-| no queue limit | each output limit |
-| spawn before the abort check | cancelled before the CLI starts |
-| abort listener not added | cancelled before any output; cancelled group escalation; failure then memory exit |
-| no escalation timer | cancelled group escalation |
-| no reap deadline | reap deadline |
-| reap kills once only | reap every tick; reap deadline (the run then hangs on the unreaped child until its 300 s bound) |
-| stdin `error` ignored | both `TODAY'S REFUSED WRITE` cases |
-| `send()` refuses once `exit` is seen | send once the CLI has exited |
-| memory exit does not replace `agent_input_closed` | refused write then memory exit |
-| no stdout drain guard | output past the drain deadline |
-| no stderr drain guard | error output past the drain deadline |
-| timer-only cutoff | queued frames after the deadline; output and error output past it; early drain timer |
-| drain timer not re-armed | early drain timer |
-| memory exit replaces any failure | failure then memory exit |
-| `close()` drops the queue | close before or after the drain deadline |
+| Mutation                                          | Cases that fail                                                                                 |
+| ------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `exit` ends the output                            | output after a clean exit; send once the CLI has exited; early drain timer; json framing        |
+| no queue limit                                    | each output limit                                                                               |
+| spawn before the abort check                      | cancelled before the CLI starts                                                                 |
+| abort listener not added                          | cancelled before any output; cancelled group escalation; failure then memory exit               |
+| no escalation timer                               | cancelled group escalation                                                                      |
+| no reap deadline                                  | reap deadline                                                                                   |
+| reap kills once only                              | reap every tick; reap deadline (the run then hangs on the unreaped child until its 300 s bound) |
+| stdin `error` ignored                             | both `TODAY'S REFUSED WRITE` cases                                                              |
+| `send()` refuses once `exit` is seen              | send once the CLI has exited                                                                    |
+| memory exit does not replace `agent_input_closed` | refused write then memory exit                                                                  |
+| no stdout drain guard                             | output past the drain deadline                                                                  |
+| no stderr drain guard                             | error output past the drain deadline                                                            |
+| timer-only cutoff                                 | queued frames after the deadline; output and error output past it; early drain timer            |
+| drain timer not re-armed                          | early drain timer                                                                               |
+| memory exit replaces any failure                  | failure then memory exit                                                                        |
+| `close()` drops the queue                         | close before or after the drain deadline                                                        |
 
 Pre-review impact check:
 
@@ -315,30 +315,30 @@ Low: the impact check from round 1 now says the drain cases keep their mocked ti
 
 Mutations, each in `child.ts` after copying it aside and restored from the copy (`cmp` clean after), with the cases each fails. Every case names at least one:
 
-| Case | Mutations that fail it |
-| --- | --- |
-| a CLI that cannot be spawned fails the turn as unavailable | spawn `error` ignored |
-| a CLI that exits after its last frame is read to the end | `exit` drops the queued frames |
-| a cancelled group that ignores SIGTERM loses its queued output and is killed by the escalation | abort listener not added; no escalation timer |
-| a drain timer that fires just before its deadline waits again, then ends the waiting read | `exit` ends the output; timer-only drain cutoff; drain timer not re-armed |
-| a failure followed by a memory exit keeps the failure | abort listener not added; memory exit replaces any failure |
-| a group still there at the reap deadline is reported pending, and reaped by a later close | no reap deadline; reap kills once only |
-| a send after the output has closed, and after close, is refused without a write | `exit` ends the output; `send()` without its closed-output guard |
-| a send once the CLI has exited fails only in its callback and does not fail the turn | `exit` ends the output; `send()` refuses once `exit` is seen; `exit` drops the queued frames |
-| a turn cancelled before any output stays cancelled, and output after it is discarded | abort listener not added |
-| a turn cancelled before the CLI starts never spawns it | spawn before the abort check |
-| a write refused by a CLI the kernel then kills for memory reports the memory exit at close | stdin `error` ignored; memory exit does not replace `agent_input_closed`; memory replacement at `exit`, not `close` |
-| an unterminated last line is a truncated frame | partial last line read as the end |
-| close before or after the drain deadline still reads the queued frames, then the memory exit | `close()` drops the queue; `exit` drops the queued frames |
-| each output limit refuses the turn with its own code | no queue limit; no frame limit; no output limit; no error-output limit; invalid lines skipped |
-| error output past the drain deadline is discarded before the timer runs | no stderr drain guard; timer-only drain cutoff; `exit` drops the queued frames |
-| json framing parses the trailing body at close, and refuses a malformed one | `exit` ends the output; `json` body parsed as soon as it parses |
-| output past the drain deadline is discarded before the timer runs | no stdout drain guard; timer-only drain cutoff; `exit` drops the queued frames |
-| output that arrives after the CLI exited cleanly is still read | `exit` ends the output |
-| queued frames are read after the drain deadline has passed by the clock, then the memory exit | timer-only drain cutoff; `exit` drops the queued frames |
-| the reap sends SIGKILL every tick until the group is gone | reap kills once only |
-| today a write refused by a CLI that exits cleanly after its result discards the result | stdin `error` ignored |
-| today a write refused by a CLI that fails keeps the closed input, not the process failure | stdin `error` ignored |
+| Case                                                                                           | Mutations that fail it                                                                                              |
+| ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| a CLI that cannot be spawned fails the turn as unavailable                                     | spawn `error` ignored                                                                                               |
+| a CLI that exits after its last frame is read to the end                                       | `exit` drops the queued frames                                                                                      |
+| a cancelled group that ignores SIGTERM loses its queued output and is killed by the escalation | abort listener not added; no escalation timer                                                                       |
+| a drain timer that fires just before its deadline waits again, then ends the waiting read      | `exit` ends the output; timer-only drain cutoff; drain timer not re-armed                                           |
+| a failure followed by a memory exit keeps the failure                                          | abort listener not added; memory exit replaces any failure                                                          |
+| a group still there at the reap deadline is reported pending, and reaped by a later close      | no reap deadline; reap kills once only                                                                              |
+| a send after the output has closed, and after close, is refused without a write                | `exit` ends the output; `send()` without its closed-output guard                                                    |
+| a send once the CLI has exited fails only in its callback and does not fail the turn           | `exit` ends the output; `send()` refuses once `exit` is seen; `exit` drops the queued frames                        |
+| a turn cancelled before any output stays cancelled, and output after it is discarded           | abort listener not added                                                                                            |
+| a turn cancelled before the CLI starts never spawns it                                         | spawn before the abort check                                                                                        |
+| a write refused by a CLI the kernel then kills for memory reports the memory exit at close     | stdin `error` ignored; memory exit does not replace `agent_input_closed`; memory replacement at `exit`, not `close` |
+| an unterminated last line is a truncated frame                                                 | partial last line read as the end                                                                                   |
+| close before or after the drain deadline still reads the queued frames, then the memory exit   | `close()` drops the queue; `exit` drops the queued frames                                                           |
+| each output limit refuses the turn with its own code                                           | no queue limit; no frame limit; no output limit; no error-output limit; invalid lines skipped                       |
+| error output past the drain deadline is discarded before the timer runs                        | no stderr drain guard; timer-only drain cutoff; `exit` drops the queued frames                                      |
+| json framing parses the trailing body at close, and refuses a malformed one                    | `exit` ends the output; `json` body parsed as soon as it parses                                                     |
+| output past the drain deadline is discarded before the timer runs                              | no stdout drain guard; timer-only drain cutoff; `exit` drops the queued frames                                      |
+| output that arrives after the CLI exited cleanly is still read                                 | `exit` ends the output                                                                                              |
+| queued frames are read after the drain deadline has passed by the clock, then the memory exit  | timer-only drain cutoff; `exit` drops the queued frames                                                             |
+| the reap sends SIGKILL every tick until the group is gone                                      | reap kills once only                                                                                                |
+| today a write refused by a CLI that exits cleanly after its result discards the result         | stdin `error` ignored                                                                                               |
+| today a write refused by a CLI that fails keeps the closed input, not the process failure      | stdin `error` ignored                                                                                               |
 
 The two reap mutations leave the group unreaped, so the run then waits for its 120 s bound; the cases fail within 5 s, before that.
 
@@ -364,30 +364,30 @@ Low: the proposal's BI-029 entry now says its PR-A (the recorder in `AgentChild`
 
 Mutations: 32 in `child.ts`, each applied to a copy and restored from it, with `cmp` clean after. The six new ones are in bold. Every case is failed by at least one, and each new one fails for the reason named above. The reap mutation that used to hang the run until its 120 s bound now fails within the cases' 5 s:
 
-| Case | Mutations that fail it |
-| --- | --- |
-| a CLI that cannot be spawned fails the turn as unavailable | spawn `error` ignored |
-| a CLI that exits after its last frame is read to the end | `exit` drops the queued frames; **`next()` returns the head without consuming it** |
-| a cancelled group that ignores SIGTERM loses its queued output and is killed by the escalation | abort listener not added; no escalation timer |
-| a drain timer that fires just before its deadline waits again, then ends the waiting read | `exit` ends the output; timer-only drain cutoff; drain timer not re-armed; **`next()` returns the head without consuming it** |
-| a failure followed by a memory exit keeps the failure | abort listener not added; memory exit replaces any failure; **write scheduled after a failed-turn refusal** |
-| a group still there at the reap deadline after the streams close is reported pending, and reaped by a later close | no reap deadline; reap kills once only; **reap loops only until the streams close** (no `groupAlive()`) |
-| a send after the output has closed, and after close, is refused without a write | `send()` without its closed-output guard; **write scheduled after a closed-input refusal**; **`next()` returns the head without consuming it** |
-| a send once the CLI has exited fails only in its callback and does not fail the turn | `exit` ends the output; `send()` refuses once `exit` is seen; `exit` drops the queued frames; **`next()` returns the head without consuming it** |
-| a turn cancelled before any output stays cancelled, and output after it is discarded | abort listener not added |
-| a turn cancelled before the CLI starts never spawns it | spawn before the abort check |
-| a write refused by a CLI the kernel then kills for memory reports the memory exit at close | stdin `error` ignored; memory exit does not replace `agent_input_closed`; memory replacement at `exit`, not `close` |
-| after the streams close, the reap sends SIGKILL every tick until the group is gone | reap kills once only; **reap loops only until the streams close** (no `groupAlive()`) |
-| an unterminated last line is a truncated frame, at close | `exit` ends the output; partial last line read as the end; **partial line refused as it arrives** |
-| close before or after the drain deadline still reads the queued frames, then the memory exit | `close()` drops the queue; `exit` drops the queued frames; **`next()` returns the head without consuming it** |
-| each output limit refuses the turn with its own code | no queue limit; no frame limit; no output limit; no error-output limit; invalid lines skipped |
-| error output past the drain deadline is discarded before the timer runs | no stderr drain guard; timer-only drain cutoff; `exit` drops the queued frames; **`next()` returns the head without consuming it** |
-| json framing parses the trailing body at close, and refuses a malformed one | `exit` ends the output; `json` body parsed as soon as it parses; **`json` prefix refused on its first failed parse**; **`next()` returns the head without consuming it** |
-| output past the drain deadline is discarded before the timer runs | no stdout drain guard; timer-only drain cutoff; `exit` drops the queued frames; **`next()` returns the head without consuming it** |
-| output that arrives after the CLI exited cleanly is still read | `exit` ends the output; **`next()` returns the head without consuming it** |
-| queued frames are read after the drain deadline has passed by the clock, then the memory exit | timer-only drain cutoff; `exit` drops the queued frames; **`next()` returns the head without consuming it** |
-| today a write refused by a CLI that exits cleanly after its result discards the result | stdin `error` ignored |
-| today a write refused by a CLI that fails keeps the closed input, not the process failure | stdin `error` ignored |
+| Case                                                                                                              | Mutations that fail it                                                                                                                                                   |
+| ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| a CLI that cannot be spawned fails the turn as unavailable                                                        | spawn `error` ignored                                                                                                                                                    |
+| a CLI that exits after its last frame is read to the end                                                          | `exit` drops the queued frames; **`next()` returns the head without consuming it**                                                                                       |
+| a cancelled group that ignores SIGTERM loses its queued output and is killed by the escalation                    | abort listener not added; no escalation timer                                                                                                                            |
+| a drain timer that fires just before its deadline waits again, then ends the waiting read                         | `exit` ends the output; timer-only drain cutoff; drain timer not re-armed; **`next()` returns the head without consuming it**                                            |
+| a failure followed by a memory exit keeps the failure                                                             | abort listener not added; memory exit replaces any failure; **write scheduled after a failed-turn refusal**                                                              |
+| a group still there at the reap deadline after the streams close is reported pending, and reaped by a later close | no reap deadline; reap kills once only; **reap loops only until the streams close** (no `groupAlive()`)                                                                  |
+| a send after the output has closed, and after close, is refused without a write                                   | `send()` without its closed-output guard; **write scheduled after a closed-input refusal**; **`next()` returns the head without consuming it**                           |
+| a send once the CLI has exited fails only in its callback and does not fail the turn                              | `exit` ends the output; `send()` refuses once `exit` is seen; `exit` drops the queued frames; **`next()` returns the head without consuming it**                         |
+| a turn cancelled before any output stays cancelled, and output after it is discarded                              | abort listener not added                                                                                                                                                 |
+| a turn cancelled before the CLI starts never spawns it                                                            | spawn before the abort check                                                                                                                                             |
+| a write refused by a CLI the kernel then kills for memory reports the memory exit at close                        | stdin `error` ignored; memory exit does not replace `agent_input_closed`; memory replacement at `exit`, not `close`                                                      |
+| after the streams close, the reap sends SIGKILL every tick until the group is gone                                | reap kills once only; **reap loops only until the streams close** (no `groupAlive()`)                                                                                    |
+| an unterminated last line is a truncated frame, at close                                                          | `exit` ends the output; partial last line read as the end; **partial line refused as it arrives**                                                                        |
+| close before or after the drain deadline still reads the queued frames, then the memory exit                      | `close()` drops the queue; `exit` drops the queued frames; **`next()` returns the head without consuming it**                                                            |
+| each output limit refuses the turn with its own code                                                              | no queue limit; no frame limit; no output limit; no error-output limit; invalid lines skipped                                                                            |
+| error output past the drain deadline is discarded before the timer runs                                           | no stderr drain guard; timer-only drain cutoff; `exit` drops the queued frames; **`next()` returns the head without consuming it**                                       |
+| json framing parses the trailing body at close, and refuses a malformed one                                       | `exit` ends the output; `json` body parsed as soon as it parses; **`json` prefix refused on its first failed parse**; **`next()` returns the head without consuming it** |
+| output past the drain deadline is discarded before the timer runs                                                 | no stdout drain guard; timer-only drain cutoff; `exit` drops the queued frames; **`next()` returns the head without consuming it**                                       |
+| output that arrives after the CLI exited cleanly is still read                                                    | `exit` ends the output; **`next()` returns the head without consuming it**                                                                                               |
+| queued frames are read after the drain deadline has passed by the clock, then the memory exit                     | timer-only drain cutoff; `exit` drops the queued frames; **`next()` returns the head without consuming it**                                                              |
+| today a write refused by a CLI that exits cleanly after its result discards the result                            | stdin `error` ignored                                                                                                                                                    |
+| today a write refused by a CLI that fails keeps the closed input, not the process failure                         | stdin `error` ignored                                                                                                                                                    |
 
 Pre-review impact check:
 
@@ -397,7 +397,6 @@ Pre-review impact check:
 - Leftovers: a reap case that fails leaves its descendant until `finally`'s unmocked `close()` reaps it. The loop's stray processes were cleaned up afterwards.
 
 Checks: the new file and `agent-child.test.ts` on macOS, 38/38; the Linux `--init` loop, 30 of 30 passed, 0 failed, 0 hung, 7.2 to 8.4 s a run; the fast suite, 989/989; `tsc --noEmit`, readability lint, format check, `pnpm test:known-issues` (38/38), `openspec validate --strict` and the markdown lint, all clean. The full PostgreSQL and process tiers are left to CI.
-
 
 ### PR-B post-merge review
 
@@ -421,20 +420,20 @@ Checks on this branch: `pnpm test:known-issues`, prettier and `remark --frail` o
 
 The first commit adds cases to `agent-child-lifecycle.test.ts` on today's `child.ts`, before the refactor. Each meets the PR-B checklist (a)–(d): the test holds the exit, the close or the late output with a marker until it has asserted the state before it; "nothing happened" claims are witnessed at the call (the tap's log, group signals at `process.kill`, `write call`); every loop is bounded; and each has a named mutation of `child.ts` that fails it.
 
-| Case | What it pins | Negative control |
-| --- | --- | --- |
-| a cancellation after the output has closed is ignored, and the queued frames are still read | `close` removes the abort listener: no tap report and no group signal at the abort, both frames then the end | the listener kept after `close` |
-| a CLI that exits non-zero with frames still queued fails, and the frames are dropped | `lines` and `json` framing, each with a clean exit as the control that reads the same output | the queue read before the failure in `next()` |
-| a cancellation or a refused output during a memory exit's drain wins over the memory exit | with the clock held short of the deadline and the drain timer not run, both reach the later failure with the queue cleared | `reject()` ignored once killed for memory (fails the cancellation); the same except for `agent_cancelled` (fails the refused output) |
-| a send after a memory exit, before the output closes, is refused without a write | no `write call` through the refusal and 50 ms after it; the frame is still read, then the memory exit | the memory guard removed from `send()` |
-| each output limit refuses the turn with its own code (UTF-8 row) | `22 ff 22 0a` refused, after `22 c3 a9 22 0a` accepted as the control | a non-fatal decoder for lines |
-| json framing parses the trailing body at close, and refuses one that is not UTF-8 | body `22 ff 22` refused at close; body `22 c3 a9 22` read as the control | a non-fatal decoder at close |
+| Case                                                                                        | What it pins                                                                                                               | Negative control                                                                                                                     |
+| ------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| a cancellation after the output has closed is ignored, and the queued frames are still read | `close` removes the abort listener: no tap report and no group signal at the abort, both frames then the end               | the listener kept after `close`                                                                                                      |
+| a CLI that exits non-zero with frames still queued fails, and the frames are dropped        | `lines` and `json` framing, each with a clean exit as the control that reads the same output                               | the queue read before the failure in `next()`                                                                                        |
+| a cancellation or a refused output during a memory exit's drain wins over the memory exit   | with the clock held short of the deadline and the drain timer not run, both reach the later failure with the queue cleared | `reject()` ignored once killed for memory (fails the cancellation); the same except for `agent_cancelled` (fails the refused output) |
+| a send after a memory exit, before the output closes, is refused without a write            | no `write call` through the refusal and 50 ms after it; the frame is still read, then the memory exit                      | the memory guard removed from `send()`                                                                                               |
+| each output limit refuses the turn with its own code (UTF-8 row)                            | `22 ff 22 0a` refused, after `22 c3 a9 22 0a` accepted as the control                                                      | a non-fatal decoder for lines                                                                                                        |
+| json framing parses the trailing body at close, and refuses one that is not UTF-8           | body `22 ff 22` refused at close; body `22 c3 a9 22` read as the control                                                   | a non-fatal decoder at close                                                                                                         |
 
 Each mutation was applied to a copy of `child.ts` taken before the edit, the lifecycle file run, and the file restored from the copy with `cmp` clean after. Each failed only its own case; the other 25 passed.
 
 **Departure: a refused write cannot land in the drain.** #473 names "a cancellation or refusal" during the drain. A refused write that fails the child comes only from the stdin `error` event, which Node reports before the CLI's `exit` for a write in flight (PR-B's witnessed order), and Node destroys stdin at the exit, so a later write fails only in its callback and records nothing; `send()` refuses one after a memory exit before writing. The drain case therefore uses the refusals that can arrive there: a cancellation, and output the limits refuse. The send after a memory exit is its own case.
 
-#473 and #474 are marked Fixed in the same commit, and the two TODOs that named #474 are gone with the inputs they marked.
+\#473 and #474 are marked Fixed in the same commit, and the two TODOs that named #474 are gone with the inputs they marked.
 
 ### Review scope and bar for PR-C
 
@@ -450,37 +449,37 @@ Each mutation was applied to a copy of `child.ts` taken before the edit, the lif
 
 Every row fits a sub-state, event or effect of the design; nothing needed the design revised. The rows marked *elaboration* are detail the design left to the implementation, recorded under departures below.
 
-| Today (`child.ts` at `c45d46ad`) | In `child-lifecycle.ts` |
-| --- | --- |
-| `failure` | `failure`; first wins, `fail()` uses `??=` |
-| `ended` | `output.kind === 'closed'` |
-| `exitSeen` | `process.kind === 'exited'` |
-| `exitedForMemory` | `process.forMemory` |
-| `memoryDrainDeadline` | `output: { kind: 'draining', deadline }` |
-| `killSent` | `killSent`, set in the same result as every `killGroup` |
-| `oomKillsAtStart`, sampled before `spawn` | `oomKillsAtStart`, from `initialLifecycle`; still sampled before `spawn` |
-| `escalation` timer, armed by `??=` | `stopping` (a failure armed it, once) and the `armEscalation` effect; the handle stays in the interpreter for `close()`'s `clearTimeout` |
-| drain wake timer, `wakeAfterMemoryDrain` | `drainWake` event and `armDrainWake(ms)` effect on the global `setTimeout`, which the drain cases' mocked timers tick |
-| `wake` | `wake` effect; the resolver stays in the interpreter |
-| `frames`, `frameSizes`, `queuedBytes` | the interpreter's `FrameQueue`; `enqueue` and `discardQueued` effects; `queuedBytes` travels on the `stdoutLine` event the interpreter applies for each `takeLine` (*elaboration*) |
-| `buffer`, `outputBytes`, `errorBytes` | `stream` in the state (*elaboration*) |
-| `framing`, `limits` | `config` in the state (*elaboration*) |
-| `spawn` listener (`providerIsChild` only) | `spawned` → `recordStarted` |
-| abort listener, removed at `close` | `abort` → `fail('agent_cancelled')`, a no-op once the output has closed; the interpreter still removes the listener first at `close` |
-| `close` listener: `json` body, unterminated line, `ended`, `recordExitFailure`, wake | `close` → `enqueue` or a failure with no tap, or `recordUnterminated`; then the follow-up `outputClosed` → `closed`, `exitFailure`, `wake` |
-| `exit` listener: sample, `exitSeen`, `endedEarly`, deadline, wake or timer | the interpreter samples when `needsOomSample` says so, then `exit` → `recordEndedEarly`, then the follow-ups `drainStarted` (`draining`, from its own clock reading) and `drainWake` (`armDrainWake` or `wake`, from another) |
-| spawn `error`, stdin `error` | `spawnError`, `inputError` → `fail()` |
-| `receive` discard check | `stdout` → `recordDiscarded` after a failure or past the deadline |
-| `receive` counting, output limit, line loop, tail frame limit | `stdout` → `recordRead`; then the follow-up `stdoutCounted`: the output limit's `recordRefused` and `reject`, or the buffer and `takeLine`; each `stdoutLine` takes one line through `nextLine` (the frame limit, UTF-8, the queue limit, JSON): `recordAccepted`, `enqueue` and the next `takeLine`, or the refusal's report and `reject`; with no whole line left, the tail frame limit's report and `reject`, or `wake` |
-| `refuseOutput`, `refuseInvalidLine` | `LineStep.report`, then `reject { dropBuffer }`: the rest dropped unreported, as `refuseOutput` clears it, or kept for the partial line, as `refuseInvalidLine` leaves it (`TODO(#427)` moved with it) |
-| stderr listener | `stderr` → `recordStderr`, and past 128 KiB `reject('agent_output_capacity')` after it |
-| `reject()` | `fail()`: `recordPartialLine`, `recordEndedEarly`; then the follow-up `rejected`: the failure stored, `discardQueued`, `terminateGroup`, `armEscalation` once, `wake` |
-| escalation callback (`pid && groupAlive()`, `killSent`, `SIGKILL`) | `escalationDue { groupAlive }` → `killGroup` with `killSent` |
-| `send()` guards | `sendCheck` |
-| `next()` order | `readStep(state, queued, now)` |
-| `close()`: `endedEarly` if open, `stop()` | `closeRequested` → `recordEndedEarly`, `terminateGroup` (no escalation, so `stopping` is unchanged) |
-| `close()` reap loop: `SIGKILL` each tick after 250 ms, 2 s deadline, `delay(20)` | `reapTick { force }` → `killGroup` with `killSent`; the loop, its deadline, `clearTimeout` and the `timers/promises` `delay` stay in `close()` |
-| BI-029 taps: `providerStarted`, `stdoutChunk`, `stdoutDiscarded`, `stdoutLine`, `stdoutInvalidLine`, `stdoutRefused`, `stdoutPartialLine`, `stdoutUnterminated`, `stderrChunk`, `endedEarly` | one recorder effect each, at the same points, each run in its own guard |
+| Today (`child.ts` at `c45d46ad`)                                                                                                                                                             | In `child-lifecycle.ts`                                                                                                                                                                                                                                                                                                                                                                                                    |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `failure`                                                                                                                                                                                    | `failure`; first wins, `fail()` uses `??=`                                                                                                                                                                                                                                                                                                                                                                                 |
+| `ended`                                                                                                                                                                                      | `output.kind === 'closed'`                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `exitSeen`                                                                                                                                                                                   | `process.kind === 'exited'`                                                                                                                                                                                                                                                                                                                                                                                                |
+| `exitedForMemory`                                                                                                                                                                            | `process.forMemory`                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `memoryDrainDeadline`                                                                                                                                                                        | `output: { kind: 'draining', deadline }`                                                                                                                                                                                                                                                                                                                                                                                   |
+| `killSent`                                                                                                                                                                                   | `killSent`, set in the same result as every `killGroup`                                                                                                                                                                                                                                                                                                                                                                    |
+| `oomKillsAtStart`, sampled before `spawn`                                                                                                                                                    | `oomKillsAtStart`, from `initialLifecycle`; still sampled before `spawn`                                                                                                                                                                                                                                                                                                                                                   |
+| `escalation` timer, armed by `??=`                                                                                                                                                           | `stopping` (a failure armed it, once) and the `armEscalation` effect; the handle stays in the interpreter for `close()`'s `clearTimeout`                                                                                                                                                                                                                                                                                   |
+| drain wake timer, `wakeAfterMemoryDrain`                                                                                                                                                     | `drainWake` event and `armDrainWake(ms)` effect on the global `setTimeout`, which the drain cases' mocked timers tick                                                                                                                                                                                                                                                                                                      |
+| `wake`                                                                                                                                                                                       | `wake` effect; the resolver stays in the interpreter                                                                                                                                                                                                                                                                                                                                                                       |
+| `frames`, `frameSizes`, `queuedBytes`                                                                                                                                                        | the interpreter's `FrameQueue`; `enqueue` and `discardQueued` effects; `queuedBytes` travels on the `stdoutLine` event the interpreter applies for each `takeLine` (*elaboration*)                                                                                                                                                                                                                                         |
+| `buffer`, `outputBytes`, `errorBytes`                                                                                                                                                        | `stream` in the state (*elaboration*)                                                                                                                                                                                                                                                                                                                                                                                      |
+| `framing`, `limits`                                                                                                                                                                          | `config` in the state (*elaboration*)                                                                                                                                                                                                                                                                                                                                                                                      |
+| `spawn` listener (`providerIsChild` only)                                                                                                                                                    | `spawned` → `recordStarted`                                                                                                                                                                                                                                                                                                                                                                                                |
+| abort listener, removed at `close`                                                                                                                                                           | `abort` → `fail('agent_cancelled')`, a no-op once the output has closed; the interpreter still removes the listener first at `close`                                                                                                                                                                                                                                                                                       |
+| `close` listener: `json` body, unterminated line, `ended`, `recordExitFailure`, wake                                                                                                         | `close` → `enqueue` or a failure with no tap, or `recordUnterminated`; then the follow-up `outputClosed` → `closed`, `exitFailure`, `wake`                                                                                                                                                                                                                                                                                 |
+| `exit` listener: sample, `exitSeen`, `endedEarly`, deadline, wake or timer                                                                                                                   | the interpreter samples when `needsOomSample` says so, then `exit` → `recordEndedEarly`, then the follow-ups `drainStarted` (`draining`, from its own clock reading) and `drainWake` (`armDrainWake` or `wake`, from another)                                                                                                                                                                                              |
+| spawn `error`, stdin `error`                                                                                                                                                                 | `spawnError`, `inputError` → `fail()`                                                                                                                                                                                                                                                                                                                                                                                      |
+| `receive` discard check                                                                                                                                                                      | `stdout` → `recordDiscarded` after a failure or past the deadline                                                                                                                                                                                                                                                                                                                                                          |
+| `receive` counting, output limit, line loop, tail frame limit                                                                                                                                | `stdout` → `recordRead`; then the follow-up `stdoutCounted`: the output limit's `recordRefused` and `reject`, or the buffer and `takeLine`; each `stdoutLine` takes one line through `nextLine` (the frame limit, UTF-8, the queue limit, JSON): `recordAccepted`, `enqueue` and the next `takeLine`, or the refusal's report and `reject`; with no whole line left, the tail frame limit's report and `reject`, or `wake` |
+| `refuseOutput`, `refuseInvalidLine`                                                                                                                                                          | `LineStep.report`, then `reject { dropBuffer }`: the rest dropped unreported, as `refuseOutput` clears it, or kept for the partial line, as `refuseInvalidLine` leaves it (`TODO(#427)` moved with it)                                                                                                                                                                                                                     |
+| stderr listener                                                                                                                                                                              | `stderr` → `recordStderr`, and past 128 KiB `reject('agent_output_capacity')` after it                                                                                                                                                                                                                                                                                                                                     |
+| `reject()`                                                                                                                                                                                   | `fail()`: `recordPartialLine`, `recordEndedEarly`; then the follow-up `rejected`: the failure stored, `discardQueued`, `terminateGroup`, `armEscalation` once, `wake`                                                                                                                                                                                                                                                      |
+| escalation callback (`pid && groupAlive()`, `killSent`, `SIGKILL`)                                                                                                                           | `escalationDue { groupAlive }` → `killGroup` with `killSent`                                                                                                                                                                                                                                                                                                                                                               |
+| `send()` guards                                                                                                                                                                              | `sendCheck`                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `next()` order                                                                                                                                                                               | `readStep(state, queued, now)`                                                                                                                                                                                                                                                                                                                                                                                             |
+| `close()`: `endedEarly` if open, `stop()`                                                                                                                                                    | `closeRequested` → `recordEndedEarly`, `terminateGroup` (no escalation, so `stopping` is unchanged)                                                                                                                                                                                                                                                                                                                        |
+| `close()` reap loop: `SIGKILL` each tick after 250 ms, 2 s deadline, `delay(20)`                                                                                                             | `reapTick { force }` → `killGroup` with `killSent`; the loop, its deadline, `clearTimeout` and the `timers/promises` `delay` stay in `close()`                                                                                                                                                                                                                                                                             |
+| BI-029 taps: `providerStarted`, `stdoutChunk`, `stdoutDiscarded`, `stdoutLine`, `stdoutInvalidLine`, `stdoutRefused`, `stdoutPartialLine`, `stdoutUnterminated`, `stderrChunk`, `endedEarly` | one recorder effect each, at the same points, each run in its own guard                                                                                                                                                                                                                                                                                                                                                    |
 
 ### Departures
 
@@ -496,18 +495,18 @@ Every row fits a sub-state, event or effect of the design; nothing needed the de
 
 The calls a turn makes through `AgentChild`, in order, and the events that can land between them (the Claude adapter's turn: construct, the opening `send`, a `next()` loop with deliveries guarded by `exited`, `endInput`, `close()`, then `killedForMemory`; the probes, logins and catalogue readers make a subset):
 
-| Gap | Events that can land there | Covered by |
-| --- | --- | --- |
-| construct → first `send` | abort before spawn, spawn `error`, `spawn`, output, `exit`, `close` | "cancelled before the CLI starts", "cannot be spawned"; transition: `spawned`, `spawnError` |
-| `send`'s check → its write's callback | the CLI's `exit` (input destroyed: callback only), the input's `error` (in flight), abort, `close` | "a send once the CLI has exited", both `TODAY'S REFUSED WRITE` cases, "refused write then memory exit"; the sequence test (any event after any other) |
-| `send` after a failure, after the close, after a memory exit | — (refused before any write) | "failure then memory exit", "a send after the output has closed", "a send after a memory exit" (new) |
-| `next()` deciding to wait → its wake | none: the decision and `this.wake = resolve` run in one synchronous step, as before | — |
-| a waiting `next()` → its wake | output, error output, `exit`, `close`, abort, the drain timer early or due, the escalation | every process-level case; "drain timer fires just before its deadline" |
-| two `next()` calls with no event between | the clock passing the drain deadline | "queued frames are read after the drain deadline has passed by the clock" |
-| the memory exit → the close | abort, refused output, a send, late output and error output | "cancellation or refused output during the drain" (new), "send after a memory exit" (new), "output/error output past the drain deadline" |
-| the close → later calls | abort | "a cancellation after the output has closed is ignored" (new) |
-| `close()`'s first tick → the group gone | the CLI's `exit` by the reap's kill, the close, abort, output | "a SIGKILL the app sends while stopping the CLI is never read as out of memory", both reap cases; the sequence test drives `closeRequested` and `reapTick` among the others |
-| the close with frames queued, non-zero exit | — | "exits non-zero with frames still queued" (new), `lines` and `json` |
+| Gap                                                          | Events that can land there                                                                         | Covered by                                                                                                                                                                  |
+| ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| construct → first `send`                                     | abort before spawn, spawn `error`, `spawn`, output, `exit`, `close`                                | "cancelled before the CLI starts", "cannot be spawned"; transition: `spawned`, `spawnError`                                                                                 |
+| `send`'s check → its write's callback                        | the CLI's `exit` (input destroyed: callback only), the input's `error` (in flight), abort, `close` | "a send once the CLI has exited", both `TODAY'S REFUSED WRITE` cases, "refused write then memory exit"; the sequence test (any event after any other)                       |
+| `send` after a failure, after the close, after a memory exit | — (refused before any write)                                                                       | "failure then memory exit", "a send after the output has closed", "a send after a memory exit" (new)                                                                        |
+| `next()` deciding to wait → its wake                         | none: the decision and `this.wake = resolve` run in one synchronous step, as before                | —                                                                                                                                                                           |
+| a waiting `next()` → its wake                                | output, error output, `exit`, `close`, abort, the drain timer early or due, the escalation         | every process-level case; "drain timer fires just before its deadline"                                                                                                      |
+| two `next()` calls with no event between                     | the clock passing the drain deadline                                                               | "queued frames are read after the drain deadline has passed by the clock"                                                                                                   |
+| the memory exit → the close                                  | abort, refused output, a send, late output and error output                                        | "cancellation or refused output during the drain" (new), "send after a memory exit" (new), "output/error output past the drain deadline"                                    |
+| the close → later calls                                      | abort                                                                                              | "a cancellation after the output has closed is ignored" (new)                                                                                                               |
+| `close()`'s first tick → the group gone                      | the CLI's `exit` by the reap's kill, the close, abort, output                                      | "a SIGKILL the app sends while stopping the CLI is never read as out of memory", both reap cases; the sequence test drives `closeRequested` and `reapTick` among the others |
+| the close with frames queued, non-zero exit                  | —                                                                                                  | "exits non-zero with frames still queued" (new), `lines` and `json`                                                                                                         |
 
 Fix impact: the refactor moved every field into the state record or the interpreter (table above). Readers of each field, found by `grep -n "this\.\(failure\|ended\|exitSeen\|exitedForMemory\|memoryDrainDeadline\|killSent\|buffer\|outputBytes\|errorBytes\|queuedBytes\|frames\|frameSizes\|escalation\|wake\)"` on the old `child.ts`, all now read the state through `transition`, `readStep` or `sendCheck`, or the queue through `FrameQueue`. Outside `child.ts`, `grep -rn "as unknown as { child"` finds the tests' access to the private `child` field, which keeps its name. No caller imported `MEMORY_EXIT_DRAIN_MS` or the stderr limit; `ChildLimits` is re-exported from `child.ts`, so `raw-output-capture.test.ts`, its one importer outside the two modules, is unchanged. The two timers that tests mock (the drain wake and the escalation) still use the global `setTimeout`; `close()`'s reap still waits on the `timers/promises` binding imported at load.
 
@@ -515,28 +514,28 @@ Fix impact: the refactor moved every field into the state record or the interpre
 
 Each was applied to `child-lifecycle.ts` at `2c40ac7e`'s content, run against `child-lifecycle.test.ts`, `agent-child-lifecycle.test.ts` and `agent-child.test.ts` (71 tests), and restored from a copy with `cmp` clean after.
 
-| Mutation | Fails |
-| --- | --- |
-| L1: abort handled after the close | the machine's "a cancellation after the output has closed is ignored" (the interpreter's listener removal still guards the process-level case) |
-| L2: queued frames read before the failure | 3: the characterization's non-zero exit with frames queued, `readStep`'s order, the sequence test |
-| L3: a failure ignored once the CLI exited for memory | 3: the characterization's drain case, the machine's drain failure and drain wake cases |
-| L4: `sendCheck` without its memory guard | 2: the characterization's send after a memory exit, `sendCheck`'s table |
-| L5: a non-fatal UTF-8 decode | 5: both characterization rows, `frameChunk`, the refusal reports, the close's json parse |
-| L6: `killSent` not set with `killGroup` | 7, including `agent-child.test.ts`'s "a SIGKILL the app sends while stopping the CLI is never read as out of memory" and the sequence test |
-| L7: the escalation armed on every failure | 2: the first-failure-wins table, the sequence test |
-| L8: the early drain wake not re-armed | 2: the characterization's "drain timer that fires just before its deadline", the machine's drain wake; `agent-child.test.ts`'s "a memory kill is read from the CLI's own exit" then hung to its 60 s timeout, so the file failed |
+| Mutation                                             | Fails                                                                                                                                                                                                                            |
+| ---------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| L1: abort handled after the close                    | the machine's "a cancellation after the output has closed is ignored" (the interpreter's listener removal still guards the process-level case)                                                                                   |
+| L2: queued frames read before the failure            | 3: the characterization's non-zero exit with frames queued, `readStep`'s order, the sequence test                                                                                                                                |
+| L3: a failure ignored once the CLI exited for memory | 3: the characterization's drain case, the machine's drain failure and drain wake cases                                                                                                                                           |
+| L4: `sendCheck` without its memory guard             | 2: the characterization's send after a memory exit, `sendCheck`'s table                                                                                                                                                          |
+| L5: a non-fatal UTF-8 decode                         | 5: both characterization rows, `frameChunk`, the refusal reports, the close's json parse                                                                                                                                         |
+| L6: `killSent` not set with `killGroup`              | 7, including `agent-child.test.ts`'s "a SIGKILL the app sends while stopping the CLI is never read as out of memory" and the sequence test                                                                                       |
+| L7: the escalation armed on every failure            | 2: the first-failure-wins table, the sequence test                                                                                                                                                                               |
+| L8: the early drain wake not re-armed                | 2: the characterization's "drain timer that fires just before its deadline", the machine's drain wake; `agent-child.test.ts`'s "a memory kill is read from the CLI's own exit" then hung to its 60 s timeout, so the file failed |
 
 ### Checks on `2c40ac7e`
 
-| Check | Result |
-| --- | --- |
-| `pnpm test:intake` (contracts, media-decoder, intake-server fast suite) | passed: 292, 114 and 1105 tests, 0 failed |
-| `agent-child-lifecycle.test.ts` and `agent-child.test.ts` | unchanged by the refactor commit; both in the fast suite and the Linux loop |
-| Linux `--init` loop: 30 runs of the two child test files in `node:24.22.2-bookworm` under `docker run --init`, each under `timeout 60`, fresh install from a copy without `node_modules` | 30 runs, 30 passed (42 tests each), 0 failed, 0 hung; 8.6–15.7 s a run |
-| Process files: `session-worker`, `shared-vm-terminal`, `shared-vm-cancellation` | 6 tests: 5 passed, 1 skipped (needs the VM lifecycle environment) |
-| Process files: `sessions`, `shared-vm-tools` | 47 tests: 45 passed, 2 skipped (paired subscriptions) |
-| `pnpm typecheck:intake`, `pnpm lint:readability`, `pnpm lint:unused`, `pnpm format:check` (the eslint config covers `src`, not the tests) | passed |
-| `pnpm test:known-issues`, `openspec validate explicit-agent-turn-state --strict`, remark on the changed docs | passed |
+| Check                                                                                                                                                                                    | Result                                                                      |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| `pnpm test:intake` (contracts, media-decoder, intake-server fast suite)                                                                                                                  | passed: 292, 114 and 1105 tests, 0 failed                                   |
+| `agent-child-lifecycle.test.ts` and `agent-child.test.ts`                                                                                                                                | unchanged by the refactor commit; both in the fast suite and the Linux loop |
+| Linux `--init` loop: 30 runs of the two child test files in `node:24.22.2-bookworm` under `docker run --init`, each under `timeout 60`, fresh install from a copy without `node_modules` | 30 runs, 30 passed (42 tests each), 0 failed, 0 hung; 8.6–15.7 s a run      |
+| Process files: `session-worker`, `shared-vm-terminal`, `shared-vm-cancellation`                                                                                                          | 6 tests: 5 passed, 1 skipped (needs the VM lifecycle environment)           |
+| Process files: `sessions`, `shared-vm-tools`                                                                                                                                             | 47 tests: 45 passed, 2 skipped (paired subscriptions)                       |
+| `pnpm typecheck:intake`, `pnpm lint:readability`, `pnpm lint:unused`, `pnpm format:check` (the eslint config covers `src`, not the tests)                                                | passed                                                                      |
+| `pnpm test:known-issues`, `openspec validate explicit-agent-turn-state --strict`, remark on the changed docs                                                                             | passed                                                                      |
 
 Left to CI: the full intake PostgreSQL and process tiers.
 
@@ -553,16 +552,16 @@ Left to CI: the full intake PostgreSQL and process tiers.
 
 **Clock audit.** Every place today's `child.ts` reads a clock, and whether an effect runs before it:
 
-| Today | Read after an effect? | Now |
-| --- | --- | --- |
-| `exit`: deadline, after the `endedEarly` tap | yes | `drainStarted` follow-up, after the tap |
-| `exit`: `wakeAfterMemoryDrain`'s remaining time, after the deadline | yes (no effect between, but its own read) | `drainWake` follow-up, its own read |
-| drain timer: `wakeAfterMemoryDrain` | no, first thing | `drainWake` event's stamp |
-| stdout `data` and stderr `data`: `memoryDrainOver()` | no, before any tap | the event's stamp; no second read in either |
-| `next()`: `memoryDrainOver()` each pass | no | `readStep`'s `performance.now()` each pass |
-| `close()`: `Date.now()` for the reap deadline and the 250 ms force point, after the `endedEarly` tap and `SIGTERM` | yes | `closeRequested` applied first, then the same two `Date.now()` reads |
-| reap tick: `Date.now() >= forceAt` before the kill, `Date.now() >= deadline` after it | the second, yes | `force` read before `reapTick`, the deadline read after its `killGroup` |
-| escalation timer, `armEscalation` and `armDrainWake` start their timers at the effect | — | the same points in the effect order |
+| Today                                                                                                              | Read after an effect?                     | Now                                                                     |
+| ------------------------------------------------------------------------------------------------------------------ | ----------------------------------------- | ----------------------------------------------------------------------- |
+| `exit`: deadline, after the `endedEarly` tap                                                                       | yes                                       | `drainStarted` follow-up, after the tap                                 |
+| `exit`: `wakeAfterMemoryDrain`'s remaining time, after the deadline                                                | yes (no effect between, but its own read) | `drainWake` follow-up, its own read                                     |
+| drain timer: `wakeAfterMemoryDrain`                                                                                | no, first thing                           | `drainWake` event's stamp                                               |
+| stdout `data` and stderr `data`: `memoryDrainOver()`                                                               | no, before any tap                        | the event's stamp; no second read in either                             |
+| `next()`: `memoryDrainOver()` each pass                                                                            | no                                        | `readStep`'s `performance.now()` each pass                              |
+| `close()`: `Date.now()` for the reap deadline and the 250 ms force point, after the `endedEarly` tap and `SIGTERM` | yes                                       | `closeRequested` applied first, then the same two `Date.now()` reads    |
+| reap tick: `Date.now() >= forceAt` before the kill, `Date.now() >= deadline` after it                              | the second, yes                           | `force` read before `reapTick`, the deadline read after its `killGroup` |
+| escalation timer, `armEscalation` and `armDrainWake` start their timers at the effect                              | —                                         | the same points in the effect order                                     |
 
 The table covers the clock reads that decide a deadline; for those, only the exit's had moved, and it is fixed. It is not an equivalence of every read (corrected in round 2):
 
@@ -572,17 +571,17 @@ The table covers the clock reads that decide a deadline; for those, only the exi
 
 **Failure-precedence sweep (design rule 4).** The pairs where two causes meet, and the case that tells each order apart, with a mutation of the other order:
 
-| Pair | Wins | Case | Mutation that fails it |
-| --- | --- | --- | --- |
-| any two failure events | the first | "each failure event fails the turn with its own code, and the first failure wins" | — (an identity check on the stored failure) |
-| failure, then queued frames | the failure | process: non-zero exit with frames; machine: `readStep` | L2 |
-| failure, then memory exit | the failure | "a failure followed by a memory exit keeps the failure"; machine drain cases | L3 |
-| refused write, then memory exit | the memory exit, at the close | "a write refused by a CLI the kernel then kills for memory…"; machine exit-failure table | — (pinned in PR-B) |
-| malformed json body, then non-zero exit | the invalid body | process: the new non-zero case; machine: close test | R2: classify the exit before parsing (2 fail) |
-| non-zero exit, then an unterminated line | the exit | process: the new non-zero case; machine: `readStep` | R3: truncated before the failure (3 fail) |
-| memory exit, then an unterminated line | the memory exit | machine: `readStep` (no process case: the kill leaves no partial line in the helpers) | R4: truncated before the memory exit (1 fails) |
-| memory exit, then queued frames | the frames | "frames a CLI completed before its memory kill are read…"; machine `readStep` | L2 family |
-| cancellation after the close | nothing | "a cancellation after the output has closed is ignored" | L1 |
+| Pair                                     | Wins                          | Case                                                                                     | Mutation that fails it                         |
+| ---------------------------------------- | ----------------------------- | ---------------------------------------------------------------------------------------- | ---------------------------------------------- |
+| any two failure events                   | the first                     | "each failure event fails the turn with its own code, and the first failure wins"        | — (an identity check on the stored failure)    |
+| failure, then queued frames              | the failure                   | process: non-zero exit with frames; machine: `readStep`                                  | L2                                             |
+| failure, then memory exit                | the failure                   | "a failure followed by a memory exit keeps the failure"; machine drain cases             | L3                                             |
+| refused write, then memory exit          | the memory exit, at the close | "a write refused by a CLI the kernel then kills for memory…"; machine exit-failure table | — (pinned in PR-B)                             |
+| malformed json body, then non-zero exit  | the invalid body              | process: the new non-zero case; machine: close test                                      | R2: classify the exit before parsing (2 fail)  |
+| non-zero exit, then an unterminated line | the exit                      | process: the new non-zero case; machine: `readStep`                                      | R3: truncated before the failure (3 fail)      |
+| memory exit, then an unterminated line   | the memory exit               | machine: `readStep` (no process case: the kill leaves no partial line in the helpers)    | R4: truncated before the memory exit (1 fails) |
+| memory exit, then queued frames          | the frames                    | "frames a CLI completed before its memory kill are read…"; machine `readStep`            | L2 family                                      |
+| cancellation after the close             | nothing                       | "a cancellation after the output has closed is ignored"                                  | L1                                             |
 
 R1, today's single clock reading restored, fails 3: both new drain cases and the sequence test. Each mutation ran against `child-lifecycle.test.ts`, `agent-child-lifecycle.test.ts` and `agent-child.test.ts` (72 tests), restored from a copy with `cmp` clean after.
 
@@ -613,14 +612,14 @@ R1, today's single clock reading restored, fails 3: both new drain cases and the
 
 **It finds the divergences of both rounds.** Run before the fixes, each with the first mismatching seed's line (parent, then machine):
 
-| Code under the harness | First divergence |
-| --- | --- |
-| `fecb43e4`, finding 1 (whole-chunk framing) | seed 110 (the generator's first weighting): a read from inside the second line's tap gets `{"a":1}` from the parent, `agent_protocol_invalid` from the machine; with the final weighting, seed 18 (a read the parent leaves waiting fails on the machine) and seed 28 (a line the parent queues, after a read from inside the previous line's tap freed the queue, is refused over the queue limit by the machine, which counted the queue once per chunk) |
-| `8186ec9d`, round 1's drain cutoff (re-entry off) | `tap stdout 3` from the parent, `tap discarded 3` from the machine, 203 ms after the exit |
-| round 1's single clock reading restored (R1) | the drain wake armed for 200 ms by the parent, 198–199 by the machine |
-| round 1's precedence, the exit classified before the json parse (R2) | `agent_protocol_invalid` from the parent, `agent_process_failed` from the machine |
-| finding 2, the frame limit after decoding (`Mframe`, on `fecb43e4`'s `frameChunk`, and `Mframe2`, on `nextLine`) | `tap refused 21 frame limit` from the parent, `tap invalid line 20` from the machine |
-| finding 3, the escalation at 25 ms (`Mescalate`) | the escalation armed for 250 ms by the parent, 25 by the machine |
+| Code under the harness                                                                                           | First divergence                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| ---------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `fecb43e4`, finding 1 (whole-chunk framing)                                                                      | seed 110 (the generator's first weighting): a read from inside the second line's tap gets `{"a":1}` from the parent, `agent_protocol_invalid` from the machine; with the final weighting, seed 18 (a read the parent leaves waiting fails on the machine) and seed 28 (a line the parent queues, after a read from inside the previous line's tap freed the queue, is refused over the queue limit by the machine, which counted the queue once per chunk) |
+| `8186ec9d`, round 1's drain cutoff (re-entry off)                                                                | `tap stdout 3` from the parent, `tap discarded 3` from the machine, 203 ms after the exit                                                                                                                                                                                                                                                                                                                                                                  |
+| round 1's single clock reading restored (R1)                                                                     | the drain wake armed for 200 ms by the parent, 198–199 by the machine                                                                                                                                                                                                                                                                                                                                                                                      |
+| round 1's precedence, the exit classified before the json parse (R2)                                             | `agent_protocol_invalid` from the parent, `agent_process_failed` from the machine                                                                                                                                                                                                                                                                                                                                                                          |
+| finding 2, the frame limit after decoding (`Mframe`, on `fecb43e4`'s `frameChunk`, and `Mframe2`, on `nextLine`) | `tap refused 21 frame limit` from the parent, `tap invalid line 20` from the machine                                                                                                                                                                                                                                                                                                                                                                       |
+| finding 3, the escalation at 25 ms (`Mescalate`)                                                                 | the escalation armed for 250 ms by the parent, 25 by the machine                                                                                                                                                                                                                                                                                                                                                                                           |
 
 At `fecb43e4` with re-entry off, 1,500 seeds matched: finding 1 shows only through a read from inside a tap, and findings 2 and 3 were test gaps, not code defects.
 
@@ -633,12 +632,12 @@ At `fecb43e4` with re-entry off, 1,500 seeds matched: finding 1 shows only throu
 
 **Hand-written regressions, each failing on its divergence:**
 
-| Divergence | Regression | Fails on |
-| --- | --- | --- |
-| line taps after the chunk's failure | process: "each line of a chunk is recorded and queued before the next is looked at" (a read from inside the second line's tap gets the first frame); machine: "a chunk is counted, then each line is recorded and queued before the next is looked at" | `fecb43e4`'s two files (the process case; 44 others pass) |
-| frame limit vs invalid UTF-8 | process: a terminated line of 2,000 `0xff` bytes after an accepted control line refuses `agent_frame_capacity` with a frame-limit tap ("each output limit…"); machine: `nextLine`'s oversized invalid line | `Mframe2` (both; 74 others pass) |
-| the 250 ms escalation grace | process: "a cancelled group that ignores SIGTERM gets 250 ms before the escalation kills it": with the timer mocked and no `close()`, only `SIGTERM` through 249 ms, exactly one `SIGKILL` at 250 ms, none more by 1,250 ms | `Mescalate` (75 others pass) |
-| round 1's drain cutoff and json precedence | round 1's cases, unchanged | R1, R2 |
+| Divergence                                 | Regression                                                                                                                                                                                                                                             | Fails on                                                  |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------- |
+| line taps after the chunk's failure        | process: "each line of a chunk is recorded and queued before the next is looked at" (a read from inside the second line's tap gets the first frame); machine: "a chunk is counted, then each line is recorded and queued before the next is looked at" | `fecb43e4`'s two files (the process case; 44 others pass) |
+| frame limit vs invalid UTF-8               | process: a terminated line of 2,000 `0xff` bytes after an accepted control line refuses `agent_frame_capacity` with a frame-limit tap ("each output limit…"); machine: `nextLine`'s oversized invalid line                                             | `Mframe2` (both; 74 others pass)                          |
+| the 250 ms escalation grace                | process: "a cancelled group that ignores SIGTERM gets 250 ms before the escalation kills it": with the timer mocked and no `close()`, only `SIGTERM` through 249 ms, exactly one `SIGKILL` at 250 ms, none more by 1,250 ms                            | `Mescalate` (75 others pass)                              |
+| round 1's drain cutoff and json precedence | round 1's cases, unchanged                                                                                                                                                                                                                             | R1, R2                                                    |
 
 Every mutation and swapped file was restored from a copy with `cmp` clean after.
 
@@ -680,11 +679,11 @@ Every mutation and swapped file was restored from a copy with `cmp` clean after.
 
 **It reports both findings on `29066bc9`.** The improved harness with that commit's `child.ts` and `child-lifecycle.ts` swapped in (restored after, `cmp` clean); first mismatches, parent line then machine line:
 
-| Search | First divergences |
-| --- | --- |
-| small limits, 600 seeds | seed 5: `stdoutPartialLine [6]`, then `[12]`; seed 8: `endedEarly`, then `stdoutPartialLine [5]` (finding 2, the chunk report); seed 12: a read fails `agent_cancelled`, then `agent_process_unavailable` (a failure's early-end report) |
-| production limits | seed 5: `stdoutPartialLine [307202]`, then `[614404]`; seed 8: `tap stdoutLine`, then `step threw RangeError: Maximum call stack size exceeded` (finding 1); seed 14: a read from inside a report gets `{}`, then `agent_cancelled` |
-| production limits, tap actions off | seeds 8, 14 and 15: `RangeError` (finding 1 alone) |
+| Search                             | First divergences                                                                                                                                                                                                                        |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| small limits, 600 seeds            | seed 5: `stdoutPartialLine [6]`, then `[12]`; seed 8: `endedEarly`, then `stdoutPartialLine [5]` (finding 2, the chunk report); seed 12: a read fails `agent_cancelled`, then `agent_process_unavailable` (a failure's early-end report) |
+| production limits                  | seed 5: `stdoutPartialLine [307202]`, then `[614404]`; seed 8: `tap stdoutLine`, then `step threw RangeError: Maximum call stack size exceeded` (finding 1); seed 14: a read from inside a report gets `{}`, then `agent_cancelled`      |
+| production limits, tap actions off | seeds 8, 14 and 15: `RangeError` (finding 1 alone)                                                                                                                                                                                       |
 
 The rebuilt trace also catches what the old one missed. Each mutation of the fixed `child.ts` fails the 600-seed search on its first diverging line, restored from a copy after, `cmp` clean: the drain timer without `unref()` (`unref 1` from the parent, nothing from the machine); a refused write rejected with a plain `Error` with the same code (class `NativeSessionError`, then `Error`); error output reported as zeros of the same length (`stderrChunk ["9494…"]`, then `["0000…"]`); the reap loop's two checks swapped (`arm delay`, then a `probe`).
 
@@ -697,16 +696,16 @@ The rebuilt trace also catches what the old one missed. Each mutation of the fix
 
 **Hand-written regressions**, each run on the parent (`support/parent-agent-child.ts` swapped in as `child.ts`: all pass) and on `29066bc9`; the process-level ones drive real children:
 
-| Divergence | Regression | On `29066bc9` |
-| --- | --- | --- |
-| stack depth | "a 60,000-byte chunk of short lines at the production limits is read whole": 20,000 frames and line reports, one chunk of at least 16 KiB | fails, `RangeError` |
-| cancel from the chunk report | "a cancellation from inside a report…", the chunk report: `ended early`, then both lines | fails |
-| cancel from the output-limit refusal | same test, the output limit's refusal: `agent_cancelled` | fails |
-| cancel from the first line's report | same test, the first line's report: partial line, no second line | passes (pinned, unchanged) |
-| cancel from a refusal's early-end report | same test: `agent_cancelled` | fails |
-| cancel from the refused error output | same test: `agent_cancelled` | fails |
-| close from the unterminated-line report | "a close from inside the report of an unterminated last line records the early end" | fails |
-| all of the above, in the machine | "a chunk is reported, then counted…" and "a cancellation from inside a report fails the turn as the parent does, and the chunk runs on" | (tests of the new events) |
+| Divergence                               | Regression                                                                                                                                | On `29066bc9`              |
+| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
+| stack depth                              | "a 60,000-byte chunk of short lines at the production limits is read whole": 20,000 frames and line reports, one chunk of at least 16 KiB | fails, `RangeError`        |
+| cancel from the chunk report             | "a cancellation from inside a report…", the chunk report: `ended early`, then both lines                                                  | fails                      |
+| cancel from the output-limit refusal     | same test, the output limit's refusal: `agent_cancelled`                                                                                  | fails                      |
+| cancel from the first line's report      | same test, the first line's report: partial line, no second line                                                                          | passes (pinned, unchanged) |
+| cancel from a refusal's early-end report | same test: `agent_cancelled`                                                                                                              | fails                      |
+| cancel from the refused error output     | same test: `agent_cancelled`                                                                                                              | fails                      |
+| close from the unterminated-line report  | "a close from inside the report of an unterminated last line records the early end"                                                       | fails                      |
+| all of the above, in the machine         | "a chunk is reported, then counted…" and "a cancellation from inside a report fails the turn as the parent does, and the chunk runs on"   | (tests of the new events)  |
 
 The machine's sequence test now injects a read, a cancellation or a close between any two follow-ups or line takes, each running its own follow-ups first; its invariants let a failure be stored by `rejected` or at the close, and expect the close's wake from `outputClosed`.
 
@@ -737,6 +736,7 @@ Left to CI: the full PG and process tiers.
 **2026-12-09.** Reviewed `9ae8d8c3`: no fault in the interpreter. Three blocking gaps in the test harness, where the parity tests could not tell the parent from a plausible regression, and one Low. This is the second round in a row to find gaps in how well the fake world matches Node, so the fix is a rule, not three cases. Every behaviour the fake world models is now listed below with a citation: a Node 24.22.2 source, or a real-child probe in "the scripted process behaves as a real child does". Writing the table found three more modelled behaviours with no citation. Each now has a probe.
 
 1. **High: a write in flight at the exit was never settled.** On Node 24.22.2, a CLI that exits during a backpressured write while a descendant holds stdin gives:
+
    - `exit`, with stdin destroyed;
    - then a callback-only `ECANCELED`, with no stdin `error`;
    - then `close` (or `close` first, when the CLI's output closes with it).
@@ -767,46 +767,46 @@ Left to CI: the full PG and process tiers.
 
 **Mutations of the fixed `child.ts`.** Each was restored from a copy, `cmp` clean. Each passes the round-3 harness (`9ae8d8c3`'s test file) and fails the new one, both in its direct test and in the 600-seed search:
 
-| Mutation | First divergence (parent, then machine) |
-| --- | --- |
-| any probe error counts as absent (`groupAlive` returns `false` on every error) | `arm delay` (the reap waits), then `clearTimeout` (the reap ends) |
-| `next()` returns `this.queue.shift() ?? undefined` | `app read 1 ok null`, then `app read 1 eof` |
-| `send()` takes `ECANCELED` as success | `send 5 !! NativeSessionError agent_input_closed`, then `send 5 ok` |
+| Mutation                                                                       | First divergence (parent, then machine)                             |
+| ------------------------------------------------------------------------------ | ------------------------------------------------------------------- |
+| any probe error counts as absent (`groupAlive` returns `false` on every error) | `arm delay` (the reap waits), then `clearTimeout` (the reap ends)   |
+| `next()` returns `this.queue.shift() ?? undefined`                             | `app read 1 ok null`, then `app read 1 eof`                         |
+| `send()` takes `ECANCELED` as success                                          | `send 5 !! NativeSessionError agent_input_closed`, then `send 5 ok` |
 
 **The fake world, behaviour by behaviour.** A "probe" is a case in the real-child comparison, which runs each case on a real Node 24.22.2 child and on the scripted process and requires the same observations. Where Node orders an event either way, the real child must match one of the orderings the script produces: the two cancellation cases are checked against all six orders of the close, the cancellation and the group's end that the generator can produce.
 
-| Area | Behaviour modelled | Citation |
-| --- | --- | --- |
-| spawn | the outcome comes on the next tick, after any app calls in the constructor's tick | `lib/internal/child_process.js`, `spawn`: `process.nextTick(onSpawnNT)` or `process.nextTick(onErrorNT)` |
-| spawn | a failed spawn has no PID and no group | probe `failedSpawn`: `pid undefined`, `group none` |
-| spawn | a failed spawn destroys stdin, emits `error` instead of `exit`, then closes with -2 | probe `failedSpawn`; `onErrorNT` runs `onexit`'s path |
-| stdin | a write that the CLI reads completes | probe `writeAfterEnd`: `write ok` |
-| stdin | a write after `end()` calls back and errors the stream with `ERR_STREAM_WRITE_AFTER_END` | probe `writeAfterEnd`; `lib/internal/streams/writable.js`, `_write` |
-| stdin | once `end()`'s writes have finished, stdin is destroyed, and a later write calls back with `ERR_STREAM_WRITE_AFTER_END` alone | `lib/net.js` sets `autoDestroy`; `writable.js`, `_write` and `errorOrDestroy` (added in the post-merge review). The fake finishes on the next tick, where the real socket first completes its `_final` shutdown, so both states are reached, the second sooner |
-| stdin | a write on destroyed stdin calls back with `ERR_STREAM_DESTROYED` and nothing else | probes `failedSpawn`, `refusedInFlight`, `cancelledAtExit`, `cancelledAfterClose` |
-| stdin | a failed spawn's write before the error completes, or fails at once with `EPIPE` or `ENOTCONN`, or, when too large to finish at once, is cancelled with `ECANCELED` once the error destroys stdin; callback only in each case | probe `failedSpawn`, which accepts any of the four; measured on macOS in the post-merge review: a 6-byte write gave `EPIPE` 160, `ok` 35 and `ENOTCONN` 5 times in 200, and a 1 MiB write `EPIPE` 86, `ENOTCONN` 9 and `ECANCELED` 5 times in 100 (corrected there: this row said always `EPIPE`) |
-| stdin | a write refused while the CLI runs calls back with `EPIPE`, then errors the stream | probe `refusedInFlight`; `lib/internal/stream_base_commons.js`, `onWriteComplete`; `writable.js`, `onwrite` |
-| stdin | `exit` destroys stdin before its listeners run | probes `refusedInFlight`, `cancelledAtExit`; `child_process.js`, `onexit` |
-| stdin | a write in flight at the exit gets `ECANCELED`, callback only, before or after the close | probes `cancelledAtExit` (before) and `cancelledAfterClose` (after on macOS; before in 1 of 30 Linux runs) |
-| stdout, stderr | `data` delivers a single write's many lines in one chunk, of at most 64 KiB from a pipe; the fake also sends larger chunks (up to 1 MiB of stdout, 70 KiB of stderr), which only widens the search | real process: "a 60,000-byte chunk of short lines at the production limits is read whole" (at least one chunk of 16 KiB or more); the 64 KiB ceiling is libuv's read buffer, measured on Node 24.22.2 in the post-merge review (corrected there: this row said any size) |
-| stdout, stderr | output can arrive after the exit, until the close | real process: "output that arrives after the CLI exited cleanly is still read" |
-| stdout, stderr | no output after the close | `child_process.js`, `maybeClose`: `close` only once every stdio stream has closed |
-| exit, close | `exit` once, with a code or a signal | `onexit`: emitted once, with `exitCode` or `signalCode` |
-| exit, close | `close` in the exit's tick or a later one, with the exit's code | probe `refusedInFlight` (both seen), `cancelledAfterClose` (both seen); `onexit` calls `maybeClose` |
-| exit, close | `close` waits for a descendant that holds the output | probe `cancelledAtExit`: the cancelled write before `close` |
-| group | gone already at the exit when the CLI has no descendants | probe `refusedInFlight`: `exit … group ESRCH` |
-| group | alive at the exit, and at the close, while a descendant runs | probes `cancelledAtExit` (`exit … group alive`) and `cancelledAfterClose` (`close 0 group alive`) |
-| group | gone or still alive at a close that waited for the descendant, as the dead descendant may not be reaped yet | probe `cancelledAtExit`: `close 0 group ESRCH` on macOS, `group alive` in 3 of 30 Linux runs under `--init` |
-| probes | signal 0 throws `ESRCH` once the group is gone | probes above |
-| probes | signal 0 can throw `EPERM` | `kill(2)`: `EPERM` when the caller may not signal any member. Observed by the round-4 reviewer on a sandboxed macOS host before the exit; it cannot be produced on an unsandboxed host, so it has no probe here |
-| kills | `SIGTERM` and `SIGKILL` to a gone group throw `ESRCH`, to a refusing one `EPERM`; both implementations catch them | `kill(2)` |
-| timers | `setTimeout` returns a handle whose `ref()` and `unref()` return it; `clearTimeout` takes it | `lib/internal/timers.js`, `Timeout.prototype.ref`/`unref` return `this` |
-| timers | a timer fires late when the loop is busy | Node's `setTimeout` documentation: no exact timing guarantee |
-| timers | a timer fires up to about a millisecond before its deadline by `performance.now()` | real process: "a drain timer that fires just before its deadline waits again, then ends the waiting read"; the parent's own comment on the coarser timer clock |
-| timers | `timers/promises` `setTimeout` uses the same timers | `lib/timers/promises.js` |
-| timers | due timers fire by deadline, then in the order they were armed | **not Node's order** (added in the post-merge review): Node runs every due timer of one duration's list before the next list, ordering lists by expiry, then list id (`lib/internal/timers.js`, `listOnTimeout`, `compareTimersLists`); [#482](https://github.com/MitchReyno/InvenTree-Importer/issues/482) |
-| clocks | `performance.now()` never moves backwards, and `Date.now()` follows it | `performance.now()` is monotonic; the early-fire clamp (finding 4). `Date.now()` is the wall clock, which can step either way, so the fake leaves out a step during `close()`'s reap (corrected in the post-merge review: this row called both monotonic); [#481](https://github.com/MitchReyno/InvenTree-Importer/issues/481) |
-| abort | a real `AbortSignal` | not faked |
+| Area           | Behaviour modelled                                                                                                                                                                                                            | Citation                                                                                                                                                                                                                                                                                                                       |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| spawn          | the outcome comes on the next tick, after any app calls in the constructor's tick                                                                                                                                             | `lib/internal/child_process.js`, `spawn`: `process.nextTick(onSpawnNT)` or `process.nextTick(onErrorNT)`                                                                                                                                                                                                                       |
+| spawn          | a failed spawn has no PID and no group                                                                                                                                                                                        | probe `failedSpawn`: `pid undefined`, `group none`                                                                                                                                                                                                                                                                             |
+| spawn          | a failed spawn destroys stdin, emits `error` instead of `exit`, then closes with -2                                                                                                                                           | probe `failedSpawn`; `onErrorNT` runs `onexit`'s path                                                                                                                                                                                                                                                                          |
+| stdin          | a write that the CLI reads completes                                                                                                                                                                                          | probe `writeAfterEnd`: `write ok`                                                                                                                                                                                                                                                                                              |
+| stdin          | a write after `end()` calls back and errors the stream with `ERR_STREAM_WRITE_AFTER_END`                                                                                                                                      | probe `writeAfterEnd`; `lib/internal/streams/writable.js`, `_write`                                                                                                                                                                                                                                                            |
+| stdin          | once `end()`'s writes have finished, stdin is destroyed, and a later write calls back with `ERR_STREAM_WRITE_AFTER_END` alone                                                                                                 | `lib/net.js` sets `autoDestroy`; `writable.js`, `_write` and `errorOrDestroy` (added in the post-merge review). The fake finishes on the next tick, where the real socket first completes its `_final` shutdown, so both states are reached, the second sooner                                                                 |
+| stdin          | a write on destroyed stdin calls back with `ERR_STREAM_DESTROYED` and nothing else                                                                                                                                            | probes `failedSpawn`, `refusedInFlight`, `cancelledAtExit`, `cancelledAfterClose`                                                                                                                                                                                                                                              |
+| stdin          | a failed spawn's write before the error completes, or fails at once with `EPIPE` or `ENOTCONN`, or, when too large to finish at once, is cancelled with `ECANCELED` once the error destroys stdin; callback only in each case | probe `failedSpawn`, which accepts any of the four; measured on macOS in the post-merge review: a 6-byte write gave `EPIPE` 160, `ok` 35 and `ENOTCONN` 5 times in 200, and a 1 MiB write `EPIPE` 86, `ENOTCONN` 9 and `ECANCELED` 5 times in 100 (corrected there: this row said always `EPIPE`)                              |
+| stdin          | a write refused while the CLI runs calls back with `EPIPE`, then errors the stream                                                                                                                                            | probe `refusedInFlight`; `lib/internal/stream_base_commons.js`, `onWriteComplete`; `writable.js`, `onwrite`                                                                                                                                                                                                                    |
+| stdin          | `exit` destroys stdin before its listeners run                                                                                                                                                                                | probes `refusedInFlight`, `cancelledAtExit`; `child_process.js`, `onexit`                                                                                                                                                                                                                                                      |
+| stdin          | a write in flight at the exit gets `ECANCELED`, callback only, before or after the close                                                                                                                                      | probes `cancelledAtExit` (before) and `cancelledAfterClose` (after on macOS; before in 1 of 30 Linux runs)                                                                                                                                                                                                                     |
+| stdout, stderr | `data` delivers a single write's many lines in one chunk, of at most 64 KiB from a pipe; the fake also sends larger chunks (up to 1 MiB of stdout, 70 KiB of stderr), which only widens the search                            | real process: "a 60,000-byte chunk of short lines at the production limits is read whole" (at least one chunk of 16 KiB or more); the 64 KiB ceiling is libuv's read buffer, measured on Node 24.22.2 in the post-merge review (corrected there: this row said any size)                                                       |
+| stdout, stderr | output can arrive after the exit, until the close                                                                                                                                                                             | real process: "output that arrives after the CLI exited cleanly is still read"                                                                                                                                                                                                                                                 |
+| stdout, stderr | no output after the close                                                                                                                                                                                                     | `child_process.js`, `maybeClose`: `close` only once every stdio stream has closed                                                                                                                                                                                                                                              |
+| exit, close    | `exit` once, with a code or a signal                                                                                                                                                                                          | `onexit`: emitted once, with `exitCode` or `signalCode`                                                                                                                                                                                                                                                                        |
+| exit, close    | `close` in the exit's tick or a later one, with the exit's code                                                                                                                                                               | probe `refusedInFlight` (both seen), `cancelledAfterClose` (both seen); `onexit` calls `maybeClose`                                                                                                                                                                                                                            |
+| exit, close    | `close` waits for a descendant that holds the output                                                                                                                                                                          | probe `cancelledAtExit`: the cancelled write before `close`                                                                                                                                                                                                                                                                    |
+| group          | gone already at the exit when the CLI has no descendants                                                                                                                                                                      | probe `refusedInFlight`: `exit … group ESRCH`                                                                                                                                                                                                                                                                                  |
+| group          | alive at the exit, and at the close, while a descendant runs                                                                                                                                                                  | probes `cancelledAtExit` (`exit … group alive`) and `cancelledAfterClose` (`close 0 group alive`)                                                                                                                                                                                                                              |
+| group          | gone or still alive at a close that waited for the descendant, as the dead descendant may not be reaped yet                                                                                                                   | probe `cancelledAtExit`: `close 0 group ESRCH` on macOS, `group alive` in 3 of 30 Linux runs under `--init`                                                                                                                                                                                                                    |
+| probes         | signal 0 throws `ESRCH` once the group is gone                                                                                                                                                                                | probes above                                                                                                                                                                                                                                                                                                                   |
+| probes         | signal 0 can throw `EPERM`                                                                                                                                                                                                    | `kill(2)`: `EPERM` when the caller may not signal any member. Observed by the round-4 reviewer on a sandboxed macOS host before the exit; it cannot be produced on an unsandboxed host, so it has no probe here                                                                                                                |
+| kills          | `SIGTERM` and `SIGKILL` to a gone group throw `ESRCH`, to a refusing one `EPERM`; both implementations catch them                                                                                                             | `kill(2)`                                                                                                                                                                                                                                                                                                                      |
+| timers         | `setTimeout` returns a handle whose `ref()` and `unref()` return it; `clearTimeout` takes it                                                                                                                                  | `lib/internal/timers.js`, `Timeout.prototype.ref`/`unref` return `this`                                                                                                                                                                                                                                                        |
+| timers         | a timer fires late when the loop is busy                                                                                                                                                                                      | Node's `setTimeout` documentation: no exact timing guarantee                                                                                                                                                                                                                                                                   |
+| timers         | a timer fires up to about a millisecond before its deadline by `performance.now()`                                                                                                                                            | real process: "a drain timer that fires just before its deadline waits again, then ends the waiting read"; the parent's own comment on the coarser timer clock                                                                                                                                                                 |
+| timers         | `timers/promises` `setTimeout` uses the same timers                                                                                                                                                                           | `lib/timers/promises.js`                                                                                                                                                                                                                                                                                                       |
+| timers         | due timers fire by deadline, then in the order they were armed                                                                                                                                                                | **not Node's order** (added in the post-merge review): Node runs every due timer of one duration's list before the next list, ordering lists by expiry, then list id (`lib/internal/timers.js`, `listOnTimeout`, `compareTimersLists`); [#482](https://github.com/MitchReyno/InvenTree-Importer/issues/482)                    |
+| clocks         | `performance.now()` never moves backwards, and `Date.now()` follows it                                                                                                                                                        | `performance.now()` is monotonic; the early-fire clamp (finding 4). `Date.now()` is the wall clock, which can step either way, so the fake leaves out a step during `close()`'s reap (corrected in the post-merge review: this row called both monotonic); [#481](https://github.com/MitchReyno/InvenTree-Importer/issues/481) |
+| abort          | a real `AbortSignal`                                                                                                                                                                                                          | not faked                                                                                                                                                                                                                                                                                                                      |
 
 **Impact check** (written before the checks below).
 
@@ -824,6 +824,7 @@ Left to CI: the full PG and process tiers.
 - **Production code.** Unchanged in this round; `child.ts` and `child-lifecycle.ts` are as at `d130c8b1`.
 
 **Adversarial pass.** For each gap in a turn's calls, I asked which process events the fake world can now deliver there that it could not before.
+
 - **The exit's tick:** a same-tick `close`.
 - **Between the exit and the close:** a write's `ECANCELED`, a gone group and refused probes.
 - **During a reap:** an `EPERM` probe.
@@ -869,7 +870,7 @@ Findings:
 
 Registered as defects in merged code:
 
-- **#481 (Medium): `close()` reaps on the wall clock.** Its 2 s deadline and 250 ms force point come from `Date.now()`. A clock step during a reap, as chrony makes when a VM guest's clock is corrected after the host sleeps, can `SIGKILL` the group before its `SIGTERM` grace, fail the turn as `agent_reap_pending` with its record discarded while the group may still be exiting, or stretch the reap by the step. The parent did the same, so this is not a refactor divergence; the harness cannot show it, because its `Date.now()` follows the monotonic clock and the table called it monotonic. `TODO(#481)` marks the deadline in `close()`.
+- **#481 (Medium): `close()` reaps on the wall clock.** Its 2 s deadline and 250 ms force point come from `Date.now()`. A clock step during a reap, as chrony makes when a VM guest's clock is corrected after the host sleeps, can `SIGKILL` the group before its `SIGTERM` grace, fail the turn as `agent_reap_pending` with its record discarded while the group may still be exiting, or stretch the reap by the step. The parent did the same, so this is not a refactor divergence; the harness cannot show it, because its `Date.now()` follows the monotonic clock and the table called it monotonic. the `#481` TODO marks the deadline in `close()`.
 - **#482 (Low): the fake world's timer order is not Node's, and was uncited.** The fake fires due timers by deadline, then arming order. Node runs every due timer of one duration's list before the next list, with lists ordered by expiry, then list id, so a late loop runs two reap waits before an escalation due between them. The fake also never samples an unreadable out-of-memory count at the exit, which only the transition test's "count unread" row covers. Neither hides a difference today, since the parent and the machine handle every timer callback and sample alike. `TODO(#482)` marks `nextDue`.
 
 **Doc drift fixed here.**
@@ -878,7 +879,7 @@ Registered as defects in merged code:
 - The harness's `groupGone` comment said the group goes only after the exit; since round 4 it can go at any point after the spawn.
 - The failed spawn's write row now gives the four answers Node can give (the fix above).
 - tasks.md: 4.6 is ticked with CI's tier counts on `26a49b9a` (run 48207720332): PostgreSQL 1,013 passed in four shards (237, 214, 259, 303), 0 failed; process 159 passed and 14 skipped in two shards, serial 9 passed, 0 failed. The PR-C delivery row is ticked.
-- #473 and #474, which #385 fixed, are closed by this PR (`Fixes #473`, `Fixes #474`).
+- \#473 and #474, which #385 fixed, are closed by this PR (`Fixes #473`, `Fixes #474`).
 
 Checks on this branch: `pnpm test:known-issues`, `pnpm lint:markdown`, `pnpm format:check`, `pnpm typecheck:intake`, `pnpm lint:readability` and `openspec validate explicit-agent-turn-state --strict`. Besides the failed-spawn fix to the harness, the only changes to code are the two TODO comments and the `groupGone` comment.
 
@@ -907,28 +908,28 @@ Checks on this branch: `pnpm test:known-issues`, `pnpm lint:markdown`, `pnpm for
 
 **8.4 runs.** Rerun after review round 1 on head `12437b93`, each mode its own `smoke.sh` run on its labelled image under `timeout` (VM image IDs: `controlled-lifecycle` `6c76214aea00`, `controlled-provider` `85c100b908af`, rebuilt for the fake CLI's start-report hold, `controlled-greeting` `d0f46faf09e4`). Session limit 4. The runs before round 1, on `556243f0`, are superseded.
 
-| Mode | Image | Steps (normal, then control) | Result | Step times | Run time |
-| --- | --- | --- | --- | --- | --- |
-| `capacity` | `controlled-lifecycle` | VM capacity binding (lanes 8); relay lanes binding (lanes 2); each case's control with its limit lifted (lanes 8, then 4) | passed, each with its `normal` or `control` assertion line | 51.4 s, 67.4 s, 23.0 s, 27.5 s | 184 s |
-| `admission` | `controlled-provider` | always slow; slow once; two turns held at admission then at the start report; two turns with the gate bypassed | passed | 163.5 s, 57.7 s, 45.6 s, 15.2 s | 293 s |
-| `gate-cancel` | `controlled-provider` | normal run; `startupHoldMs: 0` bypass run | passed | 49.6 s, 42.1 s | 110 s |
-| `greeting-cancel` | `controlled-greeting` | held peer cancelled before greeting | passed | 38.7 s | 54 s |
+| Mode              | Image                  | Steps (normal, then control)                                                                                              | Result                                                     | Step times                      | Run time |
+| ----------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- | ------------------------------- | -------- |
+| `capacity`        | `controlled-lifecycle` | VM capacity binding (lanes 8); relay lanes binding (lanes 2); each case's control with its limit lifted (lanes 8, then 4) | passed, each with its `normal` or `control` assertion line | 51.4 s, 67.4 s, 23.0 s, 27.5 s  | 184 s    |
+| `admission`       | `controlled-provider`  | always slow; slow once; two turns held at admission then at the start report; two turns with the gate bypassed            | passed                                                     | 163.5 s, 57.7 s, 45.6 s, 15.2 s | 293 s    |
+| `gate-cancel`     | `controlled-provider`  | normal run; `startupHoldMs: 0` bypass run                                                                                 | passed                                                     | 49.6 s, 42.1 s                  | 110 s    |
+| `greeting-cancel` | `controlled-greeting`  | held peer cancelled before greeting                                                                                       | passed                                                     | 38.7 s                          | 54 s     |
 
 VM capacity 3 turns (3,915 MiB reported). Each run's cleanup confirmed its guests, pairing directory and database gone, and no guard refused a command. After every run, only `/tmp/bench-pair-cf1ca01f5ff6c280` (2026-11-09, not from these runs) and no `bench-tool-` container were in the VM. The five personal services' `docker top` lists (PID, parent and command) and start times were identical before the first round-1 run, after the four modes and after the negative runs; they include pump processes of Mitch's own relays (from the main checkout), which were running throughout and were left alone.
 
 **8.4 negative runs** on `12437b93`, each a temporary edit restored from a backup copy (`cmp` clean after each), run as a whole mode:
 
-| Mode | Broken | Fails with |
-| --- | --- | --- |
-| `capacity` | the held turns finish at once (`nextDelivery` always finishes) | the VM-capacity case's extra session returns `finished`, not `queued`. (The first attempt at this edit did not parse; that run failed on the syntax error, proving nothing, and was redone.) |
-| `admission` | the admission reply is not delayed (`ms: 0`) | the always-slow case's first run returns `finished`, not `queued`; slow-once likewise |
-| `admission` | the gate releases before the start report (`startupHoldMs: 35_000` in the normal run) | "no guest of the second turn while the first is admitted but has not reported its start" |
-| `gate-cancel` | the first CLI's admission reply is not held | "the first CLI reaches its held admission reply within 120000 ms" |
-| `gate-cancel` | `startup-gate.ts` adds no abort listener for a queued waiter | "the second turn settles within 10000 ms" |
-| `greeting-cancel` | the hold marker is never set | "the peer reports it is held" |
-| `greeting-cancel` | `turnConnection` ignores cancellation (`waiting` is the bridge lifetime only, `coordinator.ts:765`), design.md's mutation | "the held turn's peer, worker and egress are removed within 10000 ms", after "held peer seen; cancelled" |
-| `greeting-cancel` | `smoke.sh` does not set `INTAKE_VM_STATUS_FORWARDING=0` | `start_relay`: "would forward provider status into the personal services", before any relay starts |
-| `greeting-cancel` | that, and `start_relay`'s check removed | the guard refused three `docker exec` pumps (`bench-claude-management` once, `bench-claude-catalog` twice) before they reached the VM; the step and cleanup both failed the run. The personal services' process lists were unchanged after it |
+| Mode              | Broken                                                                                                                    | Fails with                                                                                                                                                                                                                                    |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `capacity`        | the held turns finish at once (`nextDelivery` always finishes)                                                            | the VM-capacity case's extra session returns `finished`, not `queued`. (The first attempt at this edit did not parse; that run failed on the syntax error, proving nothing, and was redone.)                                                  |
+| `admission`       | the admission reply is not delayed (`ms: 0`)                                                                              | the always-slow case's first run returns `finished`, not `queued`; slow-once likewise                                                                                                                                                         |
+| `admission`       | the gate releases before the start report (`startupHoldMs: 35_000` in the normal run)                                     | "no guest of the second turn while the first is admitted but has not reported its start"                                                                                                                                                      |
+| `gate-cancel`     | the first CLI's admission reply is not held                                                                               | "the first CLI reaches its held admission reply within 120000 ms"                                                                                                                                                                             |
+| `gate-cancel`     | `startup-gate.ts` adds no abort listener for a queued waiter                                                              | "the second turn settles within 10000 ms"                                                                                                                                                                                                     |
+| `greeting-cancel` | the hold marker is never set                                                                                              | "the peer reports it is held"                                                                                                                                                                                                                 |
+| `greeting-cancel` | `turnConnection` ignores cancellation (`waiting` is the bridge lifetime only, `coordinator.ts:765`), design.md's mutation | "the held turn's peer, worker and egress are removed within 10000 ms", after "held peer seen; cancelled"                                                                                                                                      |
+| `greeting-cancel` | `smoke.sh` does not set `INTAKE_VM_STATUS_FORWARDING=0`                                                                   | `start_relay`: "would forward provider status into the personal services", before any relay starts                                                                                                                                            |
+| `greeting-cancel` | that, and `start_relay`'s check removed                                                                                   | the guard refused three `docker exec` pumps (`bench-claude-management` once, `bench-claude-catalog` twice) before they reached the VM; the step and cleanup both failed the run. The personal services' process lists were unchanged after it |
 
 The bypass controls inside each normal mode run are the other half: each passed with its `control` assertion line. The first gate-cancel run during the fixes is in "A bug the controls found" above.
 
@@ -1017,40 +1018,40 @@ Applied by finding:
 
 **8.4 runs, round 2**, normal, on `bench-agent-m1-local`, the same images (lifecycle `6c76214aea00`, provider `85c100b908af`, greeting `d0f46faf09e4`), each its own `smoke.sh` run under `timeout -k 300 2700`:
 
-| Mode | Exit, wall time | Steps |
-| --- | --- | --- |
-| `greeting-cancel` | 0, 24 s | held turn 16.5 s |
-| `gate-cancel` | 0, 50 s | normal 28.9 s, bypass control 11.9 s |
-| `admission` | 0, 299 s | always slow 163.9 s, slow once 57.8 s, two turns 47.5 s, bypass control 18.7 s |
-| `capacity` | 0, 181 s | VM-bound 52.8 s, relay-bound 63.6 s, VM control 26.7 s, relay control 20.1 s |
+| Mode              | Exit, wall time | Steps                                                                          |
+| ----------------- | --------------- | ------------------------------------------------------------------------------ |
+| `greeting-cancel` | 0, 24 s         | held turn 16.5 s                                                               |
+| `gate-cancel`     | 0, 50 s         | normal 28.9 s, bypass control 11.9 s                                           |
+| `admission`       | 0, 299 s        | always slow 163.9 s, slow once 57.8 s, two turns 47.5 s, bypass control 18.7 s |
+| `capacity`        | 0, 181 s        | VM-bound 52.8 s, relay-bound 63.6 s, VM control 26.7 s, relay control 20.1 s   |
 
 The `docker top` process lists, start times and restart counts of the five personal services were the same before the first run, before and after the negative runs, and at the end (`diff`: no difference). After every run the VM held no `bench-tool-` container and no pairing directory of these runs. The only pairing directory left is the pre-existing `/tmp/bench-pair-cf1ca01f5ff6c280`.
 
 **Signal probes** (`greeting-cancel`, `INTAKE_TEST_VM_SIGNAL_PROBE`). Each was followed by a check for any relay or test process of this worktree, `bench-dispatch-` or `bench-coordinator-` container, VM pairing directory or guest of the run, and the local state directory:
 
-| Gap | Exit, time | Left behind |
-| --- | --- | --- |
-| `allocation` (inside `mktemp`) | 143, 1 s | nothing |
-| `launch` (between starting the body and recording its group) | 143, 2 s | nothing |
-| `step` (just after a step starts) | 143, 6 s | nothing: relay, database container and pairing directory removed |
-| `cleanup` (inside cleanup) | 0, 22 s: the signal was ignored and the mode passed | nothing |
-| `step` with `INTAKE_TEST_VM_CLEANUP=1` | 143, 6 s | cleanup ran out of time and ran nothing after it. It reported the pairing directory, guests and database container unconfirmed, and printed the run ID, the kept local directory, the pairing directory and the database name. Those were then removed by hand. |
+| Gap                                                          | Exit, time                                          | Left behind                                                                                                                                                                                                                                                     |
+| ------------------------------------------------------------ | --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `allocation` (inside `mktemp`)                               | 143, 1 s                                            | nothing                                                                                                                                                                                                                                                         |
+| `launch` (between starting the body and recording its group) | 143, 2 s                                            | nothing                                                                                                                                                                                                                                                         |
+| `step` (just after a step starts)                            | 143, 6 s                                            | nothing: relay, database container and pairing directory removed                                                                                                                                                                                                |
+| `cleanup` (inside cleanup)                                   | 0, 22 s: the signal was ignored and the mode passed | nothing                                                                                                                                                                                                                                                         |
+| `step` with `INTAKE_TEST_VM_CLEANUP=1`                       | 143, 6 s                                            | cleanup ran out of time and ran nothing after it. It reported the pairing directory, guests and database container unconfirmed, and printed the run ID, the kept local directory, the pairing directory and the database name. Those were then removed by hand. |
 
 **8.4 negative runs, round 2**, at `fb30aaa6`. Each mutation was applied to a backup copy's original, run as its own mode, then restored from the copy, `cmp` clean:
 
-| Control | Mutation | Failed on |
-| --- | --- | --- |
-| n10 | Capacity enforced after the claim: `claimSessionSlot` ignores VM capacity, and the runner throws `SessionCapacityUnavailable` after claiming when occupied slots exceed it, so the turn is requeued by `requeueUnstartedTurn` with the same end state | "the extra session never claimed a slot" (VM-bound, 34 s) |
-| n1b | Held capacity turns released at once | "the extra session never claimed a slot" |
-| n11 | Only the report-driven release removed (`admitted()` before `onStarted`); the gate's own expiry and the `sentEffort` release remain | "a lane started for the second turn before the gate hold ends within 114134 ms" |
-| n2 | Admission delay 0 | `finished`, expected `queued` |
-| n9 | `startupHoldMs: 35_000` in the normal run | "no lane started for the second turn while the first is admitted but has not reported its start" |
-| n3 | First gate-cancel turn not held at admission | "the first CLI reaches its held admission reply within 120000 ms" |
-| n4 | Startup gate's abort listener removed | "the second turn settles within 10000 ms" |
-| n5 | Greeting hold marker never set | "the peer reports it is held" |
-| n6 | `turnConnection` wait ignores cancellation | "the held turn's peer, worker and egress are removed within 10000 ms" |
-| n7 | `INTAKE_VM_STATUS_FORWARDING=0` not exported | `start_relay` refused: "would forward provider status into the personal services" |
-| n8 | Forwarding not exported and `start_relay`'s check removed | The guard refused four `docker exec` pumps into `bench-claude-management` and `bench-claude-catalog`, and cleanup failed the run |
+| Control | Mutation                                                                                                                                                                                                                                              | Failed on                                                                                                                        |
+| ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| n10     | Capacity enforced after the claim: `claimSessionSlot` ignores VM capacity, and the runner throws `SessionCapacityUnavailable` after claiming when occupied slots exceed it, so the turn is requeued by `requeueUnstartedTurn` with the same end state | "the extra session never claimed a slot" (VM-bound, 34 s)                                                                        |
+| n1b     | Held capacity turns released at once                                                                                                                                                                                                                  | "the extra session never claimed a slot"                                                                                         |
+| n11     | Only the report-driven release removed (`admitted()` before `onStarted`); the gate's own expiry and the `sentEffort` release remain                                                                                                                   | "a lane started for the second turn before the gate hold ends within 114134 ms"                                                  |
+| n2      | Admission delay 0                                                                                                                                                                                                                                     | `finished`, expected `queued`                                                                                                    |
+| n9      | `startupHoldMs: 35_000` in the normal run                                                                                                                                                                                                             | "no lane started for the second turn while the first is admitted but has not reported its start"                                 |
+| n3      | First gate-cancel turn not held at admission                                                                                                                                                                                                          | "the first CLI reaches its held admission reply within 120000 ms"                                                                |
+| n4      | Startup gate's abort listener removed                                                                                                                                                                                                                 | "the second turn settles within 10000 ms"                                                                                        |
+| n5      | Greeting hold marker never set                                                                                                                                                                                                                        | "the peer reports it is held"                                                                                                    |
+| n6      | `turnConnection` wait ignores cancellation                                                                                                                                                                                                            | "the held turn's peer, worker and egress are removed within 10000 ms"                                                            |
+| n7      | `INTAKE_VM_STATUS_FORWARDING=0` not exported                                                                                                                                                                                                          | `start_relay` refused: "would forward provider status into the personal services"                                                |
+| n8      | Forwarding not exported and `start_relay`'s check removed                                                                                                                                                                                             | The guard refused four `docker exec` pumps into `bench-claude-management` and `bench-claude-catalog`, and cleanup failed the run |
 
 **Checks at `fb30aaa6`.**
 
@@ -1101,31 +1102,31 @@ The `docker top` process lists, start times and restart counts of the five perso
 
 **Runs, round 3.** At `1235f3e3`, on `bench-agent-m1-local`, which was stopped and was started for these runs. Same images as before (lifecycle `6c76214aea00`, provider `85c100b908af`, greeting `d0f46faf09e4`), each mode its own `smoke.sh` run under `timeout -k 300 2700`:
 
-| Mode | Exit, wall time | Steps |
-| --- | --- | --- |
-| `greeting-cancel` | 0, 19 s | held turn 11.6 s |
-| `gate-cancel` | 0, 44 s | normal 24.0 s, bypass control 9.9 s |
-| `admission` | 0, 269 s | always slow 151.0 s, slow once 56.1 s, two turns 41.8 s, bypass control 11.0 s |
-| `capacity` | 0, 141 s | VM-bound 45.8 s, relay-bound 58.0 s, VM control 13.8 s, relay control 11.8 s |
-| default (`turn-controlled-provider`) | 0, 48 s | sealed Claude and Codex sessions, synthetic session worker |
-| `controlled` (`turn-controlled-lifecycle`, from the checkout) | 0, 18 s | VM cancellation with a live sibling |
-| default with `INTAKE_VM_STATUS_FORWARDING=1` | 2, 2 s | refused: the VM already runs the five personal services |
+| Mode                                                          | Exit, wall time | Steps                                                                          |
+| ------------------------------------------------------------- | --------------- | ------------------------------------------------------------------------------ |
+| `greeting-cancel`                                             | 0, 19 s         | held turn 11.6 s                                                               |
+| `gate-cancel`                                                 | 0, 44 s         | normal 24.0 s, bypass control 9.9 s                                            |
+| `admission`                                                   | 0, 269 s        | always slow 151.0 s, slow once 56.1 s, two turns 41.8 s, bypass control 11.0 s |
+| `capacity`                                                    | 0, 141 s        | VM-bound 45.8 s, relay-bound 58.0 s, VM control 13.8 s, relay control 11.8 s   |
+| default (`turn-controlled-provider`)                          | 0, 48 s         | sealed Claude and Codex sessions, synthetic session worker                     |
+| `controlled` (`turn-controlled-lifecycle`, from the checkout) | 0, 18 s         | VM cancellation with a live sibling                                            |
+| default with `INTAKE_VM_STATUS_FORWARDING=1`                  | 2, 2 s          | refused: the VM already runs the five personal services                        |
 
 **Signal probes** (`greeting-cancel`). `allocation`, `launch` and `step` each exited 143 in 1 to 5 s, with no process, host container, guest or pairing directory of the run left behind. In `cleanup` the signal was ignored and the mode passed.
 
 **Negative controls**, at `1235f3e3`, each restored from a copy, `cmp` clean:
 
-| Control | Mutation | Failed on |
-| --- | --- | --- |
-| n12 (new) | Egress stopped before the lifecycle check | "`…-egress` has not exited before cancellation" |
-| n11 | Only the report-driven gate release removed | "a lane started for the second turn before the gate hold ends within 115351 ms" |
-| n9 | `startupHoldMs: 35_000` in the normal run | "no lane started for the second turn while the first is admitted but has not reported its start" |
-| n3 | First gate-cancel turn not held at admission | "the first CLI reaches its held admission reply within 120000 ms" |
-| n4 | Startup gate's abort listener removed | "the second turn settles within 10000 ms" |
-| n5 | Greeting hold marker never set | "the peer reports it is held" |
-| n6 | `turnConnection` wait ignores cancellation | "the held turn's running peer, worker and egress are removed within 10000 ms" |
-| n7 | Both forwarding-off exports removed | `start_relay` refused: "would forward provider status into the personal services" |
-| n8 | Those and `start_relay`'s check removed | the guard refused the relay's `docker exec` pumps into `bench-claude-management` and `bench-claude-catalog`, and cleanup failed the run (its state directory kept, then removed by hand) |
+| Control   | Mutation                                     | Failed on                                                                                                                                                                                |
+| --------- | -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| n12 (new) | Egress stopped before the lifecycle check    | "`…-egress` has not exited before cancellation"                                                                                                                                          |
+| n11       | Only the report-driven gate release removed  | "a lane started for the second turn before the gate hold ends within 115351 ms"                                                                                                          |
+| n9        | `startupHoldMs: 35_000` in the normal run    | "no lane started for the second turn while the first is admitted but has not reported its start"                                                                                         |
+| n3        | First gate-cancel turn not held at admission | "the first CLI reaches its held admission reply within 120000 ms"                                                                                                                        |
+| n4        | Startup gate's abort listener removed        | "the second turn settles within 10000 ms"                                                                                                                                                |
+| n5        | Greeting hold marker never set               | "the peer reports it is held"                                                                                                                                                            |
+| n6        | `turnConnection` wait ignores cancellation   | "the held turn's running peer, worker and egress are removed within 10000 ms"                                                                                                            |
+| n7        | Both forwarding-off exports removed          | `start_relay` refused: "would forward provider status into the personal services"                                                                                                        |
+| n8        | Those and `start_relay`'s check removed      | the guard refused the relay's `docker exec` pumps into `bench-claude-management` and `bench-claude-catalog`, and cleanup failed the run (its state directory kept, then removed by hand) |
 
 The capacity controls (n10, n1b) and n2 were not rerun: the capacity test and admission's slow-once path did not change this round.
 
@@ -1173,8 +1174,8 @@ Checks on this branch: `pnpm test:known-issues`, `pnpm lint:markdown`, `pnpm for
 
 The register now holds only defects in merged code, one file per entry. Both entries this change had added describe today's code, so both stay registered, under the next free IDs on `interactive-app` (after #419). If another branch takes them first, this one moves to the next free IDs when it merges:
 
-- #426 became #420. Today `AgentChild` records `agent_input_closed` when a write in flight at the CLI's exit is refused (`child.ts:120,273–277`), on both adapters, so a finished turn is stored as failed; a Codex steer written between the exit and the output's close fails its delivery too. Task 5 fixes Claude's in-flight case and narrows the entry to Codex's two paths.
-- #427 became #421. The memory kill is merged (`child.ts:110–117,184–197`, `container-memory.ts`), and no mode of `tooling/deployment/tests/dispatch/smoke.sh` exercises it.
+- \#426 became #420. Today `AgentChild` records `agent_input_closed` when a write in flight at the CLI's exit is refused (`child.ts:120,273–277`), on both adapters, so a finished turn is stored as failed; a Codex steer written between the exit and the output's close fails its delivery too. Task 5 fixes Claude's in-flight case and narrows the entry to Codex's two paths.
+- \#427 became #421. The memory kill is merged (`child.ts:110–117,184–197`, `container-memory.ts`), and no mode of `tooling/deployment/tests/dispatch/smoke.sh` exercises it.
 
 No entry was a limit of this plan, so none was dropped or deferred.
 
