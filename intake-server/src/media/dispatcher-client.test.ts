@@ -52,18 +52,18 @@ describe('dispatcher-client', () => {
   }
 
   /**
-   * Fail promptly if `pending` schedules another retry timer instead of rejecting, so a wall-clock
-   * regression fails immediately rather than waiting for the test runner's 60 s timeout.
+   * Awaits `pending` while `manualClock` is paused, failing immediately if any retry timer
+   * (`unref: false`) is scheduled instead of letting Vitest wait out its 60 s case timeout.
    */
-  async function waitForRejectionWithoutRetry(
+  async function settleWithoutRetry<T>(
     time: ReturnType<typeof manualClock>,
-    unexpectedRetryAt: number,
-    pending: Promise<unknown>,
-  ): Promise<unknown> {
-    let outcome: { kind: 'resolved' } | { kind: 'rejected'; error: unknown } | undefined
+    pending: Promise<T>,
+  ): Promise<T> {
+    const baselineRetries = time.pendingTimers().filter((timer) => !timer.unref).length
+    let outcome: { kind: 'resolved'; value: T } | { kind: 'rejected'; error: unknown } | undefined
     void pending.then(
-      () => {
-        outcome = { kind: 'resolved' }
+      (value) => {
+        outcome = { kind: 'resolved', value }
       },
       (error: unknown) => {
         outcome = { kind: 'rejected', error }
@@ -72,12 +72,13 @@ describe('dispatcher-client', () => {
     for (let attempt = 0; attempt < 2_000; attempt += 1) {
       if (outcome) {
         if (outcome.kind === 'rejected') {
-          return outcome.error
+          throw outcome.error
         }
-        throw new Error('expected request to reject as busy, but it resolved')
+        return outcome.value
       }
-      if (time.pendingTimers().some((timer) => timer.at === unexpectedRetryAt && !timer.unref)) {
-        throw new Error(`unexpected retry timer scheduled at ${unexpectedRetryAt}`)
+      const retries = time.pendingTimers().filter((timer) => !timer.unref)
+      if (retries.length > baselineRetries) {
+        throw new Error(`unexpected retry timer scheduled at ${retries[retries.length - 1]!.at}`)
       }
       await new Promise<void>((resolve) => setImmediate(resolve))
     }
@@ -112,7 +113,8 @@ describe('dispatcher-client', () => {
           res.writeHead(503, { connection: 'close' }).end()
           return
         }
-        res.writeHead(200).end('decoded')
+        const body = Buffer.from('decoded')
+        res.writeHead(200, { 'content-length': body.length }).end(body)
       })
     })
     onTestFinished(async () => {
@@ -142,7 +144,7 @@ describe('dispatcher-client', () => {
     await waitForRetryAt(time, 1_000, pending)
     assert.equal(held.requests(), 2)
     time.advance(500)
-    const output = await pending
+    const output = await settleWithoutRetry(time, pending)
     assert.equal(output.toString(), 'decoded')
     assert.equal(held.requests(), 3)
     assert.equal(time.nextAt(), undefined)
@@ -158,8 +160,7 @@ describe('dispatcher-client', () => {
     // A wall-clock rollback must not extend the monotonic deadline past 200 ms.
     time.stepWall(-60_000)
     time.advance(500)
-    const error = await waitForRejectionWithoutRetry(time, 1_000, pending)
-    assert.ok(error instanceof DecoderDispatcherBusyError)
+    await assert.rejects(() => settleWithoutRetry(time, pending), DecoderDispatcherBusyError)
     assert.equal(held.requests(), 2)
     assert.equal(time.nextAt(), undefined)
   })
@@ -190,11 +191,7 @@ describe('dispatcher-client', () => {
     return {
       socket,
       ran,
-      waitForSlotTaken: async (
-        pending: Promise<unknown>,
-        time?: ReturnType<typeof manualClock>,
-        unexpectedRetryAt?: number,
-      ) => {
+      waitForSlotTaken: async (pending: Promise<unknown>, time: ReturnType<typeof manualClock>) => {
         let takenYet = false
         let outcome: { kind: 'resolved' } | { kind: 'rejected'; error: unknown } | undefined
         void taken.promise.then(() => {
@@ -218,12 +215,9 @@ describe('dispatcher-client', () => {
             }
             throw new Error('request resolved before taking the dispatcher slot')
           }
-          if (
-            time &&
-            unexpectedRetryAt !== undefined &&
-            time.pendingTimers().some((timer) => timer.at === unexpectedRetryAt && !timer.unref)
-          ) {
-            throw new Error(`unexpected retry timer scheduled at ${unexpectedRetryAt}`)
+          const unexpectedRetry = time.pendingTimers().find((timer) => !timer.unref)
+          if (unexpectedRetry) {
+            throw new Error(`unexpected retry timer scheduled at ${unexpectedRetry.at}`)
           }
           await new Promise<void>((resolve) => setImmediate(resolve))
         }
@@ -244,24 +238,23 @@ describe('dispatcher-client', () => {
     const dispatch = await singleSlotDispatcher()
     // A render holds the slot; the upload decode behind it waits and then runs.
     const render = requestDecode(dispatch.socket, image, Buffer.from('render'), 0)
-    await dispatch.waitForSlotTaken(render)
+    await dispatch.waitForSlotTaken(render, time)
     const upload = requestDecode(dispatch.socket, image, Buffer.from('upload'))
     await waitForRetryAt(time, 500, upload)
     dispatch.releaseSlot()
-    assert.equal((await render).toString(), 'decoded')
+    assert.equal((await settleWithoutRetry(time, render)).toString(), 'decoded')
     time.advance(500)
-    await dispatch.waitForSlotTaken(upload, time, 1_000)
+    await dispatch.waitForSlotTaken(upload, time)
     dispatch.releaseSlot()
-    assert.equal((await upload).toString(), 'decoded')
+    assert.equal((await settleWithoutRetry(time, upload)).toString(), 'decoded')
 
     // An upload decode holds the slot; a render asks once and is told it is busy.
     const holding = requestDecode(dispatch.socket, image, Buffer.from('upload 2'))
-    await dispatch.waitForSlotTaken(holding)
+    await dispatch.waitForSlotTaken(holding, time)
     const busyRender = requestDecode(dispatch.socket, image, Buffer.from('render 2'), 0)
-    const busyError = await waitForRejectionWithoutRetry(time, time.clock.now() + 500, busyRender)
-    assert.ok(busyError instanceof DecoderDispatcherBusyError)
+    await assert.rejects(() => settleWithoutRetry(time, busyRender), DecoderDispatcherBusyError)
     dispatch.releaseSlot()
-    await holding
+    await settleWithoutRetry(time, holding)
     assert.deepEqual(dispatch.ran, ['render', 'upload', 'upload 2'])
     assert.equal(time.nextAt(), undefined)
   })
@@ -276,8 +269,9 @@ describe('dispatcher-client', () => {
     const leases = new Map<Socket, { token: string; state: 'reserved' | 'active' | 'running' }>()
     const bodyConsumed = deferred<void>()
     // Enforces image + per-socket /reserve -> /activate -> /decode token checks like
-    // decoder-dispatcher.ts:83-164, then stalls mid-body after the client drains 1 MiB (exceeding
-    // the Unix socket buffer so drain proves headers arrived and the body loop is active).
+    // decoder-dispatcher.ts:83-164 and content-length framing like decoder-dispatcher.ts:32, then
+    // stalls mid-body after the client drains 1 MiB (exceeding the Unix socket buffer so drain
+    // proves headers arrived and the body loop is active) by withholding the final byte.
     const server: Server = createServer((req, res) => {
       const requested = req.headers['x-decoder-image']
       if (
@@ -315,8 +309,9 @@ describe('dispatcher-client', () => {
           req.headers['x-decoder-reservation'] === lease.token
         ) {
           lease.state = 'running'
-          res.writeHead(200)
-          const drained = res.write(Buffer.alloc(1024 * 1024))
+          const prefix = Buffer.alloc(1024 * 1024)
+          res.writeHead(200, { 'content-length': prefix.length + 1 })
+          const drained = res.write(prefix)
           if (drained) {
             bodyConsumed.resolve()
           } else {
@@ -354,11 +349,14 @@ describe('dispatcher-client', () => {
     const timeoutAt = MEDIA_LIMITS.wallMilliseconds + 10_000
     assert.equal(time.nextAt(), timeoutAt)
     time.advance(timeoutAt)
-    await assert.rejects(pending, (error: unknown) => {
-      return (
-        error instanceof Error && (error.name === 'AbortError' || error.name === 'TimeoutError')
-      )
-    })
+    await assert.rejects(
+      () => settleWithoutRetry(time, pending),
+      (error: unknown) => {
+        return (
+          error instanceof Error && (error.name === 'AbortError' || error.name === 'TimeoutError')
+        )
+      },
+    )
     assert.equal(time.nextAt(), undefined)
   })
 })

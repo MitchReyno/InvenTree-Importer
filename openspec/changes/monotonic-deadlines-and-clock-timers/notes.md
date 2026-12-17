@@ -267,3 +267,10 @@
   1. Important (`dispatcher-client.test.ts:260`): the one-shot `render 2` (`busyWaitMs = 0`) rejection used bare `assert.rejects(...)` while `manualClock` was paused, so a `<` -> `<=` regression scheduling a retry would stall until Vitest's 60 s timeout. Switched to `waitForRejectionWithoutRetry(time, time.clock.now() + 500, busyRender)` asserting `DecoderDispatcherBusyError`.
   2. Nitpick (`dispatcher-client.test.ts:10`): switched sibling imports to relative `./decoder-dispatcher.ts` and `./dispatcher-client.ts` per `CODE_GUIDELINES.md`.
 - **Pre-review impact check (Round 5):** Verified zero bare `assert.rejects` remain on paused-clock `requestDecode` calls in `dispatcher-client.test.ts`; ran `dispatcher-client.test.ts`, `pnpm typecheck:intake`, `pnpm lint:tests`, and pre-commit hooks.
+
+### 2026-12-17 — PR-C Review Round 5 (Codex `gpt-6.2-sol`, reviewed `5de85f6f3`)
+
+- **Findings (0 Critical, 1 Important, 1 Minor, 0 Nitpick; zero production-code regressions):**
+  1. Important (`dispatcher-client.test.ts:145`): the successful-retry test awaited `pending` directly after advancing to the third attempt, which could hang if a regression scheduled another retry while `manualClock` was paused. Unified every paused-clock settlement across all four tests through a single `settleWithoutRetry(time, pending)` helper (and unified `waitForSlotTaken(pending, time)` to fail on any unexpected non-unref timer) so the paused-clock hang class cannot recur anywhere in the file.
+  2. Minor (`dispatcher-client.test.ts:318`): stalled-body fixture used chunked framing instead of `content-length` like `decoder-dispatcher.ts:32`. Updated both `dispatcher()` and the stalled-body fixture to send explicit `content-length` headers (withholding the final byte in the stalled-body test).
+- **Pre-review impact check (Round 6):** Verified every single `requestDecode` / `offer.run` await in `dispatcher-client.test.ts` routes through `settleWithoutRetry`, `waitForRetryAt`, or `waitForSlotTaken`; ran `dispatcher-client.test.ts`, `pnpm typecheck:intake`, `pnpm lint:tests`, and pre-commit hooks.
