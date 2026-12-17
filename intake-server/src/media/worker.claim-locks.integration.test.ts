@@ -1,5 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { assert, expect, describe, test } from 'vitest'
+import { assert } from '@invimport/test-kit/assert'
+import { expect, describe, test } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { setTimeout } from 'node:timers/promises'
 import { manualFixture } from '#test/support/manual.ts'

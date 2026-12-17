@@ -1,6 +1,7 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { SUPPORTED_EFFECTS_MANIFEST } from '#/execution/effects/effects-capability.ts'
-import { assert, expect, test, describe } from 'vitest'
+import { assert } from '@invimport/test-kit/assert'
+import { expect, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { canonical } from '@invimport/contracts/json'
 import {

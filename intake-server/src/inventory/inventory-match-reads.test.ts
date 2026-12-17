@@ -1,4 +1,5 @@
-import { assert, expect, test, describe } from 'vitest'
+import { assert } from '@invimport/test-kit/assert'
+import { expect, test, describe } from 'vitest'
 import { readFileSync } from 'node:fs'
 import {
   CATEGORY_PARAMETERS_MAX,

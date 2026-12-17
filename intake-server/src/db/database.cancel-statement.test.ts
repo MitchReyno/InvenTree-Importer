@@ -1,4 +1,5 @@
-import { assert, test, describe } from 'vitest'
+import { assert } from '@invimport/test-kit/assert'
+import { test, describe } from 'vitest'
 import { createServer, type Socket } from 'node:net'
 import type { Pool, PoolClient } from 'pg'
 import { cancelRunningStatement } from '#/db/database.ts'

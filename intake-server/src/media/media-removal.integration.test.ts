@@ -1,5 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { assert, expect, test, describe } from 'vitest'
+import { assert } from '@invimport/test-kit/assert'
+import { expect, test, describe } from 'vitest'
 import { createHash, randomUUID } from 'node:crypto'
 import { validate, type ManualPreviewDto, type MediaSnapshotDto } from '@invimport/contracts'
 import { manualFixture } from '#test/support/manual.ts'

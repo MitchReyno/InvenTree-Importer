@@ -1,4 +1,5 @@
-import { assert, test, describe } from 'vitest'
+import { assert } from '@invimport/test-kit/assert'
+import { test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { canonical } from '@invimport/contracts/json'
 import { validate } from '@invimport/contracts'

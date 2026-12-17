@@ -1,5 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { assert, test, describe } from 'vitest'
+import { assert } from '@invimport/test-kit/assert'
+import { test, describe } from 'vitest'
 import { ownedResources } from '@invimport/test-kit/owned'
 import { provisionStageRunnerConnections } from '#/dev/connection-limit.ts'
 import { until } from '@invimport/test-kit/io'

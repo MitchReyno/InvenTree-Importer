@@ -1,4 +1,5 @@
-import { assert, test, describe } from 'vitest'
+import { assert } from '@invimport/test-kit/assert'
+import { test, describe } from 'vitest'
 import pg from 'pg'
 import { developmentAdminUrl, developmentRuntimeUrl } from '#/dev/postgres-url.ts'
 

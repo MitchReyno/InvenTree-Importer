@@ -1,6 +1,7 @@
 import { systemClock } from '#/time/clock.ts'
 import { useClock, useSystemClock } from '#test/support/clocks.ts'
-import { assert, expect, test, describe } from 'vitest'
+import { assert } from '@invimport/test-kit/assert'
+import { expect, test, describe } from 'vitest'
 import { validate } from '@invimport/contracts'
 import { catalogueReader, type ListOperation } from '#/capture/catalogue.ts'
 import { inventoryTransport, type ReadOperation } from '#/inventory/transport.ts'

@@ -1,5 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { assert, describe, test } from 'vitest'
+import { assert } from '@invimport/test-kit/assert'
+import { describe, test } from 'vitest'
 import { captureLogs } from '#test/support/logs.ts'
 import { exitAfterDrainDeadline } from './drain-deadline.ts'
 

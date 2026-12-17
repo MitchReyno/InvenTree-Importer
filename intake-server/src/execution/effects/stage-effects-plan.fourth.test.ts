@@ -1,5 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { assert, test, describe } from 'vitest'
+import { assert } from '@invimport/test-kit/assert'
+import { test, describe } from 'vitest'
 import { canonical } from '@invimport/contracts/json'
 import { sha256 } from '#/db/authority.ts'
 import { decodeEffectsPlan, effectsVersionFor } from '#/execution/effects/effects-plan.ts'

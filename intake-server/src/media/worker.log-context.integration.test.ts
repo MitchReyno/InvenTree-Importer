@@ -1,6 +1,7 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { log } from '#/events/log.ts'
-import { assert, describe, test } from 'vitest'
+import { assert } from '@invimport/test-kit/assert'
+import { describe, test } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { captureLogs } from '#test/support/logs.ts'
 import { manualFixture } from '#test/support/manual.ts'

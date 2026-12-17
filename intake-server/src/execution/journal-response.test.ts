@@ -1,4 +1,5 @@
-import { assert, describe, test } from 'vitest'
+import { assert } from '@invimport/test-kit/assert'
+import { describe, test } from 'vitest'
 import { sha256 } from '#/digest.ts'
 import { journalResponse } from '#/execution/journal-response.ts'
 

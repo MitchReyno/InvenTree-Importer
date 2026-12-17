@@ -1,6 +1,7 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { startLogCapture } from '#test/support/logs.ts'
-import { assert, afterEach, describe, test, type TestContext } from 'vitest'
+import { assert } from '@invimport/test-kit/assert'
+import { afterEach, describe, test, type TestContext } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
 import { closeSync, mkdtempSync, openSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
