@@ -48,7 +48,24 @@ function readList(text) {
 /** The 0-based lines of a file that hold code other than imports and re-exports of names. */
 function writtenCodeLines(text, fileName) {
   const source = parse(text, fileName)
-  const lineOf = (position) => source.getLineAndCharacterOfPosition(position).line
+  // Lines as Git counts them: the parser also breaks a line at U+2028 and U+2029.
+  const starts = [0]
+  for (let index = text.indexOf('\n'); index !== -1; index = text.indexOf('\n', index + 1)) {
+    starts.push(index + 1)
+  }
+  const lineOf = (position) => {
+    let low = 0
+    let high = starts.length - 1
+    while (low < high) {
+      const middle = Math.ceil((low + high) / 2)
+      if (starts[middle] <= position) {
+        low = middle
+      } else {
+        high = middle - 1
+      }
+    }
+    return low
+  }
   const code = new Set()
 
   // Tokens come from the parsed tree, so text inside a regular expression or a template is never

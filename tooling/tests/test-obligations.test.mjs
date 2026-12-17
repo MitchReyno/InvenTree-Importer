@@ -774,6 +774,28 @@ test('code that was only inside a comment of a listed file is new code when it i
   assert.deepEqual(rules(check({ root: directory })), ['no-unit-test intake-server/src/sample.ts'])
 })
 
+test('a line separator the parser breaks on does not shift which removed lines are code', (t) => {
+  const example = [
+    'export function sample(value: number) {',
+    '  const doubled = value * 2',
+    '  return doubled',
+    '}',
+  ]
+  // Six U+2028 in a comment: from there on the parser counts six more lines than Git, which
+  // would put the commented example's line numbers on the function above it.
+  const header = `// ${'x\u2028'.repeat(6)}y\n`
+  const directory = repository(t, {
+    ...SPLIT_LISTED,
+    'intake-server/src/big.ts': `${header}${BIG}\n/*\n${example.join('\n')}\n*/\n`,
+  })
+  write(directory, {
+    'intake-server/src/big.ts': `${header}${BIG}`,
+    'intake-server/src/sample.ts': `${example.join('\n')}\n`,
+  })
+  update({ root: directory })
+  assert.deepEqual(rules(check({ root: directory })), ['no-unit-test intake-server/src/sample.ts'])
+})
+
 test('a new file beside an untouched listed one cannot claim its kind', (t) => {
   const directory = repository(t, SPLIT_LISTED)
   write(directory, {

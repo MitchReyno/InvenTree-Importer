@@ -51,6 +51,7 @@ function removedRuns(root, commit, paths) {
     '--src-prefix=a/',
     '--dst-prefix=b/',
     '--unified=0',
+    '--inter-hunk-context=0',
     commit,
     '--',
     ...paths,
@@ -83,6 +84,8 @@ function removedRuns(root, commit, paths) {
       run.push({ line: oldLine, text: line.slice(1) })
       oldLine += 1
     } else {
+      // A context row is a line of the old file too.
+      oldLine += inHunk && line.startsWith(' ') ? 1 : 0
       run = null
     }
   }
