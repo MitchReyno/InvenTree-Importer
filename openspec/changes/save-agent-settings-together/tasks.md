@@ -576,7 +576,7 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
 
 - TDD approach:
   - Contract: `LiveFrame` accepts the `agent_settings` frame with a revision, and refuses it with any other field or without one.
-  - Server, PG tier (`live.integration.test.ts`): a committed save sends one frame to each socket; a pass with the revision unchanged sends none; an uncommitted save sends none until it commits; a save before the first pass sends none.
+  - Server, PG tier (`live.integration.test.ts`): a committed save sends one frame to each socket; a pass with the revision unchanged sends none; an uncommitted save's revision is not announced until it commits; a save before the first pass sends none.
   - Frontend (`LiveUpdates.test.tsx`): the frame refreshes the retained reads as a `changed` frame does and marks a hint for commands; a frame with an unknown field closes the socket as an invalid frame and asks for a reload.
 
 - Verification: `pnpm contracts:check`, `pnpm test:intake`, `pnpm db:intake test:files src/live/live.integration.test.ts`, the frontend checks, and `openspec validate save-agent-settings-together --strict`.
