@@ -549,18 +549,18 @@ test('the command takes a path map with --paths', (t) => {
     { encoding: 'utf8' },
   )
   assert.equal(broken.status, 2, broken.stdout)
-  // `null` is JSON, and would otherwise read as no map given.
+  // `null` and `false` are JSON, and would otherwise read as no map given.
   for (const flag of ['--paths', '--mapping']) {
-    writeFileSync(paths, 'null')
-    const empty = spawnSync(
-      process.execPath,
-      [comparator, 'compare', before, before, flag, paths],
-      {
-        encoding: 'utf8',
-      },
-    )
-    assert.equal(empty.status, 2, empty.stdout)
-    assert.match(empty.stderr, /holds null, not an object/)
+    for (const content of ['null', 'false', '[]']) {
+      writeFileSync(paths, content)
+      const empty = spawnSync(
+        process.execPath,
+        [comparator, 'compare', before, before, flag, paths],
+        { encoding: 'utf8' },
+      )
+      assert.equal(empty.status, 2, `${flag} ${content}: ${empty.stdout}`)
+      assert.match(empty.stderr, /does not hold an object/)
+    }
   }
 })
 
