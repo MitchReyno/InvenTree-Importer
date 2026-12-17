@@ -1,8 +1,11 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import type { Pool } from 'pg'
 import { prewarm, relax, restoreIdleExpiry } from '#/db/database.ts'
+
+useSystemClock()
 
 describe('database.db-prewarm', () => {
   /** A pool whose clients connect when the test says, each an emitter that can drop. */

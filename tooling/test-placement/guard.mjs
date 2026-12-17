@@ -15,12 +15,14 @@ import workerThreads from 'node:worker_threads'
 import { intakePolicy, isIntakeTestFile } from './intake-guard.mjs'
 import allow from './allow.cjs'
 import coverage from './coverage.cjs'
+import kinds from './test-kind.cjs'
 
 export const CAPABILITIES = allow.CAPABILITIES
 
 const GUARD_STATE = Symbol.for('invimport.testPlacementGuard')
 
-const NODE_TEST_GUARDED = /[\\/]tests[\\/](?:unit|policy)[\\/]/
+// Outside the intake server, the kinds that stay in process.
+const NODE_TEST_GUARDED_KINDS = new Set(['unit', 'policy'])
 const VITEST_GUARDED = /\.(?:dom\.|policy\.)?test\.ts$/
 
 // What the guard does with each export of the modules it watches: see `coverage.cjs`.
@@ -56,7 +58,7 @@ export function allowedCapabilities(source) {
 
 /** Whether a node:test file path is one the guard owns. */
 export function isGuardedNodeTestFile(file) {
-  return NODE_TEST_GUARDED.test(file)
+  return file.endsWith('.test.ts') && NODE_TEST_GUARDED_KINDS.has(kinds.suffixKind(file))
 }
 
 /** Whether a Vitest file path is one the guard owns, for projects that guard by name. */

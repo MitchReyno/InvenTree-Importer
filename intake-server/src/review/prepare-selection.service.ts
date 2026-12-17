@@ -138,20 +138,22 @@ async function boundedRead(
   deadline: number,
   includeTags = false,
 ) {
-  const remaining = Math.min(10000, deadline - clock.epochMs())
+  const remaining = Math.min(10000, deadline - clock.now())
   if (remaining <= 0) {
     throw new Error('preparation_read_budget_exceeded')
   }
-  let timer: ReturnType<typeof setTimeout> | undefined
+  let cancelTimer: (() => void) | undefined
   try {
     return await Promise.race([
       read({ model, pk, ...(includeTags ? { includeTags: true as const } : {}) }),
       new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error('preparation_read_budget_exceeded')), remaining)
+        cancelTimer = clock.after(remaining, () =>
+          reject(new Error('preparation_read_budget_exceeded')),
+        )
       }),
     ])
   } finally {
-    clearTimeout(timer)
+    cancelTimer?.()
   }
 }
 
@@ -227,7 +229,7 @@ async function observePreparation(
   for (let offset = 0; offset < bounded.length; offset += 3) {
     await Promise.all(
       bounded.slice(offset, offset + 3).map(async (request) => {
-        if (clock.epochMs() >= deadline) {
+        if (clock.now() >= deadline) {
           issues.push(
             issue(
               'inventory_read_unavailable',
@@ -494,7 +496,7 @@ export async function prepareSelection(
     fail('preparation_in_progress', 409)
   }
   const retained = context
-  const deadline = clock.epochMs() + 30000
+  const deadline = clock.now() + 30000
   const readIssues = await observePreparation(pool, read, retained, deadline)
   readIssues.push(
     ...(await observePartTransfers(

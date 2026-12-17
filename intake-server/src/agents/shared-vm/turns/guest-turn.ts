@@ -19,7 +19,7 @@ import {
 } from '#/agents/shared-vm/journal.ts'
 import { nativeTurnOutcome } from './native-outcome.ts'
 import { finalFrame, probeAnswer, type TurnEnd } from './turn-end.ts'
-import { RawOutputSink } from '#/agents/raw-output.ts'
+import { RawOutputSink } from '#/agents/raw-output/raw-output.ts'
 import {
   RAW_OUTPUT_FIELD,
   receivedCutoff,

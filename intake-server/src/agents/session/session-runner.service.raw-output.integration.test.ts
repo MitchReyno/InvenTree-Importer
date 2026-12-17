@@ -13,7 +13,7 @@ import {
   type SessionDriver,
 } from '#/agents/session/session-runner.service.ts'
 import { NativeSessionError } from '#/agents/failures/failure-model.ts'
-import { RawOutputRecorder, type RawOutputRoute } from '#/agents/raw-output.ts'
+import { RawOutputRecorder, type RawOutputRoute } from '#/agents/raw-output/raw-output.ts'
 
 useSystemClock()
 

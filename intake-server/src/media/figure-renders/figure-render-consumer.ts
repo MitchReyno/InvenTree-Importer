@@ -1,6 +1,5 @@
-import { clock } from '#/time/clock.ts'
+import { clock, sleep } from '#/time/clock.ts'
 import { withDecoderAdmission } from '#/media/decoder-admission.ts'
-import { setTimeout as delay } from 'node:timers/promises'
 import type { Pool } from 'pg'
 import type { CaptureBinding } from '#/capture/model.ts'
 import type { BlobStore } from '#/media/blobs/blob-store.service.ts'
@@ -77,16 +76,16 @@ export async function runFigureRenderConsumer(options: RenderConsumerOptions) {
     listener.release(true)
     throw lost ?? error
   }
-  let nextSweep = 0
+  let nextSweep: number | undefined
   const renders = figureRenderRuns()
   try {
     while (!options.signal.aborted) {
       if (lost) {
         throw lost
       }
-      if (clock.epochMs() >= nextSweep) {
+      if (nextSweep === undefined || clock.now() >= nextSweep) {
         await sweepFigureRenders(options.pool, options.store, options.binding)
-        nextSweep = clock.epochMs() + (options.sweepIntervalMs ?? RENDER_SWEEP_INTERVAL_MS)
+        nextSweep = clock.now() + (options.sweepIntervalMs ?? RENDER_SWEEP_INTERVAL_MS)
       }
 
       const step = () =>
@@ -98,7 +97,7 @@ export async function runFigureRenderConsumer(options: RenderConsumerOptions) {
       options.onOutcome?.(outcome)
       if (outcome !== 'idle') {
         // Aborting the pause is how the consumer stops; the loop condition sees it.
-        await delay(options.yieldMs ?? RENDER_YIELD_MS, undefined, {
+        await sleep(options.yieldMs ?? RENDER_YIELD_MS, {
           signal: options.signal,
         }).catch(() => undefined)
         continue
@@ -106,13 +105,17 @@ export async function runFigureRenderConsumer(options: RenderConsumerOptions) {
       const woken = new Promise<void>((resolve) => {
         wake = resolve
       })
-      await Promise.race([
-        woken,
-        delay(options.pollMs ?? RENDER_POLL_MS, undefined, { signal: options.signal }).catch(
-          () => undefined,
-        ),
-      ])
-      wake = undefined
+      const pollStop = new AbortController()
+      const pollSignal = AbortSignal.any([options.signal, pollStop.signal])
+      try {
+        await Promise.race([
+          woken,
+          sleep(options.pollMs ?? RENDER_POLL_MS, { signal: pollSignal }).catch(() => undefined),
+        ])
+      } finally {
+        pollStop.abort()
+        wake = undefined
+      }
     }
   } finally {
     if (lost) {

@@ -10,7 +10,7 @@ import { pairing } from './pair.ts'
 import { startGuestProvider } from './provider-proxy.ts'
 import { TURN_POLICY_PATH } from './turns/turn-policy.ts'
 import { laneFromEnvironment, providerRoute } from './lane-binding.ts'
-import { rawOutputEvents } from '#/agents/raw-output-events.ts'
+import { rawOutputEvents } from '#/agents/raw-output/events.ts'
 import { runEntrypoint } from '#/events/entrypoint.ts'
 import { writeTurnClaimed } from '#/events/interface-lines.ts'
 

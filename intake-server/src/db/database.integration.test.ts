@@ -1,5 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
+import { test, describe, vi } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -50,6 +50,39 @@ describe('database', () => {
       await new Promise((resolve) => setTimeout(resolve, 400))
       assert.equal(pool.totalCount, 0)
     } finally {
+      await pool.end()
+    }
+  })
+
+  test('pg-pool clears restoreIdleExpiry’s native timer handle when a prewarmed client is checked out', async (t) => {
+    const fixture = await processingFixture()
+    testCleanup(t).after(() => fixture.dispose())
+    const pool = new pg.Pool({ connectionString: fixture.runner.url, max: 1, idleTimeoutMillis: 0 })
+    pool.on('error', () => undefined)
+    const clearSpy = vi.spyOn(globalThis, 'clearTimeout')
+    let client: pg.PoolClient | undefined
+    try {
+      await prewarm(pool, 1)
+      restoreIdleExpiry(pool, 80)
+      const internals = pool as unknown as {
+        _idle: { client: pg.PoolClient; timeoutId?: NodeJS.Timeout }[]
+      }
+      const idleTimer = internals._idle[0]?.timeoutId
+      assert.ok(
+        idleTimer && typeof idleTimer.refresh === 'function',
+        'expected native Timeout handle',
+      )
+      client = await pool.connect()
+      assert.equal(
+        clearSpy.mock.calls.some(([handle]) => handle === idleTimer),
+        true,
+        'pg-pool must pass the native timeout handle to clearTimeout on checkout',
+      )
+      await new Promise((resolve) => setTimeout(resolve, 160))
+      assert.equal((await client.query('SELECT 1 AS one')).rows[0].one, 1)
+      assert.equal(pool.totalCount, 1)
+    } finally {
+      client?.release()
       await pool.end()
     }
   })

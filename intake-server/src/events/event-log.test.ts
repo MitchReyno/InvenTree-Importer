@@ -44,8 +44,8 @@ import { SessionCapacityUnavailable } from '#/agents/session/session-adapters.ts
 import { SupervisorLockLostError } from '#/agents/supervisor-fence.service.ts'
 import { VersionLimitError } from '#/agents/shared-vm/credentials/credential-versions.ts'
 import { CatalogReadError } from '#/agents/model-catalog/normalise.ts'
-import { WalkRefused } from '#/agents/raw-output-frames.ts'
-import { RawOutputUnavailable } from '#/agents/raw-output-storage.service.ts'
+import { WalkRefused } from '#/agents/raw-output/frames.ts'
+import { RawOutputUnavailable } from '#/agents/raw-output/storage.service.ts'
 import { NativeSessionError } from '#/agents/failures/failure-model.ts'
 
 useSystemClock()

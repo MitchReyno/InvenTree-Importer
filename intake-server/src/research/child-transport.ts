@@ -1,3 +1,4 @@
+import { clock } from '#/time/clock.ts'
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { strictJson } from '@invimport/contracts/json'
@@ -117,6 +118,7 @@ export function controlledResearchSession(
   let closing = false
   let closed = false
   let closePromise: Promise<void> | undefined
+  let cancelLifetime: (() => void) | undefined
 
   let resolveReaped: () => void = () => {}
 
@@ -178,7 +180,8 @@ export function controlledResearchSession(
   })
   child.once('close', () => {
     closed = true
-    clearTimeout(lifetime)
+    cancelLifetime?.()
+    cancelLifetime = undefined
     options.signal?.removeEventListener('abort', cancelled)
     if (!closing && buffered.length > 0) {
       frames.finish(new ResearchError('research_protocol_invalid'))
@@ -192,9 +195,8 @@ export function controlledResearchSession(
     stopAfter(new ResearchError('research_cancelled'))
   }
 
-  const lifetime = setTimeout(
-    () => stopAfter(new ResearchError('research_protocol_interrupted')),
-    timeout,
+  cancelLifetime = clock.after(timeout, () =>
+    stopAfter(new ResearchError('research_protocol_interrupted')),
   )
   options.signal?.addEventListener('abort', cancelled, { once: true })
   if (options.signal?.aborted) {
@@ -203,7 +205,8 @@ export function controlledResearchSession(
 
   async function reap() {
     closing = true
-    clearTimeout(lifetime)
+    cancelLifetime?.()
+    cancelLifetime = undefined
     options.signal?.removeEventListener('abort', cancelled)
     frames.finish()
     if (closed) {
@@ -211,22 +214,24 @@ export function controlledResearchSession(
     }
     child.stdin.end()
     child.kill('SIGTERM')
-    const escalation = setTimeout(() => {
+    const cancelEscalation = clock.after(TERMINATION_GRACE_MS, () => {
       if (!closed) {
         child.kill('SIGKILL')
       }
-    }, TERMINATION_GRACE_MS)
-    let deadline: ReturnType<typeof setTimeout> | undefined
+    })
+    let cancelDeadline: (() => void) | undefined
     try {
       await Promise.race([
         reaped,
         new Promise<never>((_, reject) => {
-          deadline = setTimeout(() => reject(new ResearchReapPendingError()), REAP_DEADLINE_MS)
+          cancelDeadline = clock.after(REAP_DEADLINE_MS, () =>
+            reject(new ResearchReapPendingError()),
+          )
         }),
       ])
     } finally {
-      clearTimeout(escalation)
-      clearTimeout(deadline)
+      cancelEscalation()
+      cancelDeadline?.()
     }
   }
 

@@ -8,7 +8,7 @@ import { createRequire, syncBuiltinESMExports } from 'node:module'
 import { performance } from 'node:perf_hooks'
 import { Writable } from 'node:stream'
 import { AgentChild, DEFAULT_LIMITS, type ChildLimits } from '#/agents/child.ts'
-import type { ChildOutputTap } from '#/agents/raw-output.ts'
+import type { ChildOutputTap } from './raw-output/raw-output.ts'
 import { AgentChild as ParentAgentChild } from '#test/support/parent-agent-child.ts'
 import { executedTuples, runs } from '@invimport/test-kit'
 

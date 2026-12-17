@@ -1,7 +1,10 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { researchInventoryReadAdapter } from '#/research/inventory.ts'
 import type { ReadOperation } from '#/inventory/transport.ts'
+
+useSystemClock()
 
 describe('research-inventory-adapter', () => {
   test('widened catalogue operations cannot reach the unchanged research transport', async () => {
