@@ -164,7 +164,7 @@ export function useModelCatalog(
   }
 
   /**
-   * Read again, Try again and Check again: asks for a read of the provider's list for its saved
+   * Read again and Try again: asks for a read of the provider's list for its saved
    * sign-in method, then reads the list, which says it is reading. One at a time for a provider.
    */
   async function refresh(provider: AgentProviderId) {

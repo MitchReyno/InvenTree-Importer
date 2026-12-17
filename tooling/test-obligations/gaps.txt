@@ -301,7 +301,6 @@ frontend/src/components/settings/agents/model-options.ts unit-test
 frontend/src/components/settings/agents/useRegionVisible.ts unit-test
 frontend/src/components/settings/fixtures/SettingsProof.tsx unit-test
 frontend/src/components/settings/fixtures/fake-model-catalog.ts unit-test
-frontend/src/components/settings/fixtures/fake-runner.ts unit-test
 frontend/src/components/ui/BulkBar.tsx unit-test
 frontend/src/components/ui/DebugPanel.tsx unit-test
 frontend/src/components/ui/DebugRows.tsx unit-test
@@ -451,7 +450,6 @@ intake-server/src/agents/prompt.service.ts unit-test
 intake-server/src/agents/providers/claude.ts unit-test
 intake-server/src/agents/providers/codex.ts unit-test
 intake-server/src/agents/providers/provider-check.service.ts unit-test
-intake-server/src/agents/providers/provider-status-channel.ts integration-test
 intake-server/src/agents/providers/provider-status.service.ts unit-test
 intake-server/src/agents/raw-output/events.ts unit-test
 intake-server/src/agents/raw-output/frames.ts unit-test

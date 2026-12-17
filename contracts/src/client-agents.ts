@@ -68,19 +68,11 @@ export function agentsClient(baseUrl: string, csrfToken: string, transport: type
           params: { path: { id: batchId } },
         }),
       ),
-    /**
-     * Each VM provider's sign-in status, read without the management key. `refresh` (Check again)
-     * also starts a fresh Codex check; this answer still comes from the last one.
-     */
-    providerStatus: (options: { refresh?: boolean; credentials?: boolean } = {}) =>
+    /** Each VM provider's sign-in status, read without the management key. */
+    providerStatus: (options: { credentials?: boolean } = {}) =>
       successfulData(
         client.GET('/api/v1/agents/provider-status', {
-          params: {
-            query: {
-              refresh: options.refresh ? 'true' : undefined,
-              credentials: options.credentials ? 'true' : undefined,
-            },
-          },
+          params: { query: { credentials: options.credentials ? 'true' : undefined } },
         }),
       ),
     codexHoldCommand: (input: CodexHoldCommandDto) =>

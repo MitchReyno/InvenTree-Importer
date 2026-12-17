@@ -449,7 +449,9 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
 
 - [x] 8.5 Run the checks above, record the demo and attach it to PR-D2.
 
-- [ ] 8.6 (PR-D2c2) Check again sends the version-bound check with the method and version the card shows, and re-reads on `credential_changed`, under the rules PM-7 lists. RED tests first. `useProviderStatus.signInChanged` loses its `state` and `late` options, which have no caller after PR-D2b2.
+- [x] 8.6 (PR-D2c2) Check again sends the version-bound check with the method and version the card shows, and re-reads on `credential_changed`, under the rules PM-7 lists. RED tests first. `useProviderStatus.signInChanged`, which has no caller after PR-D2b2, goes with its `state` and `late` options; `credentialsSaved` is the one way a change is marked. The status GET loses `refresh` in the same PR, with the flag's path through the API, the worker channel, the coordinator and the guest's status request: the first status read after a save or a check route shares no read in flight instead (design.md "Check again"). Check again asks for no list read of its own; the provider-only list refresh stays, as Read again and Try again use it (decision 14). A refused or failed check says nothing on the card ([#1023](https://github.com/MitchReyno/InvenTree-Importer/issues/1023)).
+
+- [ ] 8.7 (PR-D2c3) The catalogue refresh request loses `authentication` and `invalidate`, which nothing sends since PR-D2b2: the contract fields, `refreshModelCatalog`'s use of them, and the tests that reach an invalidation through them, which move to the save that marks a list.
 
 ## 9. Remove the immediate credential routes and update docs
 

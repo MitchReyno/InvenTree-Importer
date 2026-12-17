@@ -92,7 +92,7 @@ export async function readReadiness(
 ) {
   if (!vmAgentProfile(config.profileId)) {
     const keys =
-      config.profileId === 'native-agent/2' ? (await guest(false)).statuses?.hostKeys : undefined
+      config.profileId === 'native-agent/2' ? (await guest()).statuses?.hostKeys : undefined
     const missing: CredentialResolution[] = []
     for (const provider of ['claude', 'codex'] as const) {
       if (keys?.[provider] === false) {
@@ -101,7 +101,7 @@ export async function readReadiness(
     }
     return projectReadiness(await readAgentSettings(pool, config), missing, [])
   }
-  const [{ statuses }, failures] = await Promise.all([guest(false), keyFailures(pool, worker)])
+  const [{ statuses }, failures] = await Promise.all([guest(), keyFailures(pool, worker)])
   if (statuses?.claude.state === 'not_saved' && statuses.claude.version_id) {
     failures.push({
       provider: 'claude',

@@ -367,12 +367,6 @@ async function main() {
           ...get('ProviderStatus', CAPTURE_TIMEOUT_MS),
           parameters: [
             {
-              name: 'refresh',
-              in: 'query',
-              description: 'Asks for a fresh check; the answer still comes from the last one.',
-              schema: schemas.ProviderStatusQuery.properties.refresh,
-            },
-            {
               name: 'credentials',
               in: 'query',
               description: 'Include version identities and API key status.',

@@ -457,8 +457,8 @@ async function main() {
       db.pool,
       config,
       statusBridge
-        ? (budgetMs, refresh, workDeadline) =>
-            statusBridge.providerStatus(budgetMs, refresh, workDeadline)
+        ? (budgetMs, alone, workDeadline) =>
+            statusBridge.providerStatus(budgetMs, alone, workDeadline)
         : async () => {
             const status = await statusNotConfigured()
             if (config.profileId === 'native-agent/2') {

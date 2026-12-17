@@ -3136,6 +3136,80 @@ The shared rule: every place that states what a start does with a pending login,
 
 Not changed: the expiry test still waits on real time for the timer's clean-up (non-blocking, Low). It is a weak-test finding of #1011's kind and is recorded there.
 
+## 2026-12-18 — PR-D2c2: Check again sends the version-bound check, and the status read loses `refresh` (task 8.6)
+
+Check again now names the sign-in method the card shows and the version in use for it, and sends `POST /api/v1/agents/providers/{provider}/check`. The status GET's `refresh` is gone from the contract, the client, the route, the API's status source, the worker channel, the coordinator and the guest's status request.
+
+Departures from the plan:
+
+- **The provider-only list refresh stays.** PM-7 said task 8.6 removes "both legacy request shapes". Decision 14 (PR-D2b5) has since given `POST /api/v1/agents/models/refresh {provider}` to Read again and Try again, so only Check again stopped sending it. Its `authentication` and `invalidate` fields, which nothing sends, are task 8.7 (PR-D2c3), kept apart because the tests that reach an invalidation through them need another way in.
+- **What replaced `refresh` on the server.** The flag did two things: it asked Codex for a check, and it kept a read asked for after a change from sharing a read that began before it. The check moved to the POST. The second is kept without a request parameter: a settings save and the check route already clear the API's reused read (`invalidate`), and the first read after that is now asked for alone, which the worker channel carries as `alone` and the coordinator applies to Codex as it did for `refresh`. Without this a status read after a save could join a worker read that selected the old version. Claude's read is shared as before; it was never unshared.
+- **The status is also read first.** The plan has the status read follow the check's answer. The check's client timeout is the credential command's (up to 100 s for Codex), and with the session worker down the API waits its whole budget, so a card would say nothing for that long. Check again therefore reads the status, sends the check once that read has ended, and reads again when the check answers; the last read is asked for after the answer, so PM-7's rule holds. (The first commit sent the read and the check together; review round 1 showed why that is wrong, below.)
+- **A refused or failed check shows nothing of its own.** PM-7's rule is that a failed check is shown only for the provider, method and version it named. No wording for one is on the design canvas, so the card only reads the status again, which shows what stands for whatever is in use. Recorded as #1023 with a `TODO` at `sendCheck`.
+- **With no version known, Check again only reads the status.** Nothing is chosen for the method, or the status is unread or failed, so there is nothing to name in a check. This is the "Can’t reach the agent VM" case on a card with no credential.
+- `signInChanged` is removed outright rather than losing two options: it had no caller, and `credentialsSaved` is the one way a change is marked. `Settling.state`, the confirmed pill a dialog used to hand over, and `confirmedPill` went with it.
+- A browser tab from before this change that sends `?refresh=true` gets 400 until it is reloaded. The write level is not moved: no write changed meaning.
+
+Tests: RED first for the hook (`useProviderStatus.test.tsx`): the check names the method and version shown; the read that shows its result is asked for only after the answer and is not dropped for a read already out; a check that is out is not sent again after leaving and coming back; a refusal re-reads, asks for no list and marks no other card; no version means no check. Run against the old hook, two failed (the POST and the scope guard), which is what the old hook lacked. The mutation that drops `alone = true` from `invalidate` fails the new unit test. `provider-status-channel.ts` grew past the obligation rule's nine lines, so it gains `provider-status-channel.integration.test.ts` and leaves the gap list.
+
+Pre-review impact check:
+
+- **Readers.** `status.checking` (now per provider): `rg -n "\.checking\b" frontend/src` finds `ProvidersAndSteps.tsx` only. `client.providerStatus(`: `useProviderStatus.ts` only. `guest(`/`guestStatus(`: the save route's host keys, `agent-readiness.service.ts` twice and `readProviderStatus`, all updated; the first of any of them after an invalidation is the read asked for alone, and the others share its answer through the API's reused read, which began after the change. `.providerStatus(` on the bridge: `session-worker-main.ts` only. `StatusReader`: the Claude and Codex readers in `credential-status.ts`, both updated; `ConnectionStatusReader` in `header/` is unrelated.
+- **Siblings.** `rg -n "refresh=true|refresh: true|options\?\.refresh|request\.refresh"` over `intake-server/src`, `contracts/src`, `frontend/src`, `e2e` and `tooling`: two matches, both tests that assert the request is now refused. `CodexAccount.readVersionStatus(true)` stays for the `recheck` command, which is where a check is asked for now. The catalogue's `refresh` action is a different request and is unchanged.
+- **Order.** Check again: status read, check POST, then the status read and the list read once the POST answers. A status read that lands between the POST and its answer is the early one and is overtaken. On the server, `invalidate` runs in the check route's `finally`, so the browser's read after the answer finds the reused read cleared.
+- **State.** `reading` is a count per provider in the hook, raised and lowered around one Check again. The check in flight lives in the query cache under the server scope, removed when it settles (`gcTime: 0`). `alone` in the API's status source is set by `invalidate` and cleared by the next read; it is process memory, not stored, so it has no state-table row.
+
+Adversarial pass (on the tree committed as PR-D2c2's first commit):
+
+- Two cards checked at once: a single "which provider is reading" slot would have re-enabled the first card's button early. Found and fixed with a count per provider.
+- A slow or unanswered check (worker down, 90 s budget): found, fixed by the status read at once.
+- Leaving Settings during a check and returning: the button reads busy from the scope's cache and a press joins the check; tested.
+- A scope-wide `cancelQueries` during a check rejects the wait while the POST runs on, so the follow-up read would start early. It needs a scope change, which clears the cache anyway; left.
+- A broad `refetchQueries` re-running the check's `queryFn`: a query with no observer that has never settled counts as disabled and is skipped, and it is removed as it settles.
+- The draft shows a method other than the saved one: the server compares the version per method, not against the saved method (`provider-check.service.ts`), so the key's version is checked while the settings still say Subscription.
+- A Codex recheck inside the 5 s interval starts no check and still answers `checking`; the read after it shows the last result, settled. Correct, and unchanged from before.
+- An older API beside a newer worker sends `refresh`, which the worker now ignores, and the reverse sends `alone` to a worker that ignores it. Both read plainly; they are one build in practice.
+- The guest refuses a status request with `refresh` now. The coordinator from this build never sends it, and `bench-agent-m1-local`'s older image still accepts requests without it.
+- The full frontend suite had two 5 s timeouts under load (`App.navigation.feature`, `App.settings.feature`); both pass alone.
+
+## 2026-12-18 — PR-D2c2: review round 1 (GPT-6.2 Sol, 531582657) and the pass before round 2
+
+Two findings marked blocking, five not. Both blocking ones were checked against the code and are real.
+
+1. **Blocking, fixed: the early status read could make its own check fail.** A status read with `credentials=true` asks the worker for each key's status, and the worker runs one command per provider (`perform` in `credential-command-channel.ts`), so a check that arrived while that ran was refused as busy. My pass tried a slow check but not the read beside it. Check again is now one ordered operation, `checkThenRead`: read, then the check once the read has ended, then the read that shows its result.
+2. **Blocking, fixed: a cached outage was replayed.** The API reused any answer with no Codex check running for 5 s, an unreachable VM or a silent worker included. `refresh` used to skip that; a status-only Check again (no version known) now hit it. An answer is reused only when both providers were read (`reusable`); a profile with no VM is still reused.
+3. Not blocking, fixed with 1: the busy state could clear on return between the check's answer and its last read. The whole operation, reads included, now runs under the scope's key, so a remounted section reads it as busy and a press joins it. The busy flag is still per provider, not per method; a card switched to the other method while a check is out shows busy for that long.
+4. Not blocking, recorded as #1026: a read asked for alone does not retire an older read in flight, which a third read can still join.
+5. Not blocking, fixed: the list is read again with a list read already out dropped first, as `useModelCatalog.refresh` does.
+6. Not blocking, part fixed, the rest #1027: the section test's default check answer follows the method (`checking` for a ChatGPT sign-in). The fixture page's fake check still leaves out the worker slot, the second version comparison, the list read and the interval.
+7. Not blocking, fixed: `tooling/deployment/README.md` told L3 to poll `?refresh=true`, and described an older image by the old flag.
+
+Shared rule behind 1 and 2: `refresh` was doing three jobs, not the two the first commit recorded. It asked for a check, it kept a read from sharing an older one, and it skipped the API's reused read. Each needs its own replacement, and a read beside a command has to respect the worker's one slot per provider.
+
+Impact check of the fixes:
+
+- **Readers of the API's reused read:** the status route, readiness (`agent-readiness.service.ts`, twice) and the save route's host keys. An answer that couldn't read a provider now reaches the worker each time; callers arriving together still share the one read in flight. A native profile's answer is `not_configured` for both providers and is reused as before, host keys included.
+- **Siblings of the one-slot rule:** `rg -n "worker.send\(" intake-server/src/agents` — five matches: the key observation (`credential-status.service.ts`), the check (`provider-check.service.ts`) and the hold commands (`credential-commands.service.ts`, `credential-holds.service.ts` twice). In the browser only Check again sends a command beside a status read it started. A status poll during a Codex run can still land beside a check when that provider also has a key in use; the check is then refused as busy and the card reads again (#1023 covers the silence).
+- **Order:** read, check, list cancel and re-read, read. The scope's query settles only after the last read, so a joiner waits for the result too.
+- **State:** nothing new is stored. The hook's `reading` count now matters only for a status-only Check again.
+
+Adversarial pass on the fixes: a first read that never ends holds the check back until the client's 10 s timeout ends it, then the check goes; a cancelled wait is caught and the operation runs on; the status key's own cancels are exact or under `provider-status`, so they can't end the operation under `provider-check`; a press on the other method's card while one is out starts its own operation, whose first read waits its turn as any fresh read does. New tests: the check waits for the read before it and stays busy to its last read across a remount; an unread provider's answer is not reused, with a known answer as the control.
+
+## 2026-12-18 — PR-D2c2: review round 2 (GPT-6.2 Sol, 76e36fad3)
+
+No blocking finding; four not blocking. The loop stops here.
+
+1. Recorded as #1028: a status read Check again did not start (a dropped read whose request runs on, a poll, another tab, readiness) can still hold the worker's slot when the check arrives. One more case of round 1's rule; the place to keep it is the worker, which is a change to the command channel and out of this PR's size.
+2. Recorded as #1029: the operation ignores cancellation, so a scope reset during it leaves the body running against the retired cache. An ordinary unmount does not reset the scope.
+3. Accepted: the ordering test waits 20 ms before asserting no check was sent, as its neighbours in the file do.
+4. Fixed in the commit after the round, not reviewed again (comments, plan and spec wording only): `design.md` named 8.6 for the catalogue `invalidate` option that 8.7 owns; the spec delta's Check again scenario now says a credential is in use and the check is accepted; `workerStatusSource`'s comment no longer promises one worker read per window.
+
+## 2026-12-18 — PR-D2c2: the Coverage job's written-lines rule
+
+CI's Coverage job failed on the ready PR: unit tests ran 42 of the 60 lines the change writes (70%, the rule is 80%). The lines not run were the fixture page's fake check, the hook's path for a client with no check route, and coordinator and guest lines that only the database tiers reach. Added `fixtures/fake-runner.test.ts` (the fake check's three answers, with the status it leaves) and a hook test for the client with no check route, and removed the fake runner's `unit-test` gap entry. Tests and the gap list only; not reviewed again.
+
+Also noted: `pnpm openspec:overlap --change save-agent-settings-together` fails on "Relays start guests only on demand", which this change's `shared-vm-execution` delta and `catch-version-skew-early` both change. No PR-D2c2 file is involved. PR-Z settles it before the specs are synced. The impact acknowledgement recorded for the round 2 commit says the overlap check passed, which is wrong.
+
 ## Open items
 
 - \#1008 — a status stamped above the settings on screen is shown beside them (two tabs). Medium.
@@ -3147,3 +3221,9 @@ Not changed: the expiry test still waits on real time for the timer's clean-up (
 - \#1019 — Try again moves to the foot of a scrolling list, out of view, while it keeps the keyboard's place. Low.
 - \#1020 — a read started from the list is announced as a disabled option. Low.
 - \#1021 — the settings fixture's fake catalogue keeps the first attempt time after a reread. Low.
+- \#1023 — a refused or failed Check again says nothing on the provider card. Low.
+- \#1024 — `pnpm test:tooling` can fail when the placement test's probe file is deleted under the obligations check. Low.
+- \#1026 — a status read can join a worker read that began before a save or a check. Low.
+- \#1027 — the settings fixture's check and the check mocks leave out server rules. Low.
+- \#1028 — a check can be refused as busy while a status read looks at the same provider's key. Low.
+- \#1029 — a Check again in progress runs on after its server scope resets. Low.

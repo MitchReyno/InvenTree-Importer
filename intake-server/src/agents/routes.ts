@@ -83,7 +83,7 @@ export function registerAgents(
       async (request) => {
         const hostKeys =
           config.profileId === 'native-agent/2'
-            ? ((await guestStatus(false)).statuses?.hostKeys ?? {})
+            ? ((await guestStatus()).statuses?.hostKeys ?? {})
             : undefined
         const result = await saveAgentSettings(pool, config, request.body, hostKeys)
         requestCleanup(pool, config.profileId)
@@ -112,7 +112,6 @@ export function registerAgents(
           pool,
           config,
           guestStatus,
-          request.query.refresh === 'true',
           request.query.credentials === 'true' ? { worker: credentials?.worker } : undefined,
         ),
     )
