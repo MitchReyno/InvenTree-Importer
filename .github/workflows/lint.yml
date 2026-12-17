@@ -58,7 +58,7 @@ jobs:
       - name: Check shared readability rules
         run: pnpm lint:readability
       # The counted real-time timers and socket timeouts in intake-server/clock-rule.json. Runs
-      # here so a comment-only change, which skips the tooling tests, is still checked.
+      # here so a change CI classifies as comment-only, which skips the tooling tests, is still checked.
       - name: Check the timer audits
         run: node tooling/clock/timer-audits.cjs
       - name: Check tooling scripts for undefined names

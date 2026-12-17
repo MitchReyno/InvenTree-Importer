@@ -3,8 +3,8 @@
 // `node tooling/clock/timer-audits.cjs`: the checks on intake-server/clock-rule.json's timer
 // exceptions that lint cannot make. Every `clock/no-direct-timers` disable is a counted
 // `realTimeTimers` entry with a reason, and every member `.setTimeout()` call is counted under
-// `socketTimeouts`. The TypeScript lint job runs it, comment-only source changes included. See
-// intake-server/CODE_GUIDELINES.md.
+// `socketTimeouts`. The TypeScript lint job runs it, including on changes CI classifies as
+// comment-only. See intake-server/CODE_GUIDELINES.md.
 
 const fs = require('node:fs')
 const path = require('node:path')
