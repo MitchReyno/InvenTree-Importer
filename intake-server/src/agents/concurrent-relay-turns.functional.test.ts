@@ -1,4 +1,5 @@
-import { useSystemClock } from '#test/support/clocks.ts'
+import { fastClock, useClock, useSystemClock } from '#test/support/clocks.ts'
+import { captureLogs } from '#test/support/logs.ts'
 import { assert, test, describe } from 'vitest'
 import type { TestHooks } from '@invimport/test-kit'
 import { spawn, spawnSync } from 'node:child_process'
@@ -34,12 +35,22 @@ esac
 exit 2
 `
 
-  /** Longer than a tool turn's 45 s wait for a connection, so a second turn can't wait it out. */
-  const HOLD_MS = 50_000
+  /** The coordinator timing records the start-gate case reads. */
+  const TIMING_EVENTS = new Set(['vm_turn_acquiring', 'vm_guest_go', 'vm_turn_admitted'])
+
+  /**
+   * Monotonic speedup (`scaleWall: false`). At most 3, so each 45 s budget that a guest exchange
+   * must beat (connection wait, removal proof) still leaves 15 s of real time.
+   */
+  const FAST_CLOCK_SPEED = 3
 
   /** How each fake guest behaves, and the relay's capacity. */
   interface GuestOptions {
-    holdMs: number
+    holdMs?: number
+    /** Holds each guest after admission until the test releases the barrier. */
+    holdUntilRelease?: boolean
+    /** Holds each guest before admission until the test releases the barrier. */
+    admitUntilRelease?: boolean
     turns?: number
     /** The VM memory the guest reports; 8 GiB unless set. */
     memoryMib?: number
@@ -51,7 +62,13 @@ exit 2
   const STOP_MS = 30_000
 
   /** A real tool-capable Claude relay whose whole process group is killed and reaped afterwards. */
-  function startRelay(own: Own, root: string, port: number, guest: GuestOptions) {
+  function startRelay(
+    own: Own,
+    root: string,
+    port: number,
+    guest: GuestOptions,
+    barriers: { holdReleasePath: string; admitReleasePath: string },
+  ) {
     const child = spawn(
       process.execPath,
       [relay, 'bench-agent-test', String(port), '/guest', 'runner:test'],
@@ -66,9 +83,13 @@ exit 2
           FAKE_GUEST: fakeGuest,
           FAKE_GUEST_PAIR: join(root, 'bench-guest'),
           FAKE_GUEST_LOG: root,
-          FAKE_GUEST_HOLD_MS: String(guest.holdMs),
+          FAKE_GUEST_HOLD_MS: String(guest.holdMs ?? 0),
           FAKE_GUEST_MEMORY_MIB: String(guest.memoryMib ?? 8192),
           FAKE_GUEST_ADMIT_MS: String(guest.admitMs ?? 0),
+          ...(guest.holdUntilRelease ? { FAKE_GUEST_HOLD_RELEASE: barriers.holdReleasePath } : {}),
+          ...(guest.admitUntilRelease
+            ? { FAKE_GUEST_ADMIT_RELEASE: barriers.admitReleasePath }
+            : {}),
         },
       },
     )
@@ -110,7 +131,17 @@ exit 2
     own(async () => {
       bridge.close()
     })
-    startRelay(own, root, port, guest)
+    const holdReleasePath = join(root, 'release-hold')
+    const admitReleasePath = join(root, 'release-admit')
+    startRelay(own, root, port, guest, { holdReleasePath, admitReleasePath })
+    const releaseHold = () => writeFile(holdReleasePath, '1')
+    const releaseAdmit = () => writeFile(admitReleasePath, '1')
+    // Turns that have reached the coordinator's driver, counted before its startup gate.
+    const entered = { count: 0 }
+    const driver: typeof bridge.driver = (turn, context) => {
+      entered.count += 1
+      return bridge.driver(turn, context)
+    }
     // Each turn is owned from its start, so a failing test stops and joins it before the relay,
     // the bridge and the fixture whose pool it uses are released.
     const run = (attemptId: string) =>
@@ -126,7 +157,7 @@ exit 2
               codexExecutable: '/unused',
             },
             toolUrl: 'http://127.0.0.1:1',
-            drivers: { 'shared-vm-agent/3': bridge.driver },
+            drivers: { 'shared-vm-agent/3': driver },
             turnCapacity: bridge.turnCapacity,
           },
           attemptId,
@@ -134,7 +165,7 @@ exit 2
         ),
       )
 
-    return { root, fixture, sessions, run, port }
+    return { root, fixture, sessions, run, port, releaseHold, releaseAdmit, entered }
   }
 
   async function sessionRow(fixture: Fixture, attemptId: string) {
@@ -223,7 +254,21 @@ exit 2
     const deadline = Date.now() + 60_000
     while (!(await turnLog(root)).get(attemptId)?.start) {
       assert.ok(Date.now() < deadline, `turn ${attemptId} never started`)
-      await new Promise((settle) => setTimeout(settle, 100))
+      await new Promise((settle) => setTimeout(settle, 50))
+    }
+  }
+
+  /** Resolves once at least `count` turns have logged `start`. */
+  async function startedCount(root: string, count: number) {
+    const deadline = Date.now() + 60_000
+    for (;;) {
+      const turns = await turnLog(root)
+      const begun = [...turns.values()].filter((turn) => turn.start !== undefined).length
+      if (begun >= count) {
+        return
+      }
+      assert.ok(Date.now() < deadline, `fewer than ${count} turns started`)
+      await new Promise((settle) => setTimeout(settle, 50))
     }
   }
 
@@ -231,23 +276,25 @@ exit 2
     'two tool turns for one provider run at once through one relay',
     { timeout: 150_000 },
     async (t) => {
-      const { root, fixture, sessions, run } = await twoSessions(t, { holdMs: HOLD_MS })
+      const { root, fixture, sessions, run, releaseHold } = await twoSessions(t, {
+        holdUntilRelease: true,
+      })
       const [first, second] = sessions
       const firstTurn = run(first)
       // The second starts once the first's guest has its command, so its connection is taken.
       await started(root, first)
       const secondTurn = run(second)
+      // Both guests hold their turns at once: the second has started and the first has not ended.
+      await started(root, second)
+      const holding = await turnLog(root)
+      assert.strictEqual(holding.get(first)?.end, undefined, JSON.stringify([...holding]))
+      await releaseHold()
       const results = await Promise.all([firstTurn, secondTurn])
       const codes = await failureCodes(fixture, second)
       assert.deepEqual(results, ['finished', 'finished'], JSON.stringify(codes))
       for (const attemptId of sessions) {
         assert.deepEqual(await failureCodes(fixture, attemptId), [])
       }
-      const turns = await turnLog(root)
-      const a = turns.get(first)!
-      const b = turns.get(second)!
-      // They overlapped: the second started before the first ended.
-      assert.ok(b.start! < a.end!, JSON.stringify({ a, b }))
       assert.deepEqual(await heldSlots(fixture), [])
     },
   )
@@ -256,8 +303,9 @@ exit 2
     'a turn that finds every connection busy goes back to the queue and runs later',
     { timeout: 240_000 },
     async (t) => {
-      const { root, fixture, sessions, run } = await twoSessions(t, {
-        holdMs: HOLD_MS + 15_000,
+      useClock(t, fastClock(FAST_CLOCK_SPEED, undefined, { scaleWall: false }))
+      const { root, fixture, sessions, run, releaseHold } = await twoSessions(t, {
+        holdUntilRelease: true,
         turns: 1,
       })
       const [first, second] = sessions
@@ -272,6 +320,7 @@ exit 2
       assert.deepEqual(await failureCodes(fixture, second), [])
       const held = await heldSlots(fixture)
       assert.ok(!held.some((slot) => slot.attempt_id === second), JSON.stringify(held))
+      await releaseHold()
       assert.strictEqual(await firstTurn, 'finished')
       // Once the first has ended, the requeued session runs.
       assert.strictEqual(await run(second), 'finished')
@@ -298,9 +347,10 @@ exit 2
     'a turn past what the VM can hold stays queued, and runs once the first has ended',
     { timeout: 180_000 },
     async (t) => {
-      // 2 GiB holds one tool turn; the session limit allows two. Longer than the 30 s slot wait.
-      const { root, fixture, sessions, run } = await twoSessions(t, {
-        holdMs: 40_000,
+      useClock(t, fastClock(FAST_CLOCK_SPEED, undefined, { scaleWall: false }))
+      // 2 GiB holds one tool turn; the session limit allows two. Hold the first until the 30 s slot wait ends.
+      const { root, fixture, sessions, run, releaseHold } = await twoSessions(t, {
+        holdUntilRelease: true,
         memoryMib: 2048,
       })
       const [first, second] = sessions
@@ -313,6 +363,7 @@ exit 2
       })
       assert.deepEqual(await failureCodes(fixture, second), [])
       assert.strictEqual((await turnLog(root)).get(second), undefined)
+      await releaseHold()
       assert.strictEqual(await firstTurn, 'finished')
       assert.strictEqual(await run(second), 'finished')
     },
@@ -322,20 +373,53 @@ exit 2
     'turns started together start one at a time, then run at once',
     { timeout: 120_000 },
     async (t) => {
-      const { root, sessions, run } = await twoSessions(t, { holdMs: 8_000, admitMs: 3_000 })
-      const results = await Promise.all(sessions.map((attemptId) => run(attemptId)))
+      // The coordinator's own records, in the order it wrote them. A turn records `vm_turn_acquiring`
+      // as it passes the startup gate, so the gate is observed without waiting on relay offers.
+      const logs = captureLogs(t, { keep: (record) => TIMING_EVENTS.has(String(record.event)) })
+      const timing = (event: string) => logs.records.filter((record) => record.event === event)
+      const { root, sessions, run, releaseHold, releaseAdmit, entered } = await twoSessions(t, {
+        holdUntilRelease: true,
+        admitUntilRelease: true,
+      })
+      const pending = Promise.all(sessions.map((attemptId) => run(attemptId)))
+      // Both turns have reached the driver, and the first's guest waits on admission.
+      const reached = Date.now() + 60_000
+      while (entered.count < 2) {
+        assert.ok(Date.now() < reached, 'both turns never reached the driver')
+        await new Promise((settle) => setTimeout(settle, 50))
+      }
+      await startedCount(root, 1)
+      // Both turns are in the driver and the first is held before admission: only it passed the gate.
+      await new Promise((settle) => setTimeout(settle, 500))
+      assert.strictEqual(timing('vm_turn_acquiring').length, 1, JSON.stringify(logs.records))
+      assert.strictEqual(timing('vm_guest_go').length, 1, JSON.stringify(logs.records))
+      await releaseAdmit()
+      // Both turns start while the first is still holding.
+      await startedCount(root, 2)
+      const holding = await turnLog(root)
+      assert.ok(
+        [...holding.values()].every((turn) => turn.end === undefined),
+        JSON.stringify([...holding]),
+      )
+      await releaseHold()
+      const results = await pending
       assert.deepEqual(results, ['finished', 'finished'])
       const turns = await turnLog(root)
       const [a, b] = sessions
         .map((attemptId) => turns.get(attemptId)!)
         .sort((x, y) => x.start! - y.start!)
       // The second's guest was started only once the first's provider was admitted...
-      const started = await launchTimes(root)
-      assert.strictEqual(started.length, 2)
-      assert.ok(started[1] >= a.admitted!, JSON.stringify({ a, b, started }))
+      const launched = await launchTimes(root)
+      assert.strictEqual(launched.length, 2)
+      assert.ok(launched[1] >= a.admitted!, JSON.stringify({ a, b, launched }))
       assert.ok(b.start! >= a.admitted!, JSON.stringify({ a, b }))
-      // ...and they still overlapped.
-      assert.ok(b.start! < a.end!, JSON.stringify({ a, b }))
+      // ...as the coordinator saw it: the second turn passed the gate after the first was admitted.
+      const order = logs.records.map((record) => String(record.event))
+      assert.strictEqual(timing('vm_turn_acquiring').length, 2, JSON.stringify(order))
+      const firstAdmitted = order.indexOf('vm_turn_admitted')
+      assert.ok(firstAdmitted >= 0, JSON.stringify(order))
+      assert.ok(firstAdmitted < order.lastIndexOf('vm_turn_acquiring'), JSON.stringify(order))
+      assert.ok(firstAdmitted < order.lastIndexOf('vm_guest_go'), JSON.stringify(order))
     },
   )
 })
