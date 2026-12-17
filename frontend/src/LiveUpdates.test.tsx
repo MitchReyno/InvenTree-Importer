@@ -757,6 +757,21 @@ describe('coverage loss retires the whole scope', () => {
     expect(gate.sent).toHaveBeenCalledTimes(3)
   })
 
+  test('an agent_settings frame holds revisionless commands until a read started after it', async () => {
+    const gate = liveGate()
+    await goLive(Socket.instances[0])
+    press()
+    expect(gate.sent).toHaveBeenCalledOnce()
+
+    gate.holdReads()
+    act(() => Socket.instances[0].frame(liveAgentSettings('2')))
+    press()
+    expect(gate.sent).toHaveBeenCalledOnce()
+    await gate.releaseReads()
+    press()
+    expect(gate.sent).toHaveBeenCalledTimes(2)
+  })
+
   test('a socket retired by token rotation still latches update_required on a single 1002 close', async () => {
     const writeGate = createWriteGate()
     const gate = liveGate(writeGate)

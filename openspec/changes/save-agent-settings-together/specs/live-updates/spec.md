@@ -13,14 +13,14 @@ A subscribed socket SHALL receive an `agent_settings` frame carrying only the ag
 #### Scenario: A save in the pass that replaces ready
 
 - **GIVEN** a subscribed socket
-- **WHEN** an agent settings save and a new batch both commit before its next pass
+- **WHEN** an agent settings save commits before its next pass, and so does a new batch that enters the socket's tracked streams
 - **THEN** the pass sends the replacement `ready`, on which the browser refreshes its reads, and no `agent_settings` frame for that save, then or on a later pass
 
 #### Scenario: An uncommitted save
 
 - **GIVEN** a subscribed socket and a transaction that has written a new settings revision but not committed
 - **WHEN** the socket's pass runs
-- **THEN** no frame is sent, and one is sent only after the commit
+- **THEN** no `agent_settings` frame is sent, whatever other frames the pass sends, and one is sent only after the commit
 
 #### Scenario: A save before the first pass
 

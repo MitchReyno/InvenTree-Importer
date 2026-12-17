@@ -2232,3 +2232,24 @@ Each behaviour was broken once and its test failed: the frame sent on every pass
 
 Impact check, before round 2: the fixes are plan text. Searched the change for "final poll" (three places, all now agree) and for "expired" in the sign-in requirements. The guest behaviour the reworded text describes for a late poll or cancel of a replaced login (answers expired, leaves the pending login) is what task 16's code and tests do in its own branch.
 
+**PR-D2b3 review round 2 (GPT-6.2-Sol, read-only, on `44e8f8726`): changes requested.** Again no blocking finding in task 15's code. Three blocking findings in the plan text and two minor.
+
+1. The close-and-reopen scenario still said a late answer is ignored, beside the new scenario that releases a late hold. One rule now covers both: a late response changes no dialog and never the draft, and a hold it carries is released once, whether or not a dialog is open.
+2. The lost-cancel scenario and the state table's row did not name the held flow, so they included a login today's dialog started. Both now name `start_sign_in_hold` and a held sign-in's login.
+3. The requirement said the old login is ended at the provider, and the task said a failed provider cancel still starts the new one. The requirement now says the guest asks the provider, abandons the login either way and starts the new one, with a scenario.
+4. (Minor) Two live scenarios' preconditions tightened: the new batch must enter the socket's tracked streams, and an uncommitted save suppresses only the `agent_settings` frame.
+5. (Minor, weak test) The browser test would pass with the refresh alone. A test now checks that a command with no revision is held from the moment the frame arrives until a read started after it settles; removing `noteHint` from the handler's path fails it.
+
+**The same class twice.** Rounds 1 and 2 both found one rule stated differently in two artifacts of the plan revision. The cause is the same each time: I wrote each of decisions 8 and 11 to 13 into the design, a requirement, its scenarios, a task's test list and a table row, by hand, and fixed a finding only where it was reported. Before round 3 I read every statement of each rule side by side, using this list, and fixed what differed:
+
+| Rule | Stated in |
+| --- | --- |
+| What a start replaces, and what it refuses | Decision 13; state table "Pending device login"; failure table; verification table; shared-vm-execution requirement and four scenarios; task 16 outcome and tests; proposal |
+| The provider's cancel is best effort | Decision 13; shared-vm-execution requirement and scenario; task 16 tests |
+| A late poll or cancel of a replaced login | Decision 13; shared-vm-execution scenario; task 16 tests |
+| What the browser sends after a dialog closes | Decision 13; app-settings "Closing a sign-in dialog drops its work" and three scenarios; task 18 tests and 18.3; task 9's test |
+| When a frame is sent | Decision 11; state table; live-updates requirement and five scenarios; task 15 tests; verification table |
+| What a change elsewhere does to the page | Decision 8; failure table; app-settings requirement and four scenarios, and the three older scenarios reworded; task 17 tests |
+
+Impact check, before round 3: plan text and one added test. The test file's other cases are unchanged.
+

@@ -535,19 +535,19 @@ Each dialog SHALL give the S1 step-by-step instructions for getting its credenti
 
 ### Requirement: Closing a sign-in dialog drops its work
 
-Closing a sign-in dialog SHALL stop its polling, cancel queued requests that have not been sent, ignore any late response and release any credential it checked but did not add to the draft. Closing the Codex dialog SHALL ask the intake API once to cancel a login still pending, and SHALL resend nothing after it closes: a login the cancel missed is replaced by the next sign-in, as shared-vm-execution requires. A hold that a poll already in flight hands the browser after the close SHALL be released once, when that answer arrives; one whose answer never arrives is left to its one-hour expiry. A credential already added to the draft SHALL stay held until the page saves or discards.
+Closing a sign-in dialog SHALL stop its polling, cancel queued requests that have not been sent, and release any credential it checked but did not add to the draft. A response that arrives after the close SHALL change no dialog, including one opened since, and SHALL NOT change the draft. Closing the Codex dialog SHALL ask the intake API once to cancel a login still pending, and SHALL resend nothing after it closes: a login the cancel missed is replaced by the next sign-in, as shared-vm-execution requires. When such a late response carries a hold, the browser SHALL release that hold once, on receiving it, whether or not a dialog is open; a hold whose response never arrives is left to its one-hour expiry. A credential already added to the draft SHALL stay held until the page saves or discards.
 
 #### Scenario: Closing during a request
 
 - **GIVEN** the Codex dialog polling a sign-in
 - **WHEN** the operator closes it and opens it again
-- **THEN** one cancel is sent for the old login, later answers from the old dialog are ignored, and the new dialog starts and shows only its own sign-in, whether or not the cancel arrived
+- **THEN** one cancel is sent for the old login, and the new dialog starts and shows only its own sign-in, whether or not the cancel arrived. A later answer to the old dialog's requests changes neither the new dialog nor the draft, and a hold it carries is released once
 
 #### Scenario: A poll completes the sign-in as the dialog closes
 
 - **GIVEN** the Codex dialog with a poll in flight, and the operator has just approved the code
-- **WHEN** the operator closes the dialog and the poll then answers with a held sign-in
-- **THEN** that hold is released once and the draft is unchanged; had the answer been lost, nothing more is sent and the hold expires after an hour
+- **WHEN** the operator closes the dialog and the poll then answers with a held sign-in, with or without the dialog opened again in between
+- **THEN** that hold is released once, the draft is unchanged and no open dialog shows it; had the answer been lost, nothing more is sent and the hold expires after an hour
 
 #### Scenario: Closing after a check, before Use
 

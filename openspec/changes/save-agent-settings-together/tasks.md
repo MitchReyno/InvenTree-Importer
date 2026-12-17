@@ -598,7 +598,7 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
   - `start_sign_in_hold` with this owner's hold login pending cancels it at the provider, removes its staging home and answers a new device code; a poll or cancel for the old login then answers expired and leaves the new one pending;
   - the same with the old login already approved but not yet polled: it is abandoned, and no version is made from it;
   - a pending login of another owner, and one of today's dialog, still refuse the start and are unchanged;
-  - a cancel at the provider that fails still abandons the old login and starts the new one;
+  - a provider cancel that fails still abandons the old login and its staging home and starts the new one;
   - the server's start route: a second start under a new key reaches the guest while it remembers an earlier start (confirmed in 16.1, with a route test if anything refuses it).
 
 - Verification: the guest and credential route unit tests, `pnpm test:intake`, the credential integration files that cover a Codex hold start, `pnpm lint:readability`.
@@ -606,7 +606,7 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
 - [ ] 16.1 Confirm `CodexAccount.perform` and `performPending`, the expiry timer, and whether the server's start route or receipts refuse a second start.
 - [ ] 16.2 RED: add the failing tests.
 - [ ] 16.3 GREEN: implement the replacement, with the timer and staging home of the old login cleared.
-- [ ] 16.4 Update the state table's "Pending device login" row if the code differs, `intake-server/ARCHITECTURE.md`, run the checks above, and record results in the PR description.
+- [ ] 16.4 Update the state table's "Pending device login" row if the code differs, `intake-server/src/agents/ARCHITECTURE.md`, run the checks above, and record results in the PR description.
 
 ## 17. Settings changed elsewhere ask for a reload
 
@@ -635,15 +635,15 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
 
 - PR delivery: PR-D2b2 (#975), after `main` with PR-D2b4 is merged into it.
 
-- Outcome: Design decision 12, and the browser's side of decision 13: the dialog sends one cancel when it closes and keeps nothing afterwards.
+- Outcome: Design decision 12, and the browser's side of decision 13: the dialog sends one cancel when it closes, for a login it knows is pending, and keeps nothing afterwards; a hold that a late answer hands the browser is released once.
 
 - Prerequisites: Tasks 16 and 17.
 
 - TDD approach:
   - unit tests of `credentialView` over its inputs, one table per answer;
   - the seeded sequence test of decision 12, with its four rules, a hand-written regression for each of rounds 5, 8, 10 and 13's findings, and the seed and sequence printed on failure;
-  - dialog tests: closing sends one cancel and no poll; a lost start is offered again under a new key; reopening starts at once, with no request for the old login; a hold the dialog already has when it closes is released; a poll in flight at the close that answers with a hold has that hold released once, when its answer arrives; the same poll's answer never arriving sends nothing;
-  - the ChatGPT dialog's sequence test, with its rule now "after its dialog closes, a login gets one cancel, and one release for each hold an answer hands the browser; nothing else, and nothing is retried".
+  - dialog tests: closing sends one cancel and no poll; a lost start is offered again under a new key; reopening starts at once, with no request for the old login; a hold the dialog already has when it closes is released; a poll in flight at the close that answers with a hold has that hold released once, when its answer arrives, with and without the dialog opened again first, and the reopened dialog and the draft show nothing of it; the same poll's answer never arriving sends nothing; a start answered after the close sends nothing;
+  - the ChatGPT dialog's sequence test, with its rule now "after its dialog closes, a login gets at most one cancel, and one release for each hold an answer hands the browser; nothing else, and nothing is retried".
 
 - Verification: the frontend checks, the three sequence tests at `ci` and `deep` with a seed search, each rule mutated once, and the demo re-recorded and attached to PR-D2b2.
 

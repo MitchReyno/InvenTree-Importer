@@ -152,7 +152,7 @@ None. The behaviour extends existing capabilities.
   - The personal Claude token, ChatGPT sign-in and credential-command requirements change to check and hold versions, with a page save choosing the version in use.
   - API keys may be kept in the guest for API-key turns.
   - Model lists are read in the guest for API-key sign-ins, and Claude's subscription list is read from Anthropic's models endpoint.
-  - A new ChatGPT sign-in replaces this database's own pending one, so no sign-in can block the next.
+  - A new held ChatGPT sign-in replaces this database's own pending held one, so a sign-in whose cancel was lost cannot block the next.
 - `live-updates`: the live socket gains an `agent_settings` frame carrying the settings revision, so a page learns of a save made elsewhere.
 - `provider-runtime`: the authentication route takes a VM profile's API key from the guest store rather than the worker environment.
 
