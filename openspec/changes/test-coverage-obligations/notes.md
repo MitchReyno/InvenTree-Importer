@@ -540,6 +540,8 @@ None yet.
 
 - **2026-12-18T02:32+11:00, impact check on the round 2 fix (by the author).** The shared rule, now in one predicate (`isWithheld`) used by the row and the footer: a level is missing a report only when a part did not arrive. The opening note already followed it. `exitCode` is unchanged and still fails the job after a failed download. Checked the three places that speak of a level with no totals: the note, the row and the footer. Checks: the two test files 133 pass, 0 fail.
 
+- **2026-12-18T02:36+11:00, PR-F confirmation pass (GPT-6.2 Sol, `323aaa952`, the round 2 fix diff only).** Confirmed, no findings.
+
 ## Open items
 
 - The drafted core-flow list in the design is for the owner to edit before task 5.

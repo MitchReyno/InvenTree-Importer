@@ -156,3 +156,15 @@ export async function testStep<T>(
     throw new Error(`test_step_failed: ${name}`, { cause: error })
   }
 }
+
+export function scratchUncovered(values: readonly number[]): number {
+  let total = 0
+  for (const value of values) {
+    if (value > 0) {
+      total += value
+    } else {
+      total -= value
+    }
+  }
+  return total
+}
