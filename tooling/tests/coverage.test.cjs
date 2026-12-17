@@ -497,10 +497,14 @@ test('the summary opens by naming each unit level that was not measured, and why
     result('contracts', 'unit', 'passed', null, []),
     result('frontend', 'unit', 'passed', null, ['unit-dom']),
   ]
+  const undelivered = renderSummary(passed, {}, { downloaded: false })
   assert.match(
-    renderSummary(passed, {}, { downloaded: false }),
+    undelivered,
     /out: contracts \(the reports were not all downloaded\), frontend \(the reports were not all downloaded\)\.\n/,
   )
+  // Below the table too: only the part that did not arrive is called missing.
+  assert.match(undelivered, /\| contracts \| unit \| passed \| not read \|/)
+  assert.match(undelivered, /\nNo report from frontend \(unit: unit-dom\)\.\n/)
   assert.match(renderSummary(passed.slice(1), {}), /out: frontend \(no report from unit-dom\)\.\n/)
 })
 

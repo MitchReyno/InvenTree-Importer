@@ -175,11 +175,15 @@ function renderSummary(results, suiteTotals = {}, { downloaded = true } = {}) {
     `| ${suite} | ${level} | ${tests} | ${totals.files} | ${share(totals.lines)} | ${share(totals.functions)} | ${share(totals.branches)} |`
   const rows = []
   const ran = results.filter((result) => result.outcome !== 'skipped')
+  // After a failed download a level whose parts all arrived is withheld, not missing.
+  const isWithheld = ({ totals, missing }) => totals === null && !downloaded && missing.length === 0
   for (const suite of new Set(ran.map((result) => result.suite))) {
-    for (const { level, outcome, totals } of ran.filter((result) => result.suite === suite)) {
+    for (const result of ran.filter((candidate) => candidate.suite === suite)) {
+      const { level, outcome, totals } = result
+      const unread = isWithheld(result) ? 'not read' : 'no report'
       rows.push(
         totals === null
-          ? `| ${suite} | ${level} | ${outcome} | no report | – | – | – |`
+          ? `| ${suite} | ${level} | ${outcome} | ${unread} | – | – | – |`
           : row(suite, level, outcome, totals),
       )
     }
@@ -209,7 +213,7 @@ function renderSummary(results, suiteTotals = {}, { downloaded = true } = {}) {
       '',
     )
   }
-  const missing = ran.filter((result) => result.totals === null)
+  const missing = ran.filter((result) => result.totals === null && !isWithheld(result))
   if (missing.length > 0) {
     lines.push(`No report from ${missing.map(named).join(', ')}.`, '')
   }

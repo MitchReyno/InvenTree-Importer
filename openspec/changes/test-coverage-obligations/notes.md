@@ -535,6 +535,11 @@ None yet.
 
 - **2026-12-18T02:26+11:00, impact check on the round 1 fixes (by the author).** `renderSummary` takes the download's outcome as a third argument with a default; its callers are the collector's `main`, which passes it, and `pnpm coverage` in `run.cjs`, which downloads nothing and keeps the default. Sibling text: the table's own "No report from" line below it is unchanged and still names parts. Tried: a passed level with every part and a failed download; a passed level missing one part of several; a passed level missing its only part.
 
+- **2026-12-18T02:32+11:00, PR-F review round 2 (GPT-6.2 Sol, `82e70fe1e`).** All five round 1 fixes confirmed. One blocking finding, the same class as round 1's first (a missing report told apart from one that was not read): after a failed download the line below the table, and the table's row, still said "no report" for a level whose parts all arrived. That wording predates this change, and the note now beside it made the two disagree. Fixed with a test: such a level's row says "not read" and it is not in the "No report from" line.
+  - Weak test, left: no test runs the collector's `main`, which reads the repository's own `coverage/`, so nothing holds that it hands the download's outcome to the summary. It is one argument on one line.
+
+- **2026-12-18T02:32+11:00, impact check on the round 2 fix (by the author).** The shared rule, now in one predicate (`isWithheld`) used by the row and the footer: a level is missing a report only when a part did not arrive. The opening note already followed it. `exitCode` is unchanged and still fails the job after a failed download. Checked the three places that speak of a level with no totals: the note, the row and the footer. Checks: the two test files 133 pass, 0 fail.
+
 ## Open items
 
 - The drafted core-flow list in the design is for the owner to edit before task 5.
