@@ -3063,6 +3063,10 @@ The commit after the reviewed one adds only these notes and the `TODO(#n)` comme
 
 The first full CI run (on `1ed930481`) failed four `ModelPicker` tests. Their expected footer text lowered only "Today", and the fixture's read time carries its own offset, so in CI's UTC it falls on yesterday. The test now uses the code's `inSentence`. Run locally under UTC, Australia/Sydney and America/Los_Angeles: 406 tests pass in each. Test file only; the code the reviewer read in round 6 is unchanged.
 
+## 2026-12-18 — PR-D2b5: the frontend speed report, and main merged in
+
+With every test passing, CI's Test / Frontend job still failed on its speed report: `AgentsPageSave.test.tsx`, which this PR does not touch, ran at 22.8 s and 26.5 s on runners 1.42 and 1.64 times slower than the reference, just over the scaled 15.9 s budget. Main's own run on `18905cb42` fails the same step on the same file (34.7 s at 1.82). It is recorded on #671, which tracks the frontend files at their budgets, and listed in `tooling/test-budgets/allow.json` under that issue, as TESTING.md says for a known slow file. `origin/main` (`18905cb42`) is merged into the branch; no conflict. One integration test, `provider-status.service.integration.test.ts`, failed once and passed on the re-run with the same code: the flake in #659.
+
 ## Open items
 
 - \#1008 — a status stamped above the settings on screen is shown beside them (two tabs). Medium.
