@@ -3,6 +3,7 @@ import { Client, Pool, type PoolClient, type PoolConfig } from 'pg'
 import { DrizzleQueryError } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { withoutLogContext } from '#/events/log.ts'
+import { clock } from '#/time/clock.ts'
 import * as schema from './schema.ts'
 
 /** Reuse the caller's connection and transaction; this adapter never checks out a client. */
@@ -150,6 +151,7 @@ export function restoreIdleExpiry(pool: Pool, idleTimeoutMillis: number) {
     if (item.timeoutId !== undefined) {
       continue
     }
+    // eslint-disable-next-line clock/no-direct-timers -- real time timer: pg-pool clears item.timeoutId with native clearTimeout on checkout
     item.timeoutId = setTimeout(() => {
       if (internals._idle.includes(item)) {
         internals._remove(item.client, () => internals._pulseQueue())
@@ -189,17 +191,17 @@ function destroySocket(client: PoolClient) {
  */
 async function closeConnection(client: PoolClient, close: () => void) {
   const emitter = client as unknown as EventEmitter
-  let timer: ReturnType<typeof setTimeout> | undefined
+  let cancelTimer: (() => void) | undefined
 
   const ignore = () => undefined
 
   emitter.on('error', ignore)
   const confirmed = await new Promise<boolean>((resolve) => {
     emitter.once('end', () => resolve(true))
-    timer = setTimeout(() => resolve(false), CLOSE_END_WAIT_MS)
+    cancelTimer = clock.after(CLOSE_END_WAIT_MS, () => resolve(false))
     close()
   })
-  clearTimeout(timer)
+  cancelTimer?.()
   if (!confirmed) {
     destroySocket(client)
   }
@@ -243,10 +245,11 @@ export function cancelRunningStatement(
   const canceller = new Client(pool.options) as unknown as CancellingClient
   // The socket is opened outside the pool, so it gets its own bound. Neither it nor its timer
   // keeps the process up once connected; a connect still pending can delay exit until it settles.
-  const lifetime = setTimeout(() => canceller.connection.stream.destroy(), lifetimeMs)
-  lifetime.unref()
+  const cancelLifetime = clock.after(lifetimeMs, () => canceller.connection.stream.destroy(), {
+    unref: true,
+  })
   canceller.connection.stream.unref()
-  canceller.connection.on('end', () => clearTimeout(lifetime))
+  canceller.connection.on('end', cancelLifetime)
   canceller.connection.on('error', () => undefined)
   canceller.cancel(target, running)
   return true

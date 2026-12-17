@@ -60,9 +60,9 @@ function navigation(origin: string | undefined): URL | null {
 export async function probeResult(
   probe: () => Promise<Response>,
 ): Promise<Pick<Observation, 'state' | 'failure_code'>> {
-  let timer: ReturnType<typeof setTimeout> | undefined
+  let cancelTimer: (() => void) | undefined
   const timeout = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(() => reject(new ProbeTimeout()), DEADLINE_MS)
+    cancelTimer = clock.after(DEADLINE_MS, () => reject(new ProbeTimeout()))
   })
   try {
     const response = await Promise.race([probe(), timeout])
@@ -94,16 +94,16 @@ export async function probeResult(
     }
     return { state: 'unavailable', failure_code: failure }
   } finally {
-    clearTimeout(timer)
+    cancelTimer?.()
   }
 }
 
 /** The root's `version` string, or null for anything unreadable; never fails the probe. */
 async function versionResult(read: () => Promise<Response>) {
   let responded = false
-  let timer: ReturnType<typeof setTimeout> | undefined
+  let cancelTimer: (() => void) | undefined
   const timeout = new Promise<null>((resolve) => {
-    timer = setTimeout(() => resolve(null), DEADLINE_MS)
+    cancelTimer = clock.after(DEADLINE_MS, () => resolve(null))
   })
   const attempt = (async () => {
     const response = await read()
@@ -128,7 +128,7 @@ async function versionResult(read: () => Promise<Response>) {
     const version = await Promise.race([attempt, timeout])
     return { version, responded }
   } finally {
-    clearTimeout(timer)
+    cancelTimer?.()
   }
 }
 
@@ -177,7 +177,7 @@ export function connectionStatus(
         writer_username: binding.applyTarget.writer,
       }
     : {}
-  let completed: { at: number; value: Observation } | undefined
+  let completed: { at: number; monotonicAt: number; value: Observation } | undefined
   let pending: Promise<void> | undefined
   let lastForced: number | undefined
   // Counts resets, so a probe started before one can't publish after it.
@@ -226,9 +226,11 @@ export function connectionStatus(
         return
       }
       const at = clock.epochMs()
+      const monotonicAt = clock.now()
       const versionString = read?.version ?? null
       completed = {
         at,
+        monotonicAt,
         value: {
           ...result,
           root_responded: read?.responded,
@@ -307,7 +309,7 @@ export function connectionStatus(
     }
     if (
       !completed ||
-      clock.epochMs() - completed.at >= CACHE_MS ||
+      clock.now() - completed.monotonicAt >= CACHE_MS ||
       clock.epochMs() < completed.at
     ) {
       await observe(url!, probe!)

@@ -1,6 +1,6 @@
 import { systemClock } from '#/time/clock.ts'
-import { useClock, useSystemClock } from '#test/support/clocks.ts'
-import { test, describe, vi } from 'vitest'
+import { manualClock, useClock, useSystemClock } from '#test/support/clocks.ts'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { connectionStatus, observationFreshness } from '#/header/connection.ts'
 import { statusBinding } from '#/header/binding.service.ts'
@@ -35,8 +35,8 @@ describe('connection-status', () => {
   })
 
   test('concurrent reads coalesce, completed probes cache30 seconds and fresh failure stays unavailable', async (t) => {
-    let clock = 100000
-    useClock(t, { ...systemClock, epochMs: () => clock })
+    const manual = manualClock(100_000)
+    useClock(t, manual.clock)
     let calls = 0
     let settle: ((value: Response) => void) | undefined
     const read = connectionStatus(binding, 'https://inventory.example.invalid/', () => {
@@ -52,28 +52,40 @@ describe('connection-status', () => {
     const result = await first
     assert.deepEqual(await second, result)
     assert.equal(result.target.state, 'reachable')
-    clock += 29999
+    manual.advance(10_000)
+    // A forward wall step past 30 s must not expire the monotonic cache.
+    manual.stepWall(25_000)
     assert.deepEqual(await read(), result)
     assert.equal(calls, 1)
-    clock += 1
+    manual.advance(19_999)
+    assert.deepEqual(await read(), result)
+    assert.equal(calls, 1)
+    manual.advance(1)
     const failed = read()
     assert.equal(calls, 2)
     settle?.(new Response('{}', { status: 503 }))
     const observed = await failed
     assert.equal(observed.target.state, 'unavailable')
     assert.equal(observed.target.freshness, 'fresh')
-    assert.equal(observed.target.observed_at, new Date(clock).toISOString())
+    assert.equal(observed.target.observed_at, new Date(manual.clock.epochMs()).toISOString())
+    // A wall clock stepping behind the observation invalidates the cache immediately.
+    manual.stepWall(-1)
+    const reprobed = read()
+    assert.equal(calls, 3)
+    settle?.(new Response('{}', { headers: { 'content-type': 'application/json' } }))
+    assert.equal((await reprobed).target.state, 'reachable')
   })
 
-  test('probe deadline resolves an unavailable observation without disclosing transport errors', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  test('probe deadline resolves an unavailable observation without disclosing transport errors', async (t) => {
+    const manual = manualClock()
+    useClock(t, manual.clock)
     const read = connectionStatus(
       binding,
       'https://inventory.example.invalid/',
       () => new Promise<Response>(() => {}),
     )
     const result = read()
-    vi.advanceTimersByTime(10000)
+    manual.advance(10_000)
     const observed = await result
     assert.equal(observed.target.state, 'unavailable')
     assert.equal(observed.target.failure_code, 'timeout')
@@ -184,8 +196,8 @@ describe('connection-status', () => {
   })
 
   test('a reachable target carries its InvenTree version, read once with the probe', async (t) => {
-    let clock = 100000
-    useClock(t, { ...systemClock, epochMs: () => clock })
+    const manual = manualClock(100_000)
+    useClock(t, manual.clock)
     let versions = 0
     const healthy = async () =>
       new Response('{}', { headers: { 'content-type': 'application/json' } })
@@ -200,7 +212,7 @@ describe('connection-status', () => {
     }
     const read = connectionStatus(binding, 'https://inventory.example.invalid/', healthy, version)
     assert.equal((await read()).target.version, '0.17.10')
-    clock += 29999
+    manual.advance(29_999)
     assert.equal((await read()).target.version, '0.17.10')
     assert.equal(versions, 1)
   })
@@ -242,7 +254,7 @@ describe('connection-status', () => {
     }
   })
 
-  test('an unavailable target reports no version, and a hung version read ends at the deadline', async () => {
+  test('an unavailable target reports no version, and a hung version read ends at the deadline', async (t) => {
     const failed = await connectionStatus(
       binding,
       'https://inventory.example.invalid/',
@@ -253,7 +265,8 @@ describe('connection-status', () => {
     assert.equal(failed.target.state, 'unavailable')
     assert.equal(failed.target.version, null)
 
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const manual = manualClock()
+    useClock(t, manual.clock)
     const pending = connectionStatus(
       binding,
       'https://inventory.example.invalid/',
@@ -261,7 +274,7 @@ describe('connection-status', () => {
       () => new Promise<Response>(() => {}),
     )()
     await Promise.resolve()
-    vi.advanceTimersByTime(10000)
+    manual.advance(10_000)
     const observed = await pending
     assert.equal(observed.target.state, 'reachable')
     assert.equal(observed.target.version, null)
@@ -396,28 +409,27 @@ describe('connection-status', () => {
     assert.equal(calls, 1, 'two seconds after it finished, no new probe')
   })
 
-  test('a valid protected health response after nine seconds establishes reachability', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  test('a valid protected health response after nine seconds establishes reachability', async (t) => {
+    const manual = manualClock()
+    useClock(t, manual.clock)
     const read = connectionStatus(
       binding,
       'https://inventory.example.invalid/',
       () =>
         new Promise<Response>((resolve) => {
-          setTimeout(() => resolve(Response.json({})), 9000)
+          manual.clock.after(9000, () => resolve(Response.json({})))
         }),
     )
     const pending = read()
-    vi.advanceTimersByTime(9000)
+    manual.advance(9000)
     assert.equal((await pending).target.state, 'reachable')
   })
 
-  test('only the active credential health reads receive the extended transport deadline', async () => {
+  test('only the active credential health reads receive the extended transport deadline', async (t) => {
     const { inventoryTransport } = await import('#/inventory/transport.ts')
+    const manual = manualClock()
+    useClock(t, manual.clock)
     const milliseconds: number[] = []
-    vi.spyOn(AbortSignal, 'timeout').mockImplementation((delay: number) => {
-      milliseconds.push(delay)
-      return new AbortController().signal
-    })
     const target = { targetId: binding.targetId, contextId: binding.targetContextId }
     const adapter = inventoryTransport(
       {
@@ -427,13 +439,19 @@ describe('connection-status', () => {
         protectedOrigins: ['https://inventory.example.invalid'],
         credential: 'synthetic',
       },
-      async () => Response.json({}),
+      async () => {
+        const pending = manual.pendingTimers()
+        assert.equal(pending.length, 1)
+        milliseconds.push(pending[0].at - manual.clock.now())
+        return Response.json({})
+      },
     )
-    await adapter.probe(target)
-    await adapter.serverVersion(target)
-    await adapter.verifyCandidate(target)
-    await adapter.read(target, { kind: 'get_part', pk: '1' })
+    await (await adapter.probe(target)).text()
+    await (await adapter.serverVersion(target)).text()
+    await (await adapter.verifyCandidate(target)).text()
+    await (await adapter.read(target, { kind: 'get_part', pk: '1' })).text()
     assert.deepEqual(milliseconds, [10_000, 10_000, 5000, 5000])
+    assert.deepEqual(manual.pendingTimers(), [])
   })
 
   test('successful root contact keeps the protected read failure cause', async () => {

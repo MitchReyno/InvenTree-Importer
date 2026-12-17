@@ -54,6 +54,7 @@ test('opens a blob store', async () => {
 })
 `,
   'src/probe-default-transport.test.ts': `
+import ${intakeSource('time/install.ts')}
 import test from 'node:test'
 import { configureReadTarget } from ${intakeSource('inventory/read-target.ts')}
 
@@ -73,6 +74,7 @@ test('probes a candidate token', async () => {
 })
 `,
   'src/caught-probe.test.ts': `
+import ${intakeSource('time/install.ts')}
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { probeResult } from ${intakeSource('header/connection.ts')}
@@ -103,6 +105,7 @@ test('releases a real child', async () => {
 })
 `,
   'src/injected-transport.test.ts': `
+import ${intakeSource('time/install.ts')}
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { probeResult } from ${intakeSource('header/connection.ts')}
