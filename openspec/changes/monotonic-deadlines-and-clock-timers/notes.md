@@ -239,3 +239,10 @@
   4. Checked `research/child-transport.ts` timer cancellation order: `cancelLifetime` is declared before `child.once('close')` and `reap()`, cleared on both `close` and `reap()`, and `reap()` cancels both `cancelEscalation` and `cancelDeadline` in `finally`.
   5. Checked `research/broker.ts` and `research/source-fetch.ts`: `timeoutSignal.cancel()` runs in `finally` covering early validation refusals as well as normal completion and errors.
   6. Ran mutation check by reintroducing `setTimeout` in `src/media/dispatcher-client.ts`: `pnpm lint:readability` failed with `clock/no-direct-timers`, then restored exact bytes from backup (verified SHA-256).
+
+### 2026-12-17 — PR-C Review Round 1 (Codex `gpt-6.2-sol`, reviewed `ee244af1a`)
+
+- **Findings (0 Critical, 1 Important, 1 Minor, 0 Nitpick; zero production-code regressions):**
+  1. Important (`dispatcher-client.test.ts:198`): the stalled-body test resolved its barrier immediately after `res.write('partial')` without proving the client had received headers and entered the body loop, so cancelling `timeoutSignal` on header receipt could still pass. Fixed by writing a 1 MiB chunk (exceeding the Unix socket send buffer) and waiting for `drain` before asserting `time.nextAt() === timeoutAt` and advancing `manualClock`; proved via temporary premature-cancellation mutation in `requestDecodeOnce`'s response callback (`AssertionError: undefined !== 40000`), then restored exact bytes (verified SHA-256).
+  2. Minor (`dispatcher-client.test.ts:62`): test fixtures used `'decoder'` instead of a pinned `sha256:...` image and skipped `/reserve` -> `/activate` token validation. Switched `singleSlotDispatcher` to the real `createDecoderDispatcher(image, 1, ...)` and aligned the remaining fixtures with `decoder-dispatcher.ts:83-164` using a valid `sha256:` digest and token/state checks (citing `decoder-dispatcher.ts`).
+- **Pre-review impact check (Round 2):** Checked `dispatcher-client.test.ts` (4/4 in 40 ms), premature-cancellation mutation, `pnpm typecheck:intake`, `pnpm lint:readability`, `pnpm lint:tests`, `pnpm lint:markdown`, and `pnpm format:check`.
