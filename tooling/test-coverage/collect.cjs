@@ -5,24 +5,32 @@
 // CI's Coverage job calls it after the test jobs, with each job's result; `pnpm coverage` uses
 // the same functions after its own runs. See TESTING.md, "Coverage".
 //
-// Usage: node tooling/test-coverage/collect.cjs [--summary-file <path>] --job <name>=<result>...
+// Usage: node tooling/test-coverage/collect.cjs [--summary-file <path>] [--github-output <path>]
+//   --selected <group>=<true|false>... --job <name>=<result>...
 
 const { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } = require('node:fs')
 const { join } = require('node:path')
 
 const { lcovTotals, mergedReport, mergedTotals } = require('./lcov.cjs')
-const { JOBS, MEASURED, measuredLevels, partDirectory } = require('./runs.cjs')
+const { GROUPS, JOBS, MEASURED, flagOf, measuredLevels, partDirectory } = require('./runs.cjs')
 
 const ROOT = join(__dirname, '../..')
 const COVERAGE = join(ROOT, 'coverage')
 
-// What a GitHub job result means for the levels the job measures.
+// What a GitHub job result means for the levels the job measures. A job the changed paths
+// selected always runs, so no result for one is `unknown`, never taken for a skip.
 const OUTCOMES = {
   success: 'passed',
   failure: 'failed',
   cancelled: 'cancelled',
   skipped: 'skipped',
   '': 'skipped',
+}
+
+function outcomeOfJob(result, selected) {
+  const outcome = OUTCOMES[result]
+
+  return outcome === 'skipped' && selected ? 'unknown' : outcome
 }
 
 /** One run's report, or null when the run left none or one with no complete source record. */
@@ -55,12 +63,12 @@ function collectLevel(coverage, suite, level) {
   const report = join(coverage, suite, level, 'lcov.info')
   rmSync(report, { force: true })
   if (missing.length > 0) {
-    return { text: null, totals: null, missing }
+    return { text: null, totals: null, missing, found: texts.length }
   }
   const text = mergedReport(texts)
   writeFileSync(report, text)
 
-  return { text, totals: lcovTotals(text), missing }
+  return { text, totals: lcovTotals(text), missing, found: texts.length }
 }
 
 /**
@@ -73,8 +81,8 @@ function collect(coverage, suites, outcomeOf) {
   for (const suite of suites) {
     const texts = []
     for (const { level } of measuredLevels([suite])) {
-      const { text, totals, missing } = collectLevel(coverage, suite, level)
-      results.push({ suite, level, outcome: outcomeOf(suite, level), totals, missing })
+      const { text, totals, missing, found } = collectLevel(coverage, suite, level)
+      results.push({ suite, level, outcome: outcomeOf(suite, level), totals, missing, found })
       if (text !== null) {
         texts.push(text)
       }
@@ -108,9 +116,19 @@ function named({ suite, level, missing }) {
   return some ? `${suite} (${level}: ${missing.join(', ')})` : `${suite} (${level})`
 }
 
+/** A level is measured when its tests passed and it has its report. Only those are uploaded. */
+function measured({ outcome, totals }) {
+  return outcome === 'passed' && totals !== null
+}
+
+/** A level whose job is reported as not run, and which has a report all the same. */
+function unexplained({ outcome, found }) {
+  return outcome === 'skipped' && found > 0
+}
+
 /**
  * The Markdown table: a row for each level that ran, a row for each suite over its levels, and
- * the total over the suites. Failed, missing and skipped levels are named below it.
+ * the total over the suites. Failed, missing, unknown and skipped levels are named below it.
  */
 function renderSummary(results, suiteTotals = {}) {
   const total = lcovTotals('')
@@ -155,6 +173,20 @@ function renderSummary(results, suiteTotals = {}) {
   if (missing.length > 0) {
     lines.push(`No report from ${missing.map(named).join(', ')}.`, '')
   }
+  const unknown = ran.filter((result) => result.outcome === 'unknown')
+  if (unknown.length > 0) {
+    lines.push(
+      `No result for ${unknown.map(named).join(', ')}, whose job the changed paths selected.`,
+      '',
+    )
+  }
+  const strays = results.filter(unexplained)
+  if (strays.length > 0) {
+    lines.push(
+      `Reports found for ${strays.map(named).join(', ')}, whose job is reported as not run.`,
+      '',
+    )
+  }
   const skipped = results.filter((result) => result.outcome === 'skipped')
   if (skipped.length > 0) {
     lines.push(`Not run here: ${skipped.map(named).join(', ')}.`, '')
@@ -164,11 +196,16 @@ function renderSummary(results, suiteTotals = {}) {
 }
 
 /**
- * A level whose tests passed and that left no report always fails. A level whose tests did not
- * pass fails only where the caller ran the tests itself: in CI the test job reports that.
+ * What the reports and the results disagree on always fails: a level whose tests passed and that
+ * left no report, a selected job with no result, and a report from a job said not to have run.
+ * A level whose tests did not pass fails only where the caller ran the tests itself: in CI the
+ * test job reports that.
  */
 function exitCode(results, { failOnTests }) {
-  if (results.some((result) => result.outcome === 'passed' && result.totals === null)) {
+  const lost = ({ outcome, totals }) => outcome === 'passed' && totals === null
+  if (
+    results.some((result) => lost(result) || result.outcome === 'unknown' || unexplained(result))
+  ) {
     return 1
   }
   const ran = results.filter((result) => result.outcome !== 'skipped')
@@ -180,36 +217,68 @@ function exitCode(results, { failOnTests }) {
 }
 
 const USAGE =
-  'usage: node tooling/test-coverage/collect.cjs [--summary-file <path>] --job <name>=<result>...\n' +
+  'usage: node tooling/test-coverage/collect.cjs [--summary-file <path>] [--github-output <path>]\n' +
+  '  --selected <group>=<true|false>... --job <name>=<result>...\n' +
+  `groups: ${GROUPS.join(', ')}\n` +
   `jobs: ${Object.keys(JOBS).join(', ')}\n` +
   'results: success, failure, cancelled, skipped\n'
 
-/** The summary file and each measuring job's outcome; every job must be given. */
+/** `<name>=<value>` split at its first `=`, or null when it has no name. */
+function pair(value) {
+  const split = value.indexOf('=')
+
+  return split <= 0 ? null : [value.slice(0, split), value.slice(split + 1)]
+}
+
+/**
+ * The output files and each measuring job's outcome. Every group's selection and every job's
+ * result must be given, so a result the workflow failed to hand on is not taken for a skip.
+ */
 function parseArguments(argv) {
-  const outcomes = {}
-  let summaryFile = null
+  const results = {}
+  const selected = {}
+  const files = { '--summary-file': null, '--github-output': null }
   for (let index = 0; index < argv.length; index += 2) {
+    const option = argv[index]
     const value = argv[index + 1]
-    if (argv[index] === '--summary-file' && value) {
-      summaryFile = value
-    } else if (argv[index] === '--job' && value !== undefined) {
-      const split = value.indexOf('=')
-      const job = value.slice(0, split)
-      const result = value.slice(split + 1)
-      if (split <= 0 || !Object.hasOwn(JOBS, job) || !Object.hasOwn(OUTCOMES, result)) {
+    if (Object.hasOwn(files, option) && value) {
+      files[option] = value
+    } else if (option === '--job' && value !== undefined) {
+      const [job, result] = pair(value) ?? []
+      if (!Object.hasOwn(JOBS, job ?? '') || !Object.hasOwn(OUTCOMES, result)) {
         throw new Error(`--job needs <name>=<result>, got ${value}`)
       }
-      outcomes[job] = OUTCOMES[result]
+      results[job] = result
+    } else if (option === '--selected' && value !== undefined) {
+      const [group, chosen] = pair(value) ?? []
+      if (!GROUPS.includes(group) || !['true', 'false'].includes(chosen)) {
+        throw new Error(`--selected needs <group>=<true|false>, got ${value}`)
+      }
+      selected[group] = chosen === 'true'
     } else {
-      throw new Error(`unknown argument ${argv[index]}`)
+      throw new Error(`unknown argument ${option}`)
     }
   }
-  const absent = Object.keys(JOBS).filter((job) => !Object.hasOwn(outcomes, job))
+  const absent = [
+    ...Object.keys(JOBS).filter((job) => !Object.hasOwn(results, job)),
+    ...GROUPS.filter((group) => !Object.hasOwn(selected, group)),
+  ]
   if (absent.length > 0) {
-    throw new Error(`no result given for ${absent.join(', ')}`)
+    throw new Error(`nothing given for ${absent.join(', ')}`)
+  }
+  const outcomes = {}
+  for (const [job, result] of Object.entries(results)) {
+    outcomes[job] = outcomeOfJob(result, selected[JOBS[job].group])
   }
 
-  return { outcomes, summaryFile }
+  return { outcomes, summaryFile: files['--summary-file'], githubOutput: files['--github-output'] }
+}
+
+/** One `<flag>=true|false` line for each level, for the workflow's upload steps to read. */
+function uploadOutputs(results) {
+  return results
+    .map((result) => `${flagOf(result.suite, result.level)}=${measured(result)}\n`)
+    .join('')
 }
 
 function main(argv) {
@@ -227,11 +296,21 @@ function main(argv) {
   if (options.summaryFile) {
     appendFileSync(options.summaryFile, `${summary}\n`)
   }
+  if (options.githubOutput) {
+    appendFileSync(options.githubOutput, uploadOutputs(results))
+  }
 
   return exitCode(results, { failOnTests: false })
 }
 
-module.exports = { collect, collectLevel, exitCode, parseArguments, renderSummary }
+module.exports = {
+  collect,
+  collectLevel,
+  exitCode,
+  parseArguments,
+  renderSummary,
+  uploadOutputs,
+}
 
 if (require.main === module) {
   process.exitCode = main(process.argv.slice(2))

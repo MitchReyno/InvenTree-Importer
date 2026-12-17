@@ -19,13 +19,15 @@ const SUITES = {
   'intake-server': { directory: 'intake-server', package: '@invimport/intake-server' },
 }
 
-// The CI jobs that measure, by the name the Coverage job is given each one's result under.
+// The CI jobs that measure, by the name the Coverage job is given each one's result under, with
+// the changed-paths group that selects the job.
 const JOBS = {
-  frontend: 'Test / Frontend',
-  packages: 'Test / Packages and tooling',
-  'intake-unit': 'Intake Tests / Unit',
-  'intake-policy': 'Intake Tests / Policy',
+  frontend: { name: 'Test / Frontend', group: 'frontend' },
+  packages: { name: 'Test / Packages and tooling', group: 'intake' },
+  'intake-unit': { name: 'Intake Tests / Unit', group: 'intake' },
+  'intake-policy': { name: 'Intake Tests / Policy', group: 'intake' },
 }
+const GROUPS = [...new Set(Object.values(JOBS).map((job) => job.group))]
 
 /** One run of a package script that runs exactly the level's projects. */
 function script(name) {
@@ -73,6 +75,7 @@ function partDirectory(coverage, suite, level, part) {
 
 module.exports = {
   FRONTEND_DEADLINES,
+  GROUPS,
   JOBS,
   MEASURED,
   SUITES,

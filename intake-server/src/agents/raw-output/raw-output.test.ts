@@ -1,6 +1,7 @@
 import { useClock, useSystemClock } from '#test/support/clocks.ts'
 import { systemClock } from '#/time/clock.ts'
 import { assert, test, describe } from 'vitest'
+import type { TestHooks } from '@invimport/test-kit'
 import { homedir } from 'node:os'
 import { performance } from 'node:perf_hooks'
 import type { RawOutputCaptureDto } from '@invimport/contracts'
@@ -74,7 +75,7 @@ describe('raw-output', () => {
    * Holds the monotonic clock still for the test, so finalizing many lines on a slow runner
    * cannot pass the finalizer's time backstop and leave size markers in place of lines.
    */
-  function stopClock(t: Parameters<typeof useClock>[0]) {
+  function stopClock(t: TestHooks) {
     const at = performance.now()
     useClock(t, { ...systemClock, now: () => at })
   }

@@ -70,11 +70,11 @@ The pure parts (argument parsing, the lcov totals, the table) are separate funct
 
 `coverage.yml` is a reusable workflow with the `frontend`, `intake` and `draft` inputs the other workflows take. `ci.yml` calls it for pull requests, with the groups the changed paths select. `coverage-main.yml` calls it for every push to `main` with both groups selected, with no concurrency group, so each push has its own run and none is cancelled. `ci.yml` cannot give `main` its builds: a later push cancels its run, and a push's changed paths can select no group. Coveralls needs a build on `main` to compare a pull request with.
 
-| Job | Runs when | Suites | Flags uploaded |
-| --- | --- | --- | --- |
-| Frontend | `frontend` and not a draft | `frontend` | `frontend` |
-| Intake packages | `intake` and not a draft | `contracts`, `test-kit`, `media-decoder`, `intake-server` | `contracts`, `test-kit`, `media-decoder`, `intake-server-unit` |
-| Report | either job above was selected, whatever its result | – | closes the build |
+| Job             | Runs when                                          | Suites                                                    | Flags uploaded                                                 |
+| --------------- | -------------------------------------------------- | --------------------------------------------------------- | -------------------------------------------------------------- |
+| Frontend        | `frontend` and not a draft                         | `frontend`                                                | `frontend`                                                     |
+| Intake packages | `intake` and not a draft                           | `contracts`, `test-kit`, `media-decoder`, `intake-server` | `contracts`, `test-kit`, `media-decoder`, `intake-server-unit` |
+| Report          | either job above was selected, whatever its result | –                                                         | closes the build                                               |
 
 - Each upload step uses `coverallsapp/github-action@v2` with `parallel: true`, a unique `flag-name`, the suite's `lcov.info`, `base-path` set to the package directory, and `fail-on-error: false`. Every Coveralls step is also `continue-on-error`, because the action can fail while it installs its reporter, before `fail-on-error` applies.
 - The Report job sends `parallel-finished: true` with `carryforward` listing every flag, so a suite the run skipped keeps its last figures.
@@ -89,6 +89,8 @@ A test in `tooling/tests/coverage.test.cjs` reads `coverage.yml` and checks that
 ### Integration and functional tiers follow as a second step
 
 These tiers hold most of the intake server's route and database coverage, and they are the costliest and most load-sensitive runs. They are delivered after the first step, so its real run can settle the Coveralls unknowns cheaply.
+
+**Superseded, 2026-12-17.** [test-coverage-obligations](../test-coverage-obligations/design.md#coverage-in-the-test-jobs) task 11 moved coverage into the test jobs, so the second step adds no clause and no coverage shards: the existing shards set `TEST_COVERAGE_DIR` and the one `Coverage` job gathers their reports ([task 4](tasks.md)). The text below is the first plan, kept for its reasoning.
 
 The second step adds the same `COVERAGE_DIR` clause to `test:pg`, `test:process:parallel` and `test:process:serial`, with a report name per script and shard, and coverage shards that upload one flag each. Two layouts are open:
 
@@ -113,15 +115,15 @@ Authority: the workflow uses the default token with read permission. No secret i
 
 ## Verification strategy
 
-| Outcome or risk | Check |
-| --- | --- |
-| The lcov totals and the table are right | Unit tests on fixture lcov text with independently counted totals, including an empty report and a missing file |
-| Argument handling: unknown suite, no suites, the tolerate and summary flags | Unit tests on the parser |
-| Flags and `carryforward` agree | The workflow test described above |
-| Scripts still select the same test files | `pnpm lint:tests` and `pnpm test:tooling` (placement, scripts and suite inventory tests) |
-| Unset `COVERAGE_DIR` leaves each script's behavior as it was | Run each package's `test` before and after and compare pass counts |
-| The command works end to end | `pnpm coverage` locally for every suite; reports present and the table printed |
-| The workflow is valid and the jobs run | The first pull request's CI run once it is marked ready |
+| Outcome or risk                                                                                    | Check                                                                                                                                                                  |
+| -------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The lcov totals and the table are right                                                            | Unit tests on fixture lcov text with independently counted totals, including an empty report and a missing file                                                        |
+| Argument handling: unknown suite, no suites, the tolerate and summary flags                        | Unit tests on the parser                                                                                                                                               |
+| Flags and `carryforward` agree                                                                     | The workflow test described above                                                                                                                                      |
+| Scripts still select the same test files                                                           | `pnpm lint:tests` and `pnpm test:tooling` (placement, scripts and suite inventory tests)                                                                               |
+| Unset `COVERAGE_DIR` leaves each script's behavior as it was                                       | Run each package's `test` before and after and compare pass counts                                                                                                     |
+| The command works end to end                                                                       | `pnpm coverage` locally for every suite; reports present and the table printed                                                                                         |
+| The workflow is valid and the jobs run                                                             | The first pull request's CI run once it is marked ready                                                                                                                |
 | Coveralls shows project coverage, the comparison and a comment, and carries a skipped flag forward | Read on the first real runs: the pull request's build and a later run that skips one job. This needs the repository enabled at Coveralls and cannot be checked locally |
 
 The runner's unit tests are written first. The workflow and script changes have no test-first form beyond the checks above.
@@ -138,4 +140,4 @@ No migration. Rollout is the merge of the first pull request, after the owner en
 - **No HTML report for the Node packages locally.** They write lcov, which editor coverage extensions read, and the terminal table lists uncovered lines. Coveralls gives the per-line view for CI runs.
 - **Experimental flag.** `--experimental-test-coverage` may change in a later Node major. The pinned `.node-version` controls when that is met.
 - **Coverage figures from a run with failed tests are incomplete.** The summary names the failed suites.
-- **Open decision:** the layout of the integration and functional coverage shards, as above.
+- **Decided, 2026-12-17:** there are no coverage shards. The existing integration and functional shards measure, one part each, as task 4 now says.

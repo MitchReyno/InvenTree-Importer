@@ -109,8 +109,11 @@ jobs:
           path: ${{ runner.temp }}/test-reports/
           if-no-files-found: warn
           retention-days: 14
+      # Best effort: a failed upload leaves this job's result to its tests, and the Coverage job
+      # then reports the level as missing.
       - name: Keep the coverage reports
         if: ${{ !cancelled() }}
+        continue-on-error: true
         uses: actions/upload-artifact@v6
         with:
           name: coverage-part-frontend
@@ -220,8 +223,11 @@ jobs:
           path: ${{ runner.temp }}/test-reports/
           if-no-files-found: warn
           retention-days: 14
+      # Best effort: a failed upload leaves this job's result to its tests, and the Coverage job
+      # then reports the level as missing.
       - name: Keep the coverage reports
         if: ${{ !cancelled() }}
+        continue-on-error: true
         uses: actions/upload-artifact@v6
         with:
           name: coverage-part-packages

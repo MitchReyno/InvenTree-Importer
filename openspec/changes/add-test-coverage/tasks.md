@@ -112,29 +112,29 @@ Complete and verify a checkbox action, then check it before committing the work 
 
 - PR delivery: PR-B.
 
-- Outcome: the intake integration and functional tiers report coverage to Coveralls from shards that are not required checks.
+- Outcome: the intake integration and functional tiers report coverage to Coveralls, measured by the existing shards as they run.
 
-- Scope and approach: the `COVERAGE_DIR` clause in `test:pg`, `test:process:parallel` and `test:process:serial`; coverage shards with one flag each; the `carryforward` list and its test; `TESTING.md`. The design leaves the shard layout open; decide it here from PR-A's runs. **Superseded in part, 2026-12-17:** [test-coverage-obligations](../test-coverage-obligations/design.md#coverage-in-the-test-jobs) task 11 replaced the `COVERAGE_DIR` clause with `TEST_COVERAGE_DIR`, which every Vitest config reads, removed the coverage jobs and `coverage-main.yml`, and has the test jobs measure as they run. So this task adds no coverage shards: the existing integration and functional shards set `TEST_COVERAGE_DIR`, each to its own part under a new level in `tooling/test-coverage/runs.cjs`, and the one Coverage job merges and uploads them. The files kept on the built-in runner need their own flags, as before.
+- Scope and approach: reworded on 2026-12-17, after [test-coverage-obligations](../test-coverage-obligations/design.md#coverage-in-the-test-jobs) task 11 moved coverage into the test jobs. The first plan had a `COVERAGE_DIR` clause in the tier scripts and coverage shards beside the required ones; both are gone. Now: the existing integration and functional shards set `TEST_COVERAGE_DIR`, each to its own part of a new level in `tooling/test-coverage/runs.cjs`; the one `Coverage` job merges the parts and uploads the new flags; the `carryforward` list and its test; `TESTING.md`. The files kept on the built-in runner do not read the variable and need the runner's own coverage flags if they are to count.
 
 - Prerequisites: task 6.4 has confirmed a build for `main` at Coveralls; the repository claimed at Coveralls.
 
-- Acceptance: the required integration and functional shards are unchanged; each coverage shard uploads its own flag; the killed-child limit is documented.
+- Acceptance: no shard is added and no test runs twice; each tier's level uploads under its own flag from the `Coverage` job; a shard that fails leaves its level unmeasured and nothing uploaded for it; the killed-child limit is documented.
 
 - TDD approach: the flag test from task 2 is extended first. The scripts are verified on individual files, since the full tiers run only in CI.
 
-- Verification: `pnpm test:tooling`, `pnpm lint:tests`, individual integration and functional files run with `COVERAGE_DIR` set, then CI.
+- Verification: `pnpm test:tooling`, `pnpm lint:tests`, individual integration and functional files run with `TEST_COVERAGE_DIR` set, then CI.
 
-- Risks and decisions: load-sensitive functional tests may fail under coverage; the shards tolerate that as the other coverage jobs do. If Coveralls did not meet the need in PR-A's runs, stop and raise the in-repo fallback with the owner before this task.
+- Risks and decisions: load-sensitive functional tests may fail when measured, and they now run in required shards, so each such test is fixed or the tier is left unmeasured; measure the shards' added time before turning it on. If Coveralls did not meet the need in PR-A's runs, stop and raise the in-repo fallback with the owner before this task.
 
 - [ ] 4.1 Read the Coveralls build of a ready pull request whose base commit task 6.4 confirmed: project coverage, the comparison with the base, the comment, and a run that carried a flag forward. Record the result in `notes.md`.
 
-- [ ] 4.2 Choose the shard layout and record it in the design and `notes.md`.
+- [ ] 4.2 Decide each tier's level and parts in the table of runs, one part for each shard, and record it in the design and `notes.md`.
 
 - [ ] 4.3 RED: extend the flag test for the tier flags.
 
-- [ ] 4.4 GREEN: add the clause to the three tier scripts and the coverage shards.
+- [ ] 4.4 GREEN: set `TEST_COVERAGE_DIR` in the existing shards, add the levels to the table of runs and the flags to the `Coverage` job.
 
-- [ ] 4.5 Run individual integration and functional files with coverage, and the tooling and placement checks.
+- [ ] 4.5 Run individual integration and functional files with `TEST_COVERAGE_DIR` set, and the tooling and placement checks.
 
 - [ ] 4.6 Document the tiers' coverage and its limits.
 

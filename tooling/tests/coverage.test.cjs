@@ -20,6 +20,7 @@ const { lcovTotals, mergedReport, mergedTotals } = require('../test-coverage/lco
 const { parseArguments, runArguments } = require('../test-coverage/run.cjs')
 const {
   FRONTEND_DEADLINES,
+  GROUPS,
   JOBS,
   MEASURED,
   SUITES,
@@ -30,7 +31,7 @@ const { coverageGlobs } = require('../test-obligations/inventory.cjs')
 const { LEVELS } = require('../test-obligations/levels.cjs')
 const { DECLARED_EMPTY } = require('../test-placement/vitest-collection.cjs')
 
-const { collect, collectLevel, exitCode, renderSummary } = collector
+const { collect, collectLevel, exitCode, renderSummary, uploadOutputs } = collector
 
 const ROOT = join(__dirname, '../..')
 
@@ -210,13 +211,15 @@ test('a level’s parts merge into its report, which is written only when every 
     text: null,
     totals: null,
     missing: ['tests'],
+    found: 0,
   })
   assert.deepEqual(collectLevel(directory, 'test-kit', 'unit').missing, ['tests'])
   assert.deepEqual(collectLevel(directory, 'media-decoder', 'other').missing, ['tests'])
 
   // One part short: nothing is written, and a report left by an earlier run goes.
   writeFileSync(report('frontend/other'), TWO_FILES)
-  assert.deepEqual(collectLevel(directory, 'frontend', 'other').missing, ['scripts'])
+  const partly = collectLevel(directory, 'frontend', 'other')
+  assert.deepEqual([partly.missing, partly.found], [['scripts'], 2])
   assert.equal(existsSync(report('frontend/other')), false)
 })
 
@@ -358,11 +361,15 @@ test('a measured run is its package’s script, or one frontend project with lon
   ])
 })
 
-test('the Coverage job is given every measuring job’s result, as GitHub words it', () => {
-  const all = ['frontend=success', 'packages=failure', 'intake-unit=cancelled', 'intake-policy=']
-  const given = all.flatMap((job) => ['--job', job])
+test('the Coverage job is given every measuring job’s result and each group’s selection', () => {
+  const jobs = ['frontend=success', 'packages=failure', 'intake-unit=cancelled', 'intake-policy=']
+  const given = [
+    ...jobs.flatMap((job) => ['--job', job]),
+    ...['frontend=true', 'intake=false'].flatMap((group) => ['--selected', group]),
+  ]
+  const files = ['--summary-file', 'out.md', '--github-output', 'out.txt']
 
-  assert.deepEqual(collector.parseArguments([...given, '--summary-file', 'out.md']), {
+  assert.deepEqual(collector.parseArguments([...given, ...files]), {
     outcomes: {
       frontend: 'passed',
       packages: 'failed',
@@ -370,31 +377,61 @@ test('the Coverage job is given every measuring job’s result, as GitHub words 
       'intake-policy': 'skipped',
     },
     summaryFile: 'out.md',
+    githubOutput: 'out.txt',
   })
-  assert.equal(
-    collector.parseArguments([...given, '--job', 'intake-policy=skipped']).outcomes[
-      'intake-policy'
-    ],
-    'skipped',
-  )
-  assert.throws(() => collector.parseArguments(given.slice(2)), /no result given for frontend/)
+  assert.throws(() => collector.parseArguments(given.slice(2)), /nothing given for frontend/)
+  assert.throws(() => collector.parseArguments(given.slice(0, -2)), /nothing given for intake/)
   assert.throws(() => collector.parseArguments(['--job', 'frontend=green']), /--job needs/)
   assert.throws(() => collector.parseArguments(['--job', 'backend=success']), /--job needs/)
+  assert.throws(() => collector.parseArguments(['--job', 'success']), /--job needs/)
+  assert.throws(() => collector.parseArguments(['--selected', 'intake=yes']), /--selected needs/)
+  assert.throws(() => collector.parseArguments(['--selected', 'backend=true']), /--selected needs/)
   assert.throws(() => collector.parseArguments(['--nope', 'x']), /unknown argument --nope/)
+})
+
+test('a selected job with no result is unknown, not skipped', () => {
+  const outcomes = (frontend, intake, result) =>
+    collector.parseArguments([
+      ...Object.keys(JOBS).flatMap((job) => ['--job', `${job}=${result}`]),
+      ...['--selected', `frontend=${frontend}`, '--selected', `intake=${intake}`],
+    ]).outcomes
+
+  // What a workflow that failed to hand on a result would give, and a skip GitHub reports.
+  for (const result of ['', 'skipped']) {
+    assert.deepEqual(outcomes(true, false, result), {
+      frontend: 'unknown',
+      packages: 'skipped',
+      'intake-unit': 'skipped',
+      'intake-policy': 'skipped',
+    })
+    assert.deepEqual(Object.values(outcomes(false, true, result)), [
+      'skipped',
+      'unknown',
+      'unknown',
+      'unknown',
+    ])
+  }
+  // A result is taken as given whatever the selection says.
+  assert.equal(outcomes(false, false, 'success').frontend, 'passed')
+  assert.deepEqual(GROUPS, ['frontend', 'intake'])
 })
 
 const TOTALS = lcovTotals(TWO_FILES)
 
+/** One level's result as the collector gives it; a level with totals has every part. */
+function result(suite, level, outcome, totals, missing = totals === null ? ['tests'] : []) {
+  const found = MEASURED[suite][level].runs.length - missing.length
+
+  return { suite, level, outcome, totals, missing, found }
+}
+
 test('the summary has a row per level, a row per suite and a total over the suites', () => {
-  const level = (suite, name) => ({
-    suite,
-    level: name,
-    outcome: 'passed',
-    totals: TOTALS,
-    missing: [],
-  })
   const summary = renderSummary(
-    [level('contracts', 'unit'), level('contracts', 'other'), level('test-kit', 'unit')],
+    [
+      result('contracts', 'unit', 'passed', TOTALS),
+      result('contracts', 'other', 'passed', TOTALS),
+      result('test-kit', 'unit', 'passed', TOTALS),
+    ],
     { contracts: TOTALS, 'test-kit': TOTALS },
   )
   const lines = summary.split('\n')
@@ -410,23 +447,17 @@ test('the summary has a row per level, a row per suite and a total over the suit
   )
   // The total adds each suite once, not each of its levels.
   assert.ok(lines.includes('| **Total** |  |  | 4 | 60.0% (6/10) | 33.3% (2/6) | 33.3% (4/12) |'))
-  assert.doesNotMatch(summary, /figures are incomplete|No report|Not run here/)
+  assert.doesNotMatch(summary, /figures are incomplete|No report|No result|Reports found|Not run/)
 })
 
 test('levels whose tests did not pass, that left no report, or that did not run are named', () => {
   const summary = renderSummary(
     [
-      { suite: 'frontend', level: 'unit', outcome: 'failed', totals: TOTALS, missing: [] },
-      { suite: 'frontend', level: 'other', outcome: 'failed', totals: null, missing: ['feature'] },
-      {
-        suite: 'contracts',
-        level: 'other',
-        outcome: 'cancelled',
-        totals: null,
-        missing: ['tests'],
-      },
-      { suite: 'test-kit', level: 'unit', outcome: 'skipped', totals: null, missing: ['tests'] },
-      { suite: 'test-kit', level: 'other', outcome: 'skipped', totals: null, missing: ['tests'] },
+      result('frontend', 'unit', 'failed', TOTALS),
+      result('frontend', 'other', 'failed', null, ['feature']),
+      result('contracts', 'other', 'cancelled', null),
+      result('test-kit', 'unit', 'skipped', null),
+      result('test-kit', 'other', 'skipped', null),
     ],
     { frontend: TOTALS },
   )
@@ -443,36 +474,85 @@ test('levels whose tests did not pass, that left no report, or that did not run 
   // A level that did not run has no row.
   assert.doesNotMatch(summary, /\| test-kit \|/)
   assert.match(summary, /Not run here: test-kit \(unit\), test-kit \(other\)\./)
+  assert.doesNotMatch(summary, /No result|Reports found/)
   // The total counts only the suite that reported.
   assert.match(summary, /\| \*\*Total\*\* \|  \|  \| 2 \| 60\.0% \(3\/5\)/)
 })
 
+test('a result that is missing, and a report from a job said not to have run, are named', () => {
+  const summary = renderSummary([
+    result('frontend', 'unit', 'unknown', TOTALS),
+    result('contracts', 'unit', 'skipped', TOTALS),
+    result('contracts', 'other', 'skipped', null),
+  ])
+
+  assert.match(summary, /\| frontend \| unit \| unknown \| 2 \|/)
+  assert.match(summary, /No result for frontend \(unit\), whose job the changed paths selected\./)
+  assert.match(summary, /Reports found for contracts \(unit\), whose job is reported as not run\./)
+  assert.match(summary, /Not run here: contracts \(unit\), contracts \(other\)\./)
+})
+
 test('a count of zero found shows a dash, not a division by zero', () => {
   const empty = lcovTotals('')
-  const summary = renderSummary([
-    { suite: 'contracts', level: 'unit', outcome: 'passed', totals: empty, missing: [] },
-  ])
+  const summary = renderSummary([result('contracts', 'unit', 'passed', empty)])
 
   assert.match(summary, /\| contracts \| unit \| passed \| 0 \| – \| – \| – \|/)
 })
 
-test('a passed level with no report always fails; failed tests fail only the caller that ran them', () => {
-  const result = (outcome, totals) => ({ suite: 'contracts', level: 'unit', outcome, totals })
-  const passed = result('passed', TOTALS)
-  const failed = result('failed', TOTALS)
-  const failedEarly = result('failed', null)
-  const lost = result('passed', null)
-  const skipped = result('skipped', null)
+test('reports and results that disagree always fail; failed tests fail only the caller that ran them', () => {
+  const passed = result('contracts', 'unit', 'passed', TOTALS)
+  const failed = result('contracts', 'unit', 'failed', TOTALS)
+  const failedEarly = result('contracts', 'unit', 'failed', null)
+  const skipped = result('contracts', 'unit', 'skipped', null)
+  const disagreements = [
+    // Its tests passed and it left no report.
+    result('contracts', 'unit', 'passed', null),
+    // The paths selected its job, and no result came for it, with a report or without.
+    result('contracts', 'unit', 'unknown', TOTALS),
+    result('contracts', 'unit', 'unknown', null),
+    // Its job is said not to have run, and a report is there: whole, or one part of several.
+    result('contracts', 'unit', 'skipped', TOTALS),
+    result('frontend', 'unit', 'skipped', null, ['unit']),
+  ]
 
   for (const failOnTests of [false, true]) {
     assert.equal(exitCode([passed, skipped], { failOnTests }), 0)
-    assert.equal(exitCode([passed, lost], { failOnTests }), 1)
+    for (const disagreement of disagreements) {
+      assert.equal(exitCode([passed, disagreement], { failOnTests }), 1)
+    }
   }
   // In CI the test job has already failed; the Coverage job only reports it.
   assert.equal(exitCode([passed, failed, failedEarly], { failOnTests: false }), 0)
-  assert.equal(exitCode([result('cancelled', null)], { failOnTests: false }), 0)
+  assert.equal(
+    exitCode([result('contracts', 'unit', 'cancelled', null)], { failOnTests: false }),
+    0,
+  )
   assert.equal(exitCode([passed, failed], { failOnTests: true }), 1)
   assert.equal(exitCode([failedEarly], { failOnTests: true }), 1)
+})
+
+test('only a level whose tests passed and whose report is whole is uploaded', () => {
+  const outputs = uploadOutputs([
+    result('contracts', 'unit', 'passed', TOTALS),
+    result('contracts', 'other', 'failed', TOTALS),
+    result('test-kit', 'unit', 'passed', null),
+    result('test-kit', 'other', 'unknown', TOTALS),
+    result('media-decoder', 'unit', 'skipped', TOTALS),
+    result('media-decoder', 'other', 'cancelled', TOTALS),
+  ])
+
+  assert.equal(
+    outputs,
+    [
+      'contracts-unit=true',
+      'contracts-other=false',
+      'test-kit-unit=false',
+      'test-kit-other=false',
+      'media-decoder-unit=false',
+      'media-decoder-other=false',
+      '',
+    ].join('\n'),
+  )
 })
 
 const WORKFLOWS = join(ROOT, '.github/workflows')
@@ -516,10 +596,12 @@ test('every suite’s level uploads under its own flag, and the closing step car
 
   for (const { suite, level } of levels) {
     const upload = uploads.find((step) => step['flag-name'] === flagOf(suite, level))
-    const report = `coverage/${suite}/${level}/lcov.info`
-    assert.equal(upload.file, report)
-    // A level this run did not measure uploads nothing.
-    assert.equal(upload.if, `\${{ !cancelled() && hashFiles('${report}') != '' }}`)
+    assert.equal(upload.file, `coverage/${suite}/${level}/lcov.info`)
+    // Only a level the collector calls measured is uploaded.
+    assert.equal(
+      upload.if,
+      `\${{ !cancelled() && steps.gather.outputs.${flagOf(suite, level)} == 'true' }}`,
+    )
     assert.equal(upload['base-path'], SUITES[suite].directory)
     assert.equal(upload['fail-on-error'], 'false')
   }
@@ -627,6 +709,23 @@ test('one Coverage job gathers every measuring job’s reports and result, and r
   for (const [name, { file, id, called, output }] of Object.entries(MEASURING_JOBS)) {
     const variable = name.toUpperCase().replace('-', '_')
     assert.ok(coverage.includes(`--job "${name}=$${variable}"`), name)
+    // The job runs exactly when its group is selected and the pull request is not a draft, so
+    // the collector may take a selected group's missing result for a fault.
+    const { group } = JOBS[name]
+    assert.match(
+      jobOf(workflow(file), id),
+      new RegExp(
+        `\\n {4}if: \\$\\{\\{ inputs\\.${group} && !inputs\\.draft(?: && !inputs\\.baseline)? \\}\\}\\n`,
+      ),
+      `${name}: when it runs`,
+    )
+    assert.match(
+      jobOf(ci, called),
+      new RegExp(
+        `\\n {6}${group}: \\$\\{\\{ needs\\.changes\\.outputs\\.${group} == 'true' \\}\\}\\n`,
+      ),
+      `${name}: its group's selection`,
+    )
     assert.ok(
       coverage.includes(`${variable}: \${{ needs.${called}.outputs.${output} }}\n`),
       `${name}: its result`,
@@ -640,15 +739,29 @@ test('one Coverage job gathers every measuring job’s reports and result, and r
       `${name}: ${file} hands on its result`,
     )
     // Each job keeps its parts under a name the Coverage job's pattern matches, and a rerun
-    // replaces them.
+    // replaces them. A failed upload does not fail the test job.
     assert.match(
       jobOf(text, id),
       new RegExp(
-        `name: coverage-part-${name}\\n {10}path: coverage/\\n {10}if-no-files-found: warn\\n {10}overwrite: true\\n`,
+        `continue-on-error: true\\n {8}uses: actions/upload-artifact@v6\\n {8}with:\\n {10}name: coverage-part-${name}\\n {10}path: coverage/\\n {10}if-no-files-found: warn\\n {10}overwrite: true\\n`,
       ),
       `${name}: its artifact`,
     )
   }
+  for (const group of GROUPS) {
+    const variable = `SELECTED_${group.toUpperCase()}`
+    assert.ok(coverage.includes(`--selected "${group}=$${variable}"`), group)
+    assert.ok(
+      coverage.includes(`${variable}: \${{ needs.changes.outputs.${group} == 'true' }}\n`),
+      `${group}: its selection`,
+    )
+  }
+  // The upload steps read the collector's verdicts, which it writes before it exits.
+  assert.match(coverage, /name: Gather the reports\n {8}id: gather\n/)
+  assert.ok(coverage.includes('--github-output "$GITHUB_OUTPUT"'))
   // The gathered reports are kept under a name the pattern does not match.
-  assert.match(coverage, /name: coverage-report\n {10}path: coverage\/\n/)
+  assert.match(
+    coverage,
+    /continue-on-error: true\n {8}uses: actions\/upload-artifact@v6\n {8}with:\n {10}name: coverage-report\n {10}path: coverage\/\n/,
+  )
 })

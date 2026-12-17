@@ -276,6 +276,22 @@ None yet.
   - Not provable locally: that `hashFiles` sees an untracked report, that artifacts merge into one tree, and the Coveralls build. Task 11.7 reads them on the first CI run.
   - Found and fixed in the pass: the stale `frontend component and feature` gate key, the media decoder guide's line, and the design's claim that a test holds merged parts equal to a whole run, which was measured, not tested.
 
+- **2026-12-17T19:40+11:00, review round 1 (GPT-6.2 Sol, `7c78e259a`).** Five blocking findings and two minor. None was a test file run twice or not at all, and no measuring step was wrong.
+  1. A result the reusable workflow failed to hand on would be empty, and the collector read empty as a skip, so a passing job with a missing report would show as "not run". The reviewer cites reports of `jobs.<id>.result` coming back empty in workflow outputs. Fixed in the collector, not by trusting either reading: the Coverage job now passes each group's changed-paths selection, a selected job with no result is `unknown` and fails the job, and a report from a job said not to have run fails it too. If the hand-off does not work on GitHub, the first CI run fails loudly, and the result is then read another way.
+  2. A failed coverage upload would fail a required test job. The four uploads and the gathered-report upload are now best effort.
+  3. A level whose tests failed was still uploaded to Coveralls, against the design's own meaning of measured. The collector now writes one verdict for each level, and each upload step reads it. This also removed the `hashFiles` check, which could not be proved locally.
+  4. The frontend guide still described component and feature as one run. Fixed.
+  5. `add-test-coverage` task 4 still told its implementer to set `COVERAGE_DIR` and add coverage shards in its acceptance, verification and steps. Rewritten, with its design's second step marked superseded.
+  6. Minor, recorded as a deferred limit in the design: a rerun that writes no report can leave an earlier attempt's artifact to be gathered. After fix 3 such a level is never uploaded.
+  7. Minor, fixed: the test helper took its hook type by position; it now imports `TestHooks`.
+
+- **2026-12-17T19:50+11:00, impact check and adversarial pass on the round 1 fixes (by the author).**
+  - Readers of what changed, by `git grep -n "JOBS\|parseArguments\|exitCode\|collectLevel"` over `tooling/`: `JOBS` became objects with a name and a group, read only by the collector and the coverage tests; `collectLevel` gained `found`, read by `collect`; `exitCode` is called by the collector's `main` and by `run.cjs`, whose outcomes are only passed or failed, so the two new failures cannot arise locally.
+  - Siblings: the same best-effort rule now holds for all five coverage uploads. The test jobs' older `test-speed-…` uploads are not best effort; they predate this change and are left alone.
+  - Order: the collector appends the verdicts before it returns its exit code, and the upload steps run on `!cancelled()`, so a disagreement in one level does not stop another level's upload.
+  - What the selection rule newly refuses: a selected job reported as skipped. Each measuring job runs exactly when its group is selected and the pull request is not a draft, and the Coverage job skips itself on a draft; a test holds each job's condition and each group's input to that.
+  - Tried on the real reports: every job passed exits 0 with ten `true` verdicts; an empty result for a selected job exits 1 and names it; a skipped job whose parts are present exits 1; a failed job writes `false` for its levels.
+
 ## Open items
 
 - The drafted core-flow list in the design is for the owner to edit before task 5.

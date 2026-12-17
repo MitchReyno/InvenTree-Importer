@@ -328,7 +328,7 @@ After PR-Z merges into `main`, read and follow `openspec/schemas/bench-intake/gu
 
 - Prerequisites: Task 2. Added after it merged, at the owner's request, and delivered before task 4, whose job it replaces.
 
-- Acceptance: with the variable unset, every test script runs as before and writes nothing. Each measured run holds one level's projects and no others. A level's merged report equals that level run whole. The packages job runs every file once. The Coverage job runs no test; it passes and marks the level when a test job failed, and fails when a test job that succeeded left no report. Every level uploads under its own flag, and a level that was not measured uploads nothing. `Intake Tests / Unit` passes with coverage on.
+- Acceptance: with the variable unset, every test script runs as before and writes nothing. Each measured run holds one level's projects and no others. The packages job runs every file once. The Coverage job runs no test. It passes and marks the level when a test job failed. It fails when a test job that succeeded left no report, when a selected job has no result, and when a job said not to have run left a report. Every measured level uploads under its own flag; a level whose tests failed, or that was not run, uploads nothing. A failed coverage upload does not fail a test job. `Intake Tests / Unit` passes with coverage on.
 
 - TDD approach: RED in `tooling/tests/coverage.test.cjs` for the merge, the collector, the table against the package scripts and against the workflow steps, and the Coverage job's wiring; then GREEN. The fix for #994 is shown by making the clock run fast in the six affected cases, which fails exactly those six.
 
