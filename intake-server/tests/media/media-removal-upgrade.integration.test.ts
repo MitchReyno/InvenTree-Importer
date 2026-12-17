@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import { createHash, randomUUID } from 'node:crypto'
 import { readdir, readFile } from 'node:fs/promises'
 import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
@@ -76,13 +75,17 @@ describe('media-removal-upgrade', () => {
           [versionId, batch.id, evidenceId, digest, identity.actor],
         )
       })
-      assert.equal(await compatibleSchema(db.pool), false, 'this build needs the removal migration')
+      assert.strictEqual(
+        await compatibleSchema(db.pool),
+        false,
+        'this build needs the removal migration',
+      )
 
       await migrate(db.pool)
 
-      assert.equal(await compatibleSchema(db.pool), true)
+      assert.strictEqual(await compatibleSchema(db.pool), true)
       const removals = await db.pool.query('SELECT 1 FROM media_evidence_removal')
-      assert.equal(removals.rowCount, 0)
+      assert.strictEqual(removals.rowCount, 0)
       const snapshot = await transaction(db.pool, (client) =>
         mediaSnapshot(client, binding, batch.id),
       )
@@ -90,7 +93,7 @@ describe('media-removal-upgrade', () => {
         snapshot.evidence.map((item) => [item.id, item.versions.map((version) => version.id)]),
         [[evidenceId, [versionId]]],
       )
-      assert.equal(snapshot.removed, undefined)
+      assert.strictEqual(snapshot.removed, undefined)
     } finally {
       await db.dispose()
     }

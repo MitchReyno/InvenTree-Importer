@@ -1,8 +1,7 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 // Edits to observations in Capture and Review, and what they make stale.
 import { receiptAttempts } from '#test/support/stage-sessions.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import {
   type BatchMatchDto,
@@ -63,12 +62,12 @@ describe('stage-outputs-stale-edits', () => {
         readings: long,
       }),
     )
-    assert.equal(revised.ok, true, JSON.stringify(revised))
+    assert.strictEqual(revised.ok, true, JSON.stringify(revised))
     const stale = await fixture.db.pool.query<{ reason: string }>(
       'SELECT reason FROM processing_proposal_stale WHERE proposal_id=$1',
       [identityId],
     )
-    assert.equal(stale.rows[0]?.reason, 'source_superseded')
+    assert.strictEqual(stale.rows[0]?.reason, 'source_superseded')
     // Start finds no stable identity to seal into a successor.
     assert.deepEqual(
       await transaction(fixture.runner.pool, (client) =>
@@ -89,7 +88,7 @@ describe('stage-outputs-stale-edits', () => {
       (entry) => entry.kind === 'correction' && entry.observation_id === observation.id,
     )
     assert.ok(kept && kept.kind === 'correction')
-    assert.equal(kept.source, 'agent')
+    assert.strictEqual(kept.source, 'agent')
     assert.deepEqual(kept.before, observation.readings)
     assert.deepEqual(kept.after, long)
   })
@@ -103,7 +102,7 @@ describe('stage-outputs-stale-edits', () => {
     const observation = (await snapshotOf(fixture, batchId)).evidence_observations!.find(
       (item) => item.id === crystal.evidence_observation_ids![0],
     )!
-    assert.equal(observation.region.kind, 'pixels')
+    assert.strictEqual(observation.region.kind, 'pixels')
     // One pixel narrower, within the page.
     const moved = {
       ...observation.region,
@@ -120,7 +119,7 @@ describe('stage-outputs-stale-edits', () => {
       'SELECT reason FROM processing_proposal_stale WHERE proposal_id=$1',
       [identityId],
     )
-    assert.equal(stale.rows[0]?.reason, 'operator_correction')
+    assert.strictEqual(stale.rows[0]?.reason, 'operator_correction')
     const toLead = (await revisions(fixture, leadJob)).at(-1)!
     assert.deepEqual(toLead.changes[0], {
       kind: 'region',
@@ -135,7 +134,7 @@ describe('stage-outputs-stale-edits', () => {
       ),
       [],
     )
-    assert.equal(
+    assert.strictEqual(
       await transaction(fixture.runner.pool, (client) =>
         pinnedIdentityCurrent(client, [identityId]),
       ),
@@ -183,7 +182,7 @@ describe('stage-outputs-stale-edits', () => {
       count_from: observation.visible_count,
       count_to: (observation.visible_count ?? 0) + 10,
     })
-    assert.equal(
+    assert.strictEqual(
       await transaction(fixture.runner.pool, (client) =>
         pinnedIdentityCurrent(client, [identityId]),
       ),
@@ -247,7 +246,7 @@ describe('stage-outputs-stale-edits', () => {
       job_ids: [ledResearch.jobId],
       attempt_ids: [],
     })
-    assert.notEqual(retry, replacement)
+    assert.notStrictEqual(retry, replacement)
     assert.deepEqual((await inputOf(fixture, retry)).manifest.match?.mode, gapsMatch.mode)
   })
 
@@ -260,7 +259,10 @@ describe('stage-outputs-stale-edits', () => {
       quietMs: 0,
     })
     await transaction(fixture.runner.pool, (client) => queueSessionResume(client, leadJob))
-    assert.equal(await runSessionTurn(deps, leadAttempt, new AbortController().signal), 'finished')
+    assert.strictEqual(
+      await runSessionTurn(deps, leadAttempt, new AbortController().signal),
+      'finished',
+    )
     await settleClear(fixture)
     const led = await batch.lot('led 0603 red')
     const [first, second] = led.evidence_observation_ids!
@@ -268,7 +270,7 @@ describe('stage-outputs-stale-edits', () => {
     const pinned = (
       await inputOf(fixture, (await stageJob(batch, 'led 0603 red', 'research')).attemptId)
     ).manifest.pinned_proposal_ids
-    assert.equal(
+    assert.strictEqual(
       await transaction(fixture.runner.pool, (client) => pinnedIdentityCurrent(client, pinned)),
       true,
     )
@@ -278,13 +280,13 @@ describe('stage-outputs-stale-edits', () => {
       same_as: first,
     })
     // The identity relied on both observations as separate items, so its successors can't start.
-    assert.equal(
+    assert.strictEqual(
       await transaction(fixture.runner.pool, (client) => pinnedIdentityCurrent(client, pinned)),
       false,
     )
     const told = (await revisions(fixture, leadJob)).flatMap((item) => item.changes ?? [])
     // Told once, though the mark alters both observations.
-    assert.equal(
+    assert.strictEqual(
       told.filter(
         (change) =>
           change.kind === 'same_item' &&
@@ -327,7 +329,7 @@ describe('stage-outputs-stale-edits', () => {
         },
       }),
     )
-    assert.equal(onRoot.ok, true, JSON.stringify(onRoot))
+    assert.strictEqual(onRoot.ok, true, JSON.stringify(onRoot))
     // Marked the other way and then the reel's photo removed, the mark isn't given with the
     // observation it points at; the removal is.
     await edit(fixture, batchId, {
@@ -339,7 +341,7 @@ describe('stage-outputs-stale-edits', () => {
       'SELECT 1 FROM processing_proposal_stale WHERE proposal_id=$1',
       [onRoot.id],
     )
-    assert.equal(rootStale.rowCount, 1)
+    assert.strictEqual(rootStale.rowCount, 1)
     await edit(fixture, batchId, {
       kind: 'observation_same_item',
       observation_id: first,
@@ -431,13 +433,13 @@ describe('stage-outputs-stale-edits', () => {
         },
       }),
     )
-    assert.equal(published.ok, true, JSON.stringify(published))
+    assert.strictEqual(published.ok, true, JSON.stringify(published))
     await settleClear(fixture)
     const pinned = (
       await inputOf(fixture, (await stageJob(batch, 'led 0603 red', 'research')).attemptId)
     ).manifest.pinned_proposal_ids
     assert.deepEqual(pinned, [published.id])
-    assert.equal(
+    assert.strictEqual(
       await transaction(fixture.runner.pool, (client) => pinnedIdentityCurrent(client, pinned)),
       true,
     )
@@ -447,7 +449,7 @@ describe('stage-outputs-stale-edits', () => {
       lot_id: crystal.id,
     })
     // The LED's queued successors can't start on an identity resting on the observation as it was.
-    assert.equal(
+    assert.strictEqual(
       await transaction(fixture.runner.pool, (client) => pinnedIdentityCurrent(client, pinned)),
       false,
     )
@@ -493,7 +495,7 @@ describe('stage-outputs-stale-edits', () => {
         },
       }),
     )
-    assert.equal(onAnother.ok, true, JSON.stringify(onAnother))
+    assert.strictEqual(onAnother.ok, true, JSON.stringify(onAnother))
     await edit(fixture, batchId, {
       kind: 'observation',
       observation_id: another.id,
@@ -523,7 +525,7 @@ describe('stage-outputs-stale-edits', () => {
         readings: { markings: ['LED 0603 red, loose'] },
       }),
     )
-    assert.equal(agentRead.ok, true, JSON.stringify(agentRead))
+    assert.strictEqual(agentRead.ok, true, JSON.stringify(agentRead))
     const agentRevision = await fixture.db.pool.query<{ revision: string }>(
       'SELECT revision::text FROM capture_evidence_observation WHERE id=$1',
       [agentRead.id],
@@ -553,7 +555,7 @@ describe('stage-outputs-stale-edits', () => {
         },
       }),
     )
-    assert.equal(onLoose.ok, true, JSON.stringify(onLoose))
+    assert.strictEqual(onLoose.ok, true, JSON.stringify(onLoose))
     const formed = await result(
       session.propose_lot(lead, {
         base_revision: (await snapshotOf(fixture, batchId)).revision,
@@ -561,8 +563,8 @@ describe('stage-outputs-stale-edits', () => {
         observation_ids: [String(agentRead.id)],
       }),
     )
-    assert.equal(formed.ok, true, JSON.stringify(formed))
-    assert.equal(
+    assert.strictEqual(formed.ok, true, JSON.stringify(formed))
+    assert.strictEqual(
       await transaction(fixture.runner.pool, (client) =>
         pinnedIdentityCurrent(client, [String(onLoose.id)]),
       ),
@@ -585,22 +587,22 @@ describe('stage-outputs-stale-edits', () => {
       })
     const currentness = () =>
       readOnly((client) => proposalCurrentnessFacts(client, batchId, [identityId]))
-    assert.equal((await currentness()).get(identityId)?.stale, null)
+    assert.strictEqual((await currentness()).get(identityId)?.stale, null)
     // A count changed by a path that writes no stale row: here, straight in the database.
     await fixture.db.pool.query(
       `UPDATE capture_evidence_observation SET visible_count=7, revision=revision+1 WHERE id=$1`,
       [crystal.evidence_observation_ids![0]],
     )
     // Review reads the identity as stale before anything writes it so.
-    assert.equal((await currentness()).get(identityId)?.stale, 'source_superseded')
+    assert.strictEqual((await currentness()).get(identityId)?.stale, 'source_superseded')
     const rowsBefore = await fixture.db.pool.query(
       'SELECT 1 FROM processing_proposal_stale WHERE proposal_id=$1',
       [identityId],
     )
-    assert.equal(rowsBefore.rowCount, 0)
-    assert.equal(await readOnly((client) => pinnedIdentityCurrent(client, pinned)), false)
+    assert.strictEqual(rowsBefore.rowCount, 0)
+    assert.strictEqual(await readOnly((client) => pinnedIdentityCurrent(client, pinned)), false)
     // The claim doesn't start Research from it; the identity is stale and the lead is told.
-    assert.equal(
+    assert.strictEqual(
       await runSessionTurn(batch.deps, research.attemptId, new AbortController().signal),
       'cancelled',
     )
@@ -608,7 +610,7 @@ describe('stage-outputs-stale-edits', () => {
       'SELECT reason FROM processing_proposal_stale WHERE proposal_id=$1',
       [identityId],
     )
-    assert.equal(stale.rows[0]?.reason, 'source_superseded')
+    assert.strictEqual(stale.rows[0]?.reason, 'source_superseded')
     const told = (await revisions(fixture, leadJob)).flatMap((item) => item.changes ?? [])
     assert.ok(
       told.some((change) => change.kind === 'proposal' && change.proposal_id === identityId),
@@ -616,7 +618,7 @@ describe('stage-outputs-stale-edits', () => {
     )
     // Images, claimed after, doesn't start either, and the lead is told once.
     const images = await stageJob(batch, '16 mhz crystal', 'images')
-    assert.equal(
+    assert.strictEqual(
       await runSessionTurn(batch.deps, images.attemptId, new AbortController().signal),
       'cancelled',
     )
@@ -624,7 +626,7 @@ describe('stage-outputs-stale-edits', () => {
       'SELECT payload FROM agent_session_inbox WHERE session_lineage_id=$1 AND idempotency_key=$2',
       [leadJob, `basis:${identityId}`],
     )
-    assert.equal(notices.rowCount, 1)
+    assert.strictEqual(notices.rowCount, 1)
     // Who made the change isn't known, so the app is named as finding it.
     assert.deepEqual(notices.rows[0].payload.source, { kind: 'app' })
   })
@@ -648,7 +650,7 @@ describe('stage-outputs-stale-edits', () => {
         },
       }),
     )
-    assert.equal(counted.ok, true, JSON.stringify(counted))
+    assert.strictEqual(counted.ok, true, JSON.stringify(counted))
     const bulk = async (preview: boolean) => {
       const current = await snapshotOf(fixture, batchId)
       // This fixture's API role has no Review grants; the database owner stands in for it.
@@ -667,9 +669,9 @@ describe('stage-outputs-stale-edits', () => {
         )
       ).rows[0]?.reason
     await bulk(true)
-    assert.equal(await staleOf(), undefined)
+    assert.strictEqual(await staleOf(), undefined)
     await bulk(false)
-    assert.equal(await staleOf(), 'operator_correction')
+    assert.strictEqual(await staleOf(), 'operator_correction')
     const told = (await revisions(fixture, leadJob)).flatMap((item) => item.changes ?? [])
     assert.ok(
       told.some(

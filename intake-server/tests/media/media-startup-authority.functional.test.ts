@@ -1,10 +1,9 @@
-import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { mkdtemp, readFile, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { test, describe } from 'vitest'
+import { assert, test, describe } from 'vitest'
 import { fileURLToPath } from 'node:url'
 import { freePort, until } from '@invimport/test-kit/io'
 import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
@@ -59,7 +58,7 @@ describe('media-startup-authority', () => {
     await until(
       'healthy startup',
       async () => {
-        assert.equal(runtime.child.exitCode, null, 'Owned startup must remain alive')
+        assert.strictEqual(runtime.child.exitCode, null, 'Owned startup must remain alive')
         try {
           return (await fetch(`${runtime.origin}/api/v1/health`)).ok
         } catch {
@@ -70,8 +69,8 @@ describe('media-startup-authority', () => {
       { timeoutMs: 5000 },
     )
     const response = await fetch(`${runtime.origin}/api/v1/bootstrap`)
-    assert.equal(response.status, 200)
-    assert.equal((await response.json()).media_enabled, true)
+    assert.strictEqual(response.status, 200)
+    assert.strictEqual((await response.json()).media_enabled, true)
   }
 
   test(
@@ -97,7 +96,7 @@ describe('media-startup-authority', () => {
 
         runtime = await startMain(second.url, root, secondAuthority)
         const [code] = await runtime.completed
-        assert.equal(code, 1)
+        assert.strictEqual(code, 1)
         assert.match(runtime.output(), /media_store_identity_mismatch/)
         assert(!runtime.output().includes('listening on configured loopback origin'))
         assert.deepEqual(await readFile(join(root, '.media-store.json')), marker)

@@ -10,9 +10,8 @@ import { triggerExamine } from '#/processing/examine-trigger.service.ts'
 import { captureLogs, failOnWarnings, type CapturedLogs } from '#test/support/logs.ts'
 import { cancelProcessing } from '#/processing/jobs/jobs.service.ts'
 import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.service.ts'
-import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { test, describe, type TestContext } from 'vitest'
+import { assert, expect, test, describe, type TestContext } from 'vitest'
 import type {
   BatchAttentionDto,
   BatchMatchDto,
@@ -182,7 +181,7 @@ describe('match', () => {
 
   async function readMatch(fixture: Fixture, batchId: string) {
     const read = await fixture.http(`/batches/${batchId}/match`)
-    assert.equal(read.status, 200, JSON.stringify(read.value))
+    assert.strictEqual(read.status, 200, JSON.stringify(read.value))
     return read.value as BatchMatchDto
   }
 
@@ -231,20 +230,20 @@ describe('match', () => {
     const { fixture, reader } = await matchFixture(t)
     const { capture, a } = await operatorLots(fixture, '1N4148W-7-F')
     const before = await readMatch(fixture, capture.batch.id)
-    assert.equal(before.pipeline, 'match')
+    assert.strictEqual(before.pipeline, 'match')
     const lot = before.lots.find((item) => item.lot_id === a.id)!
-    assert.equal(lot.state, 'searching')
+    assert.strictEqual(lot.state, 'searching')
     assert.deepEqual(lot.identity, { kind: 'operator', revision: '1' })
-    assert.equal(lot.searchable, true)
+    assert.strictEqual(lot.searchable, true)
     // Nothing starts while the search is pending.
     assert.deepEqual(await stageJobs(fixture, a.id), [])
     assert.deepEqual(await settleMatch(fixture, reader), ['clear', 'clear'])
     const after = (await readMatch(fixture, capture.batch.id)).lots.find(
       (item) => item.lot_id === a.id,
     )!
-    assert.equal(after.state, 'clear')
-    assert.equal(after.verdict, 'none')
-    assert.equal(after.outcome?.basis.kind, 'clear')
+    assert.strictEqual(after.state, 'clear')
+    assert.strictEqual(after.verdict, 'none')
+    assert.strictEqual(after.outcome?.basis.kind, 'clear')
     const jobs = await stageJobs(fixture, a.id)
     assert.deepEqual(
       jobs.map((job) => [job.stage, job.match?.mode.mode, job.match?.outcome?.revision]),
@@ -255,7 +254,7 @@ describe('match', () => {
     )
     // The Processing read says the batch has the Match step in place of Inventory.
     const processing = await fixture.http(`/batches/${capture.batch.id}/processing`)
-    assert.equal((processing.value as { pipeline?: string }).pipeline, 'match')
+    assert.strictEqual((processing.value as { pipeline?: string }).pipeline, 'match')
   })
 
   test('an operator lot with a name but no manufacturer is asked about, not searched or researched', async (t) => {
@@ -264,16 +263,16 @@ describe('match', () => {
     await settleMatch(fixture, reader)
     const match = await readMatch(fixture, capture.batch.id)
     const question = openQuestion(match, a.id)!
-    assert.equal(question.kind, 'unresolved')
+    assert.strictEqual(question.kind, 'unresolved')
     const step = question.steps[0]
-    assert.equal(step.answer.kind, 'choice')
+    assert.strictEqual(step.answer.kind, 'choice')
     assert.deepEqual(
       step.answer.kind === 'choice' ? step.answer.options.map((option) => option.id) : [],
       ['new_part', 'already_imported'],
     )
     assert.deepEqual(await stageJobs(fixture, a.id), [])
     // A weak key never reaches InvenTree.
-    assert.equal(
+    assert.strictEqual(
       (await fake.records()).filter((record) => record.path.startsWith('/api/company/part/'))
         .length,
       0,
@@ -282,7 +281,7 @@ describe('match', () => {
       `/batches/${capture.batch.id}/match/questions/${question.id}/answers`,
       answer(question, 'new_part'),
     )
-    assert.equal(answered.status, 200, JSON.stringify(answered.value))
+    assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
     assert.deepEqual(
       (await stageJobs(fixture, a.id)).map((job) => [job.stage, job.match?.mode.mode]),
       [
@@ -298,12 +297,12 @@ describe('match', () => {
     assert.deepEqual(await settleMatch(fixture, reader), ['question', 'question'])
     let match = await readMatch(fixture, capture.batch.id)
     const lotA = match.lots.find((lot) => lot.lot_id === a.id)!
-    assert.equal(lotA.verdict, 'exact')
+    assert.strictEqual(lotA.verdict, 'exact')
     assert.deepEqual(lotA.waits, ['research', 'images'])
     const candidate = lotA.candidates[0]
-    assert.equal(candidate.kind, 'part')
+    assert.strictEqual(candidate.kind, 'part')
     if (candidate.kind === 'part') {
-      assert.equal(candidate.part.ipn, 'RES-0144')
+      assert.strictEqual(candidate.part.ipn, 'RES-0144')
       assert.deepEqual(
         candidate.matched_by.map((item) => item.reason),
         ['mpn_and_manufacturer'],
@@ -315,10 +314,10 @@ describe('match', () => {
         ),
         ['datasheet', 'parameter:202'],
       )
-      assert.equal(candidate.parameters_known, true)
+      assert.strictEqual(candidate.parameters_known, true)
     }
     const question = openQuestion(match, a.id)!
-    assert.equal(question.kind, 'candidates')
+    assert.strictEqual(question.kind, 'candidates')
     assert.deepEqual(
       question.steps[0].answer.kind === 'choice'
         ? question.steps[0].answer.options.map((option) => option.id)
@@ -329,7 +328,7 @@ describe('match', () => {
     const attention = (await fixture.http(`/batches/${capture.batch.id}/attention`))
       .value as BatchAttentionDto
     if (attention.items) {
-      assert.equal(attention.items.filter((item) => item.key.startsWith('match:')).length, 2)
+      assert.strictEqual(attention.items.filter((item) => item.key.startsWith('match:')).length, 2)
     }
     assert.deepEqual(await stageJobs(fixture, a.id), [])
 
@@ -338,17 +337,17 @@ describe('match', () => {
       `/batches/${capture.batch.id}/match/questions/${question.id}/answers`,
       answer(question, 'add_stock_1'),
     )
-    assert.equal(answered.status, 200, JSON.stringify(answered.value))
+    assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
     // The decision reads nothing more from InvenTree.
-    assert.equal((await fake.records()).length, reads)
+    assert.strictEqual((await fake.records()).length, reads)
     const snapshot = (await fixture.http(`/batches/${capture.batch.id}`))
       .value as CaptureSnapshotDto
     const lotAfter = snapshot.lots.find((lot) => lot.id === a.id)!
     const peer = snapshot.lots.find((lot) => lot.id === b.id)!
-    assert.equal(peer.part_subject_id, part.id)
+    assert.strictEqual(peer.part_subject_id, part.id)
     const target = snapshot.parts.find((item) => item.id === lotAfter.part_subject_id)!
-    assert.notEqual(target.id, part.id)
-    assert.equal(target.choice.mode, 'set')
+    assert.notStrictEqual(target.id, part.id)
+    assert.strictEqual(target.choice.mode, 'set')
     const observation = snapshot.observations.find(
       (item) => target.choice.mode === 'set' && item.id === target.choice.value.observation_id,
     )!
@@ -359,7 +358,7 @@ describe('match', () => {
     // Add stock skips Research; Images takes stock photos only, the Part having an image.
     match = await readMatch(fixture, capture.batch.id)
     const decided = match.lots.find((lot) => lot.lot_id === a.id)!
-    assert.equal(decided.state, 'decided')
+    assert.strictEqual(decided.state, 'decided')
     assert.deepEqual(decided.outcome?.research, { stage: 'research', mode: 'skipped' })
     assert.deepEqual(decided.outcome?.images, { stage: 'images', mode: 'stock', part_image: false })
     assert.deepEqual(decided.target, { part_pk: '144', name: '10k resistor 0603' })
@@ -374,16 +373,16 @@ describe('match', () => {
       `/batches/${capture.batch.id}/match/questions/${question.id}/answers`,
       answer(question, 'new_part'),
     )
-    assert.equal(again.status, 409)
-    assert.equal((again.value as { code: string }).code, 'stale_question')
+    assert.strictEqual(again.status, 409)
+    assert.strictEqual((again.value as { code: string }).code, 'stale_question')
 
     // Check again with the same result keeps the decision and its revision; Images isn't requeued.
     const images = (await stageJobs(fixture, a.id))[0].attemptId
     const checked = await fixture.http(`/batches/${capture.batch.id}/match/checks`, {
       lot_ids: [a.id],
     })
-    assert.equal(checked.status, 202, JSON.stringify(checked.value))
-    assert.equal(
+    assert.strictEqual(checked.status, 202, JSON.stringify(checked.value))
+    assert.strictEqual(
       (await readMatch(fixture, capture.batch.id)).lots.find((lot) => lot.lot_id === a.id)!.state,
       'searching',
     )
@@ -391,29 +390,29 @@ describe('match', () => {
     const kept = (await readMatch(fixture, capture.batch.id)).lots.find(
       (lot) => lot.lot_id === a.id,
     )!
-    assert.equal(kept.outcome?.revision, decided.outcome?.revision)
-    assert.equal((await stageJobs(fixture, a.id))[0].attemptId, images)
+    assert.strictEqual(kept.outcome?.revision, decided.outcome?.revision)
+    assert.strictEqual((await stageJobs(fixture, a.id))[0].attemptId, images)
 
     // Decide again as a new Part: A moves to a draft of its own; the shared draft keeps B.
     const reopened = await fixture.http(
       `/batches/${capture.batch.id}/match/lots/${a.id}/question`,
       {},
     )
-    assert.equal(reopened.status, 200, JSON.stringify(reopened.value))
+    assert.strictEqual(reopened.status, 200, JSON.stringify(reopened.value))
     const reasked = openQuestion(await readMatch(fixture, capture.batch.id), a.id)!
     const renewed = await fixture.http(
       `/batches/${capture.batch.id}/match/questions/${reasked.id}/answers`,
       answer(reasked, 'new_part'),
     )
-    assert.equal(renewed.status, 200, JSON.stringify(renewed.value))
+    assert.strictEqual(renewed.status, 200, JSON.stringify(renewed.value))
     const moved = (await fixture.http(`/batches/${capture.batch.id}`)).value as CaptureSnapshotDto
     const ownDraft = moved.parts.find(
       (item) => item.id === moved.lots.find((lot) => lot.id === a.id)!.part_subject_id,
     )!
-    assert.notEqual(ownDraft.id, part.id)
-    assert.notEqual(ownDraft.id, target.id)
-    assert.equal(ownDraft.choice.mode, 'unset')
-    assert.equal(moved.lots.find((lot) => lot.id === b.id)!.part_subject_id, part.id)
+    assert.notStrictEqual(ownDraft.id, part.id)
+    assert.notStrictEqual(ownDraft.id, target.id)
+    assert.strictEqual(ownDraft.choice.mode, 'unset')
+    assert.strictEqual(moved.lots.find((lot) => lot.id === b.id)!.part_subject_id, part.id)
     assert.deepEqual(
       (await stageJobs(fixture, a.id)).map((job) => [job.stage, job.match?.mode.mode]),
       [
@@ -436,7 +435,7 @@ describe('match', () => {
         option_id: 'add_stock_1',
       })),
     })
-    assert.equal(answered.status, 200, JSON.stringify(answered.value))
+    assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
     const snapshot = (await fixture.http(`/batches/${capture.batch.id}`))
       .value as CaptureSnapshotDto
     const subjects = new Set(
@@ -444,8 +443,8 @@ describe('match', () => {
         .filter((lot) => [a.id, b.id].includes(lot.id))
         .map((lot) => lot.part_subject_id),
     )
-    assert.equal(subjects.size, 1)
-    assert.equal(snapshot.observations.filter((item) => item.model === 'part').length, 1)
+    assert.strictEqual(subjects.size, 1)
+    assert.strictEqual(snapshot.observations.filter((item) => item.model === 'part').length, 1)
   })
 
   test('InvenTree unavailable holds both stages until Check again can search', async (t) => {
@@ -456,17 +455,17 @@ describe('match', () => {
     const held = (await readMatch(fixture, capture.batch.id)).lots.find(
       (lot) => lot.lot_id === a.id,
     )!
-    assert.equal(held.state, 'unavailable')
+    assert.strictEqual(held.state, 'unavailable')
     assert.deepEqual(held.waits, ['research', 'images'])
     assert.deepEqual(await stageJobs(fixture, a.id), [])
     await fake.fault('none')
     await fixture.http(`/batches/${capture.batch.id}/match/checks`, { lot_ids: [a.id] })
     await settleMatch(fixture, reader)
-    assert.equal(
+    assert.strictEqual(
       (await readMatch(fixture, capture.batch.id)).lots.find((lot) => lot.lot_id === a.id)!.state,
       'clear',
     )
-    assert.equal((await stageJobs(fixture, a.id)).length, 2)
+    assert.strictEqual((await stageJobs(fixture, a.id)).length, 2)
   })
 
   test('a result settles only as the latest search, and an answer waits for a newer search', async (t) => {
@@ -487,13 +486,13 @@ describe('match', () => {
       `/batches/${capture.batch.id}/match/questions/${question.id}/answers`,
       answer(question, 'new_part'),
     )
-    assert.equal(refused.status, 409)
+    assert.strictEqual(refused.status, 409)
     await fixture.http(`/batches/${capture.batch.id}/match/checks`, { lot_ids: [a.id] })
     const settled = await settleMatch(fixture, reader)
     assert.ok(settled.includes('discarded'))
     assert.ok(settled.includes('keep_question'))
     // The older result arriving after the newer one is discarded.
-    assert.equal(
+    assert.strictEqual(
       await transaction(fixture.api.pool, (client) =>
         settleInTransaction(client, fixture.config, request, early),
       ),
@@ -504,7 +503,7 @@ describe('match', () => {
       `/batches/${capture.batch.id}/match/questions/${question.id}/answers`,
       answer(question, 'new_part'),
     )
-    assert.equal(accepted.status, 200, JSON.stringify(accepted.value))
+    assert.strictEqual(accepted.status, 200, JSON.stringify(accepted.value))
   })
 
   /** The sweep as the API runs it, on a pool of its own, stopped before the fixture goes. */
@@ -559,7 +558,7 @@ describe('match', () => {
       (jobs) => jobs.length >= 2,
       { timeoutMs: 30_000, intervalMs: 100 },
     )
-    assert.equal(await unsettled(fixture), 0)
+    assert.strictEqual(await unsettled(fixture), 0)
   })
 
   test('a commit wakes the running sweep without its fallback', async (t) => {
@@ -723,7 +722,7 @@ describe('match', () => {
     const second = await operatorLots(fixture, '1N4148W-7-F')
     await settleMatch(fixture, reader)
     // Lots of one batch never compete; the first batch settled clear before the second existed.
-    assert.equal(
+    assert.strictEqual(
       (await readMatch(fixture, first.capture.batch.id)).lots.find(
         (lot) => lot.lot_id === first.a.id,
       )!.state,
@@ -731,7 +730,7 @@ describe('match', () => {
     )
     const match = await readMatch(fixture, second.capture.batch.id)
     const question = openQuestion(match, second.a.id)!
-    assert.equal(question.kind, 'candidates')
+    assert.strictEqual(question.kind, 'candidates')
     assert.deepEqual(
       question.candidates.map((candidate) => candidate.kind),
       ['lot', 'lot'],
@@ -823,7 +822,7 @@ describe('match', () => {
     await settleMatch(fixture, reader)
     const match = await readMatch(fixture, capture.batch.id)
     const hitA = openQuestion(match, a.id)!
-    assert.equal(hitA.kind, 'contribution')
+    assert.strictEqual(hitA.kind, 'contribution')
     assert.deepEqual(hitA.contribution, {
       readable: true,
       run_id: run,
@@ -840,24 +839,24 @@ describe('match', () => {
     )
     const hitB = openQuestion(match, b.id)!
     assert.deepEqual(hitB.contribution, { readable: false })
-    assert.equal(JSON.stringify(hitB).includes('run_id'), false)
+    assert.strictEqual(JSON.stringify(hitB).includes('run_id'), false)
     assert.deepEqual(await stageJobs(fixture, a.id), [])
     const answered = await fixture.http(
       `/batches/${capture.batch.id}/match/questions/${hitA.id}/answers`,
       answer(hitA, 'already_imported'),
     )
-    assert.equal(answered.status, 200, JSON.stringify(answered.value))
+    assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
     const decided = (await readMatch(fixture, capture.batch.id)).lots.find(
       (lot) => lot.lot_id === a.id,
     )!
     assert.deepEqual(decided.outcome?.basis, { kind: 'decision', decision: 'already_imported' })
-    assert.equal(decided.outcome?.research.mode, 'skipped')
-    assert.equal(decided.outcome?.images.mode, 'skipped')
+    assert.strictEqual(decided.outcome?.research.mode, 'skipped')
+    assert.strictEqual(decided.outcome?.images.mode, 'skipped')
     assert.deepEqual(await stageJobs(fixture, a.id), [])
     // Recorded on the decision, not as a Capture exclusion.
     const snapshot = (await fixture.http(`/batches/${capture.batch.id}`))
       .value as CaptureSnapshotDto
-    assert.equal(snapshot.lots.find((lot) => lot.id === a.id)!.excluded, undefined)
+    assert.strictEqual(snapshot.lots.find((lot) => lot.id === a.id)!.excluded, undefined)
   })
 
   test('a queued stage waits at its claim, and Start refuses, while a newer search is pending', async (t) => {
@@ -865,12 +864,12 @@ describe('match', () => {
     const { fixture, batchId, deps } = batch
     const lot = await batch.lot('16 mhz crystal')
     const [images, research] = await batch.successors(lot.id)
-    assert.equal(research.stage, 'research')
-    assert.equal(research.attempt_state, 'queued')
+    assert.strictEqual(research.stage, 'research')
+    assert.strictEqual(research.attempt_state, 'queued')
     // Examine's lots have no strong key yet, so Match settled them clear; Check again searches anew.
     const checked = await fixture.http(`/batches/${batchId}/match/checks`, { lot_ids: [lot.id] })
-    assert.equal(checked.status, 202, JSON.stringify(checked.value))
-    assert.equal(
+    assert.strictEqual(checked.status, 202, JSON.stringify(checked.value))
+    assert.strictEqual(
       await runSessionTurn(deps, research.attempt_id, new AbortController().signal),
       'queued',
     )
@@ -886,15 +885,15 @@ describe('match', () => {
       subject_ids: [lot.id],
       stages: ['images'],
     })
-    assert.equal(start.status, 409, JSON.stringify(start.value))
-    assert.equal((start.value as { code: string }).code, 'match_waiting')
+    assert.strictEqual(start.status, 409, JSON.stringify(start.value))
+    assert.strictEqual((start.value as { code: string }).code, 'match_waiting')
     // The same result keeps the outcome, so the queued attempts are the ones that run.
     assert.deepEqual(await settleMatch(fixture), ['keep'])
     assert.deepEqual(
       (await batch.successors(lot.id)).map((row) => row.attempt_id),
       [images.attempt_id, research.attempt_id],
     )
-    assert.notEqual(
+    assert.notStrictEqual(
       await runSessionTurn(deps, research.attempt_id, new AbortController().signal),
       'queued',
     )
@@ -921,8 +920,8 @@ describe('match', () => {
       const lot = (await readMatch(fixture, capture.batch.id)).lots.find(
         (item) => item.lot_id === a.id,
       )!
-      assert.equal(lot.state, 'question', `round ${round}`)
-      assert.equal(
+      assert.strictEqual(lot.state, 'question', `round ${round}`)
+      assert.strictEqual(
         openQuestion(await readMatch(fixture, capture.batch.id), a.id)!.kind,
         'target_lost',
       )
@@ -936,16 +935,16 @@ describe('match', () => {
       `/batches/${capture.batch.id}/match/questions/${lost.id}/answers`,
       answer(lost, 'new_part'),
     )
-    assert.equal(answered.status, 200, JSON.stringify(answered.value))
+    assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
     const snapshot = (await fixture.http(`/batches/${capture.batch.id}`))
       .value as CaptureSnapshotDto
     const partOf = (lotId: string) =>
       snapshot.parts.find(
         (part) => part.id === snapshot.lots.find((lot) => lot.id === lotId)!.part_subject_id,
       )!
-    assert.equal(partOf(a.id).choice.mode, 'unset')
+    assert.strictEqual(partOf(a.id).choice.mode, 'unset')
     const peer = partOf(b.id).choice
-    assert.equal(peer.mode === 'set' ? peer.value.pk : null, '144')
+    assert.strictEqual(peer.mode === 'set' ? peer.value.pk : null, '144')
   })
 
   test('removing the confirmed manufacturer asks again and holds work sealed for the old keys', async (t) => {
@@ -954,7 +953,7 @@ describe('match', () => {
     await settleMatch(fixture, reader)
     const [, research] = await stageJobs(fixture, a.id)
     const spec = capture.batch.parts.find((item) => item.id === part.id)!.choice
-    assert.equal(spec.mode, 'create')
+    assert.strictEqual(spec.mode, 'create')
     if (spec.mode === 'create') {
       await capture.edit({
         kind: 'part',
@@ -963,11 +962,14 @@ describe('match', () => {
       })
     }
     await settleMatch(fixture, reader)
-    assert.equal(openQuestion(await readMatch(fixture, capture.batch.id), a.id)!.kind, 'unresolved')
+    assert.strictEqual(
+      openQuestion(await readMatch(fixture, capture.batch.id), a.id)!.kind,
+      'unresolved',
+    )
     const gate = await transaction(fixture.runner.pool, (client) =>
       matchGate(client, a.id, 'research', research.match),
     )
-    assert.equal(gate.allowed, false)
+    assert.strictEqual(gate.allowed, false)
   })
 
   test('a changed gap asks again, and an equivalent repeat search keeps the open question', async (t) => {
@@ -993,7 +995,10 @@ describe('match', () => {
     ])
     await fixture.http(`/batches/${capture.batch.id}/match/checks`, { lot_ids: [a.id] })
     await settleMatch(fixture, reader)
-    assert.equal(openQuestion(await readMatch(fixture, capture.batch.id), a.id)!.id, before.id)
+    assert.strictEqual(
+      openQuestion(await readMatch(fixture, capture.batch.id), a.id)!.id,
+      before.id,
+    )
     // The Part gains its image: nothing is left to fill, so the question is asked afresh.
     await fixture.db.pool.query(
       "UPDATE fake_match_part SET image='/media/part_images/r.png' WHERE pk=144",
@@ -1001,13 +1006,13 @@ describe('match', () => {
     await fixture.http(`/batches/${capture.batch.id}/match/checks`, { lot_ids: [a.id] })
     await settleMatch(fixture, reader)
     const after = openQuestion(await readMatch(fixture, capture.batch.id), a.id)!
-    assert.notEqual(after.id, before.id)
+    assert.notStrictEqual(after.id, before.id)
     assert.deepEqual(options(after), ['add_stock_1', 'new_part', 'already_imported'])
     const stale = await fixture.http(
       `/batches/${capture.batch.id}/match/questions/${before.id}/answers`,
       answer(before, 'fill_gaps_1'),
     )
-    assert.equal((stale.value as { code: string }).code, 'stale_question')
+    assert.strictEqual((stale.value as { code: string }).code, 'stale_question')
   })
 
   test('a search spanning multiple responses stays unavailable even if a later row would match', async (t) => {
@@ -1024,8 +1029,8 @@ describe('match', () => {
     const lot = (await readMatch(fixture, capture.batch.id)).lots.find(
       (item) => item.lot_id === a.id,
     )!
-    assert.equal(lot.state, 'unavailable')
-    assert.equal(lot.verdict, undefined)
+    assert.strictEqual(lot.state, 'unavailable')
+    assert.strictEqual(lot.verdict, undefined)
     assert.deepEqual(lot.candidates, [])
   })
 
@@ -1041,19 +1046,19 @@ describe('match', () => {
     const found = await search(request)
     await fake.fault('read_unavailable')
     const unavailable = await search(request)
-    assert.equal(unavailable.searched, 'unavailable')
+    assert.strictEqual(unavailable.searched, 'unavailable')
     const settle = (result: typeof found) =>
       transaction(fixture.api.pool, (client) =>
         settleInTransaction(client, fixture.config, request, result),
       )
-    assert.equal(await settle(found), 'question')
-    assert.equal(await settle(unavailable), 'discarded')
+    assert.strictEqual(await settle(found), 'question')
+    assert.strictEqual(await settle(unavailable), 'discarded')
     const row = await fixture.db.pool.query<{ settlement: string; result_bytes: Buffer }>(
       'SELECT settlement,result_bytes FROM processing_match_search WHERE lot_id=$1 AND generation=$2',
       [a.id, request.generation],
     )
-    assert.equal(row.rows[0].settlement, 'settled')
-    assert.equal(JSON.parse(row.rows[0].result_bytes.toString()).searched, 'remote')
+    assert.strictEqual(row.rows[0].settlement, 'settled')
+    assert.strictEqual(JSON.parse(row.rows[0].result_bytes.toString()).searched, 'remote')
   })
 
   test('a lot Review retired leaves the Match read, its question superseded', async (t) => {
@@ -1070,12 +1075,12 @@ describe('match', () => {
       [b.id],
     )
     const retired = match.questions.find((question) => question.lot_id === a.id)!
-    assert.equal(retired.state, 'superseded')
+    assert.strictEqual(retired.state, 'superseded')
     const refused = await fixture.http(
       `/batches/${capture.batch.id}/match/questions/${retired.id}/answers`,
       answer(retired, 'new_part'),
     )
-    assert.equal((refused.value as { code: string }).code, 'stale_question')
+    assert.strictEqual((refused.value as { code: string }).code, 'stale_question')
   })
 
   test('a request the session worker committed settles through the API sweep after a restart', async (t) => {
@@ -1092,13 +1097,13 @@ describe('match', () => {
     await withClients(async (open) => {
       const lead = await open(batch.deps.toolUrl, await running(fixture, batch.leadAttempt))
       const published = await call(lead, 'propose', { proposal: value.rows[0].value })
-      assert.equal(published.ok, true, JSON.stringify(published))
+      assert.strictEqual(published.ok, true, JSON.stringify(published))
     })
     const pending = await fixture.db.pool.query(
       'SELECT 1 FROM processing_match_search WHERE lot_id=$1 AND settlement IS NULL',
       [crystal.id],
     )
-    assert.equal(pending.rowCount, 1)
+    assert.strictEqual(pending.rowCount, 1)
     // The API restarts with the sweep wired as `main.ts` wires it, and settles the request.
     await fixture.stop()
     failOnWarnings(t)
@@ -1133,7 +1138,7 @@ describe('match', () => {
     const { capture, a } = await operatorLots(fixture, 'RC0603FR -0710KL')
     await settleMatch(fixture, reader)
     const question = openQuestion(await readMatch(fixture, capture.batch.id), a.id)!
-    assert.equal(question.kind, 'candidates')
+    assert.strictEqual(question.kind, 'candidates')
     await fake.fault('read_unavailable')
     await fixture.http(`/batches/${capture.batch.id}/match/checks`, { lot_ids: [a.id] })
     await settleMatch(fixture, reader)
@@ -1141,7 +1146,7 @@ describe('match', () => {
       `/batches/${capture.batch.id}/match/questions/${question.id}/answers`,
       answer(question, 'add_stock_1'),
     )
-    assert.equal((refused.value as { code: string }).code, 'match_waiting')
+    assert.strictEqual((refused.value as { code: string }).code, 'match_waiting')
     assert.deepEqual(await stageJobs(fixture, a.id), [])
     await fake.fault('none')
     await fixture.http(`/batches/${capture.batch.id}/match/checks`, { lot_ids: [a.id] })
@@ -1150,7 +1155,7 @@ describe('match', () => {
       `/batches/${capture.batch.id}/match/questions/${question.id}/answers`,
       answer(question, 'add_stock_1'),
     )
-    assert.equal(accepted.status, 200, JSON.stringify(accepted.value))
+    assert.strictEqual(accepted.status, 200, JSON.stringify(accepted.value))
   })
 
   test('a decision doesn’t carry to a new operator identity: it is decided afresh, and old work waits', async (t) => {
@@ -1186,21 +1191,21 @@ describe('match', () => {
     )!
     assert.deepEqual(decided.outcome?.basis, { kind: 'decision', decision: 'new_part' })
     assert.deepEqual(renewed.outcome?.basis, { kind: 'clear' })
-    assert.notEqual(renewed.outcome?.revision, decided.outcome?.revision)
+    assert.notStrictEqual(renewed.outcome?.revision, decided.outcome?.revision)
     const gate = await transaction(fixture.runner.pool, (client) =>
       matchGate(client, a.id, 'research', research.match),
     )
-    assert.equal(gate.allowed, false)
+    assert.strictEqual(gate.allowed, false)
     const [, requeued] = await stageJobs(fixture, a.id)
-    assert.notEqual(requeued.attemptId, research.attemptId)
-    assert.equal(requeued.match?.outcome?.revision, renewed.outcome?.revision)
+    assert.notStrictEqual(requeued.attemptId, research.attemptId)
+    assert.strictEqual(requeued.match?.outcome?.revision, renewed.outcome?.revision)
   })
 
   test('a part number that lengthens when upper-cased is still searched, and the sweep moves on', async (t) => {
     const { fixture, reader } = await matchFixture(t)
     const { capture, a } = await operatorLots(fixture, 'ß'.repeat(51))
     assert.deepEqual(await settleMatch(fixture, reader), ['clear', 'clear'])
-    assert.equal(
+    assert.strictEqual(
       (await readMatch(fixture, capture.batch.id)).lots.find((lot) => lot.lot_id === a.id)!.state,
       'clear',
     )
@@ -1239,11 +1244,11 @@ describe('match', () => {
     await withClients(async (open) => {
       const lead = await open(batch.deps.toolUrl, await running(fixture, batch.leadAttempt))
       const published = await call(lead, 'propose', { proposal: withMpn })
-      assert.equal(published.ok, true, JSON.stringify(published))
+      assert.strictEqual(published.ok, true, JSON.stringify(published))
     })
     await settleMatch(fixture, reader)
     const question = openQuestion(await readMatch(fixture, batchId), crystal.id)!
-    assert.equal(question.kind, 'candidates')
+    assert.strictEqual(question.kind, 'candidates')
     // Capture moves on under the identity (as a regroup does): it is stale before any republish.
     const [current] = (await batch.identities(crystal.id)).filter((row) => row.stale === null)
     await fixture.db.pool.query(
@@ -1254,9 +1259,9 @@ describe('match', () => {
       `/batches/${batchId}/match/questions/${question.id}/answers`,
       answer(question, 'add_stock_1'),
     )
-    assert.equal((refused.value as { code: string }).code, 'match_waiting')
+    assert.strictEqual((refused.value as { code: string }).code, 'match_waiting')
     const snapshot = (await fixture.http(`/batches/${batchId}`)).value as CaptureSnapshotDto
-    assert.equal(
+    assert.strictEqual(
       snapshot.parts.some((part) => part.choice.mode === 'set'),
       false,
     )
@@ -1266,7 +1271,7 @@ describe('match', () => {
     const { fixture, fake, reader } = await matchFixture(t)
     const first = await operatorLots(fixture, MPN)
     await settleMatch(fixture, reader)
-    assert.equal((await stageJobs(fixture, first.a.id)).length, 2)
+    assert.strictEqual((await stageJobs(fixture, first.a.id)).length, 2)
     // RES-0144 appears, so the next search opens a question; the batch is archived before it settles.
     await fake.seedMatch(RES_0144)
     await fixture.http(`/batches/${first.capture.batch.id}/match/checks`, { lot_ids: [first.a.id] })
@@ -1274,7 +1279,7 @@ describe('match', () => {
     const second = await operatorLots(fixture, '1N4148W-7-F')
     const settled = await settleMatch(fixture, reader)
     assert.ok(settled.includes('question'), JSON.stringify(settled))
-    assert.equal(
+    assert.strictEqual(
       (await readMatch(fixture, second.capture.batch.id)).lots.find(
         (lot) => lot.lot_id === second.a.id,
       )!.state,
@@ -1301,7 +1306,7 @@ describe('match', () => {
       fixture.config,
       matchSearch(fixture.api.pool, fixture.config, short),
     )
-    assert.equal(await state(), 'unavailable')
+    assert.strictEqual(await state(), 'unavailable')
     // Reads slower than the whole search's budget.
     const slow: MatchReader = {
       ...reader,
@@ -1317,11 +1322,11 @@ describe('match', () => {
       fixture.config,
       matchSearch(fixture.api.pool, fixture.config, slow, 100),
     )
-    assert.equal(await state(), 'unavailable')
+    assert.strictEqual(await state(), 'unavailable')
     // Once InvenTree reads in full, the lot is asked about.
     await fixture.http(`/batches/${capture.batch.id}/match/checks`, { lot_ids: [a.id] })
     await settleMatch(fixture, reader)
-    assert.equal(await state(), 'question')
+    assert.strictEqual(await state(), 'question')
   })
 
   test('a request that keeps failing waits out a backoff, so the requests behind it settle', async (t) => {
@@ -1362,7 +1367,7 @@ describe('match', () => {
       `/batches/${capture.batch.id}/match/questions/${question.id}/answers`,
       answer(question, 'add_stock_1'),
     )
-    assert.equal(answered.status, 200, JSON.stringify(answered.value))
+    assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
     const [images] = await stageJobs(fixture, a.id)
     // The operator moves the lot back to the shared draft: the decision no longer binds it.
     const current = (await fixture.http(`/batches/${capture.batch.id}`)).value as CaptureSnapshotDto
@@ -1370,15 +1375,15 @@ describe('match', () => {
       expected_revision: current.revision,
       change: { kind: 'lot', id: a.id, part_subject_id: part.id },
     })
-    assert.equal(moved.status, 200, JSON.stringify(moved.value))
+    assert.strictEqual(moved.status, 200, JSON.stringify(moved.value))
     const lot = async () =>
       (await readMatch(fixture, capture.batch.id)).lots.find((item) => item.lot_id === a.id)!
     const gate = () =>
       transaction(fixture.runner.pool, (client) => matchGate(client, a.id, 'images', images.match))
-    assert.equal((await gate()).allowed, false)
+    assert.strictEqual((await gate()).allowed, false)
     assert.deepEqual(await settleMatch(fixture, reader), ['question'])
-    assert.equal((await lot()).state, 'question')
-    assert.equal((await gate()).allowed, false)
+    assert.strictEqual((await lot()).state, 'question')
+    assert.strictEqual((await gate()).allowed, false)
   })
 
   test('a lot relinked before its drift search settles offers no old target or location, and confirming it is refused', async (t) => {
@@ -1395,7 +1400,7 @@ describe('match', () => {
         `/batches/${batchId}/match/questions/${question.id}/answers`,
         answer(question, 'add_stock_1'),
       )
-      assert.equal(answered.status, 200, JSON.stringify(answered.value))
+      assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
     }
     const context = fixture.config.targetContextId
     const drawer = randomUUID()
@@ -1436,11 +1441,11 @@ describe('match', () => {
       })
     }
     const moved = await edit({ kind: 'lot', id: a.id, part_subject_id: part.id })
-    assert.equal(moved.status, 200, JSON.stringify(moved.value))
+    assert.strictEqual(moved.status, 200, JSON.stringify(moved.value))
     const drifted = (await readMatch(fixture, batchId)).lots.find((item) => item.lot_id === a.id)!
-    assert.equal(drifted.state, 'searching')
-    assert.equal(drifted.target, undefined)
-    assert.equal(drifted.outcome, undefined)
+    assert.strictEqual(drifted.state, 'searching')
+    assert.strictEqual(drifted.target, undefined)
+    assert.strictEqual(drifted.outcome, undefined)
     assert.deepEqual(drifted.candidates, [])
     assert.deepEqual(await proposedFor(), [[b.id, '144']])
 
@@ -1458,10 +1463,10 @@ describe('match', () => {
         },
       })
     const stale = await confirm(a.id)
-    assert.equal(stale.status, 409, JSON.stringify(stale.value))
-    assert.equal((stale.value as { code: string }).code, 'location_proposal_stale')
+    assert.strictEqual(stale.status, 409, JSON.stringify(stale.value))
+    assert.strictEqual((stale.value as { code: string }).code, 'location_proposal_stale')
     const saved = await confirm(b.id)
-    assert.equal(saved.status, 200, JSON.stringify(saved.value))
+    assert.strictEqual(saved.status, 200, JSON.stringify(saved.value))
     const lotB = (saved.value as CaptureSnapshotDto).lots.find((lot) => lot.id === b.id)!
     assert.deepEqual(lotB.location, {
       mode: 'set',
@@ -1474,7 +1479,7 @@ describe('match', () => {
       part_pk: '144',
       location: { observation_id: drawer, target_context_id: context, model: 'location', pk: '45' },
     })
-    assert.equal(elsewhere.status, 409, JSON.stringify(elsewhere.value))
+    assert.strictEqual(elsewhere.status, 409, JSON.stringify(elsewhere.value))
   })
 
   test('a lot Match holds keeps no place in the slot queue ahead of runnable work', async (t) => {
@@ -1505,12 +1510,12 @@ describe('match', () => {
     const runnable = created.rows.find((row) => row.subject_id !== held)!
     assert.ok(created.rows.indexOf(runnable) > 0)
     await transaction(fixture.runner.pool, async (client) => {
-      assert.equal(await claimSessionSlot(client, fixture.config, runnable.id), false)
+      assert.strictEqual(await claimSessionSlot(client, fixture.config, runnable.id), false)
     })
     const checked = await fixture.http(`/batches/${batchId}/match/checks`, { lot_ids: [held] })
-    assert.equal(checked.status, 202, JSON.stringify(checked.value))
+    assert.strictEqual(checked.status, 202, JSON.stringify(checked.value))
     await transaction(fixture.runner.pool, async (client) => {
-      assert.equal(await claimSessionSlot(client, fixture.config, runnable.id), true)
+      assert.strictEqual(await claimSessionSlot(client, fixture.config, runnable.id), true)
     })
   })
 
@@ -1522,7 +1527,7 @@ describe('match', () => {
         expected_revision: current.revision,
         change,
       })
-      assert.equal(response.status, 200, JSON.stringify(response.value))
+      assert.strictEqual(response.status, 200, JSON.stringify(response.value))
       return response.value as CaptureSnapshotDto
     }
     const label = `Existing ${pk}`
@@ -1577,14 +1582,14 @@ describe('match', () => {
 
     await fixture.db.pool.query('UPDATE fake_match_part SET image=NULL WHERE pk=144')
     const check = await fixture.http(`/batches/${batchId}/match/checks`, { lot_ids: [a.id, b.id] })
-    assert.equal(check.status, 202)
+    assert.strictEqual(check.status, 202)
     await settleMatch(fixture, reader)
     const [replacement] = await stageJobs(fixture, a.id)
     assert.deepEqual(replacement.match?.mode, { stage: 'images', mode: 'stock', part_image: true })
     const cancelled = await fixture.db.pool.query('SELECT state FROM processing_job WHERE id=$1', [
       job_id,
     ])
-    assert.equal(cancelled.rows[0].state, 'cancelled')
+    assert.strictEqual(cancelled.rows[0].state, 'cancelled')
   })
 
   test('binding an operator lot to a previously observed Part records add stock and holds its stages if the Part is gone', async (t) => {
@@ -1602,7 +1607,7 @@ describe('match', () => {
       (item) => item.lot_id === a.id,
     )!
     assert.deepEqual(before.outcome?.basis, { kind: 'decision', decision: 'add_stock' })
-    assert.equal(before.target?.part_pk, '29')
+    assert.strictEqual(before.target?.part_pk, '29')
     const priorReads = (await fake.records()).length
     await fake.fault('part_not_found')
     assert.deepEqual(await settleMatch(fixture, reader), ['unavailable'])
@@ -1614,13 +1619,13 @@ describe('match', () => {
     const lot = (await readMatch(fixture, capture.batch.id)).lots.find(
       (item) => item.lot_id === a.id,
     )!
-    assert.equal(lot.outcome?.revision, before.outcome?.revision)
-    assert.equal(lot.state, 'unavailable')
+    assert.strictEqual(lot.outcome?.revision, before.outcome?.revision)
+    assert.strictEqual(lot.state, 'unavailable')
     assert.deepEqual(lot.waits, ['research', 'images'])
     assert.deepEqual(lot.outcome?.basis, { kind: 'decision', decision: 'add_stock' })
-    assert.equal(lot.target?.part_pk, '29')
-    assert.equal(openQuestion(await readMatch(fixture, capture.batch.id), a.id), undefined)
-    assert.equal((await gate()).allowed, false)
+    assert.strictEqual(lot.target?.part_pk, '29')
+    assert.strictEqual(openQuestion(await readMatch(fixture, capture.batch.id), a.id), undefined)
+    assert.strictEqual((await gate()).allowed, false)
   })
 
   test('a Records read sees one snapshot: a Part choice committed between its reads never puts the new Part’s decision on the old record', async (t) => {
@@ -1662,15 +1667,15 @@ describe('match', () => {
       },
     })
     const records = await read(batchId)
-    assert.equal(switched, true)
+    assert.strictEqual(switched, true)
     const record = records.records.find((item) => item.key === `part:${part.id}`)!
     assert.deepEqual(record.mapped, { model: 'part', pk: '29' })
-    assert.equal(record.match_target?.part_pk, '29')
+    assert.strictEqual(record.match_target?.part_pk, '29')
     // The next read sees the switch whole.
     const after = await recordsReader(fixture.api.pool, scope, fixture.config, false)(batchId)
     const now = after.records.find((item) => item.key === `part:${part.id}`)!
     assert.deepEqual(now.mapped, { model: 'part', pk: '30' })
-    assert.equal(now.match_target?.part_pk, '30')
+    assert.strictEqual(now.match_target?.part_pk, '30')
   })
 
   test('a lot relinked by a path that asks Match nothing keeps no place in the slot queue', async (t) => {
@@ -1699,7 +1704,7 @@ describe('match', () => {
     const runnable = created.rows.find((row) => row.subject_id !== held)!
     const { part } = await existingPart(fixture, batchId, '29')
     await transaction(fixture.runner.pool, async (client) => {
-      assert.equal(await claimSessionSlot(client, fixture.config, runnable.id), false)
+      assert.strictEqual(await claimSessionSlot(client, fixture.config, runnable.id), false)
     })
     // Written directly: no hook requests a search, so only the queue scan sees the new target.
     await fixture.db.pool.query('UPDATE capture_lot SET part_subject_id=$2 WHERE id=$1', [
@@ -1707,7 +1712,7 @@ describe('match', () => {
       part.id,
     ])
     await transaction(fixture.runner.pool, async (client) => {
-      assert.equal(await claimSessionSlot(client, fixture.config, runnable.id), true)
+      assert.strictEqual(await claimSessionSlot(client, fixture.config, runnable.id), true)
     })
   })
 
@@ -1720,7 +1725,7 @@ describe('match', () => {
         expected_revision: current.revision,
         change,
       })
-      assert.equal(response.status, 200, JSON.stringify(response.value))
+      assert.strictEqual(response.status, 200, JSON.stringify(response.value))
       return response.value as CaptureSnapshotDto
     }
     const label = `Draft ${mpn}`
@@ -1750,7 +1755,7 @@ describe('match', () => {
     const { capture, a } = await operatorLots(fixture, MPN)
     assert.deepEqual(await settleMatch(fixture, reader), ['clear', 'clear'])
     const before = (await stageJobs(fixture, a.id)).find((job) => job.stage === 'research')!
-    assert.equal(before.match?.binding?.part_subject_id, capture.batch.parts[0].id)
+    assert.strictEqual(before.match?.binding?.part_subject_id, capture.batch.parts[0].id)
     const other = await draftPart(fixture, capture.batch.id, '1N4148W-7-F')
     // Written as a Review move would, through no Capture edit hook.
     await fixture.db.pool.query('UPDATE capture_lot SET part_subject_id=$2 WHERE id=$1', [
@@ -1769,8 +1774,8 @@ describe('match', () => {
     // The sweep searches the new draft's identifiers, decided afresh; the stale attempt is replaced.
     assert.deepEqual(await settleMatch(fixture, reader), ['clear'])
     const after = (await stageJobs(fixture, a.id)).find((job) => job.stage === 'research')!
-    assert.notEqual(after.attemptId, before.attemptId)
-    assert.equal(after.match?.binding?.part_subject_id, other.id)
+    assert.notStrictEqual(after.attemptId, before.attemptId)
+    assert.strictEqual(after.match?.binding?.part_subject_id, other.id)
     const requested = await fixture.db.pool.query<{ request_bytes: Buffer }>(
       'SELECT request_bytes FROM processing_match_search WHERE lot_id=$1 ORDER BY generation DESC LIMIT 1',
       [a.id],
@@ -1784,7 +1789,7 @@ describe('match', () => {
     const now = await transaction(fixture.runner.pool, (client) =>
       matchGate(client, a.id, 'research', after.match),
     )
-    assert.equal(now.allowed, true)
+    assert.strictEqual(now.allowed, true)
   })
 
   test('a stage sealed under an earlier outcome, as when New Part could not queue, keeps no queue place', async (t) => {
@@ -1856,7 +1861,7 @@ describe('match', () => {
       [crystalResearch.attempt_id],
     )
     await transaction(fixture.runner.pool, async (client) => {
-      assert.equal(await claimSessionSlot(client, fixture.config, runnable.rows[0].id), true)
+      assert.strictEqual(await claimSessionSlot(client, fixture.config, runnable.rows[0].id), true)
     })
   })
 
@@ -1878,7 +1883,7 @@ describe('match', () => {
       (item) => item.lot_id === a.id,
     )!
     assert.deepEqual(lot.candidates, [])
-    assert.equal(openQuestion(await readMatch(fixture, capture.batch.id), a.id), undefined)
+    assert.strictEqual(openQuestion(await readMatch(fixture, capture.batch.id), a.id), undefined)
   })
 
   test('New Part gives a lot moved off every Part a draft of its own', async (t) => {
@@ -1890,7 +1895,7 @@ describe('match', () => {
       `/batches/${capture.batch.id}/match/questions/${first.id}/answers`,
       answer(first, 'add_stock_1'),
     )
-    assert.equal(added.status, 200, JSON.stringify(added.value))
+    assert.strictEqual(added.status, 200, JSON.stringify(added.value))
     // Review's Move lots with no destination leaves the lot on no Part.
     await fixture.db.pool.query('UPDATE capture_lot SET part_subject_id=NULL WHERE id=$1', [a.id])
     await settleMatch(fixture, reader)
@@ -1899,12 +1904,12 @@ describe('match', () => {
       `/batches/${capture.batch.id}/match/questions/${again.id}/answers`,
       answer(again, 'new_part'),
     )
-    assert.equal(renewed.status, 200, JSON.stringify(renewed.value))
+    assert.strictEqual(renewed.status, 200, JSON.stringify(renewed.value))
     const snapshot = (await fixture.http(`/batches/${capture.batch.id}`))
       .value as CaptureSnapshotDto
     const own = snapshot.lots.find((lot) => lot.id === a.id)!.part_subject_id
     assert.ok(own)
-    assert.equal(snapshot.parts.find((part) => part.id === own)!.choice.mode, 'unset')
+    assert.strictEqual(snapshot.parts.find((part) => part.id === own)!.choice.mode, 'unset')
     assert.deepEqual(
       (await stageJobs(fixture, a.id)).map((job) => [job.stage, job.match?.mode.mode]),
       [
@@ -1926,8 +1931,8 @@ describe('match', () => {
     ])
     assert.deepEqual(await settleMatch(fixture, reader), ['keep'])
     const after = (await stageJobs(fixture, a.id)).find((job) => job.stage === 'research')!
-    assert.equal(after.match?.outcome?.revision, before.match?.outcome?.revision)
-    assert.notEqual(after.attemptId, before.attemptId)
+    assert.strictEqual(after.match?.outcome?.revision, before.match?.outcome?.revision)
+    assert.notStrictEqual(after.attemptId, before.attemptId)
     // Work sealed for the old draft can't resume, even under the same outcome.
     const stale = await transaction(fixture.runner.pool, (client) =>
       matchGate(client, a.id, 'research', before.match),
@@ -1950,9 +1955,9 @@ describe('match', () => {
         subject_ids: [a.id],
         stages: ['images'],
       })
-      assert.equal(start.status, 409, JSON.stringify(start.value))
-      assert.equal((start.value as { code: string }).code, 'match_waiting')
-      assert.equal(
+      assert.strictEqual(start.status, 409, JSON.stringify(start.value))
+      assert.strictEqual((start.value as { code: string }).code, 'match_waiting')
+      assert.strictEqual(
         (
           await triggerExamine(fixture.writer.pool, fixture.config, {
             quietMs: 0,
@@ -2008,7 +2013,7 @@ describe('match', () => {
                   "SELECT current_attempt_id FROM processing_job WHERE batch_id=$1 AND stage='examine'",
                   [batchId],
                 )
-                assert.equal(lead.rowCount, 1)
+                assert.strictEqual(lead.rowCount, 1)
                 attempt = lead.rows[0].current_attempt_id
               } else {
                 const leadAttempt = attempt
@@ -2030,7 +2035,7 @@ describe('match', () => {
                     signal,
                   ),
                 )
-                assert.equal(result, 'finished')
+                assert.strictEqual(result, 'finished')
                 const batch = await readMatch(fixture, batchId)
                 assert.ok(
                   batch.lots.some((lot) => lot.identity?.kind === 'examine'),
@@ -2048,7 +2053,7 @@ describe('match', () => {
                   `/batches/${batchId}/match/questions/${question.id}/answers`,
                   answer(question, 'new_part'),
                 )
-                assert.equal(result.status, 200, JSON.stringify(result.value))
+                assert.strictEqual(result.status, 200, JSON.stringify(result.value))
                 decided = true
               }
             } else {
@@ -2060,7 +2065,7 @@ describe('match', () => {
                 subject_ids: [a.id],
                 stages: ['images'],
               })
-              assert.equal(
+              assert.strictEqual(
                 result.status,
                 decided && (!photo || attempt) ? 202 : 409,
                 JSON.stringify(result.value),
@@ -2071,7 +2076,7 @@ describe('match', () => {
                 'SELECT stage,subject_id FROM processing_job WHERE batch_id=$1',
                 [batchId],
               )
-            assert.equal(
+            assert.strictEqual(
               new Set(jobs.rows.map((job) => `${job.stage}/${job.subject_id}`)).size,
               jobs.rowCount,
             )
@@ -2108,9 +2113,9 @@ describe('match', () => {
     } finally {
       filler.release()
     }
-    assert.equal(await jobs(), 99)
+    assert.strictEqual(await jobs(), 99)
     await settleMatch(fixture, reader)
-    assert.equal(await jobs(), 99)
+    assert.strictEqual(await jobs(), 99)
     // Images for each lot fits alone; both together pass the limit, so neither is queued.
     const snapshot = (await fixture.http(`/batches/${capture.batch.id}`))
       .value as CaptureSnapshotDto
@@ -2120,8 +2125,8 @@ describe('match', () => {
       subject_ids: [a.id, b.id],
       stages: ['images'],
     })
-    assert.equal((start.value as { code: string }).code, 'processing_capacity')
-    assert.equal(await jobs(), 99)
+    assert.strictEqual((start.value as { code: string }).code, 'processing_capacity')
+    assert.strictEqual(await jobs(), 99)
   })
 
   test('Parts gone since they were listed make room for the next, so a live match still asks', async (t) => {
@@ -2155,7 +2160,10 @@ describe('match', () => {
       lot.candidates.map((candidate) => (candidate.kind === 'part' ? candidate.part.pk : null)),
       ['406'],
     )
-    assert.equal(openQuestion(await readMatch(fixture, capture.batch.id), a.id)?.kind, 'candidates')
+    assert.strictEqual(
+      openQuestion(await readMatch(fixture, capture.batch.id), a.id)?.kind,
+      'candidates',
+    )
   })
 
   test('the wake sweep passes over sessions Match holds and wakes the runnable ones behind them', async (t) => {
@@ -2173,7 +2181,7 @@ describe('match', () => {
     const checked = await fixture.http(`/batches/${batchId}/match/checks`, {
       lot_ids: [crystal.id],
     })
-    assert.equal(checked.status, 202, JSON.stringify(checked.value))
+    assert.strictEqual(checked.status, 202, JSON.stringify(checked.value))
     // Every original command workflow has ended without claiming, so each queued session is due.
     const enqueued: string[] = []
     const scheduler = {
@@ -2213,7 +2221,7 @@ describe('match', () => {
     const lot = (await readMatch(fixture, capture.batch.id)).lots.find(
       (item) => item.lot_id === a.id,
     )!
-    assert.equal(lot.verdict, 'exact')
+    assert.strictEqual(lot.verdict, 'exact')
     assert.deepEqual(
       lot.candidates.map((candidate) => (candidate.kind === 'part' ? candidate.part.pk : null)),
       ['700'],
@@ -2225,7 +2233,7 @@ describe('match', () => {
     const { capture, a } = await operatorLots(fixture, MPN)
     await settleMatch(fixture, reader)
     const before = (await stageJobs(fixture, a.id)).find((job) => job.stage === 'images')!
-    assert.equal(before.match?.binding?.operator, true)
+    assert.strictEqual(before.match?.binding?.operator, true)
     // An observation joins the lot (its evidence row alone is enough for the binding), so Examine,
     // not the draft, identifies it from now on.
     const writer = await fixture.db.pool.connect()
@@ -2263,7 +2271,7 @@ describe('match', () => {
     const unsealed = await transaction(fixture.runner.pool, (client) =>
       matchGate(client, lot.id, 'research'),
     )
-    assert.equal(unsealed.allowed, true)
+    assert.strictEqual(unsealed.allowed, true)
   })
 
   test('a worker never starts /7 work queued before Match, and the wake sweep passes over it', async (t) => {
@@ -2274,7 +2282,7 @@ describe('match', () => {
     const lot = capture.packetA
     const sealed = { outcome: null, mode: { stage: 'research' as const, mode: 'full' as const } }
     const attempt = await requeueLot(fixture, capture.batch.id, lot.id, 'research', sealed, [])
-    assert.equal(await runSessionTurn(deps, attempt, new AbortController().signal), 'queued')
+    assert.strictEqual(await runSessionTurn(deps, attempt, new AbortController().signal), 'queued')
     const held = await fixture.db.pool.query<{ state: string; turn_count: string }>(
       'SELECT a.state, s.turn_count::text FROM processing_attempt a JOIN agent_session s ON s.attempt_id=a.id WHERE a.id=$1',
       [attempt],
@@ -2294,7 +2302,7 @@ describe('match', () => {
       },
     }
     await wakePendingSessions(fixture.runner.pool, fixture.config, scheduler as never)
-    assert.equal(
+    assert.strictEqual(
       enqueued.some((workflowId) => workflowId.includes(attempt)),
       false,
     )
@@ -2308,7 +2316,7 @@ describe('match', () => {
     const several = await fixture.http(`/batches/${capture.batch.id}/match/checks`, {
       lot_ids: [a.id, randomUUID()],
     })
-    assert.equal(several.status, 202, JSON.stringify(several.value))
+    assert.strictEqual(several.status, 202, JSON.stringify(several.value))
     assert.deepEqual(
       (several.value as { lots: { lot_id: string }[] }).lots.map((lot) => lot.lot_id),
       [a.id],
@@ -2316,7 +2324,7 @@ describe('match', () => {
     const alone = await fixture.http(`/batches/${capture.batch.id}/match/checks`, {
       lot_ids: [randomUUID()],
     })
-    assert.equal((alone.value as { code: string }).code, 'match_not_searchable')
+    assert.strictEqual((alone.value as { code: string }).code, 'match_not_searchable')
   })
 
   test('a question asked for other identifiers is asked anew, and an answer from it is stale', async (t) => {
@@ -2328,7 +2336,7 @@ describe('match', () => {
     // identifiers and keys are new.
     const spec = (await fixture.http(`/batches/${capture.batch.id}`)).value as CaptureSnapshotDto
     const choice = spec.parts.find((item) => item.id === part.id)!.choice
-    assert.equal(choice.mode, 'create')
+    assert.strictEqual(choice.mode, 'create')
     if (choice.mode === 'create') {
       await capture.edit({
         kind: 'part',
@@ -2344,12 +2352,12 @@ describe('match', () => {
     }
     await settleMatch(fixture, reader)
     const now = openQuestion(await readMatch(fixture, capture.batch.id), a.id)!
-    assert.notEqual(now.id, asked.id)
+    assert.notStrictEqual(now.id, asked.id)
     const stale = await fixture.http(
       `/batches/${capture.batch.id}/match/questions/${asked.id}/answers`,
       answer(asked, 'add_stock_1'),
     )
-    assert.equal((stale.value as { code: string }).code, 'stale_question')
+    assert.strictEqual((stale.value as { code: string }).code, 'stale_question')
   })
 
   /** The pool, with every query and connection refused while `failing()` holds for its SQL. */
@@ -2406,7 +2414,7 @@ describe('match', () => {
 
     await pass()
     assert.deepEqual(events(log), ['match_settle_failed'])
-    assert.equal(log.records[0]!.level, 'warn')
+    assert.strictEqual(log.records[0]!.level, 'warn')
     // An idle pass: the failed requests wait out their backoff.
     await pass()
     // A pass in which another batch's requests settle.
@@ -2421,8 +2429,8 @@ describe('match', () => {
     await dueNow(fixture)
     await pass()
     assert.deepEqual(events(log), ['match_settle_failed', 'match_settle_recovered'])
-    assert.equal(log.records[1]!.settled, 2)
-    assert.equal(log.records[1]!.superseded, 0)
+    assert.strictEqual(log.records[1]!.settled, 2)
+    assert.strictEqual(log.records[1]!.superseded, 0)
   })
 
   test('a failed request another sweep settles between passes clears the settle run', async (t) => {
@@ -2482,7 +2490,7 @@ describe('match', () => {
     await pass()
     await pass()
     assert.deepEqual(events(log), ['match_scan_failed'])
-    assert.equal(
+    assert.strictEqual(
       (log.records[0]!.error as { cause?: { message?: string } }).cause?.message,
       'database unreachable',
     )
@@ -2502,12 +2510,11 @@ describe('match', () => {
       return matchSearch(fixture.api.pool, fixture.config, reader)(request)
     }
     const outcomes: MatchOutcome[] = []
-    await assert.rejects(
+    await expect(
       settlePendingSearches(fixture.api.pool, fixture.config, search, undefined, (outcome) =>
         outcomes.push(outcome),
       ),
-      /search_failed/,
-    )
+    ).rejects.toThrow(/search_failed/)
     assert.deepEqual(outcomes.map((outcome) => outcome.kind).sort(), [
       'failed',
       'failed',
@@ -2562,7 +2569,7 @@ describe('match', () => {
     await pass()
     // The settle failure keeps its key; the failed save is a database failure, in the scan run.
     assert.deepEqual(events(log), ['match_settle_failed', 'match_scan_failed'])
-    assert.equal((log.records[1]!.error as { type?: string }).type, 'MatchDeferFailed')
+    assert.strictEqual((log.records[1]!.error as { type?: string }).type, 'MatchDeferFailed')
     deferFails = false
     searchFails = false
     await pass()

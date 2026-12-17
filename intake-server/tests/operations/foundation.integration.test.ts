@@ -1,5 +1,4 @@
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
 import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
@@ -24,31 +23,30 @@ describe('foundation', () => {
       await migrate(db.pool)
       const first = await seedAuthority(db.pool),
         second = await seedAuthority(db.pool)
-      await assert.rejects(
+      await expect(
         transaction(db.pool, (c) =>
           c.query('UPDATE target SET current_context_id=$1 WHERE id=$2', [
             second.context,
             first.target,
           ]),
         ),
-        { code: '23503' },
-      )
-      await assert.rejects(
+      ).rejects.toMatchObject({ code: '23503' })
+      await expect(
         db.pool.query('INSERT INTO target_context VALUES ($1,$2,2,$3)', [
           randomUUID(),
           first.target,
           Buffer.alloc(31),
         ]),
-        { code: '23514' },
-      )
-      await assert.rejects(
+      ).rejects.toMatchObject({ code: '23514' })
+      await expect(
         db.pool.query('UPDATE target_context SET generation=3 WHERE id=$1', [first.context]),
-        /immutable_authority/,
-      )
-      await assert.rejects(db.pool.query('DELETE FROM target WHERE id=$1', [first.target]), {
+      ).rejects.toThrow(/immutable_authority/)
+      await expect(
+        db.pool.query('DELETE FROM target WHERE id=$1', [first.target]),
+      ).rejects.toMatchObject({
         code: '23503',
       })
-      await assert.rejects(
+      await expect(
         transaction(db.pool, (c) =>
           c.query('INSERT INTO target(id,current_context_id,profile) VALUES ($1,$2,$3)', [
             randomUUID(),
@@ -56,36 +54,33 @@ describe('foundation', () => {
             'owned-disposable',
           ]),
         ),
-        { code: '23503' },
-      )
+      ).rejects.toMatchObject({ code: '23503' })
       const role = `intake_${randomUUID().replaceAll('-', '')}`
       await db.pool.query(`CREATE ROLE ${role} NOSUPERUSER NOCREATEDB NOCREATEROLE`)
       try {
         await grantFoundation(db.pool, role)
-        await assert.rejects(
+        await expect(
           transaction(db.pool, async (c) => {
             await c.query(`SET LOCAL ROLE ${role}`)
             await c.query('CREATE TABLE forbidden(id uuid)')
           }),
-          { code: '42501' },
-        )
-        await assert.rejects(
+        ).rejects.toMatchObject({ code: '42501' })
+        await expect(
           transaction(db.pool, async (c) => {
             await c.query(`SET LOCAL ROLE ${role}`)
             await c.query('UPDATE target SET revision=revision+1')
           }),
-          { code: '42501' },
-        )
+        ).rejects.toMatchObject({ code: '42501' })
         await transaction(db.pool, async (c) => {
           await c.query(`SET LOCAL ROLE ${role}`)
-          assert.equal((await c.query('SELECT count(*) FROM target')).rows[0].count, '2')
+          assert.strictEqual((await c.query('SELECT count(*) FROM target')).rows[0].count, '2')
         })
       } finally {
         await db.pool.query(`DROP OWNED BY ${role}`)
         await db.pool.query(`DROP ROLE ${role}`)
       }
       await db.pool.query("UPDATE schema_migration SET sha256='drift'")
-      await assert.rejects(migrate(db.pool), /migration_drift/)
+      await expect(migrate(db.pool)).rejects.toThrow(/migration_drift/)
     } finally {
       await db.dispose()
     }
@@ -110,12 +105,11 @@ describe('foundation', () => {
         ])
         await c.query('INSERT INTO fixture_attempt VALUES ($1,$2,$3)', [batch, jobA, attempt])
       })
-      await assert.rejects(
+      await expect(
         transaction(db.pool, (c) =>
           c.query('UPDATE fixture_job SET selected_attempt_id=$1 WHERE id=$2', [attempt, jobB]),
         ),
-        { code: '23503' },
-      )
+      ).rejects.toMatchObject({ code: '23503' })
     } finally {
       await db.dispose()
     }
@@ -139,29 +133,28 @@ describe('foundation', () => {
         { id: 'retained' },
         { id: 'retained' },
       ])
-      assert.equal(calls, 1)
+      assert.strictEqual(calls, 1)
       assert.deepEqual((await db.pool.query('SELECT id FROM fixture_business')).rows, [
         { id: 'retained' },
       ])
-      await assert.rejects(apply({ a: '2', b: '2' }), {
+      await expect(apply({ a: '2', b: '2' })).rejects.toMatchObject({
         constructor: CommandPayloadConflict,
         message: 'payload_conflict',
       })
-      await assert.rejects(
+      await expect(
         transaction(db.pool, (c) =>
           idempotent(c, { ...scope, key: 'rollback' }, { a: '3' }, async () => {
             await c.query("INSERT INTO fixture_business VALUES ('must-rollback')")
             throw new Error('controlled_domain_failure')
           }),
         ),
-        /controlled_domain_failure/,
-      )
-      assert.equal(
+      ).rejects.toThrow(/controlled_domain_failure/)
+      assert.strictEqual(
         (await db.pool.query("SELECT count(*) FROM fixture_business WHERE id='must-rollback'"))
           .rows[0].count,
         '0',
       )
-      assert.equal(
+      assert.strictEqual(
         (await db.pool.query("SELECT count(*) FROM idempotency_record WHERE key='rollback'"))
           .rows[0].count,
         '0',
@@ -171,7 +164,7 @@ describe('foundation', () => {
       ).rows[0]
       verifyBytes(retained.semantic_bytes, retained.semantic_digest)
       assert.throws(() => verifyBytes(Buffer.from('corrupt'), retained.semantic_digest), /corrupt/)
-      assert.equal(
+      assert.strictEqual(
         sha256('abc').toString('hex'),
         'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',
       )
@@ -181,7 +174,7 @@ describe('foundation', () => {
         'fixture',
         '9007199254740993',
       ])
-      assert.equal((await db.orm.select().from(streams))[0].head, 9007199254740993n)
+      assert.strictEqual((await db.orm.select().from(streams))[0].head, 9007199254740993n)
       const a = await db.pool.connect(),
         b = await db.pool.connect()
       try {
@@ -189,20 +182,25 @@ describe('foundation', () => {
         await b.query('BEGIN')
         const first = await appendEvent(a, stream, 'capture_changed', { value: 'a' })
         await b.query("SET LOCAL lock_timeout='100ms'")
-        await assert.rejects(appendEvent(b, stream, 'capture_changed', { value: 'b' }), {
+        await expect(
+          appendEvent(b, stream, 'capture_changed', { value: 'b' }),
+        ).rejects.toMatchObject({
           code: '55P03',
         })
         await b.query('ROLLBACK')
         await a.query('COMMIT')
-        assert.equal(first, '9007199254740994')
+        assert.strictEqual(first, '9007199254740994')
         await b.query('BEGIN')
-        assert.equal(
+        assert.strictEqual(
           await appendEvent(b, stream, 'capture_changed', { value: 'b' }),
           '9007199254740995',
         )
         await b.query('ROLLBACK')
-        assert.equal((await db.pool.query('SELECT head FROM ui_stream')).rows[0].head, first)
-        assert.equal((await db.pool.query('SELECT count(*) FROM ui_event')).rows[0].count, '1')
+        assert.strictEqual((await db.pool.query('SELECT head FROM ui_stream')).rows[0].head, first)
+        assert.strictEqual(
+          (await db.pool.query('SELECT count(*) FROM ui_event')).rows[0].count,
+          '1',
+        )
       } finally {
         a.release()
         b.release()
@@ -223,7 +221,7 @@ describe('foundation', () => {
       for (const value of ['0.000001', '9999999999999.999999', '9007199254740.123456'])
         await insert(value)
       for (const value of ['1.0000001', '0', '1e2'])
-        await assert.rejects(insert(value), /invalid_contract/)
+        await expect(insert(value)).rejects.toThrow(/invalid_contract/)
       assert.deepEqual(
         (await db.pool.query('SELECT value FROM fixture_quantity ORDER BY value')).rows.map(
           (row) => row.value,
@@ -237,8 +235,8 @@ describe('foundation', () => {
         ),
       )
       const bytes = Buffer.from(canonical(vector.input))
-      assert.equal(bytes.toString('hex'), vector.utf8_hex)
-      assert.equal(sha256(bytes).toString('hex'), vector.sha256)
+      assert.strictEqual(bytes.toString('hex'), vector.utf8_hex)
+      assert.strictEqual(sha256(bytes).toString('hex'), vector.sha256)
       await db.pool.query('CREATE TABLE fixture_bytes(value bytea NOT NULL, digest bytea NOT NULL)')
       await db.pool.query('INSERT INTO fixture_bytes VALUES ($1,$2)', [bytes, sha256(bytes)])
       const row = (await db.pool.query('SELECT value,digest FROM fixture_bytes')).rows[0]
@@ -253,7 +251,7 @@ describe('foundation', () => {
     const db = await isolatedDatabase()
     try {
       const streamId = randomUUID()
-      await assert.rejects(
+      await expect(
         transaction(db.pool, async (client) => {
           await queryDatabase(client).insert(streams).values({
             id: streamId,
@@ -264,8 +262,7 @@ describe('foundation', () => {
           assert.deepEqual(visible.rows, [{ head: '9007199254740997' }])
           throw new Error('controlled_rollback')
         }),
-        /controlled_rollback/,
-      )
+      ).rejects.toThrow(/controlled_rollback/)
       const rolledBack = await db.pool.query('SELECT head FROM ui_stream WHERE id=$1', [streamId])
       assert.deepEqual(rolledBack.rows, [])
 
@@ -276,7 +273,7 @@ describe('foundation', () => {
           head: 0n,
         })
       })
-      await assert.rejects(
+      await expect(
         transaction(db.pool, (client) =>
           executeDatabaseQuery(
             queryDatabase(client).insert(streams).values({
@@ -286,8 +283,7 @@ describe('foundation', () => {
             }),
           ),
         ),
-        { code: '23505', constraint: 'ui_stream_pkey' },
-      )
+      ).rejects.toMatchObject({ code: '23505', constraint: 'ui_stream_pkey' })
     } finally {
       await db.dispose()
     }
@@ -331,10 +327,10 @@ describe('foundation', () => {
       const retained = await db.pool.query(
         'SELECT semantic_bytes, response_bytes FROM idempotency_record ORDER BY response_bytes',
       )
-      assert.equal(retained.rows.length, 5)
+      assert.strictEqual(retained.rows.length, 5)
       for (const [index, row] of retained.rows.entries()) {
-        assert.equal(row.semantic_bytes.toString('utf8'), '{"label":"µΩ"}')
-        assert.equal(row.response_bytes.toString('utf8'), `{"saved":"${index}"}`)
+        assert.strictEqual(row.semantic_bytes.toString('utf8'), '{"label":"µΩ"}')
+        assert.strictEqual(row.response_bytes.toString('utf8'), `{"saved":"${index}"}`)
       }
     } finally {
       await db.dispose()

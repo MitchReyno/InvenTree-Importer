@@ -1,5 +1,4 @@
-import assert from 'node:assert/strict'
-import { describe, test } from 'vitest'
+import { assert, expect, describe, test } from 'vitest'
 
 import { testCleanup } from './cleanup.ts'
 import { deferred } from './helpers.ts'
@@ -51,7 +50,7 @@ describe('an owned task still running when its test ends is aborted and joined b
 
   test('the task settled before the fixture went', async () => {
     assert.deepEqual(events, ['task settled', 'fixture disposed'])
-    await assert.rejects(task!, /aborted/)
+    await expect(task!).rejects.toThrow(/aborted/)
   })
 })
 
@@ -89,8 +88,8 @@ describe('cleanup registered through testCleanup', () => {
     testCleanup(context).after(() => {
       ran.push('third')
     })
-    assert.equal(finished.length, 1)
-    await assert.rejects(async () => finished[0](), /second failed/)
+    assert.strictEqual(finished.length, 1)
+    await expect(async () => finished[0]()).rejects.toThrow(/second failed/)
     assert.deepEqual(ran, ['first'])
   })
 
@@ -122,7 +121,7 @@ describe('a retried test registers its cleanup again', () => {
     testCleanup(context).after(() => ran.push('first attempt'))
     await finished[0]?.()
     testCleanup(context).after(() => ran.push('second attempt'))
-    assert.equal(finished.length, 2)
+    assert.strictEqual(finished.length, 2)
     await finished[1]?.()
     assert.deepEqual(ran, ['first attempt', 'second attempt'])
   })

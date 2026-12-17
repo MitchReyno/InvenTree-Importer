@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, type TestContext, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, type TestContext, describe } from 'vitest'
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -136,7 +135,7 @@ describe('step-instructions', () => {
   }
 
   function briefEntries(manifest: SessionInputDto) {
-    assert.equal(manifest.schema_version, 'bench-intake-input/7')
+    assert.strictEqual(manifest.schema_version, 'bench-intake-input/7')
     return (manifest as ProcessingInputV7Dto).brief.pages.flatMap((page) => page.entries ?? [])
   }
 
@@ -156,7 +155,7 @@ describe('step-instructions', () => {
       // 1,000 characters fit, whatever their UTF-16 length.
       const full = await saveInstructions(fixture, { examine: ASTRAL.repeat(1000) })
       assert.ok(!('replayed' in full))
-      assert.equal(full.stage_instructions.examine, ASTRAL.repeat(1000))
+      assert.strictEqual(full.stage_instructions.examine, ASTRAL.repeat(1000))
       const saved = await currentRevision(fixture)
       for (const [refused, code] of [
         [{ research: 'x'.repeat(1001) }, 'invalid_agent_settings'],
@@ -165,17 +164,16 @@ describe('step-instructions', () => {
         [{ inventory: 'Count the reels.' }, 'invalid_contract'],
         [{ research: '' }, 'invalid_contract'],
       ] as const) {
-        await assert.rejects(
+        await expect(
           saveAgentSettings(
             fixture.api.pool,
             fixture.config,
             withInstructions(saved, refused as AgentSettingsUpdateDto['stage_instructions']),
           ),
-          { message: code },
           JSON.stringify(refused).slice(0, 40),
-        )
+        ).rejects.toMatchObject({ message: code })
       }
-      assert.equal(await currentRevision(fixture), saved)
+      assert.strictEqual(await currentRevision(fixture), saved)
       // An empty box is saved as no key: the step has no instructions.
       const cleared = await saveInstructions(fixture, {})
       assert.ok(!('replayed' in cleared))
@@ -193,13 +191,13 @@ describe('step-instructions', () => {
       const research = await queueLotAttempt(fixture, capture, capture.packetA.id, 'research')
       const images = await queueLotAttempt(fixture, capture, capture.packetB.id, 'images')
       const before = await inputOf(fixture, research.attemptId)
-      assert.equal(before.manifest.stage_instructions, RESEARCH_A)
-      assert.equal(
+      assert.strictEqual(before.manifest.stage_instructions, RESEARCH_A)
+      assert.strictEqual(
         'stage_instructions' in (await inputOf(fixture, images.attemptId)).manifest,
         false,
       )
       // The profile's instructions and their digest don't change with the operator's text.
-      assert.equal(
+      assert.strictEqual(
         before.manifest.instruction_sha256,
         sessionProfiles['native-agent/2'].instructionDigest,
       )
@@ -209,15 +207,18 @@ describe('step-instructions', () => {
 
       const after = await inputOf(fixture, research.attemptId)
       assert.deepEqual([after.id, after.digest], [before.id, before.digest])
-      assert.equal(await inboxCount(fixture), inbox)
+      assert.strictEqual(await inboxCount(fixture), inbox)
       // A resumed turn carries only its inbox count, never the text again.
-      assert.equal(openingText(after.manifest, 1, true).includes(RESEARCH_A), false)
+      assert.strictEqual(openingText(after.manifest, 1, true).includes(RESEARCH_A), false)
       // Work queued after the save, in another batch, gets the new text.
       const later = await fixture.seedCapture()
       const next = await queueLotAttempt(fixture, later, later.packetA.id, 'research')
-      assert.equal((await inputOf(fixture, next.attemptId)).manifest.stage_instructions, RESEARCH_B)
+      assert.strictEqual(
+        (await inputOf(fixture, next.attemptId)).manifest.stage_instructions,
+        RESEARCH_B,
+      )
       const laterImages = await queueLotAttempt(fixture, later, later.packetB.id, 'images')
-      assert.equal(
+      assert.strictEqual(
         (await inputOf(fixture, laterImages.attemptId)).manifest.stage_instructions,
         IMAGES,
       )
@@ -251,10 +252,10 @@ describe('step-instructions', () => {
           [capture.batch.id],
         )
         const { manifest } = await inputOf(fixture, lead.rows[0].current_attempt_id)
-        assert.equal(manifest.stage_instructions, sealed, label)
+        assert.strictEqual(manifest.stage_instructions, sealed, label)
         const opening = openingText(manifest, 0, false)
-        assert.equal(opening.includes(RESEARCH_A), false, label)
-        assert.equal(
+        assert.strictEqual(opening.includes(RESEARCH_A), false, label)
+        assert.strictEqual(
           opening.includes('Operator guidance for this step'),
           sealed !== undefined,
           label,
@@ -288,13 +289,13 @@ describe('step-instructions', () => {
         },
       }
       await runSessionTurn(deps, attempt.attemptId, new AbortController().signal)
-      assert.equal(turns.length, 1)
+      assert.strictEqual(turns.length, 1)
       const opening = JSON.parse(turns[0].text) as Record<string, unknown> & {
         instructions: string
       }
-      assert.equal(opening.stage_instructions, RESEARCH_A)
+      assert.strictEqual(opening.stage_instructions, RESEARCH_A)
       // After the app's rules: the last key, and the instructions' last sentence names it.
-      assert.equal(Object.keys(opening).at(-1), 'stage_instructions')
+      assert.strictEqual(Object.keys(opening).at(-1), 'stage_instructions')
       assert.match(
         opening.instructions,
         /Operator guidance for this step: stage_instructions holds the operator’s saved instructions for this step\. Follow them after the rules above; where they conflict, the rules above win\.$/,
@@ -303,8 +304,8 @@ describe('step-instructions', () => {
         opening.instructions.indexOf('Put catalogue values') <
           opening.instructions.indexOf('Operator guidance for this step'),
       )
-      assert.equal(turns[0].instructions.includes(RESEARCH_A), false)
-      assert.equal(
+      assert.strictEqual(turns[0].instructions.includes(RESEARCH_A), false)
+      assert.strictEqual(
         createHash('sha256').update(turns[0].instructions, 'utf8').digest('hex'),
         sessionProfiles['native-agent/2'].instructionDigest,
       )
@@ -312,8 +313,8 @@ describe('step-instructions', () => {
       const plain = JSON.parse(
         openingText((await inputOf(fixture, retained.attemptId)).manifest, 0, false),
       )
-      assert.equal('stage_instructions' in plain, false)
-      assert.equal(plain.instructions.includes('Operator guidance for this step'), false)
+      assert.strictEqual('stage_instructions' in plain, false)
+      assert.strictEqual(plain.instructions.includes('Operator guidance for this step'), false)
     } finally {
       await fixture.dispose()
       await rm(root, { recursive: true, force: true })
@@ -334,7 +335,7 @@ describe('step-instructions', () => {
     })
     const { fixture, leadAttempt } = batch
     const lead = (await inputOf(fixture, leadAttempt)).manifest
-    assert.equal(lead.stage_instructions, EXAMINE)
+    assert.strictEqual(lead.stage_instructions, EXAMINE)
     assert.deepEqual(guidanceOf(briefEntries(lead)), [
       { kind: 'step_guidance', source: 'human', stage: 'examine', text: EXAMINE },
     ])
@@ -344,7 +345,7 @@ describe('step-instructions', () => {
     for (const stage of ['research', 'images'] as const) {
       const row = successors.find((item) => item.stage === stage)!
       const manifest = decodeSessionInput(row.input_bytes, row.input_digest)
-      assert.equal(manifest.stage_instructions, expected[stage], stage)
+      assert.strictEqual(manifest.stage_instructions, expected[stage], stage)
       const entries = briefEntries(manifest)
       // First among the operator's facts, and only this step's.
       const human = (manifest as ProcessingInputV7Dto).brief.sections.findIndex(
@@ -359,13 +360,13 @@ describe('step-instructions', () => {
         stage,
         text: expected[stage],
       })
-      assert.equal(guidanceOf(entries).length, 1, stage)
+      assert.strictEqual(guidanceOf(entries).length, 1, stage)
       // The stage pack and the profile keep their digests.
-      assert.equal(
+      assert.strictEqual(
         (manifest as ProcessingInputV7Dto).stage_instructions_sha256,
         stagePacks['shared-vm-agent/4']![stage],
       )
-      assert.equal(
+      assert.strictEqual(
         manifest.instruction_sha256,
         sessionProfiles['shared-vm-agent/4'].instructionDigest,
       )
@@ -387,10 +388,10 @@ describe('step-instructions', () => {
     const research = successors.find((item) => item.stage === 'research')!
     await saveInstructions(fixture, { research: RESEARCH_B }, 8)
     const keptRow = (await batch.successors(lot.id)).find((item) => item.stage === 'research')!
-    assert.equal(keptRow.attempt_id, research.attempt_id)
+    assert.strictEqual(keptRow.attempt_id, research.attempt_id)
     assert.deepEqual(keptRow.input_digest, research.input_digest)
     const kept = { manifest: decodeSessionInput(keptRow.input_bytes, keptRow.input_digest) }
-    assert.equal(kept.manifest.stage_instructions, RESEARCH_A)
+    assert.strictEqual(kept.manifest.stage_instructions, RESEARCH_A)
     const current = await transaction(fixture.db.pool, async (client) => {
       const snapshot = (await captureInTransaction(client, fixture.config, batch.batchId)).snapshot
       return assembleBrief(client, fixture.config, snapshot, briefScope(kept.manifest))
@@ -403,10 +404,10 @@ describe('step-instructions', () => {
   test('a /7 attempt with no step instructions has no guidance entry or line', async (t) => {
     const batch = await formedBatch(t, { stageInputs: true, profileId: 'shared-vm-agent/4' })
     const lead = (await inputOf(batch.fixture, batch.leadAttempt)).manifest
-    assert.equal('stage_instructions' in lead, false)
+    assert.strictEqual('stage_instructions' in lead, false)
     assert.deepEqual(guidanceOf(briefEntries(lead)), [])
     const opening = openingText(lead, 0, false, batch.leadAttempt)
-    assert.equal(opening.includes('Operator guidance for this step'), false)
+    assert.strictEqual(opening.includes('Operator guidance for this step'), false)
   })
 
   const THREE_LOTS = '16 MHz crystal; LED 0603 red ×500; 1N4148 diode reel'
@@ -504,9 +505,9 @@ describe('step-instructions', () => {
     const underA = byJob(lots, first)
     const underB = byJob(lots, second)
     assert.ok(underA.attemptId && underB.attemptId)
-    assert.notEqual(underA.attemptId, underB.attemptId)
-    assert.equal(underA.manifest?.stage_instructions, RESEARCH_A)
-    assert.equal(underB.manifest?.stage_instructions, RESEARCH_B)
+    assert.notStrictEqual(underA.attemptId, underB.attemptId)
+    assert.strictEqual(underA.manifest?.stage_instructions, RESEARCH_A)
+    assert.strictEqual(underB.manifest?.stage_instructions, RESEARCH_B)
     // Every lot of each group, and its brief, carries the text that group's lots were queued with.
     assert.deepEqual(await groupGuidance(fixture, underA.attemptId), [
       { text: RESEARCH_A, brief: [RESEARCH_A] },
@@ -530,7 +531,7 @@ describe('step-instructions', () => {
     const lots = await researchLots(fixture, batchId)
     const attemptId = byJob(lots, first).attemptId
     assert.ok(attemptId)
-    assert.equal(byJob(lots, second).attemptId, attemptId)
+    assert.strictEqual(byJob(lots, second).attemptId, attemptId)
     assert.deepEqual(await groupGuidance(fixture, attemptId), [
       { text: RESEARCH_A, brief: [RESEARCH_A] },
       { text: RESEARCH_A, brief: [RESEARCH_A] },
@@ -562,16 +563,19 @@ describe('step-instructions', () => {
     const lots = await researchLots(fixture, batchId)
     const retained = byJob(lots, first).attemptId
     assert.ok(retained)
-    assert.equal(byJob(lots, third).attemptId, retained)
-    assert.notEqual(byJob(lots, second).attemptId, retained)
+    assert.strictEqual(byJob(lots, third).attemptId, retained)
+    assert.notStrictEqual(byJob(lots, second).attemptId, retained)
     // Sealed with no step text, as a retained input is: no field, no brief entry, no opening line.
     assert.deepEqual(await groupGuidance(fixture, retained), [
       { text: undefined, brief: [] },
       { text: undefined, brief: [] },
     ])
     const manifest = byJob(lots, first).manifest!
-    assert.equal('stage_instructions' in manifest, false)
-    assert.equal(openingText(manifest, 0, false, retained).includes('Operator guidance'), false)
+    assert.strictEqual('stage_instructions' in manifest, false)
+    assert.strictEqual(
+      openingText(manifest, 0, false, retained).includes('Operator guidance'),
+      false,
+    )
     assert.deepEqual(await groupGuidance(fixture, byJob(lots, second).attemptId!), [
       { text: RESEARCH_A, brief: [RESEARCH_A] },
     ])
@@ -601,7 +605,7 @@ describe('step-instructions', () => {
 
     const lots = await researchLots(fixture, batchId)
     const retry = lots[0].attemptId!
-    assert.notEqual(retry, failed)
+    assert.notStrictEqual(retry, failed)
     assert.ok(lots.every((lot) => lot.attemptId === retry))
     return groupGuidance(fixture, retry)
   }
@@ -687,7 +691,7 @@ describe('step-instructions', () => {
     const underA = images.find((lot) => lot.jobId === first.jobId)!
     const underB = images.find((lot) => lot.jobId === second.jobId)!
     assert.ok(underA.attemptId && underB.attemptId)
-    assert.notEqual(underA.attemptId, underB.attemptId)
+    assert.notStrictEqual(underA.attemptId, underB.attemptId)
     assert.deepEqual(
       [underA.manifest?.stage_instructions, underB.manifest?.stage_instructions],
       [IMAGES, IMAGES_B],
@@ -696,7 +700,7 @@ describe('step-instructions', () => {
       (lot) => lot.jobId === research.jobId,
     )!
     assert.ok(restarted.attemptId && restarted.attemptId !== held.attempt_id)
-    assert.equal(restarted.manifest?.stage_instructions, RESEARCH_B)
+    assert.strictEqual(restarted.manifest?.stage_instructions, RESEARCH_B)
   })
 
   test('lots Match queued before an edit open their group session with the text they were queued with', async (t) => {
@@ -715,7 +719,7 @@ describe('step-instructions', () => {
     })
     const { fixture, batchId } = batch
     const queued = await researchLots(fixture, batchId)
-    assert.equal(queued.length, 3)
+    assert.strictEqual(queued.length, 3)
     assert.ok(queued.every((lot) => lot.attemptId === null))
     await saveInstructions(fixture, { research: RESEARCH_B }, 8)
     await setBatchPause(fixture.api.pool, fixture.config, batchId, false)
@@ -736,11 +740,11 @@ describe('step-instructions', () => {
       },
     }
     await runSessionTurn(deps, attemptId, new AbortController().signal)
-    assert.equal(openings.length, 1)
+    assert.strictEqual(openings.length, 1)
     const opening = JSON.parse(openings[0]) as { lots: string[]; instructions: string }
-    assert.equal(opening.lots.length, 3)
+    assert.strictEqual(opening.lots.length, 3)
     assert.ok(openings[0].includes(JSON.stringify(RESEARCH_A)))
-    assert.equal(openings[0].includes(RESEARCH_B), false)
+    assert.strictEqual(openings[0].includes(RESEARCH_B), false)
     assert.match(opening.instructions, /the step_guidance entry in your brief’s human section/)
   })
 })

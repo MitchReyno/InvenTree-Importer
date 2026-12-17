@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { test, describe } from 'vitest'
+import { assert, expect, test, describe } from 'vitest'
 import { PassThrough } from 'node:stream'
 import { restrictedResearchRunner } from '#/research/adapter.ts'
 import { executeProcessingCommand } from '#/processing/delivery.service.ts'
@@ -50,7 +49,7 @@ describe('research', () => {
       subject_ids: [capture[subject].id],
       stages: ['reading'],
     })
-    assert.equal(started.status, 202)
+    assert.strictEqual(started.status, 202)
     const command = await claimAttempt(fixture, started.value.attempt_ids[0])
     assert.ok(command)
 
@@ -95,7 +94,7 @@ describe('research', () => {
 
   async function snapshot(fixture: Fixture, batchId: string): Promise<ProcessingSnapshotDto> {
     const response = await fixture.http(`/batches/${batchId}/processing`)
-    assert.equal(response.status, 200)
+    assert.strictEqual(response.status, 200)
     return response.value
   }
 
@@ -135,7 +134,7 @@ describe('research', () => {
           ],
         },
       })
-      assert.equal(
+      assert.strictEqual(
         await acceptEnvelope(fixture.runner.pool, fixture.config, command.channelToken, proposal),
         'accepted',
       )
@@ -147,7 +146,7 @@ describe('research', () => {
         envelope(command, '2', { kind: 'terminal', payload: { state: 'ready' } }),
       )
       const before = await snapshot(fixture, capture.batch.id)
-      assert.equal(before.jobs[0].state, 'ready')
+      assert.strictEqual(before.jobs[0].state, 'ready')
       const publicBytes = canonical(before)
       assert.ok(publicBytes.includes(result.receipt.id))
       for (const privateValue of [
@@ -156,7 +155,7 @@ describe('research', () => {
         'descriptor_bytes',
         command.channelToken,
       ]) {
-        assert.equal(publicBytes.includes(privateValue), false)
+        assert.strictEqual(publicBytes.includes(privateValue), false)
       }
       await fixture.stop()
       await fixture.start()
@@ -184,46 +183,39 @@ describe('research', () => {
       }
       const receipt = await receipts.publish(requestId, request, source)
       assert.deepEqual(await receipts.publish(requestId, request, source), receipt)
-      await assert.rejects(
-        () => receipts.publish(requestId, request, { ...source, bytes: Buffer.from('changed') }),
-        /research_protocol_invalid/,
-      )
+      await expect(() =>
+        receipts.publish(requestId, request, { ...source, bytes: Buffer.from('changed') }),
+      ).rejects.toThrow(/research_protocol_invalid/)
       const foreign = researchReceiptStore(fixture.runner.pool, {
         ...access.scope,
         attemptId: randomUUID(),
       })
-      await assert.rejects(() => foreign.read(receipt.id), /research_receipt_missing/)
+      await expect(() => foreign.read(receipt.id)).rejects.toThrow(/research_receipt_missing/)
       for (const connection of [fixture.api, fixture.runner]) {
-        await assert.rejects(
-          () =>
-            connection.pool.query('UPDATE research_receipt SET body_bytes=$1 WHERE id=$2', [
-              source.bytes,
-              receipt.id,
-            ]),
+        await expect(() =>
+          connection.pool.query('UPDATE research_receipt SET body_bytes=$1 WHERE id=$2', [
+            source.bytes,
+            receipt.id,
+          ]),
+        ).rejects.toThrow(/permission denied/)
+        await expect(() => connection.pool.query('DELETE FROM research_receipt')).rejects.toThrow(
           /permission denied/,
         )
-        await assert.rejects(
-          () => connection.pool.query('DELETE FROM research_receipt'),
-          /permission denied/,
-        )
-        await assert.rejects(
-          () => connection.pool.query('TRUNCATE research_receipt'),
+        await expect(() => connection.pool.query('TRUNCATE research_receipt')).rejects.toThrow(
           /permission denied/,
         )
       }
-      await assert.rejects(
-        () => fixture.api.pool.query('INSERT INTO research_receipt(id) VALUES($1)', [randomUUID()]),
-        /permission denied/,
-      )
+      await expect(() =>
+        fixture.api.pool.query('INSERT INTO research_receipt(id) VALUES($1)', [randomUUID()]),
+      ).rejects.toThrow(/permission denied/)
       Object.assign(fixture.config, { profileId: 'synthetic-research/2' })
-      await assert.rejects(
-        () => claimAttempt(fixture, command.payload.attempt_id),
+      await expect(() => claimAttempt(fixture, command.payload.attempt_id)).rejects.toThrow(
         /worker_version_conflict/,
       )
       Object.assign(fixture.config, { profileId: 'restricted-research-stub/1' })
       const saved = await receipts.read(receipt.id)
       assert.ok(saved.bytes.equals(source.bytes))
-      assert.equal(
+      assert.strictEqual(
         (await fixture.db.pool.query('SELECT count(*) FROM research_receipt')).rows[0].count,
         '1',
       )
@@ -239,15 +231,14 @@ describe('research', () => {
       assert.deepEqual((command.manifest as ProcessingInputV3Dto).source_urls, [approvedSource])
       const access = await researchAttemptAccess(fixture.runner.pool, fixture.config, command)
       fixture.config.approvedSourceUrls = []
-      await assert.rejects(
-        () => access.ensureCurrent(new AbortController().signal),
+      await expect(() => access.ensureCurrent(new AbortController().signal)).rejects.toThrow(
         /research_attempt_unavailable/,
       )
       const activity = await fixture.http('/processing-activity')
-      assert.equal(activity.value.lane_occupied, true)
-      assert.equal(activity.value.jobs[0].input_current, false)
-      assert.equal((await snapshot(fixture, capture.batch.id)).jobs[0].state, 'superseded')
-      assert.equal(
+      assert.strictEqual(activity.value.lane_occupied, true)
+      assert.strictEqual(activity.value.jobs[0].input_current, false)
+      assert.strictEqual((await snapshot(fixture, capture.batch.id)).jobs[0].state, 'superseded')
+      assert.strictEqual(
         await acceptEnvelope(
           fixture.runner.pool,
           fixture.config,
@@ -256,7 +247,7 @@ describe('research', () => {
         ),
         'stale',
       )
-      assert.equal((await fixture.http('/processing-activity')).value.lane_occupied, false)
+      assert.strictEqual((await fixture.http('/processing-activity')).value.lane_occupied, false)
     } finally {
       await fixture.dispose()
     }
@@ -278,13 +269,13 @@ describe('research', () => {
           receipts.publish(randomUUID(), { model: 'part', pk: '7' }, source),
         ),
       )
-      assert.equal(results.filter((result) => result.status === 'fulfilled').length, 16)
+      assert.strictEqual(results.filter((result) => result.status === 'fulfilled').length, 16)
       const refused = results.filter((result) => result.status === 'rejected')
-      assert.equal(refused.length, 2)
+      assert.strictEqual(refused.length, 2)
       for (const result of refused) {
         assert.ok(result.status === 'rejected' && /research_capacity/.test(String(result.reason)))
       }
-      assert.equal(
+      assert.strictEqual(
         (await fixture.db.pool.query('SELECT count(*) FROM research_receipt')).rows[0].count,
         '16',
       )
@@ -309,16 +300,14 @@ describe('research', () => {
       for (let index = 0; index < 4; index += 1) {
         published.push(await receipts.publish(randomUUID(), { url: approvedSource }, source))
       }
-      await assert.rejects(
-        () =>
-          receipts.publish(
-            randomUUID(),
-            { url: approvedSource },
-            { ...source, bytes: Buffer.from('x') },
-          ),
-        /research_capacity/,
-      )
-      assert.equal(
+      await expect(() =>
+        receipts.publish(
+          randomUUID(),
+          { url: approvedSource },
+          { ...source, bytes: Buffer.from('x') },
+        ),
+      ).rejects.toThrow(/research_capacity/)
+      assert.strictEqual(
         (await fixture.db.pool.query('SELECT sum(byte_size)::text AS size FROM research_receipt'))
           .rows[0].size,
         String(4 * 1024 * 1024),
@@ -330,7 +319,7 @@ describe('research', () => {
         published[0].id,
       ])
       await fixture.db.pool.query('ALTER TABLE research_receipt ENABLE TRIGGER USER')
-      await assert.rejects(() => receipts.read(published[0].id), /research_receipt_corrupt/)
+      await expect(() => receipts.read(published[0].id)).rejects.toThrow(/research_receipt_corrupt/)
       const retained = await fixture.db.pool.query(
         'SELECT body_bytes FROM research_receipt WHERE id=$1',
         [published[0].id],
@@ -351,7 +340,7 @@ describe('research', () => {
         subject_ids: [capture.packetB.id],
         stages: ['reading', 'research'],
       })
-      assert.equal(started.status, 202)
+      assert.strictEqual(started.status, 202)
       const [readingId, researchId] = started.value.attempt_ids
       const reading = await claimAttempt(fixture, readingId)
       assert.ok(reading)
@@ -390,15 +379,18 @@ describe('research', () => {
       const answerKey = randomUUID()
       const path = `/batches/${capture.batch.id}/questions/${question.id}/answers`
       const answered = await fixture.http(path, answer, answerKey)
-      assert.equal(answered.status, 200)
+      assert.strictEqual(answered.status, 200)
       const continued = await snapshot(fixture, capture.batch.id)
-      assert.equal(continued.jobs.find((job) => job.stage === 'reading')!.attempt_id, readingId)
+      assert.strictEqual(
+        continued.jobs.find((job) => job.stage === 'reading')!.attempt_id,
+        readingId,
+      )
       const fresh = await claimAttempt(
         fixture,
         continued.jobs.find((job) => job.stage === 'research')!.attempt_id!,
       )
       assert.ok(fresh)
-      assert.equal(fresh.manifest.schema_version, 'bench-intake-input/3')
+      assert.strictEqual(fresh.manifest.schema_version, 'bench-intake-input/3')
       assert.deepEqual(fresh.manifest.dependencies, [readingId])
       assert.ok('quantity' in fresh.manifest.subject)
       assert.deepEqual(fresh.manifest.subject.quantity, { mode: 'set', value: '77.000001' })
@@ -408,7 +400,7 @@ describe('research', () => {
         expected_revision: currentCapture.value.revision,
         change: { kind: 'lot', id: capture.packetB.id, quantity: { mode: 'set', value: '80' } },
       })
-      assert.equal(edited.status, 200)
+      assert.strictEqual(edited.status, 200)
 
       assert.deepEqual((await fixture.http(path, answer, answerKey)).value, answered.value)
       const saved = await fixture.http(`/batches/${capture.batch.id}`)
@@ -431,7 +423,7 @@ describe('research', () => {
         subject_ids: [capture.packetA.id],
         stages: ['reading'],
       })
-      assert.equal(started.status, 202)
+      assert.strictEqual(started.status, 202)
       const retained = await fixture.db.pool.query(
         `SELECT workflow_id,payload_bytes FROM command JOIN processing_attempt attempt ON attempt.command_id=command.id WHERE attempt.id=$1`,
         [started.value.attempt_ids[0]],
@@ -518,11 +510,11 @@ describe('research', () => {
         runner,
       )
       assert.deepEqual(outcome, { state: 'ready' })
-      assert.equal(reaped, true)
-      assert.equal((await fixture.http('/processing-activity')).value.lane_occupied, false)
+      assert.strictEqual(reaped, true)
+      assert.strictEqual((await fixture.http('/processing-activity')).value.lane_occupied, false)
       const result = await snapshot(fixture, capture.batch.id)
-      assert.equal(result.jobs[0].proposals.length, 1)
-      assert.equal(result.jobs[0].state, 'ready')
+      assert.strictEqual(result.jobs[0].proposals.length, 1)
+      assert.strictEqual(result.jobs[0].state, 'ready')
     } finally {
       await fixture.dispose()
     }
@@ -539,7 +531,7 @@ describe('research', () => {
         stages: ['reading'],
       }
       const started = await fixture.http(`/batches/${capture.batch.id}/processing`, request)
-      assert.equal(started.status, 202)
+      assert.strictEqual(started.status, 202)
       const oldAttempt = started.value.attempt_ids[0] as string
       const retained = await fixture.db.pool.query(
         `SELECT command.workflow_id,command.payload_bytes FROM command
@@ -547,33 +539,31 @@ describe('research', () => {
         [oldAttempt],
       )
       let oldInput: ResearchInput | undefined
-      await assert.rejects(
-        () =>
-          executeProcessingCommand(
-            fixture.runner.pool,
-            fixture.config,
-            retained.rows[0].workflow_id,
-            strictJson(retained.rows[0].payload_bytes.toString('utf8')),
-            {
-              profileId: 'restricted-research-stub/1',
-              qualification: 'fixture_only',
-              async run(input) {
-                oldInput = input
-                // Simulated trusted-host uncertainty, not an actual operating-system reap failure.
-                throw new ResearchReapPendingError()
-              },
+      await expect(() =>
+        executeProcessingCommand(
+          fixture.runner.pool,
+          fixture.config,
+          retained.rows[0].workflow_id,
+          strictJson(retained.rows[0].payload_bytes.toString('utf8')),
+          {
+            profileId: 'restricted-research-stub/1',
+            qualification: 'fixture_only',
+            async run(input) {
+              oldInput = input
+              // Simulated trusted-host uncertainty, not an actual operating-system reap failure.
+              throw new ResearchReapPendingError()
             },
-          ),
-        /research_reap_unconfirmed/,
-      )
+          },
+        ),
+      ).rejects.toThrow(/research_reap_unconfirmed/)
       assert.ok(oldInput)
       const held = await fixture.db.pool.query(
         'SELECT attempt_id FROM processing_lane WHERE actor_id=$1',
         [fixture.identity.actor],
       )
       assert.deepEqual(held.rows, [{ attempt_id: oldAttempt }])
-      assert.equal((await snapshot(fixture, capture.batch.id)).jobs[0].state, 'running')
-      assert.equal((await fixture.http('/processing-activity')).value.lane_occupied, true)
+      assert.strictEqual((await snapshot(fixture, capture.batch.id)).jobs[0].state, 'running')
+      assert.strictEqual((await fixture.http('/processing-activity')).value.lane_occupied, true)
 
       const running = (await snapshot(fixture, capture.batch.id)).jobs[0]
       const cancelled = await fixture.http(
@@ -583,18 +573,18 @@ describe('research', () => {
           attempt_id: oldAttempt,
         },
       )
-      assert.equal(cancelled.status, 200)
+      assert.strictEqual(cancelled.status, 200)
       const replacement = await fixture.http(`/batches/${capture.batch.id}/processing`, request)
-      assert.equal(replacement.status, 202)
+      assert.strictEqual(replacement.status, 202)
       const freshAttempt = replacement.value.attempt_ids[0] as string
-      assert.notEqual(freshAttempt, oldAttempt)
-      assert.equal(await claimAttempt(fixture, freshAttempt), null)
+      assert.notStrictEqual(freshAttempt, oldAttempt)
+      assert.strictEqual(await claimAttempt(fixture, freshAttempt), null)
       const stillHeld = await fixture.db.pool.query(
         'SELECT attempt_id FROM processing_lane WHERE actor_id=$1',
         [fixture.identity.actor],
       )
       assert.deepEqual(stillHeld.rows, [{ attempt_id: oldAttempt }])
-      assert.equal((await snapshot(fixture, capture.batch.id)).jobs[0].state, 'queued')
+      assert.strictEqual((await snapshot(fixture, capture.batch.id)).jobs[0].state, 'queued')
 
       // The fixture now supplies the explicit known-reaped point. Delivery did not infer it.
       await interruptProcessing(fixture.runner.pool, fixture.config, oldAttempt)
@@ -604,7 +594,7 @@ describe('research', () => {
         ...oldInput,
         channelToken: channelToken(fixture.config, oldAttempt),
       }
-      assert.equal(
+      assert.strictEqual(
         await acceptEnvelope(
           fixture.runner.pool,
           fixture.config,
@@ -619,16 +609,16 @@ describe('research', () => {
       )
       assert.deepEqual(currentLane.rows, [{ attempt_id: freshAttempt }])
       const currentJob = (await snapshot(fixture, capture.batch.id)).jobs[0]
-      assert.equal(currentJob.attempt_id, freshAttempt)
-      assert.equal(currentJob.state, 'running')
+      assert.strictEqual(currentJob.attempt_id, freshAttempt)
+      assert.strictEqual(currentJob.state, 'running')
       await acceptEnvelope(
         fixture.runner.pool,
         fixture.config,
         fresh.channelToken,
         envelope(fresh, '1', { kind: 'terminal', payload: { state: 'ready' } }),
       )
-      assert.equal((await fixture.http('/processing-activity')).value.lane_occupied, false)
-      assert.equal((await snapshot(fixture, capture.batch.id)).jobs[0].state, 'ready')
+      assert.strictEqual((await fixture.http('/processing-activity')).value.lane_occupied, false)
+      assert.strictEqual((await snapshot(fixture, capture.batch.id)).jobs[0].state, 'ready')
     } finally {
       await fixture.dispose()
     }

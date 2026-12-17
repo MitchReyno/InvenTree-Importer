@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 // Photo removals and note changes, and the identities they make stale.
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import {
   formedBatch,
@@ -51,7 +50,7 @@ describe('stage-outputs-stale-photos', () => {
       },
     }
     const published = await result(session.propose(lead, identity))
-    assert.equal(published.ok, true, JSON.stringify(published))
+    assert.strictEqual(published.ok, true, JSON.stringify(published))
     await grantMedia(fixture.db.pool, fixture.api.name, 'api')
     const media = await fixture.db.pool.query<{ revision: string; evidence_id: string }>(
       `SELECT b.revision::text, v.evidence_id FROM media_batch b
@@ -68,9 +67,9 @@ describe('stage-outputs-stale-photos', () => {
       'SELECT reason FROM processing_proposal_stale WHERE proposal_id=$1',
       [published.id],
     )
-    assert.equal(stale.rows[0]?.reason, 'evidence_removed')
+    assert.strictEqual(stale.rows[0]?.reason, 'evidence_removed')
     const again = await result(session.propose(await running(fixture, leadAttempt), identity))
-    assert.equal(again.ok, false)
+    assert.strictEqual(again.ok, false)
   })
 
   test('removing a photo of a member no identity cites still stales the identity of its lot', async (t) => {
@@ -82,7 +81,10 @@ describe('stage-outputs-stale-photos', () => {
       quietMs: 0,
     })
     await transaction(fixture.runner.pool, (client) => queueSessionResume(client, leadJob))
-    assert.equal(await runSessionTurn(deps, leadAttempt, new AbortController().signal), 'finished')
+    assert.strictEqual(
+      await runSessionTurn(deps, leadAttempt, new AbortController().signal),
+      'finished',
+    )
     const led = await batch.lot('led 0603 red')
     const [first, second] = led.evidence_observation_ids!
     const session = tools(batch)
@@ -108,7 +110,7 @@ describe('stage-outputs-stale-photos', () => {
         },
       }),
     )
-    assert.equal(identity.ok, true, JSON.stringify(identity))
+    assert.strictEqual(identity.ok, true, JSON.stringify(identity))
     await settleClear(fixture)
     const research = await stageJob(batch, 'led 0603 red', 'research')
     assert.deepEqual((await inputOf(fixture, research.attemptId)).manifest.pinned_proposal_ids, [
@@ -131,12 +133,12 @@ describe('stage-outputs-stale-photos', () => {
       'SELECT reason FROM processing_proposal_stale WHERE proposal_id=$1',
       [identity.id],
     )
-    assert.equal(stale.rows[0]?.reason, 'evidence_removed')
+    assert.strictEqual(stale.rows[0]?.reason, 'evidence_removed')
     const facts = await transaction(fixture.runner.pool, (client) =>
       proposalCurrentnessFacts(client, batchId, [String(identity.id)]),
     )
-    assert.equal(facts.get(String(identity.id))?.stale, 'evidence_removed')
-    assert.equal(
+    assert.strictEqual(facts.get(String(identity.id))?.stale, 'evidence_removed')
+    assert.strictEqual(
       await runSessionTurn(deps, research.attemptId, new AbortController().signal),
       'cancelled',
     )
@@ -151,7 +153,10 @@ describe('stage-outputs-stale-photos', () => {
       quietMs: 0,
     })
     await transaction(fixture.runner.pool, (client) => queueSessionResume(client, leadJob))
-    assert.equal(await runSessionTurn(deps, leadAttempt, new AbortController().signal), 'finished')
+    assert.strictEqual(
+      await runSessionTurn(deps, leadAttempt, new AbortController().signal),
+      'finished',
+    )
     const led = await batch.lot('led 0603 red')
     const crystal = await batch.lot('16 mhz crystal')
     const second = led.evidence_observation_ids![1]
@@ -181,7 +186,7 @@ describe('stage-outputs-stale-photos', () => {
         },
       }),
     )
-    assert.equal(beside.ok, true, JSON.stringify(beside))
+    assert.strictEqual(beside.ok, true, JSON.stringify(beside))
     const research = await stageJob(batch, '16 mhz crystal', 'research')
     const reelVersion = (await snapshotOf(fixture, batchId)).evidence_observations!.find(
       (item) => item.id === second,
@@ -199,8 +204,8 @@ describe('stage-outputs-stale-photos', () => {
     const facts = await transaction(fixture.runner.pool, (client) =>
       proposalCurrentnessFacts(client, batchId, [String(beside.id)]),
     )
-    assert.notEqual(facts.get(String(beside.id))?.stale, null)
-    assert.equal(
+    assert.notStrictEqual(facts.get(String(beside.id))?.stale, null)
+    assert.strictEqual(
       await runSessionTurn(deps, research.attemptId, new AbortController().signal),
       'cancelled',
     )
@@ -233,9 +238,9 @@ describe('stage-outputs-stale-photos', () => {
     const facts = await transaction(fixture.runner.pool, (client) =>
       proposalCurrentnessFacts(client, batchId, [resistorIdentity, crystalIdentity]),
     )
-    assert.notEqual(facts.get(resistorIdentity)?.stale, null)
-    assert.equal(facts.get(crystalIdentity)?.stale, null)
-    assert.equal(
+    assert.notStrictEqual(facts.get(resistorIdentity)?.stale, null)
+    assert.strictEqual(facts.get(crystalIdentity)?.stale, null)
+    assert.strictEqual(
       await runSessionTurn(batch.deps, resistor.attemptId, new AbortController().signal),
       'cancelled',
     )
@@ -262,7 +267,7 @@ describe('stage-outputs-stale-photos', () => {
      WHERE p.id=$1 AND src->>'kind'='note'`,
       [identityId],
     )
-    assert.equal(evidence.rowCount, 1)
+    assert.strictEqual(evidence.rowCount, 1)
     return {
       batch,
       identityId,
@@ -347,7 +352,7 @@ describe('stage-outputs-stale-photos', () => {
         },
       }),
     )
-    assert.equal(published.ok, true, JSON.stringify(published))
+    assert.strictEqual(published.ok, true, JSON.stringify(published))
     const research = await stageJob(batch, '16 mhz crystal', 'research')
     return {
       batch,
@@ -405,7 +410,7 @@ describe('stage-outputs-stale-photos', () => {
         },
       }),
     )
-    assert.equal(published.ok, true, JSON.stringify(published))
+    assert.strictEqual(published.ok, true, JSON.stringify(published))
     const research = await stageJob(batch, '16 mhz crystal', 'research')
     return {
       batch,

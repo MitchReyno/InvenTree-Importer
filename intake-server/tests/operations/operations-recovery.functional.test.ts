@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import { once } from 'node:events'
 import { readFile, writeFile, mkdtemp, realpath, rm } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
@@ -48,7 +47,7 @@ describe('operations-recovery', () => {
           expected_batch_revision: capture.batch.revision,
           selected_lot_ids: [capture.a.id],
         }
-        assert.equal(
+        assert.strictEqual(
           (await fixture.http(`/batches/${capture.batch.id}/reviews`, selected)).status,
           200,
         )
@@ -61,7 +60,7 @@ describe('operations-recovery', () => {
           selected_lot_ids: preview.selected_lot_ids,
           expected_target_revision: preview.target_revision,
         })
-        assert.equal(accepted.status, 200)
+        assert.strictEqual(accepted.status, 200)
         const runId = accepted.value.run_id as string
         await fixture.stopRunner()
         await setActivation(fixture.gateRoot, false)
@@ -95,7 +94,7 @@ describe('operations-recovery', () => {
         await setActivation(fixture.gateRoot, true)
         await fixture.startRunner()
         const original = (await fixture.http(`/runs/${runId}`)).value as ManualRunDto
-        assert.equal(
+        assert.strictEqual(
           (await fixture.http(`/runs/${runId}/start`, { expected_run_revision: original.revision }))
             .status,
           200,
@@ -113,7 +112,7 @@ describe('operations-recovery', () => {
               (frame) => frame.type === 'changed' && frame.sequence === completed.cursor.sequence,
             ),
         )
-        assert.equal(completed.confirmed_stock_ids.length, 1)
+        assert.strictEqual(completed.confirmed_stock_ids.length, 1)
         await fixture.stopRunner()
         await fixture.stopWeb()
         await setActivation(fixture.gateRoot, false)
@@ -127,8 +126,8 @@ describe('operations-recovery', () => {
           },
           ownedPgTools,
         )
-        assert.equal(result.status, 'restored-quarantined')
-        assert.equal(
+        assert.strictEqual(result.status, 'restored-quarantined')
+        assert.strictEqual(
           (
             await restored.pool.query(
               "SELECT count(*) FROM information_schema.tables WHERE table_schema='dbos'",
@@ -136,30 +135,28 @@ describe('operations-recovery', () => {
           ).rows[0].count === '0',
           false,
         )
-        await assert.rejects(
+        await expect(
           startApply({
             databaseUrl: restored.url,
             gateRoot: fixture.gateRoot,
             runId,
             profile: fixture.runnerConfig.profile,
           }),
-          /apply_disabled/,
-        )
+        ).rejects.toThrow(/apply_disabled/)
         // Even an explicit fixture-only reactivation cannot erase independent post-backup witnesses.
         await setActivation(fixture.gateRoot, true)
         const authority = await loadRun(restored.pool, runId)
-        await assert.rejects(
+        await expect(
           new ExternalGate(fixture.gateRoot).check(restored.pool, authority.plan),
-          /restore_history_missing/,
-        )
+        ).rejects.toThrow(/restore_history_missing/)
         const attempted = await startApply({
           databaseUrl: restored.url,
           gateRoot: fixture.gateRoot,
           runId,
           profile: fixture.runnerConfig.profile,
         })
-        await assert.rejects(attempted.completed, /apply_interrupted_inspect_original_run/)
-        assert.equal(
+        await expect(attempted.completed).rejects.toThrow(/apply_interrupted_inspect_original_run/)
+        assert.strictEqual(
           (await fixture.fake.records()).filter(
             (row) => row.method === 'POST' && row.path === '/api/stock/',
           ).length,
@@ -189,18 +186,18 @@ describe('operations-recovery', () => {
         const closed = once(socket, 'close', { signal: AbortSignal.timeout(5000) })
         await fixture.stopWeb()
         await closed
-        assert.equal(fixture.webChild?.exitCode, 0)
+        assert.strictEqual(fixture.webChild?.exitCode, 0)
         await fixture.db.pool.query(
           'UPDATE schema_migration SET sha256=$1 WHERE name=(SELECT min(name) FROM schema_migration)',
           ['0'.repeat(64)],
         )
-        await assert.rejects(fixture.startWeb(), /manual_web_failed/)
+        await expect(fixture.startWeb()).rejects.toThrow(/manual_web_failed/)
         const errors = fixture.webDiagnostic
         assert.ok(errors.includes('web_startup_refused'))
-        assert.equal(errors.includes(fixture.config.apiKey), false)
+        assert.strictEqual(errors.includes(fixture.config.apiKey), false)
         // TODO(#741): the web child gets fixture.api.url; check that URL and its password.
-        assert.equal(errors.includes(fixture.db.url), false)
-        assert.equal(
+        assert.strictEqual(errors.includes(fixture.db.url), false)
+        assert.strictEqual(
           (await fixture.fake.records()).filter((row) => row.method === 'POST').length,
           0,
         )
@@ -233,7 +230,7 @@ describe('operations-recovery', () => {
           },
           body: JSON.stringify({ token }),
         })
-        assert.equal(saved.status, 200, await saved.text())
+        assert.strictEqual(saved.status, 200, await saved.text())
         // Restarted, so the token in use is the one loaded from the secrets directory.
         await fixture.stopWeb()
         await fixture.startWeb({ INTAKE_SECRETS_DIR: join(parent, 'secrets') })
@@ -256,7 +253,7 @@ describe('operations-recovery', () => {
           expected_revision: batch.revision,
           change: { kind: 'add_part', label: 'Collides' },
         })
-        assert.equal(failed.status, 500)
+        assert.strictEqual(failed.status, 500)
 
         // A target read that fails in transport: InvenTree has gone away.
         await fixture.fake.close()
@@ -264,7 +261,7 @@ describe('operations-recovery', () => {
           model: 'part',
           pk: '29',
         })
-        assert.equal(observed.status, 503)
+        assert.strictEqual(observed.status, 503)
         await fixture.stopWeb()
 
         const stderr = fixture.webStderr
@@ -276,8 +273,8 @@ describe('operations-recovery', () => {
         assert.ok(events.includes('inventory_read_failed'), stderr)
         const password = new URL(fixture.api.url).password
         for (const secret of [token, 'owned-fake-token', fixture.api.url, password]) {
-          assert.equal(stderr.includes(secret), false, 'a secret reached stderr')
-          assert.equal(stderr.includes(JSON.stringify(secret).slice(1, -1)), false)
+          assert.strictEqual(stderr.includes(secret), false, 'a secret reached stderr')
+          assert.strictEqual(stderr.includes(JSON.stringify(secret).slice(1, -1)), false)
         }
       } finally {
         await fixture.dispose()

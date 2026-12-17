@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { test, type TestContext, describe } from 'vitest'
+import { assert, test, type TestContext, describe } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
 import type {
   BatchMatchDto,
@@ -63,7 +62,7 @@ describe('records-proposed', () => {
 
   async function matchOf(fixture: Fixture, batchId: string) {
     const read = await fixture.http(`/batches/${batchId}/match`)
-    assert.equal(read.status, 200, JSON.stringify(read.value))
+    assert.strictEqual(read.status, 200, JSON.stringify(read.value))
     return read.value as BatchMatchDto
   }
 
@@ -90,7 +89,7 @@ describe('records-proposed', () => {
       expected_revision: before.revision,
       change,
     })
-    assert.equal(saved.status, 200, JSON.stringify(saved.value))
+    assert.strictEqual(saved.status, 200, JSON.stringify(saved.value))
   }
 
   /** The Capture binding Match recorded for a lot, and whether Capture's now differs from it. */
@@ -169,7 +168,7 @@ describe('records-proposed', () => {
       http: manual.http,
       async seedCapture() {
         const created = await manual.http('/batches', { title: 'Reels', note: 'Two reels.' })
-        assert.equal(created.status, 201, JSON.stringify(created.value))
+        assert.strictEqual(created.status, 201, JSON.stringify(created.value))
         return { batch: created.value as CaptureSnapshotDto }
       },
       dispose: () => manual.dispose(),
@@ -191,7 +190,7 @@ describe('records-proposed', () => {
       model: 'location',
       pk: '44',
     })
-    assert.equal(located.status, 201, JSON.stringify(located.value))
+    assert.strictEqual(located.status, 201, JSON.stringify(located.value))
     const observed = located.value as CaptureObservationDto
     await edit(fixture, batchId, {
       kind: 'lot',
@@ -218,9 +217,9 @@ describe('records-proposed', () => {
       selected_lot_ids: lotIds,
     }
     const reviewed = await fixture.http(`/batches/${batchId}/reviews`, scope)
-    assert.equal(reviewed.status, 200, JSON.stringify(reviewed.value))
+    assert.strictEqual(reviewed.status, 200, JSON.stringify(reviewed.value))
     const prepared = await fixture.http(`/batches/${batchId}/preparations`, scope)
-    assert.equal(prepared.status, 200, JSON.stringify(prepared.value))
+    assert.strictEqual(prepared.status, 200, JSON.stringify(prepared.value))
     return prepared.value as
       | { status: 'prepared'; preparation: ManualPreviewDto }
       | { status: 'blocked'; issues: { code: string; lot_id: string | null }[] }
@@ -228,7 +227,7 @@ describe('records-proposed', () => {
 
   async function preparedLots(fixture: Fixture, batchId: string, lotIds: string[]) {
     const result = await prepareLots(fixture, batchId, lotIds)
-    assert.equal(result.status, 'prepared', JSON.stringify(result))
+    assert.strictEqual(result.status, 'prepared', JSON.stringify(result))
     return (result as { preparation: ManualPreviewDto }).preparation
   }
 
@@ -289,7 +288,7 @@ describe('records-proposed', () => {
         steps: [{ step_id: 'decision', value: { kind: 'choice', option_id: 'add_stock_1' } }],
       },
     )
-    assert.equal(answered.status, 200, JSON.stringify(answered.value))
+    assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
     await readyToPrepare(fixture, manual, batchId, reel.id)
     const preview = await preparedLots(fixture, batchId, [reel.id])
     assert.deepEqual(
@@ -310,25 +309,25 @@ describe('records-proposed', () => {
     })
     // Match's pins still read as the lot's: only the identity's evidence moved.
     const after = (await matchOf(fixture, batchId)).lots.find((lot) => lot.lot_id === reel.id)!
-    assert.equal(after.generation, before.generation)
-    assert.equal(after.identity_revision, before.identity_revision)
+    assert.strictEqual(after.generation, before.generation)
+    assert.strictEqual(after.identity_revision, before.identity_revision)
     // The read keeps what Match found as history, but offers nothing to act on for the old Part
     // until the identity is current again: no target, merged identity or label suggestion.
-    assert.equal(before.target?.part_pk, '3104')
+    assert.strictEqual(before.target?.part_pk, '3104')
     assert.ok(before.merged?.length)
-    assert.equal(after.target, undefined)
-    assert.equal(after.merged, undefined)
-    assert.equal(after.label_suggestion, undefined)
+    assert.strictEqual(after.target, undefined)
+    assert.strictEqual(after.merged, undefined)
+    assert.strictEqual(after.label_suggestion, undefined)
     assert.deepEqual(
       after.candidates.map((candidate) => (candidate.kind === 'part' ? candidate.part.pk : null)),
       ['3104'],
     )
     const offered = (await records(fixture, batchId)).records
-    assert.equal(
+    assert.strictEqual(
       offered.some((record) => record.match_target?.part_pk === '3104'),
       false,
     )
-    assert.equal(
+    assert.strictEqual(
       offered.some((record) => record.key.startsWith('location:proposed:')),
       false,
     )
@@ -344,7 +343,7 @@ describe('records-proposed', () => {
       [reel.id],
     )
     const pin = recorded.rows[0]
-    assert.equal(
+    assert.strictEqual(
       await transaction(fixture.db.pool, (client) =>
         pinnedValidationRefusal(client, reel.id, {
           generation: BigInt(pin.search_generation),
@@ -357,9 +356,9 @@ describe('records-proposed', () => {
     // The edit changed the lot's facts, so the old preparation is refused anyway; reviewed again,
     // a fresh preparation is blocked without validating.
     const refused = await approve(fixture, preview)
-    assert.equal(refused.status, 409, JSON.stringify(refused.value))
+    assert.strictEqual(refused.status, 409, JSON.stringify(refused.value))
     const again = await prepareLots(fixture, batchId, [reel.id])
-    assert.equal(again.status, 'blocked', JSON.stringify(again))
+    assert.strictEqual(again.status, 'blocked', JSON.stringify(again))
     assert.deepEqual(
       (again as { issues: { code: string }[] }).issues.map((issue) => issue.code),
       ['match_identity_stale'],
@@ -418,7 +417,7 @@ describe('records-proposed', () => {
         ],
       },
     })) as { result: { ok: boolean } }
-    assert.equal(proposed.result.ok, true, JSON.stringify(proposed.result))
+    assert.strictEqual(proposed.result.ok, true, JSON.stringify(proposed.result))
   }
 
   test('removing the last identifier an operator correction rests on lapses it and holds preparation for a fresh search', async (t) => {
@@ -459,8 +458,8 @@ describe('records-proposed', () => {
     })
     await settleMatch(fixture, manual.matchReader)
     const corrected = (await matchOf(fixture, batchId)).lots.find((lot) => lot.lot_id === reel.id)!
-    assert.equal(corrected.identity.kind, 'operator')
-    assert.equal(corrected.state, 'clear')
+    assert.strictEqual(corrected.identity.kind, 'operator')
+    assert.strictEqual(corrected.state, 'clear')
 
     // Then removes the draft's manufacturer, the correction's last confirmed identifier.
     const draft = (await snapshot(fixture, batchId)).lots.find(
@@ -474,17 +473,20 @@ describe('records-proposed', () => {
     // The correction lapses: the identity moves to a new revision that no longer searches the
     // corrected MPN (Examine's, or nothing while Examine has no current identity).
     const reverted = (await matchOf(fixture, batchId)).lots.find((lot) => lot.lot_id === reel.id)!
-    assert.equal(BigInt(reverted.identity_revision!) > BigInt(corrected.identity_revision!), true)
-    assert.equal(
+    assert.strictEqual(
+      BigInt(reverted.identity_revision!) > BigInt(corrected.identity_revision!),
+      true,
+    )
+    assert.strictEqual(
       reverted.keys.some((key) => key.kind === 'mpn' && key.mpn === '1N4148WS-7-F'),
       false,
     )
-    assert.equal(reverted.state, 'searching')
-    assert.equal(reverted.target, undefined)
+    assert.strictEqual(reverted.state, 'searching')
+    assert.strictEqual(reverted.target, undefined)
     // Review and approval can't use the corrected outcome: preparation waits for the new search.
     await readyToPrepare(fixture, manual, batchId, reel.id)
     const blocked = await prepareLots(fixture, batchId, [reel.id])
-    assert.equal(blocked.status, 'blocked', JSON.stringify(blocked))
+    assert.strictEqual(blocked.status, 'blocked', JSON.stringify(blocked))
     assert.deepEqual(
       (blocked as { issues: { code: string }[] }).issues.map((issue) => issue.code),
       ['match_search_pending'],
@@ -500,7 +502,7 @@ describe('records-proposed', () => {
         steps: [{ step_id: 'decision', value: { kind: 'choice', option_id: 'new_part' } }],
       },
     )
-    assert.equal(answered.status, 200, JSON.stringify(answered.value))
+    assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
     const choice = revisionOf(await matchOf(fixture, batchId), reel.id)
     await publishBatchCode(batch, reel.id)
     assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), [
@@ -509,12 +511,12 @@ describe('records-proposed', () => {
     await settleMatch(fixture, manual.matchReader)
     const noted = revisionOf(await matchOf(fixture, batchId), reel.id)
     assert.deepEqual(noted.outcome, choice.outcome)
-    assert.equal(noted.state, 'decided')
+    assert.strictEqual(noted.state, 'decided')
     assert.ok(noted.keys.some((key) => key.kind === 'batch_code'))
     await edit(fixture, batchId, { kind: 'lot', id: reel.id, label: 'Relabelled packet' })
     const unchanged = revisionOf(await matchOf(fixture, batchId), reel.id)
-    assert.equal(unchanged.identity_revision, noted.identity_revision)
-    assert.equal(unchanged.generation, noted.generation)
+    assert.strictEqual(unchanged.identity_revision, noted.identity_revision)
+    assert.strictEqual(unchanged.generation, noted.generation)
   })
 
   test('confirming a different MPN on a shared Part corrects each lot’s identity, searches again, and its approval adds stock to the Part it found', async (t) => {
@@ -552,7 +554,7 @@ describe('records-proposed', () => {
      WHERE j.subject_id=$1 AND j.stage='research'`,
       [reel.id],
     )
-    assert.notEqual(
+    assert.notStrictEqual(
       await runSessionTurn(batch.deps, research.rows[0].attempt_id, new AbortController().signal),
       'failed',
     )
@@ -568,9 +570,9 @@ describe('records-proposed', () => {
       (record) => record.key === `part:proposed:${reel.id}`,
     )!
     const mpn = proposed.proposed_values?.find((value) => value.field === 'mpn')
-    assert.equal(mpn?.value, '1N4148W-7-F')
-    assert.equal(mpn?.step, 'research')
-    assert.equal(mpn?.via, 'match')
+    assert.strictEqual(mpn?.value, '1N4148W-7-F')
+    assert.strictEqual(mpn?.step, 'research')
+    assert.strictEqual(mpn?.via, 'match')
 
     const before = await matchOf(fixture, batchId)
     const reelBefore = revisionOf(before, reel.id)
@@ -592,16 +594,19 @@ describe('records-proposed', () => {
     const shared = (await snapshot(fixture, batchId)).lots.filter((lot) =>
       [reel.id, other.id].includes(lot.id),
     )
-    assert.equal(new Set(shared.map((lot) => lot.part_subject_id)).size, 1)
+    assert.strictEqual(new Set(shared.map((lot) => lot.part_subject_id)).size, 1)
     // Another MPN than the one Match searched rebinds the lots to the new draft.
     for (const lot of [reel, other]) {
-      assert.equal((await matchBinding(fixture, lot.id)).part_subject_id, shared[0].part_subject_id)
+      assert.strictEqual(
+        (await matchBinding(fixture, lot.id)).part_subject_id,
+        shared[0].part_subject_id,
+      )
     }
     const corrected = await matchOf(fixture, batchId)
     for (const lot of [reel, other]) {
       const now = revisionOf(corrected, lot.id)
-      assert.equal(now.identity.kind, 'operator', lot.label)
-      assert.equal(now.state, 'searching', lot.label)
+      assert.strictEqual(now.identity.kind, 'operator', lot.label)
+      assert.strictEqual(now.state, 'searching', lot.label)
       assert.deepEqual(
         now.keys.filter((key) => key.kind === 'mpn'),
         [{ kind: 'mpn', mpn: '1N4148WS-7-F', manufacturer: 'Diodes Inc.', manufacturer_pk: '61' }],
@@ -615,13 +620,16 @@ describe('records-proposed', () => {
       )
     }
     const reelNow = revisionOf(corrected, reel.id)
-    assert.equal(BigInt(reelNow.identity_revision!) > BigInt(reelBefore.identity_revision!), true)
-    assert.equal(BigInt(reelNow.generation) > BigInt(reelBefore.generation), true)
+    assert.strictEqual(
+      BigInt(reelNow.identity_revision!) > BigInt(reelBefore.identity_revision!),
+      true,
+    )
+    assert.strictEqual(BigInt(reelNow.generation) > BigInt(reelBefore.generation), true)
 
     // The search runs after commit and resolves the outcome from the confirmed value.
     await settleMatch(fixture, reader)
     const settled = revisionOf(await matchOf(fixture, batchId), reel.id)
-    assert.equal(settled.state, 'question')
+    assert.strictEqual(settled.state, 'question')
     assert.deepEqual(
       settled.candidates.map((candidate) => (candidate.kind === 'part' ? candidate.part.pk : null)),
       ['3104'],
@@ -629,11 +637,11 @@ describe('records-proposed', () => {
 
     // Check again searches the confirmed value too, under the same identity revision.
     const check = await fixture.http(`/batches/${batchId}/match/checks`, { lot_ids: [reel.id] })
-    assert.equal(check.status, 202, JSON.stringify(check.value))
+    assert.strictEqual(check.status, 202, JSON.stringify(check.value))
     const rechecked = revisionOf(await matchOf(fixture, batchId), reel.id)
-    assert.equal(rechecked.identity.kind, 'operator')
-    assert.equal(rechecked.identity_revision, settled.identity_revision)
-    assert.equal(
+    assert.strictEqual(rechecked.identity.kind, 'operator')
+    assert.strictEqual(rechecked.identity_revision, settled.identity_revision)
+    assert.strictEqual(
       rechecked.keys.some((key) => key.kind === 'mpn' && key.mpn === '1N4148WS-7-F'),
       true,
     )
@@ -651,14 +659,17 @@ describe('records-proposed', () => {
         steps: [{ step_id: 'decision', value: { kind: 'choice', option_id: 'add_stock_1' } }],
       },
     )
-    assert.equal(answered.status, 200, JSON.stringify(answered.value))
+    assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
     const read = await records(fixture, batchId)
-    assert.equal(read.pipeline, 'match')
+    assert.strictEqual(read.pipeline, 'match')
     const location = read.records.find((record) => record.key === 'location:proposed:44')
     assert.deepEqual(location?.location_proposal?.reasons, [
       { lot_id: reel.id, reason: 'from 1N4148WS-7-F’s existing stock', part_pk: '3104' },
     ])
-    assert.equal(location?.location_proposal?.target_context_id, fixture.config.targetContextId)
+    assert.strictEqual(
+      location?.location_proposal?.target_context_id,
+      fixture.config.targetContextId,
+    )
     const target = read.records.find((record) => record.type === 'part' && record.match_target)
     assert.deepEqual(target?.match_target, {
       decision: 'add_stock',
@@ -673,7 +684,7 @@ describe('records-proposed', () => {
       [[reel.id, '3104']],
     )
     const approved = await approve(fixture, preview)
-    assert.equal(approved.status, 200, JSON.stringify(approved.value))
+    assert.strictEqual(approved.status, 200, JSON.stringify(approved.value))
     // The approved plan's stock goes to the Part the corrected MPN found, which gets its image.
     const sealed = await fixture.db.pool.query<{ plan_bytes: Buffer }>(
       `SELECT p.plan_bytes FROM manual_preparation p JOIN manual_approval a ON a.preparation_id=p.id
@@ -726,10 +737,10 @@ describe('records-proposed', () => {
       'SELECT 1 FROM processing_proposal_stale WHERE proposal_id=$1',
       [before.identity.kind === 'examine' ? before.identity.proposal_id : null],
     )
-    assert.equal(stale.rowCount, 0)
+    assert.strictEqual(stale.rowCount, 0)
     const after = (await matchOf(fixture, batchId)).lots.find((lot) => lot.lot_id === reel.id)!
-    assert.equal(after.identity.kind, 'examine')
-    assert.equal(after.identity_revision, before.identity_revision)
+    assert.strictEqual(after.identity.kind, 'examine')
+    assert.strictEqual(after.identity_revision, before.identity_revision)
   })
 
   test('confirming a proposed Part with an identifier Match didn’t search corrects the identity and searches again', async (t) => {
@@ -758,7 +769,7 @@ describe('records-proposed', () => {
       ],
     )
     const before = (await matchOf(fixture, batchId)).lots.find((lot) => lot.lot_id === reel.id)!
-    assert.equal(before.state, 'clear')
+    assert.strictEqual(before.state, 'clear')
     // The draft confirms the identity's own MPN and maker, and a supplier SKU Match never searched.
     await edit(fixture, batchId, {
       kind: 'start_part',
@@ -784,14 +795,14 @@ describe('records-proposed', () => {
     // It changes the keys Match searches: the binding moves to the draft and the operator's
     // identity is searched with the SKU, so pass 3 reruns the new keys.
     const after = (await matchOf(fixture, batchId)).lots.find((lot) => lot.lot_id === reel.id)!
-    assert.equal(after.identity.kind, 'operator')
-    assert.equal(BigInt(after.identity_revision!) > BigInt(before.identity_revision!), true)
-    assert.equal(after.state, 'searching')
-    assert.equal(
+    assert.strictEqual(after.identity.kind, 'operator')
+    assert.strictEqual(BigInt(after.identity_revision!) > BigInt(before.identity_revision!), true)
+    assert.strictEqual(after.state, 'searching')
+    assert.strictEqual(
       after.keys.some((key) => key.kind === 'sku' && key.sku === 'RH-1N4148W'),
       true,
     )
-    assert.notEqual((await matchBinding(fixture, reel.id)).part_subject_id, null)
+    assert.notStrictEqual((await matchBinding(fixture, reel.id)).part_subject_id, null)
   })
 
   test('confirming a lot’s own proposed Part keeps its Match binding; another MPN, another Part or someone else’s draft rebinds', async (t) => {
@@ -822,7 +833,7 @@ describe('records-proposed', () => {
       getWorkflow: async () => ({ status: 'SUCCESS' }),
       enqueue: async () => undefined,
     } as never)
-    assert.notEqual(
+    assert.notStrictEqual(
       await runSessionTurn(batch.deps, await researchAttempt(), new AbortController().signal),
       'failed',
     )
@@ -866,32 +877,32 @@ describe('records-proposed', () => {
     assert.ok(draft)
     // The binding counts as the same: nothing is searched or requeued, and Research's work stays
     // current.
-    assert.equal((await matchBinding(fixture, reel.id)).drifted, false)
+    assert.strictEqual((await matchBinding(fixture, reel.id)).drifted, false)
     assert.deepEqual((await requestDriftedSearches(fixture.api.pool, fixture.config)).searched, [])
     assert.deepEqual(await lotWork(fixture, reel.id), before)
     assert.deepEqual(
       await stale(),
       proposalIds.map(() => null),
     )
-    assert.notEqual(
+    assert.notStrictEqual(
       (await matchOf(fixture, batchId)).lots.find((lot) => lot.lot_id === reel.id)!.state,
       'searching',
     )
 
     // Another lot moved onto that draft is bound to it, not as a lot with no Part: the draft's
     // identifiers, which its own search never used, correct its identity and it is searched again.
-    assert.equal((await matchBinding(fixture, other.id)).drifted, false)
+    assert.strictEqual((await matchBinding(fixture, other.id)).drifted, false)
     const otherBefore = await lotWork(fixture, other.id)
     await edit(fixture, batchId, { kind: 'lot', id: other.id, part_subject_id: draft })
-    assert.equal((await matchBinding(fixture, other.id)).part_subject_id, draft)
+    assert.strictEqual((await matchBinding(fixture, other.id)).part_subject_id, draft)
     const moved = (await matchOf(fixture, batchId)).lots.find((lot) => lot.lot_id === other.id)!
-    assert.equal(moved.state, 'searching')
-    assert.equal(moved.identity.kind, 'operator')
-    assert.equal(BigInt(moved.generation) > BigInt(otherBefore.match.search_generation), true)
+    assert.strictEqual(moved.state, 'searching')
+    assert.strictEqual(moved.identity.kind, 'operator')
+    assert.strictEqual(BigInt(moved.generation) > BigInt(otherBefore.match.search_generation), true)
     await settleMatch(fixture, reader)
     // The reel's own binding still holds.
-    assert.equal((await matchBinding(fixture, reel.id)).drifted, false)
-    assert.equal(
+    assert.strictEqual((await matchBinding(fixture, reel.id)).drifted, false)
+    assert.strictEqual(
       (await lotWork(fixture, reel.id)).match.search_generation,
       before.match.search_generation,
     )
@@ -911,11 +922,11 @@ describe('records-proposed', () => {
       choice: { mode: 'create', spec: spec('1N4148WS-7-F') },
     })
     const changed = await lotWork(fixture, reel.id)
-    assert.equal(
+    assert.strictEqual(
       BigInt(changed.match.search_generation) > BigInt(before.match.search_generation),
       true,
     )
-    assert.equal((await matchBinding(fixture, reel.id)).part_subject_id, draft)
+    assert.strictEqual((await matchBinding(fixture, reel.id)).part_subject_id, draft)
     assert.ok((await stale()).every((reason) => reason !== null))
     await settleMatch(fixture, reader)
 
@@ -941,10 +952,10 @@ describe('records-proposed', () => {
     })
     // Its stages wait for Match, which searches it once Examine identifies it again: choosing
     // another Part made its identity stale.
-    assert.equal((await matchBinding(fixture, reel.id)).drifted, true)
+    assert.strictEqual((await matchBinding(fixture, reel.id)).drifted, true)
     await requestDriftedSearches(fixture.api.pool, fixture.config)
     const rebound = (await matchOf(fixture, batchId)).lots.find((lot) => lot.lot_id === reel.id)!
-    assert.equal(rebound.state, 'searching')
+    assert.strictEqual(rebound.state, 'searching')
     assert.deepEqual([...rebound.waits].sort(), ['images', 'research'])
   })
 
@@ -959,18 +970,18 @@ describe('records-proposed', () => {
         pk: '44',
         target_context_id: context,
       })
-      assert.equal(observed.status, 201, JSON.stringify(observed.value))
+      assert.strictEqual(observed.status, 201, JSON.stringify(observed.value))
       const location = observed.value as CaptureObservationDto
-      assert.equal(location.target_context_id, context)
-      assert.equal(location.label, 'Location 44')
+      assert.strictEqual(location.target_context_id, context)
+      assert.strictEqual(location.label, 'Location 44')
       // A proposal made in another context is refused before any target read.
       const other = await fixture.http(`/batches/${batchId}/observations`, {
         model: 'location',
         pk: '45',
         target_context_id: randomUUID(),
       })
-      assert.equal(other.status, 409, JSON.stringify(other.value))
-      assert.equal((other.value as { code: string }).code, 'target_context_changed')
+      assert.strictEqual(other.status, 409, JSON.stringify(other.value))
+      assert.strictEqual((other.value as { code: string }).code, 'target_context_changed')
       // Binding the lot is the operator's lot edit with that observation.
       const batch = (await fixture.http(`/batches/${batchId}`)).value as CaptureSnapshotDto
       const lot = batch.lots[0]
@@ -990,7 +1001,7 @@ describe('records-proposed', () => {
           },
         },
       })
-      assert.equal(bound.status, 200, JSON.stringify(bound.value))
+      assert.strictEqual(bound.status, 200, JSON.stringify(bound.value))
       // Once the target context rotates, the proposal's context is no longer current: refused.
       const next = randomUUID()
       await fixture.db.pool.query('INSERT INTO target_context VALUES ($1,$2,2,$3)', [
@@ -1007,8 +1018,8 @@ describe('records-proposed', () => {
         pk: '46',
         target_context_id: context,
       })
-      assert.equal(rotated.status, 409, JSON.stringify(rotated.value))
-      assert.equal((rotated.value as { code: string }).code, 'target_context_changed')
+      assert.strictEqual(rotated.status, 409, JSON.stringify(rotated.value))
+      assert.strictEqual((rotated.value as { code: string }).code, 'target_context_changed')
     } finally {
       await fixture.dispose()
     }

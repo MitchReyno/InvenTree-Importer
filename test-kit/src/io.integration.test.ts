@@ -1,6 +1,5 @@
-import assert from 'node:assert/strict'
 import { createServer } from 'node:net'
-import { test } from 'vitest'
+import { assert, expect, test } from 'vitest'
 
 import { freePort, until } from './io.ts'
 
@@ -23,19 +22,18 @@ test('until returns the first value done accepts', async () => {
     (count) => count >= 3,
     { intervalMs: 1 },
   )
-  assert.equal(value, 3)
+  assert.strictEqual(value, 3)
 })
 
 test('until names what it waited for and the last value at its deadline', async () => {
-  await assert.rejects(
+  await expect(
     until(
       'the batch to settle',
       () => ({ state: 'running' }),
       () => false,
       { timeoutMs: 20, intervalMs: 5 },
     ),
-    {
-      message: 'until_deadline: the batch to settle not reached in 20 ms; last {"state":"running"}',
-    },
-  )
+  ).rejects.toMatchObject({
+    message: 'until_deadline: the batch to settle not reached in 20 ms; last {"state":"running"}',
+  })
 })

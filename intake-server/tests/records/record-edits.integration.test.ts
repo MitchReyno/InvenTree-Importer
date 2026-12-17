@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import {
   validate,
@@ -22,13 +21,13 @@ describe('record-edits', () => {
 
   async function capture(fixture: Fixture, batchId: string) {
     const result = await fixture.http(`/batches/${batchId}`)
-    assert.equal(result.status, 200)
+    assert.strictEqual(result.status, 200)
     return result.value as CaptureSnapshotDto
   }
 
   function specOf(batch: CaptureSnapshotDto, partId: string) {
     const choice = batch.parts.find((part) => part.id === partId)!.choice
-    assert.equal(choice.mode, 'create')
+    assert.strictEqual(choice.mode, 'create')
     return (choice as { spec: InventoryPartSpecDto }).spec
   }
 
@@ -51,7 +50,7 @@ describe('record-edits', () => {
     const batchId = batch.id
     async function observe<M extends Model>(model: M, pk: string) {
       const response = await fixture.http(`/batches/${batchId}/observations`, { model, pk })
-      assert.equal(response.status, 201, JSON.stringify(response.value))
+      assert.strictEqual(response.status, 201, JSON.stringify(response.value))
       const observed = response.value as CaptureObservationDto
       return {
         observation_id: observed.id,
@@ -65,7 +64,7 @@ describe('record-edits', () => {
         expected_revision: batch.revision,
         change,
       })
-      assert.equal(response.status, 200, JSON.stringify(response.value))
+      assert.strictEqual(response.status, 200, JSON.stringify(response.value))
       batch = response.value as CaptureSnapshotDto
     }
     const refs = {
@@ -155,7 +154,7 @@ describe('record-edits', () => {
         { kind: 'company', role: 'supplier', pk: '12' },
         { op: 'map_to_existing', reference: refs.supplierOnly },
       )
-      assert.equal(stale.status, 412, JSON.stringify(stale.value))
+      assert.strictEqual(stale.status, 412, JSON.stringify(stale.value))
       assert.deepEqual(await selections(fixture, batchId), before)
 
       const mapped = await record(
@@ -165,13 +164,13 @@ describe('record-edits', () => {
         { kind: 'company', role: 'supplier', pk: '12' },
         { op: 'map_to_existing', reference: refs.supplierOnly },
       )
-      assert.equal(mapped.status, 200, JSON.stringify(mapped.value))
+      assert.strictEqual(mapped.status, 200, JSON.stringify(mapped.value))
       const after = mapped.value as CaptureSnapshotDto
-      assert.equal(after.revision, (BigInt(batch.revision) + 1n).toString())
-      assert.equal(specOf(after, partA).supplier!.company.pk, '602')
-      assert.equal(specOf(after, partA).supplier!.sku, 'S-47')
-      assert.equal(specOf(after, partA).manufacturer!.company.pk, '12')
-      assert.equal(specOf(after, partB).supplier!.company.pk, '602')
+      assert.strictEqual(after.revision, (BigInt(batch.revision) + 1n).toString())
+      assert.strictEqual(specOf(after, partA).supplier!.company.pk, '602')
+      assert.strictEqual(specOf(after, partA).supplier!.sku, 'S-47')
+      assert.strictEqual(specOf(after, partA).manufacturer!.company.pk, '12')
+      assert.strictEqual(specOf(after, partB).supplier!.company.pk, '602')
       const written = (await selections(fixture, batchId)).slice(before.length)
       assert.deepEqual(
         written.map((row) => row.subject_id),
@@ -194,9 +193,9 @@ describe('record-edits', () => {
         { kind: 'company', role: 'supplier', pk: '12' },
         { op: 'map_to_existing', reference: refs.manufacturerOnly },
       )
-      assert.equal(refusedEdit.status, 422, JSON.stringify(refusedEdit.value))
-      assert.equal(refusedEdit.value.code, 'company_role_incompatible')
-      assert.equal((await capture(fixture, batchId)).revision, batch.revision)
+      assert.strictEqual(refusedEdit.status, 422, JSON.stringify(refusedEdit.value))
+      assert.strictEqual(refusedEdit.value.code, 'company_role_incompatible')
+      assert.strictEqual((await capture(fixture, batchId)).revision, batch.revision)
     } finally {
       await fixture.dispose()
     }
@@ -214,23 +213,23 @@ describe('record-edits', () => {
         exclude_parts: exclude,
       })
       const refusedEdit = await record(fixture, batchId, batch.revision, target, omitting([]))
-      assert.equal(refusedEdit.status, 422, JSON.stringify(refusedEdit.value))
-      assert.equal(refusedEdit.value.code, 'parameter_category_incompatible')
-      assert.equal((await capture(fixture, batchId)).revision, batch.revision)
+      assert.strictEqual(refusedEdit.status, 422, JSON.stringify(refusedEdit.value))
+      assert.strictEqual(refusedEdit.value.code, 'parameter_category_incompatible')
+      assert.strictEqual((await capture(fixture, batchId)).revision, batch.revision)
 
       const excluded = await record(fixture, batchId, batch.revision, target, omitting([partB]))
-      assert.equal(excluded.status, 200, JSON.stringify(excluded.value))
+      assert.strictEqual(excluded.status, 200, JSON.stringify(excluded.value))
       const after = excluded.value as CaptureSnapshotDto
-      assert.equal(specOf(after, partA).parameters[0].template.pk, '202')
-      assert.equal(specOf(after, partA).parameters[0].category_mapping.pk, '311')
-      assert.equal(specOf(after, partB).parameters[0].template.pk, '201')
+      assert.strictEqual(specOf(after, partA).parameters[0].template.pk, '202')
+      assert.strictEqual(specOf(after, partA).parameters[0].category_mapping.pk, '311')
+      assert.strictEqual(specOf(after, partB).parameters[0].template.pk, '201')
 
       const both = await record(fixture, batchId, after.revision, target, {
         ...omitting([]),
         category_mappings: [refs.capacitors202],
       })
-      assert.equal(both.status, 200, JSON.stringify(both.value))
-      assert.equal(specOf(both.value, partB).parameters[0].category_mapping.pk, '313')
+      assert.strictEqual(both.status, 200, JSON.stringify(both.value))
+      assert.strictEqual(specOf(both.value, partB).parameters[0].category_mapping.pk, '313')
     } finally {
       await fixture.dispose()
     }
@@ -247,8 +246,8 @@ describe('record-edits', () => {
         parameter_mappings: [],
         drop_parameters: [],
       })
-      assert.equal(unmapped.status, 422, JSON.stringify(unmapped.value))
-      assert.equal(unmapped.value.code, 'parameter_mapping_required')
+      assert.strictEqual(unmapped.status, 422, JSON.stringify(unmapped.value))
+      assert.strictEqual(unmapped.value.code, 'parameter_mapping_required')
 
       const mapped = await record(fixture, batchId, batch.revision, target, {
         op: 'set_category',
@@ -256,8 +255,8 @@ describe('record-edits', () => {
         parameter_mappings: [{ template_pk: '201', category_mapping: refs.capacitors201 }],
         drop_parameters: [],
       })
-      assert.equal(mapped.status, 200, JSON.stringify(mapped.value))
-      assert.equal(specOf(mapped.value, partA).category.pk, '82')
+      assert.strictEqual(mapped.status, 200, JSON.stringify(mapped.value))
+      assert.strictEqual(specOf(mapped.value, partA).category.pk, '82')
     } finally {
       await fixture.dispose()
     }
@@ -272,7 +271,7 @@ describe('record-edits', () => {
         expected_batch_revision: current.revision,
         selected_lot_ids: [a.id, b.id, c.id],
       })
-      assert.equal(reviewed.status, 200, JSON.stringify(reviewed.value))
+      assert.strictEqual(reviewed.status, 200, JSON.stringify(reviewed.value))
       const latest = await capture(fixture, batchId)
 
       const sku = await record(
@@ -282,13 +281,13 @@ describe('record-edits', () => {
         { kind: 'supplier_part', part_subject_id: partA },
         { op: 'set_sku', company: refs.both, sku: 'S-48' },
       )
-      assert.equal(sku.status, 200, JSON.stringify(sku.value))
+      assert.strictEqual(sku.status, 200, JSON.stringify(sku.value))
       const review = (await fixture.http(`/batches/${batchId}/operator-review`))
         .value as OperatorReviewDto
       const state = (id: string) => review.lots.find((lot) => lot.lot_id === id)?.review_state
-      assert.equal(state(a.id), 'changed_after_review')
-      assert.equal(state(b.id), 'changed_after_review')
-      assert.equal(state(c.id), 'reviewed')
+      assert.strictEqual(state(a.id), 'changed_after_review')
+      assert.strictEqual(state(b.id), 'changed_after_review')
+      assert.strictEqual(state(c.id), 'reviewed')
     } finally {
       await fixture.dispose()
     }
@@ -303,14 +302,14 @@ describe('record-edits', () => {
         op: 'set_description',
         value: 'Through-hole, 1/4 W',
       })
-      assert.equal(set.status, 200, JSON.stringify(set.value))
-      assert.equal(specOf(set.value, partA).description, 'Through-hole, 1/4 W')
+      assert.strictEqual(set.status, 200, JSON.stringify(set.value))
+      assert.strictEqual(specOf(set.value, partA).description, 'Through-hole, 1/4 W')
       const cleared = await record(fixture, batchId, set.value.revision, target, {
         op: 'set_description',
         value: null,
       })
-      assert.equal(cleared.status, 200, JSON.stringify(cleared.value))
-      assert.equal('description' in specOf(cleared.value, partA), false)
+      assert.strictEqual(cleared.status, 200, JSON.stringify(cleared.value))
+      assert.strictEqual('description' in specOf(cleared.value, partA), false)
     } finally {
       await fixture.dispose()
     }
@@ -322,12 +321,12 @@ describe('record-edits', () => {
       const { batchId, partA, partB, refs, batch } = await recordBatch(fixture)
       const before = await selections(fixture, batchId)
       const read = await fixture.http(`/batches/${batchId}/records`)
-      assert.equal(read.status, 200, JSON.stringify(read.value))
+      assert.strictEqual(read.status, 200, JSON.stringify(read.value))
       const records = read.value as BatchRecordsDto
-      assert.equal(records.revision, batch.revision)
+      assert.strictEqual(records.revision, batch.revision)
       const supplier = records.records.find((item) => item.key === 'company:supplier:12')!
       assert.deepEqual([...supplier.part_ids].sort(), [partA, partB].sort())
-      assert.equal(supplier.lot_ids.length, 3)
+      assert.strictEqual(supplier.lot_ids.length, 3)
       assert.deepEqual(await selections(fixture, batchId), before)
 
       const mapped = await record(
@@ -337,9 +336,9 @@ describe('record-edits', () => {
         { kind: 'company', role: 'supplier', pk: '12' },
         { op: 'map_to_existing', reference: refs.supplierOnly },
       )
-      assert.equal(mapped.status, 200, JSON.stringify(mapped.value))
+      assert.strictEqual(mapped.status, 200, JSON.stringify(mapped.value))
       const after = (await fixture.http(`/batches/${batchId}/records`)).value as BatchRecordsDto
-      assert.equal(
+      assert.strictEqual(
         after.records.some((item) => item.key === 'company:supplier:12'),
         false,
       )
@@ -362,7 +361,7 @@ describe('record-edits', () => {
       assert.ok(mapped.some((item) => item.key === 'company:supplier:12'))
 
       const read = await fixture.http(`/batches/${batchId}/records/existing`)
-      assert.equal(read.status, 200, JSON.stringify(read.value))
+      assert.strictEqual(read.status, 200, JSON.stringify(read.value))
       const existing = read.value as RecordExistingValuesDto
       validate('RecordExistingValues', existing)
       assert.deepEqual(
@@ -370,7 +369,7 @@ describe('record-edits', () => {
         mapped.slice(0, existing.records.length).map((item) => item.key),
       )
       const supplier = existing.records.find((item) => item.key === 'company:supplier:12')!
-      assert.equal(supplier.status, 'found')
+      assert.strictEqual(supplier.status, 'found')
       assert.ok(
         supplier.status === 'found' &&
           supplier.fields.some((field) => field.name === 'name' && field.value),
@@ -396,8 +395,8 @@ describe('record-edits', () => {
         fixture.identity.target,
       ])
       const read = await fixture.http(`/batches/${batchId}/records/existing`)
-      assert.equal(read.status, 409, JSON.stringify(read.value))
-      assert.equal((read.value as { code: string }).code, 'target_context_changed')
+      assert.strictEqual(read.status, 409, JSON.stringify(read.value))
+      assert.strictEqual((read.value as { code: string }).code, 'target_context_changed')
     } finally {
       await fixture.dispose()
     }
@@ -412,22 +411,22 @@ describe('record-edits', () => {
         revision: records.revision,
         keys: ['company:supplier:12', 'foreign:nonexistent'],
       })
-      assert.equal(lookup.status, 200, JSON.stringify(lookup.value))
+      assert.strictEqual(lookup.status, 200, JSON.stringify(lookup.value))
       const existing = lookup.value as RecordExistingValuesDto
       validate('RecordExistingValues', existing)
-      assert.equal(existing.truncated, false)
+      assert.strictEqual(existing.truncated, false)
       assert.deepEqual(
         existing.records.map((item) => item.key),
         ['company:supplier:12'],
       )
-      assert.equal(existing.records[0]?.status, 'found')
+      assert.strictEqual(existing.records[0]?.status, 'found')
 
       const stale = await fixture.http(`/batches/${batchId}/records/existing/lookup`, {
         revision: String(BigInt(records.revision) + 1n),
         keys: ['company:supplier:12'],
       })
-      assert.equal(stale.status, 409, JSON.stringify(stale.value))
-      assert.equal((stale.value as { code: string }).code, 'revision_conflict')
+      assert.strictEqual(stale.status, 409, JSON.stringify(stale.value))
+      assert.strictEqual((stale.value as { code: string }).code, 'revision_conflict')
     } finally {
       await fixture.dispose()
     }
