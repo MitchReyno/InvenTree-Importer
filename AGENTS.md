@@ -54,6 +54,7 @@ Formatting-only code edits (Prettier formats both versions identically) and merg
 ## Testing
 
 - [TESTING.md](TESTING.md) says which kind of test to write, where it goes and how placement and speed are checked. Each TypeScript package has its own `TESTING.md` for its layout and commands.
+- A new source file with logic ships with a unit test beside it; [What a change ships](TESTING.md#what-a-change-ships) says what counts. `pnpm test:obligations` reports it, and `pnpm test:obligations --update` is the only way an entry joins the gap list.
 - Run `pnpm test` for the normal suite. It excludes the slow scanner/TUI tests.
 - Do not run the full intake PostgreSQL tier or the full intake process tier locally. Those commands are `pnpm db:intake test`, `pnpm db:intake test:process`, `pnpm test:intake:pg`, `pnpm test:intake:process`, and the intake-server scripts `test:pg`, `test:process`, `test:process:parallel` and `test:process:serial` when they include every file. GitHub Actions runs the full tiers as the **Intake Tests** integration and functional jobs. Before relying on those jobs, run the fast suite and only the individual PostgreSQL or process test files that cover the change, to catch most failures from the change.
 - After changing skills or agents, run `pnpm workflow-sync`. These checks compare all skill files and agent counterparts, allowing only the explicitly reviewed Codex adaptations in the test.

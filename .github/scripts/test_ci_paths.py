@@ -325,6 +325,20 @@ class SelectionTests(unittest.TestCase):
         )
         self.assert_checks(["tooling/test-coverage/README.md"], "markdown")
 
+    def test_the_obligations_tooling_selects_both_test_jobs(self):
+        # Every coverage config reads the inventory, and the coverage runner reads the levels.
+        for path in (
+            "tooling/test-obligations/inventory.cjs",
+            "tooling/test-obligations/levels.cjs",
+            "tooling/test-obligations/check.cjs",
+            "tooling/tests/test-obligations.test.mjs",
+        ):
+            with self.subTest(path=path):
+                self.assert_checks([path], "frontend", "intake", "formatting")
+        # A tooling test reads the gap list's format, so the list runs it.
+        self.assert_checks(["tooling/test-obligations/gaps.txt"], "frontend", "intake")
+        self.assert_checks(["tooling/test-obligations/README.md"], "markdown")
+
     def test_the_test_kit_selects_both_test_jobs(self):
         for path in (
             "test-kit/src/profile.ts",

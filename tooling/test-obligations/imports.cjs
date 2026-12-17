@@ -1,0 +1,168 @@
+'use strict'
+
+// The run-time imports of a TypeScript file, and whether one file reaches another through the
+// files of its package.
+
+const { existsSync, readFileSync, statSync } = require('node:fs')
+const { dirname, join, normalize } = require('node:path')
+
+const ts = require('typescript')
+
+const { PACKAGES } = require('./inventory.cjs')
+
+function isTypeOnlyImport(clause) {
+  if (!clause) {
+    return false
+  }
+  if (clause.isTypeOnly) {
+    return true
+  }
+  const bindings = clause.namedBindings
+  return (
+    clause.name === undefined &&
+    bindings !== undefined &&
+    ts.isNamedImports(bindings) &&
+    bindings.elements.length > 0 &&
+    bindings.elements.every((element) => element.isTypeOnly)
+  )
+}
+
+function isTypeOnlyExport(declaration) {
+  const { exportClause } = declaration
+  return (
+    declaration.isTypeOnly ||
+    (exportClause !== undefined &&
+      ts.isNamedExports(exportClause) &&
+      exportClause.elements.length > 0 &&
+      exportClause.elements.every((element) => element.isTypeOnly))
+  )
+}
+
+function literalArgument(call) {
+  const [argument] = call.arguments
+  return call.arguments.length === 1 && ts.isStringLiteralLike(argument) ? argument.text : null
+}
+
+/**
+ * The module specifiers a file loads at run time, in source order: imports and re-exports that are
+ * not of types only, and `import()` and `require()` of a literal.
+ */
+function runtimeImports(text, fileName) {
+  const kind = /\.[cm]?tsx$/.test(fileName) ? ts.ScriptKind.TSX : undefined
+  const source = ts.createSourceFile(fileName, text, ts.ScriptTarget.Latest, false, kind)
+  const found = []
+
+  function visit(node) {
+    if (ts.isImportDeclaration(node)) {
+      if (!isTypeOnlyImport(node.importClause)) {
+        found.push(node.moduleSpecifier.text)
+      }
+      return
+    }
+    if (ts.isExportDeclaration(node)) {
+      if (node.moduleSpecifier && !isTypeOnlyExport(node)) {
+        found.push(node.moduleSpecifier.text)
+      }
+      return
+    }
+    if (ts.isCallExpression(node)) {
+      const isImport = node.expression.kind === ts.SyntaxKind.ImportKeyword
+      const isRequire = ts.isIdentifier(node.expression) && node.expression.text === 'require'
+      const literal = isImport || isRequire ? literalArgument(node) : null
+      if (literal !== null) {
+        found.push(literal)
+      }
+    }
+    ts.forEachChild(node, visit)
+  }
+
+  visit(source)
+  return found
+}
+
+const EXTENSIONS = [
+  '',
+  '.ts',
+  '.tsx',
+  '.mts',
+  '.cts',
+  '.js',
+  '.mjs',
+  '.cjs',
+  '/index.ts',
+  '/index.tsx',
+]
+
+function isFile(path) {
+  return existsSync(path) && statSync(path).isFile()
+}
+
+/**
+ * The package-relative file a specifier names, or null when it names another package, a file
+ * outside this one, or nothing that exists.
+ */
+function resolveImport(packageDirectory, aliases, fromFile, specifier) {
+  let base = null
+  for (const [prefix, target] of Object.entries(aliases)) {
+    if (specifier.startsWith(prefix)) {
+      base = `${target}${specifier.slice(prefix.length)}`
+    }
+  }
+  if (base === null && specifier.startsWith('.')) {
+    base = normalize(join(dirname(fromFile), specifier))
+      .split('\\')
+      .join('/')
+  }
+  if (base === null || base.startsWith('..')) {
+    return null
+  }
+  for (const extension of EXTENSIONS) {
+    if (isFile(join(packageDirectory, `${base}${extension}`))) {
+      return `${base}${extension}`
+    }
+  }
+  return null
+}
+
+/**
+ * Reads a package's import graph on demand. `reaches(from, target)` says whether `from` loads
+ * `target` at run time, directly or through other files of the package.
+ */
+function importGraph(root, name) {
+  const { directory, aliases } = PACKAGES[name]
+  const packageDirectory = join(root, directory)
+  const edges = new Map()
+
+  function importsOf(file) {
+    if (!edges.has(file)) {
+      const readable = /\.[cm]?[jt]sx?$/.test(file)
+      const text = readable ? readFileSync(join(packageDirectory, file), 'utf8') : ''
+      const resolved = runtimeImports(text, file)
+        .map((specifier) => resolveImport(packageDirectory, aliases, file, specifier))
+        .filter((target) => target !== null)
+      edges.set(file, [...new Set(resolved)])
+    }
+    return edges.get(file)
+  }
+
+  function reaches(from, target) {
+    const seen = new Set([from])
+    const queue = [from]
+    while (queue.length > 0) {
+      for (const next of importsOf(queue.pop())) {
+        if (next === target) {
+          return true
+        }
+        if (!seen.has(next)) {
+          seen.add(next)
+          queue.push(next)
+        }
+      }
+    }
+    return false
+  }
+
+  return { importsOf, reaches }
+}
+
+module.exports = { importGraph, resolveImport, runtimeImports }

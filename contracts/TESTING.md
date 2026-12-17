@@ -4,7 +4,7 @@ The [root testing guide](../TESTING.md) owns the kinds of test, where a test goe
 
 ## Layout and commands
 
-A test sits beside its subject in `src`, named for it, and its suffix names its kind, as the [root guide](../TESTING.md#kinds-of-test) describes. All of them run in the `local` tier.
+A test sits beside its subject in `src`, named for it, and its suffix names its kind, as the [root guide](../TESTING.md#kinds-of-test) describes. All of them run in the `local` tier. A source file with logic has a unit test beside it; [What a change ships](../TESTING.md#what-a-change-ships) says which kinds count as unit tests here.
 
 - `x.contract.test.ts` is a schema, generated-artifact or validator test. A file that covers one behaviour of a module adds it after the stem: `capture.exclusion.contract.test.ts` is beside `capture.ts`. A test of several modules keeps its own name, such as `forward-fields.contract.test.ts`.
 - `x.test.ts` is pure logic, and `x.policy.test.ts` a check that reads source or generated files as text. The package has no policy test yet.

@@ -35,6 +35,47 @@ Test a rule at the lowest kind that can observe it, then add one test at the bou
 
 Each package file says how the kind shows in a path or a file name.
 
+## What a change ships
+
+Status: the **Lint / Test obligations** job reports what follows and fails nothing yet: it runs `pnpm test:obligations --report-only`. Run locally without that flag, the command exits 1 on a violation. The rules for integration and functional tests, for the lines a pull request writes and for core flows are still to come.
+
+**Every source file with logic has a unit test beside it.** A source file is a `.ts` or `.tsx` file under a package's `src`, other than tests, declaration files, the frontend's `src/test/`, `src/test-setup.ts` and generated code. Coverage counts the same files: `tooling/test-obligations/inventory.cjs` is the one list. The four Node packages' coverage configs import it. The frontend's config repeats its globs, because the image that builds the UI holds no `tooling/`, and a tooling test fails when the two differ, so change both together.
+
+The check reads each file's top-level statements with the TypeScript parser:
+
+| Class        | How it is recognised                                                                                                                                                                                                                 | Owes                  |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------- |
+| Logic        | A function or class declaration; a `const` whose initializer is itself a function, arrow function or class; an `export default` of one; or a statement that is not an import, an export, a type declaration or a `const` declaration | A unit test beside it |
+| Declarations | Everything else: imports, exports, types, enums, and a `const` whose initializer is not a function                                                                                                                                   | No test file          |
+
+The rule is about syntax. A schema built by a call is declarations even when the call takes callbacks, and so is a `const` initialized by a call with a side effect.
+
+A unit test is **beside** a source file when all of these hold:
+
+- It is in the same directory.
+- Its name is the source file's stem, then a dot, then anything, ending in `.test.ts` or `.test.tsx`. When two source files' stems match, the longer one owns the test, so `sessions.service.supported.test.ts` belongs to `sessions.service.ts`.
+- It counts towards its package's unit level, in the table below. A file that no project of its package collects, such as a `.test.tsx` file in a Node package, is no test at all. The level comes from the project that runs the file, not from words in its name: the intake server's `log.contract.test.ts` is a unit test, and a policy audit such as `logo-match.policy.test.ts` is not.
+- Its run-time imports reach the source file, directly or through other files of the package. An `import type` does not count. The check reads the import, not its use, so a test that imports a file and never calls it still passes here; review catches that.
+
+| Suite           | Unit level                      | Other level                    | Not measured                                                                                     |
+| --------------- | ------------------------------- | ------------------------------ | ------------------------------------------------------------------------------------------------ |
+| `frontend`      | `unit`, `unit-dom`, `component` | `policy`, `feature`, `scripts` | End-to-end journeys                                                                              |
+| `contracts`     | `unit`, `contract`              | `policy`, `integration`        | `deep`                                                                                           |
+| `media-decoder` | `unit`                          | `policy`, `functional`         | –                                                                                                |
+| `test-kit`      | `unit`                          | `integration`                  | `src/owned.test.ts`, on the built-in runner, which still counts as a unit test beside `owned.ts` |
+| `intake-server` | `unit`                          | `policy`                       | `integration` and `functional`                                                                   |
+
+**The gap list.** A logic file with no such test today is on `tooling/test-obligations/gaps.txt`: one line per file and the kind it owes, sorted, under a header that names every kind the checker knows. It holds no figures.
+
+1. A logic file that is not on the list has its test.
+2. An entry for a file that is gone, or that has its test, is stale and is a violation.
+3. An entry may be new only when its file is new and every line of code in it moved out of files the list already held. A run of three or more lines counts as moved when the change removes the same run, compared with indentation stripped, and each removed line is matched once among all the new files, so a second copy of moved code gets its test. Only code is compared on both sides, so imports, re-exports of names, comments and blank lines neither count nor break a run. A new file whose code is all of a deleted listed file's is that file renamed: it is paired with it first and carries its gap whatever its length, and whatever happened to its imports. Otherwise a piece shorter than three lines does not count as moved, so a file made only of such a piece gets its test. Imports, re-exports of names (`export { … }`, `export … from`), comments and blank lines need not have moved. So a rename or a pure split of an untested file carries its gap, and a new file, or a split that also adds code, gets its test.
+4. `pnpm test:obligations --update` removes stale entries and adds the entries rule 3 allows. Nothing else adds one.
+
+**The comparison commit.** Rule 3 compares the tree with one commit. Locally it is the merge base with `origin/main`. In CI it is the first parent of the commit under test (`--comparison first-parent`): the base branch's tip for a pull request, and the tip before the push on `main`. A comparison commit that cannot be read is a violation.
+
+**The report of under-covered files.** After `pnpm coverage`, `pnpm test:obligations --coverage coverage` lists, for each suite and level, the files under 80 percent of lines or 70 percent of branches. Nothing fails on it.
+
 ## Which runner a package uses
 
 The frontend, the test kit, the media decoder, contracts and the intake server run their tests on Vitest. A few files stay on Node's built-in runner (`node:test`): the nine intake functional tests that the VM smoke scripts also run inside an app image, which carries no Vitest, and the test kit's `src/owned.test.ts`, which tests `ownedResources` against that runner's own context. `tooling/test-placement/node-projects.cjs` is the one list of who owns what: each Node package's Vitest projects with their file globs, and each file kept on the built-in runner.
@@ -118,9 +159,10 @@ A rule the frontend copies from the server, such as how a session continues, is 
 
 `pnpm coverage` measures which source lines the tests run. It covers the frontend, contracts, the test kit, media decoder and the intake server's unit and policy tests. Name suites to run only those: `pnpm coverage frontend contracts`. The suite names are `frontend`, `contracts`, `test-kit`, `media-decoder` and `intake-server`.
 
-- Each suite leaves `coverage/<suite>/lcov.info`, which editor coverage extensions read. The frontend also leaves an HTML report at `coverage/frontend/index.html`. The command ends with one table of lines, functions and branches per suite.
-- Every suite runs even when an earlier one fails. The command fails if any test failed, unless `--tolerate-test-failures` is given, and always fails when a suite wrote no report or an empty one. An empty report is removed.
-- Coverage is opt-in. A Node package's `test` script adds its coverage flags only when `COVERAGE_DIR` is set, which the command does. The frontend has a separate `test:coverage` script. An ordinary test run is unchanged.
+- Each suite is measured twice, once for each level in [the table of levels](#what-a-change-ships): the unit level and the other level. Each project still runs once.
+- Each run leaves `coverage/<suite>/<level>/lcov.info`, which editor coverage extensions read, with `unit` or `other` as the level. The frontend also leaves an HTML report at `coverage/frontend/<level>/index.html`. The command ends with one table of lines, functions and branches: a row for each level, and a row for each suite over both, where a line counts once and is covered when either level ran it.
+- Every run happens even when an earlier one fails. The command fails if any test failed, unless `--tolerate-test-failures` is given, and always fails when a run wrote no report or an empty one. An empty report is removed.
+- Coverage is opt-in. The command starts Vitest itself with coverage on, and no package's test script measures it, so an ordinary test run is unchanged. It does not run the test kit's `src/owned.test.ts`, which is on the built-in runner.
 - Coverage makes a run 30 to 50 percent slower, so a time-sensitive test can fail under it and pass without it. The table names a suite whose tests failed. Its figures are then incomplete: they count what ran, which can be lower or higher than a passing run's.
 
 **In CI**, `coverage.yml` runs the same command in jobs of its own, `Coverage / Frontend` and `Coverage / Intake packages`. The test jobs do not measure coverage, so their results, gates and budgets are unaffected.
@@ -133,13 +175,13 @@ A rule the frontend copies from the server, such as how a session continues, is 
 
 - Each job puts the table on its summary and keeps `coverage/` as a `coverage-…` artifact for 14 days.
 
-- Each suite is uploaded to [Coveralls](https://coveralls.io/github/MitchReyno/InvenTree-Importer) under its own flag, and the `Report` job closes the build whenever a coverage job was selected. Coveralls then holds the project's coverage for that commit. It reports on the pull request, with the change against the base, only once an admin has signed in to Coveralls and claimed the repository, and only when it has a build for the pull request's base commit. The job summaries and artifacts do not depend on Coveralls. A suite the run skipped, because its paths did not change, or that uploaded nothing, keeps its figures from an earlier build. A Coveralls step that fails, because Coveralls refuses the upload or the action cannot install its reporter, does not fail the job. A green coverage run therefore does not prove that Coveralls has the build: before relying on a comparison, check that Coveralls shows a finished build for the base commit.
+- Each suite's level is uploaded to [Coveralls](https://coveralls.io/github/MitchReyno/InvenTree-Importer) under its own flag, such as `contracts-unit` and `contracts-other`, and the `Report` job closes the build whenever a coverage job was selected. Coveralls then holds the project's coverage for that commit. It reports on the pull request, with the change against the base, only once an admin has signed in to Coveralls and claimed the repository, and only when it has a build for the pull request's base commit. The job summaries and artifacts do not depend on Coveralls. A suite the run skipped, because its paths did not change, or that uploaded nothing, keeps its figures from an earlier build. A Coveralls step that fails, because Coveralls refuses the upload or the action cannot install its reporter, does not fail the job. A green coverage run therefore does not prove that Coveralls has the build: before relying on a comparison, check that Coveralls shows a finished build for the base commit.
 
-- A test in `tooling/tests/coverage.test.cjs` keeps the uploaded flags, the carried-forward list and the command's suites the same set.
+- A test in `tooling/tests/coverage.test.cjs` keeps the uploaded flags, the carried-forward list and the command's suites and levels the same set.
 
 What the figures leave out:
 
-- A Node package counts the files under its `src` that a test run loads, directly or through another module, except `*.test.ts` files. Only the package's Vitest run is measured, not a file kept on the built-in runner, and not code a test runs in a child process, such as the media decoder's `src/decoder-main.ts`. A file nothing loads is absent rather than counted as uncovered, so the package's figure is higher than it would be with every file counted. The frontend counts every `.ts` and `.tsx` file under `src`, loaded or not, except `*.test.ts` and `*.test.tsx` files, `src/test/` and `src/test-setup.ts`. Fixture modules elsewhere under `src` are counted.
+- Every package counts [its source files](#what-a-change-ships), loaded or not, so a file no test loads counts with no line run. Fixture modules under `src`, other than the frontend's `src/test/`, are counted. Only the package's Vitest runs are measured, not a file kept on the built-in runner, and not code a test runs in a child process, such as the media decoder's `src/decoder-main.ts`.
 - The intake server's integration and functional tests, the Python backend, the end-to-end journeys and the tooling tests are not measured.
 - There is no threshold: no figure fails a check.
 
@@ -158,6 +200,7 @@ Run from the repository root.
 | `pnpm test:intake:functional`  | Intake process tests, parallel then serial (full run in CI only)                                                                                                |
 | `pnpm test:policy`             | Every package's policy tests, including the intake server's source audits                                                                                       |
 | `pnpm coverage`                | The frontend and the local intake checks with coverage on ([Coverage](#coverage))                                                                               |
+| `pnpm test:obligations`        | Which source files owe a unit test and whether the gap list is what the rules allow ([What a change ships](#what-a-change-ships))                               |
 | `pnpm test:tooling`            | Every tooling test except those CI runs in a step of its own. A file still running after five minutes is killed and named, and the run fails                    |
 | `pnpm lint:tests`              | The static placement check and its ESLint rule                                                                                                                  |
 | `pnpm test:formatting`         | The formatting and pre-commit hook tests; needs the backend environment (`uv sync --project backend --locked`)                                                  |

@@ -88,23 +88,23 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: the level split changes how the coverage runner and the flag test work, which `add-test-coverage` delivered and still has a task open on. Step 2.1 tells that change's session before the split is written.
 
-- [ ] 2.1 Confirm the lcov each suite writes names source files by a path the checker can match, that the shared include makes an unloaded file appear with no line run, that a pull request job with a two-commit fetch can read its first parent, and that Coveralls accepts one upload per suite and level. Tell the session that owns `add-test-coverage`.
+- [x] 2.1 Confirm the lcov each suite writes names source files by a path the checker can match, that the shared include makes an unloaded file appear with no line run, that a pull request job with a two-commit fetch can read its first parent, and that Coveralls accepts one upload per suite and level. Tell the session that owns `add-test-coverage`.
 
-- [ ] 2.2 Measure each suite's coverage run by level three times and record the time it adds and any file whose figure differs between runs.
+- [x] 2.2 Measure each suite's coverage run by level three times and record the time it adds and any file whose figure differs between runs.
 
-- [ ] 2.3 RED: write the checker's tests for the inventory, file classes, test-name matching, reach, each gap-list rule and the comparison commit.
+- [x] 2.3 RED: write the checker's tests for the inventory, file classes, test-name matching, reach, each gap-list rule and the comparison commit.
 
-- [ ] 2.4 GREEN: write the shared inventory, the checker and `--update`, and generate the first gap list.
+- [x] 2.4 GREEN: write the shared inventory, the checker and `--update`, and generate the first gap list.
 
-- [ ] 2.5 Split the coverage runner by level with the inventory unchanged, update the flag test and the coverage workflows, and compare each suite's totals with the totals before the split.
+- [x] 2.5 Split the coverage runner by level with the inventory unchanged, update the flag test and the coverage workflows, and compare each suite's totals with the totals before the split.
 
-- [ ] 2.6 Point the five coverage configs at the shared inventory, record the totals before and after, and add the report of under-covered files.
+- [x] 2.6 Point the five coverage configs at the shared inventory, record the totals before and after, and add the report of under-covered files.
 
-- [ ] 2.7 Add the reporting job to `lint.yml` with its tests, and the new paths to `ci_paths.py`.
+- [x] 2.7 Add the reporting job to `lint.yml` with its tests, and the new paths to `ci_paths.py`.
 
-- [ ] 2.8 Run the mutation checks and the full verification commands.
+- [x] 2.8 Run the mutation checks and the full verification commands.
 
-- [ ] 2.9 Write "What a change ships" in the root guide, with the table of levels, point each package guide and `AGENTS.md` at it, and check every stated command and figure against the code.
+- [x] 2.9 Write "What a change ships" in the root guide, with the table of levels, point each package guide and `AGENTS.md` at it, and check every stated command and figure against the code.
 
 - [ ] 2.10 Read the pull request's first CI run: the comparison commit was found, rule 3 ran, and what the summaries show. Record surprises in `notes.md`.
 
