@@ -632,14 +632,17 @@ describe('shared-vm-credential-intent', () => {
     assert.ok(!existsSync(restarted.path(kept)))
     await assertNoChangeRecorded(restarted)
     // One record when the retries start, with the keeper's error, and one when the removal finishes.
-    assert.containSubset(log.records, [
+    const removal = [
       {
         event: 'credential_removal_retrying',
         error: { cause: { message: 'keeper_retire_closed' } },
       },
       { event: 'credential_removal_recovered' },
-    ])
-    assert.strictEqual(log.records.length, 2)
+    ]
+    assert.strictEqual(log.records.length, removal.length)
+    for (const [index, expected] of removal.entries()) {
+      assert.containSubset(log.records[index], expected)
+    }
   })
 
   test('a recorded sign-out whose logout fails on the next start is given up, and the process still starts', async (t) => {

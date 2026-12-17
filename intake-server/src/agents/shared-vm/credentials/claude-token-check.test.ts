@@ -121,14 +121,17 @@ describe('claude-token-check', () => {
       )
     }
     // Each failure is kept with what caused it.
-    assert.containSubset(log.records, [
+    const unavailable = [
       { event: 'claude_token_check_unavailable', error: { cause: { message: 'fetch failed' } } },
       { event: 'claude_token_check_unavailable', error: { context: { http_status: 429 } } },
       { event: 'claude_token_check_unavailable', error: { context: { http_status: 500 } } },
       { event: 'claude_token_check_unavailable', error: { context: { http_status: 529 } } },
       { event: 'claude_token_check_unavailable', error: { code: 'malformed' } },
-    ])
-    assert.strictEqual(log.records.length, 5)
+    ]
+    assert.strictEqual(log.records.length, unavailable.length)
+    for (const [index, expected] of unavailable.entries()) {
+      assert.containSubset(log.records[index], expected)
+    }
     // A JSON page that isn't a models list is kept too.
     const { fetcher } = scriptedFetch([json(200, {})])
     assert.deepEqual(
