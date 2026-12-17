@@ -101,14 +101,17 @@ export async function readCatalogRows(
   return result.rows.map(catalogRow)
 }
 
-/** The API's request: through the one function its role may execute on the table. */
+/**
+ * The API's request: through the one function its role may execute on the table. It asks for a
+ * read and leaves the list's sign-in mark as it is.
+ */
 export async function requestCatalogRefresh(
   pool: Pool,
   scope: CaptureBinding,
   key: CatalogKey,
-  invalidate: boolean,
 ): Promise<boolean> {
-  const result = await selectCatalogRefreshRequest(pool, keyParams(scope, key), invalidate)
+  const markStale = false
+  const result = await selectCatalogRefreshRequest(pool, keyParams(scope, key), markStale)
   return result.rows[0].stale
 }
 

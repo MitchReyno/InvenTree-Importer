@@ -12,12 +12,11 @@ import { builtinCatalog, catalogModel, CLAUDE_MODELS, providerCatalog } from '#/
  * The model list states the fixture page can open on, chosen with `?models=` in its address:
  * `current` (the default), `reading` (Codex's first read), `failed` (Claude's read failed after
  * yesterday's), `builtin` (never read), `stale` (Claude's list from an earlier sign-in) and
- * `gone` (a saved model and a saved effort the current list no longer takes), `refused`
- * (the current list, with a sign-in dialog's request to mark it refused) and `setup_token`
+ * `gone` (a saved model and a saved effort the current list no longer takes) and `setup_token`
  * (Claude's built-in list, since its CLI lists no models for a setup token, even when read again).
  */
 export type FixtureListState =
-  'current' | 'reading' | 'failed' | 'builtin' | 'stale' | 'gone' | 'refused' | 'setup_token'
+  'current' | 'reading' | 'failed' | 'builtin' | 'stale' | 'gone' | 'setup_token'
 
 const STATES: readonly FixtureListState[] = [
   'current',
@@ -26,7 +25,6 @@ const STATES: readonly FixtureListState[] = [
   'builtin',
   'stale',
   'gone',
-  'refused',
   'setup_token',
 ]
 
@@ -96,7 +94,6 @@ function claudeList(state: FixtureListState): AgentProviderCatalogDto {
     case 'current':
     case 'reading':
     case 'gone':
-    case 'refused':
       return providerCatalog(CLAUDE_MODELS, read)
   }
 }
@@ -111,7 +108,6 @@ function codexList(state: FixtureListState): AgentProviderCatalogDto {
     case 'failed':
     case 'stale':
     case 'gone':
-    case 'refused':
     case 'setup_token':
       return providerCatalog(CODEX_MODELS, {
         read_at: today(9, 12),
@@ -199,22 +195,18 @@ export function fakeModelCatalog(state: FixtureListState) {
       await new Promise((resolve) => setTimeout(resolve, 120))
       return { claude: lists.claude, codex: lists.codex }
     },
-    refreshModelCatalog: async ({ provider, invalidate }: AgentModelCatalogRefreshDto) => {
-      if (state === 'refused' && invalidate) {
-        throw new Error('fixture_refuses_invalidation')
-      }
+    refreshModelCatalog: async ({ provider }: AgentModelCatalogRefreshDto) => {
       const listed = lists[provider]
-      const stale = invalidate === true && !listed.builtin
       // As `catalogState` in the server's `model-catalog/api.service.ts`: a list from an earlier
       // sign-in keeps that state through its reread, and `reading` says the read runs.
-      const keepsMark = stale || listed.state === 'stale_sign_in'
+      const keepsMark = listed.state === 'stale_sign_in'
       lists[provider] = {
         ...listed,
         state: keepsMark ? 'stale_sign_in' : 'reading',
         read_underway: true,
       }
       landsAt[provider] = Date.now() + READ_MS
-      // As `refreshModelCatalog` there answers: the mark the stored list carries, or now takes.
+      // As `refreshModelCatalog` there answers: the mark the stored list carries.
       return { provider, authentication: listed.authentication, stale_sign_in: keepsMark }
     },
   }

@@ -3210,6 +3210,28 @@ CI's Coverage job failed on the ready PR: unit tests ran 42 of the 60 lines the 
 
 Also noted: `pnpm openspec:overlap --change save-agent-settings-together` fails on "Relays start guests only on demand", which this change's `shared-vm-execution` delta and `catch-version-skew-early` both change. No PR-D2c2 file is involved. PR-Z settles it before the specs are synced. The impact acknowledgement recorded for the round 2 commit says the overlap check passed, which is wrong.
 
+## 2026-12-18 — PR-D2c3: the catalogue refresh request names only its provider (task 8.7)
+
+`AgentModelCatalogRefresh` loses `authentication` and `invalidate`. `refreshModelCatalog` reads the saved sign-in method and asks for a read; `requestCatalogRefresh` passes the stored function `false` for its mark. The settings fixture's fake refresh loses the same two inputs, and its `refused` list state, which only refused an invalidating request, is removed.
+
+Departures from the task as written:
+
+- **The tests do not move to a save.** The task said the tests that reached an invalidation through the request move to the save that marks a list. A save marks lists by version (`vm-catalog.service.ts`) and never sets the scope row's `stale_sign_in` or `invalidation_seq`, so no save reaches what those tests check. They now set the mark through the stored function, as the API role, with `tests/support/catalog-mark.ts`: four cases in `model-catalog.functional.test.ts`, three in `vm-catalog.integration.test.ts`, and the sequence test's invalidation event.
+- **One test is removed:** "a sign-in dialog's invalidation marks the sign-in method it changed, not the one saved". It tested the `authentication` field.
+- **The code that acts on a mark stays**, unreached by any route: the stored function's `p_invalidate`, the `invalidation_seq` fence and the worker's discovery for a marked scope list. Recorded in `design.md` under "Risks and open decisions" and in `remove-unused-legacy-code`'s README, with the two limits PR-D2c1 left for BI-011.
+
+Tests: the route test sends `{provider}` and refuses `invalidate`, `authentication` and an unknown key, each with 400; the contract test does the same against the schema. Both would fail on the schema from before, which accepted the two fields.
+
+Pre-review impact check:
+
+- **Readers of the request type:** `rg -n "AgentModelCatalogRefreshDto|refreshModelCatalog" contracts/src frontend/src intake-server/src` — the client (`client-agents.ts`), the route (`routes.ts`), `useModelCatalog.refresh` (sends `{provider}`), Processing's pass-through (`ProcessingWorkspace.tsx`, `processing/types.ts`), the fixture's fake and the service. None sends either field.
+- **Readers of `requestCatalogRefresh`:** `refreshModelCatalog`, twice. Both passed `request.invalidate === true`, which was false for every request a client could send.
+- **Siblings:** the other refresh shapes. `POST /agents/providers/{provider}/check` asks for a version's read through `requestVersionRead` and is untouched. The status read lost `refresh` in PR-D2c2.
+- **Order and state:** nothing moved, and nothing new is stored. The answer for `{provider}` is computed as before.
+- **A tab from before this change:** none sends the fields since PR-D2b2, so the write level stays.
+
+Adversarial pass: sent the old shapes at the route (400, with `{provider}` as the control); checked the grants case still shows the runner role cannot call the function and the API role can only call it; checked `?models=refused` on the fixture page now opens as `current`, which shows the same lists; read both branches of `refreshModelCatalog` for a changed receipt (none: `stale_sign_in` is computed from the same rows); ran the sequence test at `TEST_PROFILE=deep`. Found nothing to fix.
+
 ## Open items
 
 - \#1008 — a status stamped above the settings on screen is shown beside them (two tabs). Medium.
