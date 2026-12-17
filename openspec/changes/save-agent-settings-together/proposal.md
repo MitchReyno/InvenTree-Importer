@@ -153,7 +153,7 @@ None. The behaviour extends existing capabilities.
   - API keys may be kept in the guest for API-key turns.
   - Model lists are read in the guest for API-key sign-ins, and Claude's subscription list is read from Anthropic's models endpoint.
   - A new ChatGPT sign-in replaces this database's own pending one, so no sign-in can block the next.
-- `live-updates`: the live socket moves to `bench-intake-live/4` and carries the agent settings revision, so a page learns of a save made elsewhere.
+- `live-updates`: the live socket gains an `agent_settings` frame carrying the settings revision, so a page learns of a save made elsewhere.
 - `provider-runtime`: the authentication route takes a VM profile's API key from the guest store rather than the worker environment.
 
 ## Impact and dependencies

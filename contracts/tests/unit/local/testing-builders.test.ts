@@ -21,6 +21,7 @@ import {
   continuationFor,
   continued,
   healthReply,
+  liveAgentSettings,
   liveChanged,
   liveReady,
   nextCapture,
@@ -68,6 +69,12 @@ test('every builder returns a value its contract accepts', () => {
   validate('Health', healthReply())
   validate('LiveFrame', liveChanged(capture, ['capture']))
   validate('LiveFrame', liveReady([capture]))
+  assert.deepEqual(liveAgentSettings('4'), {
+    type: 'agent_settings',
+    protocol: 'bench-intake-live/3',
+    revision: '4',
+  })
+  assert.throws(() => liveAgentSettings('four'), /LiveFrame.*revision/)
 })
 
 test('an override the contract refuses throws, naming the contract and the field', () => {

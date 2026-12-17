@@ -2188,7 +2188,7 @@ Eight rounds ran. Three rules came out of the findings that repeated, each now h
 
 - Decision 8 is replaced. Task 7's conflict rebase, delivered in PR-D1, is removed by task 17.
 - "Closing a sign-in dialog drops its work" no longer asks for a final poll. The poll completed an approved login into a hold only so the dialog could release it; a cancel abandons it directly.
-- `live-updates` joins the change's capabilities, with a protocol change to `bench-intake-live/4`.
+- `live-updates` joins the change's capabilities, with one added requirement.
 - Tasks 15 to 18 and pull requests PR-D2b3 and PR-D2b4 are added. PR-D2b2 stays open and takes tasks 17 and 18.
 
 **Sizing of the guest change (decision 13).** `CodexAccount.performPending` refuses every action but a poll or cancel of the pending login. The change is one more case there, for `start_sign_in_hold` from the login's own owner, plus tests. It needs no migration and no protocol change. The real VM gets it with the image refresh task 11.1 already needs.
@@ -2197,4 +2197,30 @@ Eight rounds ran. Three rules came out of the findings that repeated, each now h
 
 - PR-D2b2's limits and its planned Testing known issue, listed in its PR body, are reviewed again once tasks 17 and 18 land: several describe code those tasks remove.
 - The redesign canvas has no board for the "changed in another tab or window" message or for the dialogs' "Remove the unsaved sign-in" button. Both follow the canvas's existing banner and button styles.
-- `pnpm openspec:overlap` now reports live-updates "Live authorized channel" as also changed by the active change `push-agent-activity-live`, beside the existing shared-vm-execution report against `catch-version-skew-early`. Task 12.2 reconciles both before the sync.
+
+## 2026-12-17 — Task 15.1: what the code showed, and two departures from the first draft of decision 11
+
+- `LiveUpdates` calls `hinted()` on every `ready`: it refreshes every retained read. So `ready` needs no settings revision, and the first draft's `agent_settings_revision` field was dropped before any code was written.
+- A frame the browser does not know fails `validate('LiveFrame')`, and the handler then asks for a reload and closes the socket. So an old tab already ends where a protocol refusal would put it, and the protocol stays `/3`. That also keeps this change off "Live authorized channel", which `push-agent-activity-live` modifies; the first draft's delta of it made `pnpm openspec:overlap` report a second conflict, and is removed.
+- The frame is handled as a `changed` frame is (`hinted()`), not as a refresh of the settings read alone: other retained reads depend on the settings, and a command without a revision should wait for a read started after the change.
+- A pass reads the heads in `projectHeads` (`live/projection.service.ts`) through a guarded statement runner, scoped by the server's actor, target and target context, which is also the settings row's key. The settings have no row before their first save, and a read then reports revision `0` (`unsavedAgentSettings`).
+
+## 2026-12-17 — PR-D2b3 (task 15): scope, bar and the pass before review 1
+
+**Scope.** The `agent_settings` live frame: its contract, the pass's revision read and send rule, and the browser treating it as a hint. The plan revision of 2026-12-17 rides in the same pull request.
+
+**Non-goals.** What the Settings page does with a newer settings read (task 17), the guest's sign-in replacement (task 16), and subscriptions that follow the open page (decision 11).
+
+**Bar.** Blocking: a save another tab makes that an open, connected page never hears of in normal use; a frame sent for a save that did not commit, or repeated without a change; a draft changed by the frame; an existing live behaviour broken. Wording and weak-test findings are not blocking.
+
+**What the change does, and what I tried against it.**
+
+- *The pass reads the revision in the heads' snapshot.* Tried: a save uncommitted during a pass (no frame, by test); a scope with no settings row (reads `0`, the first save then sends `1`); the API role's grants (`capture/grants.ts` gives it `SELECT` on `agent_settings`, and the twelve existing socket tests pass with the new read on that role).
+- *A frame only when the revision differs from the last pass's and no `ready` goes out.* Tried: the first pass (baseline, no frame, by test); a pass that replaces `ready` in the step the revision changed (the browser refreshes everything on `ready`, and the baseline still moves); a revision that goes down after a restore (still a difference, so a frame); a second pass with no change (no frame, by test). Nothing awaits between the send and the baseline's assignment, so a failed pass cannot leave them apart.
+- *The browser calls `hinted()`.* Tried: a frame with an extra field (refused, reload asked, by test); a heartbeat as the control (no read); the draft input (unchanged, by test). On `main` the Agents page keeps its pinned base while the form is touched (`useAgentsPage`: `base = touched ? pinned : newestRevision(...)`), and any batch `changed` frame already refreshed the settings read, so the page meets nothing new.
+- *No protocol change.* Tried: an old tab against this server. It fails `validate('LiveFrame')` on the first frame and asks for a reload.
+
+Each behaviour was broken once and its test failed: the frame sent on every pass, the baseline never moved, and the browser's hint removed. Each was restored from a copy.
+
+**Siblings, by search** (`grep -rn "LiveFrame" --include=*.ts --include=*.tsx`, generated files apart): `contracts/src/live.ts` and `testing/live.ts` (changed), `intake-server/src/live/routes.ts` (changed), `frames.ts` (validates any frame; no change), `frontend/.../LiveUpdates.tsx` (changed), `frontend/src/test/app-feature.tsx` (relays frames a test sends; no change), `intake-server/tests/operations/operations-recovery.functional.test.ts` (reads frames by type and ignores others; no change).
+

@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import { useQuery } from '@tanstack/react-query'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { LIVE_PROTOCOL, LIVE_TOPICS, validate, type ProviderStatusDto } from '@invimport/contracts'
+import { liveAgentSettings } from '@invimport/contracts/testing'
 import { ServerStateProvider } from './components/query/ServerStateProvider'
 import { createServerQueryClient } from './queries/client'
 import { serverQueryKey } from './queries/scope'
@@ -186,6 +187,51 @@ test('regressing or incompatible frames fail closed without replacing unsaved in
     await vi.advanceTimersByTimeAsync(32000)
   })
   expect(Socket.instances).toHaveLength(1)
+  view.unmount()
+})
+
+test('an agent_settings frame refreshes retained reads as a hint, and one carrying anything else asks for a reload', async () => {
+  const { read, view, socket } = setup()
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1)
+  })
+  fireEvent.change(screen.getByLabelText('Human draft'), {
+    target: { value: 'Unsaved instructions' },
+  })
+  await act(async () => {
+    socket.onopen?.()
+    socket.frame({
+      type: 'ready',
+      protocol: LIVE_PROTOCOL,
+      cursors: [{ stream_id: stream, sequence: '1', batch_id: batch }],
+      truncated: false,
+    })
+    await vi.advanceTimersByTimeAsync(200)
+  })
+  const afterReady = read.mock.calls.length
+
+  // A heartbeat is no hint.
+  await act(async () => {
+    socket.frame({ type: 'heartbeat', protocol: LIVE_PROTOCOL })
+    await vi.advanceTimersByTimeAsync(200)
+  })
+  expect(read).toHaveBeenCalledTimes(afterReady)
+
+  await act(async () => {
+    socket.frame(liveAgentSettings('2'))
+    await vi.advanceTimersByTimeAsync(200)
+  })
+  expect(read).toHaveBeenCalledTimes(afterReady + 1)
+  expect(screen.getByLabelText('Human draft')).toHaveValue('Unsaved instructions')
+  expect(screen.queryByText(/Application update required/)).not.toBeInTheDocument()
+  expect(socket.closed).toBe(false)
+
+  act(() => {
+    socket.frame({ ...liveAgentSettings('3'), default_provider: 'claude' })
+  })
+  expect(screen.getByText(/Application update required/)).toBeInTheDocument()
+  expect(socket.closed).toBe(true)
+  expect(screen.getByLabelText('Human draft')).toHaveValue('Unsaved instructions')
   view.unmount()
 })
 
