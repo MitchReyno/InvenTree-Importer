@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Clears batches from the development database `pnpm dev` is using.
 // Settings, agent configuration, batch defaults and the inventory designation stay.
-// A run with no flags only prints the plan. Removal needs --write --yes, and refuses a live app.
+// A run with no flags only prints the plan. Removal needs --write --yes.
+// The write holds the development supervisor lock, and stops if the tables changed after the plan.
 
 const { lstat, readdir, readFile, realpath, rmdir, unlink } = require('node:fs/promises')
 const { createRequire } = require('node:module')
@@ -15,7 +16,7 @@ const {
   withTargetSettingNames,
   DevelopmentSettingsError,
 } = require('./settings.cjs')
-const { inspectProcess } = require('./supervisor-lock.cjs')
+const { claimSupervisorLock, inspectProcess } = require('./supervisor-lock.cjs')
 
 const repository = resolve(__dirname, '../..')
 const intake = join(repository, 'intake-server')
@@ -172,6 +173,27 @@ function batchWipePlan(catalog) {
   const keep = KEPT_TABLES.filter((name) => present.has(name))
   const left = [...present].filter((name) => !wipe.has(name) && !kept.has(name)).sort()
   return { wipe: [...wipe].sort(), keep, left, conflicts }
+}
+
+function sameList(left, right) {
+  if (left.length !== right.length) {
+    return false
+  }
+  for (let index = 0; index < left.length; index += 1) {
+    if (left[index] !== right[index]) {
+      return false
+    }
+  }
+  return true
+}
+
+function samePlan(left, right) {
+  return (
+    sameList(left.wipe, right.wipe) &&
+    sameList(left.keep, right.keep) &&
+    sameList(left.left, right.left) &&
+    sameList(left.conflicts, right.conflicts)
+  )
 }
 
 function truncateSql(ids) {
@@ -331,7 +353,8 @@ async function runBatchWipe({
   write,
   yes,
   appRunning,
-  stillRunning,
+  holdApp,
+  readCatalog,
   log,
   transact,
   removeBlobs,
@@ -356,23 +379,50 @@ async function runBatchWipe({
   if (!write) {
     return { wrote: false, plan }
   }
-  if (appRunning || (stillRunning && (await stillRunning()))) {
+  if (appRunning) {
     throw new Error('development_app_running')
   }
   if (!yes) {
     throw new Error('wipe_requires_yes')
   }
-  await transact(async (query) => {
-    await query(truncateSql(plan.wipe))
-    const updated = await query(HISTORY_SQL)
-    if (updated.rowCount !== 1) {
-      throw new Error('history_identity_missing')
+  // The plan above was read before this lock. Hold it so pnpm dev cannot start, then read the tables again.
+  const release = await holdApp()
+  let failed = false
+  try {
+    const fresh = batchWipePlan(await readCatalog())
+    if (fresh.conflicts.length > 0) {
+      log(
+        `Refusing: configuration points at a table the wipe would empty.\n${fresh.conflicts.join('\n')}\n`,
+      )
+      throw new Error('batch_wipe_would_remove_configuration')
     }
-  })
-  log('Removed the batches and their linked rows.\n')
-  const removedFiles = blobRoot ? await removeBlobs(blobRoot) : 0
-  log(`Removed ${removedFiles} stored media files.\n`)
-  return { wrote: true, plan }
+    if (!samePlan(plan, fresh)) {
+      log(
+        'The tables changed after the plan was printed. Run the command again to see the new plan.\n',
+      )
+      throw new Error('batch_wipe_plan_changed')
+    }
+    await transact(async (query) => {
+      await query(truncateSql(fresh.wipe))
+      const updated = await query(HISTORY_SQL)
+      if (updated.rowCount !== 1) {
+        throw new Error('history_identity_missing')
+      }
+    })
+    log('Removed the batches and their linked rows.\n')
+    const removedFiles = blobRoot ? await removeBlobs(blobRoot) : 0
+    log(`Removed ${removedFiles} stored media files.\n`)
+    return { wrote: true, plan: fresh }
+  } catch (error) {
+    failed = true
+    throw error
+  } finally {
+    if (failed) {
+      await release().catch(() => {})
+    } else {
+      await release()
+    }
+  }
 }
 
 function rowsToCatalog(tableRows, keyRows) {
@@ -406,6 +456,14 @@ const CATALOG_KEYS = `
     AND ns.nspname IN ('public', 'dbos')
     AND cns.nspname IN ('public', 'dbos')
 `
+
+async function loadCatalog(client) {
+  const [tableRows, keyRows] = await Promise.all([
+    client.query(CATALOG_TABLES),
+    client.query(CATALOG_KEYS),
+  ])
+  return rowsToCatalog(tableRows.rows, keyRows.rows)
+}
 
 async function countRows(client, ids) {
   const result = await client.query(countSql(ids))
@@ -451,6 +509,18 @@ async function appIsRunning(root) {
     return true
   }
   return inspectProcess(pid) !== null
+}
+
+/** The same exclusive lock `pnpm dev` takes, held until the caller releases it. */
+async function holdDevelopmentApp(root) {
+  try {
+    return await claimSupervisorLock(root)
+  } catch (error) {
+    if (error && error.message === 'development_supervisor_lock_exists_inspect_owned_state') {
+      throw new Error('development_app_running')
+    }
+    throw error
+  }
 }
 
 /** The app directory `pnpm dev` retains. Same resolution as `pnpm codex:login`. */
@@ -555,11 +625,7 @@ async function main() {
   const running = await appIsRunning(root)
   const client = await connectAdmin(settings, state.databaseName)
   try {
-    const [tableRows, keyRows] = await Promise.all([
-      client.query(CATALOG_TABLES),
-      client.query(CATALOG_KEYS),
-    ])
-    const catalog = rowsToCatalog(tableRows.rows, keyRows.rows)
+    const catalog = await loadCatalog(client)
     const plan = batchWipePlan(catalog)
     const counts = plan.conflicts.length > 0 ? new Map() : await countRows(client, plan.wipe)
     const storedFiles = await countBlobFiles(state.blobRoot)
@@ -573,7 +639,8 @@ async function main() {
       write: args.write,
       yes: args.yes,
       appRunning: running,
-      stillRunning: () => appIsRunning(root),
+      holdApp: () => holdDevelopmentApp(root),
+      readCatalog: () => loadCatalog(client),
       log: (line) => process.stdout.write(line),
       transact: (work) => transact(client, work),
       removeBlobs: removeBlobResidue,
@@ -603,6 +670,7 @@ module.exports = {
   countBlobFiles,
   countSql,
   formatReport,
+  holdDevelopmentApp,
   parseWipeArgs,
   readAppRecord,
   removeBlobResidue,

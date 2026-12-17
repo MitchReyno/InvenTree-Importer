@@ -1,6 +1,15 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { mkdtemp, mkdir, writeFile, symlink, lstat, realpath, chmod } = require('node:fs/promises')
+const {
+  mkdtemp,
+  mkdir,
+  writeFile,
+  symlink,
+  lstat,
+  realpath,
+  chmod,
+  rm,
+} = require('node:fs/promises')
 const { tmpdir } = require('node:os')
 const { join } = require('node:path')
 const {
@@ -9,6 +18,7 @@ const {
   batchWipePlan,
   countSql,
   formatReport,
+  holdDevelopmentApp,
   parseWipeArgs,
   readAppRecord,
   removeBlobResidue,
@@ -174,8 +184,16 @@ test('a dry run prints the plan and writes nothing', async () => {
   assert.match(lines.join(''), /Would remove 1 batch/)
 })
 
-test('writing requires --yes and a stopped app', async () => {
+function openWrite(catalog) {
+  return {
+    holdApp: async () => async () => {},
+    readCatalog: async () => catalog,
+  }
+}
+
+test('writing requires --yes and a stopped app, and does not take the lock to refuse', async () => {
   const catalog = sampleCatalog()
+  let held = false
   const base = {
     databaseName: 'intake_dev_example',
     catalog,
@@ -183,6 +201,11 @@ test('writing requires --yes and a stopped app', async () => {
     blobFiles: 0,
     write: true,
     log: () => {},
+    ...openWrite(catalog),
+    holdApp: async () => {
+      held = true
+      return async () => {}
+    },
     transact: async () => {
       throw new Error('transact should not run')
     },
@@ -198,12 +221,15 @@ test('writing requires --yes and a stopped app', async () => {
     runBatchWipe({ ...base, yes: true, appRunning: true }),
     /development_app_running/,
   )
+  assert.equal(held, false)
   await assert.rejects(
     runBatchWipe({
       ...base,
       yes: true,
       appRunning: false,
-      stillRunning: async () => true,
+      holdApp: async () => {
+        throw new Error('development_app_running')
+      },
     }),
     /development_app_running/,
   )
@@ -222,6 +248,7 @@ test('a write truncates linked tables, rotates history, then removes media files
     write: true,
     yes: true,
     appRunning: false,
+    ...openWrite(sampleCatalog()),
     log: (line) => lines.push(line),
     transact: async (work) => {
       await work(async (sql) => {
@@ -246,8 +273,9 @@ test('a write truncates linked tables, rotates history, then removes media files
   assert.match(lines.join(''), /Removed the batches/)
 })
 
-test('a failed history update removes no media files', async () => {
+test('a failed history update removes no media files and releases the lock', async () => {
   let blobsRemoved = false
+  let released = false
   await assert.rejects(
     runBatchWipe({
       databaseName: 'intake_dev_example',
@@ -259,6 +287,10 @@ test('a failed history update removes no media files', async () => {
       yes: true,
       appRunning: false,
       log: () => {},
+      ...openWrite(sampleCatalog()),
+      holdApp: async () => async () => {
+        released = true
+      },
       transact: async (work) => {
         await work(async () => ({ rowCount: 0 }))
       },
@@ -270,6 +302,106 @@ test('a failed history update removes no media files', async () => {
     /history_identity_missing/,
   )
   assert.equal(blobsRemoved, false)
+  assert.equal(released, true)
+})
+
+test('a write holds the supervisor lock until the media files are gone', async (t) => {
+  const root = await mkdtemp(join(await realpath(tmpdir()), 'wipe-lock-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const catalog = sampleCatalog()
+  const held = { transact: false, blobs: false }
+  await runBatchWipe({
+    databaseName: 'intake_dev_example',
+    blobRoot: join('state', 'retained', 'blobs'),
+    catalog,
+    counts: new Map([['public.capture_batch', 1]]),
+    blobFiles: 1,
+    write: true,
+    yes: true,
+    appRunning: false,
+    log: () => {},
+    holdApp: () => holdDevelopmentApp(root),
+    readCatalog: async () => catalog,
+    transact: async (work) => {
+      held.transact = true
+      await assert.rejects(holdDevelopmentApp(root), /development_app_running/)
+      await work(async () => ({ rowCount: 1 }))
+    },
+    removeBlobs: async () => {
+      held.blobs = true
+      await assert.rejects(holdDevelopmentApp(root), /development_app_running/)
+      return 1
+    },
+  })
+  assert.equal(held.transact, true)
+  assert.equal(held.blobs, true)
+  const release = await holdDevelopmentApp(root)
+  await release()
+})
+
+test('a write refuses when the tables changed after the plan was printed', async () => {
+  const catalog = sampleCatalog()
+  const changed = sampleCatalog()
+  changed.tables.push(table('public', 'capture_note'))
+  changed.foreignKeys.push(foreignKey('public', 'capture_note', 'public', 'capture_batch'))
+  let released = false
+  let transacted = false
+  const lines = []
+  await assert.rejects(
+    runBatchWipe({
+      databaseName: 'intake_dev_example',
+      catalog,
+      counts: new Map([['public.capture_batch', 1]]),
+      blobFiles: 0,
+      write: true,
+      yes: true,
+      appRunning: false,
+      log: (line) => lines.push(line),
+      holdApp: async () => async () => {
+        released = true
+      },
+      readCatalog: async () => changed,
+      transact: async () => {
+        transacted = true
+      },
+      removeBlobs: async () => 0,
+    }),
+    /batch_wipe_plan_changed/,
+  )
+  assert.equal(transacted, false)
+  assert.equal(released, true)
+  assert.match(lines.join(''), /tables changed/)
+})
+
+test('a write refuses when configuration starts pointing at a batch', async () => {
+  const catalog = sampleCatalog()
+  const changed = sampleCatalog()
+  changed.foreignKeys.push(foreignKey('public', 'agent_settings', 'public', 'capture_batch'))
+  let released = false
+  let transacted = false
+  await assert.rejects(
+    runBatchWipe({
+      databaseName: 'intake_dev_example',
+      catalog,
+      counts: new Map([['public.capture_batch', 1]]),
+      blobFiles: 0,
+      write: true,
+      yes: true,
+      appRunning: false,
+      log: () => {},
+      holdApp: async () => async () => {
+        released = true
+      },
+      readCatalog: async () => changed,
+      transact: async () => {
+        transacted = true
+      },
+      removeBlobs: async () => 0,
+    }),
+    /batch_wipe_would_remove_configuration/,
+  )
+  assert.equal(transacted, false)
+  assert.equal(released, true)
 })
 
 async function tempBlobRoot() {
