@@ -531,6 +531,18 @@ The browser then carries no clean-up duty:
 
 **Rejected alternative:** *keep making the browser's clean-up more thorough.* Each path it covers leaves the next one, and a closed tab can never clean up.
 
+### 14. The model list can be read again by hand
+
+Mitch asked for this on 2026-12-17 (board S9). The only retry was Try again inside an open list, shown only when the last read failed and an earlier list existed. The built-in list and a slow first read had none, and a list could not be refreshed when nothing had failed.
+
+- **One action in three places:** the info popover on the card's model row, the note of a failed or built-in list, and a footer in a current open list. It is named Read again when the list is fine and Try again after a failure, and starts the same read for that provider and its sign-in method.
+- **Not part of Save.** A read changes no setting. It works with unsaved changes and adds nothing to the Save bar.
+- **A choice is never changed.** A model the new list no longer holds is marked as "Models listed from each provider" already requires.
+- **One read at a time for a provider.** The action is disabled and says Reading… wherever it shows.
+- **The card keeps its four rows.** The action is in the popover and the list.
+
+Task 19.1 confirms what today's Try again calls before anything is built; a server change found there is planned in that task first.
+
 ## State, authority and failure behavior
 
 ### State table

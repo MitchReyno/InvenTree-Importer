@@ -53,7 +53,6 @@ function providerOff(provider: AgentProviderId): AgentProviderSettingsDto {
   }
 }
 
-/** What an actor with no saved settings reads: both providers off and every step on Default. */
 /** The revision a scope reports before its first save. */
 const UNSAVED_REVISION = '0'
 
@@ -66,6 +65,7 @@ export async function agentSettingsRevision(
   return saved.rows[0]?.revision ?? UNSAVED_REVISION
 }
 
+/** What an actor with no saved settings reads: both providers off and every step on Default. */
 export function unsavedAgentSettings(): AgentSettingsDto {
   return {
     revision: UNSAVED_REVISION,
