@@ -22,6 +22,8 @@ const EXEMPT = {
   'tooling/deployment/tests/dispatch/smoke.sh': 'runs inside an app image, which has no launcher',
   'tooling/deployment/tests/dispatch/live-tools.sh': 'runs against a paired VM, as smoke.sh does',
   'tooling/test-budgets/vitest-projects.cjs': 'lists the frontend projects only',
+  'tooling/test-coverage/run.cjs':
+    'runs whole projects from the level table, never a named file; coverage.test.cjs holds the table to the projects',
   'tooling/test-placement/vitest-collection.cjs': 'collects the frontend projects only',
   'tooling/test-placement/node-collection.cjs': 'reads the package scripts to check them',
   '.github/scripts/test_ci_paths.py': 'a unit test that quotes a package script as data',

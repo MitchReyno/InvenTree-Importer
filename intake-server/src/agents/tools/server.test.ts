@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { describe, test, type TestContext } from 'vitest'
+import { assert, describe, test, type TestContext } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
-import assert from 'node:assert/strict'
 import { fakePool } from '@invimport/test-kit/fake-pool'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
 import { captureLogs } from '#test/support/logs.ts'
@@ -48,26 +47,26 @@ describe('session tool server', () => {
     const { server, log } = await failingServer(t)
     testCleanup(t).after(() => server.close())
     const response = await post(server.url, { authorization: `Bearer ${token}` })
-    assert.equal(response.status, 500)
+    assert.strictEqual(response.status, 500)
     assert.deepEqual(await response.json(), { error: 'tool_request_failed' })
     const failed = log.records.find((record) => record.event === 'tool_request_failed')
     assert.ok(failed, JSON.stringify(log.records))
-    assert.equal(failed.level, 'error')
-    assert.equal(failed.method, 'POST')
-    assert.equal(typeof failed.request_id, 'string')
+    assert.strictEqual(failed.level, 'error')
+    assert.strictEqual(failed.method, 'POST')
+    assert.strictEqual(typeof failed.request_id, 'string')
     const line = log.lines.find((text) => text.includes('"tool_request_failed"'))!
     assert.match(line, /connection reset while reading/)
-    assert.equal(line.includes(token), false, 'the capability is redacted')
+    assert.strictEqual(line.includes(token), false, 'the capability is redacted')
     const completed = log.records.find((record) => record.event === 'tool_request_completed')
-    assert.equal(completed?.status, 500)
+    assert.strictEqual(completed?.status, 500)
   })
 
   test('a request without a capability is refused without a failure record', async (t) => {
     const { server, log } = await failingServer(t)
     testCleanup(t).after(() => server.close())
     const response = await post(server.url)
-    assert.equal(response.status, 401)
-    assert.equal(
+    assert.strictEqual(response.status, 401)
+    assert.strictEqual(
       log.records.some((record) => record.event === 'tool_request_failed'),
       false,
     )
@@ -77,12 +76,12 @@ describe('session tool server', () => {
     const { server, log } = await failingServer(t)
     testCleanup(t).after(() => server.close())
     const response = await post(server.url, { authorization: 'Bearer request_failed' })
-    assert.equal(response.status, 401)
-    assert.equal(
+    assert.strictEqual(response.status, 401)
+    assert.strictEqual(
       log.records.some((record) => record.event === 'tool_request_failed'),
       false,
       'the failing lookup was not called',
     )
-    assert.equal(processRedactor().redact('tool_request_failed'), 'tool_request_failed')
+    assert.strictEqual(processRedactor().redact('tool_request_failed'), 'tool_request_failed')
   })
 })

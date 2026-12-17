@@ -1,5 +1,4 @@
-import { test } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test } from 'vitest'
 import { validate } from './index.ts'
 
 const id = '00000000-0000-4000-8000-000000000001'

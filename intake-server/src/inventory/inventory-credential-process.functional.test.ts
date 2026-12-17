@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
+import { assert, test, describe } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
-import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -62,25 +61,25 @@ describe('inventory-credential-process', () => {
 
       // The environment token is refused, so the saved one is what makes reads work.
       const before = await status()
-      assert.equal(before.failure_code, 'unauthorized')
-      assert.equal(before.credential_source, 'environment')
+      assert.strictEqual(before.failure_code, 'unauthorized')
+      assert.strictEqual(before.credential_source, 'environment')
 
       const refused = await command('PUT', { token: 'not-the-accepted-token' })
-      assert.equal(refused.status, 422)
+      assert.strictEqual(refused.status, 422)
       const saved = await command('PUT', { token: PLANTED })
-      assert.equal(saved.status, 200)
-      assert.equal(saved.json().credential_source, 'saved')
+      assert.strictEqual(saved.status, 200)
+      assert.strictEqual(saved.json().credential_source, 'saved')
       const after = await status()
-      assert.equal(after.state, 'reachable')
-      assert.equal(after.credential_source, 'saved')
+      assert.strictEqual(after.state, 'reachable')
+      assert.strictEqual(after.credential_source, 'saved')
 
       await h.stop()
       bootstrap = await h.start()
       csrf = bootstrap.csrf_token
       const restarted = await status()
-      assert.equal(restarted.state, 'reachable')
-      assert.equal(restarted.credential_source, 'saved')
-      assert.equal(h.authorizations.at(-1), `Token ${PLANTED}`)
+      assert.strictEqual(restarted.state, 'reachable')
+      assert.strictEqual(restarted.credential_source, 'saved')
+      assert.strictEqual(h.authorizations.at(-1), `Token ${PLANTED}`)
 
       // Every other surface the browser reads.
       await call('/api/v1/bootstrap')
@@ -108,8 +107,8 @@ describe('inventory-credential-process', () => {
       })
 
       const reverted = await command('DELETE')
-      assert.equal(reverted.json().credential_source, 'environment')
-      assert.equal((await status()).failure_code, 'unauthorized')
+      assert.strictEqual(reverted.json().credential_source, 'environment')
+      assert.strictEqual((await status()).failure_code, 'unauthorized')
 
       for (const body of bodies) {
         assert.ok(!body.includes(PLANTED), body.slice(0, 200))

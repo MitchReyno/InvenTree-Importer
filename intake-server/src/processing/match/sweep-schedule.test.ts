@@ -1,5 +1,4 @@
-import { describe, test } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, describe, test } from 'vitest'
 import { deferred, runs } from '@invimport/test-kit'
 import { captureLogs } from '#test/support/logs.ts'
 import type { TestHooks } from '@invimport/test-kit'
@@ -44,7 +43,7 @@ function sweepHarness(t: TestHooks, { earlyMs = 0 } = {}) {
 
   const sweep = scheduleSweep(
     () => {
-      assert.equal(running, undefined, 'a pass started while another ran')
+      assert.strictEqual(running, undefined, 'a pass started while another ran')
       starts.push(time.clock.now())
       const pass = deferred<SweepPassResult>()
       running = pass
@@ -117,7 +116,7 @@ describe('Match sweep schedule', () => {
     const h = sweepHarness(t)
     assert.deepEqual(h.starts, [0])
     await h.finish()
-    assert.equal(h.time.nextAt(), GAP)
+    assert.strictEqual(h.time.nextAt(), GAP)
     h.time.advance(GAP)
     assert.deepEqual(h.starts, [0, GAP])
     await h.listen()
@@ -126,7 +125,7 @@ describe('Match sweep schedule', () => {
     h.time.advance(GAP)
     assert.deepEqual(h.starts, [0, GAP, 2 * GAP])
     await h.finish()
-    assert.equal(h.time.nextAt(), 2 * GAP + FALLBACK)
+    assert.strictEqual(h.time.nextAt(), 2 * GAP + FALLBACK)
     assert.deepEqual(h.events(), [])
     await h.sweep.stop()
   })
@@ -139,7 +138,7 @@ describe('Match sweep schedule', () => {
     await h.finish()
     h.time.advance(200)
     h.attempts[0]!.handlers.notified()
-    assert.equal(h.time.nextAt(), 2 * GAP)
+    assert.strictEqual(h.time.nextAt(), 2 * GAP)
     h.time.advance(GAP)
     assert.deepEqual(h.starts, [0, GAP, 2 * GAP])
     await h.finish()
@@ -162,7 +161,7 @@ describe('Match sweep schedule', () => {
     h.time.advance(0)
     assert.deepEqual(h.starts, [0, 1500])
     await h.finish()
-    assert.equal(h.time.nextAt(), 1500 + FALLBACK)
+    assert.strictEqual(h.time.nextAt(), 1500 + FALLBACK)
     await h.sweep.stop()
   })
 
@@ -172,16 +171,16 @@ describe('Match sweep schedule', () => {
     await h.finish()
     h.time.advance(GAP)
     await h.finish({ hurry: false, retryInMs: 4000 })
-    assert.equal(h.time.nextAt(), GAP + 4000)
+    assert.strictEqual(h.time.nextAt(), GAP + 4000)
     h.time.advance(4000)
     await h.finish({ hurry: false, retryInMs: 0 })
-    assert.equal(h.time.nextAt(), GAP + 4000 + GAP)
+    assert.strictEqual(h.time.nextAt(), GAP + 4000 + GAP)
     h.time.advance(GAP)
     await h.finish({ hurry: true, retryInMs: undefined })
-    assert.equal(h.time.nextAt(), GAP + 4000 + 2 * GAP)
+    assert.strictEqual(h.time.nextAt(), GAP + 4000 + 2 * GAP)
     h.time.advance(GAP)
     await h.finish(new Error('pass escaped'))
-    assert.equal(h.time.nextAt(), GAP + 4000 + 3 * GAP)
+    assert.strictEqual(h.time.nextAt(), GAP + 4000 + 3 * GAP)
     await h.sweep.stop()
   })
 
@@ -198,24 +197,24 @@ describe('Match sweep schedule', () => {
       h.time.advance(GAP)
       await h.finish()
     }
-    assert.equal(h.attempts.length, 1)
+    assert.strictEqual(h.attempts.length, 1)
     h.time.advance(GAP)
     await h.finish()
-    assert.equal(h.attempts.length, 2)
+    assert.strictEqual(h.attempts.length, 2)
     await h.listen(new Error('still down'))
     assert.deepEqual(h.events(), ['match_listen_failed'])
     for (let second = 0; second < 15; second += 1) {
       h.time.advance(GAP)
       await h.finish()
     }
-    assert.equal(h.attempts.length, 3)
+    assert.strictEqual(h.attempts.length, 3)
     await h.listen()
     assert.deepEqual(h.events(), ['match_listen_failed', 'match_listen_recovered'])
     const before = h.starts.length
     h.time.advance(GAP)
-    assert.equal(h.starts.length, before + 1, 'recovery runs a catch-up pass')
+    assert.strictEqual(h.starts.length, before + 1, 'recovery runs a catch-up pass')
     await h.finish()
-    assert.equal(h.time.nextAt(), h.starts.at(-1)! + FALLBACK)
+    assert.strictEqual(h.time.nextAt(), h.starts.at(-1)! + FALLBACK)
     await h.sweep.stop()
   })
 
@@ -237,7 +236,7 @@ describe('Match sweep schedule', () => {
     assert.deepEqual(h.events(), ['match_listen_failed'])
     await h.finish()
     h.time.advance(GAP)
-    assert.equal(h.starts.length, 2)
+    assert.strictEqual(h.starts.length, 2)
     await h.finish()
     await h.sweep.stop()
   })
@@ -249,13 +248,13 @@ describe('Match sweep schedule', () => {
       stopped = true
     })
     await flush()
-    assert.equal(stopped, false)
-    assert.equal(h.attempts[0]!.handlers.signal.aborted, true, 'stop aborts the attempt')
+    assert.strictEqual(stopped, false)
+    assert.strictEqual(h.attempts[0]!.handlers.signal.aborted, true, 'stop aborts the attempt')
     await h.listen()
-    assert.equal(stopped, false)
+    assert.strictEqual(stopped, false)
     await h.finish()
     await stopping
-    assert.equal(h.attempts[0]!.closed, true)
+    assert.strictEqual(h.attempts[0]!.closed, true)
     h.time.advance(10 * FALLBACK)
     assert.deepEqual(h.starts, [0])
   })
@@ -268,11 +267,11 @@ describe('Match sweep schedule', () => {
       h.time.advance(GAP)
       await h.finish()
     }
-    assert.equal(h.attempts.length, 2)
+    assert.strictEqual(h.attempts.length, 2)
     const stopping = h.sweep.stop()
     await h.listen()
     await stopping
-    assert.equal(h.attempts[1]!.closed, true)
+    assert.strictEqual(h.attempts[1]!.closed, true)
     assert.deepEqual(h.events(), ['match_listen_failed'])
   })
 
@@ -281,7 +280,7 @@ describe('Match sweep schedule', () => {
     await h.listen()
     await h.finish()
     await h.sweep.stop()
-    assert.equal(h.attempts[0]!.closed, true)
+    assert.strictEqual(h.attempts[0]!.closed, true)
     h.attempts[0]!.handlers.lost(new Error('closed'))
     h.attempts[0]!.handlers.notified()
     h.time.advance(10 * FALLBACK)

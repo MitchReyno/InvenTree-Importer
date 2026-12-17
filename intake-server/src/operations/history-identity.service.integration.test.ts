@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import { manualFixture } from '#test/support/manual.ts'
 import { readHistoryId } from '#/operations/history-identity.service.ts'
 
@@ -11,26 +10,26 @@ describe('history-identity', () => {
     const fixture = await manualFixture()
     try {
       const id = await readHistoryId(fixture.api.pool)
-      assert.equal(id, await readHistoryId(fixture.db.pool))
+      assert.strictEqual(id, await readHistoryId(fixture.db.pool))
       for (const statement of [
         'UPDATE history_identity SET id=gen_random_uuid()',
         'DELETE FROM history_identity',
         'INSERT INTO history_identity(singleton,id) VALUES (false,gen_random_uuid())',
       ]) {
-        await assert.rejects(fixture.api.pool.query(statement), { code: '42501' }, statement)
+        await expect(fixture.api.pool.query(statement), statement).rejects.toMatchObject({
+          code: '42501',
+        })
       }
       // Even its owner can't add a second history.
-      await assert.rejects(
+      await expect(
         fixture.db.pool.query('INSERT INTO history_identity(id) VALUES (gen_random_uuid())'),
-        { code: '23505' },
-      )
-      await assert.rejects(
+      ).rejects.toMatchObject({ code: '23505' })
+      await expect(
         fixture.db.pool.query(
           'INSERT INTO history_identity(singleton,id) VALUES (false,gen_random_uuid())',
         ),
-        { code: '23514' },
-      )
-      assert.equal(await readHistoryId(fixture.api.pool), id)
+      ).rejects.toMatchObject({ code: '23514' })
+      assert.strictEqual(await readHistoryId(fixture.api.pool), id)
     } finally {
       await fixture.dispose()
     }

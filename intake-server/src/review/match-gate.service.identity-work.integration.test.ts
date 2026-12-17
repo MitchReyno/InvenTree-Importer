@@ -1,8 +1,7 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { clock } from '#/time/clock.ts'
-import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { test, type TestContext, describe } from 'vitest'
+import { assert, test, type TestContext, describe } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
 import type { BatchMatchDto, CaptureSnapshotDto, ProcessingInputV7Dto } from '@invimport/contracts'
 import { inventoryTransport } from '#/inventory/transport.ts'
@@ -192,7 +191,7 @@ describe('match-validation-identity', () => {
       token,
       amendment(session.input, { resolution: 'resolved', mpn: '1N4148', manufacturer: 'Diodes' }),
     )
-    assert.equal(first.ok, true, JSON.stringify(first))
+    assert.strictEqual(first.ok, true, JSON.stringify(first))
     assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), [
       'merged',
     ])
@@ -218,7 +217,7 @@ describe('match-validation-identity', () => {
       transaction(fixture.db.pool, (client) =>
         requireMatchValidations(client, deps, batchId, command, [lot.id]),
       )
-    assert.equal(await refusalOf(approve()), null)
+    assert.strictEqual(await refusalOf(approve()), null)
 
     // Research publishes a replacing amendment: until the writer settles it, preparation is
     // blocked without pass 3 and approval refuses the earlier preparation.
@@ -227,7 +226,7 @@ describe('match-validation-identity', () => {
       token,
       amendment(session.input, { resolution: 'resolved', mpn: '1N914', manufacturer: 'Diodes' }),
     )
-    assert.equal(second.ok, true, JSON.stringify(second))
+    assert.strictEqual(second.ok, true, JSON.stringify(second))
     const reads = await fixture.db.pool.query(
       'SELECT count(*)::int AS count FROM manual_list_read_intent',
     )
@@ -238,14 +237,14 @@ describe('match-validation-identity', () => {
       pending.issues.map((value) => value.code),
       ['match_identity_work_pending'],
     )
-    assert.equal(await refusalOf(approve()), 'match_identity_work_pending')
+    assert.strictEqual(await refusalOf(approve()), 'match_identity_work_pending')
 
     // Settled, it opens a conflict question without a search: approval refuses it for the question.
     assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), [
       'question',
     ])
-    assert.equal(await openQuestionKind(fixture, batchId, lot.id), 'conflict')
-    assert.equal(await refusalOf(approve()), 'match_question_open')
+    assert.strictEqual(await openQuestionKind(fixture, batchId, lot.id), 'conflict')
+    assert.strictEqual(await refusalOf(approve()), 'match_question_open')
     const asked = await transaction(fixture.db.pool, (client) =>
       matchStandings(client, deps, batchId, newPartMaterial(lot.id), []),
     )
@@ -257,7 +256,7 @@ describe('match-validation-identity', () => {
     const after = await fixture.db.pool.query(
       'SELECT count(*)::int AS count FROM manual_list_read_intent',
     )
-    assert.equal(after.rows[0].count, reads.rows[0].count)
-    assert.equal(await openQuestionKind(fixture, batchId, lot.id), 'conflict')
+    assert.strictEqual(after.rows[0].count, reads.rows[0].count)
+    assert.strictEqual(await openQuestionKind(fixture, batchId, lot.id), 'conflict')
   })
 })

@@ -1,7 +1,6 @@
 import { useSystemClock, withClock } from '#test/support/clocks.ts'
 import { systemClock } from '#/time/clock.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdtemp, readFile, realpath, rm, stat, utimes } from 'node:fs/promises'
 import { PassThrough } from 'node:stream'
@@ -308,8 +307,8 @@ describe('question-figures', () => {
 
       // A manifest version the session never fetched gives no picture.
       const unfetched = refusal(await ask([photoFigure()]))
-      assert.equal(unfetched.error, 'source_not_delivered')
-      assert.equal(unfetched.issues?.[0]?.path, '/figures/0/source/version_id')
+      assert.strictEqual(unfetched.error, 'source_not_delivered')
+      assert.strictEqual(unfetched.issues?.[0]?.path, '/figures/0/source/version_id')
 
       await fetched(setup, setup.photo)
       await fetched(setup, setup.document, 2)
@@ -355,15 +354,15 @@ describe('question-figures', () => {
       ]
       for (const item of cases) {
         const refused = refusal(await ask([photoFigure(), item.bad]))
-        assert.equal(refused.error, item.error, item.name)
-        assert.equal(refused.issues?.[0]?.path, item.path, item.name)
+        assert.strictEqual(refused.error, item.error, item.name)
+        assert.strictEqual(refused.issues?.[0]?.path, item.path, item.name)
         assert.match(refused.message, /^Figure 2: /, item.name)
       }
 
       const six = refusal(
         await ask(Array.from({ length: 6 }, (_, n) => photoFigure({ label: `Mark ${n}` }))),
       )
-      assert.equal(six.error, 'validation_failed')
+      assert.strictEqual(six.error, 'validation_failed')
       assert.ok(
         six.issues?.some((issue) => issue.path === '/figures'),
         JSON.stringify(six.issues),
@@ -381,7 +380,7 @@ describe('question-figures', () => {
           },
         ]),
       )
-      assert.equal(nine.error, 'validation_failed')
+      assert.strictEqual(nine.error, 'validation_failed')
       assert.ok(
         nine.issues?.some((issue) => issue.path === '/figures/1/marks'),
         JSON.stringify(nine.issues),
@@ -401,8 +400,8 @@ describe('question-figures', () => {
         evidence_ids: [setup.photo.evidence],
       })
       const removed = refusal(await ask([pageTwoFigure(), photoFigure()]))
-      assert.equal(removed.error, 'media_evidence_removed')
-      assert.equal(removed.issues?.[0]?.path, '/figures/1/source')
+      assert.strictEqual(removed.error, 'media_evidence_removed')
+      assert.strictEqual(removed.issues?.[0]?.path, '/figures/1/source')
 
       // The same session's valid figure is still accepted, so the refusals were each figure's own.
       accepted(await ask([pageTwoFigure()]))
@@ -415,7 +414,7 @@ describe('question-figures', () => {
     await withFigureSession(async (setup) => {
       const { tools, token, lot, pageTwoFigure } = setup
       const sent = await fetched(setup, setup.document, 2)
-      assert.equal(sent.delivered?.page, 2)
+      assert.strictEqual(sent.delivered?.page, 2)
 
       const otherPage = refusal(
         await tools.ask(
@@ -426,8 +425,8 @@ describe('question-figures', () => {
           ]),
         ),
       )
-      assert.equal(otherPage.error, 'source_not_delivered')
-      assert.equal(otherPage.issues?.[0]?.path, '/figures/1/source/page')
+      assert.strictEqual(otherPage.error, 'source_not_delivered')
+      assert.strictEqual(otherPage.issues?.[0]?.path, '/figures/1/source/page')
 
       accepted(await tools.propose(token, citing(lot, setup.document.source)))
       const asked = accepted(await tools.ask(token, figureQuestion(lot, [pageTwoFigure()])))
@@ -445,8 +444,8 @@ describe('question-figures', () => {
       })
 
       const unseen = refusal(await tools.ask(token, figureQuestion(lot, [pageTwoFigure()])))
-      assert.equal(unseen.error, 'source_not_delivered')
-      assert.equal(unseen.issues?.[0]?.path, '/figures/0/source/page')
+      assert.strictEqual(unseen.error, 'source_not_delivered')
+      assert.strictEqual(unseen.issues?.[0]?.path, '/figures/0/source/page')
 
       // This attempt fetching the page itself, in this turn or a resumed one, lets it show it.
       await fetched(setup, setup.document, 2)
@@ -465,14 +464,14 @@ describe('question-figures', () => {
             page: 2,
           })
           const sent = accepted(output)
-          assert.equal(sent.delivered?.page, 2)
-          assert.equal(context.deliveredMedia.size, 0, 'the VM path defers the citation')
+          assert.strictEqual(sent.delivered?.page, 2)
+          assert.strictEqual(context.deliveredMedia.size, 0, 'the VM path defers the citation')
 
           const beforeConfirm = refusal(
             await tools.ask(token, figureQuestion(lot, [pageTwoFigure()])),
           )
-          assert.equal(beforeConfirm.error, 'source_not_delivered')
-          assert.equal(
+          assert.strictEqual(beforeConfirm.error, 'source_not_delivered')
+          assert.strictEqual(
             refusal(await tools.propose(token, citing(lot, setup.document.source))).error,
             'source_not_delivered',
           )
@@ -503,8 +502,8 @@ describe('question-figures', () => {
           const imageItems = staged.content.filter(
             (item: { type: string }) => item.type === 'image',
           )
-          assert.equal(imageItems.length, delivery === 'inline' ? 1 : 0)
-          assert.equal(
+          assert.strictEqual(imageItems.length, delivery === 'inline' ? 1 : 0)
+          assert.strictEqual(
             sha256Hex(await readFile(staged.structuredContent.local_file.path)),
             sent.delivered!.sha256,
           )
@@ -531,8 +530,8 @@ describe('question-figures', () => {
               ]),
             ),
           )
-          assert.equal(otherPage.error, 'source_not_delivered')
-          assert.equal(otherPage.issues?.[0]?.path, '/figures/1/source/page')
+          assert.strictEqual(otherPage.error, 'source_not_delivered')
+          assert.strictEqual(otherPage.issues?.[0]?.path, '/figures/1/source/page')
           accepted(await tools.propose(token, citing(lot, setup.document.source)))
           accepted(await tools.ask(token, figureQuestion(lot, [pageTwoFigure()])))
         },
@@ -562,7 +561,7 @@ describe('question-figures', () => {
         quarterTurns: 3,
       })
       // Announced but not yet fetched, the version gives no picture.
-      assert.equal(
+      assert.strictEqual(
         refusal(await tools.ask(token, figureQuestion(lot, [photoFigure(), noticedFigure])))
           .issues?.[0]?.path,
         '/figures/1/source/version_id',
@@ -610,8 +609,8 @@ describe('question-figures', () => {
         ...figures.rows.map((row) => row.xmin),
         ...views.map((row) => row.xmin),
       ])
-      assert.equal(transactions.size, 1, 'question, figures and renders commit together')
-      assert.equal(await processingChanged(fixture, setup.batchId), before + 1)
+      assert.strictEqual(transactions.size, 1, 'question, figures and renders commit together')
+      assert.strictEqual(await processingChanged(fixture, setup.batchId), before + 1)
 
       // The stored recipe names the page and its preview size.
       const recipe = await fixture.db.pool.query<{ recipe: string }>(
@@ -658,8 +657,8 @@ describe('question-figures', () => {
         const output = await tools.ask(token, figureQuestion(lot, figures, true))
 
         const first = accepted(output)
-        assert.equal(first.id, undefined)
-        assert.equal(output.images?.length, 2)
+        assert.strictEqual(first.id, undefined)
+        assert.strictEqual(output.images?.length, 2)
         const bytes = output.images!.map((image) => Buffer.from(image.base64, 'base64'))
         assert.deepEqual(
           first.preview?.map((entry) => [entry.figure, entry.sha256]),
@@ -674,7 +673,7 @@ describe('question-figures', () => {
         }
         const total = bytes.reduce((sum, image) => sum + image.length, 0)
         assert.ok(total <= FIGURE_PREVIEW_MAX_BYTES)
-        assert.equal((context.imageBudget.get(run) ?? 0) - budgetBefore, total)
+        assert.strictEqual((context.imageBudget.get(run) ?? 0) - budgetBefore, total)
         assert.ok(renderer.calls.every((call) => call.marks !== null && call.marks.length === 1))
         assert.deepEqual(await storedFigures(fixture, setup.session.job, setup.batchId), {
           questions: 0,
@@ -690,18 +689,18 @@ describe('question-figures', () => {
           accepted(again).preview?.map((entry) => entry.sha256),
           first.preview?.map((entry) => entry.sha256),
         )
-        assert.equal(renderer.calls.length, 2)
+        assert.strictEqual(renderer.calls.length, 2)
         const edited = [photoFigure(), pageTwoFigure({ label: 'Pin 1 notch' })]
         const redone = accepted(await tools.ask(token, figureQuestion(lot, edited, true)))
-        assert.equal(renderer.calls.length, 3)
+        assert.strictEqual(renderer.calls.length, 3)
         assert.deepEqual(renderer.calls.at(-1)!.marks?.[0], {
           kind: 'box',
           geometry: { x: 2000, y: 2500, width: 5000, height: 4000 },
           label: 'Pin 1 notch',
         })
-        assert.equal(redone.preview![0]!.sha256, first.preview![0]!.sha256)
-        assert.notEqual(redone.preview![1]!.sha256, first.preview![1]!.sha256)
-        assert.equal((await renderRows(setup, 'preview')).length, 3)
+        assert.strictEqual(redone.preview![0]!.sha256, first.preview![0]!.sha256)
+        assert.notStrictEqual(redone.preview![1]!.sha256, first.preview![1]!.sha256)
+        assert.strictEqual((await renderRows(setup, 'preview')).length, 3)
 
         // Asking for real stores the question and queues the operator's unmarked views.
         accepted(await tools.ask(token, figureQuestion(lot, edited)))
@@ -730,20 +729,20 @@ describe('question-figures', () => {
         )
 
       const late = await preview(['Pending 0'])
-      assert.equal(refusal(late).error, 'preview_not_ready')
-      assert.equal(late.images, undefined)
-      assert.equal(context.imageBudget.size, 1, 'only the fetch spent image budget')
+      assert.strictEqual(refusal(late).error, 'preview_not_ready')
+      assert.strictEqual(late.images, undefined)
+      assert.strictEqual(context.imageBudget.size, 1, 'only the fetch spent image budget')
 
       let label = 1
       const labels = (count: number) => Array.from({ length: count }, () => `Pending ${label++}`)
       for (const count of [5, 5, 5, 4]) {
-        assert.equal(refusal(await preview(labels(count))).error, 'preview_not_ready')
+        assert.strictEqual(refusal(await preview(labels(count))).error, 'preview_not_ready')
       }
-      assert.equal((await renderRows(setup, 'preview')).length, MAX_PENDING_PREVIEWS)
+      assert.strictEqual((await renderRows(setup, 'preview')).length, MAX_PENDING_PREVIEWS)
 
       const busy = refusal(await preview(labels(1)))
-      assert.equal(busy.error, 'preview_busy')
-      assert.equal((await renderRows(setup, 'preview')).length, MAX_PENDING_PREVIEWS)
+      assert.strictEqual(busy.error, 'preview_busy')
+      assert.strictEqual((await renderRows(setup, 'preview')).length, MAX_PENDING_PREVIEWS)
       assert.deepEqual(await storedFigures(fixture, setup.session.job, setup.batchId), {
         questions: 0,
         figures: 0,
@@ -772,8 +771,8 @@ describe('question-figures', () => {
       try {
         const waiting = sessionTools({ ...context, figurePreviewWaitMs: 60 })
         const late = await waiting.ask(token, figureQuestion(lot, [photoFigure()], true))
-        assert.equal(refusal(late).error, 'preview_not_ready')
-        assert.equal(late.images, undefined)
+        assert.strictEqual(refusal(late).error, 'preview_not_ready')
+        assert.strictEqual(late.images, undefined)
       } finally {
         await stop()
       }
@@ -803,8 +802,8 @@ describe('question-figures', () => {
 
       // Expired while its photo is still there: asked again, it renders afresh.
       const expired = await sweptWhileWaiting('Expired')
-      assert.equal(refusal(expired).error, 'preview_not_ready')
-      assert.equal(expired.images, undefined)
+      assert.strictEqual(refusal(expired).error, 'preview_not_ready')
+      assert.strictEqual(expired.images, undefined)
 
       // Swept because its photo was removed: the agent is told the photo went.
       const gone = await sweptWhileWaiting('Removed', async () => {
@@ -813,8 +812,8 @@ describe('question-figures', () => {
           evidence_ids: [setup.photo.evidence],
         })
       })
-      assert.equal(refusal(gone).error, 'media_evidence_removed')
-      assert.equal(gone.images, undefined)
+      assert.strictEqual(refusal(gone).error, 'media_evidence_removed')
+      assert.strictEqual(gone.images, undefined)
     })
   })
 
@@ -965,8 +964,8 @@ describe('question-figures', () => {
             figureQuestion(lot, [photoFigure({ label: `Slow ${slow}` })], true),
           )
           const elapsed = Date.now() - started
-          assert.equal(refusal(late).error, 'preview_not_ready', slow)
-          assert.equal(late.images, undefined)
+          assert.strictEqual(refusal(late).error, 'preview_not_ready', slow)
+          assert.strictEqual(late.images, undefined)
           assert.ok(elapsed < 1_000, `${slow}: answered after ${elapsed} ms`)
           if (slow === 'blocked') {
             // The role was at its limit and the backend was sleeping; it stops well before the
@@ -979,16 +978,20 @@ describe('question-figures', () => {
              WHERE pid = $1 AND query = 'SELECT pg_sleep(2)' AND state = 'active'`,
               [sleepingBackend],
             )
-            assert.equal(sleeping.rowCount, 0, 'the blocked read is cancelled on the server')
+            assert.strictEqual(sleeping.rowCount, 0, 'the blocked read is cancelled on the server')
             await releaseHeld()
           }
           // The slow step ends on its own; nothing more is sent and every connection is returned.
           await new Promise((resolve) => setTimeout(resolve, 2_500))
           assert.ok(stateReadsDone, `${slow}: the slow step finished`)
           assert.deepEqual(lateStatements, [], `${slow}: no statement after the wait`)
-          assert.equal(released, checkedOut, `${slow}: every connection returned`)
+          assert.strictEqual(released, checkedOut, `${slow}: every connection returned`)
           // A read cut off at the deadline loses its connection then, however long it would run.
-          assert.equal(discarded, slow === 'checkout' ? 0 : 1, `${slow}: discarded connections`)
+          assert.strictEqual(
+            discarded,
+            slow === 'checkout' ? 0 : 1,
+            `${slow}: discarded connections`,
+          )
           if (slow !== 'checkout') {
             const heldFor = discardedAt - stateCheckoutAt
             assert.ok(heldFor <= waitMs + 100, `${slow}: connection held ${heldFor} ms`)
@@ -1033,9 +1036,9 @@ describe('question-figures', () => {
         },
       })
       const tools = sessionTools({ ...context, pool: losing, figurePreviewWaitMs: 5_000 })
-      await assert.rejects(tools.ask(token, figureQuestion(lot, [photoFigure()], true)))
+      await expect(tools.ask(token, figureQuestion(lot, [photoFigure()], true))).rejects.toThrow()
       // Still running: the next call is answered.
-      assert.equal(
+      assert.strictEqual(
         refusal(await sessionTools(context).ask(token, figureQuestion(lot, [], true))).error,
         'validation_failed',
       )
@@ -1055,12 +1058,12 @@ describe('question-figures', () => {
          WHERE purpose='preview'`,
         )
         const again = await tools.ask(token, figureQuestion(lot, [photoFigure()], true))
-        assert.equal(again.images?.length, 1)
+        assert.strictEqual(again.images?.length, 1)
       } finally {
         await stop()
       }
-      assert.equal((await sweepFigureRenders(media.pool, store, binding)).deleted, 0)
-      assert.equal((await renderRows(setup, 'preview')).length, 1)
+      assert.strictEqual((await sweepFigureRenders(media.pool, store, binding)).deleted, 0)
+      assert.strictEqual((await renderRows(setup, 'preview')).length, 1)
     })
   })
 
@@ -1114,15 +1117,15 @@ describe('question-figures', () => {
       }
       const second = consumer(setup, renderer)
       try {
-        assert.equal((await sweeping!).deleted, 1)
+        assert.strictEqual((await sweeping!).deleted, 1)
         const answered = await asking!
-        assert.equal(answered.images?.length, 1)
+        assert.strictEqual(answered.images?.length, 1)
       } finally {
         await second()
       }
       const rows = await renderRows(setup, 'preview')
-      assert.equal(rows.length, 1)
-      assert.notEqual(rows[0]!.id, expired!.id)
+      assert.strictEqual(rows.length, 1)
+      assert.notStrictEqual(rows[0]!.id, expired!.id)
     })
   })
 
@@ -1136,9 +1139,9 @@ describe('question-figures', () => {
         })
 
         const refused = refusal(await tools.ask(token, figureQuestion(lot, [photoFigure()], true)))
-        assert.equal(refused.error, 'validation_failed')
-        assert.equal(refused.issues?.[0]?.path, '/preview')
-        assert.equal((await renderRows(setup, 'preview')).length, 0)
+        assert.strictEqual(refused.error, 'validation_failed')
+        assert.strictEqual(refused.issues?.[0]?.path, '/preview')
+        assert.strictEqual((await renderRows(setup, 'preview')).length, 0)
         accepted(await tools.ask(token, figureQuestion(lot, [photoFigure()])))
       },
       { vm: 'v1' },
@@ -1226,16 +1229,16 @@ describe('question-figures', () => {
           evidence_id: setup.photo.evidence,
           version_id: setup.photo.version,
         })
-        assert.equal(fetch.status, 200)
+        assert.strictEqual(fetch.status, 200)
         const five = Array.from({ length: 5 }, (_, n) => photoFigure({ label: `Lead ${n + 1}` }))
         const call = await rawToolCall(server.url, token, 2, 'ask', figureQuestion(lot, five, true))
-        assert.equal(call.status, 200)
+        assert.strictEqual(call.status, 200)
         const reply = JSON.parse(call.body)
-        assert.equal(reply.result.isError, false, call.body.slice(0, 400))
+        assert.strictEqual(reply.result.isError, false, call.body.slice(0, 400))
         const images = reply.result.content.filter(
           (item: { type: string }) => item.type === 'image',
         )
-        assert.equal(images.length, 5)
+        assert.strictEqual(images.length, 5)
         const total = images.reduce(
           (sum: number, item: { data: string }) => sum + Buffer.from(item.data, 'base64').length,
           0,
@@ -1250,12 +1253,14 @@ describe('question-figures', () => {
         )
         const wire = new PassThrough()
         const frames = new Frames(wire)
-        await assert.rejects(frames.send({ status: 200, body: call.body }), /runner_frame_limit/)
+        await expect(frames.send({ status: 200, body: call.body })).rejects.toThrow(
+          /runner_frame_limit/,
+        )
         const [framed] = await Promise.all([
           frames.read(evidenceReplyLimit),
           frames.send({ status: 200, body: call.body }, evidenceReplyLimit),
         ])
-        assert.equal(framed.body, call.body)
+        assert.strictEqual(framed.body, call.body)
 
         for (const delivery of ['file', 'inline'] as const) {
           const requests: Record<string, unknown>[] = []
@@ -1273,7 +1278,7 @@ describe('question-figures', () => {
               headers: { authorization: 'Bearer ' + proxy.capability },
               body: call.mcp,
             })
-            assert.equal(response.status, 200, delivery)
+            assert.strictEqual(response.status, 200, delivery)
             const staged = (await response.json()).result
             const files = staged.structuredContent.local_files as {
               figure: number
@@ -1285,17 +1290,17 @@ describe('question-figures', () => {
               [1, 2, 3, 4, 5],
             )
             for (const [index, file] of files.entries()) {
-              assert.equal(sha256Hex(await readFile(file.path)), file.sha256)
-              assert.equal(file.sha256, reply.result.structuredContent.preview[index].sha256)
-              assert.equal((await stat(file.path)).mode & 0o777, 0o600)
+              assert.strictEqual(sha256Hex(await readFile(file.path)), file.sha256)
+              assert.strictEqual(file.sha256, reply.result.structuredContent.preview[index].sha256)
+              assert.strictEqual((await stat(file.path)).mode & 0o777, 0o600)
             }
-            assert.equal(staged.structuredContent.source, undefined)
-            assert.equal(
+            assert.strictEqual(staged.structuredContent.source, undefined)
+            assert.strictEqual(
               staged.content.filter((item: { type: string }) => item.type === 'image').length,
               delivery === 'inline' ? 5 : 0,
             )
             await proxy.flush()
-            assert.equal(requests.length, 1, 'no release is acknowledged for a preview')
+            assert.strictEqual(requests.length, 1, 'no release is acknowledged for a preview')
           } finally {
             await proxy.close()
           }
@@ -1314,10 +1319,10 @@ describe('question-figures', () => {
             true,
           ),
         )
-        assert.equal(refusal(over).error, 'validation_failed')
+        assert.strictEqual(refusal(over).error, 'validation_failed')
         assert.match(refusal(over).message, /too large to send together/)
-        assert.equal(over.images, undefined)
-        assert.equal(setup.context.imageBudget.get(run) ?? 0, spent)
+        assert.strictEqual(over.images, undefined)
+        assert.strictEqual(setup.context.imageBudget.get(run) ?? 0, spent)
       } finally {
         await server.close()
         await stop()
@@ -1404,7 +1409,7 @@ describe('question-figures', () => {
         await firstStarted
         // An upload's decode arrives while the first render holds the slot.
         const upload = await requestDecode(socket, 'decoder', Buffer.from('upload'))
-        assert.equal(upload.toString(), 'decoded')
+        assert.strictEqual(upload.toString(), 'decoded')
         for (let tries = 0; ran.length < 4 && tries < 200; tries += 1) {
           await new Promise((resolve) => setTimeout(resolve, 50))
         }
@@ -1415,7 +1420,7 @@ describe('question-figures', () => {
         await new Promise((resolve) => dispatcher.close(resolve))
         await rm(socketRoot, { recursive: true, force: true })
       }
-      assert.equal(consumerError, undefined)
+      assert.strictEqual(consumerError, undefined)
       // The consumer pauses after each render, so the waiting upload takes the next turn.
       assert.deepEqual(ran, ['render', 'upload', 'render', 'render'])
     })
@@ -1454,7 +1459,7 @@ describe('question-figures', () => {
           },
         })
         try {
-          await assert.rejects(
+          await expect(
             runFigureRenderConsumer({
               pool: failing,
               store: setup.store,
@@ -1462,8 +1467,7 @@ describe('question-figures', () => {
               render: fakeRenderer(),
               signal: new AbortController().signal,
             }),
-            failure === 'refused' ? /listen_refused/ : /connection_lost/,
-          )
+          ).rejects.toThrow(failure === 'refused' ? /listen_refused/ : /connection_lost/)
           // Still running here: a lost connection reached the consumer, not the process.
           assert.deepEqual(releases, [true], failure)
         } finally {
@@ -1517,14 +1521,14 @@ describe('question-figures', () => {
           renderFigureStep(media.pool, store, binding, render, renderRuns),
         )
 
-      assert.equal(await step(at(0)), 'idle', 'every lease is held')
+      assert.strictEqual(await step(at(0)), 'idle', 'every lease is held')
       let events = await processingChanged(fixture, setup.batchId)
-      assert.equal(await step(at(RENDER_LEASE_MS)), 'rendered')
+      assert.strictEqual(await step(at(RENDER_LEASE_MS)), 'rendered')
       const recovered = await figureRender(setup, asked.id!, 1)
       assert.deepEqual([recovered!.state, recovered!.attempts], ['ready', 2])
       assert.ok(recovered!.view && recovered!.thumb)
-      assert.equal(await processingChanged(fixture, setup.batchId), events + 1)
-      assert.equal(await step(at(RENDER_LEASE_MS)), 'idle')
+      assert.strictEqual(await processingChanged(fixture, setup.batchId), events + 1)
+      assert.strictEqual(await step(at(RENDER_LEASE_MS)), 'idle')
 
       // A busy dispatcher ran nothing, so the second render is claimed again without spending
       // its attempts, however often the slot is taken.
@@ -1536,7 +1540,7 @@ describe('question-figures', () => {
         throw new DecoderDispatcherBusyError()
       }
       for (const ms of [0, 6_000, 12_000, 18_000]) {
-        assert.equal(await step(at(RENDER_LEASE_MS + ms), busy), 'retrying')
+        assert.strictEqual(await step(at(RENDER_LEASE_MS + ms), busy), 'retrying')
       }
       const waited = await figureRender(setup, asked.id!, 2)
       assert.deepEqual([waited!.state, waited!.attempts], ['queued', 0])
@@ -1559,24 +1563,24 @@ describe('question-figures', () => {
       // then fails for good, which is not a recovery.
       const [retried, ...rest] = renderLog.records
       assert.deepEqual(rest, [])
-      assert.equal(retried.event, 'figure_render_attempt_failed')
-      assert.equal(retried.render_id, flaky!.id)
-      assert.equal(retried.batch_id, setup.batchId)
-      assert.equal(
+      assert.strictEqual(retried.event, 'figure_render_attempt_failed')
+      assert.strictEqual(retried.render_id, flaky!.id)
+      assert.strictEqual(retried.batch_id, setup.batchId)
+      assert.strictEqual(
         (retried.error as { cause: { message: string } }).cause.message,
         'decoder_dispatch_refused',
       )
       const failed = await figureRender(setup, asked.id!, 2)
       assert.deepEqual([failed!.state, failed!.attempts], ['failed', MAX_RENDER_ATTEMPTS])
-      assert.equal(await processingChanged(fixture, setup.batchId), events + 1)
+      assert.strictEqual(await processingChanged(fixture, setup.batchId), events + 1)
 
       // A render whose last attempt's lease expired settles as failed when claimed.
       events = await processingChanged(fixture, setup.batchId)
-      assert.equal(await step(at(3_600_000)), 'failed')
+      assert.strictEqual(await step(at(3_600_000)), 'failed')
       const settled = await figureRender(setup, asked.id!, 3)
       assert.deepEqual([settled!.state, settled!.attempts], ['failed', MAX_RENDER_ATTEMPTS])
-      assert.equal(await processingChanged(fixture, setup.batchId), events + 1)
-      assert.equal(ok.calls.length, 1)
+      assert.strictEqual(await processingChanged(fixture, setup.batchId), events + 1)
+      assert.strictEqual(ok.calls.length, 1)
     })
   })
 
@@ -1632,7 +1636,11 @@ describe('question-figures', () => {
          array_remove(ARRAY[encode(view_digest,'hex'),encode(thumb_digest,'hex'),encode(preview_digest,'hex')],NULL) AS digests
        FROM processing_figure_render WHERE state='ready'`,
       )
-      assert.equal(outputs.rows.length, 4, 'two views, an orphan view and a preview are ready')
+      assert.strictEqual(
+        outputs.rows.length,
+        4,
+        'two views, an orphan view and a preview are ready',
+      )
       const kept = (await figureRender(setup, asked.id!, 1))!
       const removedView = (await figureRender(setup, asked.id!, 2))!
       const released = outputs.rows.filter((row) => row.id !== kept.id)
@@ -1679,7 +1687,7 @@ describe('question-figures', () => {
       assert.deepEqual(second, { deleted: 2, requeued: 0, collected: releasedDigests.size })
       assert.deepEqual(await releaseRows(), [])
       for (const sha of releasedDigests) {
-        await assert.rejects(stat(blobPath(sha)), { code: 'ENOENT' })
+        await expect(stat(blobPath(sha))).rejects.toMatchObject({ code: 'ENOENT' })
       }
       const remaining = await fixture.db.pool.query<{ id: string }>(
         'SELECT id FROM processing_figure_render ORDER BY id',
@@ -1700,12 +1708,12 @@ describe('question-figures', () => {
       const asked = accepted(await tools.ask(token, figureQuestion(lot, [photoFigure()])))
       const questionId = asked.id!
       const renderer = fakeRenderer()
-      assert.equal(await renderFigureStep(media.pool, store, binding, renderer), 'rendered')
+      assert.strictEqual(await renderFigureStep(media.pool, store, binding, renderer), 'rendered')
       const first = (await figureRender(setup, questionId, 1))!
       const editor = mediaEditor(fixture.api.pool, fixture.config, setup.batchId)
       const figureState = async () => {
         const read = await fixture.http(`/batches/${setup.batchId}/processing`)
-        assert.equal(read.status, 200)
+        assert.strictEqual(read.status, 200)
         const figures = findById(read.value, questionId)?.figures as ProcessingQuestionFigureDto[]
         return figures[0]!.state
       }
@@ -1721,27 +1729,27 @@ describe('question-figures', () => {
         requeued: 1,
         collected: 0,
       })
-      assert.equal(await figureState(), 'removed')
-      assert.equal(
+      assert.strictEqual(await figureState(), 'removed')
+      assert.strictEqual(
         await renderFigureStep(media.pool, store, binding, renderer),
         'idle',
         'nothing renders a removed photo',
       )
-      assert.equal(renderer.calls.length, 1)
+      assert.strictEqual(renderer.calls.length, 1)
 
       await editor.applied({ kind: 'restore', evidence_ids: [setup.photo.evidence] })
-      assert.equal(await figureState(), 'preparing')
+      assert.strictEqual(await figureState(), 'preparing')
       const waiting = await served()
-      assert.equal(waiting.status, 409)
+      assert.strictEqual(waiting.status, 409)
       assert.match(waiting.bytes.toString('utf8'), /figure_preparing/)
 
-      assert.equal(await renderFigureStep(media.pool, store, binding, renderer), 'rendered')
-      assert.equal(await figureState(), 'ready')
+      assert.strictEqual(await renderFigureStep(media.pool, store, binding, renderer), 'rendered')
+      assert.strictEqual(await figureState(), 'ready')
       const again = (await figureRender(setup, questionId, 1))!
       assert.deepEqual([again.id, again.state, again.attempts], [first.id, 'ready', 1])
       const view = await served()
-      assert.equal(view.status, 200)
-      assert.equal(sha256Hex(view.bytes), again.view)
+      assert.strictEqual(view.status, 200)
+      assert.strictEqual(sha256Hex(view.bytes), again.view)
 
       // The blob released while the photo was removed is referenced again, so a sweep a day
       // later clears its release and keeps the file the restored picture serves.
@@ -1760,7 +1768,7 @@ describe('question-figures', () => {
           collected: 0,
         },
       )
-      assert.equal((await served()).status, 200)
+      assert.strictEqual((await served()).status, 200)
     })
   })
 
@@ -1769,7 +1777,10 @@ describe('question-figures', () => {
       const { fixture, tools, token, lot, photoFigure, media, store, binding } = setup
       await fetched(setup, setup.photo)
       const asked = accepted(await tools.ask(token, figureQuestion(lot, [photoFigure()])))
-      assert.equal(await renderFigureStep(media.pool, store, binding, fakeRenderer()), 'rendered')
+      assert.strictEqual(
+        await renderFigureStep(media.pool, store, binding, fakeRenderer()),
+        'rendered',
+      )
       const ready = (await figureRender(setup, asked.id!, 1))!
       await mediaEditor(fixture.api.pool, fixture.config, setup.batchId).applied({
         kind: 'remove',
@@ -1800,9 +1811,9 @@ describe('question-figures', () => {
       const during = await whileBatchEdited(setup, true, () =>
         renderFigureStep(media.pool, store, binding, renderer),
       )
-      assert.equal(during, 'idle', 'the batch being edited is skipped, not waited for')
-      assert.equal(await renderFigureStep(media.pool, store, binding, renderer), 'idle')
-      assert.equal(renderer.calls.length, 0)
+      assert.strictEqual(during, 'idle', 'the batch being edited is skipped, not waited for')
+      assert.strictEqual(await renderFigureStep(media.pool, store, binding, renderer), 'idle')
+      assert.strictEqual(renderer.calls.length, 0)
       const waitingView = (await figureRender(setup, asked.id!, 1))!
       assert.deepEqual([waitingView.state, waitingView.attempts], ['queued', 0])
     })
@@ -1831,7 +1842,10 @@ describe('question-figures', () => {
          ORDER BY (purpose='preview') DESC, created_at, id LIMIT 1 FOR UPDATE`,
         )
         held = first.rows[0]!.id
-        assert.equal(await renderFigureStep(media.pool, store, binding, fakeRenderer()), 'rendered')
+        assert.strictEqual(
+          await renderFigureStep(media.pool, store, binding, fakeRenderer()),
+          'rendered',
+        )
       } finally {
         await holding.query('ROLLBACK').catch(() => undefined)
         holding.release()
@@ -1887,7 +1901,10 @@ describe('question-figures', () => {
           "SELECT pg_advisory_xact_lock(hashtextextended('bench-media-batch/1:' || $1, 0))",
           [setup.batchId],
         )
-        assert.equal(await renderFigureStep(media.pool, store, binding, fakeRenderer()), 'rendered')
+        assert.strictEqual(
+          await renderFigureStep(media.pool, store, binding, fakeRenderer()),
+          'rendered',
+        )
       } finally {
         await editing.query('ROLLBACK').catch(() => undefined)
         editing.release()
@@ -1937,7 +1954,10 @@ describe('question-figures', () => {
       })
       await enqueue(setup.batchId, { recipe: recipe(setup.photo, 2), marks: [] })
 
-      assert.equal(await renderFigureStep(media.pool, store, binding, fakeRenderer()), 'rendered')
+      assert.strictEqual(
+        await renderFigureStep(media.pool, store, binding, fakeRenderer()),
+        'rendered',
+      )
       const ready = await fixture.db.pool.query<{ id: string }>(
         "SELECT id FROM processing_figure_render WHERE state='ready'",
       )
@@ -1953,7 +1973,10 @@ describe('question-figures', () => {
       const { fixture, tools, token, lot, photoFigure, media, store, binding } = setup
       await fetched(setup, setup.photo)
       const asked = accepted(await tools.ask(token, figureQuestion(lot, [photoFigure()])))
-      assert.equal(await renderFigureStep(media.pool, store, binding, fakeRenderer()), 'rendered')
+      assert.strictEqual(
+        await renderFigureStep(media.pool, store, binding, fakeRenderer()),
+        'rendered',
+      )
       const ready = (await figureRender(setup, asked.id!, 1))!
       await mediaEditor(fixture.api.pool, fixture.config, setup.batchId).applied({
         kind: 'remove',
@@ -1975,7 +1998,7 @@ describe('question-figures', () => {
         holding.release()
       }
       assert.deepEqual(await figureRender(setup, asked.id!, 1), ready)
-      assert.equal((await sweepFigureRenders(media.pool, store, binding)).requeued, 1)
+      assert.strictEqual((await sweepFigureRenders(media.pool, store, binding)).requeued, 1)
     })
   })
 
@@ -2198,7 +2221,7 @@ describe('question-figures', () => {
         await writer.query('SELECT 1 FROM ui_stream WHERE id=$1 FOR UPDATE', [otherStream])
         claiming = outcomeOf(renderFigureStep(claim.pool, store, binding, fakeRenderer()))
         paused = await untilPaused(claim, claiming)
-        assert.equal(paused, first, 'the claim paused on the removed photo’s render')
+        assert.strictEqual(paused, first, 'the claim paused on the removed photo’s render')
         await mediaEditor(fixture.api.pool, fixture.config, setup.batchId).applied({
           kind: 'remove',
           evidence_ids: [setup.photo.evidence],
@@ -2212,7 +2235,7 @@ describe('question-figures', () => {
         writer.release()
         await claiming
       }
-      assert.equal(batchFree, true)
+      assert.strictEqual(batchFree, true)
       assert.deepEqual(await claiming, { status: 'fulfilled', value: 'failed' })
     })
   })
@@ -2227,8 +2250,8 @@ describe('question-figures', () => {
         marks: [],
       })
       const renderer = fakeRenderer()
-      assert.equal(await renderFigureStep(media.pool, store, binding, renderer), 'rendered')
-      assert.equal(await renderFigureStep(media.pool, store, binding, renderer), 'rendered')
+      assert.strictEqual(await renderFigureStep(media.pool, store, binding, renderer), 'rendered')
+      assert.strictEqual(await renderFigureStep(media.pool, store, binding, renderer), 'rendered')
       const previewDigest = await fixture.db.pool.query<{ digest: string }>(
         "SELECT encode(preview_digest,'hex') AS digest FROM processing_figure_render WHERE id=$1",
         [preview],
@@ -2265,13 +2288,13 @@ describe('question-figures', () => {
         await editing
         await sweeping
       }
-      assert.notEqual(edited, 'deadline', 'the edit waited for the sweep')
-      assert.equal((edited as PromiseSettledResult<unknown>).status, 'fulfilled')
+      assert.notStrictEqual(edited, 'deadline', 'the edit waited for the sweep')
+      assert.strictEqual((edited as PromiseSettledResult<unknown>).status, 'fulfilled')
       assert.deepEqual(await sweeping, {
         status: 'fulfilled',
         value: { deleted: 1, requeued: 1, collected: 0 },
       })
-      assert.equal((await figureRender(setup, asked.id!, 1))!.state, 'queued')
+      assert.strictEqual((await figureRender(setup, asked.id!, 1))!.state, 'queued')
     })
   })
 
@@ -2295,7 +2318,7 @@ describe('question-figures', () => {
       try {
         claiming = outcomeOf(renderFigureStep(claim.pool, store, binding, renderer))
         paused = await untilPaused(claim, claiming)
-        assert.equal(paused, removed, 'the claim paused on the removed photo’s render')
+        assert.strictEqual(paused, removed, 'the claim paused on the removed photo’s render')
         await mediaEditor(fixture.api.pool, fixture.config, setup.batchId).applied({
           kind: 'remove',
           evidence_ids: [setup.photo.evidence],
@@ -2323,7 +2346,7 @@ describe('question-figures', () => {
         [byId.get(removed)!.state, byId.get(removed)!.attempts, byId.get(removed)!.lease],
         ['queued', 0, null],
       )
-      assert.equal(byId.get(next)!.state, 'ready')
+      assert.strictEqual(byId.get(next)!.state, 'ready')
     })
   })
 
@@ -2406,8 +2429,12 @@ describe('question-figures', () => {
         await collector.query('BEGIN')
         await lockBlob(collector, view)
         const deferred = await sweepFigureRenders(media.pool, store, binding)
-        assert.equal(deferred.requeued, 0, 'the requeue does not wait for the collection’s lock')
-        assert.equal((await figureRender(setup, asked.id!, 1))!.view, view)
+        assert.strictEqual(
+          deferred.requeued,
+          0,
+          'the requeue does not wait for the collection’s lock',
+        )
+        assert.strictEqual((await figureRender(setup, asked.id!, 1))!.view, view)
         await collector.query('DELETE FROM public.processing_figure_blob_release WHERE digest=$1', [
           Buffer.from(view, 'hex'),
         ])
@@ -2415,17 +2442,17 @@ describe('question-figures', () => {
       } finally {
         collector.release()
       }
-      assert.equal((await sweepFigureRenders(media.pool, store, binding)).requeued, 1)
+      assert.strictEqual((await sweepFigureRenders(media.pool, store, binding)).requeued, 1)
 
       const recorded = () =>
         fixture.db.pool.query('SELECT 1 FROM processing_figure_blob_release WHERE digest=$1', [
           Buffer.from(view, 'hex'),
         ])
-      assert.equal((await recorded()).rowCount, 1)
+      assert.strictEqual((await recorded()).rowCount, 1)
 
       // Due a day later, but its file was written just now: it waits, still recorded.
       const later = () => new Date(Date.now() + 25 * 60 * 60 * 1000)
-      assert.equal(
+      assert.strictEqual(
         (
           await withClock({ ...systemClock, wallNow: later }, () =>
             sweepFigureRenders(media.pool, store, binding),
@@ -2433,7 +2460,7 @@ describe('question-figures', () => {
         ).collected,
         0,
       )
-      assert.equal((await recorded()).rowCount, 1)
+      assert.strictEqual((await recorded()).rowCount, 1)
 
       const old = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000)
       const file = join(setup.root, 'blobs', 'objects', view.slice(0, 2), view)
@@ -2445,8 +2472,8 @@ describe('question-figures', () => {
           )
         ).collected >= 1,
       )
-      assert.equal((await recorded()).rowCount, 0)
-      await assert.rejects(stat(file), { code: 'ENOENT' })
+      assert.strictEqual((await recorded()).rowCount, 0)
+      await expect(stat(file)).rejects.toMatchObject({ code: 'ENOENT' })
     })
   })
 
@@ -2483,20 +2510,23 @@ describe('question-figures', () => {
 
       // Two collectors select the same release; the first collects it.
       const selected = await release(published.digest, old)
-      assert.equal(await collectReleasedBlob(media.pool, store, selected), true)
-      await assert.rejects(stat(file), { code: 'ENOENT' })
+      assert.strictEqual(await collectReleasedBlob(media.pool, store, selected), true)
+      await expect(stat(file)).rejects.toMatchObject({ code: 'ENOENT' })
 
       // Republished and released again before the second acts on its stale selection.
       await transaction(fixture.db.pool, (client) => store.publish(client, bytes))
       await release(published.digest, new Date())
-      assert.equal(await collectReleasedBlob(media.pool, store, selected), false)
+      assert.strictEqual(await collectReleasedBlob(media.pool, store, selected), false)
       assert.ok((await stat(file)).isFile())
-      assert.equal(await recorded(published.digest), 1)
+      assert.strictEqual(await recorded(published.digest), 1)
 
       // A release whose file is already gone is cleared, so it can't hold the queue.
       const absent = createHash('sha256').update('never written').digest('hex')
-      assert.equal(await collectReleasedBlob(media.pool, store, await release(absent, old)), false)
-      assert.equal(await recorded(absent), 0)
+      assert.strictEqual(
+        await collectReleasedBlob(media.pool, store, await release(absent, old)),
+        false,
+      )
+      assert.strictEqual(await recorded(absent), 0)
     })
   })
 
@@ -2528,7 +2558,7 @@ describe('question-figures', () => {
         }
         return rendered
       }
-      assert.equal(await renderFigureStep(media.pool, store, binding, same), 'rendered')
+      assert.strictEqual(await renderFigureStep(media.pool, store, binding, same), 'rendered')
 
       // The second render's settlement stops at its first publish until the sweep is waiting.
       let reached!: () => void
@@ -2578,10 +2608,10 @@ describe('question-figures', () => {
       assert.ok(swept, 'the sweep started')
       assert.ok(settled.status === 'fulfilled', String((settled as PromiseRejectedResult).reason))
       assert.ok(swept.status === 'fulfilled', String((swept as PromiseRejectedResult).reason))
-      assert.equal(settled.value, 'rendered')
+      assert.strictEqual(settled.value, 'rendered')
       assert.deepEqual([swept.value.deleted, swept.value.requeued], [0, 0])
       const kept = await fixture.db.pool.query('SELECT 1 FROM processing_figure_blob_release')
-      assert.equal(kept.rowCount, 0, 'the rolled-back batch released nothing')
+      assert.strictEqual(kept.rowCount, 0, 'the rolled-back batch released nothing')
 
       const later = await sweepFigureRenders(media.pool, store, binding)
       assert.deepEqual([later.deleted, later.requeued], [0, 2])
@@ -2596,7 +2626,7 @@ describe('question-figures', () => {
         ],
         'both wait for the photo to come back',
       )
-      assert.equal(outputs.size, 2, 'one view and one thumbnail, shared by both renders')
+      assert.strictEqual(outputs.size, 2, 'one view and one thumbnail, shared by both renders')
       const shared = [...outputs].sort()
       const released = await fixture.db.pool.query<{ digest: string }>(
         "SELECT encode(digest,'hex') AS digest FROM processing_figure_blob_release ORDER BY 1",
@@ -2646,7 +2676,7 @@ describe('question-figures', () => {
       })
 
       const read = await fixture.http(`/batches/${setup.batchId}/processing`)
-      assert.equal(read.status, 200)
+      assert.strictEqual(read.status, 200)
       validate('ProcessingSnapshot', read.value)
       const question = findById(read.value, questionId)
       const figures = question?.figures as ProcessingQuestionFigureDto[]
@@ -2659,7 +2689,7 @@ describe('question-figures', () => {
           ['removed', 'Datasheet', 300, 400],
         ],
       )
-      assert.equal(figures[0]!.caption, 'The worn suffix on the label')
+      assert.strictEqual(figures[0]!.caption, 'The worn suffix on the label')
 
       const path = (
         index: number | string,
@@ -2681,29 +2711,29 @@ describe('question-figures', () => {
       const ready = (await figureRender(setup, questionId, 1))!
       const view = await get(path(1, 'view'))
       assert.deepEqual([view.status, view.type], [200, 'image/webp'])
-      assert.equal(sha256Hex(view.bytes), ready.view)
+      assert.strictEqual(sha256Hex(view.bytes), ready.view)
       const thumb = await get(path(1, 'thumb'))
       assert.deepEqual([thumb.status, thumb.type], [200, 'image/webp'])
-      assert.equal(sha256Hex(thumb.bytes), ready.thumb)
-      assert.notEqual(ready.view, ready.thumb)
+      assert.strictEqual(sha256Hex(thumb.bytes), ready.thumb)
+      assert.notStrictEqual(ready.view, ready.thumb)
 
       const errorCode = (response: { bytes: Buffer }) =>
         JSON.parse(response.bytes.toString('utf8')) as { error?: string; code?: string }
       const pending = await get(path(2, 'view'))
-      assert.equal(pending.status, 409)
+      assert.strictEqual(pending.status, 409)
       assert.match(JSON.stringify(errorCode(pending)), /figure_preparing/)
       const broken = await get(path(3, 'thumb'))
-      assert.equal(broken.status, 409)
+      assert.strictEqual(broken.status, 409)
       assert.match(JSON.stringify(errorCode(broken)), /figure_render_failed/)
-      assert.equal((await get(path(4, 'view'))).status, 404, 'a removed photo is gone')
-      assert.equal((await get(path(5, 'view'))).status, 404, 'no fifth figure')
-      assert.equal((await get(path(6, 'view'))).status, 404, 'index out of range')
-      assert.equal((await get(path(0, 'view'))).status, 404, 'index out of range')
-      assert.equal((await get(path(1, 'full'))).status, 404, 'unknown size')
+      assert.strictEqual((await get(path(4, 'view'))).status, 404, 'a removed photo is gone')
+      assert.strictEqual((await get(path(5, 'view'))).status, 404, 'no fifth figure')
+      assert.strictEqual((await get(path(6, 'view'))).status, 404, 'index out of range')
+      assert.strictEqual((await get(path(0, 'view'))).status, 404, 'index out of range')
+      assert.strictEqual((await get(path(1, 'full'))).status, 404, 'unknown size')
 
       const other = await fixture.seedCapture()
-      assert.equal((await get(path(1, 'view', other.batch.id))).status, 404, 'another batch')
-      assert.equal((await get(path(1, 'view', setup.batchId, randomUUID()))).status, 404)
+      assert.strictEqual((await get(path(1, 'view', other.batch.id))).status, 404, 'another batch')
+      assert.strictEqual((await get(path(1, 'view', setup.batchId, randomUUID()))).status, 404)
 
       // Another account can't read this batch's figures.
       const stranger = await seedAuthority(fixture.db.pool)
@@ -2712,23 +2742,22 @@ describe('question-figures', () => {
         { actorId: stranger.actor, targetId: stranger.target, targetContextId: stranger.context },
         store,
       )
-      await assert.rejects(
+      await expect(
         foreign.questionFigure(
           setup.batchId,
           { jobId: setup.session.job, questionId, index: 1 },
           'view',
         ),
-        { statusCode: 404 },
-      )
+      ).rejects.toMatchObject({ statusCode: 404 })
 
       // A view whose request is gone keeps no recipe to render from: the read and the route both
       // say it couldn't be made.
       await fixture.db.pool.query('DELETE FROM processing_figure_render WHERE id=$1', [ready.id])
       const reread = await fixture.http(`/batches/${setup.batchId}/processing`)
       const after = findById(reread.value, questionId)?.figures as ProcessingQuestionFigureDto[]
-      assert.equal(after[0]!.state, 'failed')
+      assert.strictEqual(after[0]!.state, 'failed')
       const unkept = await get(path(1, 'view'))
-      assert.equal(unkept.status, 409)
+      assert.strictEqual(unkept.status, 409)
       assert.match(JSON.stringify(errorCode(unkept)), /figure_render_failed/)
     })
   })

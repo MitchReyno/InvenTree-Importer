@@ -1,7 +1,6 @@
 import { systemClock } from '#/time/clock.ts'
 import { manualClock, useClock, useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import { connectionStatus, observationFreshness } from '#/header/connection.ts'
 import { statusBinding } from '#/header/binding.service.ts'
 
@@ -27,11 +26,11 @@ describe('connection-status', () => {
         return new Response('{}')
       })
       const result = await read()
-      assert.equal(result.target.state, 'unconfigured')
-      assert.equal(result.target.navigation_url, null)
+      assert.strictEqual(result.target.state, 'unconfigured')
+      assert.strictEqual(result.target.navigation_url, null)
       assert(!JSON.stringify(result).includes('secret'))
     }
-    assert.equal(calls, 0)
+    assert.strictEqual(calls, 0)
   })
 
   test('concurrent reads coalesce, completed probes cache30 seconds and fresh failure stays unavailable', async (t) => {
@@ -47,33 +46,33 @@ describe('connection-status', () => {
     })
     const first = read()
     const second = read()
-    assert.equal(calls, 1)
+    assert.strictEqual(calls, 1)
     settle?.(new Response('{}', { headers: { 'content-type': 'application/json' } }))
     const result = await first
     assert.deepEqual(await second, result)
-    assert.equal(result.target.state, 'reachable')
+    assert.strictEqual(result.target.state, 'reachable')
     manual.advance(10_000)
     // A forward wall step past 30 s must not expire the monotonic cache.
     manual.stepWall(25_000)
     assert.deepEqual(await read(), result)
-    assert.equal(calls, 1)
+    assert.strictEqual(calls, 1)
     manual.advance(19_999)
     assert.deepEqual(await read(), result)
-    assert.equal(calls, 1)
+    assert.strictEqual(calls, 1)
     manual.advance(1)
     const failed = read()
-    assert.equal(calls, 2)
+    assert.strictEqual(calls, 2)
     settle?.(new Response('{}', { status: 503 }))
     const observed = await failed
-    assert.equal(observed.target.state, 'unavailable')
-    assert.equal(observed.target.freshness, 'fresh')
-    assert.equal(observed.target.observed_at, new Date(manual.clock.epochMs()).toISOString())
+    assert.strictEqual(observed.target.state, 'unavailable')
+    assert.strictEqual(observed.target.freshness, 'fresh')
+    assert.strictEqual(observed.target.observed_at, new Date(manual.clock.epochMs()).toISOString())
     // A wall clock stepping behind the observation invalidates the cache immediately.
     manual.stepWall(-1)
     const reprobed = read()
-    assert.equal(calls, 3)
+    assert.strictEqual(calls, 3)
     settle?.(new Response('{}', { headers: { 'content-type': 'application/json' } }))
-    assert.equal((await reprobed).target.state, 'reachable')
+    assert.strictEqual((await reprobed).target.state, 'reachable')
   })
 
   test('probe deadline resolves an unavailable observation without disclosing transport errors', async (t) => {
@@ -87,9 +86,9 @@ describe('connection-status', () => {
     const result = read()
     manual.advance(10_000)
     const observed = await result
-    assert.equal(observed.target.state, 'unavailable')
-    assert.equal(observed.target.failure_code, 'timeout')
-    assert.equal(observed.target.freshness, 'fresh')
+    assert.strictEqual(observed.target.state, 'unavailable')
+    assert.strictEqual(observed.target.failure_code, 'timeout')
+    assert.strictEqual(observed.target.freshness, 'fresh')
   })
 
   test('same target with a replaced context starts its own observation and never reuses prior health', async () => {
@@ -98,7 +97,7 @@ describe('connection-status', () => {
       'https://inventory.example.invalid/',
       async () => new Response('{}', { headers: { 'content-type': 'application/json' } }),
     )
-    assert.equal((await old()).target.state, 'reachable')
+    assert.strictEqual((await old()).target.state, 'reachable')
     const next = connectionStatus(
       { ...binding, targetContextId: '00000000-0000-4000-8000-000000000004' },
       'https://inventory.example.invalid/',
@@ -107,16 +106,16 @@ describe('connection-status', () => {
       },
     )
     const observed = await next()
-    assert.equal(observed.target.state, 'unavailable')
-    assert.equal(observed.target_context_id, '00000000-0000-4000-8000-000000000004')
+    assert.strictEqual(observed.target.state, 'unavailable')
+    assert.strictEqual(observed.target_context_id, '00000000-0000-4000-8000-000000000004')
     assert(!JSON.stringify(observed).includes('private-provider-token'))
   })
 
   test('freshness expires at60 seconds and a backward clock cannot preserve green', () => {
-    assert.equal(observationFreshness(null, 1000), 'unobserved')
-    assert.equal(observationFreshness(1000, 60999), 'fresh')
-    assert.equal(observationFreshness(1000, 61000), 'stale')
-    assert.equal(observationFreshness(1000, 999), 'stale')
+    assert.strictEqual(observationFreshness(null, 1000), 'unobserved')
+    assert.strictEqual(observationFreshness(1000, 60999), 'fresh')
+    assert.strictEqual(observationFreshness(1000, 61000), 'stale')
+    assert.strictEqual(observationFreshness(1000, 999), 'stale')
   })
 
   test('successful HTTP without JSON, denied API and redirects never become reachable', async () => {
@@ -131,8 +130,8 @@ describe('connection-status', () => {
         async () => new Response('{}', { status, headers: { 'content-type': contentType } }),
       )
       const observed = await read()
-      assert.equal(observed.target.state, 'unavailable')
-      assert.equal(observed.target.failure_code, failure)
+      assert.strictEqual(observed.target.state, 'unavailable')
+      assert.strictEqual(observed.target.failure_code, failure)
     }
   })
 
@@ -142,9 +141,9 @@ describe('connection-status', () => {
     let calls = 0
     const endpoint = createServer((request, response) => {
       calls += 1
-      assert.equal(request.method, 'GET')
-      assert.equal(request.url, '/api/part/?limit=1')
-      assert.equal(request.headers.authorization, 'Token fake-probe-only')
+      assert.strictEqual(request.method, 'GET')
+      assert.strictEqual(request.url, '/api/part/?limit=1')
+      assert.strictEqual(request.headers.authorization, 'Token fake-probe-only')
       response.setHeader('content-type', 'application/json; charset=utf-8')
       response.setHeader('x-private-test-header', 'private-target-detail')
       response.end('{"results":[]}')
@@ -164,9 +163,9 @@ describe('connection-status', () => {
     try {
       const read = connectionStatus(binding, origin, () => adapter.probe(target))
       const observed = await read()
-      assert.equal(observed.target.state, 'reachable')
-      assert.equal(observed.target.failure_code, null)
-      assert.equal(calls, 1)
+      assert.strictEqual(observed.target.state, 'reachable')
+      assert.strictEqual(observed.target.failure_code, null)
+      assert.strictEqual(calls, 1)
       assert(!JSON.stringify(observed).includes('private-target-detail'))
       assert(!JSON.stringify(observed).includes('fake-probe-only'))
     } finally {
@@ -190,9 +189,9 @@ describe('connection-status', () => {
       undefined,
     )()
 
-    assert.equal(owned.target.kind, 'owned_test')
-    assert.equal(configured.target.kind, 'configured')
-    assert.equal(unconfigured.target.kind, 'owned_test')
+    assert.strictEqual(owned.target.kind, 'owned_test')
+    assert.strictEqual(configured.target.kind, 'configured')
+    assert.strictEqual(unconfigured.target.kind, 'owned_test')
   })
 
   test('a reachable target carries its InvenTree version, read once with the probe', async (t) => {
@@ -211,10 +210,10 @@ describe('connection-status', () => {
       )
     }
     const read = connectionStatus(binding, 'https://inventory.example.invalid/', healthy, version)
-    assert.equal((await read()).target.version, '0.17.10')
+    assert.strictEqual((await read()).target.version, '0.17.10')
     manual.advance(29_999)
-    assert.equal((await read()).target.version, '0.17.10')
-    assert.equal(versions, 1)
+    assert.strictEqual((await read()).target.version, '0.17.10')
+    assert.strictEqual(versions, 1)
   })
 
   test('an unreadable version is null and never makes a reachable target unavailable', async () => {
@@ -248,8 +247,8 @@ describe('connection-status', () => {
         healthy,
         version,
       )()
-      assert.equal(observed.target.state, 'reachable')
-      assert.equal(observed.target.version, null)
+      assert.strictEqual(observed.target.state, 'reachable')
+      assert.strictEqual(observed.target.version, null)
       assert(!JSON.stringify(observed).includes('private transport detail'))
     }
   })
@@ -262,8 +261,8 @@ describe('connection-status', () => {
       async () =>
         new Response('{"version":"0.17.10"}', { headers: { 'content-type': 'application/json' } }),
     )()
-    assert.equal(failed.target.state, 'unavailable')
-    assert.equal(failed.target.version, null)
+    assert.strictEqual(failed.target.state, 'unavailable')
+    assert.strictEqual(failed.target.version, null)
 
     const manual = manualClock()
     useClock(t, manual.clock)
@@ -276,8 +275,8 @@ describe('connection-status', () => {
     await Promise.resolve()
     manual.advance(10_000)
     const observed = await pending
-    assert.equal(observed.target.state, 'reachable')
-    assert.equal(observed.target.version, null)
+    assert.strictEqual(observed.target.state, 'reachable')
+    assert.strictEqual(observed.target.version, null)
   })
 
   test('the scoped status keeps the target kind, so the owned mock is labelled as the test target', async () => {
@@ -286,7 +285,7 @@ describe('connection-status', () => {
       const scoped = statusBinding(config)
       assert.deepEqual(scoped, { ...binding, targetKind, applyTarget: undefined })
       const read = connectionStatus(scoped, undefined)
-      assert.equal((await read()).target.kind, targetKind)
+      assert.strictEqual((await read()).target.kind, targetKind)
     }
   })
 
@@ -322,7 +321,7 @@ describe('connection-status', () => {
       ]
       for (const read of reads) {
         const { target } = await read()
-        assert.equal(target.kind, targetKind)
+        assert.strictEqual(target.kind, targetKind)
         assert.deepEqual(
           {
             writes: target.writes,
@@ -333,7 +332,7 @@ describe('connection-status', () => {
         )
       }
       const unobserved = connectionStatus(scoped, 'https://inventory.example.test/', healthy)
-      assert.equal(unobserved.latest().target.writes, applyTarget.writes)
+      assert.strictEqual(unobserved.latest().target.writes, applyTarget.writes)
     }
   })
 
@@ -356,22 +355,22 @@ describe('connection-status', () => {
     clock += 1000
     const forced = status.check()
     const again = status.check()
-    assert.equal(calls, 2, 'the second click reuses the check in flight')
+    assert.strictEqual(calls, 2, 'the second click reuses the check in flight')
     settle?.(new Response('{}', { status: 401, headers: { 'content-type': 'application/json' } }))
     const checked = await forced
     assert.deepEqual(await again, checked)
-    assert.equal(checked.target.failure_code, 'unauthorized')
-    assert.equal(checked.target.observed_at, new Date(clock).toISOString())
+    assert.strictEqual(checked.target.failure_code, 'unauthorized')
+    assert.strictEqual(checked.target.observed_at, new Date(clock).toISOString())
     // The background read sees the forced result without probing.
     assert.deepEqual(await status(), checked)
     clock += 2000
     assert.deepEqual(await status.check(), checked, 'inside the window: the latest result')
-    assert.equal(calls, 2)
+    assert.strictEqual(calls, 2)
     clock += 3000
     const later = status.check()
-    assert.equal(calls, 3)
+    assert.strictEqual(calls, 3)
     settle?.(healthy())
-    assert.equal((await later).target.state, 'reachable')
+    assert.strictEqual((await later).target.state, 'reachable')
   })
 
   test('a refused token is told apart from other failures', async () => {
@@ -385,7 +384,7 @@ describe('connection-status', () => {
         'https://inventory.example.invalid/',
         async () => new Response('{}', { status, headers: { 'content-type': 'application/json' } }),
       )
-      assert.equal((await read.check()).target.failure_code, failure)
+      assert.strictEqual((await read.check()).target.failure_code, failure)
     }
   })
 
@@ -406,7 +405,7 @@ describe('connection-status', () => {
     await slow
     clock += 2000
     await status.check()
-    assert.equal(calls, 1, 'two seconds after it finished, no new probe')
+    assert.strictEqual(calls, 1, 'two seconds after it finished, no new probe')
   })
 
   test('a valid protected health response after nine seconds establishes reachability', async (t) => {
@@ -422,7 +421,7 @@ describe('connection-status', () => {
     )
     const pending = read()
     manual.advance(9000)
-    assert.equal((await pending).target.state, 'reachable')
+    assert.strictEqual((await pending).target.state, 'reachable')
   })
 
   test('only the active credential health reads receive the extended transport deadline', async (t) => {
@@ -441,7 +440,7 @@ describe('connection-status', () => {
       },
       async () => {
         const pending = manual.pendingTimers()
-        assert.equal(pending.length, 1)
+        assert.strictEqual(pending.length, 1)
         milliseconds.push(pending[0].at - manual.clock.now())
         return Response.json({})
       },
@@ -464,8 +463,8 @@ describe('connection-status', () => {
       async () => Response.json({}),
     )
     const observed = await read()
-    assert.equal(observed.target.root_responded, true)
-    assert.equal(observed.target.failure_code, 'timeout')
+    assert.strictEqual(observed.target.root_responded, true)
+    assert.strictEqual(observed.target.failure_code, 'timeout')
   })
 
   test('an error page, redirect or malformed API root cannot establish InvenTree contact', async () => {
@@ -486,8 +485,8 @@ describe('connection-status', () => {
         async () => root,
       )
       const { target } = await read()
-      assert.equal(target.root_responded, false)
-      assert.equal(target.failure_code, 'timeout')
+      assert.strictEqual(target.root_responded, false)
+      assert.strictEqual(target.failure_code, 'timeout')
     }
   })
 })

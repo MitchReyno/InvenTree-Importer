@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import { nativeAgentHost, agentEnvironment } from '#/agents/environment.ts'
 
 useSystemClock()
@@ -18,16 +17,16 @@ describe('environment', () => {
       authentication: 'subscription',
       model: 'haiku',
     } as const
-    assert.equal(agentEnvironment(host, selection, '/tmp').CLAUDE_CODE_OAUTH_TOKEN, undefined)
+    assert.strictEqual(agentEnvironment(host, selection, '/tmp').CLAUDE_CODE_OAUTH_TOKEN, undefined)
     host.guestClaudeToken = 'configured'
     const child = agentEnvironment(host, selection, '/tmp')
-    assert.equal(child.CLAUDE_CODE_OAUTH_TOKEN, 'configured')
-    assert.equal(child.ANTHROPIC_API_KEY, undefined)
+    assert.strictEqual(child.CLAUDE_CODE_OAUTH_TOKEN, 'configured')
+    assert.strictEqual(child.ANTHROPIC_API_KEY, undefined)
     for (const other of [
       { ...selection, authentication: 'api_key' },
       { ...selection, provider: 'codex' },
     ] as const) {
-      assert.equal(agentEnvironment(host, other, '/tmp').CLAUDE_CODE_OAUTH_TOKEN, undefined)
+      assert.strictEqual(agentEnvironment(host, other, '/tmp').CLAUDE_CODE_OAUTH_TOKEN, undefined)
     }
   })
 
@@ -40,15 +39,18 @@ describe('environment', () => {
       })
       const selection = { provider, authentication: 'api_key', model: 'test' } as const
       const name = provider === 'claude' ? 'ANTHROPIC_API_KEY' : 'OPENAI_API_KEY'
-      assert.equal(agentEnvironment(host, selection, '/tmp')[name], 'ambient')
+      assert.strictEqual(agentEnvironment(host, selection, '/tmp')[name], 'ambient')
       host.guest = true
       assert.throws(() => agentEnvironment(host, selection, '/tmp'))
       host.guestKey = { provider, key: 'mounted' }
       const env = agentEnvironment(host, selection, '/tmp')
-      assert.equal(env[name], 'mounted')
-      assert.equal(env.HTTPS_PROXY, 'http://127.0.0.1:14316')
-      assert.equal(env[provider === 'claude' ? 'OPENAI_API_KEY' : 'ANTHROPIC_API_KEY'], undefined)
-      if (provider === 'codex') assert.equal(env.CODEX_HOME, '/run/codex-api')
+      assert.strictEqual(env[name], 'mounted')
+      assert.strictEqual(env.HTTPS_PROXY, 'http://127.0.0.1:14316')
+      assert.strictEqual(
+        env[provider === 'claude' ? 'OPENAI_API_KEY' : 'ANTHROPIC_API_KEY'],
+        undefined,
+      )
+      if (provider === 'codex') assert.strictEqual(env.CODEX_HOME, '/run/codex-api')
       assert.throws(() =>
         agentEnvironment(
           host,
@@ -56,7 +58,7 @@ describe('environment', () => {
           '/tmp',
         ),
       )
-      assert.equal(
+      assert.strictEqual(
         agentEnvironment(host, { ...selection, authentication: 'subscription' }, '/tmp')[name],
         undefined,
       )

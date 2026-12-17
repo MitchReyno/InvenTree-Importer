@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import { processingFixture } from '#test/support/processing.ts'
 import { lotSession } from '#test/support/sessions.ts'
 import { transaction } from '#/db/database.ts'
@@ -75,16 +74,16 @@ describe('session-slots', () => {
     const fixture = await processingFixture()
     try {
       const [a, b, c, d] = await fourQueuedSessions(fixture)
-      assert.equal(await claim(fixture, a.attempt), true)
-      assert.equal(await claim(fixture, b.attempt), true)
-      assert.equal(await claim(fixture, c.attempt), true)
-      assert.equal(await claim(fixture, d.attempt), false)
+      assert.strictEqual(await claim(fixture, a.attempt), true)
+      assert.strictEqual(await claim(fixture, b.attempt), true)
+      assert.strictEqual(await claim(fixture, c.attempt), true)
+      assert.strictEqual(await claim(fixture, d.attempt), false)
       assert.deepEqual(await occupied(fixture), [a.attempt, b.attempt, c.attempt])
       // A claim already held is kept, not doubled.
-      assert.equal(await claim(fixture, a.attempt), true)
-      assert.equal((await occupied(fixture)).length, 3)
+      assert.strictEqual(await claim(fixture, a.attempt), true)
+      assert.strictEqual((await occupied(fixture)).length, 3)
       await release(fixture, b.attempt)
-      assert.equal(await claim(fixture, d.attempt), true)
+      assert.strictEqual(await claim(fixture, d.attempt), true)
       assert.deepEqual((await occupied(fixture)).sort(), [a.attempt, c.attempt, d.attempt].sort())
     } finally {
       await fixture.dispose()
@@ -96,13 +95,13 @@ describe('session-slots', () => {
     try {
       const [a, b, c, d] = await fourQueuedSessions(fixture)
       await limit(fixture, 2)
-      assert.equal(await claim(fixture, a.attempt), true)
+      assert.strictEqual(await claim(fixture, a.attempt), true)
       // One slot left: the newest queued session cannot take it ahead of the older ones.
-      assert.equal(await claim(fixture, d.attempt), false)
-      assert.equal(await claim(fixture, b.attempt), true)
+      assert.strictEqual(await claim(fixture, d.attempt), false)
+      assert.strictEqual(await claim(fixture, b.attempt), true)
       await release(fixture, a.attempt)
-      assert.equal(await claim(fixture, d.attempt), false)
-      assert.equal(await claim(fixture, c.attempt), true)
+      assert.strictEqual(await claim(fixture, d.attempt), false)
+      assert.strictEqual(await claim(fixture, c.attempt), true)
     } finally {
       await fixture.dispose()
     }
@@ -113,16 +112,16 @@ describe('session-slots', () => {
     try {
       const [a, b, c, d] = await fourQueuedSessions(fixture)
       for (const session of [a, b, c]) {
-        assert.equal(await claim(fixture, session.attempt), true)
+        assert.strictEqual(await claim(fixture, session.attempt), true)
       }
       await limit(fixture, 1)
       assert.deepEqual(await occupied(fixture), [a.attempt, b.attempt, c.attempt])
-      assert.equal(await claim(fixture, d.attempt), false)
+      assert.strictEqual(await claim(fixture, d.attempt), false)
       await release(fixture, a.attempt)
       await release(fixture, b.attempt)
-      assert.equal(await claim(fixture, d.attempt), false)
+      assert.strictEqual(await claim(fixture, d.attempt), false)
       await release(fixture, c.attempt)
-      assert.equal(await claim(fixture, d.attempt), true)
+      assert.strictEqual(await claim(fixture, d.attempt), true)
     } finally {
       await fixture.dispose()
     }
@@ -136,15 +135,14 @@ describe('session-slots', () => {
         'INSERT INTO processing_lane(actor_id,attempt_id) VALUES($1,$2)',
         [fixture.identity.actor, d.attempt],
       )
-      assert.equal(await claim(fixture, a.attempt), true)
-      assert.equal(await claim(fixture, b.attempt), true)
-      assert.equal(await claim(fixture, c.attempt), false)
+      assert.strictEqual(await claim(fixture, a.attempt), true)
+      assert.strictEqual(await claim(fixture, b.attempt), true)
+      assert.strictEqual(await claim(fixture, c.attempt), false)
       await fixture.db.pool.query('UPDATE processing_lane SET attempt_id=NULL WHERE actor_id=$1', [
         fixture.identity.actor,
       ])
-      assert.equal(await claim(fixture, c.attempt), true)
-      await assert.rejects(
-        acquireAgentSupervisor(fixture.runner.pool, fixture.config, {}),
+      assert.strictEqual(await claim(fixture, c.attempt), true)
+      await expect(acquireAgentSupervisor(fixture.runner.pool, fixture.config, {})).rejects.toThrow(
         /agent_reap_confirmation_required/,
       )
       for (const session of [a, b, c]) {
@@ -161,10 +159,10 @@ describe('session-slots', () => {
     const fixture = await processingFixture()
     try {
       const initial = await fixture.http('/agent-settings')
-      assert.equal((initial.value as { session_concurrency: number }).session_concurrency, 3)
+      assert.strictEqual((initial.value as { session_concurrency: number }).session_concurrency, 3)
       await limit(fixture, 5)
       const saved = await fixture.http('/agent-settings')
-      assert.equal((saved.value as { session_concurrency: number }).session_concurrency, 5)
+      assert.strictEqual((saved.value as { session_concurrency: number }).session_concurrency, 5)
     } finally {
       await fixture.dispose()
     }

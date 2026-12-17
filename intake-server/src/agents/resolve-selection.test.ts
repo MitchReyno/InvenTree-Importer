@@ -1,5 +1,4 @@
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import type { AgentSettingsDto } from '@invimport/contracts'
 import { resolveSelection } from '#/agents/resolve-selection.ts'
 
@@ -67,8 +66,8 @@ describe('resolve-selection', () => {
   })
 
   test('nothing resolves when the default provider is off or missing', () => {
-    assert.equal(resolveSelection(settings({ claudeOn: false }), 'research'), undefined)
-    assert.equal(
+    assert.strictEqual(resolveSelection(settings({ claudeOn: false }), 'research'), undefined)
+    assert.strictEqual(
       resolveSelection(
         settings({ claudeOn: false, codexOn: false, default_provider: null }),
         'images',

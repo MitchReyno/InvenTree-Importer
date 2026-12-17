@@ -1,5 +1,4 @@
-import { test } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { validate, type CaptureSnapshotDto } from './index.ts'
 
@@ -19,7 +18,12 @@ test('a lot is excluded with a reason and included again', () => {
     { kind: 'lot_exclusion', lot_id: lotId, reason: 'Two\nlines' },
     { kind: 'lot_exclusion', lot_id: 'not-an-id', reason: 'Damaged' },
   ]) {
-    assert.throws(() => validate('CaptureEdit', edit(change)), JSON.stringify(change))
+    assert.throws(
+      () => validate('CaptureEdit', edit(change)),
+      undefined,
+      undefined,
+      JSON.stringify(change),
+    )
   }
 })
 

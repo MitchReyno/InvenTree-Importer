@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import { createHash, randomUUID } from 'node:crypto'
 import { chmod, mkdir, mkdtemp, realpath, rm, unlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -32,7 +31,7 @@ describe('blob-store.blob-verify', () => {
 
       // Corrupting the file on disk changes its stat fingerprint, forcing re-hash and failing closed.
       await writeFile(filePath, Buffer.from('corrupted-preview-image-bytes'), { mode: 0o600 })
-      await assert.rejects(store.verify(digest), BlobCorruptError)
+      await expect(store.verify(digest)).rejects.toThrow(BlobCorruptError)
 
       // Restoring valid bytes and reading re-establishes verification for subsequent verify().
       await writeFile(filePath, bytes, { mode: 0o600 })
@@ -42,12 +41,12 @@ describe('blob-store.blob-verify', () => {
 
       // Unsafe permissions fail even when previously verified.
       await chmod(filePath, 0o644)
-      await assert.rejects(store.verify(digest), /unsafe_blob_file/)
+      await expect(store.verify(digest)).rejects.toThrow(/unsafe_blob_file/)
       await chmod(filePath, 0o600)
 
       // Missing file fails with ENOENT even when previously verified.
       await unlink(filePath)
-      await assert.rejects(store.verify(digest), { code: 'ENOENT' })
+      await expect(store.verify(digest)).rejects.toMatchObject({ code: 'ENOENT' })
     } finally {
       await rm(dir, { recursive: true, force: true })
     }

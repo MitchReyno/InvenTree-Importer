@@ -1,5 +1,4 @@
-import { test } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test } from 'vitest'
 import {
   CatalogueDraftError,
   RecordEditError,
@@ -86,12 +85,25 @@ const manufacturer = (n: number, name: string) =>
   }) as CaptureCatalogueDraftRecordDto
 const draftRef = (n: number, kind: string) => ({ draft_id: id(n), kind }) as never
 
-const refusal = (run: () => unknown, code: string) =>
-  assert.throws(run, (error: unknown) => {
-    assert.ok(error instanceof CatalogueDraftError || error instanceof RecordEditError)
-    assert.equal((error as { code: string }).code, code)
-    return true
-  })
+const refusal = (run: () => unknown, code: string) => {
+  let thrown: unknown = undefined
+  let didThrow = false
+  try {
+    run()
+  } catch (error) {
+    didThrow = true
+    thrown = error
+  }
+  assert.strictEqual(didThrow, true)
+  assert.strictEqual(
+    ((error: unknown) => {
+      assert.ok(error instanceof CatalogueDraftError || error instanceof RecordEditError)
+      assert.strictEqual((error as { code: string }).code, code)
+      return true
+    })(thrown),
+    true,
+  )
+}
 
 test('each draft kind validates, and a choice or name InvenTree would store differently is refused', () => {
   for (const draft of [
@@ -257,7 +269,7 @@ const drafts = [
 test('a Part names drafts by identity; a link must pair its parameter’s template with the Part’s category', () => {
   checkPartSpecDrafts(draftSpec(), drafts)
   assert.deepEqual(partSpecDraftIds(draftSpec()), [id(50), id(51), id(52), id(53)])
-  assert.equal(mappedPartSpec(draftSpec()), null)
+  assert.strictEqual(mappedPartSpec(draftSpec()), null)
   refusal(
     () => checkPartSpecDrafts(draftSpec({ category: mapped(901, 'category') }), drafts),
     'parameter_category_incompatible',
@@ -449,12 +461,12 @@ test('a twin is the draft InvenTree would treat as the same record, a template i
     kind: 'parameter_template' as const,
     value: { name: 'TOLERANCE', units: '%', choices: [], checkbox: false },
   }
-  assert.equal(catalogueDraftTwin(held, tolerance)?.draft_id, id(51))
-  assert.equal(
+  assert.strictEqual(catalogueDraftTwin(held, tolerance)?.draft_id, id(51))
+  assert.strictEqual(
     catalogueDraftTwin(held, { kind: 'category', value: { name: 'Film', parent: null } }),
     undefined,
   )
-  assert.equal(
+  assert.strictEqual(
     catalogueDraftTwin(held, {
       kind: 'category',
       value: { name: 'Film', parent: mapped(901, 'category') },
@@ -544,7 +556,7 @@ test('mapping a template across Parts refuses a Part whose parameter uses a draf
   refusal(() => map([]), 'record_base_missing')
   // Left out, it keeps its draft link while the other Part takes the mapping.
   const result = map([partId])
-  assert.equal(result.specs.get(partId), undefined)
+  assert.strictEqual(result.specs.get(partId), undefined)
   assert.deepEqual(
     result.specs.get(other)?.parameters.map((item) => item.category_mapping),
     [mapped(905, 'category_parameter')],

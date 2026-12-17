@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import { createHash, randomUUID } from 'node:crypto'
 import type { ResearchReceiptDto } from '@invimport/contracts'
 import type { ResearchReceiptRepository, ResearchSourceBody } from '#/research/receipts.service.ts'
@@ -122,7 +121,7 @@ describe('research-broker', () => {
         new AbortController().signal,
       )
       assert.deepEqual(Buffer.from(result.bytes_base64, 'base64'), artifact.bytes)
-      assert.equal(result.evidence_id, artifact.evidenceId)
+      assert.strictEqual(result.evidence_id, artifact.evidenceId)
     }
     const artifact = fixture.artifacts[0]
     for (const request of [
@@ -130,20 +129,18 @@ describe('research-broker', () => {
       { version_id: artifact.versionId, sha256: 'a'.repeat(64), offset: '0', length: '1' },
       { version_id: artifact.versionId, sha256: artifact.digest, offset: '0', length: '98305' },
     ]) {
-      await assert.rejects(
-        read(request, new AbortController().signal),
+      await expect(read(request, new AbortController().signal)).rejects.toThrow(
         /research_(evidence_invalid|capacity)/,
       )
     }
-    assert.equal(reads, 2)
+    assert.strictEqual(reads, 2)
     const corrupt = stagedEvidenceReader(fixture.manifest, async () => Buffer.from('altered bytes'))
-    await assert.rejects(
+    await expect(
       corrupt(
         { version_id: artifact.versionId, sha256: artifact.digest, offset: '0', length: '1' },
         new AbortController().signal,
       ),
-      /research_evidence_invalid/,
-    )
+    ).rejects.toThrow(/research_evidence_invalid/)
   })
 
   test('semantic inventory projection retains only safe facts and duplicates never repeat a read', async () => {
@@ -163,25 +160,23 @@ describe('research-broker', () => {
       new AbortController().signal,
     )
     assert.deepEqual(repeated, first)
-    assert.equal(first.observation.pk, args.pk)
-    assert.equal(first.observation.label, 'Observed fixture Part')
-    assert.equal(JSON.stringify(first).includes('private_token'), false)
+    assert.strictEqual(first.observation.pk, args.pk)
+    assert.strictEqual(first.observation.label, 'Observed fixture Part')
+    assert.strictEqual(JSON.stringify(first).includes('private_token'), false)
     assert.deepEqual(fixture.counts(), { evidenceReads: 0, inventoryReads: 1, sourceSends: 0 })
-    assert.equal(fixture.receipts.publications(), 1)
-    await assert.rejects(
+    assert.strictEqual(fixture.receipts.publications(), 1)
+    await expect(
       fixture.broker.call(
         'lookup_inventory',
         { model: 'part', pk: '2' },
         key,
         new AbortController().signal,
       ),
-      /research_protocol_invalid/,
-    )
-    await assert.rejects(
+    ).rejects.toThrow(/research_protocol_invalid/)
+    await expect(
       fixture.broker.call('sendStock', {}, randomUUID(), new AbortController().signal),
-      /research_tool_refused/,
-    )
-    assert.equal(fixture.counts().inventoryReads, 1)
+    ).rejects.toThrow(/research_tool_refused/)
+    assert.strictEqual(fixture.counts().inventoryReads, 1)
   })
 
   test('source broker publishes a retained receipt and reads only its exact digest with bounded chunks', async () => {
@@ -192,7 +187,7 @@ describe('research-broker', () => {
       randomUUID(),
       new AbortController().signal,
     )) as { receipt: ResearchReceiptDto; bytes_base64: string }
-    assert.equal(
+    assert.strictEqual(
       Buffer.from(fetched.bytes_base64, 'base64').toString(),
       'Retained public source bytes',
     )
@@ -202,17 +197,16 @@ describe('research-broker', () => {
       randomUUID(),
       new AbortController().signal,
     )) as { bytes_base64: string }
-    assert.equal(Buffer.from(chunk.bytes_base64, 'base64').toString(), 'public')
-    await assert.rejects(
+    assert.strictEqual(Buffer.from(chunk.bytes_base64, 'base64').toString(), 'public')
+    await expect(
       fixture.broker.call(
         'read_source',
         { receipt_id: fetched.receipt.id, sha256: 'b'.repeat(64), offset: '0', length: '1' },
         randomUUID(),
         new AbortController().signal,
       ),
-      /research_receipt_corrupt/,
-    )
-    assert.equal(fixture.counts().sourceSends, 1)
+    ).rejects.toThrow(/research_receipt_corrupt/)
+    assert.strictEqual(fixture.counts().sourceSends, 1)
   })
 
   test('revocation and close prevent fresh or cached tool effects and never create an inventory selection', async () => {
@@ -221,28 +215,25 @@ describe('research-broker', () => {
     const args = { model: 'location', pk: '1' }
     await fixture.broker.call('lookup_inventory', args, key, new AbortController().signal)
     fixture.revoke()
-    await assert.rejects(
+    await expect(
       fixture.broker.call('lookup_inventory', args, key, new AbortController().signal),
-      /research_attempt_unavailable/,
-    )
-    await assert.rejects(
+    ).rejects.toThrow(/research_attempt_unavailable/)
+    await expect(
       fixture.broker.call(
         'fetch_source',
         { url: fixture.manifest.source_urls[0] },
         randomUUID(),
         new AbortController().signal,
       ),
-      /research_attempt_unavailable/,
-    )
-    assert.equal(fixture.counts().inventoryReads, 1)
-    assert.equal(fixture.counts().sourceSends, 0)
-    assert.equal(fixture.capture.lots[0].quantity.mode, 'set')
+    ).rejects.toThrow(/research_attempt_unavailable/)
+    assert.strictEqual(fixture.counts().inventoryReads, 1)
+    assert.strictEqual(fixture.counts().sourceSends, 0)
+    assert.strictEqual(fixture.capture.lots[0].quantity.mode, 'set')
     assert.deepEqual(fixture.capture.lots[0].quantity, { mode: 'set', value: '17.000001' })
     fixture.broker.close()
-    await assert.rejects(
+    await expect(
       fixture.broker.call('lookup_inventory', args, randomUUID(), new AbortController().signal),
-      /research_cancelled/,
-    )
+    ).rejects.toThrow(/research_cancelled/)
   })
 
   test('tool budget rejects a thirty-third new call without performing an extra content read', async () => {
@@ -257,10 +248,9 @@ describe('research-broker', () => {
     for (let index = 0; index < 32; index += 1) {
       await fixture.broker.call('read_evidence', args, randomUUID(), new AbortController().signal)
     }
-    await assert.rejects(
+    await expect(
       fixture.broker.call('read_evidence', args, randomUUID(), new AbortController().signal),
-      /research_capacity/,
-    )
-    assert.equal(fixture.counts().evidenceReads, 32)
+    ).rejects.toThrow(/research_capacity/)
+    assert.strictEqual(fixture.counts().evidenceReads, 32)
   })
 })

@@ -1,5 +1,4 @@
-import { test } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test } from 'vitest'
 import {
   CLAUDE_ERROR_KINDS,
   CODEX_ERROR_KINDS,
@@ -27,7 +26,7 @@ test('an overloaded Claude turn reads as plain words with its HTTP status', () =
     provider: 'claude',
     provider_error: { kind: 'overloaded', result: 'error_during_execution', http_status: 529 },
   })
-  assert.equal(text, "Couldn't reach Claude: the API was overloaded (HTTP 529)")
+  assert.strictEqual(text, "Couldn't reach Claude: the API was overloaded (HTTP 529)")
 })
 
 test('the HTTP status is added only when the provider recorded one', () => {
@@ -36,19 +35,19 @@ test('the HTTP status is added only when the provider recorded one', () => {
     provider: 'codex',
     provider_error: { kind: 'serverOverloaded', result: null, http_status: null },
   })
-  assert.equal(text, "Couldn't reach Codex: the API was overloaded")
+  assert.strictEqual(text, "Couldn't reach Codex: the API was overloaded")
 })
 
 test('a cause code without a provider error reads as its own sentence', () => {
-  assert.equal(
+  assert.strictEqual(
     failureCauseText({ code: 'agent_tool_refused', provider: 'claude' }),
     "Stopped: the agent tried a tool it isn't allowed to use",
   )
-  assert.equal(
+  assert.strictEqual(
     failureCauseText({ code: 'agent_admission_unavailable', provider: 'claude' }),
     "The Claude CLI refused this session's setup",
   )
-  assert.equal(
+  assert.strictEqual(
     failureCauseText({ code: 'agent_output_capacity', provider: null }),
     "Stopped: the agent's reply was larger than the session allows",
   )
@@ -60,7 +59,7 @@ test('an unnamed provider error defers to a more specific code', () => {
     provider: 'claude',
     provider_error: { kind: 'unknown', result: null, http_status: null },
   })
-  assert.equal(text, "Claude sent a reply the app couldn't read")
+  assert.strictEqual(text, "Claude sent a reply the app couldn't read")
 })
 
 /** Each provider error kind's sentence, written out so a kind falling through to another shows. */
@@ -163,21 +162,21 @@ test('every recorded provider error kind reads as its own sentence', () => {
       provider,
       provider_error: { kind, result: null, http_status: null },
     })
-    assert.equal(text, sentence, `${provider}:${kind}`)
+    assert.strictEqual(text, sentence, `${provider}:${kind}`)
   }
 })
 
 test('every cause code reads as its own sentence', () => {
   assert.deepEqual(CODE_SENTENCES.map(([code]) => code).sort(), [...SESSION_FAILURE_CODES].sort())
   for (const [code, sentence] of CODE_SENTENCES) {
-    assert.equal(failureCauseText({ code, provider: 'claude' }), sentence, code)
+    assert.strictEqual(failureCauseText({ code, provider: 'claude' }), sentence, code)
   }
   const distinct = new Set(CODE_SENTENCES.map(([, sentence]) => sentence))
-  assert.equal(distinct.size, CODE_SENTENCES.length)
+  assert.strictEqual(distinct.size, CODE_SENTENCES.length)
 })
 
 test('a turn that reached its turn limit says so, and an unnamed provider error defers to its code', () => {
-  assert.equal(
+  assert.strictEqual(
     failureCauseText({
       code: 'agent_turn_failed',
       provider: 'claude',

@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { describe, test } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, describe, test } from 'vitest'
 import Fastify from 'fastify'
 import {
   CLIENT_LEVEL_HEADER,
@@ -102,7 +101,7 @@ describe('server', () => {
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify(example),
         })
-        assert.equal(response.status, 200, await response.clone().text())
+        assert.strictEqual(response.status, 200, await response.clone().text())
         assert.deepEqual(await response.json(), example)
       }
       for (const body of [
@@ -112,7 +111,7 @@ describe('server', () => {
         '{"expected_run_revision":1e999}',
         '{"expected_run_revision":"9223372036854775808"}',
       ]) {
-        assert.equal(
+        assert.strictEqual(
           (
             await fetch(`${base}/Cancellation`, {
               method: 'POST',
@@ -124,7 +123,7 @@ describe('server', () => {
         )
       }
       const leak = await fetch(`${base}/leak`)
-      assert.equal(leak.status, 500)
+      assert.strictEqual(leak.status, 500)
       assert(!(await leak.text()).includes('must-not-leak'))
     } finally {
       await app.close()
@@ -169,12 +168,12 @@ describe('server', () => {
         ],
       ]
       for (const [name, body] of cases)
-        assert.equal(
+        assert.strictEqual(
           (await send(name, body)).status,
           400,
           `${name}: invalid boundary input accepted`,
         )
-      assert.equal(
+      assert.strictEqual(
         (await send('BatchCreate', JSON.stringify({ title: 'bounded', note: 'x'.repeat(262145) })))
           .status,
         413,
@@ -191,7 +190,7 @@ describe('server', () => {
           ...(quantity ? { quantity } : {}),
         }
         const response = await send('LotSelection', JSON.stringify(selection))
-        assert.equal(response.status, 200)
+        assert.strictEqual(response.status, 200)
         assert.deepEqual(await response.json(), selection)
       }
     } finally {
@@ -215,22 +214,22 @@ describe('server', () => {
     try {
       const headers = { host: '127.0.0.1:4310' }
       const response = await app.inject({ url: '/api/v1/bootstrap', headers })
-      assert.equal(response.statusCode, 200)
-      assert.equal(response.json().status, 'configured')
-      assert.equal(response.json().media_enabled, false)
-      assert.equal(response.json().actor_id, thirdId)
-      assert.equal(response.json().target_id, secondId)
-      assert.equal(response.json().target_context_id, id)
+      assert.strictEqual(response.statusCode, 200)
+      assert.strictEqual(response.json().status, 'configured')
+      assert.strictEqual(response.json().media_enabled, false)
+      assert.strictEqual(response.json().actor_id, thirdId)
+      assert.strictEqual(response.json().target_id, secondId)
+      assert.strictEqual(response.json().target_context_id, id)
       assert(!response.body.includes('fake-test-key-only'))
       for (const hostile of [
         { host: 'evil.example' },
         { ...headers, origin: 'http://evil.example' },
       ])
-        assert.equal(
+        assert.strictEqual(
           (await app.inject({ url: '/api/v1/bootstrap', headers: hostile })).statusCode,
           403,
         )
-      assert.equal(
+      assert.strictEqual(
         (await app.inject({ method: 'POST', url: '/api/v1/approvals', headers })).statusCode,
         403,
       )
@@ -240,7 +239,7 @@ describe('server', () => {
         ...clientLevel,
         'x-intake-csrf': response.json().csrf_token,
       }
-      assert.equal(
+      assert.strictEqual(
         (
           await app.inject({
             method: 'POST',
@@ -251,7 +250,7 @@ describe('server', () => {
         ).statusCode,
         200,
       )
-      assert.equal(
+      assert.strictEqual(
         (
           await app.inject({
             method: 'POST',
@@ -272,15 +271,15 @@ describe('server', () => {
           headers: { ...unleveled, ...level },
           payload: examples.BatchCreate,
         })
-        assert.equal(refused.statusCode, 409)
-        assert.equal(refused.headers[UPDATE_REQUIRED_HEADER], '1')
+        assert.strictEqual(refused.statusCode, 409)
+        assert.strictEqual(refused.headers[UPDATE_REQUIRED_HEADER], '1')
         assert.deepEqual(
           { code: refused.json().code, recovery: refused.json().recovery },
           { code: 'update_required', recovery: 'refresh' },
         )
       }
       // Reads need no level, and operator chat goes on to its route, which replays receipts only.
-      assert.equal(
+      assert.strictEqual(
         (await app.inject({ url: '/api/v1/bootstrap', headers: unleveled })).statusCode,
         200,
       )
@@ -290,13 +289,13 @@ describe('server', () => {
         headers: unleveled,
         payload: { idempotency_key: id, text: 'Hello' },
       })
-      assert.equal(chat.statusCode, 404)
+      assert.strictEqual(chat.statusCode, 404)
     } finally {
       await app.close()
     }
     const missing = createServer(devConfig({}))
     try {
-      assert.equal(
+      assert.strictEqual(
         (
           await missing.inject({ url: '/api/v1/bootstrap', headers: { host: '127.0.0.1:4310' } })
         ).json().status,
@@ -321,8 +320,8 @@ describe('server', () => {
     try {
       const host = { host: '127.0.0.1:4310' }
       const boot = await app.inject({ url: '/api/v1/bootstrap', headers: host })
-      assert.equal(boot.json().history_id, history)
-      assert.equal(boot.headers[HISTORY_HEADER], history)
+      assert.strictEqual(boot.json().history_id, history)
+      assert.strictEqual(boot.headers[HISTORY_HEADER], history)
       const headers = {
         ...host,
         origin: config.origin,
@@ -337,8 +336,8 @@ describe('server', () => {
           payload: examples.BatchCreate,
         })
       const current = await write({ [HISTORY_HEADER]: history })
-      assert.equal(current.statusCode, 200, current.body)
-      assert.equal(current.headers[HISTORY_HEADER], history)
+      assert.strictEqual(current.statusCode, 200, current.body)
+      assert.strictEqual(current.headers[HISTORY_HEADER], history)
       // A tab built on another history, or one that names none, may not write here.
       const elsewhere: Record<string, string>[] = [
         {},
@@ -346,10 +345,10 @@ describe('server', () => {
       ]
       for (const named of elsewhere) {
         const refused = await write(named)
-        assert.equal(refused.statusCode, 409)
-        assert.equal(refused.headers[UPDATE_REQUIRED_HEADER], '1')
-        assert.equal(refused.json().code, 'update_required')
-        assert.equal(refused.headers[HISTORY_HEADER], history)
+        assert.strictEqual(refused.statusCode, 409)
+        assert.strictEqual(refused.headers[UPDATE_REQUIRED_HEADER], '1')
+        assert.strictEqual(refused.json().code, 'update_required')
+        assert.strictEqual(refused.headers[HISTORY_HEADER], history)
       }
     } finally {
       await app.close()
@@ -380,9 +379,9 @@ describe('server', () => {
           headers: { ...headers, ...level },
           payload: newer,
         })
-        assert.equal(refused.statusCode, 409, refused.body)
-        assert.equal(refused.headers[UPDATE_REQUIRED_HEADER], '1')
-        assert.equal(refused.json().code, 'update_required')
+        assert.strictEqual(refused.statusCode, 409, refused.body)
+        assert.strictEqual(refused.headers[UPDATE_REQUIRED_HEADER], '1')
+        assert.strictEqual(refused.json().code, 'update_required')
       }
       // A failed read, from any level, keeps its own refusal.
       const head = await app.inject({
@@ -390,8 +389,8 @@ describe('server', () => {
         url: '/api/v1/batches/not-an-id/processing',
         headers: host,
       })
-      assert.equal(head.statusCode, 400)
-      assert.equal(head.headers[UPDATE_REQUIRED_HEADER], undefined)
+      assert.strictEqual(head.statusCode, 400)
+      assert.strictEqual(head.headers[UPDATE_REQUIRED_HEADER], undefined)
       // A current tab's malformed body is still an ordinary validation error.
       const invalid = await app.inject({
         method: 'POST',
@@ -399,8 +398,8 @@ describe('server', () => {
         headers: { ...headers, ...clientLevel },
         payload: newer,
       })
-      assert.equal(invalid.statusCode, 400)
-      assert.equal(invalid.headers[UPDATE_REQUIRED_HEADER], undefined)
+      assert.strictEqual(invalid.statusCode, 400)
+      assert.strictEqual(invalid.headers[UPDATE_REQUIRED_HEADER], undefined)
     } finally {
       await app.close()
     }
@@ -411,8 +410,8 @@ describe('server', () => {
     try {
       await app.listen({ host: '127.0.0.1', port: 4319 })
       const response = await intakeClient('http://127.0.0.1:4319').bootstrap()
-      assert.equal(response.status, 'setup_required')
-      assert.equal(response.mutation_enabled, false)
+      assert.strictEqual(response.status, 'setup_required')
+      assert.strictEqual(response.mutation_enabled, false)
     } finally {
       await app.close()
     }
@@ -435,13 +434,13 @@ describe('server', () => {
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(examples.Cancellation),
       })
-      assert.equal(valid.status, 200)
+      assert.strictEqual(valid.status, 200)
       const invalid = await fetch(`http://127.0.0.1:${address.port}/copy`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: '{"expected_run_revision":1}',
       })
-      assert.equal(invalid.status, 400)
+      assert.strictEqual(invalid.status, 400)
     } finally {
       await copied.close()
     }
@@ -453,8 +452,8 @@ describe('server', () => {
       { schema: { body: { type: 'object', properties: { unknown: { type: 'string' } } } } },
       async () => ({}),
     )
-    await assert.rejects(async () => {
+    await expect(async () => {
       await unregistered.ready()
-    }, /unregistered_contract/)
+    }).rejects.toThrow(/unregistered_contract/)
   })
 })

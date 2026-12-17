@@ -14,7 +14,6 @@
     "check:request-targets": "node scripts/check-request-targets.cjs",
     "screenshots": "node scripts/check-screenshots.cjs",
     "test": "vitest run",
-    "test:coverage": "vitest run --coverage --testTimeout=120000 --hookTimeout=120000",
     "test:unit": "vitest run --project unit --project unit-dom --project policy",
     "test:policy": "vitest run --project policy"
   },

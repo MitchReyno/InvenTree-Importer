@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import { createHash } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
@@ -75,7 +74,7 @@ describe('media-resources', () => {
     return output
       ? output.split('\n').map((line) => {
           const event = JSON.parse(line)
-          assert.equal(typeof event.Action, 'string')
+          assert.strictEqual(typeof event.Action, 'string')
           assert.match(event.Actor.ID, /^[a-f0-9]{64}$/)
           return event
         })
@@ -86,7 +85,7 @@ describe('media-resources', () => {
     const known = new Set(before.map((event) => event.Actor.ID))
     const observed = (await events()).filter((event) => !known.has(event.Actor.ID))
     const created = observed.filter((event) => event.Action === 'create')
-    assert.equal(created.length, 1, 'one owned probe container per invocation')
+    assert.strictEqual(created.length, 1, 'one owned probe container per invocation')
     return observed.filter((event) => event.Actor.ID === created[0].Actor.ID)
   }
 
@@ -136,17 +135,17 @@ describe('media-resources', () => {
         assert.ok(id, 'owned probe must become observable')
         const inspected = JSON.parse(await docker(['inspect', id]))[0]
         const policy = inspected.HostConfig
-        assert.equal(policy.ReadonlyRootfs, true)
-        assert.equal(policy.NetworkMode, 'none')
-        assert.equal(policy.Memory, MEMORY_LIMIT_BYTES)
-        assert.equal(policy.MemorySwap, MEMORY_LIMIT_BYTES)
-        assert.equal(policy.NanoCpus, 1000000000)
-        assert.equal(policy.PidsLimit, 32)
+        assert.strictEqual(policy.ReadonlyRootfs, true)
+        assert.strictEqual(policy.NetworkMode, 'none')
+        assert.strictEqual(policy.Memory, MEMORY_LIMIT_BYTES)
+        assert.strictEqual(policy.MemorySwap, MEMORY_LIMIT_BYTES)
+        assert.strictEqual(policy.NanoCpus, 1000000000)
+        assert.strictEqual(policy.PidsLimit, 32)
         assert.deepEqual(policy.CapDrop, ['ALL'])
         assert.ok(policy.SecurityOpt.includes('no-new-privileges'))
-        assert.equal(policy.Privileged, false)
-        assert.equal(policy.Binds, null)
-        assert.equal(inspected.Config.User, '1000:1000')
+        assert.strictEqual(policy.Privileged, false)
+        assert.strictEqual(policy.Binds, null)
+        assert.strictEqual(inspected.Config.User, '1000:1000')
         assert.match(policy.Tmpfs['/tmp'], /noexec/)
         assert.match(policy.Tmpfs['/tmp'], /nosuid/)
         assert.match(policy.Tmpfs['/tmp'], new RegExp(`(^|,)size=${MEDIA_LIMITS.scratchMiB}m(,|$)`))
@@ -167,7 +166,7 @@ describe('media-resources', () => {
           interfaces: ['lo'],
           routes: 0,
         })
-        assert.equal((await pending).state, 'unsupported')
+        assert.strictEqual((await pending).state, 'unsupported')
         assert.deepEqual(await containers(), [])
         containmentVerified = true
         await retainReceipt({
@@ -190,14 +189,14 @@ describe('media-resources', () => {
     async () => {
       const before = await events()
       const started = Date.now()
-      await assert.rejects(probe('memory'), /decoder_interrupted/)
+      await expect(probe('memory')).rejects.toThrow(/decoder_interrupted/)
       const observed = await newContainerEvents(before)
       assert.ok(
         observed.some((event) => event.Action === 'oom'),
         'kernel must report the owned container OOM',
       )
       const died = observed.find((event) => event.Action === 'die')
-      assert.equal(died?.Actor.Attributes.exitCode, '137')
+      assert.strictEqual(died?.Actor.Attributes.exitCode, '137')
       assert.deepEqual(await containers(), [])
       await retainReceipt({
         case: 'native memory',
@@ -211,11 +210,11 @@ describe('media-resources', () => {
   resourceTest('wall deadline terminates the owned decoder near25seconds without OOM', async () => {
     const before = await events()
     const started = Date.now()
-    await assert.rejects(probe('timeout'), /decoder_interrupted/)
+    await expect(probe('timeout')).rejects.toThrow(/decoder_interrupted/)
     const elapsed = Date.now() - started
     assert.ok(elapsed >= 24000 && elapsed < 36000, `actual wall boundary: ${elapsed}ms`)
     const observed = await newContainerEvents(before)
-    assert.equal(
+    assert.strictEqual(
       observed.some((event) => event.Action === 'oom'),
       false,
     )
@@ -225,7 +224,7 @@ describe('media-resources', () => {
 
   resourceTest('bounded binary output cancels and reaps the exact owned container', async () => {
     const started = Date.now()
-    await assert.rejects(probe('overflow'), /decoder_interrupted/)
+    await expect(probe('overflow')).rejects.toThrow(/decoder_interrupted/)
     assert.ok(Date.now() - started < 15000)
     assert.deepEqual(await containers(), [])
     await retainReceipt({

@@ -36,15 +36,26 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Measure coverage
         run: pnpm coverage --tolerate-test-failures --summary-file "$GITHUB_STEP_SUMMARY" frontend
-      - name: Upload frontend coverage to Coveralls
+      - name: Upload frontend unit-level coverage to Coveralls
         if: ${{ !cancelled() }}
         continue-on-error: true
         uses: coverallsapp/github-action@v2
         with:
-          file: coverage/frontend/lcov.info
+          file: coverage/frontend/unit/lcov.info
           format: lcov
           base-path: frontend
-          flag-name: frontend
+          flag-name: frontend-unit
+          parallel: true
+          fail-on-error: false
+      - name: Upload frontend other-level coverage to Coveralls
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: coverallsapp/github-action@v2
+        with:
+          file: coverage/frontend/other/lcov.info
+          format: lcov
+          base-path: frontend
+          flag-name: frontend-other
           parallel: true
           fail-on-error: false
       - name: Keep the coverage reports
@@ -75,48 +86,92 @@ jobs:
         run: >-
           pnpm coverage --tolerate-test-failures --summary-file "$GITHUB_STEP_SUMMARY"
           contracts test-kit media-decoder intake-server
-      - name: Upload contracts coverage to Coveralls
+      - name: Upload contracts unit-level coverage to Coveralls
         if: ${{ !cancelled() }}
         continue-on-error: true
         uses: coverallsapp/github-action@v2
         with:
-          file: coverage/contracts/lcov.info
+          file: coverage/contracts/unit/lcov.info
           format: lcov
           base-path: contracts
-          flag-name: contracts
+          flag-name: contracts-unit
           parallel: true
           fail-on-error: false
-      - name: Upload test kit coverage to Coveralls
+      - name: Upload contracts other-level coverage to Coveralls
         if: ${{ !cancelled() }}
         continue-on-error: true
         uses: coverallsapp/github-action@v2
         with:
-          file: coverage/test-kit/lcov.info
+          file: coverage/contracts/other/lcov.info
+          format: lcov
+          base-path: contracts
+          flag-name: contracts-other
+          parallel: true
+          fail-on-error: false
+      - name: Upload test kit unit-level coverage to Coveralls
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: coverallsapp/github-action@v2
+        with:
+          file: coverage/test-kit/unit/lcov.info
           format: lcov
           base-path: test-kit
-          flag-name: test-kit
+          flag-name: test-kit-unit
           parallel: true
           fail-on-error: false
-      - name: Upload media decoder coverage to Coveralls
+      - name: Upload test kit other-level coverage to Coveralls
         if: ${{ !cancelled() }}
         continue-on-error: true
         uses: coverallsapp/github-action@v2
         with:
-          file: coverage/media-decoder/lcov.info
+          file: coverage/test-kit/other/lcov.info
+          format: lcov
+          base-path: test-kit
+          flag-name: test-kit-other
+          parallel: true
+          fail-on-error: false
+      - name: Upload media decoder unit-level coverage to Coveralls
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: coverallsapp/github-action@v2
+        with:
+          file: coverage/media-decoder/unit/lcov.info
           format: lcov
           base-path: media-decoder
-          flag-name: media-decoder
+          flag-name: media-decoder-unit
           parallel: true
           fail-on-error: false
-      - name: Upload intake server unit coverage to Coveralls
+      - name: Upload media decoder other-level coverage to Coveralls
         if: ${{ !cancelled() }}
         continue-on-error: true
         uses: coverallsapp/github-action@v2
         with:
-          file: coverage/intake-server/lcov.info
+          file: coverage/media-decoder/other/lcov.info
+          format: lcov
+          base-path: media-decoder
+          flag-name: media-decoder-other
+          parallel: true
+          fail-on-error: false
+      - name: Upload intake server unit-level coverage to Coveralls
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: coverallsapp/github-action@v2
+        with:
+          file: coverage/intake-server/unit/lcov.info
           format: lcov
           base-path: intake-server
           flag-name: intake-server-unit
+          parallel: true
+          fail-on-error: false
+      - name: Upload intake server other-level coverage to Coveralls
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: coverallsapp/github-action@v2
+        with:
+          file: coverage/intake-server/other/lcov.info
+          format: lcov
+          base-path: intake-server
+          flag-name: intake-server-other
           parallel: true
           fail-on-error: false
       - name: Keep the coverage reports
@@ -142,5 +197,5 @@ jobs:
         uses: coverallsapp/github-action@v2
         with:
           parallel-finished: true
-          carryforward: "frontend,contracts,test-kit,media-decoder,intake-server-unit"
+          carryforward: "frontend-unit,frontend-other,contracts-unit,contracts-other,test-kit-unit,test-kit-other,media-decoder-unit,media-decoder-other,intake-server-unit,intake-server-other"
           fail-on-error: false

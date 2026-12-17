@@ -6,14 +6,14 @@ The [root testing guide](../TESTING.md) owns the kinds of test, where a test goe
 
 `vite.config.ts` splits the tests into projects by file name. Each test file is in exactly one project, which CI checks with `tooling/test-placement/vitest-collection.cjs`.
 
-| Project | Files | Except | Environment | Placement guard |
-| --- | --- | --- | --- | --- |
-| `unit` | `src/**/*.test.ts` | `*.dom.test.ts`, `*.policy.test.ts` | Node | Yes |
-| `unit-dom` | `src/**/*.dom.test.ts` | – | jsdom, with `src/test-setup.ts` | Yes |
-| `component` | `src/**/*.test.tsx` | `*.feature.test.tsx` | jsdom, with `src/test-setup.ts` | No |
-| `feature` | `src/**/*.feature.test.tsx` | – | jsdom, with `src/test-setup.ts` | No |
-| `policy` | `src/**/*.policy.test.ts` | – | Node | Yes |
-| `scripts` | `scripts/**/*.test.mjs` | – | Node | No |
+| Project     | Files                       | Except                              | Environment                     | Placement guard |
+| ----------- | --------------------------- | ----------------------------------- | ------------------------------- | --------------- |
+| `unit`      | `src/**/*.test.ts`          | `*.dom.test.ts`, `*.policy.test.ts` | Node                            | Yes             |
+| `unit-dom`  | `src/**/*.dom.test.ts`      | –                                   | jsdom, with `src/test-setup.ts` | Yes             |
+| `component` | `src/**/*.test.tsx`         | `*.feature.test.tsx`                | jsdom, with `src/test-setup.ts` | No              |
+| `feature`   | `src/**/*.feature.test.tsx` | –                                   | jsdom, with `src/test-setup.ts` | No              |
+| `policy`    | `src/**/*.policy.test.ts`   | –                                   | Node                            | Yes             |
+| `scripts`   | `scripts/**/*.test.mjs`     | –                                   | Node                            | No              |
 
 A test that needs a document but renders no component, such as a hook test or one that reads `location`, is `*.dom.test.ts`. A test of the whole app with its providers is `*.feature.test.tsx`. A test that reads source or a page as text and nothing else is `*.policy.test.ts`, even when its subject also has DOM tests, as the theme's pre-paint script does.
 
@@ -28,7 +28,8 @@ A feature file whose first test mounts the App pays for compiling the contract v
 Run from the repository root:
 
 - `pnpm test:frontend` runs every project.
-- `pnpm coverage frontend` runs every project with coverage on, through the `test:coverage` script, and leaves an HTML report at `coverage/frontend/index.html` ([Coverage](../TESTING.md#coverage)).
+- `pnpm coverage frontend` runs every project with coverage on, the unit level and then the other level, and leaves an HTML report for each at `coverage/frontend/<level>/index.html` ([Coverage](../TESTING.md#coverage)).
+- A source file with logic has a unit test beside it: a `unit`, `unit-dom` or `component` test named for it. A feature test or a policy audit alone does not count ([What a change ships](../TESTING.md#what-a-change-ships)).
 - `pnpm --filter @invimport/frontend test:unit` runs `unit`, `unit-dom` and `policy`, which finish in seconds.
 - `pnpm --filter @invimport/frontend exec vitest run --project component src/path/File.test.tsx` runs one file. Name the file's own project: `feature` for a `*.feature.test.tsx` file, `unit-dom` for a `*.dom.test.ts` file.
 

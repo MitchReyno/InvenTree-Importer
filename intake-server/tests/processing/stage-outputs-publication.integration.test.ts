@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 // What a Processing stage may publish, and the typed outputs it stores.
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { projectRecords, type SealedMatchDto } from '@invimport/contracts'
 import { formedBatch, photoWithNote, type Fixture } from '#test/support/lot-pipeline.ts'
@@ -95,8 +94,8 @@ describe('stage-outputs-publication', () => {
     const paths = (value: Result) => (value.issues ?? []).map((issue) => issue.path)
 
     const examineKind = await result(session.propose(researcher, { proposal: identity }))
-    assert.equal(examineKind.ok, false)
-    assert.equal(examineKind.error, 'validation_failed')
+    assert.strictEqual(examineKind.ok, false)
+    assert.strictEqual(examineKind.error, 'validation_failed')
     assert.deepEqual(paths(examineKind), [
       '/proposal/schema_version',
       '/proposal/markings',
@@ -104,7 +103,7 @@ describe('stage-outputs-publication', () => {
     ])
     // Images can't research: the refusal names the fields it may not propose.
     const imagesResearch = await result(session.propose(imager, { proposal: full }))
-    assert.equal(imagesResearch.ok, false)
+    assert.strictEqual(imagesResearch.ok, false)
     assert.deepEqual(paths(imagesResearch), [
       '/proposal/schema_version',
       '/proposal/category',
@@ -129,9 +128,9 @@ describe('stage-outputs-publication', () => {
         },
       }),
     )
-    assert.equal(generic.error, 'validation_failed')
+    assert.strictEqual(generic.error, 'validation_failed')
     const accepted = await result(session.propose(researcher, { proposal: full }))
-    assert.equal(accepted.ok, true, JSON.stringify(accepted))
+    assert.strictEqual(accepted.ok, true, JSON.stringify(accepted))
     // Examine's markings name observations of the lot it is about.
     const led = await batch.lot('led 0603 red')
     const elsewhere = await result(
@@ -177,7 +176,7 @@ describe('stage-outputs-publication', () => {
         }),
       }),
     )
-    assert.equal(datasheet.ok, true, JSON.stringify(datasheet))
+    assert.strictEqual(datasheet.ok, true, JSON.stringify(datasheet))
     // Last, since the amendment holds the lot until the writer loop applies it.
     const identifyingAgain = await running(
       fixture,
@@ -198,7 +197,7 @@ describe('stage-outputs-publication', () => {
         },
       }),
     )
-    assert.equal(amendment.ok, true, JSON.stringify(amendment))
+    assert.strictEqual(amendment.ok, true, JSON.stringify(amendment))
   })
 
   test('a /7 lead forms a lot without a count, and its identity’s estimate reaches Review', async (t) => {
@@ -206,8 +205,8 @@ describe('stage-outputs-publication', () => {
     const { fixture, batchId, leadAttempt } = batch
     // The synthetic lead formed the LED lot with no count and gave its estimate in the identity.
     const led = await batch.lot('led 0603 red')
-    assert.equal(led.estimated_quantity, '500')
-    assert.equal(led.quantity_basis, 'label · one photo')
+    assert.strictEqual(led.estimated_quantity, '500')
+    assert.strictEqual(led.quantity_basis, 'label · one photo')
     const commands = await fixture.db.pool.query<{ agent_session_id: string; command: string }>(
       `SELECT agent_session_id, convert_from(command_bytes,'UTF8') AS command FROM capture_revision
      WHERE batch_id=$1 AND agent_session_id IS NOT NULL ORDER BY revision`,
@@ -223,7 +222,7 @@ describe('stage-outputs-publication', () => {
       const command = JSON.parse(row.command) as { tool?: string; lot_id?: string }
       return command.tool === 'propose' && command.lot_id === led.id
     })!
-    assert.equal(estimate.agent_session_id, leadAttempt)
+    assert.strictEqual(estimate.agent_session_id, leadAttempt)
 
     const session = tools(batch)
     const lead = await running(fixture, leadAttempt)
@@ -246,7 +245,7 @@ describe('stage-outputs-publication', () => {
         readings: { markings: ['1N4148'] },
       }),
     )
-    assert.equal(recorded.ok, true, JSON.stringify(recorded))
+    assert.strictEqual(recorded.ok, true, JSON.stringify(recorded))
     const counted = await result(
       session.propose_lot(lead, {
         base_revision: recorded.revision,
@@ -256,8 +255,8 @@ describe('stage-outputs-publication', () => {
         quantity_basis: 'Printed on the reel.',
       }),
     )
-    assert.equal(counted.ok, false)
-    assert.equal(counted.error, 'validation_failed')
+    assert.strictEqual(counted.ok, false)
+    assert.strictEqual(counted.error, 'validation_failed')
     assert.deepEqual(
       (counted.issues ?? []).map((issue) => issue.path),
       ['/estimated_quantity', '/quantity_basis'],
@@ -269,7 +268,7 @@ describe('stage-outputs-publication', () => {
         observation_ids: [recorded.id],
       }),
     )
-    assert.equal(formedLot.ok, true, JSON.stringify(formedLot))
+    assert.strictEqual(formedLot.ok, true, JSON.stringify(formedLot))
     const reel = String(formedLot.id)
     const { note } = citations((await inputOf(fixture, leadAttempt)).manifest)
     const reelLot = (await snapshotOf(fixture, batchId)).lots.find((item) => item.id === reel)!
@@ -292,7 +291,7 @@ describe('stage-outputs-publication', () => {
     // estimate isn't kept; nor is one relying on an observation at another revision.
     const otherSet = (BigInt(reelLot.observation_set_version!) + 5n).toString()
     const stale = await result(session.propose(lead, reelIdentity(otherSet, '40')))
-    assert.equal(stale.error, 'stale', JSON.stringify(stale))
+    assert.strictEqual(stale.error, 'stale', JSON.stringify(stale))
     const future = await result(
       session.propose(lead, {
         proposal: {
@@ -311,8 +310,8 @@ describe('stage-outputs-publication', () => {
         },
       }),
     )
-    assert.equal(future.error, 'stale', JSON.stringify(future))
-    assert.equal(
+    assert.strictEqual(future.error, 'stale', JSON.stringify(future))
+    assert.strictEqual(
       (await snapshotOf(fixture, batchId)).lots.find((item) => item.id === reel)!
         .estimated_quantity,
       undefined,
@@ -348,16 +347,16 @@ describe('stage-outputs-publication', () => {
       holder.release()
     }
     const published = await pending!
-    assert.equal(published.ok, true, JSON.stringify(published))
+    assert.strictEqual(published.ok, true, JSON.stringify(published))
     const after = await snapshotOf(fixture, batchId)
     const lot = after.lots.find((item) => item.id === reel)!
-    assert.equal(lot.estimated_quantity, '50')
-    assert.equal(lot.quantity_basis, 'Printed on the reel.')
+    assert.strictEqual(lot.estimated_quantity, '50')
+    assert.strictEqual(lot.quantity_basis, 'Printed on the reel.')
     const latest = await fixture.db.pool.query<{ agent_session_id: string }>(
       'SELECT agent_session_id FROM capture_revision WHERE batch_id=$1 AND revision=$2',
       [batchId, after.revision],
     )
-    assert.equal(latest.rows[0].agent_session_id, leadAttempt)
+    assert.strictEqual(latest.rows[0].agent_session_id, leadAttempt)
     // Review shows it as Examine's estimate, for the operator to accept or replace.
     const records = projectRecords({ capture: after, processing: undefined, lotGroups: null })
     const stock = records.records.find((record) => record.key === `stock_item:${reel}`)!
@@ -420,7 +419,7 @@ describe('stage-outputs-publication', () => {
     )
     assert.ok(shown.view_seq && withheld.view_seq, JSON.stringify([shown, withheld]))
     // A view recorded for a reply that wasn't handed over can't be cited.
-    assert.equal(await cites(worker, bag), 'source_not_delivered')
+    assert.strictEqual(await cites(worker, bag), 'source_not_delivered')
     // Two releases of one view at once both succeed and keep one record.
     await Promise.all([
       recordPhotoRelease(fixture.runner.pool, leadAttempt, String(shown.view_seq)),
@@ -430,15 +429,15 @@ describe('stage-outputs-publication', () => {
       "SELECT 1 FROM agent_session_outbox WHERE session_id=$1 AND kind='photo_release' AND payload->>'view_seq'=$2",
       [leadAttempt, String(shown.view_seq)],
     )
-    assert.equal(releases.rowCount, 1)
-    assert.equal(await cites(worker, bag), 'accepted')
-    assert.equal(await cites(worker, box), 'source_not_delivered')
+    assert.strictEqual(releases.rowCount, 1)
+    assert.strictEqual(await cites(worker, bag), 'accepted')
+    assert.strictEqual(await cites(worker, box), 'source_not_delivered')
 
     // After a restart the released views still count; the other must be fetched again.
     const restarted = tools(batch)
-    assert.equal(await cites(restarted, tray), 'accepted')
-    assert.equal(await cites(restarted, bag), 'accepted')
-    assert.equal(await cites(restarted, box), 'source_not_delivered')
+    assert.strictEqual(await cites(restarted, tray), 'accepted')
+    assert.strictEqual(await cites(restarted, bag), 'accepted')
+    assert.strictEqual(await cites(restarted, box), 'source_not_delivered')
 
     // A view released to an earlier attempt doesn't count for the next one.
     const research = await stageJob(batch, '16 mhz crystal', 'research')
@@ -453,7 +452,7 @@ describe('stage-outputs-publication', () => {
         sources: [source(tray)],
         description: { text: 'A crystal.', sources: [source(tray)] },
       })
-    assert.equal((await result(restarted.propose(researcher, { proposal: cite() }))).ok, true)
+    assert.strictEqual((await result(restarted.propose(researcher, { proposal: cite() }))).ok, true)
     const next = await requeueLot(
       fixture,
       batchId,
@@ -463,7 +462,7 @@ describe('stage-outputs-publication', () => {
       [...manifest.pinned_proposal_ids],
     )
     const nextSession = await running(fixture, next)
-    assert.equal(
+    assert.strictEqual(
       (await result(restarted.propose(nextSession, { proposal: cite() }))).error,
       'source_not_delivered',
     )
@@ -488,12 +487,12 @@ describe('stage-outputs-publication', () => {
     )
     const research = await stageJob(batch, '16 mhz crystal', 'research')
     const images = await stageJob(batch, '16 mhz crystal', 'images')
-    assert.equal(
+    assert.strictEqual(
       await runSessionTurn(deps, research.attemptId, new AbortController().signal),
       'waiting_input',
     )
     const [published] = await kinds(research.attemptId)
-    assert.equal(published.kind, 'research/1')
+    assert.strictEqual(published.kind, 'research/1')
     assert.deepEqual(
       published.sources.map((item) => item.kind),
       ['note', 'media_version'],
@@ -512,7 +511,7 @@ describe('stage-outputs-publication', () => {
 
     // Without the decoder Images publishes no recipes, and its repeated quantity question returns
     // Research's.
-    assert.equal(
+    assert.strictEqual(
       await runSessionTurn(deps, images.attemptId, new AbortController().signal),
       'finished',
     )
@@ -543,11 +542,11 @@ describe('stage-outputs-publication', () => {
         }),
       }),
     )
-    assert.equal(paged.ok, true, JSON.stringify(paged))
+    assert.strictEqual(paged.ok, true, JSON.stringify(paged))
     const processing = await fixture.http(`/batches/${batchId}/processing`)
-    assert.equal(processing.status, 200, JSON.stringify(processing.value))
+    assert.strictEqual(processing.status, 200, JSON.stringify(processing.value))
     const history = await fixture.http(`/batches/${batchId}/processing/${research.jobId}/history`)
-    assert.equal(history.status, 200, JSON.stringify(history.value))
+    assert.strictEqual(history.status, 200, JSON.stringify(history.value))
 
     // Text PostgreSQL can't store is refused by its path, in an estimate and in a nested value.
     const nested = await result(
@@ -650,7 +649,7 @@ describe('stage-outputs-publication', () => {
       'SELECT revision::text, status FROM capture_evidence_observation WHERE id=$1',
       [suggested.id],
     )
-    assert.equal(row.rows[0].status, 'suggested')
+    assert.strictEqual(row.rows[0].status, 'suggested')
     const leadNote = citations((await inputOf(fixture, leadAttempt)).manifest).note
     const relying = await result(
       session.propose(lead, {
@@ -674,8 +673,8 @@ describe('stage-outputs-publication', () => {
         },
       }),
     )
-    assert.equal(relying.ok, false)
-    assert.equal(relying.error, 'stale', JSON.stringify(relying))
+    assert.strictEqual(relying.ok, false)
+    assert.strictEqual(relying.error, 'stale', JSON.stringify(relying))
   })
 
   test('a worker without the writer can’t publish a stable /7 identity', async (t) => {
@@ -713,13 +712,13 @@ describe('stage-outputs-publication', () => {
         },
       }),
     )
-    assert.equal(republished.error, 'tool_not_allowed', JSON.stringify(republished))
+    assert.strictEqual(republished.error, 'tool_not_allowed', JSON.stringify(republished))
     // The identity Research is queued on stays the lot's, and nothing new was stored.
     assert.deepEqual(
       (await inputOf(fixture, research.attemptId)).manifest.pinned_proposal_ids,
       pinned,
     )
-    assert.equal(
+    assert.strictEqual(
       await transaction(fixture.runner.pool, (client) => pinnedIdentityCurrent(client, pinned)),
       true,
     )
@@ -746,7 +745,7 @@ describe('stage-outputs-publication', () => {
         },
       }),
     )
-    assert.equal(corrected.error, 'validation_failed', JSON.stringify(corrected))
+    assert.strictEqual(corrected.error, 'validation_failed', JSON.stringify(corrected))
     assert.match(String(corrected.message), /observation set/)
     // An NSN says what the item is too, with no candidates.
     const byNsn = await result(
@@ -763,12 +762,12 @@ describe('stage-outputs-publication', () => {
         },
       }),
     )
-    assert.equal(byNsn.error, 'validation_failed', JSON.stringify(byNsn))
+    assert.strictEqual(byNsn.error, 'validation_failed', JSON.stringify(byNsn))
     // Review and the queued Research keep the identity they had.
     const facts = await transaction(fixture.runner.pool, (client) =>
       proposalCurrentnessFacts(client, batchId, pinned),
     )
-    assert.equal(facts.get(pinned[0])?.stale, null)
+    assert.strictEqual(facts.get(pinned[0])?.stale, null)
     assert.deepEqual(
       (await inputOf(fixture, research.attemptId)).manifest.pinned_proposal_ids,
       pinned,
@@ -806,7 +805,7 @@ describe('stage-outputs-publication', () => {
     }
     await split(led.id)
     await split(crystal.id)
-    assert.equal(
+    assert.strictEqual(
       await runSessionTurn(batch.deps, ledResearch.attemptId, new AbortController().signal),
       'cancelled',
     )
@@ -814,7 +813,7 @@ describe('stage-outputs-publication', () => {
     const refused = await result(
       session.propose(running7, { proposal: researchOutput(crystal.id, manifest) }),
     )
-    assert.equal(refused.error, 'stale', JSON.stringify(refused))
+    assert.strictEqual(refused.error, 'stale', JSON.stringify(refused))
     // Nor can it ask about the retired lot: no question is stored.
     const asked = await result(
       session.ask(running7, {
@@ -832,11 +831,11 @@ describe('stage-outputs-publication', () => {
         ],
       }),
     )
-    assert.equal(asked.error, 'stale', JSON.stringify(asked))
+    assert.strictEqual(asked.error, 'stale', JSON.stringify(asked))
     const stored = await fixture.db.pool.query(
       'SELECT 1 FROM processing_question WHERE attempt_id=$1',
       [crystalResearch.attemptId],
     )
-    assert.equal(stored.rowCount, 0)
+    assert.strictEqual(stored.rowCount, 0)
   })
 })

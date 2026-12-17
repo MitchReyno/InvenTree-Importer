@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import WebSocket from 'ws'
@@ -60,15 +59,15 @@ describe('live', () => {
       const before = capture.batch.cursor.sequence
       await client.query('BEGIN')
       const next = await appendEvent(client, stream, 'capture_changed', { safe: true })
-      assert.equal(BigInt(next), BigInt(before) + 1n)
+      assert.strictEqual(BigInt(next), BigInt(before) + 1n)
       const hidden = await liveProjection(fixture.api.pool, fixture.config, [capture.batch.cursor])
-      assert.equal(hidden.heads[0].sequence, before)
+      assert.strictEqual(hidden.heads[0].sequence, before)
       await client.query('COMMIT')
       const committed = await liveProjection(fixture.api.pool, fixture.config, [
         capture.batch.cursor,
       ])
-      assert.equal(committed.heads[0].sequence, next)
-      assert.equal(committed.heads[0].reset, false)
+      assert.strictEqual(committed.heads[0].sequence, next)
+      assert.strictEqual(committed.heads[0].reset, false)
       await fixture.db.pool.query('UPDATE ui_stream SET head=$2 WHERE id=$1', [
         stream,
         '9007199254740992',
@@ -79,20 +78,19 @@ describe('live', () => {
       const exact = await liveProjection(fixture.api.pool, fixture.config, [
         { stream_id: stream, sequence: '9007199254740992' },
       ])
-      assert.equal(exact.heads[0].sequence, '9007199254740993')
-      assert.equal(exact.heads[0].reset, false)
+      assert.strictEqual(exact.heads[0].sequence, '9007199254740993')
+      assert.strictEqual(exact.heads[0].reset, false)
       const expired = await liveProjection(fixture.api.pool, fixture.config, [capture.batch.cursor])
-      assert.equal(expired.heads[0].reset, true)
+      assert.strictEqual(expired.heads[0].reset, true)
       const future = await liveProjection(fixture.api.pool, fixture.config, [
         { stream_id: stream, sequence: '9007199254740994' },
       ])
-      assert.equal(future.heads[0].reset, true)
+      assert.strictEqual(future.heads[0].reset, true)
       const otherActor = { ...fixture.config, actorId: randomUUID() }
       assert.deepEqual((await liveProjection(fixture.api.pool, otherActor, [])).heads, [])
-      await assert.rejects(
+      await expect(
         liveProjection(fixture.api.pool, { ...fixture.config, targetContextId: randomUUID() }, []),
-        /live_context_changed/,
-      )
+      ).rejects.toThrow(/live_context_changed/)
     } finally {
       await client.query('ROLLBACK').catch(() => undefined)
       client.release()
@@ -114,25 +112,25 @@ describe('live', () => {
         (frames) => frames.some((frame) => frame.type === 'ready'),
       )
       const ready = first.frames.find((frame) => frame.type === 'ready')!
-      assert.equal(ready.type, 'ready')
+      assert.strictEqual(ready.type, 'ready')
       const edited = await fixture.http(`/batches/${capture.batch.id}/edits`, {
         expected_revision: capture.batch.revision,
         change: { kind: 'batch', title: 'Changed with a live channel' },
       })
-      assert.equal(edited.status, 200)
+      assert.strictEqual(edited.status, 200)
       await until(
         'first peer changed frame',
         async () => first.frames,
         (frames) => frames.some((frame) => frame.type === 'changed'),
       )
       const changed = first.frames.find((frame) => frame.type === 'changed')!
-      assert.equal(changed.type, 'changed')
-      assert.equal(changed.sequence, edited.value.cursor.sequence)
-      assert.equal(changed.reset, false)
+      assert.strictEqual(changed.type, 'changed')
+      assert.strictEqual(changed.sequence, edited.value.cursor.sequence)
+      assert.strictEqual(changed.reset, false)
       assert.deepEqual(changed.topics, ['capture'])
-      assert.equal(changed.progress_count, 0)
-      assert.equal(changed.status_covered, false)
-      assert.equal('payload' in changed, false)
+      assert.strictEqual(changed.progress_count, 0)
+      assert.strictEqual(changed.status_covered, false)
+      assert.strictEqual('payload' in changed, false)
       socket.close()
       await once(socket, 'close')
       const second = await connect(fixture)
@@ -145,9 +143,12 @@ describe('live', () => {
         (frames) => frames.some((frame) => frame.type === 'ready'),
       )
       const current = second.frames.find((frame) => frame.type === 'ready')!
-      assert.equal(current.type, 'ready')
-      assert.equal(current.cursors[0].sequence, changed.sequence)
-      assert.equal((await fixture.fake.records()).filter((row) => row.method === 'POST').length, 0)
+      assert.strictEqual(current.type, 'ready')
+      assert.strictEqual(current.cursors[0].sequence, changed.sequence)
+      assert.strictEqual(
+        (await fixture.fake.records()).filter((row) => row.method === 'POST').length,
+        0,
+      )
     } finally {
       socket?.terminate()
       await fixture.dispose()
@@ -169,7 +170,7 @@ describe('live', () => {
       const [, response] = await once(rejected, 'unexpected-response', {
         signal: AbortSignal.timeout(5000),
       })
-      assert.equal(response.statusCode, 403)
+      assert.strictEqual(response.statusCode, 403)
       response.destroy()
       rejected.terminate()
       const validCsrf = (await fixture.http('/bootstrap')).value.csrf_token as string
@@ -255,10 +256,13 @@ describe('live', () => {
         const closed = once(socket, 'close', { signal: AbortSignal.timeout(5000) })
         socket.send(JSON.stringify(message))
         const [actualCode, actualReason] = (await closed) as [number, Buffer]
-        assert.equal(actualCode, code)
-        assert.equal(actualReason.toString(), expectedReason)
+        assert.strictEqual(actualCode, code)
+        assert.strictEqual(actualReason.toString(), expectedReason)
       }
-      assert.equal((await fixture.fake.records()).filter((row) => row.method === 'POST').length, 0)
+      assert.strictEqual(
+        (await fixture.fake.records()).filter((row) => row.method === 'POST').length,
+        0,
+      )
     } finally {
       for (const socket of sockets) socket.terminate()
       await fixture.dispose()
@@ -282,14 +286,17 @@ describe('live', () => {
       const [, response] = await once(excess, 'unexpected-response', {
         signal: AbortSignal.timeout(5000),
       })
-      assert.equal(response.statusCode, 403)
+      assert.strictEqual(response.statusCode, 403)
       response.destroy()
       excess.terminate()
       const oversized = sockets[0]
       const closed = once(oversized, 'close', { signal: AbortSignal.timeout(5000) })
       oversized.send('x'.repeat(16385))
-      assert.notEqual((await closed)[0], 1000)
-      assert.equal((await fixture.fake.records()).filter((row) => row.method === 'POST').length, 0)
+      assert.notStrictEqual((await closed)[0], 1000)
+      assert.strictEqual(
+        (await fixture.fake.records()).filter((row) => row.method === 'POST').length,
+        0,
+      )
     } finally {
       for (const socket of sockets) socket.terminate()
       await fixture.dispose()
@@ -368,13 +375,13 @@ describe('live', () => {
        SELECT $1, head, 'retired_kind', convert_to('{}','UTF8') FROM head`,
         [stream],
       )
-      assert.equal(isEventKind('retired_kind'), false)
+      assert.strictEqual(isEventKind('retired_kind'), false)
       const projected = await liveProjection(fixture.api.pool, fixture.config, [
         capture.batch.cursor,
       ])
-      assert.equal(BigInt(projected.heads[0].sequence), before + 1n)
+      assert.strictEqual(BigInt(projected.heads[0].sequence), before + 1n)
       // A kind this server can't map is a reset, so the browser rereads everything.
-      assert.equal(projected.heads[0].reset, true)
+      assert.strictEqual(projected.heads[0].reset, true)
       assert.deepEqual(projected.heads[0].topics, [...LIVE_TOPICS])
     } finally {
       await fixture.dispose()
@@ -396,8 +403,11 @@ describe('live', () => {
       const projected = await liveProjection(fixture.api.pool, fixture.config, [
         capture.batch.cursor,
       ])
-      assert.equal(BigInt(projected.heads[0].sequence), BigInt(capture.batch.cursor.sequence) + 2n)
-      assert.equal(projected.heads[0].reset, true)
+      assert.strictEqual(
+        BigInt(projected.heads[0].sequence),
+        BigInt(capture.batch.cursor.sequence) + 2n,
+      )
+      assert.strictEqual(projected.heads[0].reset, true)
       assert.deepEqual(projected.heads[0].topics, [...LIVE_TOPICS])
     } finally {
       await fixture.dispose()
@@ -448,7 +458,7 @@ describe('live', () => {
       await appendEvent(client, stream, 'capture_observation', {})
       await client.query('COMMIT')
       const mixed = await liveProjection(fixture.api.pool, fixture.config, from)
-      assert.equal(mixed.heads[0].reset, false)
+      assert.strictEqual(mixed.heads[0].reset, false)
       assert.deepEqual(mixed.heads[0].topics, ['capture', 'status'])
 
       await client.query('BEGIN')
@@ -457,13 +467,13 @@ describe('live', () => {
       }
       await client.query('COMMIT')
       const overflow = await liveProjection(fixture.api.pool, fixture.config, from)
-      assert.equal(overflow.heads[0].reset, true)
+      assert.strictEqual(overflow.heads[0].reset, true)
       assert.deepEqual(overflow.heads[0].topics, [...LIVE_TOPICS])
 
       const unknown = await liveProjection(fixture.api.pool, fixture.config, [
         { stream_id: stream, sequence: '0' },
       ])
-      assert.equal(unknown.heads[0].reset, true)
+      assert.strictEqual(unknown.heads[0].reset, true)
       assert.deepEqual(unknown.heads[0].topics, [...LIVE_TOPICS])
     } finally {
       await client.query('ROLLBACK').catch(() => undefined)
@@ -481,7 +491,7 @@ describe('live', () => {
         expected_revision: capture.batch.revision,
         change: { kind: 'batch', title: 'Edited before subscribing' },
       })
-      assert.equal(before.status, 200)
+      assert.strictEqual(before.status, 200)
       const live = await connect(fixture)
       socket = live.socket
       live.subscribe([capture.batch.cursor])
@@ -491,13 +501,13 @@ describe('live', () => {
         (frames) => frames.some((frame) => frame.type === 'ready'),
       )
       const ready = live.frames.find((frame) => frame.type === 'ready')!
-      assert.equal(ready.type, 'ready')
+      assert.strictEqual(ready.type, 'ready')
       assert.deepEqual(ready.cursors, [{ ...before.value.cursor, batch_id: capture.batch.id }])
       const after = await fixture.http(`/batches/${capture.batch.id}/edits`, {
         expected_revision: before.value.revision,
         change: { kind: 'batch', title: 'Edited after subscribing' },
       })
-      assert.equal(after.status, 200)
+      assert.strictEqual(after.status, 200)
       await until(
         'changed frame',
         async () => live.frames,
@@ -539,7 +549,7 @@ describe('live', () => {
           selection: { provider: 'codex', authentication: 'subscription', model: 'gpt-test-one' },
         }),
       )
-      assert.equal(saved.revision, '1')
+      assert.strictEqual(saved.revision, '1')
       const peers = [await connect(fixture), await connect(fixture)]
       for (const peer of peers) {
         sockets.push(peer.socket)
@@ -564,7 +574,7 @@ describe('live', () => {
           expected_revision: revision,
           change: { kind: 'batch', title },
         })
-        assert.equal(edited.status, 200)
+        assert.strictEqual(edited.status, 200)
         revision = edited.value.revision
         for (const peer of peers) {
           await until(
@@ -582,7 +592,7 @@ describe('live', () => {
          WHERE actor_id = $1 AND target_id = $2 AND target_context_id = $3`,
         [fixture.config.actorId, fixture.config.targetId, fixture.config.targetContextId],
       )
-      assert.equal(bumped.rowCount, 1)
+      assert.strictEqual(bumped.rowCount, 1)
       await passRan('Edited while a settings save is uncommitted')
       assert.deepEqual(peers.map(settingsFrames), [[], []])
 
@@ -599,7 +609,7 @@ describe('live', () => {
         assert.deepEqual(settingsFrames(peer), [
           { type: 'agent_settings', protocol: LIVE_PROTOCOL, revision: '2' },
         ])
-        assert.equal(count(peer, 'ready'), 1)
+        assert.strictEqual(count(peer, 'ready'), 1)
       }
     } finally {
       await writer?.query('ROLLBACK').catch(() => {})
@@ -618,7 +628,7 @@ describe('live', () => {
       const first = await fixture.seedCapture()
       const extra = async (title: string) => {
         const created = await fixture.http('/batches', { title, note: 'Leaves scope.' })
-        assert.equal(created.status, 201)
+        assert.strictEqual(created.status, 201)
         const id = (created.value as { id: string }).id
         return { id, stream: await streamOf(fixture, id) }
       }
@@ -634,7 +644,7 @@ describe('live', () => {
         (frames) => frames.some((frame) => frame.type === 'ready'),
       )
       const ready = live.frames.find((frame) => frame.type === 'ready')!
-      assert.equal(ready.type, 'ready')
+      assert.strictEqual(ready.type, 'ready')
       const batchOf = new Map([
         [stream, first.batch.id],
         [other.stream, other.id],
@@ -645,7 +655,7 @@ describe('live', () => {
         new Set(batchOf.keys()),
       )
       for (const cursor of ready.cursors) {
-        assert.equal(cursor.batch_id, batchOf.get(cursor.stream_id))
+        assert.strictEqual(cursor.batch_id, batchOf.get(cursor.stream_id))
       }
       const seen = live.frames.length
       const readies = () => live.frames.slice(seen).filter((frame) => frame.type === 'ready')
@@ -673,7 +683,7 @@ describe('live', () => {
         (frames) => frames.length === 1,
       )
       const replacement = readies()[0]
-      assert.equal(replacement.type, 'ready')
+      assert.strictEqual(replacement.type, 'ready')
       assert.deepEqual(
         new Set(replacement.cursors.map((cursor) => `${cursor.stream_id}@${cursor.sequence}`)),
         new Set([
@@ -690,7 +700,7 @@ describe('live', () => {
         (frames) => frames.length === 2,
       )
       const alone = readies()[1]
-      assert.equal(alone.type, 'ready')
+      assert.strictEqual(alone.type, 'ready')
       assert.deepEqual(alone.cursors, [
         { stream_id: stream, sequence: head, batch_id: first.batch.id },
       ])
@@ -705,7 +715,7 @@ describe('live', () => {
         (frames) => frames.some((frame) => frame.type === 'changed'),
       )
       const after = live.frames.slice(seen)
-      assert.equal(readies().length, 2)
+      assert.strictEqual(readies().length, 2)
       assert.deepEqual(
         after.filter((frame) => frame.type === 'changed').map((frame) => frame.sequence),
         [next],
@@ -723,7 +733,7 @@ describe('live', () => {
       const capture = await fixture.seedCapture()
       const stream = capture.batch.cursor.stream_id
       const history = (await fixture.http('/bootstrap')).value.history_id
-      assert.equal(typeof history, 'string')
+      assert.strictEqual(typeof history, 'string')
       const live = await connect(fixture)
       socket = live.socket
       live.subscribe([capture.batch.cursor])
@@ -733,8 +743,8 @@ describe('live', () => {
         (frames) => frames.some((frame) => frame.type === 'ready'),
       )
       const ready = live.frames.find((frame) => frame.type === 'ready')!
-      assert.equal(ready.type, 'ready')
-      assert.equal(ready.history_id, history)
+      assert.strictEqual(ready.type, 'ready')
+      assert.strictEqual(ready.history_id, history)
       const head = BigInt(ready.cursors[0].sequence)
       const seen = live.frames.length
 
@@ -763,11 +773,11 @@ describe('live', () => {
       )
       const after = live.frames.slice(seen)
       const replacement = after.find((frame) => frame.type === 'ready')!
-      assert.equal(replacement.type, 'ready')
+      assert.strictEqual(replacement.type, 'ready')
       assert.deepEqual(replacement.cursors, [
         { stream_id: stream, sequence: (head - 1n).toString(), batch_id: capture.batch.id },
       ])
-      assert.equal(replacement.history_id, history)
+      assert.strictEqual(replacement.history_id, history)
       assert.deepEqual(
         after.filter((frame) => frame.type === 'changed'),
         [],

@@ -1,6 +1,5 @@
-import { test } from 'vitest'
-import assert from 'node:assert/strict'
-import { validate } from './index.ts'
+import { assert, test } from 'vitest'
+import { validate, type BatchAttentionDto } from './index.ts'
 import { attentionClient } from './client.ts'
 
 const none = {
@@ -18,7 +17,7 @@ const noSteps = { examine: none, research: none, images: none, inventory: none }
 const batch = '00000000-0000-4000-8000-000000000001'
 const question = '00000000-0000-4000-8000-000000000002'
 
-const attention = {
+const attention: BatchAttentionDto = {
   batch_id: batch,
   revision: '7',
   processing: { questions: 1, failed: 0, running: 0, lots: 0, paused: false, steps: noSteps },
@@ -110,7 +109,12 @@ test('batch attention says whether the batch is paused and counts its live lots 
   })
   for (const field of ['lots', 'paused'] as const) {
     const { [field]: _omitted, ...without } = attention.processing
-    assert.throws(() => validate('BatchAttention', { ...attention, processing: without }), field)
+    assert.throws(
+      () => validate('BatchAttention', { ...attention, processing: without }),
+      undefined,
+      undefined,
+      field,
+    )
   }
   for (const field of ['waiting', 'queued', 'ready_lots'] as const) {
     const { [field]: _omitted, ...without } = none
@@ -120,6 +124,8 @@ test('batch attention says whether the batch is paused and counts its live lots 
           ...attention,
           processing: { ...attention.processing, steps: { ...noSteps, images: without } },
         }),
+      undefined,
+      undefined,
       field,
     )
   }

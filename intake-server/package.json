@@ -11,7 +11,7 @@
     "dev": "node ../tooling/dev/api.cjs",
     "start": "tsx src/main.ts",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run --project unit --project policy ${COVERAGE_DIR:+--coverage --coverage.reportsDirectory=$COVERAGE_DIR/intake-server}",
+    "test": "vitest run --project unit --project policy",
     "test:policy": "vitest run --project policy",
     "test:unit": "vitest run --project unit",
     "test:integration": "pnpm run test:pg",

@@ -1,5 +1,4 @@
-import { test } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test } from 'vitest'
 import sharp from 'sharp'
 import { MEDIA_TOOLCHAIN } from '@invimport/contracts/media'
 import { sha256Hex } from '@invimport/test-kit'
@@ -24,7 +23,7 @@ async function benchPage() {
     digest: sha256Hex(original),
     bytes: original,
   })
-  assert.equal(decoded.state, 'ready')
+  assert(decoded.state === 'ready')
   return decoded.pages[0]
 }
 
@@ -109,8 +108,8 @@ test('grid scale, step and box measurements match the script', async () => {
   const fixtures = await parityFixtures()
   for (const fixture of fixtures.grids) {
     const result = await renderGrid(gridInput(page, fixture))
-    assert.equal(result.state, 'ready', fixture.name)
-    assert.equal(result.toolchain, MEDIA_TOOLCHAIN)
+    assert(result.state === 'ready', fixture.name)
+    assert.strictEqual(result.toolchain, MEDIA_TOOLCHAIN)
     assert.deepEqual(printed(result, page), fixture.printed, fixture.name)
   }
 })
@@ -120,7 +119,7 @@ test('grid labels are in page pixels, whatever the preview scale', async () => {
   const fixtures = await parityFixtures()
   const zoom = fixtures.grids.find((item) => item.name === 'zoom')!
   const result = await renderGrid(gridInput(page, zoom))
-  assert.equal(result.state, 'ready')
+  assert(result.state === 'ready')
   // Region 150,160-330,240 at scale 5 and step 10 labels every 10 page pixels.
   assert.deepEqual(
     result.x_labels,
@@ -157,7 +156,7 @@ test('a dense grid labels every other line', async () => {
     object: null,
     boxes: [],
   })
-  assert.equal(result.state, 'ready')
+  assert(result.state === 'ready')
   // 20 page pixels is under 45 preview pixels at this scale, so labels fall every 40.
   assert.deepEqual(result.x_labels, [40, 80, 120, 160, 200, 240, 280, 320, 360, 400, 440])
 })
@@ -204,7 +203,7 @@ test('the line budget counts the lines drawn: 400 render, 401 are refused', asyn
     })
   }
   // Step 2 across 801 px draws lines at 2, 4 ... 800; across 803 px it adds one at 802.
-  assert.equal((await grid(801)).state, 'ready')
+  assert((await grid(801)).state === 'ready')
   assert.deepEqual(await grid(803), { state: 'limit_exceeded', toolchain: MEDIA_TOOLCHAIN })
 })
 
@@ -222,7 +221,7 @@ test('a region is clipped to the page, as the script does, and one wholly outsid
     object: null,
     boxes: [],
   })
-  assert.equal(result.state, 'ready')
+  assert(result.state === 'ready')
   assert.deepEqual(result.region, { x: 400, y: 0, width: 80, height: 100 })
   const outside = await renderGrid({
     version: 'media-grid/1',
@@ -348,7 +347,7 @@ test('dense lines are labelled only as often as their labels fit apart', async (
       runs++
     }
   }
-  assert.equal(runs, result.x_labels.length, 'one separate chip per reported label')
+  assert.strictEqual(runs, result.x_labels.length, 'one separate chip per reported label')
   const gaps = result.y_labels.slice(1).map((label, index) => label - result.y_labels[index])
   assert.ok(
     gaps.every((gap) => gap >= 18),
@@ -415,7 +414,7 @@ test('a box name never hides an axis label the result reports', async () => {
   const image = await rgbRaster(result.image.bytes)
   // Text rows only, where a chip covers any grid line behind it.
   const runs = chipRuns(image, 5, 16)
-  assert.equal(runs.filter((run) => run.ink === 'red').length, result.x_labels.length)
+  assert.strictEqual(runs.filter((run) => run.ink === 'red').length, result.x_labels.length)
   assert.ok(!result.x_labels.includes(100), 'the label under the box name is left out')
   assert.ok(
     runs.some((run) => run.ink === 'other'),
@@ -440,7 +439,7 @@ test('x labels fit a preview only just taller than their chips', async () => {
   const { result, image } = await gridOf(page, { x: 0, y: 0, width: 2000, height: 170 }, 200, 500)
   assert.deepEqual([image.width, image.height], [200, 17])
   assert.deepEqual(result.x_labels, [500, 1000, 1500])
-  assert.equal(chipRuns(image, 0, 17).filter((run) => run.ink === 'red').length, 3)
+  assert.strictEqual(chipRuns(image, 0, 17).filter((run) => run.ink === 'red').length, 3)
 })
 
 test('label spacing is measured on the labels drawn, not the undrawn region end', async () => {
@@ -561,19 +560,19 @@ async function oneBoxGrid(name: string) {
 
 test('a box name of spaces draws no ink, so the box is keyed by its number', async () => {
   const { result, image } = await oneBoxGrid('   ')
-  assert.equal(result.boxes[0].drawn_label, '1')
-  assert.notEqual(chipRows(image), null)
+  assert.strictEqual(result.boxes[0].drawn_label, '1')
+  assert.notStrictEqual(chipRows(image), null)
 })
 
 test('a name whose accents rise above the line moves to where all its ink fits', async () => {
   const plain = await oneBoxGrid('A')
   // At the box's top-left inner corner, 4 px down, a plain name's chip starts at row 3.
-  assert.equal(plain.result.boxes[0].drawn_label, 'A')
-  assert.equal(chipRows(plain.image)!.top, 3)
+  assert.strictEqual(plain.result.boxes[0].drawn_label, 'A')
+  assert.strictEqual(chipRows(plain.image)!.top, 3)
   // Stacked accents rise about 8 px above the text line, past the preview's top edge there.
   const accented = 'Á̂̃'
   const { result, image } = await oneBoxGrid(accented)
-  assert.equal(result.boxes[0].drawn_label, accented)
+  assert.strictEqual(result.boxes[0].drawn_label, accented)
   const rows = chipRows(image)!
   assert.ok(rows.top > 3, `the chip moved down from the top edge: rows ${rows.top}-${rows.bottom}`)
 })

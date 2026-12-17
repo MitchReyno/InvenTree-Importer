@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { SUPPORTED_EFFECTS_MANIFEST } from '#/execution/effects/effects-capability.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { canonical } from '@invimport/contracts/json'
 import {
@@ -251,15 +250,13 @@ describe('effects-plan', () => {
     })
     const observations = [categoryObserved, first, second, mapping]
     validatePartSpec({ ...spec, parameters: [parameter(first, '10k')] }, context, observations)
-    assert.throws(
-      () =>
-        validatePartSpec(
-          { ...spec, parameters: [parameter(first, '10k'), parameter(second, '1%')] },
-          context,
-          observations,
-        ),
-      { code: 'parameter_category_incompatible' },
-    )
+    expect(() =>
+      validatePartSpec(
+        { ...spec, parameters: [parameter(first, '10k'), parameter(second, '1%')] },
+        context,
+        observations,
+      ),
+    ).toThrow(expect.objectContaining({ code: 'parameter_category_incompatible' }))
   })
 
   test('selected Part attachment freezes exact media and destination without pulling another subject or primary image', async () => {
@@ -414,15 +411,15 @@ describe('effects-plan', () => {
 
   test('an oversized supported-effects selection is a typed capacity issue, not a decoder failure', () => {
     const { plan } = fixture()
-    assert.equal(planCapacityIssue(plan), null)
+    assert.strictEqual(planCapacityIssue(plan), null)
     const effects = Array.from({ length: 101 }, () => plan.effects[0])
-    assert.equal(planCapacityIssue({ ...plan, effects })?.code, 'effects_capacity')
+    assert.strictEqual(planCapacityIssue({ ...plan, effects })?.code, 'effects_capacity')
     const operations = Array.from({ length: 11 }, () => plan.operations[0])
-    assert.equal(planCapacityIssue({ ...plan, operations })?.code, 'effects_capacity')
+    assert.strictEqual(planCapacityIssue({ ...plan, operations })?.code, 'effects_capacity')
     const parts = Array.from({ length: 11 }, () => plan.parts[0])
-    assert.equal(planCapacityIssue({ ...plan, parts })?.code, 'effects_capacity')
+    assert.strictEqual(planCapacityIssue({ ...plan, parts })?.code, 'effects_capacity')
     const oversized = { ...plan.parts[0].spec, name: 'x'.repeat(270000) }
-    assert.equal(
+    assert.strictEqual(
       planCapacityIssue({ ...plan, parts: [{ ...plan.parts[0], spec: oversized }] })?.code,
       'effects_capacity',
     )
@@ -450,19 +447,19 @@ describe('effects-plan', () => {
       prior: null,
     })
     // Digests recorded before descriptions existed; an unset description must not move them.
-    assert.equal(
+    assert.strictEqual(
       partSpecDigest(frozen),
       '663c48e050f09561b92cefda7e4f0305e496c5aac5164f3b3e7b78b657b265df',
     )
-    assert.equal(
+    assert.strictEqual(
       sha256(canonical(partEffects(binding(frozen)))).toString('hex'),
       '6741c7cc5da9de14f74ca5689dd84f56ac9ddc771b6a4cf3fc1de6a5cc3ebb2f',
     )
 
     const described = { ...frozen, description: 'Through-hole, 1/4 W' }
     const create = partEffects(binding(described)).find((effect) => effect.kind === 'create_part')!
-    assert.equal(create.input.description, 'Through-hole, 1/4 W')
-    assert.notEqual(partSpecDigest(described), partSpecDigest(frozen))
+    assert.strictEqual(create.input.description, 'Through-hole, 1/4 W')
+    assert.notStrictEqual(partSpecDigest(described), partSpecDigest(frozen))
     const { plan } = fixture()
     const withDescription = {
       ...plan,

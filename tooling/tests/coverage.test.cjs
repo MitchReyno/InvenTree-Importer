@@ -16,11 +16,15 @@ const test = require('node:test')
 const {
   SUITES,
   exitCode,
+  flagOf,
   lcovTotals,
+  measuredRuns,
+  mergedTotals,
   parseArguments,
   readTotals,
   renderSummary,
 } = require('../test-coverage/run.cjs')
+const { LEVELS } = require('../test-obligations/levels.cjs')
 
 const ROOT = join(__dirname, '../..')
 
@@ -71,25 +75,95 @@ test('an empty report has no files and zero counts', () => {
   })
 })
 
-test('a suite’s totals are read from its report; a missing or empty report is null', (t) => {
+test('a level’s totals are read from its report; a missing or empty report is null', (t) => {
   const directory = mkdtempSync(join(tmpdir(), 'coverage-'))
   t.after(() => rmSync(directory, { recursive: true, force: true }))
-  mkdirSync(join(directory, 'contracts'))
-  writeFileSync(join(directory, 'contracts/lcov.info'), TWO_FILES)
+  mkdirSync(join(directory, 'contracts/unit'), { recursive: true })
+  writeFileSync(join(directory, 'contracts/unit/lcov.info'), TWO_FILES)
 
-  assert.equal(readTotals(directory, 'contracts').lines.hit, 3)
-  assert.equal(readTotals(directory, 'frontend'), null)
+  assert.equal(readTotals(directory, 'contracts', 'unit').lines.hit, 3)
+  assert.equal(readTotals(directory, 'contracts', 'other'), null)
+  assert.equal(readTotals(directory, 'frontend', 'unit'), null)
 
   // What a run that collected nothing can leave.
-  mkdirSync(join(directory, 'test-kit'))
-  writeFileSync(join(directory, 'test-kit/lcov.info'), 'TN:\n')
-  assert.equal(readTotals(directory, 'test-kit'), null)
-  assert.equal(existsSync(join(directory, 'test-kit/lcov.info')), false)
+  mkdirSync(join(directory, 'test-kit/unit'), { recursive: true })
+  writeFileSync(join(directory, 'test-kit/unit/lcov.info'), 'TN:\n')
+  assert.equal(readTotals(directory, 'test-kit', 'unit'), null)
+  assert.equal(existsSync(join(directory, 'test-kit/unit/lcov.info')), false)
 
   // A record cut off before its end is not a counted file.
-  mkdirSync(join(directory, 'media-decoder'))
-  writeFileSync(join(directory, 'media-decoder/lcov.info'), 'TN:\nSF:src/a.ts\nLF:3\n')
-  assert.equal(readTotals(directory, 'media-decoder'), null)
+  mkdirSync(join(directory, 'media-decoder/other'), { recursive: true })
+  writeFileSync(join(directory, 'media-decoder/other/lcov.info'), 'TN:\nSF:src/a.ts\nLF:3\n')
+  assert.equal(readTotals(directory, 'media-decoder', 'other'), null)
+})
+
+// One file as two levels ran it. Line 1 is hit by both, 2 by the unit level, 3 by the other and
+// 4 by neither; `f` is called only at the other level, and one of two branches only at the unit.
+const UNIT_LEVEL = [
+  'SF:src/a.ts',
+  'FN:1,f',
+  'FN:3,g',
+  'FNDA:0,f',
+  'FNDA:0,g',
+  'DA:1,2',
+  'DA:2,1',
+  'DA:3,0',
+  'DA:4,0',
+  'BRDA:1,0,0,1',
+  'BRDA:1,0,1,-',
+  'end_of_record',
+  '',
+].join('\n')
+const OTHER_LEVEL = [
+  'SF:src/a.ts',
+  'FN:1,f',
+  'FN:3,g',
+  'FNDA:4,f',
+  'FNDA:0,g',
+  'DA:1,1',
+  'DA:2,0',
+  'DA:3,5',
+  'DA:4,0',
+  'BRDA:1,0,0,0',
+  'BRDA:1,0,1,0',
+  'end_of_record',
+  'SF:src/b.ts',
+  'DA:1,1',
+  'end_of_record',
+  '',
+].join('\n')
+
+test('a suite’s totals over its levels count each line once, hit when any level hit it', () => {
+  assert.deepEqual(mergedTotals([UNIT_LEVEL, OTHER_LEVEL]), {
+    files: 2,
+    lines: { found: 5, hit: 4 },
+    functions: { found: 2, hit: 1 },
+    branches: { found: 2, hit: 1 },
+  })
+  assert.deepEqual(mergedTotals([UNIT_LEVEL]).lines, { found: 4, hit: 2 })
+  // A record cut off before its end adds nothing.
+  assert.deepEqual(mergedTotals([UNIT_LEVEL, 'SF:src/c.ts\nDA:1,1\n']).files, 1)
+})
+
+test('every project of a suite is measured at one level, or named as not measured', () => {
+  const { PROJECTS } = require('../test-placement/node-projects.cjs')
+  const NOT_MEASURED = {
+    contracts: ['deep'],
+    'intake-server': ['integration', 'functional', 'functional-serial'],
+  }
+  for (const [suite, levels] of Object.entries(LEVELS)) {
+    const measured = [...levels.unit, ...levels.other]
+    assert.equal(new Set(measured).size, measured.length, `${suite}: a project in two levels`)
+    if (suite !== 'frontend') {
+      const projects = PROJECTS[suite].map((project) => project.name)
+      assert.deepEqual(
+        [...measured, ...(NOT_MEASURED[suite] ?? [])].sort(),
+        [...projects].sort(),
+        suite,
+      )
+    }
+  }
+  assert.deepEqual(Object.keys(LEVELS), Object.keys(SUITES))
 })
 
 test('no suite names selects every suite, and named suites keep the table’s order', () => {
@@ -127,43 +201,61 @@ test('the flags are read, and a bad argument is refused', () => {
 
 const TOTALS = lcovTotals(TWO_FILES)
 
-test('the summary has a row per suite and a total over the suites that reported', () => {
-  const summary = renderSummary([
-    { suite: 'contracts', passed: true, totals: TOTALS },
-    { suite: 'test-kit', passed: true, totals: TOTALS },
-  ])
+test('the summary has a row per level, a row per suite and a total over the suites', () => {
+  const summary = renderSummary(
+    [
+      { suite: 'contracts', level: 'unit', passed: true, totals: TOTALS },
+      { suite: 'contracts', level: 'other', passed: true, totals: TOTALS },
+      { suite: 'test-kit', level: 'unit', passed: true, totals: TOTALS },
+    ],
+    { contracts: TOTALS, 'test-kit': TOTALS },
+  )
   const lines = summary.split('\n')
 
-  assert.ok(lines.includes('| contracts | passed | 2 | 60.0% (3/5) | 33.3% (1/3) | 33.3% (2/6) |'))
-  assert.ok(lines.includes('| **Total** |  | 4 | 60.0% (6/10) | 33.3% (2/6) | 33.3% (4/12) |'))
+  assert.ok(
+    lines.includes('| contracts | unit | passed | 2 | 60.0% (3/5) | 33.3% (1/3) | 33.3% (2/6) |'),
+  )
+  assert.ok(
+    lines.includes('| contracts | other | passed | 2 | 60.0% (3/5) | 33.3% (1/3) | 33.3% (2/6) |'),
+  )
+  assert.ok(
+    lines.includes('| contracts | **all** |  | 2 | 60.0% (3/5) | 33.3% (1/3) | 33.3% (2/6) |'),
+  )
+  // The total adds each suite once, not each of its levels.
+  assert.ok(lines.includes('| **Total** |  |  | 4 | 60.0% (6/10) | 33.3% (2/6) | 33.3% (4/12) |'))
   assert.doesNotMatch(summary, /figures are incomplete/)
 })
 
-test('a failed suite and a suite without a report are named below the table', () => {
-  const summary = renderSummary([
-    { suite: 'frontend', passed: false, totals: TOTALS },
-    { suite: 'contracts', passed: false, totals: null },
-  ])
+test('a failed level and a level without a report are named below the table', () => {
+  const summary = renderSummary(
+    [
+      { suite: 'frontend', level: 'unit', passed: false, totals: TOTALS },
+      { suite: 'contracts', level: 'other', passed: false, totals: null },
+    ],
+    { frontend: TOTALS },
+  )
 
-  assert.match(summary, /\| frontend \| failed \| 2 \|/)
-  assert.match(summary, /\| contracts \| failed \| no report \| – \| – \| – \|/)
-  assert.match(summary, /Tests failed under coverage in frontend, contracts/)
-  assert.match(summary, /No report from contracts/)
+  assert.match(summary, /\| frontend \| unit \| failed \| 2 \|/)
+  assert.match(summary, /\| contracts \| other \| failed \| no report \| – \| – \| – \|/)
+  assert.match(summary, /Tests failed under coverage in frontend \(unit\), contracts \(other\)/)
+  assert.match(summary, /No report from contracts \(other\)/)
   // The total counts only the suite that reported.
-  assert.match(summary, /\| \*\*Total\*\* \|  \| 2 \| 60\.0% \(3\/5\)/)
+  assert.match(summary, /\| \*\*Total\*\* \|  \|  \| 2 \| 60\.0% \(3\/5\)/)
 })
 
 test('a count of zero found shows a dash, not a division by zero', () => {
   const empty = lcovTotals('')
-  const summary = renderSummary([{ suite: 'contracts', passed: true, totals: empty }])
+  const summary = renderSummary([
+    { suite: 'contracts', level: 'unit', passed: true, totals: empty },
+  ])
 
-  assert.match(summary, /\| contracts \| passed \| 0 \| – \| – \| – \|/)
+  assert.match(summary, /\| contracts \| unit \| passed \| 0 \| – \| – \| – \|/)
 })
 
 test('failed tests fail the run unless tolerated; a missing report always fails it', () => {
-  const passed = { suite: 'contracts', passed: true, totals: TOTALS }
-  const failed = { suite: 'frontend', passed: false, totals: TOTALS }
-  const missing = { suite: 'test-kit', passed: true, totals: null }
+  const passed = { suite: 'contracts', level: 'unit', passed: true, totals: TOTALS }
+  const failed = { suite: 'frontend', level: 'other', passed: false, totals: TOTALS }
+  const missing = { suite: 'test-kit', level: 'unit', passed: true, totals: null }
 
   assert.equal(exitCode([passed], { tolerateTestFailures: false }), 0)
   assert.equal(exitCode([passed, failed], { tolerateTestFailures: false }), 1)
@@ -181,20 +273,22 @@ function coverallsSteps(workflow) {
     )
 }
 
-test('every suite uploads under its own flag, and the closing step carries each one forward', () => {
+test('every suite’s level uploads under its own flag, and the closing step carries each forward', () => {
   const workflow = readFileSync(join(ROOT, '.github/workflows/coverage.yml'), 'utf8')
   const steps = coverallsSteps(workflow)
   const uploads = steps.filter((step) => step.parallel === 'true')
   const closing = steps.filter((step) => step['parallel-finished'] === 'true')
 
-  const suiteFlags = Object.values(SUITES).map((suite) => suite.flag)
-  assert.deepEqual(uploads.map((step) => step['flag-name']).sort(), [...suiteFlags].sort())
-  assert.equal(new Set(suiteFlags).size, suiteFlags.length)
+  const runs = measuredRuns()
+  const flags = runs.map(({ suite, level }) => flagOf(suite, level))
+  assert.equal(runs.length, 10)
+  assert.deepEqual(uploads.map((step) => step['flag-name']).sort(), [...flags].sort())
+  assert.equal(new Set(flags).size, flags.length)
 
-  for (const [name, suite] of Object.entries(SUITES)) {
-    const upload = uploads.find((step) => step['flag-name'] === suite.flag)
-    assert.equal(upload.file, `coverage/${name}/lcov.info`)
-    assert.equal(upload['base-path'], suite.directory)
+  for (const { suite, level } of runs) {
+    const upload = uploads.find((step) => step['flag-name'] === flagOf(suite, level))
+    assert.equal(upload.file, `coverage/${suite}/${level}/lcov.info`)
+    assert.equal(upload['base-path'], SUITES[suite].directory)
     assert.equal(upload['fail-on-error'], 'false')
   }
   // The action can fail while it installs its reporter, before fail-on-error applies.
@@ -204,22 +298,14 @@ test('every suite uploads under its own flag, and the closing step carries each 
 
   assert.equal(closing.length, 1)
   const carried = closing[0].carryforward.replace(/^"|"$/g, '').split(',')
-  assert.deepEqual([...carried].sort(), [...suiteFlags].sort())
+  assert.deepEqual([...carried].sort(), [...flags].sort())
   assert.equal(closing[0]['fail-on-error'], 'false')
 })
 
-test('each suite’s script exists in its package and writes to the suite’s report directory', () => {
-  for (const [name, suite] of Object.entries(SUITES)) {
+test('each suite names its package', () => {
+  for (const suite of Object.values(SUITES)) {
     const manifest = JSON.parse(readFileSync(join(ROOT, suite.directory, 'package.json'), 'utf8'))
     assert.equal(manifest.name, suite.package)
-    const script = manifest.scripts[suite.script]
-    assert.ok(script, `${name} has no ${suite.script} script`)
-    if (name !== 'frontend') {
-      assert.ok(
-        script.includes(`--coverage.reportsDirectory=$COVERAGE_DIR/${name}`),
-        `${name} ${suite.script} does not write coverage/${name}/lcov.info`,
-      )
-    }
   }
 })
 

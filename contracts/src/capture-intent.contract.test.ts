@@ -1,5 +1,4 @@
-import { test } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test } from 'vitest'
 import { readFileSync } from 'node:fs'
 import {
   captureIntentFromLegacy,
@@ -19,7 +18,7 @@ const supplierRef = {
   target_context_id: '0b6f9a52-4e1d-4c1a-9f65-1a2b3c4d5e03',
   model: 'company',
   pk: '9007199254740993',
-}
+} as const
 const draftId = '7d1c3e9a-8b2f-4c6d-9e0a-1b2c3d4e5f60'
 const intent = {
   supplier: { absent: false, selection: { mode: 'draft', draft_id: draftId } },
@@ -54,7 +53,7 @@ const batchSettings = {
 
 test('legacy snapshot baseline still validates and maps to explicit intent without inventing data', () => {
   validate('CaptureSnapshot', legacy)
-  assert.equal(legacy.settings_intent, undefined)
+  assert.strictEqual(legacy.settings_intent, undefined)
   assert.deepEqual(effectiveSettingsIntent(legacy), {
     supplier: { absent: false, selection: { mode: 'existing', reference: supplierRef } },
     order: {
@@ -258,7 +257,11 @@ test('unrelated intent saves keep retained legacy modes; only changed fields are
     current,
     'Auto alone is not legacy context',
   )
-  assert.equal(nextLegacyContext(undefined, previous, previous), undefined, 'no row is invented')
+  assert.strictEqual(
+    nextLegacyContext(undefined, previous, previous),
+    undefined,
+    'no row is invented',
+  )
   const reordered = JSON.parse(
     '{"shared_tags":{"auto":false,"manual":[]},"order":{"purchase_date":{"mode":"auto"},"reference":{"mode":"auto"}},"supplier":{"selection":{"mode":"unset"},"absent":false}}',
   )

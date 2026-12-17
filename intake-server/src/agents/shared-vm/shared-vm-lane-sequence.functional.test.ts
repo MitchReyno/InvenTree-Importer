@@ -7,9 +7,8 @@ import { useSystemClock } from '#test/support/clocks.ts'
 // Invariants are checked after every attempt; a failure prints its seed and events.
 // `LANE_SEQUENCE_SEEDS` widens the search, `LANE_SEQUENCE_FIRST_SEED` starts it later and
 // `LANE_SEQUENCE_TRACE=1` prints each passing seed's events, to check what the search reaches.
-import { test, describe } from 'vitest'
+import { assert, test, describe } from 'vitest'
 import type { TestHooks } from '@invimport/test-kit'
-import assert from 'node:assert/strict'
 import { setTimeout as delay } from 'node:timers/promises'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
@@ -243,7 +242,7 @@ describe('shared-vm-lane-sequence', () => {
           AbortSignal.timeout(4000),
         )
         trace.push(`reaped ${confirmed}`)
-        assert.equal(confirmed, true, 'a removed run is confirmed by its record')
+        assert.strictEqual(confirmed, true, 'a removed run is confirmed by its record')
       }
     }
     world.bridge.close()
@@ -273,12 +272,12 @@ describe('shared-vm-lane-sequence', () => {
           version_id: run.version_id,
           run_id: run.run_id,
         })
-        assert.equal(
+        assert.strictEqual(
           run.credential_missing,
           false,
           'no command goes to a guest missing its credential',
         )
-        assert.equal(
+        assert.strictEqual(
           run.selector,
           attempt.selector,
           'the lane was started with the turn’s selector',
@@ -290,15 +289,19 @@ describe('shared-vm-lane-sequence', () => {
       }
       assert.ok(turns.length <= 1, 'the turn ran at most once')
       if (attempt.plan === 'drop_at_record') {
-        assert.equal(turns.length, 0, 'a guest whose connection went before the send ran nothing')
+        assert.strictEqual(
+          turns.length,
+          0,
+          'a guest whose connection went before the send ran nothing',
+        )
       }
       for (const turn of ran) {
-        assert.notEqual(turn.lane.selector, 'probe', 'a probe lane never runs a turn')
+        assert.notStrictEqual(turn.lane.selector, 'probe', 'a probe lane never runs a turn')
       }
       const settled = attempt.settled
       if (settled === 'done') {
-        assert.equal(attempt.plan, 'done', 'only a turn that finished settles done')
-        assert.equal(turns.length, 1)
+        assert.strictEqual(attempt.plan, 'done', 'only a turn that finished settles done')
+        assert.strictEqual(turns.length, 1)
         return
       }
       // A connection lost once the command may have gone: nothing ran, or the turn was cut off.
@@ -310,8 +313,8 @@ describe('shared-vm-lane-sequence', () => {
       }
       assert.ok(settled instanceof NativeSessionError, settlementLabel(settled))
       if (settled.code === 'agent_login_required') {
-        assert.equal(attempt.children.length, 0, 'a missing credential sends nothing')
-        assert.equal(turns.length, 0)
+        assert.strictEqual(attempt.children.length, 0, 'a missing credential sends nothing')
+        assert.strictEqual(turns.length, 0)
         return
       }
       if (settled.code === 'agent_process_failed') {
@@ -323,10 +326,10 @@ describe('shared-vm-lane-sequence', () => {
         return
       }
       if (settled.code === 'agent_vm_unavailable') {
-        assert.equal(attempt.plan, 'drop_at_record')
+        assert.strictEqual(attempt.plan, 'drop_at_record')
         return
       }
-      assert.equal(attempt.plan, 'fail', settlementLabel(settled))
+      assert.strictEqual(attempt.plan, 'fail', settlementLabel(settled))
     }
 
     return

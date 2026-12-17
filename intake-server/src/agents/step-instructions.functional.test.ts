@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
+import { assert, test, describe } from 'vitest'
 import type { TestHooks } from '@invimport/test-kit'
-import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -86,7 +85,7 @@ describe('step-instructions', () => {
       .split('\n')
       .filter(Boolean)
       .map((line) => JSON.parse(line) as { event: string; text?: string })
-    assert.equal(outcome, 'finished', JSON.stringify(events))
+    assert.strictEqual(outcome, 'finished', JSON.stringify(events))
     const opening = events.find((event) => event.event === 'opening')
     assert.ok(opening?.text, JSON.stringify(events))
     return JSON.parse(opening.text) as Opening
@@ -98,15 +97,15 @@ describe('step-instructions', () => {
       { timeout: 60_000 },
       async (t) => {
         const opening = await hostOpening(t, provider, RESEARCH)
-        assert.equal(opening.stage_instructions, RESEARCH)
-        assert.equal(Object.keys(opening).at(-1), 'stage_instructions')
+        assert.strictEqual(opening.stage_instructions, RESEARCH)
+        assert.strictEqual(Object.keys(opening).at(-1), 'stage_instructions')
         assert.match(
           opening.instructions,
           /Operator guidance for this step: [^]*the rules above win\.$/,
         )
         const plain = await hostOpening(t, provider)
-        assert.equal('stage_instructions' in plain, false)
-        assert.equal(plain.instructions.includes('Operator guidance for this step'), false)
+        assert.strictEqual('stage_instructions' in plain, false)
+        assert.strictEqual(plain.instructions.includes('Operator guidance for this step'), false)
       },
     )
   }
@@ -116,7 +115,7 @@ describe('step-instructions', () => {
     { timeout: 60_000 },
     async (t) => {
       const run = await guestTurn(t, { stageInstructions: RESEARCH })
-      assert.equal(run.served.status, 'fulfilled')
+      assert.strictEqual(run.served.status, 'fulfilled')
       assert.deepEqual(
         run.outcome,
         { status: 'fulfilled', value: 'finished' },
@@ -125,7 +124,7 @@ describe('step-instructions', () => {
       const opening = run.events.find((event) => event.event === 'opening') as
         { text: string } | undefined
       assert.ok(opening, JSON.stringify(run.events))
-      assert.equal((JSON.parse(opening.text) as Opening).stage_instructions, RESEARCH)
+      assert.strictEqual((JSON.parse(opening.text) as Opening).stage_instructions, RESEARCH)
     },
   )
 })

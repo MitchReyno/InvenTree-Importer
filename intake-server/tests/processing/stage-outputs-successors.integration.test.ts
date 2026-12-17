@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 // Successor sessions queued on an identity that has since changed.
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { formedBatch, settleClear } from '#test/support/lot-pipeline.ts'
 import { running } from '#test/support/stage-sessions.ts'
@@ -61,7 +60,7 @@ describe('stage-outputs-successors', () => {
         },
       }),
     )
-    assert.equal(onLed.ok, true, JSON.stringify(onLed))
+    assert.strictEqual(onLed.ok, true, JSON.stringify(onLed))
     await settleClear(fixture)
     const research = await stageJob(batch, '16 mhz crystal', 'research')
     assert.deepEqual((await inputOf(fixture, research.attemptId)).manifest.pinned_proposal_ids, [
@@ -75,10 +74,10 @@ describe('stage-outputs-successors', () => {
     const facts = await transaction(fixture.runner.pool, (client) =>
       proposalCurrentnessFacts(client, batchId, [String(onLed.id)]),
     )
-    assert.equal(facts.get(String(onLed.id))?.stale, 'source_superseded')
+    assert.strictEqual(facts.get(String(onLed.id))?.stale, 'source_superseded')
     // The crystal's Images, claimed, doesn't start from it.
     const images = await stageJob(batch, '16 mhz crystal', 'images')
-    assert.equal(
+    assert.strictEqual(
       await runSessionTurn(batch.deps, images.attemptId, new AbortController().signal),
       'cancelled',
     )
@@ -89,7 +88,7 @@ describe('stage-outputs-successors', () => {
         proposal: researchOutput(crystal.id, (await inputOf(fixture, research.attemptId)).manifest),
       }),
     )
-    assert.equal(refused.error, 'stale', JSON.stringify(refused))
+    assert.strictEqual(refused.error, 'stale', JSON.stringify(refused))
   })
 
   test('a /7 successor that has run waits, rather than resumes, once its identity no longer matches Capture', async (t) => {
@@ -97,7 +96,7 @@ describe('stage-outputs-successors', () => {
     const { fixture } = batch
     const crystal = await batch.lot('16 mhz crystal')
     const research = await stageJob(batch, '16 mhz crystal', 'research')
-    assert.equal(
+    assert.strictEqual(
       await runSessionTurn(batch.deps, research.attemptId, new AbortController().signal),
       // The synthetic Research asks about the count and waits for the answer.
       'waiting_input',
@@ -154,27 +153,27 @@ describe('stage-outputs-successors', () => {
     const eventsBefore = Number(await events())
     // It stays queued, without a turn, until the lead's next identity releases it; the repair is
     // published once, and refusing again publishes nothing.
-    assert.equal(
+    assert.strictEqual(
       await runSessionTurn(repairDeps, research.attemptId, new AbortController().signal),
       'queued',
     )
-    assert.equal(await turns(), before)
+    assert.strictEqual(await turns(), before)
     const eventsAfter = Number(await events())
     assert.ok(eventsAfter > eventsBefore)
-    assert.equal(
+    assert.strictEqual(
       await runSessionTurn(repairDeps, research.attemptId, new AbortController().signal),
       'queued',
     )
-    assert.equal(Number(await events()), eventsAfter)
+    assert.strictEqual(Number(await events()), eventsAfter)
     dispatched.length = 0
     await sweep()
-    assert.equal(dispatched.includes(research.attemptId), false)
+    assert.strictEqual(dispatched.includes(research.attemptId), false)
     const [identityId] = (await inputOf(fixture, research.attemptId)).manifest.pinned_proposal_ids
     const stale = await fixture.db.pool.query(
       'SELECT 1 FROM processing_proposal_stale WHERE proposal_id=$1',
       [identityId],
     )
-    assert.equal(stale.rowCount, 1)
+    assert.strictEqual(stale.rowCount, 1)
   })
 
   test('an identity built on one that isn’t stable still rests on that lot as it was', async (t) => {
@@ -199,7 +198,7 @@ describe('stage-outputs-successors', () => {
         },
       }),
     )
-    assert.equal(markingsOnly.ok, true, JSON.stringify(markingsOnly))
+    assert.strictEqual(markingsOnly.ok, true, JSON.stringify(markingsOnly))
     const onIt = await result(
       session.propose(lead, {
         proposal: {
@@ -224,7 +223,7 @@ describe('stage-outputs-successors', () => {
         },
       }),
     )
-    assert.equal(onIt.ok, true, JSON.stringify(onIt))
+    assert.strictEqual(onIt.ok, true, JSON.stringify(onIt))
     await settleClear(fixture)
     // The marked observation leaves the LED lot.
     await edit(fixture, batchId, {
@@ -235,12 +234,12 @@ describe('stage-outputs-successors', () => {
     const facts = await transaction(fixture.runner.pool, (client) =>
       proposalCurrentnessFacts(client, batchId, [String(onIt.id)]),
     )
-    assert.notEqual(facts.get(String(onIt.id))?.stale, null)
+    assert.notStrictEqual(facts.get(String(onIt.id))?.stale, null)
     const research = await stageJob(batch, '16 mhz crystal', 'research')
     assert.deepEqual((await inputOf(fixture, research.attemptId)).manifest.pinned_proposal_ids, [
       onIt.id,
     ])
-    assert.equal(
+    assert.strictEqual(
       await runSessionTurn(batch.deps, research.attemptId, new AbortController().signal),
       'cancelled',
     )
@@ -273,8 +272,8 @@ describe('stage-outputs-successors', () => {
     const facts = await transaction(fixture.runner.pool, (client) =>
       proposalCurrentnessFacts(client, batchId, [identityId]),
     )
-    assert.notEqual(facts.get(identityId)?.stale, null)
-    assert.equal(
+    assert.notStrictEqual(facts.get(identityId)?.stale, null)
+    assert.strictEqual(
       await runSessionTurn(batch.deps, research.attemptId, new AbortController().signal),
       'cancelled',
     )

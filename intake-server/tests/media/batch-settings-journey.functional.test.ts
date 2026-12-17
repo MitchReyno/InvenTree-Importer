@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { afterAll, beforeAll, test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, afterAll, beforeAll, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import type { CaptureSnapshotDto, ManualPreviewDto, ManualRunDto } from '@invimport/contracts'
 import { strictJson } from '@invimport/contracts/json'
@@ -87,20 +86,27 @@ describe('batch-settings-journey', () => {
           change: settings(capture.batch),
         })
         assert.ok(conflict.status >= 400 && conflict.status < 500, JSON.stringify(conflict.value))
-        assert.equal((await read()).settings_intent, undefined, 'a refused save writes nothing')
+        assert.strictEqual(
+          (await read()).settings_intent,
+          undefined,
+          'a refused save writes nothing',
+        )
         const reconnected = await read()
         const saved = await fixture.http(`/batches/${batchId}/edits`, {
           expected_revision: reconnected.revision,
           change: settings(reconnected),
         })
-        assert.equal(saved.status, 200, JSON.stringify(saved.value))
+        assert.strictEqual(saved.status, 200, JSON.stringify(saved.value))
         let batch = saved.value as CaptureSnapshotDto
-        assert.equal(batch.settings_intent?.default_location_draft, locationDraft)
-        assert.equal((await fixture.fake.records()).filter((v) => v.method === 'POST').length, 0)
+        assert.strictEqual(batch.settings_intent?.default_location_draft, locationDraft)
+        assert.strictEqual(
+          (await fixture.fake.records()).filter((v) => v.method === 'POST').length,
+          0,
+        )
 
         // 2. Location resolution: Packet A uses the unset batch default's draft; B keeps its own.
-        assert.equal(batch.defaults.location.mode, 'unset')
-        assert.equal(batch.lots.find((lot) => lot.id === capture.b.id)?.location.mode, 'set')
+        assert.strictEqual(batch.defaults.location.mode, 'unset')
+        assert.strictEqual(batch.lots.find((lot) => lot.id === capture.b.id)?.location.mode, 'set')
 
         // 3. Estimate review: a Processing estimate is retained and accepted only by a human edit.
         const repository = mediaService(fixture.api.pool, fixture.config, fixture.store!)
@@ -131,7 +137,7 @@ describe('batch-settings-journey', () => {
           subject_ids: [capture.a.id],
           stages: ['reading'],
         })
-        assert.equal(started.status, 202, JSON.stringify(started.value))
+        assert.strictEqual(started.status, 202, JSON.stringify(started.value))
         const command = (
           await fixture.db.pool.query(
             `SELECT command.workflow_id, command.payload_bytes FROM command
@@ -166,7 +172,7 @@ describe('batch-settings-journey', () => {
             claimed.channelToken,
             envelope as never,
           )
-        assert.equal(
+        assert.strictEqual(
           await accept({
             ...binding,
             sequence: '1',
@@ -193,9 +199,9 @@ describe('batch-settings-journey', () => {
         const job = processing.jobs.find(
           (value: { attempt_id: string }) => value.attempt_id === claimed.payload.attempt_id,
         )
-        assert.equal(job.state, 'ready')
+        assert.strictEqual(job.state, 'ready')
         assert.deepEqual(job.proposals[0].value.quantity, { value: '17', status: 'estimated' })
-        assert.equal(
+        assert.strictEqual(
           (await read()).lots.find((lot) => lot.id === capture.a.id)?.quantity.mode,
           'unset',
           'an estimate never becomes a count by itself',
@@ -205,16 +211,16 @@ describe('batch-settings-journey', () => {
           expected_revision: (await read()).revision,
           change: { kind: 'lot', id: capture.a.id, quantity: { mode: 'set', value: '17' } },
         })
-        assert.equal(counted.status, 200, JSON.stringify(counted.value))
+        assert.strictEqual(counted.status, 200, JSON.stringify(counted.value))
 
         // 4. Review, prepare, approve and run; then read the created records back from the target.
         batch = await read()
         const scope = { expected_batch_revision: batch.revision, selected_lot_ids: [capture.a.id] }
-        assert.equal((await fixture.http(`/batches/${batchId}/reviews`, scope)).status, 200)
+        assert.strictEqual((await fixture.http(`/batches/${batchId}/reviews`, scope)).status, 200)
         const prepared = await fixture.http(`/batches/${batchId}/preparations`, scope)
-        assert.equal(prepared.value.status, 'prepared', JSON.stringify(prepared.value))
+        assert.strictEqual(prepared.value.status, 'prepared', JSON.stringify(prepared.value))
         const preview = prepared.value.preparation as ManualPreviewDto
-        assert.equal(preview.effects[0].quantity, '17')
+        assert.strictEqual(preview.effects[0].quantity, '17')
         assert.deepEqual(
           preview.supported_effects?.map((effect) => effect.kind),
           ['create_location', 'create_company'],
@@ -230,7 +236,7 @@ describe('batch-settings-journey', () => {
           },
           randomUUID(),
         )
-        assert.equal(approved.status, 200, JSON.stringify(approved.value))
+        assert.strictEqual(approved.status, 200, JSON.stringify(approved.value))
         const runId = approved.value.run_id as string
         const before = (await fixture.http(`/runs/${runId}`)).value as ManualRunDto
         await fixture.http(`/runs/${runId}/start`, { expected_run_revision: before.revision })
@@ -246,7 +252,7 @@ describe('batch-settings-journey', () => {
           dispatch.workflow_id,
           JSON.parse(dispatch.payload_bytes.toString('utf8')),
         )
-        assert.equal(outcome.state, 'settled_complete')
+        assert.strictEqual(outcome.state, 'settled_complete')
         const run = (await fixture.http(`/runs/${runId}`)).value as ManualRunDto
         const created = (kind: string) =>
           run.supported_effects!.find((effect) => effect.kind === kind)!.remote_pks[0]
@@ -282,8 +288,8 @@ describe('batch-settings-journey', () => {
           },
         )
         const stored = await stock.json()
-        assert.equal(stored.location, created('create_location'))
-        assert.equal(stored.quantity, '17')
+        assert.strictEqual(stored.location, created('create_location'))
+        assert.strictEqual(stored.quantity, '17')
       } finally {
         await fixture.dispose()
       }

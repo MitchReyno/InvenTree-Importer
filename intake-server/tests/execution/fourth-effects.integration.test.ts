@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { randomUUID } from 'node:crypto'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import { partTransferKey, type PartTransfer } from '#/execution/attachments/part-attachment-plan.ts'
 import { linkEffectKey, stockAttachmentKey } from '#/execution/effects/fourth-effects-scope.ts'
 import type { SupportedState } from '#/execution/effects/effects-state.service.ts'
@@ -51,7 +50,7 @@ describe('fourth-effects', () => {
     try {
       const { runId } = await f.reserve()
       const result = await f.apply(runId)
-      assert.equal(result.state, 'settled_complete', JSON.stringify(result))
+      assert.strictEqual(result.state, 'settled_complete', JSON.stringify(result))
       assert.deepEqual(await stockSteps(f), [
         'POST /api/barcode/',
         'POST /api/stock/',
@@ -61,11 +60,11 @@ describe('fourth-effects', () => {
       ])
       const [create] = await f.requests('POST', '/api/stock/')
       const sent = JSON.parse(create.body.toString('utf8'))
-      assert.equal('barcode' in sent, false, 'the create carries no barcode')
-      assert.equal(sent.quantity, '17')
+      assert.strictEqual('barcode' in sent, false, 'the create carries no barcode')
+      assert.strictEqual(sent.quantity, '17')
       const items = await f.fixture.fake.items()
-      assert.equal(items.length, 1)
-      assert.equal(items[0].barcode_hash, keyHash(f.stock('a').barcode))
+      assert.strictEqual(items.length, 1)
+      assert.strictEqual(items[0].barcode_hash, keyHash(f.stock('a').barcode))
       const stock = await stateOf(f, runId, f.capture.a.id)
       const link = await stateOf(f, runId, linkEffectKey(f.capture.a.id))
       assert.deepEqual([stock.certainty, stock.remotePks], ['confirmed', [items[0].pk]])
@@ -80,9 +79,9 @@ describe('fourth-effects', () => {
     try {
       const { runId } = await f.reserve({ operations: [f.stock('a', { quantity: '2.5' })] })
       const result = await f.apply(runId)
-      assert.equal(result.state, 'settled_complete', JSON.stringify(result))
+      assert.strictEqual(result.state, 'settled_complete', JSON.stringify(result))
       const stock = await stateOf(f, runId, f.capture.a.id)
-      assert.equal(stock.certainty, 'confirmed')
+      assert.strictEqual(stock.certainty, 'confirmed')
     } finally {
       await f.dispose()
     }
@@ -94,18 +93,17 @@ describe('fourth-effects', () => {
       const { runId } = await f.reserve()
       await f.fixture.fake.fault('stock_two_rows')
       const result = await f.apply(runId)
-      assert.equal(result.state, 'recovery_required')
+      assert.strictEqual(result.state, 'recovery_required')
       const stock = await stateOf(f, runId, f.capture.a.id)
-      assert.equal(stock.certainty, 'unknown')
+      assert.strictEqual(stock.certainty, 'unknown')
       assert.deepEqual(
         stock.remotePks,
         (await f.fixture.fake.items()).map((item) => item.pk),
       )
-      assert.equal(stock.remotePks.length, 2)
+      assert.strictEqual(stock.remotePks.length, 2)
       assert.deepEqual(await f.requests('POST', '/api/barcode/link/'), [])
-      assert.equal((await f.requests('POST', '/api/barcode/')).length, 1, 'no read-back scan')
-      await assert.rejects(
-        f.recover(runId, f.capture.a.id, 'verify_effect'),
+      assert.strictEqual((await f.requests('POST', '/api/barcode/')).length, 1, 'no read-back scan')
+      await expect(f.recover(runId, f.capture.a.id, 'verify_effect')).rejects.toThrow(
         /unattributed_effect_not_verifiable/,
       )
     } finally {
@@ -119,23 +117,25 @@ describe('fourth-effects', () => {
       const { runId } = await f.reserve({ operations: [f.stock('a'), f.stock('b')] })
       await f.fixture.fake.fault('drop_response')
       const result = await f.apply(runId)
-      assert.equal(result.state, 'recovery_required')
+      assert.strictEqual(result.state, 'recovery_required')
       const stock = await stateOf(f, runId, f.capture.a.id)
       assert.deepEqual([stock.certainty, stock.remotePks], ['unknown', []])
-      assert.equal((await f.requests('POST', '/api/stock/')).length, 1, 'lot b is not created')
-      assert.equal((await f.requests('POST', '/api/barcode/')).length, 1, 'no adopting scan')
+      assert.strictEqual(
+        (await f.requests('POST', '/api/stock/')).length,
+        1,
+        'lot b is not created',
+      )
+      assert.strictEqual((await f.requests('POST', '/api/barcode/')).length, 1, 'no adopting scan')
       await f.fixture.fake.fault('')
       for (const kind of ['verify_effect', 'resume_effect'] as const) {
-        await assert.rejects(
-          f.recover(runId, f.capture.a.id, kind),
+        await expect(f.recover(runId, f.capture.a.id, kind)).rejects.toThrow(
           /unattributed_effect_not_verifiable|effect_create_not_recoverable/,
         )
       }
-      await assert.rejects(
+      await expect(
         f.recover(runId, linkEffectKey(f.capture.a.id), 'resume_effect'),
-        /effect_create_not_recoverable/,
-      )
-      await assert.rejects(f.reserve({ operations: [f.stock('b')] }))
+      ).rejects.toThrow(/effect_create_not_recoverable/)
+      await expect(f.reserve({ operations: [f.stock('b')] })).rejects.toThrow()
     } finally {
       await f.dispose()
     }
@@ -151,7 +151,7 @@ describe('fourth-effects', () => {
       })
       await f.fixture.fake.fault('key_taken')
       const result = await f.apply(runId)
-      assert.equal(result.state, 'settled_incomplete', JSON.stringify(result))
+      assert.strictEqual(result.state, 'settled_incomplete', JSON.stringify(result))
       assert.deepEqual(await f.requests('POST', '/api/stock/'), [])
       assert.deepEqual(await f.requests('POST', '/api/attachment/'), [])
       const [owner] = await f.fixture.fake.items()
@@ -161,8 +161,7 @@ describe('fourth-effects', () => {
         ['none', 'attribution_key_taken', owner.pk],
       )
       assert.deepEqual((await offer(f, runId, stock)).conflict, 'attribution_key_taken')
-      await assert.rejects(
-        f.recover(runId, f.capture.a.id, 'resume_effect'),
+      await expect(f.recover(runId, f.capture.a.id, 'resume_effect')).rejects.toThrow(
         /effect_conflict_recorded/,
       )
     } finally {
@@ -176,22 +175,22 @@ describe('fourth-effects', () => {
       const { runId } = await f.reserve()
       await f.fixture.fake.fault('scan_unreadable')
       const result = await f.apply(runId)
-      assert.equal(result.state, 'settled_incomplete', JSON.stringify(result))
+      assert.strictEqual(result.state, 'settled_incomplete', JSON.stringify(result))
       assert.deepEqual(await f.requests('POST', '/api/stock/'), [])
       const stock = await stateOf(f, runId, f.capture.a.id)
-      assert.equal(stock.attributionUnreadable, true)
-      assert.equal((await offer(f, runId, stock)).recovery_action, 'resume_effect')
+      assert.strictEqual(stock.attributionUnreadable, true)
+      assert.strictEqual((await offer(f, runId, stock)).recovery_action, 'resume_effect')
       await f.fixture.fake.fault('')
       const resumed = await f.recover(runId, f.capture.a.id, 'resume_effect')
       await f.apply(runId, { recoveryIds: [resumed] })
       const created = await stateOf(f, runId, f.capture.a.id)
-      assert.equal(created.certainty, 'confirmed')
-      assert.equal(created.attributionUnreadable, false)
+      assert.strictEqual(created.certainty, 'confirmed')
+      assert.strictEqual(created.attributionUnreadable, false)
       const link = linkEffectKey(f.capture.a.id)
-      assert.equal((await stateOf(f, runId, link)).certainty, 'none')
+      assert.strictEqual((await stateOf(f, runId, link)).certainty, 'none')
       const linked = await f.recover(runId, link, 'resume_effect')
       const final = await f.apply(runId, { recoveryIds: [linked] })
-      assert.equal(final.state, 'settled_complete', JSON.stringify(final))
+      assert.strictEqual(final.state, 'settled_complete', JSON.stringify(final))
     } finally {
       await f.dispose()
     }
@@ -212,16 +211,16 @@ describe('fourth-effects', () => {
           }
         },
       })
-      assert.equal(result.state, 'recovery_required')
+      assert.strictEqual(result.state, 'recovery_required')
       const key = linkEffectKey(f.capture.a.id)
       const link = await stateOf(f, runId, key)
       assert.deepEqual([link.certainty, link.verification], ['unknown', 'unavailable'])
-      assert.equal((await offer(f, runId, link)).recovery_action, 'verify_effect')
+      assert.strictEqual((await offer(f, runId, link)).recovery_action, 'verify_effect')
       await f.fixture.fake.fault('')
       const verify = await f.recover(runId, key, 'verify_effect')
       const final = await f.apply(runId, { recoveryIds: [verify] })
-      assert.equal(final.state, 'settled_complete', JSON.stringify(final))
-      assert.equal((await f.requests('POST', '/api/barcode/link/')).length, 1)
+      assert.strictEqual(final.state, 'settled_complete', JSON.stringify(final))
+      assert.strictEqual((await f.requests('POST', '/api/barcode/link/')).length, 1)
     } finally {
       await f.dispose()
     }
@@ -233,19 +232,19 @@ describe('fourth-effects', () => {
     await f.fixture.fake.fault('link_deferred')
     const result = await f.apply(runId)
     await f.fixture.fake.fault('')
-    assert.equal(result.state, 'recovery_required')
+    assert.strictEqual(result.state, 'recovery_required')
     const key = linkEffectKey(f.capture.a.id)
     const link = await stateOf(f, runId, key)
     assert.deepEqual([link.certainty, link.verification], ['unknown', 'missing_or_changed'])
-    assert.equal((await offer(f, runId, link)).recovery_action, 'resend_link')
+    assert.strictEqual((await offer(f, runId, link)).recovery_action, 'resend_link')
     return { runId, key }
   }
 
   async function oneKeyOnOneItem(f: FourthEffects) {
     const items = await f.fixture.fake.items()
     const keyed = items.filter((item) => item.barcode_hash === keyHash(f.stock('a').barcode))
-    assert.equal(items.length, 1)
-    assert.equal(keyed.length, 1)
+    assert.strictEqual(items.length, 1)
+    assert.strictEqual(keyed.length, 1)
   }
 
   test('a lost link that commits before the resend is refused and confirmed by the scan', async () => {
@@ -260,12 +259,12 @@ describe('fourth-effects', () => {
             phase === 'intent_committed' &&
             (await intentKind(f, intentId)) === 'link_stock_barcode'
           ) {
-            assert.equal(await f.fixture.fake.commitDeferredLinks(), 1)
+            assert.strictEqual(await f.fixture.fake.commitDeferredLinks(), 1)
           }
         },
       })
-      assert.equal(final.state, 'settled_complete', JSON.stringify(final))
-      assert.equal((await f.requests('POST', '/api/barcode/link/')).length, 2)
+      assert.strictEqual(final.state, 'settled_complete', JSON.stringify(final))
+      assert.strictEqual((await f.requests('POST', '/api/barcode/link/')).length, 2)
       await oneKeyOnOneItem(f)
     } finally {
       await f.dispose()
@@ -278,8 +277,8 @@ describe('fourth-effects', () => {
       const { runId, key } = await deferredLink(f)
       const resend = await f.recover(runId, key, 'resend_link')
       const final = await f.apply(runId, { recoveryIds: [resend] })
-      assert.equal(final.state, 'settled_complete', JSON.stringify(final))
-      assert.equal(await f.fixture.fake.commitDeferredLinks(), 0)
+      assert.strictEqual(final.state, 'settled_complete', JSON.stringify(final))
+      assert.strictEqual(await f.fixture.fake.commitDeferredLinks(), 0)
       await oneKeyOnOneItem(f)
     } finally {
       await f.dispose()
@@ -290,11 +289,11 @@ describe('fourth-effects', () => {
     const f = await fourthEffectsFixture()
     try {
       const { runId, key } = await deferredLink(f)
-      assert.equal(await f.fixture.fake.commitDeferredLinks(), 1)
+      assert.strictEqual(await f.fixture.fake.commitDeferredLinks(), 1)
       const resend = await f.recover(runId, key, 'resend_link')
       const final = await f.apply(runId, { recoveryIds: [resend] })
-      assert.equal(final.state, 'settled_complete', JSON.stringify(final))
-      assert.equal((await f.requests('POST', '/api/barcode/link/')).length, 1)
+      assert.strictEqual(final.state, 'settled_complete', JSON.stringify(final))
+      assert.strictEqual((await f.requests('POST', '/api/barcode/link/')).length, 1)
       await oneKeyOnOneItem(f)
     } finally {
       await f.dispose()
@@ -313,10 +312,14 @@ describe('fourth-effects', () => {
           }
         },
       })
-      assert.equal(result.state, 'settled_incomplete', JSON.stringify(result))
+      assert.strictEqual(result.state, 'settled_incomplete', JSON.stringify(result))
       assert.deepEqual(await f.requests('POST', '/api/barcode/link/'), [])
       const [item] = await f.fixture.fake.items()
-      assert.equal(item.barcode_hash, keyHash('FOREIGN-LABEL-1'), 'the foreign barcode is kept')
+      assert.strictEqual(
+        item.barcode_hash,
+        keyHash('FOREIGN-LABEL-1'),
+        'the foreign barcode is kept',
+      )
       const link = await stateOf(f, runId, linkEffectKey(f.capture.a.id))
       assert.deepEqual(
         [link.certainty, link.conflict, link.keyOwner],
@@ -343,7 +346,7 @@ describe('fourth-effects', () => {
         },
       })
       await f.fixture.fake.fault('')
-      assert.equal(result.state, 'settled_incomplete', JSON.stringify(result))
+      assert.strictEqual(result.state, 'settled_incomplete', JSON.stringify(result))
       const key = linkEffectKey(f.capture.a.id)
       const link = await stateOf(f, runId, key)
       const owner = (await f.fixture.fake.items()).find(
@@ -353,8 +356,8 @@ describe('fourth-effects', () => {
         [link.certainty, link.conflict, link.keyOwner],
         ['none', 'attribution_conflict', owner.pk],
       )
-      await assert.rejects(f.recover(runId, key, 'resend_link'), /effect_conflict_recorded/)
-      assert.equal(await f.fixture.fake.commitDeferredLinks(), 0, 'the late link is refused')
+      await expect(f.recover(runId, key, 'resend_link')).rejects.toThrow(/effect_conflict_recorded/)
+      assert.strictEqual(await f.fixture.fake.commitDeferredLinks(), 0, 'the late link is refused')
     } finally {
       await f.dispose()
     }
@@ -367,14 +370,14 @@ describe('fourth-effects', () => {
       const attachment = f.attachment('a', version)
       const { runId } = await f.reserve({ evidence: [version], attachments: [attachment] })
       const result = await f.apply(runId)
-      assert.equal(result.state, 'settled_complete', JSON.stringify(result))
+      assert.strictEqual(result.state, 'settled_complete', JSON.stringify(result))
       const [item] = await f.fixture.fake.items()
       const [upload] = await f.requests('POST', '/api/attachment/')
       const form = upload.body.toString('latin1')
       assert.match(form, /name="model_type"\r\n\r\nstockitem\r\n/)
       assert.match(form, new RegExp(`name="model_id"\\r\\n\\r\\n${item.pk}\\r\\n`))
       const state = await stateOf(f, runId, stockAttachmentKey(attachment.artifactKey))
-      assert.equal(state.certainty, 'confirmed')
+      assert.strictEqual(state.certainty, 'confirmed')
       assert.deepEqual(await f.requests('POST', '/api/stock/attachment/'), [])
     } finally {
       await f.dispose()
@@ -390,7 +393,7 @@ describe('fourth-effects', () => {
       await f.fixture.fake.fault('attachment_drop')
       const result = await f.apply(runId)
       await f.fixture.fake.fault('')
-      assert.equal(result.state, 'recovery_required')
+      assert.strictEqual(result.state, 'recovery_required')
       const key = stockAttachmentKey(attachment.artifactKey)
       const state = await stateOf(f, runId, key)
       assert.deepEqual([state.certainty, state.remotePks], ['unknown', []])
@@ -399,12 +402,11 @@ describe('fourth-effects', () => {
         manual_inspection: true,
       })
       for (const kind of ['verify_effect', 'resume_effect'] as const) {
-        await assert.rejects(
-          f.recover(runId, key, kind),
+        await expect(f.recover(runId, key, kind)).rejects.toThrow(
           /unattributed_effect_not_verifiable|effect_create_not_recoverable/,
         )
       }
-      assert.equal((await f.requests('POST', '/api/attachment/')).length, 1)
+      assert.strictEqual((await f.requests('POST', '/api/attachment/')).length, 1)
     } finally {
       await f.dispose()
     }
@@ -420,19 +422,19 @@ describe('fourth-effects', () => {
         await f.fixture.fake.fault(fault)
         const result = await f.apply(runId)
         await f.fixture.fake.fault('')
-        assert.equal(result.state, 'recovery_required')
+        assert.strictEqual(result.state, 'recovery_required')
         const key = stockAttachmentKey(attachment.artifactKey)
         const state = await stateOf(f, runId, key)
-        assert.equal(state.certainty, 'unknown')
-        assert.equal(state.remotePks.length, 1)
-        assert.equal(
+        assert.strictEqual(state.certainty, 'unknown')
+        assert.strictEqual(state.remotePks.length, 1)
+        assert.strictEqual(
           state.verification,
           fault === 'attachment_wrong_bytes' ? 'missing_or_changed' : null,
         )
         const verify = await f.recover(runId, key, 'verify_effect')
         const final = await f.apply(runId, { recoveryIds: [verify] })
-        assert.equal(final.state, 'settled_complete', JSON.stringify(final))
-        assert.equal((await f.requests('POST', '/api/attachment/')).length, 1)
+        assert.strictEqual(final.state, 'settled_complete', JSON.stringify(final))
+        assert.strictEqual((await f.requests('POST', '/api/attachment/')).length, 1)
       } finally {
         await f.dispose()
       }
@@ -457,7 +459,7 @@ describe('fourth-effects', () => {
         gapsFills: [fill('201', '4.7 kΩ', { row: null }), fill('202', '1%', { row: '5501' })],
       })
       const result = await f.apply(runId)
-      assert.equal(result.state, 'settled_complete', JSON.stringify(result))
+      assert.strictEqual(result.state, 'settled_complete', JSON.stringify(result))
       const [create] = await f.requests('POST', '/api/parameter/')
       assert.deepEqual(JSON.parse(create.body.toString('utf8')), {
         template: '201',
@@ -501,7 +503,7 @@ describe('fourth-effects', () => {
         ],
       })
       const result = await f.apply(runId)
-      assert.equal(result.state, 'settled_complete', JSON.stringify(result))
+      assert.strictEqual(result.state, 'settled_complete', JSON.stringify(result))
       const writes = (await f.requests())
         .filter((record) => record.method !== 'GET')
         .map((record) => `${record.method} ${record.path}`)
@@ -527,21 +529,21 @@ describe('fourth-effects', () => {
       await f.fixture.fake.keyItem(item.pk, 'FOREIGN-LABEL-2')
       const resend = await f.recover(runId, key, 'resend_link')
       const stopped = await f.apply(runId, { recoveryIds: [resend] })
-      assert.equal(stopped.state, 'recovery_required', JSON.stringify(stopped))
-      assert.equal(
+      assert.strictEqual(stopped.state, 'recovery_required', JSON.stringify(stopped))
+      assert.strictEqual(
         (await f.requests('POST', '/api/barcode/link/')).length,
         1,
         'no link over the label',
       )
       const link = await stateOf(f, runId, key)
       assert.deepEqual([link.certainty, link.conflict], ['unknown', null])
-      assert.equal((await offer(f, runId, link)).recovery_action, 'verify_effect')
+      assert.strictEqual((await offer(f, runId, link)).recovery_action, 'verify_effect')
       // The first link lands late and replaces the label, as InvenTree's link does.
-      assert.equal(await f.fixture.fake.commitDeferredLinks(), 1)
+      assert.strictEqual(await f.fixture.fake.commitDeferredLinks(), 1)
       const verify = await f.recover(runId, key, 'verify_effect')
       const final = await f.apply(runId, { recoveryIds: [verify] })
-      assert.equal(final.state, 'settled_complete', JSON.stringify(final))
-      assert.equal((await stateOf(f, runId, key)).certainty, 'confirmed')
+      assert.strictEqual(final.state, 'settled_complete', JSON.stringify(final))
+      assert.strictEqual((await stateOf(f, runId, key)).certainty, 'confirmed')
       await oneKeyOnOneItem(f)
     } finally {
       await f.dispose()
@@ -553,7 +555,7 @@ describe('fourth-effects', () => {
     try {
       const { runId, key } = await deferredLink(f)
       const resend = await f.recover(runId, key, 'resend_link')
-      await assert.rejects(
+      await expect(
         f.apply(runId, {
           recoveryIds: [resend],
           checkpoint: async (phase, kind) => {
@@ -562,16 +564,15 @@ describe('fourth-effects', () => {
             }
           },
         }),
-        /crash before the read-back/,
-      )
+      ).rejects.toThrow(/crash before the read-back/)
       const link = await stateOf(f, runId, key)
       assert.deepEqual([link.certainty, link.verification], ['unknown', 'missing_or_changed'])
-      assert.equal((await offer(f, runId, link)).recovery_action, 'verify_effect')
-      await assert.rejects(f.recover(runId, key, 'resend_link'), /link_not_resendable/)
+      assert.strictEqual((await offer(f, runId, link)).recovery_action, 'verify_effect')
+      await expect(f.recover(runId, key, 'resend_link')).rejects.toThrow(/link_not_resendable/)
       const verify = await f.recover(runId, key, 'verify_effect')
       const final = await f.apply(runId, { recoveryIds: [verify] })
-      assert.equal(final.state, 'settled_complete', JSON.stringify(final))
-      assert.equal((await f.requests('POST', '/api/barcode/link/')).length, 2)
+      assert.strictEqual(final.state, 'settled_complete', JSON.stringify(final))
+      assert.strictEqual((await f.requests('POST', '/api/barcode/link/')).length, 2)
       await oneKeyOnOneItem(f)
     } finally {
       await f.dispose()
@@ -582,7 +583,7 @@ describe('fourth-effects', () => {
     const f = await fourthEffectsFixture()
     try {
       const { runId } = await f.reserve()
-      await assert.rejects(
+      await expect(
         f.apply(runId, {
           checkpoint: async (phase, _kind, intentId) => {
             const link = (await intentKind(f, intentId)) === 'link_stock_barcode'
@@ -591,16 +592,15 @@ describe('fourth-effects', () => {
             }
           },
         }),
-        /crash after the send/,
-      )
+      ).rejects.toThrow(/crash after the send/)
       const key = linkEffectKey(f.capture.a.id)
       const [item] = await f.fixture.fake.items()
       const link = await stateOf(f, runId, key)
       assert.deepEqual([link.certainty, link.remotePks], ['unknown', [item.pk]])
-      assert.equal((await offer(f, runId, link)).recovery_action, 'verify_effect')
+      assert.strictEqual((await offer(f, runId, link)).recovery_action, 'verify_effect')
       const verify = await f.recover(runId, key, 'verify_effect')
       const final = await f.apply(runId, { recoveryIds: [verify] })
-      assert.equal(final.state, 'settled_complete', JSON.stringify(final))
+      assert.strictEqual(final.state, 'settled_complete', JSON.stringify(final))
       const closed = await f.fixture.db.pool.query(
         `SELECT r.outcome FROM executor_supported_result r
        JOIN executor_supported_intent i ON i.id = r.intent_id
@@ -608,7 +608,7 @@ describe('fourth-effects', () => {
         [runId, key],
       )
       assert.deepEqual(closed.rows, [{ outcome: 'transport_loss' }])
-      assert.equal((await f.requests('POST', '/api/barcode/link/')).length, 1)
+      assert.strictEqual((await f.requests('POST', '/api/barcode/link/')).length, 1)
     } finally {
       await f.dispose()
     }
@@ -622,16 +622,15 @@ describe('fourth-effects', () => {
       const { runId } = await f.reserve({ evidence: [version], attachments: [attachment] })
       await f.fixture.fake.fault('key_taken')
       const result = await f.apply(runId)
-      assert.equal(result.state, 'settled_incomplete', JSON.stringify(result))
+      assert.strictEqual(result.state, 'settled_incomplete', JSON.stringify(result))
       for (const key of [
         linkEffectKey(f.capture.a.id),
         stockAttachmentKey(attachment.artifactKey),
       ]) {
         const state = await stateOf(f, runId, key)
         assert.deepEqual([state.certainty, state.dependencyUnconfirmed], ['none', true])
-        assert.equal((await offer(f, runId, state)).recovery_action, null)
-        await assert.rejects(
-          f.recover(runId, key, 'resume_effect'),
+        assert.strictEqual((await offer(f, runId, state)).recovery_action, null)
+        await expect(f.recover(runId, key, 'resume_effect')).rejects.toThrow(
           /effect_create_not_recoverable/,
         )
       }
@@ -648,27 +647,27 @@ describe('fourth-effects', () => {
       const resend = await f.recover(runId, key, 'resend_link')
       const lost = await f.apply(runId, { recoveryIds: [resend] })
       await f.fixture.fake.fault('')
-      assert.equal(lost.state, 'recovery_required', JSON.stringify(lost))
+      assert.strictEqual(lost.state, 'recovery_required', JSON.stringify(lost))
       const link = await stateOf(f, runId, key)
       assert.deepEqual([link.certainty, link.verification], ['unknown', 'missing_or_changed'])
-      assert.equal((await offer(f, runId, link)).recovery_action, 'settle_without_link')
-      await assert.rejects(f.recover(runId, key, 'resend_link'), /link_not_resendable/)
+      assert.strictEqual((await offer(f, runId, link)).recovery_action, 'settle_without_link')
+      await expect(f.recover(runId, key, 'resend_link')).rejects.toThrow(/link_not_resendable/)
       const settle = await f.recover(runId, key, 'settle_without_link')
       const settled = await f.apply(runId, { recoveryIds: [settle] })
-      assert.equal(settled.state, 'settled_incomplete', JSON.stringify(settled))
+      assert.strictEqual(settled.state, 'settled_incomplete', JSON.stringify(settled))
       const [item] = await f.fixture.fake.items()
       const after = await stateOf(f, runId, key)
       assert.deepEqual(
         [after.certainty, after.conflict, after.remotePks],
         ['none', 'link_not_attributed', [item.pk]],
       )
-      assert.equal((await stateOf(f, runId, f.capture.a.id)).certainty, 'confirmed')
-      assert.equal((await offer(f, runId, after)).recovery_action, null)
-      assert.equal((await f.requests('POST', '/api/barcode/link/')).length, 2)
+      assert.strictEqual((await stateOf(f, runId, f.capture.a.id)).certainty, 'confirmed')
+      assert.strictEqual((await offer(f, runId, after)).recovery_action, null)
+      assert.strictEqual((await f.requests('POST', '/api/barcode/link/')).length, 2)
       // A lost link landing after the settle is the recorded residual risk: the key reaches the item.
       assert.ok((await f.fixture.fake.commitDeferredLinks()) >= 1)
       await oneKeyOnOneItem(f)
-      assert.equal((await stateOf(f, runId, key)).conflict, 'link_not_attributed')
+      assert.strictEqual((await stateOf(f, runId, key)).conflict, 'link_not_attributed')
     } finally {
       await f.dispose()
     }
@@ -681,7 +680,7 @@ describe('fourth-effects', () => {
     const resend = await f.recover(runId, key, 'resend_link')
     await f.apply(runId, { recoveryIds: [resend] })
     await f.fixture.fake.fault('')
-    assert.equal(
+    assert.strictEqual(
       (await offer(f, runId, await stateOf(f, runId, key))).recovery_action,
       'settle_without_link',
     )
@@ -692,14 +691,14 @@ describe('fourth-effects', () => {
     const f = await fourthEffectsFixture()
     try {
       const { runId, key } = await settleOffered(f)
-      assert.equal(
+      assert.strictEqual(
         await f.fixture.fake.commitDeferredLinks(),
         1,
         'the first lands, the resend is refused',
       )
       const settle = await f.recover(runId, key, 'settle_without_link')
       const final = await f.apply(runId, { recoveryIds: [settle] })
-      assert.equal(final.state, 'settled_complete', JSON.stringify(final))
+      assert.strictEqual(final.state, 'settled_complete', JSON.stringify(final))
       const link = await stateOf(f, runId, key)
       assert.deepEqual([link.certainty, link.conflict], ['confirmed', null])
       await oneKeyOnOneItem(f)
@@ -716,16 +715,16 @@ describe('fourth-effects', () => {
       const settle = await f.recover(runId, key, 'settle_without_link')
       const stopped = await f.apply(runId, { recoveryIds: [settle] })
       await f.fixture.fake.fault('')
-      assert.equal(stopped.state, 'recovery_required', JSON.stringify(stopped))
+      assert.strictEqual(stopped.state, 'recovery_required', JSON.stringify(stopped))
       const link = await stateOf(f, runId, key)
       assert.deepEqual(
         [link.certainty, link.conflict, link.verification],
         ['unknown', null, 'unavailable'],
       )
-      assert.equal((await offer(f, runId, link)).recovery_action, 'verify_effect')
+      assert.strictEqual((await offer(f, runId, link)).recovery_action, 'verify_effect')
       const verify = await f.recover(runId, key, 'verify_effect')
       await f.apply(runId, { recoveryIds: [verify] })
-      assert.equal(
+      assert.strictEqual(
         (await offer(f, runId, await stateOf(f, runId, key))).recovery_action,
         'settle_without_link',
       )
@@ -742,7 +741,7 @@ describe('fourth-effects', () => {
       const settle = await f.recover(runId, key, 'settle_without_link')
       const final = await f.apply(runId, { recoveryIds: [settle] })
       await f.fixture.fake.fault('')
-      assert.equal(final.state, 'settled_incomplete', JSON.stringify(final))
+      assert.strictEqual(final.state, 'settled_incomplete', JSON.stringify(final))
       const link = await stateOf(f, runId, key)
       assert.deepEqual([link.certainty, link.conflict], ['none', 'attribution_conflict'])
     } finally {
@@ -756,7 +755,7 @@ describe('fourth-effects', () => {
       const { runId, key } = await deferredLink(f)
       const resend = await f.recover(runId, key, 'resend_link')
       let stopping = false
-      await assert.rejects(
+      await expect(
         f.apply(runId, {
           recoveryIds: [resend],
           stopped: () => stopping,
@@ -767,16 +766,15 @@ describe('fourth-effects', () => {
             }
           },
         }),
-        /apply_stopping/,
-      )
-      assert.equal((await f.requests('POST', '/api/barcode/link/')).length, 1, 'never sent')
+      ).rejects.toThrow(/apply_stopping/)
+      assert.strictEqual((await f.requests('POST', '/api/barcode/link/')).length, 1, 'never sent')
       const link = await stateOf(f, runId, key)
-      assert.equal(link.linkFacts?.resent, false)
-      assert.equal((await offer(f, runId, link)).recovery_action, 'resend_link')
+      assert.strictEqual(link.linkFacts?.resent, false)
+      assert.strictEqual((await offer(f, runId, link)).recovery_action, 'resend_link')
       const again = await f.recover(runId, key, 'resend_link')
       const final = await f.apply(runId, { recoveryIds: [again] })
-      assert.equal(final.state, 'settled_complete', JSON.stringify(final))
-      assert.equal((await stateOf(f, runId, key)).certainty, 'confirmed')
+      assert.strictEqual(final.state, 'settled_complete', JSON.stringify(final))
+      assert.strictEqual((await stateOf(f, runId, key)).certainty, 'confirmed')
       await oneKeyOnOneItem(f)
     } finally {
       await f.dispose()
@@ -792,18 +790,18 @@ describe('fourth-effects', () => {
       const resend = await f.recover(runId, key, 'resend_link')
       await f.apply(runId, { recoveryIds: [resend] })
       const stopped = await stateOf(f, runId, key)
-      assert.equal(stopped.certainty, 'unknown')
-      assert.equal((await offer(f, runId, stopped)).recovery_action, 'verify_effect')
+      assert.strictEqual(stopped.certainty, 'unknown')
+      assert.strictEqual((await offer(f, runId, stopped)).recovery_action, 'verify_effect')
       const verify = await f.recover(runId, key, 'verify_effect')
       await f.apply(runId, { recoveryIds: [verify] })
       const checked = await stateOf(f, runId, key)
-      assert.equal((await offer(f, runId, checked)).recovery_action, 'settle_without_link')
-      await assert.rejects(f.recover(runId, key, 'resend_link'), /link_not_resendable/)
+      assert.strictEqual((await offer(f, runId, checked)).recovery_action, 'settle_without_link')
+      await expect(f.recover(runId, key, 'resend_link')).rejects.toThrow(/link_not_resendable/)
       const settle = await f.recover(runId, key, 'settle_without_link')
       const settled = await f.apply(runId, { recoveryIds: [settle] })
-      assert.equal(settled.state, 'settled_incomplete', JSON.stringify(settled))
-      assert.equal((await stateOf(f, runId, key)).conflict, 'link_not_attributed')
-      assert.equal((await f.requests('POST', '/api/barcode/link/')).length, 1)
+      assert.strictEqual(settled.state, 'settled_incomplete', JSON.stringify(settled))
+      assert.strictEqual((await stateOf(f, runId, key)).conflict, 'link_not_attributed')
+      assert.strictEqual((await f.requests('POST', '/api/barcode/link/')).length, 1)
     } finally {
       await f.dispose()
     }
@@ -814,7 +812,7 @@ describe('fourth-effects', () => {
     try {
       const { runId } = await f.reserve()
       let created = false
-      await assert.rejects(
+      await expect(
         f.apply(runId, {
           checkpoint: async (phase, kind) => {
             if (phase === 'result_committed' && kind === 'create') {
@@ -824,10 +822,9 @@ describe('fourth-effects', () => {
             }
           },
         }),
-        /crash before the item read/,
-      )
+      ).rejects.toThrow(/crash before the item read/)
       const key = linkEffectKey(f.capture.a.id)
-      assert.equal(
+      assert.strictEqual(
         (await offer(f, runId, await stateOf(f, runId, key))).recovery_action,
         'resume_effect',
       )
@@ -838,11 +835,11 @@ describe('fourth-effects', () => {
       const stock = await stateOf(f, runId, f.capture.a.id)
       assert.deepEqual([stock.certainty, stock.verification], ['confirmed', 'unavailable'])
       const link = await stateOf(f, runId, key)
-      assert.equal(link.dependencyUnconfirmed, false)
-      assert.equal((await offer(f, runId, link)).recovery_action, 'resume_effect')
+      assert.strictEqual(link.dependencyUnconfirmed, false)
+      assert.strictEqual((await offer(f, runId, link)).recovery_action, 'resume_effect')
       const resume = await f.recover(runId, key, 'resume_effect')
       const final = await f.apply(runId, { recoveryIds: [resume] })
-      assert.equal(final.state, 'settled_complete', JSON.stringify(final))
+      assert.strictEqual(final.state, 'settled_complete', JSON.stringify(final))
     } finally {
       await f.dispose()
     }
@@ -873,15 +870,15 @@ describe('fourth-effects', () => {
         const stock = await stateOf(f, runId, f.capture.a.id)
         assert.deepEqual([stock.certainty, stock.verification], ['confirmed', verification])
         // The stock line's own check stays offered beside the resend.
-        assert.equal((await offer(f, runId, stock)).recovery_action, 'verify_effect')
+        assert.strictEqual((await offer(f, runId, stock)).recovery_action, 'verify_effect')
         const link = await stateOf(f, runId, key)
-        assert.equal((await offer(f, runId, link)).recovery_action, 'resend_link')
+        assert.strictEqual((await offer(f, runId, link)).recovery_action, 'resend_link')
         const resend = await f.recover(runId, key, 'resend_link')
         const final = await f.apply(runId, { recoveryIds: [resend] })
-        assert.equal(final.state, 'settled_complete', JSON.stringify(final))
+        assert.strictEqual(final.state, 'settled_complete', JSON.stringify(final))
         const linked = await stateOf(f, runId, key)
         assert.deepEqual([linked.certainty, linked.conflict], ['confirmed', null])
-        assert.equal((await f.requests('POST', '/api/barcode/link/')).length, 2)
+        assert.strictEqual((await f.requests('POST', '/api/barcode/link/')).length, 2)
       } finally {
         await f.dispose()
       }
@@ -898,14 +895,14 @@ describe('fourth-effects', () => {
       const resend = await f.recover(runId, key, 'resend_link')
       await f.apply(runId, { recoveryIds: [resend] })
       const link = await stateOf(f, runId, key)
-      assert.equal(link.linkFacts?.resendBlocked !== null, true)
-      assert.equal((await offer(f, runId, link)).recovery_action, 'verify_effect')
+      assert.strictEqual(link.linkFacts?.resendBlocked !== null, true)
+      assert.strictEqual((await offer(f, runId, link)).recovery_action, 'verify_effect')
       const verify = await f.recover(runId, key, 'verify_effect')
       await f.apply(runId, { recoveryIds: [verify] })
       const settle = await f.recover(runId, key, 'settle_without_link')
       const final = await f.apply(runId, { recoveryIds: [settle] })
-      assert.equal(final.state, 'settled_incomplete', JSON.stringify(final))
-      assert.equal((await f.requests('POST', '/api/barcode/link/')).length, 1, 'never resent')
+      assert.strictEqual(final.state, 'settled_incomplete', JSON.stringify(final))
+      assert.strictEqual((await f.requests('POST', '/api/barcode/link/')).length, 1, 'never resent')
     } finally {
       await f.dispose()
     }
@@ -919,11 +916,11 @@ describe('fourth-effects', () => {
     await f.fixture.fake.fault('attachment_wrong_bytes')
     const result = await f.apply(runId)
     await f.fixture.fake.fault('')
-    assert.equal(result.state, 'recovery_required')
+    assert.strictEqual(result.state, 'recovery_required')
     const key = stockAttachmentKey(attachment.artifactKey)
     const state = await stateOf(f, runId, key)
-    assert.equal(state.certainty, 'unknown')
-    assert.equal(state.conflict, null, 'an item that still exists settles nothing')
+    assert.strictEqual(state.certainty, 'unknown')
+    assert.strictEqual(state.conflict, null, 'an item that still exists settles nothing')
     return { runId, key }
   }
 
@@ -935,16 +932,18 @@ describe('fourth-effects', () => {
       await f.fixture.fake.deleteItem(item.pk)
       const verify = await f.recover(runId, key, 'verify_effect')
       const result = await f.apply(runId, { recoveryIds: [verify] })
-      assert.equal(result.state, 'settled_incomplete', JSON.stringify(result))
+      assert.strictEqual(result.state, 'settled_incomplete', JSON.stringify(result))
       const state = await stateOf(f, runId, key)
-      assert.equal(state.conflict, 'attachment_parent_missing')
-      assert.equal(state.certainty, 'none')
+      assert.strictEqual(state.conflict, 'attachment_parent_missing')
+      assert.strictEqual(state.certainty, 'none')
       assert.deepEqual(await offer(f, runId, state), {
         recovery_action: null,
         conflict: 'attachment_parent_missing',
       })
-      await assert.rejects(f.recover(runId, key, 'verify_effect'), /effect_conflict_recorded/)
-      assert.equal((await f.requests('POST', '/api/attachment/')).length, 1)
+      await expect(f.recover(runId, key, 'verify_effect')).rejects.toThrow(
+        /effect_conflict_recorded/,
+      )
+      assert.strictEqual((await f.requests('POST', '/api/attachment/')).length, 1)
     } finally {
       await f.dispose()
     }
@@ -958,16 +957,19 @@ describe('fourth-effects', () => {
       await f.fixture.fake.deleteItem(item.pk)
       await f.fixture.fake.fault('read_unavailable')
       const unreadable = await f.recover(runId, key, 'verify_effect')
-      assert.equal((await f.apply(runId, { recoveryIds: [unreadable] })).state, 'recovery_required')
+      assert.strictEqual(
+        (await f.apply(runId, { recoveryIds: [unreadable] })).state,
+        'recovery_required',
+      )
       await f.fixture.fake.fault('')
       const state = await stateOf(f, runId, key)
-      assert.equal(state.certainty, 'unknown')
-      assert.equal(state.conflict, null)
-      assert.equal((await offer(f, runId, state)).recovery_action, 'verify_effect')
+      assert.strictEqual(state.certainty, 'unknown')
+      assert.strictEqual(state.conflict, null)
+      assert.strictEqual((await offer(f, runId, state)).recovery_action, 'verify_effect')
       const verify = await f.recover(runId, key, 'verify_effect')
       const result = await f.apply(runId, { recoveryIds: [verify] })
-      assert.equal(result.state, 'settled_incomplete', JSON.stringify(result))
-      assert.equal((await stateOf(f, runId, key)).conflict, 'attachment_parent_missing')
+      assert.strictEqual(result.state, 'settled_incomplete', JSON.stringify(result))
+      assert.strictEqual((await stateOf(f, runId, key)).conflict, 'attachment_parent_missing')
     } finally {
       await f.dispose()
     }
@@ -991,18 +993,18 @@ describe('fourth-effects', () => {
       }
       const { runId } = await f.reserve({ evidence: [version], partAttachments: [transfer] })
       await f.fixture.fake.fault('attachment_wrong_bytes')
-      assert.equal((await f.apply(runId)).state, 'recovery_required')
+      assert.strictEqual((await f.apply(runId)).state, 'recovery_required')
       await f.fixture.fake.fault('')
       const key = partTransferKey(transfer)
-      assert.equal((await stateOf(f, runId, key)).certainty, 'unknown')
+      assert.strictEqual((await stateOf(f, runId, key)).certainty, 'unknown')
       await f.fixture.fake.deletePart('144')
       const verify = await f.recover(runId, key, 'verify_effect')
       const result = await f.apply(runId, { recoveryIds: [verify] })
-      assert.equal(result.state, 'settled_incomplete', JSON.stringify(result))
+      assert.strictEqual(result.state, 'settled_incomplete', JSON.stringify(result))
       const state = await stateOf(f, runId, key)
-      assert.equal(state.conflict, 'attachment_parent_missing')
-      assert.equal(state.certainty, 'none')
-      assert.equal((await f.requests('POST', '/api/attachment/')).length, 1)
+      assert.strictEqual(state.conflict, 'attachment_parent_missing')
+      assert.strictEqual(state.certainty, 'none')
+      assert.strictEqual((await f.requests('POST', '/api/attachment/')).length, 1)
     } finally {
       await f.dispose()
     }
@@ -1017,14 +1019,17 @@ describe('fourth-effects', () => {
       await f.fixture.fake.fault('endpoint_not_found')
       const unknownRoute = await f.recover(runId, key, 'verify_effect')
       const stopped = await f.apply(runId, { recoveryIds: [unknownRoute] })
-      assert.equal(stopped.state, 'recovery_required')
+      assert.strictEqual(stopped.state, 'recovery_required')
       await f.fixture.fake.fault('')
       const state = await stateOf(f, runId, key)
       assert.deepEqual([state.certainty, state.conflict], ['unknown', null])
-      assert.equal((await offer(f, runId, state)).recovery_action, 'verify_effect')
+      assert.strictEqual((await offer(f, runId, state)).recovery_action, 'verify_effect')
       const verify = await f.recover(runId, key, 'verify_effect')
-      assert.equal((await f.apply(runId, { recoveryIds: [verify] })).state, 'settled_incomplete')
-      assert.equal((await stateOf(f, runId, key)).conflict, 'attachment_parent_missing')
+      assert.strictEqual(
+        (await f.apply(runId, { recoveryIds: [verify] })).state,
+        'settled_incomplete',
+      )
+      assert.strictEqual((await stateOf(f, runId, key)).conflict, 'attachment_parent_missing')
     } finally {
       await f.dispose()
     }
@@ -1034,7 +1039,7 @@ describe('fourth-effects', () => {
   async function unsentLink(f: FourthEffects) {
     const { runId } = await f.reserve()
     let stopping = false
-    await assert.rejects(
+    await expect(
       f.apply(runId, {
         stopped: () => stopping,
         checkpoint: async (phase, kind) => {
@@ -1043,11 +1048,10 @@ describe('fourth-effects', () => {
           }
         },
       }),
-      /apply_stopping/,
-    )
+    ).rejects.toThrow(/apply_stopping/)
     const key = linkEffectKey(f.capture.a.id)
-    assert.equal((await stateOf(f, runId, key)).certainty, 'none')
-    assert.equal((await f.requests('POST', '/api/barcode/link/')).length, 0)
+    assert.strictEqual((await stateOf(f, runId, key)).certainty, 'none')
+    assert.strictEqual((await f.requests('POST', '/api/barcode/link/')).length, 0)
     return { runId, key }
   }
 
@@ -1059,14 +1063,17 @@ describe('fourth-effects', () => {
       await f.fixture.fake.takeFromItem(item.pk)
       const check = await f.recover(runId, f.capture.a.id, 'verify_effect')
       await f.apply(runId, { recoveryIds: [check] })
-      assert.equal((await stateOf(f, runId, f.capture.a.id)).verification, 'missing_or_changed')
+      assert.strictEqual(
+        (await stateOf(f, runId, f.capture.a.id)).verification,
+        'missing_or_changed',
+      )
       const link = await stateOf(f, runId, key)
-      assert.equal(link.dependencyUnconfirmed, false)
-      assert.equal((await offer(f, runId, link)).recovery_action, 'resume_effect')
+      assert.strictEqual(link.dependencyUnconfirmed, false)
+      assert.strictEqual((await offer(f, runId, link)).recovery_action, 'resume_effect')
       const resume = await f.recover(runId, key, 'resume_effect')
       const final = await f.apply(runId, { recoveryIds: [resume] })
-      assert.equal(final.state, 'settled_complete', JSON.stringify(final))
-      assert.equal((await stateOf(f, runId, key)).certainty, 'confirmed')
+      assert.strictEqual(final.state, 'settled_complete', JSON.stringify(final))
+      assert.strictEqual((await stateOf(f, runId, key)).certainty, 'confirmed')
       await oneKeyOnOneItem(f)
     } finally {
       await f.dispose()
@@ -1081,14 +1088,14 @@ describe('fourth-effects', () => {
       await f.fixture.fake.deleteItem(item.pk)
       const resume = await f.recover(runId, key, 'resume_effect')
       const final = await f.apply(runId, { recoveryIds: [resume] })
-      assert.equal(final.state, 'settled_incomplete', JSON.stringify(final))
+      assert.strictEqual(final.state, 'settled_incomplete', JSON.stringify(final))
       const link = await stateOf(f, runId, key)
       assert.deepEqual([link.certainty, link.conflict], ['none', 'link_item_missing'])
       assert.deepEqual(await offer(f, runId, link), {
         recovery_action: null,
         conflict: 'link_item_missing',
       })
-      assert.equal((await f.requests('POST', '/api/barcode/link/')).length, 0)
+      assert.strictEqual((await f.requests('POST', '/api/barcode/link/')).length, 0)
     } finally {
       await f.dispose()
     }
@@ -1104,7 +1111,7 @@ describe('fourth-effects', () => {
       await f.fixture.fake.fault('')
       const link = await stateOf(f, runId, key)
       assert.deepEqual([link.certainty, link.conflict], ['none', null])
-      assert.equal((await offer(f, runId, link)).recovery_action, 'resume_effect')
+      assert.strictEqual((await offer(f, runId, link)).recovery_action, 'resume_effect')
     } finally {
       await f.dispose()
     }

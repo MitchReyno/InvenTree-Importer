@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, chai, expect, test, describe } from 'vitest'
 import { transaction } from '#/db/database.ts'
 import { cancelRun } from '#/execution/authority.service.ts'
 import { linkEffectKey } from '#/execution/effects/fourth-effects-scope.ts'
@@ -243,12 +242,16 @@ describe('fourth-effects-sequence', () => {
       assert.ok(links.length === 2 || stopped, 'a link is settled unlinked only after its resend')
     }
     if (keyedLineItem && link.conflict !== 'link_not_attributed') {
-      assert.notEqual(link.certainty, 'none', 'a link that keyed the line item is never unwritten')
+      assert.notStrictEqual(
+        link.certainty,
+        'none',
+        'a link that keyed the line item is never unwritten',
+      )
     }
     // Someone may delete the item afterwards, taking its barcode with it.
     const itemExists = items.some((item) => stock.remotePks.includes(item.pk))
     if (link.certainty === 'confirmed') {
-      assert.equal(stock.certainty, 'confirmed')
+      assert.strictEqual(stock.certainty, 'confirmed')
     }
     if (link.certainty === 'confirmed' && itemExists) {
       assert.deepEqual(
@@ -276,7 +279,7 @@ describe('fourth-effects-sequence', () => {
     const unknowns = states.filter((state) => state.certainty === 'unknown')
     assert.ok(unknowns.length <= 1, 'a run holds at most one unknown effect')
     if (unknowns.length) {
-      assert.equal((await f.snapshot(runId)).state, 'recovery_required')
+      assert.strictEqual((await f.snapshot(runId)).state, 'recovery_required')
     }
     return { stock, link }
   }
@@ -309,7 +312,7 @@ describe('fourth-effects-sequence', () => {
    * recovery that apply then skips.
    */
   async function assertProgress(f: FourthEffects, runId: string, before: number, action: string) {
-    assert.notEqual(
+    assert.notStrictEqual(
       await journalFacts(f, runId),
       before,
       `an applied ${action} changes the run's journal`,
@@ -400,7 +403,7 @@ describe('fourth-effects-sequence', () => {
         })
         await assertProgress(f, runId, before, choice.action)
       } catch (error) {
-        if (!stopResend || error instanceof assert.AssertionError) {
+        if (!stopResend || error instanceof chai.AssertionError) {
           throw error
         }
         stops += 1
@@ -508,7 +511,10 @@ describe('fourth-effects-sequence', () => {
       }
       const { stock } = await invariants(f, runId, world)
       if (stock.certainty === 'unknown') {
-        await assert.rejects(f.reserve({ operations: [f.stock('b')] }), 'a later round is refused')
+        await expect(
+          f.reserve({ operations: [f.stock('b')] }),
+          'a later round is refused',
+        ).rejects.toThrow()
         log.push('later round refused')
       }
       // Faults stop, and every lost link lands (or is refused) or never arrives, whatever the

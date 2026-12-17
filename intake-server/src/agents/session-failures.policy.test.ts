@@ -2,8 +2,7 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { readdirSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { validate, type SessionFailureDto, type SessionStateDto } from '@invimport/contracts'
 import {
@@ -37,21 +36,24 @@ describe('session-failures', () => {
       cliVersion: secret,
     })
     validate('SessionFailure', diagnostic)
-    assert.equal(diagnostic.category, 'tool_policy')
-    assert.equal(diagnostic.model, null)
-    assert.equal(diagnostic.provider_session_id, null)
-    assert.equal(diagnostic.cli_version, null)
-    assert.equal(JSON.stringify(diagnostic).includes(secret), false)
+    assert.strictEqual(diagnostic.category, 'tool_policy')
+    assert.strictEqual(diagnostic.model, null)
+    assert.strictEqual(diagnostic.provider_session_id, null)
+    assert.strictEqual(diagnostic.cli_version, null)
+    assert.strictEqual(JSON.stringify(diagnostic).includes(secret), false)
     assert.ok(Buffer.byteLength(JSON.stringify(diagnostic)) < 16384)
-    assert.equal(sessionFailure(new Error('agent_login_required'), context).category, 'internal')
+    assert.strictEqual(
+      sessionFailure(new Error('agent_login_required'), context).category,
+      'internal',
+    )
   })
   test('bounded causes handle cycles and unknown provider payloads', () => {
     const error = new NativeSessionError('agent_login_required')
     error.cause = error
     const diagnostic = sessionFailure(error, context)
-    assert.equal(diagnostic.category, 'authentication')
+    assert.strictEqual(diagnostic.category, 'authentication')
     assert.ok(diagnostic.causes.length <= 4)
-    assert.equal(diagnostic.truncated, true)
+    assert.strictEqual(diagnostic.truncated, true)
   })
   test('every typed session failure code has a category', () => {
     const root = join(import.meta.dirname, '.')
@@ -67,7 +69,7 @@ describe('session-failures', () => {
     }
     assert.ok(codes.size > 20)
     for (const code of codes) {
-      assert.notEqual(
+      assert.notStrictEqual(
         sessionFailure(new NativeSessionError(code), context).category,
         'internal',
         code,
@@ -76,18 +78,18 @@ describe('session-failures', () => {
   })
   test('known model identifiers are retained and generic RPC refusals are not tool policy', () => {
     for (const model of ['o3', 'o4-mini', 'gpt-5.5-codex', 'claude-opus-5-5']) {
-      assert.equal(
+      assert.strictEqual(
         sessionFailure(new NativeSessionError('agent_turn_failed'), { ...context, model }).model,
         model,
       )
     }
     for (const model of ['o', 'other-model', '/private/model']) {
-      assert.equal(
+      assert.strictEqual(
         sessionFailure(new NativeSessionError('agent_turn_failed'), { ...context, model }).model,
         null,
       )
     }
-    assert.equal(
+    assert.strictEqual(
       sessionFailure(new NativeSessionError('agent_request_refused'), context).category,
       'provider_network',
     )
@@ -117,12 +119,15 @@ describe('session-failures', () => {
       { kind: 'rate_limit', result: 'error_max_turns', http_status: null },
     )
     // Without a provider error, or for an unattributed failure, there is no field.
-    assert.equal(
+    assert.strictEqual(
       'provider_error' in sessionFailure(new NativeSessionError('agent_turn_failed'), context),
       false,
     )
-    assert.equal('provider_error' in sessionFailure(listed, { ...context, provider: null }), false)
-    assert.equal(retainedProviderError('claude', 'invalid_request'), undefined)
+    assert.strictEqual(
+      'provider_error' in sessionFailure(listed, { ...context, provider: null }),
+      false,
+    )
+    assert.strictEqual(retainedProviderError('claude', 'invalid_request'), undefined)
     // The contract itself admits only listed values, even well-formed ones.
     for (const forged of [
       { kind: 'API Error: 400 secret', result: null, http_status: null },
@@ -163,12 +168,12 @@ describe('session-failures', () => {
       provider_error: { kind: 'overloaded', result: null, http_status: 529 },
     })
     const untyped = sessionFailure(new Error('raw text'), context)
-    assert.equal(failureCause(untyped), undefined)
+    assert.strictEqual(failureCause(untyped), undefined)
     const legacy = { ...untyped, code: 'agent_turn_failed', causes: [] }
-    assert.equal(failureCause(legacy), undefined)
+    assert.strictEqual(failureCause(legacy), undefined)
     // A code retained before the list existed says nothing the app can name.
     const unlisted = { ...untyped, code: 'agent_retired_code', causes: [] }
-    assert.equal(failureCause(unlisted), undefined)
+    assert.strictEqual(failureCause(unlisted), undefined)
   })
 
   test('a turn that failed because it ran out of memory is a resources failure about memory', () => {
@@ -178,11 +183,11 @@ describe('session-failures', () => {
     for (const error of [turn, new NativeSessionError('agent_memory_exhausted')]) {
       const diagnostic = sessionFailure(error, context)
       validate('SessionFailure', diagnostic)
-      assert.equal(diagnostic.code, error.code)
-      assert.equal(diagnostic.category, 'resources')
+      assert.strictEqual(diagnostic.code, error.code)
+      assert.strictEqual(diagnostic.category, 'resources')
       assert.match(diagnostic.summary, /memory/)
       assert.match(diagnostic.recovery, /memory/)
-      assert.doesNotMatch(diagnostic.recovery, /provider availability/)
+      assert.notMatch(diagnostic.recovery, /provider availability/)
     }
     assert.deepEqual(sessionFailure(turn, context).causes, [
       { code: 'agent_memory_exhausted', summary: OWN_GUIDANCE.agent_memory_exhausted!.summary },
@@ -332,8 +337,8 @@ describe('session-failures', () => {
     for (const [code, category] of Object.entries(EXPECTED_CATEGORIES)) {
       const diagnostic = sessionFailure(new NativeSessionError(code), context)
       validate('SessionFailure', diagnostic)
-      assert.equal(diagnostic.code, code)
-      assert.equal(diagnostic.category, category, code)
+      assert.strictEqual(diagnostic.code, code)
+      assert.strictEqual(diagnostic.category, category, code)
       assert.deepEqual(
         guidance(diagnostic),
         expectedGuidance(code as keyof typeof EXPECTED_CATEGORIES),
@@ -342,8 +347,8 @@ describe('session-failures', () => {
     }
     for (const untyped of [new Error('raw text'), new NativeSessionError('agent_unknown')]) {
       const diagnostic = sessionFailure(untyped, context)
-      assert.equal(diagnostic.code, 'agent_unknown')
-      assert.equal(diagnostic.category, 'internal')
+      assert.strictEqual(diagnostic.code, 'agent_unknown')
+      assert.strictEqual(diagnostic.category, 'internal')
       assert.deepEqual(guidance(diagnostic), CATEGORY_GUIDANCE.internal)
     }
   })
@@ -457,8 +462,8 @@ describe('session-failures', () => {
 
   /** Fails when advice offers resuming a session that can't, or only says it might. */
   function assertHonestResumeAdvice(advice: string, state: SessionStateDto, label: string) {
-    assert.doesNotMatch(advice, /can be resumed/i, `${label} makes resuming conditional`)
-    assert.equal(
+    assert.notMatch(advice, /can be resumed/i, `${label} makes resuming conditional`)
+    assert.strictEqual(
       /send the session a message/i.test(advice),
       RESUMES_ON_MESSAGE.has(state),
       `${label}: a message resumes ${state} only if RESUMABLE lists it`,
@@ -477,7 +482,7 @@ describe('session-failures', () => {
       const diagnostic = sessionFailure(error, context)
       const label = `${row.route} ${row.code} (${row.state})`
       const category = expectedCategory(row.code)
-      assert.equal(diagnostic.category, category, label)
+      assert.strictEqual(diagnostic.category, category, label)
       // The stored text is the writer's, unchanged; the read shows the settled state's.
       assert.deepEqual(guidance(diagnostic), expectedGuidance(row.code), label)
       for (const [other, text] of Object.entries(CATEGORY_GUIDANCE)) {
@@ -488,10 +493,10 @@ describe('session-failures', () => {
       const state = row.state as SessionStateDto
       const shown = recoveryFor(diagnostic, continuationOf(state))
       if (category === 'interrupted') {
-        assert.equal(shown, INTERRUPTED_ADVICE[state], label)
+        assert.strictEqual(shown, INTERRUPTED_ADVICE[state], label)
         assertHonestResumeAdvice(shown, state, label)
       } else {
-        assert.equal(shown, diagnostic.recovery, label)
+        assert.strictEqual(shown, diagnostic.recovery, label)
       }
     }
   })
@@ -501,22 +506,22 @@ describe('session-failures', () => {
     const refusal = sessionFailure(new NativeSessionError('agent_tool_refused'), context)
     for (const state of Object.keys(INTERRUPTED_ADVICE) as SessionStateDto[]) {
       const advice = recoveryFor(interruption, continuationOf(state))
-      assert.equal(advice, INTERRUPTED_ADVICE[state], state)
+      assert.strictEqual(advice, INTERRUPTED_ADVICE[state], state)
       assertHonestResumeAdvice(advice, state, state)
-      assert.equal(
+      assert.strictEqual(
         recoveryFor(refusal, continuationOf(state)),
         CATEGORY_GUIDANCE.tool_policy.recovery,
         state,
       )
     }
     // A failure with no continuation keeps what it stored.
-    assert.equal(recoveryFor(interruption, undefined), CATEGORY_GUIDANCE.interrupted.recovery)
+    assert.strictEqual(recoveryFor(interruption, undefined), CATEGORY_GUIDANCE.interrupted.recovery)
   })
 
   test("an interruption's advice names each batch gate in order and never offers a replaced session", () => {
     const interruption = sessionFailure(new NativeSessionError('agent_process_failed'), context)
     for (const state of Object.keys(INTERRUPTED_ADVICE) as SessionStateDto[]) {
-      assert.equal(
+      assert.strictEqual(
         recoveryFor(interruption, continuationOf(state, { paused: true })),
         PAUSED_ADVICE[state] ?? INTERRUPTED_ADVICE[state],
         state,
@@ -526,15 +531,15 @@ describe('session-failures', () => {
           interruption,
           continuationOf(state, { ...batch, job: 'moved_on' }),
         )
-        assert.equal(replaced, REPLACED_ADVICE, `${state} replaced`)
-        assert.doesNotMatch(replaced, /send the session a message|start a fresh/i, state)
+        assert.strictEqual(replaced, REPLACED_ADVICE, `${state} replaced`)
+        assert.notMatch(replaced, /send the session a message|start a fresh/i, state)
       }
     }
-    assert.equal(
+    assert.strictEqual(
       recoveryFor(interruption, continuationOf('interrupted', { paused: true, archived: true })),
       ARCHIVED_AND_PAUSED,
     )
-    assert.equal(
+    assert.strictEqual(
       recoveryFor(interruption, continuationOf('failed', { archived: true })),
       ARCHIVED_FRESH,
     )
@@ -550,17 +555,17 @@ describe('session-failures', () => {
       context,
     )
     for (const diagnostic of [host, vm]) {
-      assert.equal(diagnostic.category, 'interrupted')
-      assert.equal(diagnostic.summary, 'The provider CLI stopped before the turn finished.')
-      assert.equal(diagnostic.recovery, OWN_GUIDANCE.agent_process_failed!.recovery)
+      assert.strictEqual(diagnostic.category, 'interrupted')
+      assert.strictEqual(diagnostic.summary, 'The provider CLI stopped before the turn finished.')
+      assert.strictEqual(diagnostic.recovery, OWN_GUIDANCE.agent_process_failed!.recovery)
     }
-    assert.equal(vm.code, 'agent_turn_failed')
+    assert.strictEqual(vm.code, 'agent_turn_failed')
     // A host session settles interrupted and a message resumes it; a VM one settles failed.
-    assert.equal(
+    assert.strictEqual(
       recoveryFor(host, continuationOf('interrupted')),
       'Send the session a message to continue it.',
     )
-    assert.equal(
+    assert.strictEqual(
       recoveryFor(vm, continuationOf('failed')),
       "This session can't continue. Start a fresh session.",
     )
@@ -574,7 +579,7 @@ describe('session-failures', () => {
         context,
       )
       for (const diagnostic of [host, vm]) {
-        assert.equal(diagnostic.category, 'resources', code)
+        assert.strictEqual(diagnostic.category, 'resources', code)
         assert.deepEqual(guidance(diagnostic), RESOURCES_GUIDANCE, code)
       }
     }
@@ -591,8 +596,8 @@ describe('session-failures', () => {
       )
       const host = sessionFailure(new NativeSessionError(code), { ...context, provider: 'claude' })
       validate('SessionFailure', vm)
-      assert.equal(vm.code, 'agent_turn_failed', code)
-      assert.equal(vm.category, host.category, code)
+      assert.strictEqual(vm.code, 'agent_turn_failed', code)
+      assert.strictEqual(vm.category, host.category, code)
       assert.deepEqual(guidance(vm), guidance(host), code)
       assert.deepEqual(
         vm.causes,
@@ -609,9 +614,9 @@ describe('session-failures', () => {
       }),
       { ...context, provider: 'claude' },
     )
-    assert.equal(overloaded.category, 'provider_network')
+    assert.strictEqual(overloaded.category, 'provider_network')
     assert.deepEqual(guidance(overloaded), PROVIDER_GUIDANCE)
-    assert.equal(overloaded.provider_error?.kind, 'overloaded')
+    assert.strictEqual(overloaded.provider_error?.kind, 'overloaded')
 
     // The final-frame decoder keeps both fields, so a provider error can arrive beside a cause from
     // another category; the provider error is the more specific fact and decides the category.
@@ -623,7 +628,7 @@ describe('session-failures', () => {
       { ...context, provider: 'claude' },
     )
     validate('SessionFailure', overloadedWithCause)
-    assert.equal(overloadedWithCause.code, 'agent_turn_failed')
+    assert.strictEqual(overloadedWithCause.code, 'agent_turn_failed')
     assert.deepEqual(overloadedWithCause.provider_error, {
       kind: 'overloaded',
       result: null,
@@ -633,7 +638,7 @@ describe('session-failures', () => {
       overloadedWithCause.causes.map((cause) => cause.code),
       ['agent_frame_capacity'],
     )
-    assert.equal(overloadedWithCause.category, 'provider_network')
+    assert.strictEqual(overloadedWithCause.category, 'provider_network')
     assert.deepEqual(guidance(overloadedWithCause), PROVIDER_GUIDANCE)
   })
 
@@ -646,38 +651,38 @@ describe('session-failures', () => {
       },
       run: async () => {},
     })
-    assert.equal(end.outcome, 'agent_turn_failed')
-    assert.equal(end.cause, 'agent_unknown')
+    assert.strictEqual(end.outcome, 'agent_turn_failed')
+    assert.strictEqual(end.cause, 'agent_unknown')
     // The coordinator rebuilds the failure from the final frame's fields as it does for any turn.
     const untyped = sessionFailure(
       new NativeSessionError(end.outcome, { cause: retainedCause(end.cause) }),
       context,
     )
     validate('SessionFailure', untyped)
-    assert.equal(untyped.code, 'agent_turn_failed')
-    assert.equal(untyped.category, 'internal')
+    assert.strictEqual(untyped.code, 'agent_turn_failed')
+    assert.strictEqual(untyped.category, 'internal')
     assert.deepEqual(guidance(untyped), CATEGORY_GUIDANCE.internal)
     assert.deepEqual(
       untyped.causes.map((cause) => cause.code),
       ['agent_unknown'],
     )
-    assert.equal(JSON.stringify(untyped).includes(sentinel), false)
-    assert.equal(JSON.stringify(untyped).includes('guest-sentinel'), false)
+    assert.strictEqual(JSON.stringify(untyped).includes(sentinel), false)
+    assert.strictEqual(JSON.stringify(untyped).includes('guest-sentinel'), false)
   })
 
   test('the VM connection and admission timeout failures keep their categories and guidance', () => {
     const unavailable = sessionFailure(new NativeSessionError('agent_vm_unavailable'), context)
-    assert.equal(unavailable.category, 'provider_network')
-    assert.equal(unavailable.summary, 'The agent VM had no connection for this provider.')
-    assert.equal(
+    assert.strictEqual(unavailable.category, 'provider_network')
+    assert.strictEqual(unavailable.summary, 'The agent VM had no connection for this provider.')
+    assert.strictEqual(
       unavailable.recovery,
       'Check that the VM and its relays are running (pnpm dev starts them), then run the step again.',
     )
     // Once its retries are spent, an admission timeout fails with its own code on either route.
     const admission = sessionFailure(new NativeSessionError('agent_admission_timeout'), context)
-    assert.equal(admission.category, 'timeout')
-    assert.equal(admission.summary, "The provider CLI didn't start in time.")
-    assert.equal(
+    assert.strictEqual(admission.category, 'timeout')
+    assert.strictEqual(admission.summary, "The provider CLI didn't start in time.")
+    assert.strictEqual(
       admission.recovery,
       'The agent VM may be short of memory or CPU. Lower Sessions at once or give the VM more memory, then run the step again.',
     )

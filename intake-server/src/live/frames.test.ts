@@ -1,5 +1,4 @@
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import { LIVE_PROTOCOL } from '@invimport/contracts'
 import { sendLiveFrame } from '#/live/frames.ts'
 
@@ -17,11 +16,11 @@ describe('frames', () => {
         terminated = true
       },
     }
-    assert.equal(sendLiveFrame(peer, { type: 'heartbeat', protocol: LIVE_PROTOCOL }), false)
-    assert.equal(sends, 0)
-    assert.equal(terminated, true)
+    assert.strictEqual(sendLiveFrame(peer, { type: 'heartbeat', protocol: LIVE_PROTOCOL }), false)
+    assert.strictEqual(sends, 0)
+    assert.strictEqual(terminated, true)
     peer.bufferedAmount = 0
-    assert.equal(sendLiveFrame(peer, { type: 'heartbeat', protocol: LIVE_PROTOCOL }), true)
-    assert.equal(sends, 1)
+    assert.strictEqual(sendLiveFrame(peer, { type: 'heartbeat', protocol: LIVE_PROTOCOL }), true)
+    assert.strictEqual(sends, 1)
   })
 })

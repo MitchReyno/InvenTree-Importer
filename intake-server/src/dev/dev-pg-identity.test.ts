@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import assert from 'node:assert/strict'
-import { test, describe } from 'vitest'
+import { assert, expect, test, describe } from 'vitest'
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -35,11 +34,11 @@ describe('dev-pg-identity', () => {
   }
 
   test('the shared server is the loopback inventree-db service on its own port', () => {
-    assert.equal(PG.host, '127.0.0.1')
-    assert.equal(PG.port, 55433)
-    assert.equal(PG.project, 'bench-inventree-dev')
-    assert.equal(PG.service, 'inventree-db')
-    assert.equal(PG.container, 'bench-inventree-dev-db')
+    assert.strictEqual(PG.host, '127.0.0.1')
+    assert.strictEqual(PG.port, 55433)
+    assert.strictEqual(PG.project, 'bench-inventree-dev')
+    assert.strictEqual(PG.service, 'inventree-db')
+    assert.strictEqual(PG.container, 'bench-inventree-dev-db')
   })
 
   test('admin access comes from inventree-db.json, never the legacy postgres.json', async () => {
@@ -48,17 +47,16 @@ describe('dev-pg-identity', () => {
       writeFileSync(join(directory, 'postgres.json'), JSON.stringify({ admin: 'e'.repeat(48) }), {
         mode: 0o600,
       })
-      await assert.rejects(
-        developmentAdmin({ INTAKE_DEV_STATE: directory }),
+      await expect(developmentAdmin({ INTAKE_DEV_STATE: directory })).rejects.toThrow(
         /inventree_db_state_missing/,
       )
       writeFileSync(join(directory, 'inventree-db.json'), JSON.stringify(state), { mode: 0o600 })
       const url = await developmentAdmin({ INTAKE_DEV_STATE: directory })
-      assert.equal(url.hostname, '127.0.0.1')
-      assert.equal(url.port, '55433')
-      assert.equal(url.pathname, '/postgres')
-      assert.equal(url.password, state.admin)
-      assert.equal(await serverIdentity({ INTAKE_DEV_STATE: directory }), state.server_id)
+      assert.strictEqual(url.hostname, '127.0.0.1')
+      assert.strictEqual(url.port, '55433')
+      assert.strictEqual(url.pathname, '/postgres')
+      assert.strictEqual(url.password, state.admin)
+      assert.strictEqual(await serverIdentity({ INTAKE_DEV_STATE: directory }), state.server_id)
     } finally {
       rmSync(root, { recursive: true })
     }
@@ -69,17 +67,19 @@ describe('dev-pg-identity', () => {
     try {
       const file = join(directory, 'inventree-db.json')
       writeFileSync(file, JSON.stringify(state), { mode: 0o644 })
-      await assert.rejects(
-        readServerState({ INTAKE_DEV_STATE: directory }),
+      await expect(readServerState({ INTAKE_DEV_STATE: directory })).rejects.toThrow(
         /private_owned_state_required/,
       )
       rmSync(file)
       writeFileSync(file, JSON.stringify({ ...state, admin: 'short' }), { mode: 0o600 })
-      await assert.rejects(readServerState({ INTAKE_DEV_STATE: directory }), (error) => {
-        assert.match(String(error), /invalid_owned_service_state/)
-        assert.equal(String(error).includes(state.migrator), false)
-        return true
-      })
+      await expect(readServerState({ INTAKE_DEV_STATE: directory })).rejects.toSatisfy(
+        (value) =>
+          ((error) => {
+            assert.match(String(error), /invalid_owned_service_state/)
+            assert.strictEqual(String(error).includes(state.migrator), false)
+            return true
+          })(value) === true,
+      )
     } finally {
       rmSync(root, { recursive: true })
     }
@@ -96,30 +96,33 @@ describe('dev-pg-identity', () => {
       INTAKE_DEV_ADMIN_URL: 'postgresql://postgres:first@127.0.0.1:6544/postgres',
     })
     assert.match(one, /^[a-f0-9]{32}$/)
-    assert.equal(one, rotated)
-    assert.notEqual(one, other)
+    assert.strictEqual(one, rotated)
+    assert.notStrictEqual(one, other)
   })
 
   test('default namespaces are scoped to the database server', () => {
     const fake = developmentStateRoot({}, { kind: 'fake' }, { serverId: state.server_id })
     assert.match(fake, /\/\.local\/state\/bench-intake\/app-[a-f0-9]{16}$/)
-    assert.notEqual(fake, developmentStateRoot({}, { kind: 'fake' }, { serverId: 'e'.repeat(32) }))
+    assert.notStrictEqual(
+      fake,
+      developmentStateRoot({}, { kind: 'fake' }, { serverId: 'e'.repeat(32) }),
+    )
     const target = {
       kind: 'read-only' as const,
       origin: 'https://inventory.example.invalid',
       credentialRef: 'synthetic',
     }
-    assert.notEqual(
+    assert.notStrictEqual(
       developmentStateRoot({}, target, { serverId: state.server_id }),
       developmentStateRoot({}, target, { serverId: 'e'.repeat(32) }),
     )
-    assert.equal(
+    assert.strictEqual(
       developmentStateRoot({ INTAKE_APP_STATE: '/explicit' }, target, {
         serverId: state.server_id,
       }),
       '/explicit',
     ) // An empty override counts as unset, as the env template says.
-    assert.equal(
+    assert.strictEqual(
       developmentStateRoot({ INTAKE_APP_STATE: '' }, target, { serverId: state.server_id }),
       developmentStateRoot({}, target, { serverId: state.server_id }),
     )
@@ -142,8 +145,8 @@ describe('dev-pg-identity', () => {
         INTAKE_DEV_STATE: directory,
         INTAKE_DEV_ADMIN_URL: 'postgresql://postgres:external@127.0.0.1:6543/postgres',
       })
-      assert.equal(url.port, '55433')
-      assert.equal(url.password, state.admin)
+      assert.strictEqual(url.port, '55433')
+      assert.strictEqual(url.password, state.admin)
     } finally {
       rmSync(root, { recursive: true })
     }
@@ -161,9 +164,12 @@ describe('dev-pg-identity', () => {
     assert.match(service, new RegExp(`- ${PG.host}:${PG.port}:5432\\n`))
     assert.match(service, new RegExp(`- ${PG.volume}:/var/lib/postgresql/data\\n`))
     assert.match(service, /restart: "no"\n/)
-    assert.equal(Number(service.match(/cpus: (\d+)/)?.[1]) * 1e9, ALLOCATION.nanoCpus)
-    assert.equal(Number(service.match(/mem_limit: (\d+)m/)?.[1]) * 1024 * 1024, ALLOCATION.memory)
-    assert.equal(Number(service.match(/pids_limit: (\d+)/)?.[1]), ALLOCATION.pids)
+    assert.strictEqual(Number(service.match(/cpus: (\d+)/)?.[1]) * 1e9, ALLOCATION.nanoCpus)
+    assert.strictEqual(
+      Number(service.match(/mem_limit: (\d+)m/)?.[1]) * 1024 * 1024,
+      ALLOCATION.memory,
+    )
+    assert.strictEqual(Number(service.match(/pids_limit: (\d+)/)?.[1]), ALLOCATION.pids)
     assert.match(service, new RegExp(`${PG.ownerLabel}: ${PG.owner}\\n`))
   })
 })

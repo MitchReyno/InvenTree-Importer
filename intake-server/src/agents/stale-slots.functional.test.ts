@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe, vi } from 'vitest'
+import { assert, test, describe, vi } from 'vitest'
 import { testCleanup, type TestHooks } from '@invimport/test-kit'
-import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
@@ -136,8 +135,8 @@ describe('stale-slots', () => {
    */
   function assertSameCommand(probe: Record<string, unknown>, command: Record<string, unknown>) {
     assert.deepEqual(Object.keys(probe), ['inspectTerminal', 'requireReap'])
-    assert.equal(probe.requireReap, true)
-    assert.equal(JSON.stringify(probe.inspectTerminal), JSON.stringify(command))
+    assert.strictEqual(probe.requireReap, true)
+    assert.strictEqual(JSON.stringify(probe.inspectTerminal), JSON.stringify(command))
   }
 
   async function until<T>(read: () => Promise<T>, done: (value: T) => boolean, label: string) {
@@ -222,7 +221,7 @@ describe('stale-slots', () => {
       subject_ids: [capture.packetA.id],
       stages: ['research'],
     })
-    assert.equal(started.status, 202, JSON.stringify(started.value))
+    assert.strictEqual(started.status, 202, JSON.stringify(started.value))
     return {
       own,
       root,
@@ -245,12 +244,12 @@ describe('stale-slots', () => {
     await frames.send({
       provider: { providerSessionId: 'fixture-session', actualModel: 'haiku' },
     })
-    assert.equal((await frames.read()).ok, true)
+    assert.strictEqual((await frames.read()).ok, true)
     const held = await heldSlot(fixture)
-    assert.equal(held.length, 1)
-    assert.equal(held[0].turn_child, 'vm')
+    assert.strictEqual(held.length, 1)
+    assert.strictEqual(held[0].turn_child, 'vm')
     // The record is the exact command the guest received, so a later probe can name it.
-    assert.equal(held[0].vm_command, JSON.stringify(command))
+    assert.strictEqual(held[0].vm_command, JSON.stringify(command))
     return { own, root, fixture, port, first, command, attemptId: held[0].attempt_id, capture }
   }
 
@@ -275,9 +274,9 @@ describe('stale-slots', () => {
           'committed command',
         )
         first.worker.kill('SIGKILL')
-        assert.equal((await first.exited)[1], 'SIGKILL')
+        assert.strictEqual((await first.exited)[1], 'SIGKILL')
         await closed
-        assert.equal(bytes.length, 0)
+        assert.strictEqual(bytes.length, 0)
       } finally {
         await gate.query('ROLLBACK')
         gate.release()
@@ -285,7 +284,7 @@ describe('stale-slots', () => {
       const [slot] = await heldSlot(fixture)
       assert.ok(slot.vm_command)
       const command = JSON.parse(slot.vm_command)
-      assert.equal(command.credential.run_id, started.binding.run_id)
+      assert.strictEqual(command.credential.run_id, started.binding.run_id)
       const recordsDir = join(root, 'runs')
       const sessionsRoot = join(root, 'sessions')
       await mkdir(sessionsRoot, { recursive: true })
@@ -296,8 +295,8 @@ describe('stale-slots', () => {
       )
       const next = startWorker(own, fixture, root, port)
       const probe = await (await workerLane(t, root, port)).started
-      assert.equal(probe.selector, 'probe')
-      assert.equal(probe.binding.version_id, null)
+      assert.strictEqual(probe.selector, 'probe')
+      assert.strictEqual(probe.binding.version_id, null)
       const reads = vi.spyOn(Frames.prototype, 'read')
       let providerStarts = 0
       await realGuest({ root, recordsDir, sessionsRoot }, probe, async () => {
@@ -307,7 +306,7 @@ describe('stale-slots', () => {
       const packet = await reads.mock.results[0].value
       assert.ok(packet)
       assertSameCommand(packet, command)
-      assert.equal(providerStarts, 0)
+      assert.strictEqual(providerStarts, 0)
       await until(
         async () => next.output(),
         (text) => text.includes('session supervisor ready'),
@@ -319,9 +318,9 @@ describe('stale-slots', () => {
         session_state: 'interrupted',
       })
       assert.deepEqual(await failureCodes(fixture, slot.attempt_id), ['agent_worker_interrupted'])
-      assert.equal(await capabilityHeld(fixture, slot.attempt_id), false)
+      assert.strictEqual(await capabilityHeld(fixture, slot.attempt_id), false)
       next.worker.kill('SIGTERM')
-      assert.equal((await next.exited)[0], 0, next.output())
+      assert.strictEqual((await next.exited)[0], 0, next.output())
     },
   )
 
@@ -338,7 +337,7 @@ describe('stale-slots', () => {
       await delay(12_000)
       await prober.frames.send({ terminalOutcome: 'worker_removed' })
       const [code] = await first.exited
-      assert.equal(code, 0, first.output())
+      assert.strictEqual(code, 0, first.output())
       assert.deepEqual(await heldSlot(fixture), [])
       assert.deepEqual(await session(fixture), {
         attempt_id: attemptId,
@@ -349,7 +348,7 @@ describe('stale-slots', () => {
         'SELECT 1 FROM agent_session WHERE attempt_id=$1 AND capability_sha256 IS NOT NULL',
         [attemptId],
       )
-      assert.equal(capability.rowCount, 0)
+      assert.strictEqual(capability.rowCount, 0)
     },
   )
 
@@ -378,11 +377,11 @@ describe('stale-slots', () => {
       )
       await late.frames.send({ terminalOutcome: 'worker_removed' }).catch(() => undefined)
       const [code] = await first.exited
-      assert.equal(code, 0, first.output())
+      assert.strictEqual(code, 0, first.output())
       const kept = await heldSlot(fixture)
-      assert.equal(kept.length, 1, first.output())
-      assert.equal(kept[0].attempt_id, attemptId)
-      assert.equal((await session(fixture)).session_state, 'running')
+      assert.strictEqual(kept.length, 1, first.output())
+      assert.strictEqual(kept[0].attempt_id, attemptId)
+      assert.strictEqual((await session(fixture)).session_state, 'running')
 
       // `pnpm agents:reap`'s mode: the check alone, through a guest that confirms the removal.
       const check = startWorker(own, fixture, root, port, { INTAKE_AGENT_RECOVER_ONLY: '1' })
@@ -390,7 +389,7 @@ describe('stale-slots', () => {
       assertSameCommand(await prober.frames.read(), command)
       await prober.frames.send({ terminalOutcome: 'worker_removed' })
       const [checked] = await check.exited
-      assert.equal(checked, 0, check.output())
+      assert.strictEqual(checked, 0, check.output())
       assert.match(
         check.output(),
         new RegExp(
@@ -400,7 +399,7 @@ describe('stale-slots', () => {
       assert.match(check.output(), /"event":"held_capacity_checked","released":1/)
       assert.deepEqual(await heldSlot(fixture), [])
       // The check interrupts the session it released, in the release's transaction.
-      assert.equal((await session(fixture)).session_state, 'interrupted')
+      assert.strictEqual((await session(fixture)).session_state, 'interrupted')
 
       const next = startWorker(own, fixture, root, port)
       await until(
@@ -415,10 +414,10 @@ describe('stale-slots', () => {
       // One diagnostic per turn: the stopped worker's unconfirmed reap if it got to record it,
       // otherwise the interruption the next start records.
       const codes = await failureCodes(fixture, attemptId)
-      assert.equal(codes.length, 1, JSON.stringify(codes))
+      assert.strictEqual(codes.length, 1, JSON.stringify(codes))
       assert.ok(['agent_reap_pending', 'agent_worker_interrupted'].includes(codes[0]), codes[0])
       next.worker.kill('SIGTERM')
-      assert.equal((await next.exited)[0], 0, next.output())
+      assert.strictEqual((await next.exited)[0], 0, next.output())
     },
   )
 
@@ -435,7 +434,7 @@ describe('stale-slots', () => {
       `/batches/${attempt.rows[0].batch_id}/processing/${attempt.rows[0].job_id}/cancellation`,
       { expected_revision: job.rows[0].revision, attempt_id: attemptId },
     )
-    assert.equal(cancelled.status, 200, JSON.stringify(cancelled.value))
+    assert.strictEqual(cancelled.status, 200, JSON.stringify(cancelled.value))
   }
 
   test(
@@ -462,11 +461,11 @@ describe('stale-slots', () => {
       // Cancellation wins the diagnostic. A missed reap would have kept the slot and recorded
       // agent_reap_pending instead of settling.
       assert.deepEqual(codes, ['agent_cancelled'], JSON.stringify(codes))
-      assert.equal((await session(fixture)).session_state, 'cancelled')
-      assert.equal(await capabilityHeld(fixture, attemptId), false)
-      assert.equal(first.worker.exitCode, null)
+      assert.strictEqual((await session(fixture)).session_state, 'cancelled')
+      assert.strictEqual(await capabilityHeld(fixture, attemptId), false)
+      assert.strictEqual(first.worker.exitCode, null)
       first.worker.kill('SIGTERM')
-      assert.equal((await first.exited)[0], 0, first.output())
+      assert.strictEqual((await first.exited)[0], 0, first.output())
     },
   )
 
@@ -485,8 +484,8 @@ describe('stale-slots', () => {
         (codes) => codes.includes('agent_reap_pending'),
         'reap left pending',
       )
-      assert.equal((await heldSlot(fixture)).length, 1)
-      assert.equal((await session(fixture)).session_state, 'running')
+      assert.strictEqual((await heldSlot(fixture)).length, 1)
+      assert.strictEqual((await session(fixture)).session_state, 'running')
       const confirmed = await guestPeer(t, root, port)
       assertSameCommand(await confirmed.frames.read(), command)
       await confirmed.frames.send({ terminalOutcome: 'worker_removed' })
@@ -495,14 +494,14 @@ describe('stale-slots', () => {
         (rows) => rows.length === 0,
         'slot released without a restart',
       )
-      assert.equal((await session(fixture)).session_state, 'cancelled')
+      assert.strictEqual((await session(fixture)).session_state, 'cancelled')
       const codes = await failureCodes(fixture, attemptId)
       assert.deepEqual(codes, ['agent_reap_pending'], JSON.stringify(codes))
-      assert.equal(await capabilityHeld(fixture, attemptId), false)
+      assert.strictEqual(await capabilityHeld(fixture, attemptId), false)
       assert.match(first.output(), /"event":"held_capacity_released"/)
-      assert.equal(first.worker.exitCode, null)
+      assert.strictEqual(first.worker.exitCode, null)
       first.worker.kill('SIGTERM')
-      assert.equal((await first.exited)[0], 0, first.output())
+      assert.strictEqual((await first.exited)[0], 0, first.output())
     },
   )
 
@@ -529,13 +528,13 @@ describe('stale-slots', () => {
         (destroyed) => destroyed,
         'probe ended without a receipt',
       )
-      assert.equal((await heldSlot(fixture)).length, 1)
-      assert.equal((await session(fixture)).session_state, state)
-      assert.equal(await capabilityHeld(fixture, attemptId), true)
+      assert.strictEqual((await heldSlot(fixture)).length, 1)
+      assert.strictEqual((await session(fixture)).session_state, state)
+      assert.strictEqual(await capabilityHeld(fixture, attemptId), true)
       assert.deepEqual(await failureCodes(fixture, attemptId), ['agent_reap_pending'])
-      assert.equal(first.worker.exitCode, null)
+      assert.strictEqual(first.worker.exitCode, null)
       first.worker.kill('SIGTERM')
-      assert.equal((await first.exited)[0], 0, first.output())
+      assert.strictEqual((await first.exited)[0], 0, first.output())
     },
   )
 
@@ -574,7 +573,7 @@ describe('stale-slots', () => {
            AND slot_index=(SELECT slot_index FROM agent_slot WHERE actor_id=$1 AND attempt_id IS NULL ORDER BY slot_index LIMIT 1)`,
         [fixture.config.actorId, witness.attempt, JSON.stringify(witnessCommand)],
       )
-      assert.equal(seededWitnessSlot.rowCount, 1)
+      assert.strictEqual(seededWitnessSlot.rowCount, 1)
       const peers = [await offeredPeer(t, root, port), await offeredPeer(t, root, port)]
       const receivedProbes: Record<string, unknown>[] = []
       const observePeer = async (peer: Awaited<ReturnType<typeof offeredPeer>>) => {
@@ -594,14 +593,14 @@ describe('stale-slots', () => {
         'witness slot released by recheck pass',
       )
       // Both peers stayed observed until the witness release committed: only the witness was probed.
-      assert.equal(receivedProbes.length, 1, JSON.stringify(receivedProbes))
+      assert.strictEqual(receivedProbes.length, 1, JSON.stringify(receivedProbes))
       assertSameCommand(receivedProbes[0], witnessCommand)
       const held = await heldSlot(fixture)
-      assert.equal(held.length, 1, JSON.stringify(held))
-      assert.equal(held[0].attempt_id, attemptId)
-      assert.equal((await session(fixture, attemptId)).session_state, 'running')
-      assert.equal(await capabilityHeld(fixture, attemptId), true)
-      assert.equal(first.worker.exitCode, null)
+      assert.strictEqual(held.length, 1, JSON.stringify(held))
+      assert.strictEqual(held[0].attempt_id, attemptId)
+      assert.strictEqual((await session(fixture, attemptId)).session_state, 'running')
+      assert.strictEqual(await capabilityHeld(fixture, attemptId), true)
+      assert.strictEqual(first.worker.exitCode, null)
       // Close the recheck lanes, then answer the probe the stop asks for.
       for (const peer of peers) {
         peer.lane.destroy()
@@ -611,7 +610,7 @@ describe('stale-slots', () => {
       const prober = await guestPeer(t, root, port)
       assertSameCommand(await prober.frames.read(), command)
       await prober.frames.send({ terminalOutcome: 'worker_removed' })
-      assert.equal((await first.exited)[0], 0, first.output())
+      assert.strictEqual((await first.exited)[0], 0, first.output())
     },
   )
 
@@ -678,10 +677,10 @@ describe('stale-slots', () => {
       )
       // Before the fix this waited 45 s for a proof of a command that was never sent.
       const started = Date.now()
-      assert.equal(await turn, 'interrupted')
+      assert.strictEqual(await turn, 'interrupted')
       assert.ok(Date.now() - started < 30_000)
       await delay(500)
-      assert.equal(received, false)
+      assert.strictEqual(received, false)
       assert.deepEqual(await heldSlot(fixture), [])
     },
   )

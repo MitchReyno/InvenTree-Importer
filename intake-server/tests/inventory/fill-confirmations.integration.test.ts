@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { test, type TestContext, describe } from 'vitest'
+import { assert, test, type TestContext, describe } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
 import type { BatchMatchDto, BatchRecordsDto, CaptureSnapshotDto } from '@invimport/contracts'
 import { inventoryTransport } from '#/inventory/transport.ts'
@@ -146,7 +145,7 @@ describe('fill-confirmations', () => {
         tags: [],
       },
     })
-    assert.equal(started.status, 200, JSON.stringify(started.value))
+    assert.strictEqual(started.status, 200, JSON.stringify(started.value))
     await settleMatch(fixture, reader)
     const question = (await matchOf(fixture, batchId)).questions.find(
       (item) => item.lot_id === reel.id && item.state === 'open',
@@ -169,8 +168,8 @@ describe('fill-confirmations', () => {
 
     // Undecided: nothing to fill yet.
     const undecided = await edit(fixture, batchId, fill(reel.id, '205', '16 MHz'))
-    assert.equal(undecided.status, 409, JSON.stringify(undecided.value))
-    assert.equal((undecided.value as { code: string }).code, 'fill_not_decided')
+    assert.strictEqual(undecided.status, 409, JSON.stringify(undecided.value))
+    assert.strictEqual((undecided.value as { code: string }).code, 'fill_not_decided')
 
     const answered = await fixture.http(
       `/batches/${batchId}/match/questions/${question.id}/answers`,
@@ -179,36 +178,36 @@ describe('fill-confirmations', () => {
         steps: [{ step_id: 'decision', value: { kind: 'choice', option_id: 'fill_gaps_1' } }],
       },
     )
-    assert.equal(answered.status, 200, JSON.stringify(answered.value))
+    assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
 
     // A template Match didn't list missing is refused.
     const other = await edit(fixture, batchId, fill(reel.id, '206', '16 MHz'))
-    assert.equal(other.status, 409, JSON.stringify(other.value))
-    assert.equal((other.value as { code: string }).code, 'fill_template_not_missing')
+    assert.strictEqual(other.status, 409, JSON.stringify(other.value))
+    assert.strictEqual((other.value as { code: string }).code, 'fill_template_not_missing')
     // Another Part than the decision's is refused too.
     const elsewhere = await edit(fixture, batchId, {
       ...fill(reel.id, '205', '16 MHz'),
       part_pk: '9',
     })
-    assert.equal((elsewhere.value as { code: string }).code, 'fill_not_decided')
+    assert.strictEqual((elsewhere.value as { code: string }).code, 'fill_not_decided')
 
     // Records lists the missing parameter, waiting for the operator.
     const before = await records(fixture, batchId)
     const target = before.records.find((record) => record.match_target?.decision === 'fill_gaps')!
     const waiting = target.fills?.find((item) => item.kind === 'parameter')
-    assert.equal(waiting?.state, 'needs_confirmation')
-    assert.equal(waiting?.template_pk, '205')
-    assert.equal(waiting?.lot_id, reel.id)
+    assert.strictEqual(waiting?.state, 'needs_confirmation')
+    assert.strictEqual(waiting?.template_pk, '205')
+    assert.strictEqual(waiting?.lot_id, reel.id)
 
     // A stale revision is refused, as for any capture edit.
     const stale = await fixture.http(`/batches/${batchId}/edits`, {
       expected_revision: '1',
       change: fill(reel.id, '205', '16 MHz'),
     })
-    assert.equal(stale.status, 412, JSON.stringify(stale.value))
+    assert.strictEqual(stale.status, 412, JSON.stringify(stale.value))
 
     const confirmed = await edit(fixture, batchId, fill(reel.id, '205', '16 MHz'))
-    assert.equal(confirmed.status, 200, JSON.stringify(confirmed.value))
+    assert.strictEqual(confirmed.status, 200, JSON.stringify(confirmed.value))
     assert.deepEqual(await fills(fixture, batchId, [reel.id]), [
       {
         lotId: reel.id,
@@ -221,18 +220,18 @@ describe('fill-confirmations', () => {
     const ready = after.records
       .find((record) => record.match_target?.decision === 'fill_gaps')!
       .fills?.find((item) => item.kind === 'parameter')
-    assert.equal(ready?.state, 'ready')
+    assert.strictEqual(ready?.state, 'ready')
     assert.deepEqual(ready?.confirmed, { value: '16 MHz', source: { kind: 'operator' } })
     // A deployment that can't apply fills shows it confirmed, not as one approval applies.
     const older = (await records(fixture, batchId, false)).records
       .find((record) => record.match_target?.decision === 'fill_gaps')!
       .fills?.find((item) => item.kind === 'parameter')
-    assert.equal(older?.state, 'confirmed_unavailable')
+    assert.strictEqual(older?.state, 'confirmed_unavailable')
     assert.deepEqual(older?.confirmed, { value: '16 MHz', source: { kind: 'operator' } })
 
     // Clearing it leaves nothing confirmed; the history row stays.
     const cleared = await edit(fixture, batchId, fill(reel.id, '205', null))
-    assert.equal(cleared.status, 200, JSON.stringify(cleared.value))
+    assert.strictEqual(cleared.status, 200, JSON.stringify(cleared.value))
     assert.deepEqual((await fills(fixture, batchId, [reel.id]))[0].parameters, [])
     const rows = await fixture.db.pool.query(
       'SELECT value FROM capture_fill_confirmation WHERE lot_id=$1 ORDER BY revision',
@@ -309,15 +308,15 @@ describe('fill-confirmations', () => {
         steps: [{ step_id: 'decision', value: { kind: 'choice', option_id: 'fill_gaps_1' } }],
       },
     )
-    assert.equal(answered.status, 200, JSON.stringify(answered.value))
+    assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
     const fromProposal = (proposalId: string, value: string) => ({
       ...fill(reel.id, '205', value),
       source: { kind: 'proposal', proposal_id: proposalId },
     })
     const refused = async (proposalId: string, value: string) => {
       const result = await edit(fixture, batchId, fromProposal(proposalId, value))
-      assert.equal(result.status, 409, JSON.stringify(result.value))
-      assert.equal((result.value as { code: string }).code, 'fill_source_mismatch')
+      assert.strictEqual(result.status, 409, JSON.stringify(result.value))
+      assert.strictEqual((result.value as { code: string }).code, 'fill_source_mismatch')
     }
 
     // Another lot's Research, though it gives the value for the same template, is refused.
@@ -334,7 +333,7 @@ describe('fill-confirmations', () => {
     // The lot's current Research is accepted, and preparation plans it.
     const current = await researchProposal(fixture, batchId, reel.id, '16 MHz')
     const accepted = await edit(fixture, batchId, fromProposal(current, '16 MHz'))
-    assert.equal(accepted.status, 200, JSON.stringify(accepted.value))
+    assert.strictEqual(accepted.status, 200, JSON.stringify(accepted.value))
     assert.deepEqual((await fills(fixture, batchId, [reel.id]))[0].parameters, [
       { templatePk: '205', value: '16 MHz', source: { kind: 'proposal', proposal_id: current } },
     ])
@@ -352,7 +351,7 @@ describe('fill-confirmations', () => {
     assert.deepEqual(shown, [])
     // The operator's own value stands on its own.
     const typed = await edit(fixture, batchId, fill(reel.id, '205', '16 MHz'))
-    assert.equal(typed.status, 200, JSON.stringify(typed.value))
+    assert.strictEqual(typed.status, 200, JSON.stringify(typed.value))
     assert.deepEqual((await fills(fixture, batchId, [reel.id]))[0].parameters, [
       { templatePk: '205', value: '16 MHz', source: { kind: 'operator' } },
     ])

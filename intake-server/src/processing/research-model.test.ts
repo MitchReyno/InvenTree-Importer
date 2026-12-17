@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import { validate } from '@invimport/contracts'
 import { mediaInputManifest, researchInputManifest, sealed } from '#/processing/model.ts'
 import { processingInputIsCurrent } from '#/processing/authority.service.ts'
@@ -34,11 +33,11 @@ describe('research-model', () => {
     )
     validate('ProcessingInputV3', restricted)
     assert.deepEqual(restricted.source_urls, ['https://example.com/a', 'https://example.com/z'])
-    assert.equal(restricted.tool_profile_version, 'restricted-research-tools/1')
-    assert.equal(original.tool_profile_version, 'restricted-no-tools/1')
+    assert.strictEqual(restricted.tool_profile_version, 'restricted-research-tools/1')
+    assert.strictEqual(original.tool_profile_version, 'restricted-no-tools/1')
     assert.deepEqual(sealed(original).bytes, originalBytes)
-    assert.notEqual(restricted.instruction_sha256, original.instruction_sha256)
-    assert.equal(
+    assert.notStrictEqual(restricted.instruction_sha256, original.instruction_sha256)
+    assert.strictEqual(
       processingProfiles[restricted.profile_id].commandSchemaVersion,
       'bench-intake-processing-command/3',
     )
@@ -61,12 +60,12 @@ describe('research-model', () => {
       [url],
     )
     const bytes = sealed(manifest).bytes
-    assert.equal(processingInputIsCurrent(manifest, capture, media, [url]), true)
-    assert.equal(
+    assert.strictEqual(processingInputIsCurrent(manifest, capture, media, [url]), true)
+    assert.strictEqual(
       processingInputIsCurrent(manifest, capture, media, [url, 'https://other.example/new']),
       true,
     )
-    assert.equal(processingInputIsCurrent(manifest, capture, media, []), false)
+    assert.strictEqual(processingInputIsCurrent(manifest, capture, media, []), false)
     assert.deepEqual(sealed(manifest).bytes, bytes)
     assert.throws(
       () =>

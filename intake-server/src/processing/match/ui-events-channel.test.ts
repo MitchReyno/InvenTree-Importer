@@ -1,5 +1,4 @@
-import { describe, test } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, describe, test } from 'vitest'
 import type { Pool } from 'pg'
 import { deferred } from '@invimport/test-kit'
 import { fakePool } from '@invimport/test-kit/fake-pool'
@@ -63,7 +62,7 @@ describe('Match sweep commit subscription', { timeout: 5_000 }, () => {
     await flush()
     assert.deepEqual(releases(), [])
     time.advance(1)
-    assert.equal(await outcome, 'match_listen_timeout')
+    assert.strictEqual(await outcome, 'match_listen_timeout')
     assert.deepEqual([releases(), destroyed()], [[true], 1])
   })
 
@@ -80,9 +79,9 @@ describe('Match sweep commit subscription', { timeout: 5_000 }, () => {
     )
     await flush()
     stopping.abort()
-    assert.equal(await outcome, 'refused')
+    assert.strictEqual(await outcome, 'refused')
     assert.deepEqual([releases(), destroyed()], [[true], 1])
-    assert.equal(time.nextAt(), undefined, 'no deadline timer is left')
+    assert.strictEqual(time.nextAt(), undefined, 'no deadline timer is left')
   })
 
   test('stopping during checkout sends no LISTEN and discards the unused connection', async () => {
@@ -99,7 +98,7 @@ describe('Match sweep commit subscription', { timeout: 5_000 }, () => {
     )
     stopping.abort()
     checkout.resolve()
-    assert.equal(await outcome, 'refused')
+    assert.strictEqual(await outcome, 'refused')
     assert.deepEqual(queries(), [])
     assert.deepEqual([releases(), destroyed()], [[true], 1])
   })
@@ -117,7 +116,7 @@ describe('Match sweep commit subscription', { timeout: 5_000 }, () => {
     )
     await flush()
     stopping.abort()
-    assert.equal(await outcome, 'refused')
+    assert.strictEqual(await outcome, 'refused')
     // As pg fails a discarded client's pending query; an unhandled rejection fails the run.
     answer.reject(new Error('Connection terminated'))
     await flush()
@@ -130,7 +129,7 @@ describe('Match sweep commit subscription', { timeout: 5_000 }, () => {
     await flush()
     answer.resolve([])
     const subscription = await subscribing
-    assert.equal(time.nextAt(), undefined)
+    assert.strictEqual(time.nextAt(), undefined)
     assert.deepEqual(releases(), [])
     await subscription.close()
     // Without waiting for the server, so a stalled peer cannot keep the process alive.

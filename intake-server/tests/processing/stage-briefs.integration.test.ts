@@ -1,9 +1,8 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { receiptAttempts } from '#test/support/stage-sessions.ts'
 import { seedPhoto } from '#test/support/sessions.ts'
-import { test, describe } from 'vitest'
+import { assert, expect, test, describe } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
-import assert from 'node:assert/strict'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import { randomUUID } from 'node:crypto'
 import type {
@@ -100,7 +99,7 @@ describe('stage-briefs', () => {
   }
 
   function stageInput(manifest: SessionInputDto): ProcessingInputV7Dto {
-    assert.equal(manifest.schema_version, 'bench-intake-input/7')
+    assert.strictEqual(manifest.schema_version, 'bench-intake-input/7')
     return manifest as ProcessingInputV7Dto
   }
 
@@ -145,7 +144,7 @@ describe('stage-briefs', () => {
       expected_revision: before.revision,
       change,
     })
-    assert.equal(response.status, 200, JSON.stringify(response.value))
+    assert.strictEqual(response.status, 200, JSON.stringify(response.value))
     return response.value as CaptureSnapshotDto
   }
 
@@ -218,8 +217,8 @@ describe('stage-briefs', () => {
     const batch = await formedBatch(t, { stageInputs: true })
     const { fixture, leadAttempt } = batch
     const lead = stageInput((await sealedInput(fixture, leadAttempt)).manifest)
-    assert.equal(lead.tool_profile_version, 'native-session-stage-tools/1')
-    assert.equal(lead.stage_instructions_sha256, await packDigest(fixture, 'examine'))
+    assert.strictEqual(lead.tool_profile_version, 'native-session-stage-tools/1')
+    assert.strictEqual(lead.stage_instructions_sha256, await packDigest(fixture, 'examine'))
     assert.deepEqual(
       lead.brief.sections.map((section) => section.name),
       [...SHARED, 'observations', 'lots', 'parts'],
@@ -230,8 +229,8 @@ describe('stage-briefs', () => {
     const crystal = await batch.lot('16 mhz crystal')
     const research = stageInput((await sealedInput(fixture, researchRow.attempt_id)).manifest)
     const images = stageInput((await sealedInput(fixture, imagesRow.attempt_id)).manifest)
-    assert.equal(research.stage_instructions_sha256, await packDigest(fixture, 'research'))
-    assert.equal(images.stage_instructions_sha256, await packDigest(fixture, 'images'))
+    assert.strictEqual(research.stage_instructions_sha256, await packDigest(fixture, 'research'))
+    assert.strictEqual(images.stage_instructions_sha256, await packDigest(fixture, 'images'))
     assert.deepEqual(
       research.brief.sections.map((section) => [section.name, section.count > 0]),
       [
@@ -248,27 +247,27 @@ describe('stage-briefs', () => {
     )
     const entries = inlineEntries(research)
     const [batchEntry] = ofKind(entries, 'batch')
-    assert.equal(batchEntry.title, 'Synthetic manual processing')
+    assert.strictEqual(batchEntry.title, 'Synthetic manual processing')
     const identities = ofKind(entries, 'identity')
     assert.deepEqual(
       identities.map((entry) => entry.proposal_id),
       research.pinned_proposal_ids,
     )
     // Each identity carries the proposal as Examine published it, not only its id.
-    assert.equal(identities[0].proposal.summary, 'Identity from the label: led 0603 red.')
-    assert.equal(identities[0].proposal.schema_version, 'examine-identity/1')
+    assert.strictEqual(identities[0].proposal.summary, 'Identity from the label: led 0603 red.')
+    assert.strictEqual(identities[0].proposal.schema_version, 'examine-identity/1')
     assert.deepEqual(identities[0].proposal.relies_on.fields, ['markings', 'identity'])
     const [note] = ofKind(entries, 'note').filter((entry) => entry.text.includes('16 MHz'))
-    assert.equal(note.source, 'human')
+    assert.strictEqual(note.source, 'human')
     // An evidence note says which photo it is about.
     const [tray] = ofKind(entries, 'evidence')
-    assert.equal(note.evidence_id, tray.evidence_id)
-    assert.equal(note.subject_id, null)
+    assert.strictEqual(note.evidence_id, tray.evidence_id)
+    assert.strictEqual(note.subject_id, null)
     const own = ofKind(entries, 'observation').map((entry) => entry.observation.id)
     assert.deepEqual(own, led.evidence_observation_ids)
     // The photo lists the regions both lots were read from, each with its lot.
     const [photo] = ofKind(entries, 'evidence')
-    assert.equal(photo.label, 'Tray')
+    assert.strictEqual(photo.label, 'Tray')
     assert.deepEqual(
       photo.regions.map((region) => region.lot_id).sort(),
       [led.id, crystal.id].sort(),
@@ -279,10 +278,10 @@ describe('stage-briefs', () => {
       keepOut.map((entry) => entry.observation_id),
       crystal.evidence_observation_ids,
     )
-    assert.equal(ofKind(inlineEntries(images), 'identity').length, 0)
+    assert.strictEqual(ofKind(inlineEntries(images), 'identity').length, 0)
     // The lead was sealed before it had read anything; its current brief carries every
     // observation with its full readings, and every lot.
-    assert.equal(ofKind(inlineEntries(lead), 'observation').length, 0)
+    assert.strictEqual(ofKind(inlineEntries(lead), 'observation').length, 0)
     const leadNow = await currentBrief(fixture, batch.batchId, lead)
     assert.deepEqual(
       ofKind(leadNow.entries, 'observation')
@@ -308,7 +307,7 @@ describe('stage-briefs', () => {
       'research',
     )
     // The synthetic Research session reads its brief, then asks one quantity question.
-    assert.equal(
+    assert.strictEqual(
       await runSessionTurn(deps, ledResearch.attempt_id, new AbortController().signal),
       'waiting_input',
     )
@@ -321,7 +320,7 @@ describe('stage-briefs', () => {
       'SELECT 1 FROM processing_brief_view WHERE attempt_id=$1',
       [ledResearch.attempt_id],
     )
-    assert.equal(kept.rowCount, 1)
+    assert.strictEqual(kept.rowCount, 1)
 
     const question = await fixture.db.pool.query<{ id: string }>(
       'SELECT id FROM processing_question WHERE job_id=$1',
@@ -342,7 +341,7 @@ describe('stage-briefs', () => {
         ],
       },
     )
-    assert.equal(answer.status, 200, JSON.stringify(answer.value))
+    assert.strictEqual(answer.status, 200, JSON.stringify(answer.value))
     await edit(fixture, batchId, {
       kind: 'note',
       subject_id: crystal.id,
@@ -356,7 +355,7 @@ describe('stage-briefs', () => {
       (await sealedInput(fixture, leadAttempt)).manifest,
     )
     const [lead] = ofKind(examine.entries, 'question')
-    assert.equal(lead.state, 'answered')
+    assert.strictEqual(lead.state, 'answered')
     assert.deepEqual(lead.fields, ['quantity'])
     assert.deepEqual(
       lead.steps.map((step) => [step.id, step.assumption]),
@@ -366,20 +365,20 @@ describe('stage-briefs', () => {
       ],
     )
     const [answered] = ofKind(examine.entries, 'answer')
-    assert.equal(answered.source, 'human')
-    assert.equal(answered.actor_id, fixture.identity.actor)
+    assert.strictEqual(answered.source, 'human')
+    assert.strictEqual(answered.actor_id, fixture.identity.actor)
     assert.deepEqual(
       answered.steps.map((step) => step.value),
       ['480 · counted', 'On a reel'],
     )
-    assert.equal(lead.answer_id, answered.answer_id)
+    assert.strictEqual(lead.answer_id, answered.answer_id)
 
     // Research doesn't work on quantity, so the question isn't in its list; the answer, a human
     // fact about its own lot, is.
     const ledBrief = await currentBrief(fixture, batchId, asked)
-    assert.equal(ofKind(ledBrief.entries, 'question').length, 0)
-    assert.equal(ofKind(ledBrief.entries, 'answer').length, 1)
-    assert.equal(
+    assert.strictEqual(ofKind(ledBrief.entries, 'question').length, 0)
+    assert.strictEqual(ofKind(ledBrief.entries, 'answer').length, 1)
+    assert.strictEqual(
       ofKind(ledBrief.entries, 'note').some((note) => note.text === 'Crystal is HC-49.'),
       false,
     )
@@ -389,12 +388,12 @@ describe('stage-briefs', () => {
       batchId,
       (await sealedInput(fixture, crystalResearch.attempt_id)).manifest,
     )
-    assert.equal(ofKind(crystalBrief.entries, 'answer').length, 0)
+    assert.strictEqual(ofKind(crystalBrief.entries, 'answer').length, 0)
     const [crystalNote] = ofKind(crystalBrief.entries, 'note').filter(
       (note) => note.subject_id === crystal.id,
     )
-    assert.equal(crystalNote.source, 'human')
-    assert.notEqual(led.id, crystal.id)
+    assert.strictEqual(crystalNote.source, 'human')
+    assert.notStrictEqual(led.id, crystal.id)
   })
 
   test('a correction keeps the reading before and after; an earlier one shows only its current reading', async (t) => {
@@ -435,18 +434,18 @@ describe('stage-briefs', () => {
     const kept = corrections.find((entry) => entry.observation_id === ledObservation.id)!
     assert.deepEqual(kept.before, ledObservation.readings)
     assert.deepEqual(kept.after, { markings: ['LED 0603 RED', 'R'] })
-    assert.equal(kept.earlier_known, true)
-    assert.equal(kept.actor_id, fixture.identity.actor)
-    assert.equal(kept.revision, corrected.revision)
+    assert.strictEqual(kept.earlier_known, true)
+    assert.strictEqual(kept.actor_id, fixture.identity.actor)
+    assert.strictEqual(kept.revision, corrected.revision)
     assert.ok(kept.corrected_at && !Number.isNaN(Date.parse(kept.corrected_at)))
-    assert.equal(kept.source, 'human')
+    assert.strictEqual(kept.source, 'human')
     const earlier = corrections.find((entry) => entry.observation_id === crystalObservation)!
-    assert.equal(earlier.earlier_known, false)
-    assert.equal(earlier.before, null)
-    assert.equal(earlier.actor_id, null)
+    assert.strictEqual(earlier.earlier_known, false)
+    assert.strictEqual(earlier.before, null)
+    assert.strictEqual(earlier.actor_id, null)
     // The lead's lot entry says why the lot is flagged.
     const [ledLot] = ofKind(brief.entries, 'lot').filter((entry) => entry.lot_id === led.id)
-    assert.equal(ledLot.reexamine, true)
+    assert.strictEqual(ledLot.reexamine, true)
     assert.deepEqual(ledLot.reexamine_reasons, [
       {
         reason: 'observation_edited',
@@ -467,7 +466,7 @@ describe('stage-briefs', () => {
       'SELECT 1 FROM capture_evidence_observation_correction WHERE observation_id=$1',
       [ledObservation.id],
     )
-    assert.equal(rows.rowCount, 1)
+    assert.strictEqual(rows.rowCount, 1)
   })
 
   test('read_batch gives a /7 lead its brief with full readings; earlier leads keep their view', async (t) => {
@@ -476,15 +475,15 @@ describe('stage-briefs', () => {
     await edit(stage.fixture, stage.batchId, { kind: 'add_part', label: 'Crystal Part' })
     await withClients(async (open) => {
       const lead = await open(stage.deps.toolUrl, await running(stage.fixture, stage.leadAttempt))
-      assert.equal((await toolNames(lead)).includes('read_lot'), false)
+      assert.strictEqual((await toolNames(lead)).includes('read_lot'), false)
       assert.ok(await readBatchTakes(lead, 'page_token'))
       const read = await call(lead, 'read_batch', {})
-      assert.equal(read.ok, true, JSON.stringify(read))
-      assert.equal(read.brief!.view, 'current')
-      assert.equal(read.revision, (await snapshotOf(stage.fixture, stage.batchId)).revision)
+      assert.strictEqual(read.ok, true, JSON.stringify(read))
+      assert.strictEqual(read.brief!.view, 'current')
+      assert.strictEqual(read.revision, (await snapshotOf(stage.fixture, stage.batchId)).revision)
       // The lead sees the batch's Parts, which a lot may share.
       const [part] = ofKind(read.brief!.entries, 'part')
-      assert.equal(part.label, 'Crystal Part')
+      assert.strictEqual(part.label, 'Crystal Part')
       const observations = ofKind(read.brief!.entries, 'observation')
       assert.deepEqual(observations.map((entry) => entry.observation.readings.markings).sort(), [
         ['16 MHz crystal'],
@@ -494,7 +493,7 @@ describe('stage-briefs', () => {
       // one exists.
       const sealed = stageInput((await sealedInput(stage.fixture, stage.leadAttempt)).manifest)
       const old = await call(lead, 'read_batch', { revision: sealed.brief.revision })
-      assert.equal(old.revision, sealed.brief.revision)
+      assert.strictEqual(old.revision, sealed.brief.revision)
       assert.deepEqual(old.brief!.newer, { revision: read.revision })
 
       const legacyLead = await open(
@@ -502,15 +501,15 @@ describe('stage-briefs', () => {
         await running(legacy.fixture, legacy.leadAttempt),
       )
       const view = await call(legacyLead, 'read_batch', {})
-      assert.equal(view.ok, true)
-      assert.equal(view.brief, undefined)
-      assert.equal(
+      assert.strictEqual(view.ok, true)
+      assert.strictEqual(view.brief, undefined)
+      assert.strictEqual(
         view.batch!.revision,
         (await snapshotOf(legacy.fixture, legacy.batchId)).revision,
       )
       // An earlier lead keeps its read_batch as it was: no arguments.
-      assert.equal(await readBatchTakes(legacyLead, 'page_token'), false)
-      assert.equal(
+      assert.strictEqual(await readBatchTakes(legacyLead, 'page_token'), false)
+      assert.strictEqual(
         (await call(legacyLead, 'read_batch', { page_token: 'abc' })).error,
         'validation_failed',
       )
@@ -519,7 +518,7 @@ describe('stage-briefs', () => {
         legacy.deps.toolUrl,
         await running(legacy.fixture, row.attempt_id),
       )
-      assert.equal((await toolNames(legacyResearch)).includes('read_lot'), false)
+      assert.strictEqual((await toolNames(legacyResearch)).includes('read_lot'), false)
     })
   })
 
@@ -532,14 +531,14 @@ describe('stage-briefs', () => {
       const session = await open(batch.deps.toolUrl, await running(fixture, ledRow.attempt_id))
       const other = await open(batch.deps.toolUrl, await running(fixture, crystalRow.attempt_id))
       assert.ok((await toolNames(session)).includes('read_lot'))
-      assert.equal(
+      assert.strictEqual(
         (await call(session, 'read_lot', { lot_id: crystal.id })).error,
         'tool_not_allowed',
       )
       const own = await call(session, 'read_lot', { lot_id: led.id })
-      assert.equal(own.ok, true, JSON.stringify(own))
+      assert.strictEqual(own.ok, true, JSON.stringify(own))
       const theirs = await call(other, 'read_lot', { lot_id: crystal.id })
-      assert.equal(theirs.ok, true)
+      assert.strictEqual(theirs.ok, true)
       // A token names its attempt's view; another session's token or a made-up one is refused.
       const token = Buffer.from(
         canonicalRecord({
@@ -549,15 +548,15 @@ describe('stage-briefs', () => {
           page: 1,
         }),
       ).toString('base64url')
-      assert.equal(
+      assert.strictEqual(
         (await call(session, 'read_lot', { lot_id: led.id, page_token: token })).error,
         'validation_failed',
       )
-      assert.equal(
+      assert.strictEqual(
         (await call(session, 'read_lot', { lot_id: led.id, page_token: 'abc' })).error,
         'validation_failed',
       )
-      assert.equal(
+      assert.strictEqual(
         (await call(session, 'read_lot', { lot_id: led.id, revision: '999999' })).error,
         'brief_revision_unavailable',
       )
@@ -582,7 +581,7 @@ describe('stage-briefs', () => {
       subject_ids: [lotId],
       stages: ['research'],
     })
-    assert.equal(started.status, 202, JSON.stringify(started.value))
+    assert.strictEqual(started.status, 202, JSON.stringify(started.value))
     return (await receiptAttempts(fixture, started.value))[0]
   }
 
@@ -592,7 +591,7 @@ describe('stage-briefs', () => {
     let args: Record<string, unknown> = {}
     for (;;) {
       const read = await call(session, 'read_batch', args)
-      assert.equal(read.ok, true, JSON.stringify(read))
+      assert.strictEqual(read.ok, true, JSON.stringify(read))
       pages.push(read.brief!)
       if (!read.brief!.next_page_token) {
         return pages
@@ -610,7 +609,7 @@ describe('stage-briefs', () => {
     let args: Record<string, unknown> = { lot_id: lotId, ...first }
     for (;;) {
       const read = await call(session, 'read_lot', args)
-      assert.equal(read.ok, true, JSON.stringify(read))
+      assert.strictEqual(read.ok, true, JSON.stringify(read))
       pages.push(read.brief!)
       if (!read.brief!.next_page_token) {
         return pages
@@ -657,16 +656,16 @@ describe('stage-briefs', () => {
     // The rendered brief, with where the rest is, fits the budget, and holds as much as fits.
     assert.ok(Buffer.byteLength(JSON.stringify(opening.brief)) <= BRIEF_OPENING_MAX_BYTES)
     assert.ok(Buffer.byteLength(JSON.stringify(opening.brief)) > BRIEF_OPENING_MAX_BYTES - 20000)
-    assert.equal(opening.brief.rest!.tool, 'read_lot')
+    assert.strictEqual(opening.brief.rest!.tool, 'read_lot')
     await withClients(async (open) => {
       const session = await open(batch.deps.toolUrl, await running(fixture, attemptId))
       const rest = await call(session, 'read_lot', opening.brief.rest!.arguments)
-      assert.equal(rest.ok, true, JSON.stringify(rest))
-      assert.equal(rest.brief!.view, 'sealed')
+      assert.strictEqual(rest.ok, true, JSON.stringify(rest))
+      assert.strictEqual(rest.brief!.view, 'sealed')
 
       // The lot edit is held only in a stored page; editing the lot again leaves that page as sealed.
       const sealedPages = await allPages(session, led.id, { revision: manifest.brief.revision })
-      assert.equal(sealedPages.length, manifest.brief.pages.length)
+      assert.strictEqual(sealedPages.length, manifest.brief.pages.length)
       const editPage = sealedPages.find((page) =>
         page.entries.some((entry) => entry.kind === 'lot_edit' && entry.lot_id === led.id),
       )!
@@ -707,10 +706,10 @@ describe('stage-briefs', () => {
         pages.some((page) =>
           page.entries.some((entry) => entry.kind === 'note' && entry.text === 'Reel of 5000.'),
         )
-      assert.equal(hasNote(current), true)
-      assert.equal(hasNote(sealed), false)
+      assert.strictEqual(hasNote(current), true)
+      assert.strictEqual(hasNote(sealed), false)
       assert.ok(BigInt(current[0].revision) > BigInt(manifest.brief.revision))
-      assert.equal(current[0].newer, null)
+      assert.strictEqual(current[0].newer, null)
       assert.deepEqual(sealed[0].newer, { revision: current[0].revision })
 
       // An edit between two current-view pages: page two comes from the first page's revision.
@@ -725,39 +724,39 @@ describe('stage-briefs', () => {
         lot_id: led.id,
         page_token: first.brief!.next_page_token,
       })
-      assert.equal(second.ok, true, JSON.stringify(second))
-      assert.equal(second.brief!.revision, first.brief!.revision)
-      assert.equal(second.brief!.sha256, first.brief!.sha256)
+      assert.strictEqual(second.ok, true, JSON.stringify(second))
+      assert.strictEqual(second.brief!.revision, first.brief!.revision)
+      assert.strictEqual(second.brief!.sha256, first.brief!.sha256)
       assert.deepEqual(second.brief!.newer, { revision: edited.revision })
 
       // The views kept are the ones read most recently: continuing a view keeps it among them.
       for (let index = 0; index < BRIEF_VIEWS_PER_ATTEMPT - 1; index += 1) {
         await edit(fixture, batchId, { kind: 'note', subject_id: led.id, text: `Later ${index}.` })
-        assert.equal((await call(session, 'read_lot', { lot_id: led.id })).ok, true)
+        assert.strictEqual((await call(session, 'read_lot', { lot_id: led.id })).ok, true)
       }
       const third = await call(session, 'read_lot', {
         lot_id: led.id,
         page_token: second.brief!.next_page_token,
       })
-      assert.equal(third.ok, true, JSON.stringify(third))
+      assert.strictEqual(third.ok, true, JSON.stringify(third))
       await edit(fixture, batchId, { kind: 'note', subject_id: led.id, text: 'One more view.' })
-      assert.equal((await call(session, 'read_lot', { lot_id: led.id })).ok, true)
+      assert.strictEqual((await call(session, 'read_lot', { lot_id: led.id })).ok, true)
       const fourth = await call(session, 'read_lot', {
         lot_id: led.id,
         page_token: first.brief!.next_page_token,
       })
-      assert.equal(fourth.ok, true, JSON.stringify(fourth))
+      assert.strictEqual(fourth.ok, true, JSON.stringify(fourth))
 
       // Current views are kept within a bound; a token for one no longer kept is refused.
       for (let index = 0; index < BRIEF_VIEWS_PER_ATTEMPT; index += 1) {
         await edit(fixture, batchId, { kind: 'note', subject_id: led.id, text: `Count ${index}.` })
-        assert.equal((await call(session, 'read_lot', { lot_id: led.id })).ok, true)
+        assert.strictEqual((await call(session, 'read_lot', { lot_id: led.id })).ok, true)
       }
       const evicted = await call(session, 'read_lot', {
         lot_id: led.id,
         page_token: first.brief!.next_page_token,
       })
-      assert.equal(evicted.error, 'brief_revision_unavailable')
+      assert.strictEqual(evicted.error, 'brief_revision_unavailable')
     })
   })
 
@@ -776,19 +775,19 @@ describe('stage-briefs', () => {
     const seen: { instructions: string; tools: string[] }[] = []
     const deps = { ...legacy.deps, drivers: { 'synthetic-session/1': recording(seen) } }
     const { row } = await successorOf(legacy, 'led 0603 red', 'research')
-    assert.equal(
+    assert.strictEqual(
       (await sealedInput(legacy.fixture, row.attempt_id)).manifest.schema_version,
       'bench-intake-input/6',
     )
-    assert.equal(
+    assert.strictEqual(
       await runSessionTurn(deps, row.attempt_id, new AbortController().signal),
       'waiting_input',
     )
     const profile = await legacy.fixture.db.pool.query<{ text: string }>(
       "SELECT convert_from(instruction_bytes,'UTF8') AS text FROM processing_profile WHERE id='synthetic-session/1'",
     )
-    assert.equal(seen[0].instructions, profile.rows[0].text)
-    assert.equal(seen[0].tools.includes('read_lot'), false)
+    assert.strictEqual(seen[0].instructions, profile.rows[0].text)
+    assert.strictEqual(seen[0].tools.includes('read_lot'), false)
 
     const stage = await formedBatch(t, { stageInputs: true })
     const stageDeps = { ...stage.deps, drivers: { 'synthetic-session/1': recording(seen) } }
@@ -798,24 +797,24 @@ describe('stage-briefs', () => {
       ...stageDeps,
       config: { ...stageDeps.config, syntheticRoute: 'bridge' as const },
     }
-    assert.equal(
+    assert.strictEqual(
       await runSessionTurn(bridge, stageRow.attempt_id, new AbortController().signal),
       'queued',
     )
-    assert.equal(seen.length, 1)
+    assert.strictEqual(seen.length, 1)
     const untouched = await stage.fixture.db.pool.query(
       'SELECT turn_count::text, EXISTS (SELECT 1 FROM agent_slot WHERE attempt_id=$1) AS held FROM agent_session WHERE attempt_id=$1',
       [stageRow.attempt_id],
     )
     assert.deepEqual(untouched.rows, [{ turn_count: '0', held: false }])
-    assert.equal(
+    assert.strictEqual(
       await runSessionTurn(stageDeps, stageRow.attempt_id, new AbortController().signal),
       'waiting_input',
     )
     const pack = await stage.fixture.db.pool.query<{ text: string }>(
       "SELECT convert_from(instruction_bytes,'UTF8') AS text FROM processing_stage_instructions WHERE profile_id='synthetic-session/1' AND stage='research'",
     )
-    assert.equal(seen[1].instructions, `${profile.rows[0].text}\n\n${pack.rows[0].text}`)
+    assert.strictEqual(seen[1].instructions, `${profile.rows[0].text}\n\n${pack.rows[0].text}`)
     assert.ok(seen[1].tools.includes('read_lot'))
 
     // A sealed stage pack digest that doesn't match the stored pack is refused at claim.
@@ -837,10 +836,9 @@ describe('stage-briefs', () => {
     await stage.fixture.db.pool.query(
       'ALTER TABLE processing_input ENABLE TRIGGER processing_input_immutable',
     )
-    await assert.rejects(
+    await expect(
       runSessionTurn(stage.deps, images.attempt_id, new AbortController().signal),
-      /agent_input_invalid/,
-    )
+    ).rejects.toThrow(/agent_input_invalid/)
   })
 
   test('queueing follows the lead’s sealed version: a retained /6 lead never gets /7 successors', async (t) => {
@@ -854,12 +852,15 @@ describe('stage-briefs', () => {
       quietMs: 0,
     })
     await transaction(fixture.runner.pool, (client) => queueSessionResume(client, leadJob))
-    assert.equal(await runSessionTurn(deps, leadAttempt, new AbortController().signal), 'finished')
+    assert.strictEqual(
+      await runSessionTurn(deps, leadAttempt, new AbortController().signal),
+      'finished',
+    )
     const resistor = await batch.lot('10k resistor')
     const queued = await batch.successors(resistor.id)
-    assert.equal(queued.length, 2)
+    assert.strictEqual(queued.length, 2)
     for (const row of queued) {
-      assert.equal(
+      assert.strictEqual(
         decodeSessionInput(row.input_bytes, row.input_digest).schema_version,
         'bench-intake-input/6',
       )
@@ -871,7 +872,7 @@ describe('stage-briefs', () => {
     const { fixture, deps, batchId, leadJob, leadAttempt } = batch
     fixture.config.syntheticRoute = 'local'
     const { lot: led, row: research } = await successorOf(batch, 'led 0603 red', 'research')
-    assert.equal(
+    assert.strictEqual(
       await runSessionTurn(deps, research.attempt_id, new AbortController().signal),
       'waiting_input',
     )
@@ -888,15 +889,18 @@ describe('stage-briefs', () => {
       quietMs: 0,
     })
     await transaction(fixture.runner.pool, (client) => queueSessionResume(client, leadJob))
-    assert.equal(await runSessionTurn(deps, leadAttempt, new AbortController().signal), 'finished')
+    assert.strictEqual(
+      await runSessionTurn(deps, leadAttempt, new AbortController().signal),
+      'finished',
+    )
     const prior = await fixture.db.pool.query<{ state: string }>(
       'SELECT state FROM processing_attempt WHERE id=$1',
       [research.attempt_id],
     )
-    assert.equal(prior.rows[0].state, 'superseded')
+    assert.strictEqual(prior.rows[0].state, 'superseded')
     const replaced = (await batch.successors(led.id)).find((row) => row.stage === 'research')!
-    assert.notEqual(replaced.attempt_id, research.attempt_id)
-    assert.equal(
+    assert.notStrictEqual(replaced.attempt_id, research.attempt_id)
+    assert.strictEqual(
       decodeSessionInput(replaced.input_bytes, replaced.input_digest).schema_version,
       'bench-intake-input/6',
     )
@@ -931,7 +935,7 @@ describe('stage-briefs', () => {
       },
     )
     const replaced = await sealedInput(fixture, (await receiptAttempts(fixture, receipt))[0])
-    assert.equal(replaced.manifest.schema_version, 'bench-intake-input/6')
+    assert.strictEqual(replaced.manifest.schema_version, 'bench-intake-input/6')
   })
 
   async function stageInputsOf(fixture: Fixture, attemptIds: readonly string[]) {
@@ -963,15 +967,15 @@ describe('stage-briefs', () => {
       if (route === 'local') {
         // A `/7` batch has no Inventory session, and its lots start only through Match: a lot Match
         // hasn't searched starts nothing until Check again asks about it.
-        assert.equal(started.status, 409, JSON.stringify(started.value))
-        assert.equal((started.value as { code?: string }).code, 'match_waiting')
+        assert.strictEqual(started.status, 409, JSON.stringify(started.value))
+        assert.strictEqual((started.value as { code?: string }).code, 'match_waiting')
         await fixture.http(`/batches/${batchId}/match/checks`, { lot_ids: [capture.packetA.id] })
         await settleMatch(fixture)
         const match = (await fixture.http(`/batches/${batchId}/match`)).value as {
           questions: { id: string; revision: string; lot_id: string; kind: string }[]
         }
         const asked = match.questions.find((question) => question.lot_id === capture.packetA.id)!
-        assert.equal(asked.kind, 'unresolved')
+        assert.strictEqual(asked.kind, 'unresolved')
         const decided = await fixture.http(
           `/batches/${batchId}/match/questions/${asked.id}/answers`,
           {
@@ -979,7 +983,7 @@ describe('stage-briefs', () => {
             steps: [{ step_id: 'decision', value: { kind: 'choice', option_id: 'new_part' } }],
           },
         )
-        assert.equal(decided.status, 200, JSON.stringify(decided.value))
+        assert.strictEqual(decided.status, 200, JSON.stringify(decided.value))
         const ids = (
           await fixture.db.pool.query<{ id: string }>(
             `SELECT a.id FROM processing_job j JOIN processing_attempt a ON a.id=j.current_attempt_id
@@ -997,18 +1001,18 @@ describe('stage-briefs', () => {
           subject_ids: [capture.packetA.id],
           stages: ['inventory'],
         })
-        assert.equal(inventoryOnly.status, 422)
+        assert.strictEqual(inventoryOnly.status, 422)
       } else {
         // Today's Start: Inventory waits for current Research and Images.
-        assert.equal(started.status, 409)
-        assert.equal((started.value as { code?: string }).code, 'inventory_waiting')
+        assert.strictEqual(started.status, 409)
+        assert.strictEqual((started.value as { code?: string }).code, 'inventory_waiting')
         const research = await fixture.http(`/batches/${batchId}/processing`, {
           schema_version: 'bench-intake-processing/1',
           expected_capture_revision: capture.batch.revision,
           subject_ids: [capture.packetA.id],
           stages: ['research', 'images'],
         })
-        assert.equal(research.status, 202, JSON.stringify(research.value))
+        assert.strictEqual(research.status, 202, JSON.stringify(research.value))
         const ids = await receiptAttempts(fixture, research.value)
         assert.deepEqual(await stageInputsOf(fixture, ids), [
           ['images', 'bench-intake-input/6'],
@@ -1024,12 +1028,12 @@ describe('stage-briefs', () => {
     const manifest = stageInput((await sealedInput(batch.fixture, row.attempt_id)).manifest)
     const first: SessionBriefDto = await currentBrief(batch.fixture, batch.batchId, manifest)
     const second = await currentBrief(batch.fixture, batch.batchId, manifest)
-    assert.equal(canonicalRecord(first), canonicalRecord(second))
+    assert.strictEqual(canonicalRecord(first), canonicalRecord(second))
     let offset = 0
     for (const section of first.sections) {
       offset += section.count
     }
-    assert.equal(offset, first.entries.length)
+    assert.strictEqual(offset, first.entries.length)
   })
 
   test('a kept current view larger than the default JSON bound reads back', async (t) => {
@@ -1060,10 +1064,10 @@ describe('stage-briefs', () => {
     }
     assert.ok(Buffer.byteLength(canonicalRecord(large)) > 256 * 1024)
     const read = await transaction(fixture.runner.pool, async (client) => {
-      assert.equal(await keepCurrentView(client, row.attempt_id, large), true)
+      assert.strictEqual(await keepCurrentView(client, row.attempt_id, large), true)
       return keptCurrentView(client, row.attempt_id, briefDigest(large))
     })
-    assert.equal(canonicalRecord(read), canonicalRecord(large))
+    assert.strictEqual(canonicalRecord(read), canonicalRecord(large))
   })
 
   test('an entry larger than a page has a page of its own', async (t) => {
@@ -1082,7 +1086,7 @@ describe('stage-briefs', () => {
       page.entries?.some((entry) => entry.kind === 'note' && entry.text.length === 16384),
     )
     assert.ok(alone, 'the note is sealed')
-    assert.equal(alone.entry_count, 1)
+    assert.strictEqual(alone.entry_count, 1)
     await withClients(async (open) => {
       const session = await open(batch.deps.toolUrl, await running(fixture, attemptId))
       const pages = await allPages(session, led.id, {})
@@ -1110,7 +1114,7 @@ describe('stage-briefs', () => {
       )
       for (let index = 0; index < BRIEF_VIEWS_PER_ATTEMPT - 1; index += 1) {
         await edit(fixture, batchId, { kind: 'note', subject_id: led.id, text: `View ${index}.` })
-        assert.equal((await call(session, 'read_lot', { lot_id: led.id })).ok, true)
+        assert.strictEqual((await call(session, 'read_lot', { lot_id: led.id })).ok, true)
       }
       // Two new views at once on a full store: the bound still holds.
       await edit(fixture, batchId, { kind: 'note', subject_id: led.id, text: 'One more.' })
@@ -1161,7 +1165,7 @@ describe('stage-briefs', () => {
           candidates: [],
         },
       })
-      assert.equal(published.ok, true, JSON.stringify(published))
+      assert.strictEqual(published.ok, true, JSON.stringify(published))
     })
     const attemptId = await requeueResearch(fixture, batchId, led.id)
     const manifest = stageInput((await sealedInput(fixture, attemptId)).manifest)
@@ -1179,8 +1183,8 @@ describe('stage-briefs', () => {
       subject_ids: [led.id],
       stages: ['research'],
     })
-    assert.equal(started.status, 422)
-    assert.equal((started.value as { code: string }).code, 'unsupported_processing_profile')
+    assert.strictEqual(started.status, 422)
+    assert.strictEqual((started.value as { code: string }).code, 'unsupported_processing_profile')
   })
 
   test('a continued view dropped by a read at once is kept again with the page it served', async (t) => {
@@ -1211,8 +1215,8 @@ describe('stage-briefs', () => {
         lot_id: led.id,
         page_token: read.page.next_page_token,
       })
-      assert.equal(third.ok, true, JSON.stringify(third))
-      assert.equal(third.brief!.sha256, first.brief!.sha256)
+      assert.strictEqual(third.ok, true, JSON.stringify(third))
+      assert.strictEqual(third.brief!.sha256, first.brief!.sha256)
     })
   })
 
@@ -1224,7 +1228,7 @@ describe('stage-briefs', () => {
     await withClients(async (open) => {
       const session = await open(batch.deps.toolUrl, token)
       const kept = await call(session, 'read_lot', { lot_id: led.id })
-      assert.equal(kept.ok, true)
+      assert.strictEqual(kept.ok, true)
       // A hundred group instructions of 8,192 four-byte characters: each is its own entry and
       // page, which is past the brief's 64 pages.
       for (let index = 0; index < 100; index += 1) {
@@ -1240,13 +1244,13 @@ describe('stage-briefs', () => {
         )
       }
       const fresh = await call(session, 'read_lot', { lot_id: led.id })
-      assert.equal(fresh.error, 'brief_revision_unavailable')
+      assert.strictEqual(fresh.error, 'brief_revision_unavailable')
       const sealed = stageInput((await sealedInput(fixture, row.attempt_id)).manifest)
       const sealedPage = await call(session, 'read_lot', {
         lot_id: led.id,
         revision: sealed.brief.revision,
       })
-      assert.equal(sealedPage.ok, true, JSON.stringify(sealedPage))
+      assert.strictEqual(sealedPage.ok, true, JSON.stringify(sealedPage))
       assert.ok(sealedPage.brief!.newer)
       const again = await call(session, 'read_lot', {
         lot_id: led.id,
@@ -1259,7 +1263,7 @@ describe('stage-briefs', () => {
           }),
         ).toString('base64url'),
       })
-      assert.equal(again.ok, true, JSON.stringify(again))
+      assert.strictEqual(again.ok, true, JSON.stringify(again))
       assert.deepEqual(again.brief!.entries, kept.brief!.entries)
       assert.ok(again.brief!.newer)
 
@@ -1275,7 +1279,7 @@ describe('stage-briefs', () => {
       const before = await batch.successors(crystal.id)
       const lead = await open(batch.deps.toolUrl, await running(fixture, batch.leadAttempt))
       const republished = await call(lead, 'propose', { proposal: value.rows[0].value })
-      assert.equal(republished.ok, true, JSON.stringify(republished))
+      assert.strictEqual(republished.ok, true, JSON.stringify(republished))
       await settleMatch(fixture)
       // The earlier attempts are superseded; the requeued lots wait for a claim, which can't seal
       // an input past capacity, so each fails alone.
@@ -1293,7 +1297,7 @@ describe('stage-briefs', () => {
         'SELECT state FROM processing_job WHERE id=$1',
         [research.job_id],
       )
-      assert.equal(jobs.rows[0].state, 'failed')
+      assert.strictEqual(jobs.rows[0].state, 'failed')
     })
   })
 
@@ -1309,8 +1313,8 @@ describe('stage-briefs', () => {
       subject_ids: [led.id],
       stages: ['research'],
     })
-    assert.equal(started.status, 422)
-    assert.equal((started.value as { code: string }).code, 'unsupported_processing_profile')
+    assert.strictEqual(started.status, 422)
+    assert.strictEqual((started.value as { code: string }).code, 'unsupported_processing_profile')
   })
 
   test('evidence and group notes keep what they are about, in the current view as read', async (t) => {
@@ -1353,24 +1357,24 @@ describe('stage-briefs', () => {
         'note',
       )
       const shelf = current.find((note) => note.text === 'Keep the shelf together')!
-      assert.equal(shelf.group_id, group)
-      assert.equal(shelf.evidence_id, null)
+      assert.strictEqual(shelf.group_id, group)
+      assert.strictEqual(shelf.evidence_id, null)
       const counted = current.find((note) => note.text === 'Counted 24 on the tray')!
-      assert.equal(counted.evidence_id, tray.evidence_id)
-      assert.equal(counted.group_id, null)
-      assert.equal(counted.subject_id, null)
+      assert.strictEqual(counted.evidence_id, tray.evidence_id)
+      assert.strictEqual(counted.group_id, null)
+      assert.strictEqual(counted.subject_id, null)
       // The sealed view still has the note the session started from, with its photo.
       const sealedPages = await allPages(session, led.id, { revision: sealed.brief.revision })
       const original = ofKind(
         sealedPages.flatMap((page) => page.entries),
         'note',
       )
-      assert.equal(
+      assert.strictEqual(
         original.some((note) => note.text === 'Keep the shelf together'),
         false,
       )
       const first = original.find((note) => note.text.includes('16 MHz'))!
-      assert.equal(first.evidence_id, tray.evidence_id)
+      assert.strictEqual(first.evidence_id, tray.evidence_id)
       assert.ok(sealedPages[0].newer)
     })
   })
@@ -1404,7 +1408,7 @@ describe('stage-briefs', () => {
       assert.deepEqual(instructions.map((entry) => entry.group_id).sort(), [...groups].sort())
       for (const entry of instructions) {
         const index = groups.indexOf(entry.group_id!)
-        assert.equal(entry.text, `${index}${'\u{1F4C4}'.repeat(8191)}`)
+        assert.strictEqual(entry.text, `${index}${'\u{1F4C4}'.repeat(8191)}`)
       }
     })
   })
@@ -1429,7 +1433,7 @@ describe('stage-briefs', () => {
     await withClients(async (open) => {
       const lead = await open(batch.deps.toolUrl, await running(fixture, leadAttempt))
       const published = await call(lead, 'propose', { proposal: value.rows[0].value })
-      assert.equal(published.ok, true, JSON.stringify(published))
+      assert.strictEqual(published.ok, true, JSON.stringify(published))
     })
     assert.deepEqual(
       (await batch.successors(led.id)).map((row) => row.attempt_id),
@@ -1462,7 +1466,10 @@ describe('stage-briefs', () => {
       quietMs: 0,
     })
     await transaction(fixture.runner.pool, (client) => queueSessionResume(client, leadJob))
-    assert.equal(await runSessionTurn(deps, leadAttempt, new AbortController().signal), 'finished')
+    assert.strictEqual(
+      await runSessionTurn(deps, leadAttempt, new AbortController().signal),
+      'finished',
+    )
     const led = await batch.lot('led 0603 red')
     const [first, second] = led.evidence_observation_ids!
     assert.ok(first && second)
@@ -1481,7 +1488,7 @@ describe('stage-briefs', () => {
       const pages = await allBatchPages(lead)
       const entries = pages.flatMap((page) => page.entries)
       const [lot] = ofKind(entries, 'lot').filter((entry) => entry.lot_id === led.id)
-      assert.equal(lot.reexamine, true)
+      assert.strictEqual(lot.reexamine, true)
       assert.deepEqual(
         lot.reexamine_reasons.map((reason) => [reason.reason, reason.revision]),
         [
@@ -1491,8 +1498,8 @@ describe('stage-briefs', () => {
       )
       // Neither observation's reading changed, so neither reads as a correction.
       const corrected = ofKind(entries, 'correction').map((entry) => entry.observation_id)
-      assert.equal(corrected.includes(first), false)
-      assert.equal(corrected.includes(second), false)
+      assert.strictEqual(corrected.includes(first), false)
+      assert.strictEqual(corrected.includes(second), false)
     })
   })
 
@@ -1501,7 +1508,7 @@ describe('stage-briefs', () => {
     const { fixture, batchId } = batch
     const { lot: crystal, row } = await successorOf(batch, '16 mhz crystal', 'research')
     const sealed = stageInput((await sealedInput(fixture, row.attempt_id)).manifest)
-    assert.equal(ofKind(inlineEntries(sealed), 'lot_edit').length, 0)
+    assert.strictEqual(ofKind(inlineEntries(sealed), 'lot_edit').length, 0)
     await edit(fixture, batchId, { kind: 'lot_exclusion', lot_id: crystal.id, reason: 'Not ours' })
     await withClients(async (open) => {
       const session = await open(batch.deps.toolUrl, await running(fixture, row.attempt_id))
@@ -1509,8 +1516,8 @@ describe('stage-briefs', () => {
         (await allPages(session, crystal.id, {})).flatMap((page) => page.entries),
         'lot_edit',
       )
-      assert.equal(excluded.length, 1)
-      assert.equal(excluded[0].excluded!.reason, 'Not ours')
+      assert.strictEqual(excluded.length, 1)
+      assert.strictEqual(excluded[0].excluded!.reason, 'Not ours')
       // Clearing the exclusion of an otherwise untouched agent lot leaves no human edit; setting
       // it again gives a new state, so a new id.
       await edit(fixture, batchId, { kind: 'lot_exclusion', lot_id: crystal.id, reason: null })
@@ -1518,7 +1525,7 @@ describe('stage-briefs', () => {
         (await allPages(session, crystal.id, {})).flatMap((page) => page.entries),
         'lot_edit',
       )
-      assert.equal(cleared.length, 0)
+      assert.strictEqual(cleared.length, 0)
       await edit(fixture, batchId, {
         kind: 'lot_exclusion',
         lot_id: crystal.id,
@@ -1528,12 +1535,12 @@ describe('stage-briefs', () => {
         (await allPages(session, crystal.id, {})).flatMap((page) => page.entries),
         'lot_edit',
       )
-      assert.notEqual(again[0].edit_id, excluded[0].edit_id)
+      assert.notStrictEqual(again[0].edit_id, excluded[0].edit_id)
       // The sealed view is unchanged.
       const sealedEntries = (
         await allPages(session, crystal.id, { revision: sealed.brief.revision })
       ).flatMap((page) => page.entries)
-      assert.equal(ofKind(sealedEntries, 'lot_edit').length, 0)
+      assert.strictEqual(ofKind(sealedEntries, 'lot_edit').length, 0)
     })
   })
 
@@ -1584,7 +1591,7 @@ describe('stage-briefs', () => {
     const batch = await formedBatch(t, { stageInputs: true })
     const { fixture, deps, batchId, leadAttempt } = batch
     const { lot: led, row } = await successorOf(batch, 'led 0603 red', 'research')
-    assert.equal(
+    assert.strictEqual(
       await runSessionTurn(deps, row.attempt_id, new AbortController().signal),
       'waiting_input',
     )
@@ -1593,11 +1600,11 @@ describe('stage-briefs', () => {
       const [question] = ofKind((await currentBrief(fixture, batchId, lead)).entries, 'question')
       return question.state
     }
-    assert.equal(await stateOf(), 'open')
+    assert.strictEqual(await stateOf(), 'open')
     // Research is started again: the question's attempt is no longer the job's, as the
     // Processing read also shows.
     await requeueResearch(fixture, batchId, led.id)
-    assert.equal(await stateOf(), 'superseded')
+    assert.strictEqual(await stateOf(), 'superseded')
     const processing = (await fixture.http(`/batches/${batchId}/processing`)).value as {
       jobs: { questions: { state: string }[] }[]
     }
@@ -1626,10 +1633,10 @@ describe('stage-briefs', () => {
         (await allBatchPages(lead)).flatMap((page) => page.entries),
         'lot',
       ).filter((entry) => entry.lot_id === led.id)
-      assert.equal(lot.reexamine_reasons.length, 100)
-      assert.equal(lot.reexamine_reasons_omitted, 1000)
+      assert.strictEqual(lot.reexamine_reasons.length, 100)
+      assert.strictEqual(lot.reexamine_reasons_omitted, 1000)
       const sealedPage = await call(lead, 'read_batch', { revision: sealed.brief.revision })
-      assert.equal(sealedPage.ok, true, JSON.stringify(sealedPage))
+      assert.strictEqual(sealedPage.ok, true, JSON.stringify(sealedPage))
     })
   })
 
@@ -1654,7 +1661,7 @@ describe('stage-briefs', () => {
           },
         ],
       })
-      assert.equal(asked.ok, true, JSON.stringify(asked))
+      assert.strictEqual(asked.ok, true, JSON.stringify(asked))
     })
     await fixture.db.pool.query("UPDATE processing_attempt SET state='failed' WHERE id=$1", [
       row.attempt_id,
@@ -1685,8 +1692,8 @@ describe('stage-briefs', () => {
       replaced.brief.pages.flatMap((page) => page.entries ?? []),
       'question',
     )
-    assert.equal(question.title, 'Who made it?')
-    assert.equal(question.state, 'superseded')
+    assert.strictEqual(question.title, 'Who made it?')
+    assert.strictEqual(question.state, 'superseded')
     const processing = (await fixture.http(`/batches/${batchId}/processing`)).value as {
       jobs: { id: string; questions: { state: string }[] }[]
     }
@@ -1717,7 +1724,7 @@ describe('stage-briefs', () => {
     }
     await withClients(async (open) => {
       const session = await open(batch.deps.toolUrl, await running(fixture, row.attempt_id))
-      assert.equal(
+      assert.strictEqual(
         (await call(session, 'read_lot', { lot_id: led.id })).error,
         'brief_revision_unavailable',
       )
@@ -1730,12 +1737,15 @@ describe('stage-briefs', () => {
         )
       }
       const recovered = await call(session, 'read_lot', { lot_id: led.id })
-      assert.equal(recovered.ok, true, JSON.stringify(recovered))
-      assert.equal(ofKind(recovered.brief!.entries, 'instruction').length, 0)
+      assert.strictEqual(recovered.ok, true, JSON.stringify(recovered))
+      assert.strictEqual(ofKind(recovered.brief!.entries, 'instruction').length, 0)
     })
     // A new input seals again too.
     const attemptId = await requeueResearch(fixture, batchId, led.id)
-    assert.equal(stageInput((await sealedInput(fixture, attemptId)).manifest).stage, 'research')
+    assert.strictEqual(
+      stageInput((await sealedInput(fixture, attemptId)).manifest).stage,
+      'research',
+    )
   })
 
   /** A group holding the batch's photo, with a saved instruction, and a batch-wide instruction. */
@@ -1809,7 +1819,7 @@ describe('stage-briefs', () => {
     const pending = await transaction(fixture.runner.pool, (client) =>
       pendingSessionInbox(client, row.job_id),
     )
-    assert.equal(pending, 1)
+    assert.strictEqual(pending, 1)
     // The relay sweep doesn't give it back, and the history doesn't show it.
     await deliverMissingInstructions(fixture.runner.pool, fixture.config)
     assert.deepEqual(await pendingInstructions(fixture, row.job_id), ['Count every reel'])
@@ -1923,7 +1933,7 @@ describe('stage-briefs', () => {
       'Keep the shelf together',
     ])
     const withdrawn = await fixture.db.pool.query('SELECT 1 FROM agent_session_inbox_withdrawal')
-    assert.equal(withdrawn.rowCount, 0)
+    assert.strictEqual(withdrawn.rowCount, 0)
   })
 
   test('a /7 session keeps an instruction it read before the ungroup, and isn’t woken by a withdrawn one', async (t) => {
@@ -1937,7 +1947,7 @@ describe('stage-briefs', () => {
       [batchId, fixture.identity.actor],
     )
     await deliverInstructions(fixture.api.pool, fixture.config, batchId)
-    assert.equal(
+    assert.strictEqual(
       await runSessionTurn(deps, row.attempt_id, new AbortController().signal),
       'waiting_input',
     )
@@ -1968,7 +1978,7 @@ describe('stage-briefs', () => {
     const resumed = await transaction(fixture.runner.pool, (client) =>
       queueSessionResume(client, row.job_id),
     )
-    assert.equal(resumed, undefined)
+    assert.strictEqual(resumed, undefined)
     // The instruction it read stays in its history; the withdrawn one isn't there.
     assert.deepEqual(await historyInstructions(fixture, batchId, row.job_id), ['Count every reel'])
 
@@ -2014,7 +2024,7 @@ describe('stage-briefs', () => {
         await new Promise((resolve) => setTimeout(resolve, 50))
       }
       await holder.query('COMMIT')
-      assert.equal(await waking, undefined)
+      assert.strictEqual(await waking, undefined)
     } finally {
       await holder.query('ROLLBACK').catch(() => undefined)
       holder.release()
@@ -2025,7 +2035,7 @@ describe('stage-briefs', () => {
     const queued = await transaction(fixture.runner.pool, (client) =>
       queueSessionResume(client, row.job_id),
     )
-    assert.equal(queued, row.attempt_id)
+    assert.strictEqual(queued, row.attempt_id)
     const turns = async () =>
       (
         await fixture.db.pool.query<{ turn_count: string; session_state: string }>(
@@ -2035,7 +2045,7 @@ describe('stage-briefs', () => {
       ).rows[0]
     const before = await turns()
     await media({ kind: 'ungroup', group_id: drawer })
-    assert.equal(
+    assert.strictEqual(
       await runSessionTurn(deps, row.attempt_id, new AbortController().signal),
       'waiting_input',
     )
@@ -2050,12 +2060,12 @@ describe('stage-briefs', () => {
       [row.attempt_id],
     )
     const crate = await groupInstruction('Crate', 'Mind the crate')
-    assert.equal(
+    assert.strictEqual(
       await transaction(fixture.runner.pool, (client) => queueSessionResume(client, row.job_id)),
       row.attempt_id,
     )
     await media({ kind: 'ungroup', group_id: crate })
-    assert.equal(
+    assert.strictEqual(
       await runSessionTurn(deps, row.attempt_id, new AbortController().signal),
       'interrupted',
     )
@@ -2064,7 +2074,7 @@ describe('stage-briefs', () => {
       'SELECT state FROM processing_attempt WHERE id=$1',
       [row.attempt_id],
     )
-    assert.equal(attempt.rows[0].state, 'interrupted')
+    assert.strictEqual(attempt.rows[0].state, 'interrupted')
   })
 
   test('a turn’s settlement waits for an ungroup holding the batch and doesn’t requeue for its withdrawal', async (t) => {
@@ -2135,12 +2145,12 @@ describe('stage-briefs', () => {
         await new Promise((resolve) => setTimeout(resolve, 50))
       }
       await holder.query('COMMIT')
-      assert.notEqual(await turn, 'queued')
+      assert.notStrictEqual(await turn, 'queued')
       const state = await fixture.db.pool.query<{ session_state: string }>(
         'SELECT session_state FROM agent_session WHERE attempt_id=$1',
         [row.attempt_id],
       )
-      assert.notEqual(state.rows[0].session_state, 'queued')
+      assert.notStrictEqual(state.rows[0].session_state, 'queued')
     } finally {
       await holder.query('ROLLBACK').catch(() => undefined)
       holder.release()
@@ -2212,7 +2222,7 @@ describe('stage-briefs', () => {
         subject_ids: [capture.packetA.id],
         stages: ['research'],
       })
-      assert.equal(started.status, 202, JSON.stringify(started.value))
+      assert.strictEqual(started.status, 202, JSON.stringify(started.value))
       return started.value as { job_ids: string[]; attempt_ids: string[] }
     }
     // A `/6` Research job, given a group instruction it hasn't read; then the group is ungrouped.
@@ -2237,12 +2247,12 @@ describe('stage-briefs', () => {
       expected_question_revision: asked.revision,
       steps: [{ step_id: 'decision', value: { kind: 'choice', option_id: 'new_part' } }],
     })
-    assert.equal(decided.status, 200, JSON.stringify(decided.value))
+    assert.strictEqual(decided.status, 200, JSON.stringify(decided.value))
     const second = await fixture.db.pool.query<{ attempt_id: string }>(
       'SELECT current_attempt_id AS attempt_id FROM processing_job WHERE id=$1',
       [jobId],
     )
-    assert.equal(
+    assert.strictEqual(
       (await sealedInput(fixture, second.rows[0].attempt_id)).manifest.schema_version,
       'bench-intake-input/7',
     )
@@ -2280,7 +2290,7 @@ describe('stage-briefs', () => {
     await withClients(async (open) => {
       const session = await open(deps.toolUrl, await running(fixture, row.attempt_id))
       const read = await call(session, 'read_lot', { lot_id: lot.id })
-      assert.equal(read.ok, true, JSON.stringify(read))
+      assert.strictEqual(read.ok, true, JSON.stringify(read))
       kept = read.brief!.sha256
     })
 
@@ -2321,8 +2331,8 @@ describe('stage-briefs', () => {
           page: 1,
         }),
       })
-      assert.equal(again.ok, true, JSON.stringify(again))
-      assert.equal(again.brief!.sha256, kept)
+      assert.strictEqual(again.ok, true, JSON.stringify(again))
+      assert.strictEqual(again.brief!.sha256, kept)
       assert.deepEqual(mentions(again.brief!.entries), [])
     })
   })
@@ -2371,15 +2381,15 @@ describe('stage-briefs', () => {
     )
     const servedLot = ofKind(served, 'lot')[0]
     assert.ok(servedLot, 'the lot is still served')
-    assert.equal(servedLot.observation_ids.includes(gone.observation.id), false)
+    assert.strictEqual(servedLot.observation_ids.includes(gone.observation.id), false)
     assert.ok(servedLot.observation_ids.includes(other.observation.id))
     const observations = ofKind(served, 'observation')
     assert.deepEqual(
       observations.map((entry) => entry.observation.id),
       [other.observation.id],
     )
-    assert.equal(observations[0].observation.same_item_as, undefined)
-    assert.equal(ofKind(served, 'evidence').length, 0)
-    assert.equal(JSON.stringify(served).includes(gone.observation.id), false)
+    assert.strictEqual(observations[0].observation.same_item_as, undefined)
+    assert.strictEqual(ofKind(served, 'evidence').length, 0)
+    assert.strictEqual(JSON.stringify(served).includes(gone.observation.id), false)
   })
 })

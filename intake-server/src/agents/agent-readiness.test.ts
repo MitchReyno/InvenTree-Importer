@@ -1,5 +1,4 @@
-import { describe, test } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, describe, test } from 'vitest'
 import { unsavedAgentSettings } from './settings.service.ts'
 import { projectReadiness, type CredentialFailure } from './agent-readiness.service.ts'
 

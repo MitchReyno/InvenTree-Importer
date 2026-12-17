@@ -167,6 +167,10 @@ def path_checks(path: str) -> set[str]:
                 "tooling/tests/test-budgets",
                 # The coverage runner serves both apps' coverage jobs.
                 "tooling/test-coverage/",
+                # The source inventory and the test levels, which every coverage config and
+                # the coverage runner read.
+                "tooling/test-obligations/",
+                "tooling/tests/test-obligations",
             )
         )
     ):

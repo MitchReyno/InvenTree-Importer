@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { describe, test } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, describe, test } from 'vitest'
 import { loggedErrorLine } from '#test/support/logs.ts'
 import { parseRunnerConfig } from './runner-config.ts'
 
@@ -21,7 +20,7 @@ describe('runner-config', () => {
     const line = loggedErrorLine(
       new Error(`runner refused ${RUNNER_PASSWORD} with ${RUNNER_CREDENTIAL}`),
     )
-    assert.equal(line.includes(RUNNER_PASSWORD), false, line)
-    assert.equal(line.includes(RUNNER_CREDENTIAL), false, line)
+    assert.strictEqual(line.includes(RUNNER_PASSWORD), false, line)
+    assert.strictEqual(line.includes(RUNNER_CREDENTIAL), false, line)
   })
 })

@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import type { ProcessingSnapshotDto } from '@invimport/contracts'
 import { canonical, strictJson } from '@invimport/contracts/json'
@@ -35,9 +34,9 @@ describe('drizzle-domain', () => {
           },
           randomUUID(),
         )
-        assert.equal(response.status, 202)
+        assert.strictEqual(response.status, 202)
         const snapshot = await fixture.http(`/batches/${capture.batch.id}/processing`)
-        assert.equal(snapshot.status, 200)
+        assert.strictEqual(snapshot.status, 200)
         return (snapshot.value as ProcessingSnapshotDto).jobs[0]
       }
       const first = await start()
@@ -46,9 +45,9 @@ describe('drizzle-domain', () => {
         EXACT_REVISION,
       ])
       const second = await start()
-      assert.equal(second.id, first.id)
-      assert.equal(second.revision, NEXT_REVISION)
-      assert.notEqual(second.attempt_id, first.attempt_id)
+      assert.strictEqual(second.id, first.id)
+      assert.strictEqual(second.revision, NEXT_REVISION)
+      assert.notStrictEqual(second.attempt_id, first.attempt_id)
       const commands = await fixture.db.pool.query(
         `SELECT c.workflow_id,c.payload_bytes FROM command c
        JOIN processing_attempt a ON a.command_id=c.id WHERE a.id=$1`,
@@ -69,12 +68,12 @@ describe('drizzle-domain', () => {
       const stillHeld = await transaction(fixture.api.pool, (client) =>
         lockLane(client, fixture.config.actorId),
       )
-      assert.equal(stillHeld.attempt_id, second.attempt_id)
+      assert.strictEqual(stillHeld.attempt_id, second.attempt_id)
       const observed = await fixture.db.pool.query(
         'SELECT attempt_id FROM processing_lane WHERE actor_id=$1',
         [fixture.config.actorId],
       )
-      assert.equal(observed.rows[0].attempt_id, second.attempt_id)
+      assert.strictEqual(observed.rows[0].attempt_id, second.attempt_id)
       await transaction(fixture.runner.pool, (client) =>
         releaseProcessingLane(client, second.attempt_id!),
       )
@@ -82,7 +81,7 @@ describe('drizzle-domain', () => {
         'SELECT attempt_id FROM processing_lane WHERE actor_id=$1',
         [fixture.config.actorId],
       )
-      assert.equal(released.rows[0].attempt_id, null)
+      assert.strictEqual(released.rows[0].attempt_id, null)
     } finally {
       await fixture.dispose()
     }
@@ -98,18 +97,16 @@ describe('drizzle-domain', () => {
         originalSourceKey: capture.batch.source_id,
       }
       await transaction(fixture.db.pool, (client) => retainOriginalSource(client, source))
-      await assert.rejects(
-        () =>
-          transaction(fixture.db.pool, (client) =>
-            retainOriginalSource(client, { ...source, originalSourceKey: randomUUID() }),
-          ),
-        /original_source_binding_conflict/,
-      )
+      await expect(() =>
+        transaction(fixture.db.pool, (client) =>
+          retainOriginalSource(client, { ...source, originalSourceKey: randomUUID() }),
+        ),
+      ).rejects.toThrow(/original_source_binding_conflict/)
       const retained = await fixture.db.pool.query(
         'SELECT original_key FROM executor_source WHERE target_id=$1 AND source_id=$2',
         [source.targetId, source.sourceId],
       )
-      assert.equal(retained.rows[0].original_key, source.originalSourceKey)
+      assert.strictEqual(retained.rows[0].original_key, source.originalSourceKey)
       await fixture.db.pool.query('UPDATE capture_batch SET revision=$2 WHERE id=$1', [
         capture.batch.id,
         EXACT_REVISION,
@@ -119,19 +116,19 @@ describe('drizzle-domain', () => {
         change: { kind: 'batch', archived: true },
       }
       const archived = await fixture.http(`/batches/${capture.batch.id}/edits`, archive)
-      assert.equal(archived.status, 200)
-      assert.equal(archived.value.revision, NEXT_REVISION)
-      assert.equal(archived.value.archived, true)
-      assert.equal(archived.value.title, capture.batch.title)
+      assert.strictEqual(archived.status, 200)
+      assert.strictEqual(archived.value.revision, NEXT_REVISION)
+      assert.strictEqual(archived.value.archived, true)
+      assert.strictEqual(archived.value.title, capture.batch.title)
       const reopen = {
         expected_revision: NEXT_REVISION,
         change: { kind: 'batch', archived: false },
       }
       const reopened = await fixture.http(`/batches/${capture.batch.id}/edits`, reopen)
-      assert.equal(reopened.status, 200)
-      assert.equal(reopened.value.revision, REOPENED_REVISION)
-      assert.equal(reopened.value.archived, false)
-      assert.equal(reopened.value.title, capture.batch.title)
+      assert.strictEqual(reopened.status, 200)
+      assert.strictEqual(reopened.value.revision, REOPENED_REVISION)
+      assert.strictEqual(reopened.value.archived, false)
+      assert.strictEqual(reopened.value.title, capture.batch.title)
       assert.deepEqual(reopened.value.lots, capture.batch.lots)
       assert.deepEqual(reopened.value.parts, capture.batch.parts)
       const history = await fixture.db.pool.query(
@@ -144,7 +141,10 @@ describe('drizzle-domain', () => {
       )
       for (const [index, row] of history.rows.entries()) {
         verifyBytes(row.command_bytes, row.command_digest)
-        assert.equal(row.command_bytes.toString('utf8'), canonical(index === 0 ? archive : reopen))
+        assert.strictEqual(
+          row.command_bytes.toString('utf8'),
+          canonical(index === 0 ? archive : reopen),
+        )
       }
     } finally {
       await fixture.dispose()

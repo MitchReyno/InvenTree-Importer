@@ -1,5 +1,4 @@
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import { readdir, readFile } from 'node:fs/promises'
 import ts from 'typescript'
 
@@ -72,7 +71,7 @@ describe('capture-boundaries', () => {
       'const review = await import(path)',
     ]
     for (const form of forms) {
-      assert.equal(forbiddenModules('fixture.ts', `${form}\n`).length, 1, form)
+      assert.strictEqual(forbiddenModules('fixture.ts', `${form}\n`).length, 1, form)
     }
     const aliased = [
       "import { createRequire } from 'node:module'",

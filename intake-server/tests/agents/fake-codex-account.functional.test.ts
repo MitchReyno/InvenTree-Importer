@@ -1,7 +1,6 @@
 // The fake CLI's ChatGPT sign-in, which the VM smoke's Codex turn relies on: signed in only when
 // `CODEX_HOME/auth.json` holds ChatGPT tokens, as the real CLI requires.
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
@@ -46,10 +45,10 @@ describe('fake-codex-account', () => {
       id_token: jwt('{"sub":"fixture"}'),
       account_id: 'x',
     }
-    assert.equal(await accountOf(undefined), null, 'no auth file')
-    assert.equal(await accountOf('{"canary":"x"}'), null, 'no tokens')
-    assert.equal(await accountOf('not json'), null, 'malformed')
-    assert.equal(
+    assert.strictEqual(await accountOf(undefined), null, 'no auth file')
+    assert.strictEqual(await accountOf('{"canary":"x"}'), null, 'no tokens')
+    assert.strictEqual(await accountOf('not json'), null, 'malformed')
+    assert.strictEqual(
       await accountOf(JSON.stringify({ tokens: { ...tokens, refresh_token: undefined } })),
       null,
       'no refresh token',
@@ -61,7 +60,7 @@ describe('fake-codex-account', () => {
       ['a JWT whose payload is not JSON', jwt('not json')],
       ['a JWT whose payload is not an object', jwt('[1]')],
     ] as const) {
-      assert.equal(
+      assert.strictEqual(
         await accountOf(JSON.stringify({ tokens: { ...tokens, id_token: idToken } })),
         null,
         name,

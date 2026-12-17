@@ -1,5 +1,4 @@
-import { test } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test } from 'vitest'
 import { canonical, strictJson } from './json.ts'
 import { schemas, validate, validationIssues } from './index.ts'
 
@@ -17,7 +16,7 @@ test('strict JSON rejects duplicate escaped keys, unsafe numbers, nonfinite, tra
     '//comment\n{}',
     '{"x":1,}',
   ])
-    assert.throws(() => strictJson(input), input)
+    assert.throws(() => strictJson(input), undefined, undefined, input)
   assert.deepEqual(strictJson('{"value":"9007199254740993"}'), { value: '9007199254740993' })
 })
 test('scalars preserve exactness and missing, inherited, cleared selections', () => {
@@ -50,14 +49,14 @@ test('scalars preserve exactness and missing, inherited, cleared selections', ()
   validate('BatchCreate', { title: 'manual', note: '9999999999999999999' })
 })
 test('canonical encoding sorts keys, preserves human text and arrays; rejects number coercion', () => {
-  assert.equal(canonical({ z: 'é', a: ['2', '1'] }), '{"a":["2","1"],"z":"é"}')
+  assert.strictEqual(canonical({ z: 'é', a: ['2', '1'] }), '{"a":["2","1"],"z":"é"}')
   assert.throws(() => canonical({ quantity: 1 }))
-  assert.notEqual(canonical({ note: 'é' }), canonical({ note: 'é' }))
+  assert.notStrictEqual(canonical({ note: 'é' }), canonical({ note: 'é' }))
 })
 
 test('every contract schema compiles under the strict validator', () => {
   // Validators compile on first use; this compiles each one, as importing the contracts once did.
   for (const name of Object.keys(schemas) as (keyof typeof schemas)[]) {
-    assert.doesNotThrow(() => validationIssues(name, null), name)
+    assert.doesNotThrow(() => validationIssues(name, null), undefined, undefined, name)
   }
 })

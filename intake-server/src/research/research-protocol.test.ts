@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import { createHash, randomUUID } from 'node:crypto'
 import { PassThrough } from 'node:stream'
 import type { ProcessingEnvelopeDto, ProcessingProposalV3Dto } from '@invimport/contracts'
@@ -148,15 +147,15 @@ describe('research-protocol', () => {
     })
     await runner.run(input, async (message) => {
       if (message.kind === 'terminal') {
-        assert.equal(fake.isClosed(), true)
-        assert.equal(brokerClosed, true)
+        assert.strictEqual(fake.isClosed(), true)
+        assert.strictEqual(brokerClosed, true)
       }
       messages.push(message)
     })
-    assert.equal(brokerCalls.length, 2)
-    assert.equal(brokerCalls[0].requestId, brokerCalls[1].requestId)
+    assert.strictEqual(brokerCalls.length, 2)
+    assert.strictEqual(brokerCalls[0].requestId, brokerCalls[1].requestId)
     assert.match(brokerCalls[0].requestId, /^[a-f0-9-]{36}$/)
-    assert.notEqual(brokerCalls[0].requestId, 'opaque-call/part')
+    assert.notStrictEqual(brokerCalls[0].requestId, 'opaque-call/part')
     assert.deepEqual(
       messages.map((message) => [message.kind, message.sequence]),
       [
@@ -172,8 +171,8 @@ describe('research-protocol', () => {
           message.handler_version === 'processing/3',
       ),
     )
-    assert.equal(fake.sent.filter((frame) => frame.id === 7 || frame.id === 8).length, 2)
-    assert.equal(
+    assert.strictEqual(fake.sent.filter((frame) => frame.id === 7 || frame.id === 8).length, 2)
+    assert.strictEqual(
       fake.sent.some((frame) => frame.method === 'thread/resume'),
       false,
     )
@@ -201,7 +200,7 @@ describe('research-protocol', () => {
       }),
     })
     await runner.run(input, async (message) => {
-      assert.equal(fake.isClosed(), true)
+      assert.strictEqual(fake.isClosed(), true)
       messages.push(message)
     })
     assert.deepEqual(
@@ -238,12 +237,11 @@ describe('research-protocol', () => {
         close() {},
       }),
     })
-    await assert.rejects(
-      () => runner.run(input, async () => assert.fail('no application result')),
-      /research_protocol_invalid/,
-    )
-    assert.equal(calls, 1)
-    assert.equal(fake.isClosed(), true)
+    await expect(() =>
+      runner.run(input, async () => assert.fail('no application result')),
+    ).rejects.toThrow(/research_protocol_invalid/)
+    assert.strictEqual(calls, 1)
+    assert.strictEqual(fake.isClosed(), true)
   })
 
   test('foreign identities, unknown tools and native permission requests fail closed without app questions', async () => {
@@ -277,11 +275,10 @@ describe('research-protocol', () => {
           close() {},
         }),
       })
-      await assert.rejects(
-        () => runner.run(input, async () => assert.fail('no application question')),
-        /research_(protocol_invalid|tool_refused)/,
-      )
-      assert.equal(fake.isClosed(), true)
+      await expect(() =>
+        runner.run(input, async () => assert.fail('no application question')),
+      ).rejects.toThrow(/research_(protocol_invalid|tool_refused)/)
+      assert.strictEqual(fake.isClosed(), true)
     }
   })
 
@@ -306,10 +303,9 @@ describe('research-protocol', () => {
       createSession: async () => fake.session,
       createBroker: async () => ({ call: async () => assert.fail(), close() {} }),
     })
-    await assert.rejects(
-      () => runner.run(input, async () => assert.fail('no command-ending output')),
-      ResearchReapPendingError,
-    )
+    await expect(() =>
+      runner.run(input, async () => assert.fail('no command-ending output')),
+    ).rejects.toThrow(ResearchReapPendingError)
   })
 
   test('cancellation and stalled sends remain bounded and confirm cleanup before returning', async () => {
@@ -324,8 +320,10 @@ describe('research-protocol', () => {
         createSession: async () => fake.session,
         createBroker: async () => ({ call: async () => assert.fail(), close() {} }),
       })
-      await assert.rejects(() => runner.run(input, async () => assert.fail()), /research_cancelled/)
-      assert.equal(fake.isClosed(), true)
+      await expect(() => runner.run(input, async () => assert.fail())).rejects.toThrow(
+        /research_cancelled/,
+      )
+      assert.strictEqual(fake.isClosed(), true)
     }
   })
 
@@ -340,12 +338,11 @@ describe('research-protocol', () => {
         return fake.session
       },
     })
-    await assert.rejects(
-      () => runner.run(input, async () => assert.fail()),
+    await expect(() => runner.run(input, async () => assert.fail())).rejects.toThrow(
       ResearchReapPendingError,
     )
     await new Promise((resolve) => setTimeout(resolve, 40))
-    assert.equal(fake.isClosed(), true)
+    assert.strictEqual(fake.isClosed(), true)
   })
 
   test('cancellation during confirmed close suppresses a late application question', async () => {
@@ -371,11 +368,10 @@ describe('research-protocol', () => {
       createSession: async () => fake.session,
       createBroker: async () => ({ call: async () => assert.fail(), close() {} }),
     })
-    await assert.rejects(
-      () => runner.run(input, async () => assert.fail('no late question')),
-      /research_cancelled/,
-    )
-    assert.equal(fake.isClosed(), true)
+    await expect(() =>
+      runner.run(input, async () => assert.fail('no late question')),
+    ).rejects.toThrow(/research_cancelled/)
+    assert.strictEqual(fake.isClosed(), true)
   })
 
   test('wire-request reuse and private broker fields cannot cross the protocol boundary', async () => {
@@ -406,11 +402,11 @@ describe('research-protocol', () => {
           close() {},
         }),
       })
-      await assert.rejects(() =>
+      await expect(() =>
         runner.run(input, async () => assert.fail('no invalid publication')),
-      )
-      assert.equal(JSON.stringify(fake.sent).includes('synthetic-private-canary'), false)
-      assert.equal(fake.isClosed(), true)
+      ).rejects.toThrow()
+      assert.strictEqual(JSON.stringify(fake.sent).includes('synthetic-private-canary'), false)
+      assert.strictEqual(fake.isClosed(), true)
     }
   })
 
@@ -485,7 +481,7 @@ describe('research-protocol', () => {
               },
             },
             async readEvidence(versionId) {
-              assert.equal(versionId, artifact.versionId)
+              assert.strictEqual(versionId, artifact.versionId)
               reads += 1
               return artifact.bytes
             },
@@ -504,24 +500,24 @@ describe('research-protocol', () => {
             published.push(message)
           })
           if (revoke) {
-            await assert.rejects(run, /research_attempt_unavailable/)
-            assert.equal(
+            await expect(run).rejects.toThrow(/research_attempt_unavailable/)
+            assert.strictEqual(
               fake.sent.some((frame) => frame.id === 'repeat'),
               false,
             )
-            assert.equal(published.length, 0)
+            assert.strictEqual(published.length, 0)
           } else {
             await run
             const replies = fake.sent.filter(
               (frame) => frame.id === 'first' || frame.id === 'repeat',
             )
-            assert.equal(replies.length, 2)
+            assert.strictEqual(replies.length, 2)
             assert.deepEqual(replies[0].result, replies[1].result)
           }
           assert.ok(checks > checksBeforeReplay, 'replay must recheck currentness')
-          assert.equal(reads, 1)
-          assert.equal(publications, tool === 'lookup_inventory' ? 1 : 0)
-          assert.equal(fake.isClosed(), true)
+          assert.strictEqual(reads, 1)
+          assert.strictEqual(publications, tool === 'lookup_inventory' ? 1 : 0)
+          assert.strictEqual(fake.isClosed(), true)
         })
       }
     }
@@ -574,7 +570,7 @@ describe('research-protocol', () => {
             new Promise<string>((resolve) => setTimeout(() => resolve('still pending'), 150)),
           ])
           assert.match(String(result), /research_cancelled/)
-          assert.equal(fake.isClosed(), true, 'cleanup precedes callback release')
+          assert.strictEqual(fake.isClosed(), true, 'cleanup precedes callback release')
           assert.deepEqual(published, kind === 'terminal' ? ['proposal', 'terminal'] : [kind])
         } finally {
           blocked.reject(new Error('late publication failure remains observed'))

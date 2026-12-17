@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -36,21 +35,21 @@ describe('capture-static', () => {
             wildcard,
           })
           config.origin = await app.listen({ host: '127.0.0.1', port: 0 })
-          assert.equal(
+          assert.strictEqual(
             await (await fetch(config.origin + '/')).text(),
             '<h1>Owned capture fixture</h1>',
           )
-          assert.equal(
+          assert.strictEqual(
             await (await fetch(config.origin + '/capture.css')).text(),
             'body { color: blue; }',
           )
-          assert.equal((await fetch(config.origin + '/api/v1/health')).status, 200)
+          assert.strictEqual((await fetch(config.origin + '/api/v1/health')).status, 200)
           for (const path of ['/.hidden', '/%2e%2e/private.txt', '/private.txt']) {
             const response = await fetch(config.origin + path)
             assert.ok(response.status >= 400)
-            assert.doesNotMatch(await response.text(), /fixture-sentinel/)
+            assert.notMatch(await response.text(), /fixture-sentinel/)
           }
-          assert.equal(
+          assert.strictEqual(
             (await app.inject({ url: '/', headers: { host: 'untrusted.invalid' } })).statusCode,
             403,
           )

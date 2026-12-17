@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { barrier } from '#test/support/test-barrier.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { fileURLToPath } from 'node:url'
@@ -91,7 +90,7 @@ describe('media-admission', () => {
           const directFigure = await reserveLocalDecoder(image!, 'figure', local)
           assert.ok(directFigure)
           try {
-            assert.equal(await reserveLocalDecoder(image!, 'decode', local), null)
+            assert.strictEqual(await reserveLocalDecoder(image!, 'decode', local), null)
             const outcomes = await Promise.all([
               cli(socket),
               cli(socket),
@@ -101,30 +100,30 @@ describe('media-admission', () => {
           } finally {
             directFigure.release()
           }
-          assert.equal(await run(), false)
-          assert.equal(
+          assert.strictEqual(await run(), false)
+          assert.strictEqual(
             (await db.pool.query('SELECT count(*)::int AS n FROM media_decode_claim')).rows[0].n,
             1,
           )
         } finally {
           held.release()
         }
-        assert.equal(await run(), true)
-        assert.equal(
+        assert.strictEqual(await run(), true)
+        assert.strictEqual(
           (await db.pool.query('SELECT count(*)::int AS n FROM media_decode_result')).rows[0].n,
           1,
         )
         release.resolve()
-        assert.equal(await first, true)
-        assert.equal(await run(), true)
+        assert.strictEqual(await first, true)
+        assert.strictEqual(await run(), true)
         const snapshot = await repo.snapshot(batch.id)
-        assert.equal(snapshot.evidence.length, 3)
+        assert.strictEqual(snapshot.evidence.length, 3)
         assert.ok(snapshot.evidence.every((e) => e.versions[0]?.pages.length === 1))
-        assert.equal(
+        assert.strictEqual(
           new Set(snapshot.evidence.map((e) => e.versions[0].pages[0].preview_id)).size,
           3,
         )
-        assert.equal(dispatched, 3)
+        assert.strictEqual(dispatched, 3)
       } finally {
         release.resolve()
         await Promise.allSettled(pending)

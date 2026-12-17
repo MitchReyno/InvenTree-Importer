@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -67,7 +66,10 @@ describe('examine-lead', () => {
         [batchId],
       )
       const attemptId = lead.rows[0].current_attempt_id
-      assert.equal(await runSessionTurn(deps, attemptId, new AbortController().signal), 'finished')
+      assert.strictEqual(
+        await runSessionTurn(deps, attemptId, new AbortController().signal),
+        'finished',
+      )
 
       let snapshot = await read()
       const formed = snapshot.lots.filter((lot) => lot.origin === 'agent')
@@ -76,13 +78,13 @@ describe('examine-lead', () => {
         '1n4148 diodes',
         'led 0603 red',
       ])
-      assert.equal(snapshot.evidence_observations?.length, 4)
+      assert.strictEqual(snapshot.evidence_observations?.length, 4)
       const onTray = snapshot.evidence_observations!.filter(
         (o) => o.evidence_version_id === tray.version,
       )
-      assert.equal(onTray.length, 3)
+      assert.strictEqual(onTray.length, 3)
       const led = formed.find((lot) => lot.label === 'led 0603 red')!
-      assert.equal(led.evidence_observation_ids?.length, 2)
+      assert.strictEqual(led.evidence_observation_ids?.length, 2)
       // The same reel in two photos is one count of 500, not 1000.
       assert.deepEqual(
         [led.estimated_quantity, led.quantity_basis],
@@ -110,18 +112,21 @@ describe('examine-lead', () => {
       await transaction(fixture.runner.pool, (client) =>
         queueSessionResume(client, lead.rows[0].id),
       )
-      assert.equal(await runSessionTurn(deps, attemptId, new AbortController().signal), 'finished')
+      assert.strictEqual(
+        await runSessionTurn(deps, attemptId, new AbortController().signal),
+        'finished',
+      )
       snapshot = await read()
-      assert.equal(snapshot.lots.filter((lot) => lot.origin === 'agent').length, 3)
+      assert.strictEqual(snapshot.lots.filter((lot) => lot.origin === 'agent').length, 3)
       const grown = snapshot.lots.find((lot) => lot.id === led.id)!
-      assert.equal(grown.evidence_observation_ids?.length, 3)
+      assert.strictEqual(grown.evidence_observation_ids?.length, 3)
       for (const lot of formed.filter((item) => item.id !== led.id)) {
         assert.deepEqual(
           snapshot.lots.find((item) => item.id === lot.id)!.evidence_observation_ids,
           lot.evidence_observation_ids,
         )
       }
-      assert.equal(
+      assert.strictEqual(
         snapshot.evidence_observations!.filter((o) => o.evidence_version_id === reel.version)
           .length,
         1,

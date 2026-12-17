@@ -1,5 +1,4 @@
-import { test } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test } from 'vitest'
 import { schemas, validate, validationIssues } from './index.ts'
 
 // Its own file: the registry gains the contract before this process validates anything.

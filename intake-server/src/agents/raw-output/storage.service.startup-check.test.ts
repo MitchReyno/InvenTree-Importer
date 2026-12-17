@@ -1,7 +1,6 @@
 import { manualClock, useClock, useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
+import { assert, test, describe } from 'vitest'
 import { deferred, testCleanup } from '@invimport/test-kit'
-import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import type { PoolClient } from 'pg'
 import { RAW_OUTPUT_STORE_DEADLINE_MS, rawOutputConnectionAvailable } from './storage.service.ts'
@@ -69,9 +68,9 @@ describe('raw-output-startup-check', () => {
     // The cancelled statement stops, then the rollback completes.
     queries[0]!.fail(new Error('canceling statement due to user request'))
     await waitForQuery(1)
-    assert.equal(queries[1]?.text, 'ROLLBACK')
+    assert.strictEqual(queries[1]?.text, 'ROLLBACK')
     queries[1]!.answer({ rows: [] })
-    assert.equal(await checking, false)
+    assert.strictEqual(await checking, false)
     // Released healthy: its slot never moved.
     assert.deepEqual(released, [undefined])
     assert.deepEqual(manual.pendingTimers(), [])
@@ -93,9 +92,9 @@ describe('raw-output-startup-check', () => {
     queries[0]!.fail(new Error('connection reset'))
     await waitForRelease(1)
     assert.deepEqual(released, [true])
-    assert.equal(done, false)
+    assert.strictEqual(done, false)
     client.emit('end')
-    assert.equal(await checking, false)
+    assert.strictEqual(await checking, false)
     assert.deepEqual(manual.pendingTimers(), [])
   })
 
@@ -122,7 +121,7 @@ describe('raw-output-startup-check', () => {
       release: () => undefined,
     })
     const pool = { connect: async () => client as unknown as PoolClient, options: {} }
-    assert.equal(await rawOutputConnectionAvailable(pool), false)
+    assert.strictEqual(await rawOutputConnectionAvailable(pool), false)
     assert.deepEqual(manual.pendingTimers(), [])
   })
 })

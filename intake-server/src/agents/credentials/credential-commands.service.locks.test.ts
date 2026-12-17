@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { fakePool } from '@invimport/test-kit/fake-pool'
 import { commandLocks } from './credential-commands.service.ts'
@@ -44,9 +43,9 @@ describe('credential-command-locks', () => {
       return [before, held()]
     })
     assert.deepEqual(seen, [true, false])
-    assert.equal(releasesOf(0), 1)
+    assert.strictEqual(releasesOf(0), 1)
     await locks.hold(scope(), async (held) => assert.ok(held()))
-    assert.equal(sessions.length, 2)
+    assert.strictEqual(sessions.length, 2)
     await locks.close()
     assert.deepEqual([releasesOf(0), releasesOf(1)], [1, 1])
   })
@@ -54,13 +53,13 @@ describe('credential-command-locks', () => {
   test('a failed unlock drops its session once, and the next command opens another', async () => {
     const { pool, sessions, releasesOf } = lockPool(true)
     const locks = commandLocks(pool)
-    assert.equal(await locks.hold(scope(), async () => 'done'), 'done')
+    assert.strictEqual(await locks.hold(scope(), async () => 'done'), 'done')
     // The connection also reports its failure after the unlock was refused.
     sessions[0].emit('error', new Error('terminated'))
-    assert.equal(releasesOf(0), 1)
+    assert.strictEqual(releasesOf(0), 1)
     await locks.hold(scope(), async () => {})
-    assert.equal(sessions.length, 2)
+    assert.strictEqual(sessions.length, 2)
     await locks.close()
-    assert.equal(releasesOf(0), 1)
+    assert.strictEqual(releasesOf(0), 1)
   })
 })

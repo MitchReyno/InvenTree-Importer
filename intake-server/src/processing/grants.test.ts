@@ -1,5 +1,4 @@
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import type { Pool } from 'pg'
 import { grantProcessing } from '#/processing/grants.ts'
 
@@ -28,7 +27,7 @@ describe('grants', () => {
     // The refused settings come last, after every grant.
     assert.match(statements.at(-1)!, /log_parameter_max_length/)
     assert.ok(statements.slice(0, -1).some((sql) => sql.includes('agent_session_raw_output')))
-    assert.equal((outcome.parameterLoggingUnset as { code?: string }).code, '42501')
+    assert.strictEqual((outcome.parameterLoggingUnset as { code?: string }).code, '42501')
   })
 
   test('any other provisioning failure of the log limits is not hidden', async () => {
@@ -40,7 +39,7 @@ describe('grants', () => {
         return { rows: [], rowCount: 0 }
       },
     } as unknown as Pool
-    await assert.rejects(grantProcessing(pool, 'intake_delegated', 'runner'), {
+    await expect(grantProcessing(pool, 'intake_delegated', 'runner')).rejects.toMatchObject({
       message: 'connection lost',
     })
   })

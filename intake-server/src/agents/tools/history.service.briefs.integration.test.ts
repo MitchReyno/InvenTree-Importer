@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { receiptAttempts } from '#test/support/stage-sessions.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import type {
   BriefEntryDto,
@@ -28,7 +27,7 @@ describe('session-history-brief', () => {
   async function history(fixture: Fixture, batchId: string, jobId: string, before?: string) {
     const query = before === undefined ? '' : `?before=${before}`
     const response = await fixture.http(`/batches/${batchId}/processing/${jobId}/history${query}`)
-    assert.equal(response.status, 200, JSON.stringify(response.value))
+    assert.strictEqual(response.status, 200, JSON.stringify(response.value))
     return response.value as SessionHistoryDto
   }
 
@@ -37,7 +36,7 @@ describe('session-history-brief', () => {
     const response = await fixture.http(
       `/batches/${batchId}/processing/${jobId}/attempts/${attemptId}/brief`,
     )
-    assert.equal(response.status, 200, JSON.stringify(response.value))
+    assert.strictEqual(response.status, 200, JSON.stringify(response.value))
     return response.value as SessionHistoryBriefDto
   }
 
@@ -49,7 +48,7 @@ describe('session-history-brief', () => {
       [attemptId],
     )
     const manifest = decodeSessionInput(rows.rows[0].manifest_bytes, rows.rows[0].manifest_digest)
-    assert.equal(manifest.schema_version, 'bench-intake-input/7')
+    assert.strictEqual(manifest.schema_version, 'bench-intake-input/7')
     const { brief } = manifest as ProcessingInputV7Dto
     return {
       brief,
@@ -79,7 +78,7 @@ describe('session-history-brief', () => {
   /** Research asks its quantity question; the operator answers it. */
   async function answerResearchQuestion(batch: Batch, attemptId: string, jobId: string) {
     const { fixture, deps, batchId } = batch
-    assert.equal(
+    assert.strictEqual(
       await runSessionTurn(deps, attemptId, new AbortController().signal),
       'waiting_input',
     )
@@ -106,7 +105,7 @@ describe('session-history-brief', () => {
         ],
       },
     )
-    assert.equal(answer.status, 200, JSON.stringify(answer.value))
+    assert.strictEqual(answer.status, 200, JSON.stringify(answer.value))
   }
 
   /** The operator corrects the lot's first observation's reading. */
@@ -124,7 +123,7 @@ describe('session-history-brief', () => {
         readings: { markings: ['LED 0603 RED', 'R'] },
       },
     })
-    assert.equal(response.status, 200, JSON.stringify(response.value))
+    assert.strictEqual(response.status, 200, JSON.stringify(response.value))
     return observation
   }
 
@@ -168,14 +167,14 @@ describe('session-history-brief', () => {
         candidates: [],
       },
     })) as { result: { ok?: boolean } }
-    assert.equal(published.result.ok, true, JSON.stringify(published.result))
+    assert.strictEqual(published.result.ok, true, JSON.stringify(published.result))
     // Match settles the new identity's search and queues the lot's stages again.
     await settleMatch(fixture)
     const current = await fixture.db.pool.query<{ attempt_id: string }>(
       'SELECT current_attempt_id AS attempt_id FROM processing_job WHERE id=$1',
       [jobId],
     )
-    assert.notEqual(current.rows[0].attempt_id, attemptId)
+    assert.notStrictEqual(current.rows[0].attempt_id, attemptId)
     return current.rows[0].attempt_id
   }
 
@@ -202,7 +201,7 @@ describe('session-history-brief', () => {
     const fresh = await republishIdentity(batch, lot.id, row.job_id, row.attempt_id)
 
     const page = await history(fixture, batchId, row.job_id)
-    assert.equal(page.before, undefined)
+    assert.strictEqual(page.before, undefined)
     // Newest first, as the attempts are; each at its attempt's queue time.
     assert.deepEqual(
       page.briefs?.map((item) => item.attempt_id),
@@ -214,34 +213,34 @@ describe('session-history-brief', () => {
     const read: SessionHistoryBriefDto[] = []
     for (const ref of page.briefs!) {
       const header = page.session.attempts.find((attempt) => attempt.id === ref.attempt_id)!
-      assert.equal(ref.at, header.queued_at)
+      assert.strictEqual(ref.at, header.queued_at)
       const item = await readBrief(fixture, batchId, row.job_id, ref.attempt_id)
       const sealedRef = await sealedEntries(fixture, ref.attempt_id)
-      assert.equal(ref.stage, 'research')
+      assert.strictEqual(ref.stage, 'research')
       assert.deepEqual(ref.sections, sealedRef.brief.sections)
       read.push(item)
-      assert.equal(item.attempt_id, ref.attempt_id)
-      assert.equal(item.at, ref.at)
+      assert.strictEqual(item.attempt_id, ref.attempt_id)
+      assert.strictEqual(item.at, ref.at)
       const sealed = await sealedEntries(fixture, item.attempt_id)
-      assert.equal(item.brief.schema_version, 'bench-intake-brief/1')
-      assert.equal(item.brief.stage, 'research')
-      assert.equal(item.brief.lot_id, lot.id)
-      assert.equal(item.brief.revision, sealed.brief.revision)
+      assert.strictEqual(item.brief.schema_version, 'bench-intake-brief/1')
+      assert.strictEqual(item.brief.stage, 'research')
+      assert.strictEqual(item.brief.lot_id, lot.id)
+      assert.strictEqual(item.brief.revision, sealed.brief.revision)
       assert.deepEqual(item.brief.sections, sealed.brief.sections)
       assert.deepEqual(item.brief.entries, sealed.entries)
     }
 
     // The first attempt started before either; the fresh one started from both, marked human.
     const [first, second] = [read[1].brief.entries, read[0].brief.entries]
-    assert.equal(ofKind(first, 'correction').length, 0)
-    assert.equal(ofKind(first, 'answer').length, 0)
+    assert.strictEqual(ofKind(first, 'correction').length, 0)
+    assert.strictEqual(ofKind(first, 'answer').length, 0)
     const [correction] = ofKind(second, 'correction')
-    assert.equal(correction.source, 'human')
-    assert.equal(correction.observation_id, corrected.id)
+    assert.strictEqual(correction.source, 'human')
+    assert.strictEqual(correction.observation_id, corrected.id)
     assert.deepEqual(correction.before, corrected.readings)
     assert.deepEqual(correction.after, { markings: ['LED 0603 RED', 'R'] })
     const [answer] = ofKind(second, 'answer')
-    assert.equal(answer.source, 'human')
+    assert.strictEqual(answer.source, 'human')
     assert.deepEqual(
       answer.steps.map((step) => step.value),
       ['480 · counted', 'On a reel'],
@@ -250,10 +249,10 @@ describe('session-history-brief', () => {
 
     // The Examine lead's history carries its own brief, of its stage's sections.
     const lead = await history(fixture, batchId, batch.leadJob)
-    assert.equal(lead.briefs?.length, 1)
-    assert.equal(lead.briefs![0].attempt_id, batch.leadAttempt)
+    assert.strictEqual(lead.briefs?.length, 1)
+    assert.strictEqual(lead.briefs![0].attempt_id, batch.leadAttempt)
     const leadBrief = await readBrief(fixture, batchId, batch.leadJob, batch.leadAttempt)
-    assert.equal(leadBrief.brief.stage, 'examine')
+    assert.strictEqual(leadBrief.brief.stage, 'examine')
     assert.deepEqual(
       leadBrief.brief.entries,
       (await sealedEntries(fixture, batch.leadAttempt)).entries,
@@ -265,7 +264,7 @@ describe('session-history-brief', () => {
     const { fixture, batchId } = batch
     const { row } = await successorOf(batch, 'led 0603 red', 'research')
     const input = decodeSessionInput(row.input_bytes, row.input_digest)
-    assert.equal(input.schema_version, 'bench-intake-input/6')
+    assert.strictEqual(input.schema_version, 'bench-intake-input/6')
     for (const jobId of [row.job_id, batch.leadJob]) {
       const page = await history(fixture, batchId, jobId)
       assert.deepEqual(Object.keys(page).sort(), ['entries', 'session'])
@@ -274,7 +273,7 @@ describe('session-history-brief', () => {
       const none = await fixture.http(
         `/batches/${batchId}/processing/${jobId}/attempts/${attemptId}/brief`,
       )
-      assert.equal(none.status, 404)
+      assert.strictEqual(none.status, 404)
     }
   })
 
@@ -313,17 +312,17 @@ describe('session-history-brief', () => {
       pages.push(page)
       before = page.before
     } while (before)
-    assert.equal(pages.length, 3)
+    assert.strictEqual(pages.length, 3)
     assert.deepEqual(
       pages.map((page) => page.briefs?.length ?? 0),
       [0, 1, 0],
     )
     const [newest, middle, oldest] = pages
-    assert.equal(Object.hasOwn(newest, 'briefs'), false)
-    assert.equal(Object.hasOwn(oldest, 'briefs'), false)
+    assert.strictEqual(Object.hasOwn(newest, 'briefs'), false)
+    assert.strictEqual(Object.hasOwn(oldest, 'briefs'), false)
     // The middle page holds rows on both sides of the brief's place.
     const brief = middle.briefs![0]
-    assert.equal(brief.attempt_id, row.attempt_id)
+    assert.strictEqual(brief.attempt_id, row.attempt_id)
     assert.ok(middle.entries.some((entry) => entry.at > brief.at))
     assert.ok(middle.entries.some((entry) => entry.at < brief.at))
     assert.ok(newest.entries.every((entry) => entry.at > brief.at))
@@ -354,7 +353,7 @@ describe('session-history-brief', () => {
     })
 
     const page = await history(fixture, batchId, row.job_id)
-    assert.equal(page.briefs![0].attempt_id, row.attempt_id)
+    assert.strictEqual(page.briefs![0].attempt_id, row.attempt_id)
     const shown = (await readBrief(fixture, batchId, row.job_id, row.attempt_id)).brief.entries
     const text = JSON.stringify(shown)
     assert.deepEqual(
@@ -362,7 +361,7 @@ describe('session-history-brief', () => {
       [],
     )
     // What doesn't concern the removed photo is still there.
-    assert.equal(ofKind(shown, 'batch').length, 1)
+    assert.strictEqual(ofKind(shown, 'batch').length, 1)
   })
 
   test('a brief sorts before a row at its queue time, so it goes to the older page at a tie', async (t) => {
@@ -395,9 +394,9 @@ describe('session-history-brief', () => {
 
     const newest = await history(fixture, batchId, row.job_id)
     assert.ok(newest.before)
-    assert.equal(newest.entries.at(-1)!.at, queuedAt.toISOString())
+    assert.strictEqual(newest.entries.at(-1)!.at, queuedAt.toISOString())
     const older = await history(fixture, batchId, row.job_id, newest.before)
-    assert.equal(older.before, undefined)
+    assert.strictEqual(older.before, undefined)
     assert.deepEqual(
       [newest, older].map((page) => page.briefs?.map((item) => item.attempt_id) ?? []),
       [[], [row.attempt_id]],
@@ -414,7 +413,7 @@ describe('session-history-brief', () => {
         expected_revision: before.revision,
         change: { kind: 'note', subject_id: null, text: `${index}:${'é'.repeat(8000)}` },
       })
-      assert.equal(note.status, 200, JSON.stringify(note.value))
+      assert.strictEqual(note.status, 200, JSON.stringify(note.value))
     }
     const started = await fixture.http(`/batches/${batchId}/processing`, {
       schema_version: 'bench-intake-processing/1',
@@ -422,7 +421,7 @@ describe('session-history-brief', () => {
       subject_ids: [led.id],
       stages: ['research'],
     })
-    assert.equal(started.status, 202, JSON.stringify(started.value))
+    assert.strictEqual(started.status, 202, JSON.stringify(started.value))
     const attemptId = (await receiptAttempts(fixture, started.value))[0]
 
     const rows = await fixture.db.pool.query<{
@@ -459,9 +458,9 @@ describe('session-history-brief', () => {
     const page = await history(fixture, batchId, rows.rows[0].job_id)
     assert.ok(page.briefs!.some((item) => item.attempt_id === attemptId))
     const shown = await readBrief(fixture, batchId, rows.rows[0].job_id, attemptId)
-    assert.equal(shown.brief.entries.length, expected.length)
+    assert.strictEqual(shown.brief.entries.length, expected.length)
     assert.deepEqual(shown.brief.entries, expected)
-    assert.equal(
+    assert.strictEqual(
       ofKind(shown.brief.entries, 'note').filter((note) => note.text.length > 8000).length,
       8,
     )
@@ -476,8 +475,8 @@ describe('session-history-brief', () => {
     const crossed = await fixture.http(
       `/batches/${batchId}/processing/${row.job_id}/attempts/${images.attempt_id}/brief`,
     )
-    assert.equal(crossed.status, 404)
-    assert.equal((crossed.value as { code?: string }).code, 'session_brief_not_found')
+    assert.strictEqual(crossed.status, 404)
+    assert.strictEqual((crossed.value as { code?: string }).code, 'session_brief_not_found')
     // Through another batch, the job itself isn't found; the right batch is the control.
     const elsewhere = await fixture.http(
       `/batches/${randomUUID()}/processing/${row.job_id}/attempts/${row.attempt_id}/brief`,
@@ -496,7 +495,7 @@ describe('session-history-brief', () => {
         expected_revision: before.revision,
         change: { kind: 'note', subject_id: null, text: `${index}:${'é'.repeat(8000)}` },
       })
-      assert.equal(note.status, 200, JSON.stringify(note.value))
+      assert.strictEqual(note.status, 200, JSON.stringify(note.value))
     }
     const started = await fixture.http(`/batches/${batchId}/processing`, {
       schema_version: 'bench-intake-processing/1',
@@ -504,7 +503,7 @@ describe('session-history-brief', () => {
       subject_ids: [led.id],
       stages: ['research'],
     })
-    assert.equal(started.status, 202, JSON.stringify(started.value))
+    assert.strictEqual(started.status, 202, JSON.stringify(started.value))
     const attemptId = (await receiptAttempts(fixture, started.value))[0]
     const client = await fixture.db.pool.connect()
     try {

@@ -195,11 +195,19 @@ export default defineConfig({
   },
   preview: { host: '127.0.0.1' },
   test: {
-    // Used by `test:coverage` only. Every source file counts, including those no test loads.
+    // Used only by `pnpm coverage`. Every source file counts, including those no test loads.
+    // The globs are the frontend's in tooling/test-obligations/inventory.cjs, which a tooling
+    // test holds equal: the image that builds the UI holds no tooling to import them from.
     coverage: {
       provider: 'v8',
       include: ['src/**/*.{ts,tsx}'],
-      exclude: ['src/**/*.test.{ts,tsx}', 'src/test/**', 'src/test-setup.ts'],
+      exclude: [
+        'src/**/*.test.{ts,tsx}',
+        'src/**/*.d.ts',
+        'src/test/**',
+        'src/test-setup.ts',
+        'src/theme/generated/**',
+      ],
       reporter: ['text-summary', 'lcovonly', 'html'],
       reportsDirectory: join(frontend, '../coverage/frontend'),
       // Slower runs fail time-sensitive tests; the passing tests' coverage is still reported.

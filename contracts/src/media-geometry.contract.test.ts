@@ -1,5 +1,4 @@
-import { test } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test } from 'vitest'
 import {
   assertMediaRecipe,
   requireMediaRecipeBounds,
@@ -28,7 +27,7 @@ const recipe: RotatedMediaRecipeDto = {
 test('rotated selection checks all oblique corners, exact dimensions, ratio and bounded scalar syntax', () => {
   assertMediaRecipe(recipe)
   const region = rotatedMediaRegion(recipe)
-  assert.equal(region.corners.length, 4)
+  assert.strictEqual(region.corners.length, 4)
   assert.throws(
     () => rotatedMediaRegion({ ...recipe, center_x_micro: '1000000' }),
     /outside_source/,
@@ -60,7 +59,7 @@ test('legacy recipe remains accepted without new fields and retains crop-first b
   const before = JSON.stringify(legacy)
   assertMediaRecipe(legacy)
   requireMediaRecipeBounds(legacy)
-  assert.equal(JSON.stringify(legacy), before)
+  assert.strictEqual(JSON.stringify(legacy), before)
   assert.throws(() => requireMediaRecipeBounds({ ...legacy, x: 50 }), /outside_source/)
 })
 
@@ -81,15 +80,15 @@ const viewRecipe = (view: object) => ({
 
 test('a view keeps its region, swaps sides on odd quarter turns and enlarges small regions up to 4×', () => {
   const plain = viewLayout(viewRecipe({}))
-  assert.equal(plain.guard, 1)
-  assert.equal(plain.centerX, 1450)
-  assert.equal(plain.centerY, 1250)
+  assert.strictEqual(plain.guard, 1)
+  assert.strictEqual(plain.centerX, 1450)
+  assert.strictEqual(plain.centerY, 1250)
   assert.deepEqual([plain.width, plain.height], [1024, 569])
   assert.deepEqual([plain.thumbWidth, plain.thumbHeight], [480, 267])
   const turned = viewLayout(viewRecipe({ quarter_turns: 1 }))
   assert.deepEqual([turned.width, turned.height], [569, 1024])
   const tiny = viewLayout(viewRecipe({ region: { x: 0, y: 0, width: 100, height: 50 } }))
-  assert.equal(tiny.scale, 4)
+  assert.strictEqual(tiny.scale, 4)
   assert.deepEqual([tiny.width, tiny.height], [400, 200])
   const large = viewLayout(viewRecipe({ region: { x: 0, y: 0, width: 4000, height: 3000 } }))
   assert.deepEqual([large.width, large.height], [2048, 1536])
@@ -101,7 +100,7 @@ test('a view keeps its region, swaps sides on odd quarter turns and enlarges sma
 
 test('straightening shrinks the window only as far as its corners need to stay on the page', () => {
   const inside = viewLayout(viewRecipe({ straighten_millidegrees: 15000 }))
-  assert.equal(inside.guard, 1)
+  assert.strictEqual(inside.guard, 1)
   const edge = viewLayout(
     viewRecipe({
       region: { x: 0, y: 0, width: 4000, height: 3000 },

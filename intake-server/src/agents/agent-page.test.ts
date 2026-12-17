@@ -1,5 +1,4 @@
-import assert from 'node:assert/strict'
-import { describe, test } from 'vitest'
+import { assert, describe, test } from 'vitest'
 import {
   checkAgentSettingsPage,
   STEP_INSTRUCTIONS_MAX_CHARACTERS,

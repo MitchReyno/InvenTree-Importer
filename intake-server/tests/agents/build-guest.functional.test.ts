@@ -1,6 +1,5 @@
-import { test, describe } from 'vitest'
+import { assert, test, describe } from 'vitest'
 import { testCleanup, type TestHooks } from '@invimport/test-kit'
-import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -37,7 +36,7 @@ describe('build-guest', () => {
       '--outdir',
       outdir,
     )
-    assert.equal(result.status, 0, result.stderr)
+    assert.strictEqual(result.status, 0, result.stderr)
     assert.ok(existsSync(join(outdir, 'tool-worker.mjs.map')))
     assert.ok(existsSync(join(outdir, 'metafile.json')))
     assert.match(
@@ -51,7 +50,7 @@ describe('build-guest', () => {
         encoding: 'utf8',
       },
     )
-    assert.equal(ran.stdout, 'bundled\n', ran.stderr)
+    assert.strictEqual(ran.stdout, 'bundled\n', ran.stderr)
   })
 
   test('a package that does not resolve from the output directory fails the build', (t) => {
@@ -65,7 +64,7 @@ describe('build-guest', () => {
       '--outdir',
       join(root, 'out'),
     )
-    assert.equal(result.status, 1)
+    assert.strictEqual(result.status, 1)
     assert.match(result.stderr, /not-a-real-package-for-guest-build does not resolve from /)
   })
 
@@ -76,7 +75,7 @@ describe('build-guest', () => {
     const outdir = join(PACKAGE_ROOT, 'dist', `build-guest-test-${process.pid}`)
     testCleanup(t).after(() => rmSync(outdir, { recursive: true, force: true }))
     const result = build('--entry', join(root, 'entry.mjs'), '--name', 'entry', '--outdir', outdir)
-    assert.equal(result.status, 1)
+    assert.strictEqual(result.status, 1)
     assert.match(result.stderr, /guest_bundle_external_unresolved:\najv\/dist\/2020/)
   })
 
@@ -89,7 +88,7 @@ describe('build-guest', () => {
     const outdir = join(PACKAGE_ROOT, 'dist', `build-guest-require-${process.pid}`)
     testCleanup(t).after(() => rmSync(outdir, { recursive: true, force: true }))
     const result = build('--entry', join(root, 'entry.ts'), '--name', 'entry', '--outdir', outdir)
-    assert.equal(result.status, 1)
+    assert.strictEqual(result.status, 1)
     assert.match(result.stderr, /entry\.mjs requires ajv/)
     assert.match(result.stderr, /entry\.mjs requires node:fs/)
   })
@@ -103,7 +102,7 @@ describe('build-guest', () => {
     const outdir = join(PACKAGE_ROOT, 'dist', `build-guest-shim-${process.pid}`)
     testCleanup(t).after(() => rmSync(outdir, { recursive: true, force: true }))
     const result = build('--entry', join(root, 'entry.ts'), '--name', 'entry', '--outdir', outdir)
-    assert.equal(result.status, 1)
+    assert.strictEqual(result.status, 1)
     assert.match(result.stderr, /guest_bundle_require_shim:\n.*entry\.mjs/)
   })
 
@@ -120,7 +119,7 @@ describe('build-guest', () => {
     )
     writeFileSync(join(pkg, 'index.ts'), 'export const value: string = "typed"\n')
     const result = build('--entry', join(root, 'entry.mjs'), '--name', 'entry', '--outdir', outdir)
-    assert.equal(result.status, 1)
+    assert.strictEqual(result.status, 1)
     assert.match(result.stderr, /guest_bundle_external_unresolved:\nts-only-package/)
   })
 
@@ -137,7 +136,7 @@ describe('build-guest', () => {
       ['--outdir', '--name'],
     ]) {
       const result = build(...args)
-      assert.equal(result.status, 1, args.join(' '))
+      assert.strictEqual(result.status, 1, args.join(' '))
       assert.match(result.stderr, /^usage: build-guest\.cjs/, args.join(' '))
     }
   })

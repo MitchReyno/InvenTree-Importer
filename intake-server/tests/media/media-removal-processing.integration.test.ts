@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { mkdtemp, realpath, rm } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -117,7 +116,7 @@ describe('media-removal-processing', () => {
 
     // Review, the lead's batch view and new inputs leave it out; frozen inputs keep it.
     const after = await formed.read()
-    assert.equal(after.evidence_observations, undefined)
+    assert.strictEqual(after.evidence_observations, undefined)
     assert.ok(after.lots.every((lot) => !lot.evidence_observation_ids))
     const view = await transaction(fixture.writer.pool, (client) => leadBatchView(client, batchId))
     assert.deepEqual(view.observations, [])
@@ -126,7 +125,7 @@ describe('media-removal-processing', () => {
       resolveMediaInputs(client, fixture.config, batchId, [led.id]),
     )
     assert.deepEqual(inputs.versions, [])
-    assert.equal(inputs.context, undefined, 'its evidence note leaves new inputs too')
+    assert.strictEqual(inputs.context, undefined, 'its evidence note leaves new inputs too')
     const unchanged = (await formed.successors(led.id)).find((row) => row.stage === 'research')!
     assert.ok(unchanged.input_bytes.equals(frozen.input_bytes))
     assert.ok(unchanged.input_bytes.toString('utf8').includes(tray.version))
@@ -148,8 +147,8 @@ describe('media-removal-processing', () => {
         },
       },
     })
-    assert.equal(observed.status, 409, JSON.stringify(observed.value))
-    assert.equal(observed.value.code, 'media_evidence_removed')
+    assert.strictEqual(observed.status, 409, JSON.stringify(observed.value))
+    assert.strictEqual(observed.value.code, 'media_evidence_removed')
 
     // A restore reaches the lead as new evidence; the stale proposals stay stale.
     const restored = await media.applied({ kind: 'restore', evidence_ids: [tray.id] })
@@ -317,9 +316,9 @@ describe('media-removal-processing', () => {
     )
     const reasons = new Map(stale.rows.map((row) => [row.proposal_id, row.reason]))
     for (const name of ['version', 'note', 'observation', 'downstream']) {
-      assert.equal(reasons.get(published[name]), 'evidence_removed', name)
+      assert.strictEqual(reasons.get(published[name]), 'evidence_removed', name)
     }
-    assert.equal(reasons.has(published.unrelated), false)
+    assert.strictEqual(reasons.has(published.unrelated), false)
 
     // Delivered before the delete, but publication still refuses every removed source.
     for (const [name, cited, reliesOn] of [
@@ -371,19 +370,22 @@ describe('media-removal-processing', () => {
       [false, 'media_evidence_removed'],
     )
     // The operator's region crop of an observation on it is refused too.
-    await assert.rejects(
+    await expect(
       mediaContent(fixture.api.pool, fixture.config, store).observationCrop(
         batchId,
         observationId,
         join(root, 'operator-crops'),
       ),
-      (error: unknown) => error instanceof CaptureError && error.code === 'media_evidence_removed',
+    ).rejects.toSatisfy(
+      (value) =>
+        ((error: unknown) =>
+          error instanceof CaptureError && error.code === 'media_evidence_removed')(value) === true,
     )
     const linked = await fixture.db.pool.query(
       'SELECT 1 FROM capture_evidence_observation WHERE evidence_version_id=$1',
       [photo.version],
     )
-    assert.equal(linked.rowCount, 1, 'no observation was added on the removed photo')
+    assert.strictEqual(linked.rowCount, 1, 'no observation was added on the removed photo')
   })
 
   test('the Examine trigger skips a removed photo, and a restored one wakes it', async (t) => {
@@ -402,7 +404,7 @@ describe('media-removal-processing', () => {
     const woken = await triggerExamine(fixture.writer.pool, fixture.config, {
       quietMs: 0,
     })
-    assert.equal(woken.created.length, 1)
+    assert.strictEqual(woken.created.length, 1)
   })
 
   test('a full batch with removed items still validates, and removed items keep counting', async (t) => {
@@ -425,11 +427,15 @@ describe('media-removal-processing', () => {
     const media = mediaEditor(fixture.api.pool, fixture.config, capture.batch.id)
     const removed = await media.applied({ kind: 'remove', evidence_ids: evidence.slice(0, 120) })
     validate('MediaSnapshot', removed)
-    assert.equal(removed.evidence.length, 80)
-    assert.equal(removed.removed?.length, 120)
-    await assert.rejects(
+    assert.strictEqual(removed.evidence.length, 80)
+    assert.strictEqual(removed.removed?.length, 120)
+    await expect(
       transaction(fixture.api.pool, (client) => requireUploadCapacity(client, capture.batch.id)),
-      (error: unknown) => error instanceof CaptureError && error.code === 'media_capacity',
+    ).rejects.toSatisfy(
+      (value) =>
+        ((error: unknown) => error instanceof CaptureError && error.code === 'media_capacity')(
+          value,
+        ) === true,
     )
   })
 
@@ -531,7 +537,7 @@ describe('media-removal-processing', () => {
       transaction(fixture.api.pool, (client) =>
         successorsCurrent(client, batchId, capture.packetA.id),
       )
-    assert.equal(await current(), true)
+    assert.strictEqual(await current(), true)
 
     await mediaEditor(fixture.api.pool, fixture.config, batchId).applied({
       kind: 'remove',
@@ -543,7 +549,7 @@ describe('media-removal-processing', () => {
      JOIN processing_proposal p ON p.id=s.proposal_id JOIN processing_attempt a ON a.id=p.attempt_id`,
     )
     assert.deepEqual(stale.rows, [{ job: research.job, reason: 'evidence_removed' }])
-    assert.equal(await current(), false, 'Inventory waits for a current Research result')
+    assert.strictEqual(await current(), false, 'Inventory waits for a current Research result')
   })
 
   test('a native attempt sealed before a removal stages none of the removed item and goes stale', async (t) => {
@@ -605,9 +611,9 @@ describe('media-removal-processing', () => {
       claimed,
       claimed.manifest as ProcessingInputV4Dto,
     )
-    assert.equal(prompt.text.includes(noteText), false, 'its note is not shown')
-    assert.equal(prompt.text.includes(noteId), false)
-    assert.equal(
+    assert.strictEqual(prompt.text.includes(noteText), false, 'its note is not shown')
+    assert.strictEqual(prompt.text.includes(noteId), false)
+    assert.strictEqual(
       prompt.sources.some(
         (source) =>
           (source.kind === 'note' && source.note_id === noteId) ||

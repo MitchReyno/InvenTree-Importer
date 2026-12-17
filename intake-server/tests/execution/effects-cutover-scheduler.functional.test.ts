@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { until } from '@invimport/test-kit/io'
@@ -43,7 +42,7 @@ describe('effects-cutover-scheduler', () => {
         { timeoutMs: 60_000 },
       )
       const stock = settled.supported_effects!.find((effect) => effect.kind === 'create_stock')!
-      assert.equal(stock.recovery_action, 'verify_effect')
+      assert.strictEqual(stock.recovery_action, 'verify_effect')
       await fixture.stopRunner()
       assert.deepEqual((await cutover.switchDeployment()).retiredRunIds, [])
       await cutover.provisionStage()
@@ -63,7 +62,7 @@ describe('effects-cutover-scheduler', () => {
         await fixture.startRunner()
         const writes = (await fixture.fake.records()).filter((r) => r.method !== 'GET').length
         const selected = await recover(fixture, runId, { assessment_keys: [stock.operation_key] })
-        assert.equal(selected.status, 200, JSON.stringify(selected.value))
+        assert.strictEqual(selected.status, 200, JSON.stringify(selected.value))
         const verified = await until(
           'stock effect verified as matching',
           () => run(fixture, runId),
@@ -74,13 +73,13 @@ describe('effects-cutover-scheduler', () => {
             ),
           { timeoutMs: 60_000 },
         )
-        assert.equal(verified.state, 'settled_complete')
-        assert.equal(
+        assert.strictEqual(verified.state, 'settled_complete')
+        assert.strictEqual(
           (await fixture.fake.records()).filter((r) => r.method !== 'GET').length,
           writes,
           'the verify-only runner sends only reads',
         )
-        assert.equal(await readFile(join(fixture.gateRoot, 'writer', 'owner'), 'utf8'), owner)
+        assert.strictEqual(await readFile(join(fixture.gateRoot, 'writer', 'owner'), 'utf8'), owner)
         await writer.check()
       } finally {
         await writer.close()

@@ -1,5 +1,4 @@
-import { test, vi } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, vi } from 'vitest'
 import { Ajv2020 } from 'ajv/dist/2020.js'
 import { conforms, schemas, validationIssues } from './index.ts'
 
@@ -15,14 +14,14 @@ test('conforms rejects with the shared validator alone; only listing issues comp
     return original.apply(this, args)
   })
   try {
-    assert.equal(conforms('SessionStageProposeArgs', {}), false)
-    assert.equal(conforms('SessionStageProposeArgs', { nope: 1 }), false)
+    assert.strictEqual(conforms('SessionStageProposeArgs', {}), false)
+    assert.strictEqual(conforms('SessionStageProposeArgs', { nope: 1 }), false)
     // The shared form is a rewritten copy; listing issues compiles the original object.
-    assert.equal(compiled.length, 1)
-    assert.notEqual(compiled[0], schemas.SessionStageProposeArgs)
+    assert.strictEqual(compiled.length, 1)
+    assert.notStrictEqual(compiled[0], schemas.SessionStageProposeArgs)
     assert.ok(validationIssues('SessionStageProposeArgs', {}).length > 0)
-    assert.equal(compiled.length, 2)
-    assert.equal(compiled[1], schemas.SessionStageProposeArgs)
+    assert.strictEqual(compiled.length, 2)
+    assert.strictEqual(compiled[1], schemas.SessionStageProposeArgs)
   } finally {
     compile.mockRestore()
   }

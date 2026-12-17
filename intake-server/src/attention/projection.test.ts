@@ -1,5 +1,4 @@
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import {
   validate,
   type BatchRecordsDto,
@@ -232,7 +231,7 @@ describe('projection', () => {
       records: 3,
     })
     assert.deepEqual(attention.changes, { ready: 2, failed: 1, uncertain: 1, runs: 3 })
-    assert.equal(attention.revision, '7')
+    assert.strictEqual(attention.revision, '7')
   })
 
   test('routes each item to the screen that owns it', () => {
@@ -252,10 +251,10 @@ describe('projection', () => {
     assert.deepEqual(byKey[`question:${id(3)}`].question, {
       steps: [{ kind: 'text', assumption: null }],
     })
-    assert.equal(byKey[`question:${id(3)}`].route, `${batch}/processing/research/${id(3)}`)
-    assert.equal(byKey[`question:${id(2)}`], undefined)
-    assert.equal(byKey[`changed:${lot(2)}`].route, `${batch}/review/lots/${lot(2)}`)
-    assert.equal(byKey[`changed:${lot(2)}`].group, 'changed_lot')
+    assert.strictEqual(byKey[`question:${id(3)}`].route, `${batch}/processing/research/${id(3)}`)
+    assert.strictEqual(byKey[`question:${id(2)}`], undefined)
+    assert.strictEqual(byKey[`changed:${lot(2)}`].route, `${batch}/review/lots/${lot(2)}`)
+    assert.strictEqual(byKey[`changed:${lot(2)}`].group, 'changed_lot')
     assert.deepEqual(byKey[`decision:part:${id(8)}`], {
       key: `decision:part:${id(8)}`,
       group: 'decision',
@@ -264,14 +263,14 @@ describe('projection', () => {
       detail: `Record part:${id(8)}`,
       route: `${batch}/review/records/part/${id(8)}`,
     })
-    assert.equal(
+    assert.strictEqual(
       byKey[`decision:stock_item:${lot(1)}`].route,
       `${batch}/review/records/stock_item/${lot(1)}`,
     )
-    assert.equal(byKey[`decision:stock_item:${lot(2)}`], undefined)
-    assert.equal(byKey[`result:${id(6)}`].route, `${batch}/changes/added/${id(6)}`)
-    assert.equal(byKey[`result:${id(7)}`].group, 'result')
-    assert.equal(byKey[`result:${id(5)}`], undefined)
+    assert.strictEqual(byKey[`decision:stock_item:${lot(2)}`], undefined)
+    assert.strictEqual(byKey[`result:${id(6)}`].route, `${batch}/changes/added/${id(6)}`)
+    assert.strictEqual(byKey[`result:${id(7)}`].group, 'result')
+    assert.strictEqual(byKey[`result:${id(5)}`], undefined)
   })
 
   test('orders items by tab and keeps counts exact when items are truncated', () => {
@@ -295,11 +294,11 @@ describe('projection', () => {
       records,
     })
 
-    assert.equal(attention.processing.questions, 270)
+    assert.strictEqual(attention.processing.questions, 270)
     // Step counts stay exact although the item list is cut at 200.
-    assert.equal(attention.processing.steps.examine.questions, 270)
-    assert.equal(attention.items.length, 200)
-    assert.equal(attention.items_truncated, true)
+    assert.strictEqual(attention.processing.steps.examine.questions, 270)
+    assert.strictEqual(attention.items.length, 200)
+    assert.strictEqual(attention.items_truncated, true)
     validate('BatchAttention', attention)
   })
 
@@ -355,8 +354,8 @@ describe('projection', () => {
       records,
     })
 
-    assert.equal(attention.processing.questions, 0)
-    assert.equal(attention.items[0].tab, 'review')
+    assert.strictEqual(attention.processing.questions, 0)
+    assert.strictEqual(attention.items[0].tab, 'review')
   })
 
   test('lot issues and approved lots are not decisions or work to check', () => {
@@ -396,9 +395,9 @@ describe('projection', () => {
     })
 
     // Decisions come from records; lot issues, blocking or not, add none.
-    assert.equal(attention.review.to_decide, 2)
-    assert.equal(attention.review.to_check, 3)
-    assert.equal(attention.changes.ready, 2)
+    assert.strictEqual(attention.review.to_decide, 2)
+    assert.strictEqual(attention.review.to_check, 3)
+    assert.strictEqual(attention.changes.ready, 2)
     assert.deepEqual(
       attention.items.filter((item) => item.group === 'decision').map((item) => item.key),
       [`decision:part:${id(8)}`, `decision:stock_item:${lot(1)}`],
@@ -420,7 +419,7 @@ describe('projection', () => {
 
     validate('BatchAttention', attention)
     const item = attention.items.find((entry) => entry.group === 'decision')
-    assert.equal(item?.route, `${batch}/review/records/location/draft%3A${id(5)}`)
+    assert.strictEqual(item?.route, `${batch}/review/records/location/draft%3A${id(5)}`)
   })
 
   test('a record waiting with no decision reads as needing one, not unsupported', () => {
@@ -436,7 +435,7 @@ describe('projection', () => {
       records: waiting,
     })
 
-    assert.equal(
+    assert.strictEqual(
       attention.items.find((entry) => entry.group === 'decision')?.title,
       'Needs a decision',
     )
@@ -454,7 +453,7 @@ describe('projection', () => {
     })
 
     validate('BatchAttention', attention)
-    assert.equal(attention.processing.running, 2)
+    assert.strictEqual(attention.processing.running, 2)
     assert.deepEqual(attention.processing.steps.research, {
       ...noWork,
       jobs: 4,
@@ -505,9 +504,9 @@ describe('projection', () => {
       manual,
       records,
     })
-    assert.equal(result.review.to_check, 0)
-    assert.equal(result.review.changed_after_review, 0)
-    assert.equal(
+    assert.strictEqual(result.review.to_check, 0)
+    assert.strictEqual(result.review.changed_after_review, 0)
+    assert.strictEqual(
       result.items.some((item) => item.group === 'changed_lot'),
       false,
     )
@@ -544,7 +543,7 @@ describe('projection', () => {
     })
     validate('BatchAttention', open)
     // Lots 2 and 3 share the Part; the excluded lot 4 waits on nothing; lot 1's question is answered.
-    assert.equal(open.review.needs_answer, 2)
+    assert.strictEqual(open.review.needs_answer, 2)
 
     const none = projectAttention({
       batchId: batch,
@@ -553,7 +552,7 @@ describe('projection', () => {
       manual,
       records,
     })
-    assert.equal(none.review.needs_answer, 0)
+    assert.strictEqual(none.review.needs_answer, 0)
 
     // A stepped question counts against its lot or Part through the shared subject.
     const stepped = projectAttention({
@@ -567,9 +566,9 @@ describe('projection', () => {
       records,
     })
     validate('BatchAttention', stepped)
-    assert.equal(stepped.review.needs_answer, 2)
+    assert.strictEqual(stepped.review.needs_answer, 2)
     const item = stepped.items.find((entry) => entry.key === `question:${id(5)}`)!
-    assert.equal(item.title, 'Same Part, how many and where')
+    assert.strictEqual(item.title, 'Same Part, how many and where')
     assert.deepEqual(item.question, {
       steps: [
         { kind: 'choice', options: 2, assumption: 'Same Part.' },
@@ -667,8 +666,8 @@ describe('projection', () => {
     })
 
     validate('BatchAttention', attention)
-    assert.equal(attention.processing.lots, 4)
-    assert.equal(attention.processing.paused, true)
+    assert.strictEqual(attention.processing.lots, 4)
+    assert.strictEqual(attention.processing.paused, true)
     // The Part's ready job is work done, but no lot's.
     assert.deepEqual(attention.processing.steps.research, {
       ...noWork,
@@ -688,7 +687,7 @@ describe('projection', () => {
     assert.deepEqual(attention.processing.steps.inventory, noWork)
 
     const running = projectAttention({ batchId: batch, processing, review, manual, records })
-    assert.equal(running.processing.paused, false)
+    assert.strictEqual(running.processing.paused, false)
   })
 
   test('lots and stage counts come from the Match work’s snapshot, not a Review read taken apart', () => {
@@ -717,7 +716,7 @@ describe('projection', () => {
     })
 
     validate('BatchAttention', attention)
-    assert.equal(attention.processing.lots, 2)
+    assert.strictEqual(attention.processing.lots, 2)
     assert.deepEqual(attention.processing.steps, steps)
   })
 })

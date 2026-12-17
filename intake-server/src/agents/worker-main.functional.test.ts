@@ -1,8 +1,7 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { processingMediaFixture } from '#test/support/processing-media.ts'
-import { afterAll, beforeAll, test, describe } from 'vitest'
+import { assert, afterAll, beforeAll, test, describe } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
-import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -116,29 +115,32 @@ describe('agents', () => {
             subject_ids: [capture.packetA.id],
             stages: ['reading'],
           })
-          assert.equal(started.status, 202)
+          assert.strictEqual(started.status, 202)
           let session = (await listAgentSessions(fixture.api.pool, fixture.config)).sessions[0]
           const finish = Date.now() + 15000
           while (session.state !== 'ready' && Date.now() < finish) {
             await delay(100)
             session = (await listAgentSessions(fixture.api.pool, fixture.config)).sessions[0]
           }
-          assert.equal(session.state, 'ready', output)
-          assert.equal(session.selection?.model, `controlled-${provider}-model`)
-          assert.equal(session.actual_model, `controlled-${provider}-model`)
+          assert.strictEqual(session.state, 'ready', output)
+          assert.strictEqual(session.selection?.model, `controlled-${provider}-model`)
+          assert.strictEqual(session.actual_model, `controlled-${provider}-model`)
           assert.ok(session.native_session_id)
-          assert.equal(session.progress, 'settled')
+          assert.strictEqual(session.progress, 'settled')
           assert.ok(session.finished_at)
-          assert.equal(session.occupies_lane, false)
+          assert.strictEqual(session.occupies_lane, false)
           const current = await fixture.http(`/batches/${capture.batch.id}/processing`)
-          assert.equal(
+          assert.strictEqual(
             current.value.jobs[0].proposals[0].value.summary,
             'Controlled source-bound suggestion.',
           )
-          assert.equal(current.value.jobs[0].proposals[0].value.sources[0].kind, 'media_version')
+          assert.strictEqual(
+            current.value.jobs[0].proposals[0].value.sources[0].kind,
+            'media_version',
+          )
           worker.kill('SIGTERM')
           const status = await Promise.race([exited, delay(10000).then(() => 'timeout')])
-          assert.equal(status, 0, output)
+          assert.strictEqual(status, 0, output)
         } finally {
           if (worker.exitCode === null) {
             worker.kill('SIGKILL')

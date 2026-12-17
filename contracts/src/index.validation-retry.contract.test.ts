@@ -1,5 +1,4 @@
-import { test, vi } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, vi } from 'vitest'
 import { Ajv2020 } from 'ajv/dist/2020.js'
 import { validate, validationIssues } from './index.ts'
 

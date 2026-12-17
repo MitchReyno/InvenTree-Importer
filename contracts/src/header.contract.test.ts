@@ -1,5 +1,4 @@
-import { test } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test } from 'vitest'
 import { validate } from './index.ts'
 import { headerClient } from '../generated/client.ts'
 
@@ -57,8 +56,8 @@ test('generated header client uses scoped read routes and validated response con
     return new Response(JSON.stringify(work), { headers: { 'content-type': 'application/json' } })
   })
   assert.deepEqual(await client.work({ batch_id: id }), work)
-  assert.equal(new URL(calls[0]).pathname, '/api/v1/header-work')
-  assert.equal(new URL(calls[0]).searchParams.get('batch_id'), id)
+  assert.strictEqual(new URL(calls[0]).pathname, '/api/v1/header-work')
+  assert.strictEqual(new URL(calls[0]).searchParams.get('batch_id'), id)
 })
 
 test('the connection target may name its kind, and only the two known kinds', () => {
@@ -192,7 +191,12 @@ test('each counted batch says whether it is paused, how many live lots it has an
   validate('HeaderWork', { ...work, batch_steps: [entry] })
   for (const field of ['paused', 'lots'] as const) {
     const { [field]: _omitted, ...without } = entry
-    assert.throws(() => validate('HeaderWork', { ...work, batch_steps: [without] }), field)
+    assert.throws(
+      () => validate('HeaderWork', { ...work, batch_steps: [without] }),
+      undefined,
+      undefined,
+      field,
+    )
   }
   for (const field of ['waiting', 'queued', 'questions', 'failed', 'ready_lots'] as const) {
     const { [field]: _omitted, ...without } = step
@@ -202,6 +206,8 @@ test('each counted batch says whether it is paused, how many live lots it has an
           ...work,
           batch_steps: [{ ...entry, steps: { ...steps, images: without } }],
         }),
+      undefined,
+      undefined,
       field,
     )
   }
