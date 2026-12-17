@@ -57,7 +57,6 @@ describe('provider-status', () => {
         fixture.api.pool,
         fixture.config,
         async () => ({ statuses: undefined, readAt: new Date() }),
-        false,
         {
           worker: {
             async send(command) {
@@ -351,13 +350,13 @@ describe('provider-status', () => {
   )
 
   test(
-    'the provider status route reads the worker, with no revision, token or account, and Check again asks afresh',
+    'the provider status route reads the worker, with no revision, token or account, and a read after a credential change shares none in flight',
     { timeout: 90000 },
     async (t) => {
       const own = ownedResources(t)
       const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
       own(() => fixture.dispose())
-      const refreshes: boolean[] = []
+      const alones: boolean[] = []
       // Holds the worker's answers when a test step needs a read to stay in flight.
       let held: Promise<void> = Promise.resolve()
       let release = () => {}
@@ -365,8 +364,8 @@ describe('provider-status', () => {
       const worker = serveProviderStatusRequests(
         fixture.runner.pool,
         fixture.config,
-        async (_budgetMs, refresh) => {
-          refreshes.push(refresh)
+        async (_budgetMs, alone) => {
+          alones.push(alone)
           const answer = { ...statuses, codex }
           await held
           return answer
@@ -403,56 +402,51 @@ describe('provider-status', () => {
         last_sign_in_failure: null,
       })
       assert.ok(!JSON.stringify(body).includes(revision))
-      assert.ok(refreshes.every((refresh) => !refresh))
+      assert.ok(alones.every((alone) => !alone))
 
       // An answer whose Codex check hasn't finished is never reused, so a client waiting for the
       // check reads the worker each time; a settled one is reused within the window.
       codex = { state: 'signed_in', checked_at: checkedAt, refreshing: true }
-      const asked = refreshes.length
+      const asked = alones.length
       const waiting = (await fixture.http('/agents/provider-status')).value as ProviderStatusDto
       assert.ok(waiting.codex.state === 'signed_in' && waiting.codex.refreshing)
-      assert.strictEqual(refreshes.length, asked + 1)
+      assert.strictEqual(alones.length, asked + 1)
       codex = { state: 'signed_in', checked_at: checkedAt, refreshing: false }
       const settled = (await fixture.http('/agents/provider-status')).value as ProviderStatusDto
       assert.ok(settled.codex.state === 'signed_in' && !settled.codex.refreshing)
-      assert.strictEqual(refreshes.length, asked + 2)
+      assert.strictEqual(alones.length, asked + 2)
       codex = { state: 'signed_out', checked_at: checkedAt, refreshing: false }
       const reused = (await fixture.http('/agents/provider-status')).value as ProviderStatusDto
       assert.strictEqual(reused.codex.state, 'signed_in')
-      assert.strictEqual(refreshes.length, asked + 2)
+      assert.strictEqual(alones.length, asked + 2)
 
-      // Check again does reach the worker, and its answer is reused by the next plain read.
-      codex = { state: 'signed_in', checked_at: checkedAt, refreshing: true }
-      const forced = await fixture.http('/agents/provider-status?refresh=true')
-      assert.strictEqual(forced.status, 200)
-      assert.deepEqual((forced.value as ProviderStatusDto).codex, {
-        state: 'signed_in',
-        checked_at: checkedAt,
-        refreshing: true,
-        last_sign_in_failure: null,
-      })
-      assert.deepEqual(refreshes.slice(asked), [false, false, true])
-
-      // A Check again in flight, read before a sign-in change, is never joined by the one after it.
+      // A read in flight when a credential changes is never joined by the read after the change,
+      // in the API or in the worker.
+      const source = workerStatusSource(fixture.api.pool, fixture.config)
       held = new Promise<void>((resolve) => (release = resolve))
       codex = { state: 'signed_in', checked_at: checkedAt, refreshing: false }
-      const before = fixture.http('/agents/provider-status?refresh=true')
-      let after: ReturnType<typeof fixture.http>
+      const before = source()
+      let after: ReturnType<typeof source>
       try {
-        await waitUntil(() => refreshes.length === asked + 4, 'the first Check again')
+        await waitUntil(() => alones.length === asked + 3, 'the read before the change')
+        source.invalidate?.()
         codex = { state: 'signed_out', checked_at: checkedAt, refreshing: false }
-        after = fixture.http('/agents/provider-status?refresh=true')
-        await waitUntil(() => refreshes.length === asked + 5, 'the second Check again')
+        after = source()
+        await waitUntil(() => alones.length === asked + 4, 'the read after the change')
       } finally {
         // Released either way, so a failure here never leaves the worker's read held.
         release()
         held = Promise.resolve()
       }
-      assert.strictEqual(((await after).value as ProviderStatusDto).codex.state, 'signed_out')
-      assert.strictEqual(((await before).value as ProviderStatusDto).codex.state, 'signed_in')
+      assert.strictEqual((await after).statuses?.codex.state, 'signed_out')
+      assert.strictEqual((await before).statuses?.codex.state, 'signed_in')
+      assert.deepEqual(alones.slice(asked + 2), [false, true])
+      // Its answer is reused like any other, and the read after that one is plain again.
+      assert.strictEqual(await source(), await after)
+      assert.strictEqual(alones.length, asked + 4)
 
-      // Anything else in the query is refused.
-      assert.strictEqual((await fixture.http('/agents/provider-status?refresh=1')).status, 400)
+      // A status read takes no request for a check: that is the check route's.
+      assert.strictEqual((await fixture.http('/agents/provider-status?refresh=true')).status, 400)
       assert.ok(!JSON.stringify(body).includes(revision))
     },
   )

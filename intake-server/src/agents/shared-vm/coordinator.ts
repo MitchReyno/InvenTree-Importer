@@ -906,7 +906,6 @@ export async function startSessionBridge(
   async function readProvider(
     provider: StatusProvider,
     endsAt: number,
-    refresh: boolean,
     version?: string,
   ): Promise<ClaudeBridgeStatus | CodexBridgeStatus> {
     if (clock.now() >= endsAt) {
@@ -937,15 +936,13 @@ export async function startSessionBridge(
       try {
         // The guest finishes, its cleanup included, before this read gives up on it.
         const withinMs = Math.max(0, Math.floor(endsAt - clock.now() - GUEST_ANSWER_MARGIN_MS))
-        // Only Codex answers from an earlier check; Claude reads its store on every request.
-        const request = refresh && provider === 'codex' ? { refresh: true } : {}
         const observe = options?.beginObservation?.(provider, 'subscription')
         if (deadline.signal.aborted || clock.now() >= endsAt) {
           statusPeers[provider].set(socket, frames)
           return { state: 'unknown', reason: 'timeout' }
         }
         await frames.send(
-          { status: true, within_ms: withinMs, ...request, version_id: version },
+          { status: true, within_ms: withinMs, version_id: version },
           STATUS_FRAME_LIMIT,
         )
         const answer = await frames.read(STATUS_FRAME_LIMIT)
@@ -999,12 +996,12 @@ export async function startSessionBridge(
   async function sharedRead(
     provider: StatusProvider,
     endsAt: number,
-    refresh: boolean,
+    alone: boolean,
   ): Promise<ClaudeBridgeStatus | CodexBridgeStatus> {
     if (clock.now() >= endsAt) {
       return { state: 'unknown', reason: 'timeout' }
     }
-    // TODO(#999): the version lookup and a refresh read are not bounded by this caller's deadline.
+    // TODO(#999): the version lookup and a read alone are not bounded by this caller's deadline.
     const version = await options?.selectVersion?.({ provider, authentication: 'subscription' })
     if (clock.now() >= endsAt) {
       return { state: 'unknown', reason: 'timeout' }
@@ -1015,14 +1012,14 @@ export async function startSessionBridge(
         ? { state: 'not_saved', revision: '', checked_at, version_id: null }
         : { state: 'signed_out', refreshing: false, checked_at, version_id: null }
     }
-    // Check again never joins a read in flight, which may predate a sign-in change.
-    if (refresh) {
-      return readProvider(provider, endsAt, true, version)
+    // A read in flight may predate the credential change or check this one follows.
+    if (alone) {
+      return readProvider(provider, endsAt, version)
     }
     const key = provider + (version ?? 'default')
     let read = reads.get(key)
     if (!read) {
-      read = readProvider(provider, endsAt, refresh, version).finally(() => reads.delete(key))
+      read = readProvider(provider, endsAt, version).finally(() => reads.delete(key))
       void read.catch(() => {})
       reads.set(key, read)
     }
@@ -1040,12 +1037,12 @@ export async function startSessionBridge(
 
   /**
    * Reads both providers at once, each within its own deadline, shortened to `budgetMs` or the
-   * caller's absolute monotonic `workDeadline`. `refresh` asks Codex to start a fresh check; its
-   * answer still comes from the last one.
+   * caller's absolute monotonic `workDeadline`. `alone` has Codex, which answers from its last
+   * check, share no read in flight; a Claude read is of the version in use when it began.
    */
   async function providerStatus(
     budgetMs?: number,
-    refresh = false,
+    alone = false,
     workDeadline?: number,
   ): Promise<BridgeProviderStatuses> {
     const now = clock.now()
@@ -1056,7 +1053,7 @@ export async function startSessionBridge(
         : now + Math.max(0, Math.min(statusTiming.deadlineMs, budgetMs ?? Infinity))
     const [claude, codex] = await Promise.all([
       sharedRead('claude', endsAt, false),
-      sharedRead('codex', endsAt, refresh),
+      sharedRead('codex', endsAt, alone),
     ])
     // Each guest answer was checked against its own provider's shapes.
     return { claude: claude as ClaudeBridgeStatus, codex: codex as CodexBridgeStatus }

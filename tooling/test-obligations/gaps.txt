@@ -451,7 +451,6 @@ intake-server/src/agents/prompt.service.ts unit-test
 intake-server/src/agents/providers/claude.ts unit-test
 intake-server/src/agents/providers/codex.ts unit-test
 intake-server/src/agents/providers/provider-check.service.ts unit-test
-intake-server/src/agents/providers/provider-status-channel.ts integration-test
 intake-server/src/agents/providers/provider-status.service.ts unit-test
 intake-server/src/agents/raw-output/events.ts unit-test
 intake-server/src/agents/raw-output/frames.ts unit-test

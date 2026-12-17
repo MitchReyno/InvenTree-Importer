@@ -1825,15 +1825,6 @@
         },
         "parameters": [
           {
-            "name": "refresh",
-            "in": "query",
-            "description": "Asks for a fresh check; the answer still comes from the last one.",
-            "schema": {
-              "const": "true",
-              "type": "string"
-            }
-          },
-          {
             "name": "credentials",
             "in": "query",
             "description": "Include version identities and API key status.",
@@ -175405,10 +175396,6 @@
         "type": "object",
         "properties": {
           "credentials": {
-            "const": "true",
-            "type": "string"
-          },
-          "refresh": {
             "const": "true",
             "type": "string"
           }

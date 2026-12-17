@@ -440,10 +440,9 @@ export const ProviderStatus = object({
   /** When the guest was read; the server reuses a read for a few seconds. */
   read_at: Type.String({ maxLength: 40 }),
 })
-/** `refresh=true` asks for a fresh Codex check; the answer still comes from the last one. */
+/** `credentials=true` adds the version identities in use and each API key's status. */
 export const ProviderStatusQuery = object({
   credentials: Type.Optional(Type.Literal('true')),
-  refresh: Type.Optional(Type.Literal('true')),
 })
 
 /**

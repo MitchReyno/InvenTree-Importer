@@ -3136,6 +3136,42 @@ The shared rule: every place that states what a start does with a pending login,
 
 Not changed: the expiry test still waits on real time for the timer's clean-up (non-blocking, Low). It is a weak-test finding of #1011's kind and is recorded there.
 
+## 2026-12-18 — PR-D2c2: Check again sends the version-bound check, and the status read loses `refresh` (task 8.6)
+
+Check again now names the sign-in method the card shows and the version in use for it, and sends `POST /api/v1/agents/providers/{provider}/check`. The status GET's `refresh` is gone from the contract, the client, the route, the API's status source, the worker channel, the coordinator and the guest's status request.
+
+Departures from the plan:
+
+- **The provider-only list refresh stays.** PM-7 said task 8.6 removes "both legacy request shapes". Decision 14 (PR-D2b5) has since given `POST /api/v1/agents/models/refresh {provider}` to Read again and Try again, so only Check again stopped sending it. Its `authentication` and `invalidate` fields, which nothing sends, are task 8.7 (PR-D2c3), kept apart because the tests that reach an invalidation through them need another way in.
+- **What replaced `refresh` on the server.** The flag did two things: it asked Codex for a check, and it kept a read asked for after a change from sharing a read that began before it. The check moved to the POST. The second is kept without a request parameter: a settings save and the check route already clear the API's reused read (`invalidate`), and the first read after that is now asked for alone, which the worker channel carries as `alone` and the coordinator applies to Codex as it did for `refresh`. Without this a status read after a save could join a worker read that selected the old version. Claude's read is shared as before; it was never unshared.
+- **The status is also read at once.** The plan has the status read follow the check's answer. The check's client timeout is the credential command's (up to 100 s for Codex), and with the session worker down the API waits its whole budget, so a card would say nothing for that long. Check again therefore reads the status at once and again when the check answers; the second read is asked for after the answer, so PM-7's rule holds, and it overtakes the first.
+- **A refused or failed check shows nothing of its own.** PM-7's rule is that a failed check is shown only for the provider, method and version it named. No wording for one is on the design canvas, so the card only reads the status again, which shows what stands for whatever is in use. Recorded as #1023 with a `TODO` at `sendCheck`.
+- **With no version known, Check again only reads the status.** Nothing is chosen for the method, or the status is unread or failed, so there is nothing to name in a check. This is the "Can’t reach the agent VM" case on a card with no credential.
+- `signInChanged` is removed outright rather than losing two options: it had no caller, and `credentialsSaved` is the one way a change is marked. `Settling.state`, the confirmed pill a dialog used to hand over, and `confirmedPill` went with it.
+- A browser tab from before this change that sends `?refresh=true` gets 400 until it is reloaded. The write level is not moved: no write changed meaning.
+
+Tests: RED first for the hook (`useProviderStatus.test.tsx`): the check names the method and version shown; the read that shows its result is asked for only after the answer and is not dropped for a read already out; a check that is out is not sent again after leaving and coming back; a refusal re-reads, asks for no list and marks no other card; no version means no check. Run against the old hook, two failed (the POST and the scope guard), which is what the old hook lacked. The mutation that drops `alone = true` from `invalidate` fails the new unit test. `provider-status-channel.ts` grew past the obligation rule's nine lines, so it gains `provider-status-channel.integration.test.ts` and leaves the gap list.
+
+Pre-review impact check:
+
+- **Readers.** `status.checking` (now per provider): `rg -n "\.checking\b" frontend/src` finds `ProvidersAndSteps.tsx` only. `client.providerStatus(`: `useProviderStatus.ts` only. `guest(`/`guestStatus(`: the save route's host keys, `agent-readiness.service.ts` twice and `readProviderStatus`, all updated; the first of any of them after an invalidation is the read asked for alone, and the others share its answer through the API's reused read, which began after the change. `.providerStatus(` on the bridge: `session-worker-main.ts` only. `StatusReader`: the Claude and Codex readers in `credential-status.ts`, both updated; `ConnectionStatusReader` in `header/` is unrelated.
+- **Siblings.** `rg -n "refresh=true|refresh: true|options\?\.refresh|request\.refresh"` over `intake-server/src`, `contracts/src`, `frontend/src`, `e2e` and `tooling`: two matches, both tests that assert the request is now refused. `CodexAccount.readVersionStatus(true)` stays for the `recheck` command, which is where a check is asked for now. The catalogue's `refresh` action is a different request and is unchanged.
+- **Order.** Check again: status read, check POST, then the status read and the list read once the POST answers. A status read that lands between the POST and its answer is the early one and is overtaken. On the server, `invalidate` runs in the check route's `finally`, so the browser's read after the answer finds the reused read cleared.
+- **State.** `reading` is a count per provider in the hook, raised and lowered around one Check again. The check in flight lives in the query cache under the server scope, removed when it settles (`gcTime: 0`). `alone` in the API's status source is set by `invalidate` and cleared by the next read; it is process memory, not stored, so it has no state-table row.
+
+Adversarial pass (on the tree committed as PR-D2c2's first commit):
+
+- Two cards checked at once: a single "which provider is reading" slot would have re-enabled the first card's button early. Found and fixed with a count per provider.
+- A slow or unanswered check (worker down, 90 s budget): found, fixed by the status read at once.
+- Leaving Settings during a check and returning: the button reads busy from the scope's cache and a press joins the check; tested.
+- A scope-wide `cancelQueries` during a check rejects the wait while the POST runs on, so the follow-up read would start early. It needs a scope change, which clears the cache anyway; left.
+- A broad `refetchQueries` re-running the check's `queryFn`: a query with no observer that has never settled counts as disabled and is skipped, and it is removed as it settles.
+- The draft shows a method other than the saved one: the server compares the version per method, not against the saved method (`provider-check.service.ts`), so the key's version is checked while the settings still say Subscription.
+- A Codex recheck inside the 5 s interval starts no check and still answers `checking`; the read after it shows the last result, settled. Correct, and unchanged from before.
+- An older API beside a newer worker sends `refresh`, which the worker now ignores, and the reverse sends `alone` to a worker that ignores it. Both read plainly; they are one build in practice.
+- The guest refuses a status request with `refresh` now. The coordinator from this build never sends it, and `bench-agent-m1-local`'s older image still accepts requests without it.
+- The full frontend suite had two 5 s timeouts under load (`App.navigation.feature`, `App.settings.feature`); both pass alone.
+
 ## Open items
 
 - \#1008 — a status stamped above the settings on screen is shown beside them (two tabs). Medium.
@@ -3147,3 +3183,4 @@ Not changed: the expiry test still waits on real time for the timer's clean-up (
 - \#1019 — Try again moves to the foot of a scrolling list, out of view, while it keeps the keyboard's place. Low.
 - \#1020 — a read started from the list is announced as a disabled option. Low.
 - \#1021 — the settings fixture's fake catalogue keeps the first attempt time after a reread. Low.
+- \#1023 — a refused or failed Check again says nothing on the provider card. Low.

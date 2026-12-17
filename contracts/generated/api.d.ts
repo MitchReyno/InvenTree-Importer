@@ -1738,8 +1738,6 @@ export interface paths {
         get: {
             parameters: {
                 query?: {
-                    /** @description Asks for a fresh check; the answer still comes from the last one. */
-                    refresh?: "true";
                     /** @description Include version identities and API key status. */
                     credentials?: "true";
                 };
@@ -37547,8 +37545,6 @@ export interface components {
         ProviderStatusQuery: {
             /** @constant */
             credentials?: "true";
-            /** @constant */
-            refresh?: "true";
         };
         ProviderSignInFailures: {
             claude: {

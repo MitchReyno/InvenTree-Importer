@@ -61,11 +61,10 @@ export function ProvidersAndSteps({
               provider={provider}
               status={status[provider]}
               keyStatus={status.keys[provider]}
-              checking={status.checking}
-              onCheckAgain={() => {
-                void status.checkAgain()
-                void catalog.refresh(provider)
-              }}
+              checking={status.checking[provider]}
+              onCheckAgain={() =>
+                void status.checkAgain(provider, values.providers[provider].authentication)
+              }
               credential={credentials[provider]}
               catalogs={catalogs}
               onReadAgain={(listed) => void catalog.refresh(listed)}

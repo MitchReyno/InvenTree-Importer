@@ -369,23 +369,23 @@ test('rereading after a setup token’s answer keeps the built-in list and Effor
   expect(screen.getByRole('option', { name: /Fable 5\.2/ })).toBeVisible()
 })
 
-test('Check again on a card asks for that provider’s list to be read again', async () => {
+test('Check again on a card with no version to check asks for no read of the list', async () => {
   const api = client()
-  // Check again is offered where the status couldn't be read.
+  // Check again is offered where the status couldn't be read; the list has its own Read again.
   api.providerStatus.mockResolvedValue({
     claude: { state: 'saved', saved_at: null, checked_at: READ_0912, last_sign_in_failure: null },
     codex: { state: 'unknown', reason: 'vm_unreachable', last_sign_in_failure: null },
     read_at: READ_0912,
   })
   await renderAgents(api)
+  const reads = api.providerStatus.mock.calls.length
   fireEvent.click(
     await within(screen.getByRole('group', { name: 'Codex' })).findByRole('button', {
       name: 'Check again',
     }),
   )
-  await waitFor(() =>
-    expect(api.refreshModelCatalog).toHaveBeenCalledExactlyOnceWith({ provider: 'codex' }),
-  )
+  await waitFor(() => expect(api.providerStatus.mock.calls.length).toBeGreaterThan(reads))
+  expect(api.refreshModelCatalog).not.toHaveBeenCalled()
 })
 
 test('no warning while the list is from an earlier sign-in, and the view recovers when the new one lands', async () => {

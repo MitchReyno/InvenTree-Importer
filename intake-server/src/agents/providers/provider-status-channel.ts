@@ -47,8 +47,8 @@ interface StatusRequest {
   target_context_id: string
   /** When the API stops waiting, in epoch milliseconds; the worker doesn't answer after it. */
   expires_at: number
-  /** Check again: Codex starts a fresh check. An API from before it sends none. */
-  refresh?: boolean
+  /** The read follows a credential change or check, so it shares no read in flight. */
+  alone?: boolean
 }
 
 interface StatusReply {
@@ -107,7 +107,7 @@ function liveRequest(binding: Binding, value: unknown, now: number): StatusReque
     typeof request.expires_at !== 'number' ||
     request.expires_at > now + STATUS_REQUEST_TIMEOUT_MS ||
     request.expires_at <= now ||
-    (request.refresh !== undefined && typeof request.refresh !== 'boolean')
+    (request.alone !== undefined && typeof request.alone !== 'boolean')
   ) {
     return undefined
   }
@@ -284,13 +284,14 @@ function abortedAt(signal: AbortSignal) {
 
 /**
  * Asks the worker and waits at most `timeoutMs`, from taking a connection to the reply. Undefined
- * means the worker didn't answer in time, or isn't running. `refresh` is Check again.
+ * means the worker didn't answer in time, or isn't running. `alone` asks for a read of its own,
+ * sharing none in flight.
  */
 export async function requestProviderStatus(
   pool: Pool,
   binding: Binding,
   timeoutMs = STATUS_REQUEST_TIMEOUT_MS,
-  refresh = false,
+  alone = false,
 ): Promise<DisplayProviderStatuses | undefined> {
   // A held timer, unlike `AbortSignal.timeout`'s, so a caller with nothing else pending still waits.
   const expiry = new AbortController()
@@ -298,7 +299,7 @@ export async function requestProviderStatus(
   const expiresAt = clock.epochMs() + timeoutMs
   const cancelTimer = armDeadline(localDeadline, () => expiry.abort(), false)
   try {
-    return await exchange(pool, binding, expiry.signal, localDeadline, expiresAt, refresh)
+    return await exchange(pool, binding, expiry.signal, localDeadline, expiresAt, alone)
   } finally {
     cancelTimer()
   }
@@ -310,7 +311,7 @@ async function exchange(
   deadline: AbortSignal,
   localDeadline: number,
   expiresAt: number,
-  refresh: boolean,
+  alone: boolean,
 ): Promise<DisplayProviderStatuses | undefined> {
   if (deadline.aborted || clock.now() >= localDeadline) {
     return undefined
@@ -383,7 +384,7 @@ async function exchange(
       target_id: binding.targetId,
       target_context_id: binding.targetContextId,
       expires_at: expiresAt,
-      refresh,
+      alone,
     }
     const payload = sign(binding, 'request', request)
     if (clock.now() >= localDeadline) {
@@ -494,18 +495,18 @@ export type ChannelHandler = (payload: string | undefined) => void
 
 /**
  * Answers this scope's signed requests with `read`, given what is left of the request's budget and
- * whether it is Check again, on one held connection that is opened again if it fails. `channels`
+ * whether it must read alone, on one held connection that is opened again if it fails. `channels`
  * names other channels to listen on with the same connection, since the worker's role has no
  * connection to spare for another listener. Plain requests arriving while a plain read runs share
- * its answer; a Check again always reads anew; each request ID is answered at most once, and its
- * reply isn't sent after its expiry.
+ * its answer; a request to read alone always reads anew; each request ID is answered at most
+ * once, and its reply isn't sent after its expiry.
  */
 export function serveProviderStatusRequests(
   pool: Pool,
   binding: Binding,
   read: (
     budgetMs: number,
-    refresh: boolean,
+    alone: boolean,
     workDeadline?: number,
   ) => Promise<BridgeProviderStatuses>,
   channels: Readonly<Record<string, ChannelHandler>> = {},
@@ -517,12 +518,12 @@ export function serveProviderStatusRequests(
   const stopping = new AbortController()
   // Each accepted request ID until it expires, so a replay within its life is refused.
   const live = new Map<string, number>()
-  // Plain reads in flight, shared; a Check again is never shared.
+  // Plain reads in flight, shared; a read asked to be alone is never shared.
   const current = new Map<false, Promise<BridgeProviderStatuses>>()
 
-  const shared = (budgetMs: number, refresh: boolean, workDeadline: number) => {
-    // Check again never joins a read in flight, which may predate a sign-in change.
-    if (refresh) {
+  const shared = (budgetMs: number, alone: boolean, workDeadline: number) => {
+    // A read in flight may predate the credential change or check this one follows.
+    if (alone) {
       return read(budgetMs, true, workDeadline)
     }
     let reading = current.get(false)
@@ -544,7 +545,7 @@ export function serveProviderStatusRequests(
     if (budgetMs < 1) {
       return
     }
-    const reading = shared(budgetMs, request.refresh === true, workDeadline)
+    const reading = shared(budgetMs, request.alone === true, workDeadline)
     const workExpired = new AbortController()
     const cancelWork = armDeadline(workDeadline, () => workExpired.abort(), false)
     let rawStatus: BridgeProviderStatuses | undefined

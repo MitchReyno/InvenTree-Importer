@@ -1017,14 +1017,15 @@ process.stdin.on('data', (chunk) => {
     const refused = [
       { status: true, within_ms: 1500, version_id: 'A'.repeat(32) },
       { status: true, within_ms: 1500, version_id: null },
-      { status: true, within_ms: 1500, refresh: false },
+      // The guest takes no request for a check with a status read: that is the recheck command's.
+      { status: true, within_ms: 1500, refresh: true },
       { status: true, within_ms: 1500, generation: 1 },
     ]
     for (const request of refused) {
       const client = await pairedStatusClient(t, root, socketPath)
       try {
         // A good request first, so only the bad one can end the connection.
-        const answer = (await client.ask({ status: true, within_ms: 1500, refresh: true })) as {
+        const answer = (await client.ask({ status: true, within_ms: 1500 })) as {
           state: string
         }
         assert.strictEqual(answer.state, 'not_saved')
@@ -1047,7 +1048,7 @@ process.stdin.on('data', (chunk) => {
     }))
     const read = codexStatusReader(account, store)
     const empty = await store.list()
-    assert.deepEqual(await read(AbortSignal.timeout(5000), false), {
+    assert.deepEqual(await read(AbortSignal.timeout(5000)), {
       provider: 'codex',
       state: 'signed_out',
       age_ms: 0,
@@ -1058,23 +1059,23 @@ process.stdin.on('data', (chunk) => {
 
     const version = await signIn(store)
     const fact = { version_id: version, epoch: empty.epoch, generation: 1 }
-    assert.deepEqual(await read(AbortSignal.timeout(5000), false), {
+    assert.deepEqual(await read(AbortSignal.timeout(5000)), {
       provider: 'codex',
       state: 'checking',
       version_id: version,
       default: fact,
     })
     await waitFor(
-      async () => (await read(AbortSignal.timeout(5000), false)).state === 'signed_in',
+      async () => (await read(AbortSignal.timeout(5000))).state === 'signed_in',
       'the check of the default',
     )
-    const signedIn = await read(AbortSignal.timeout(5000), false)
+    const signedIn = await read(AbortSignal.timeout(5000))
     assert.ok(signedIn.state === 'signed_in')
     assert.strictEqual(signedIn.version_id, version)
     assert.deepEqual(signedIn.default, fact)
 
     // A version that doesn't exist is signed out and names no version, beside the same default.
-    assert.deepEqual(await read(AbortSignal.timeout(5000), false, 'b'.repeat(32)), {
+    assert.deepEqual(await read(AbortSignal.timeout(5000), 'b'.repeat(32)), {
       provider: 'codex',
       state: 'signed_out',
       age_ms: 0,
@@ -1251,8 +1252,8 @@ process.stdin.on('data', (chunk) => {
     assert.ok(checkedAt >= finishedAt - 50 && checkedAt <= Date.now())
   })
 
-  test('Check again reaches the Codex guest, and its answer says how old its check is', async (t) => {
-    const root = await scratch(t, 'status-refresh-flag-')
+  test('a read alone asks the guest for no check, and an answer says how old its check is', async (t) => {
+    const root = await scratch(t, 'status-read-alone-')
     const { bridge, port } = await coordinator(t, root, { deadlineMs: 1000, peerWaitMs: 500 })
     const requests: Record<string, Record<string, unknown>[]> = { claude: [], codex: [] }
     let codexAnswer: Record<string, unknown> = {
@@ -1278,10 +1279,14 @@ process.stdin.on('data', (chunk) => {
 
     // An answer from a check just now, with nothing refreshing. Claude is read on every request.
     const before = Date.now()
+    const asked = { claude: requests.claude.length, codex: requests.codex.length }
     const forced = await bridge.providerStatus(undefined, true)
     const after = Date.now()
-    assert.strictEqual(requests.codex.at(-1)?.refresh, true)
-    assert.strictEqual(requests.claude.at(-1)?.refresh, undefined)
+    // Each guest is read once more, with the same request as any read: a check is the recheck
+    // command's to start (`credentials/credential-command.ts`).
+    assert.strictEqual(requests.claude.length, asked.claude + 1)
+    assert.strictEqual(requests.codex.length, asked.codex + 1)
+    assert.deepEqual(Object.keys(requests.codex.at(-1)!).sort(), ['status', 'within_ms'])
     for (const status of [forced.claude, forced.codex]) {
       assert.ok('checked_at' in status)
       const checkedAt = Date.parse(status.checked_at)
@@ -1289,10 +1294,6 @@ process.stdin.on('data', (chunk) => {
     }
     assert.ok(forced.codex.state === 'signed_in' && forced.codex.refreshing === false)
     assert.strictEqual(forced.claude.state === 'not_saved' && forced.claude.revision, revision)
-
-    // A plain read doesn't ask for a check.
-    await bridge.providerStatus()
-    assert.strictEqual(requests.codex.at(-1)?.refresh, undefined)
 
     // An answer from a check 90 s ago, with a new one running, is dated then.
     codexAnswer = {
@@ -1340,14 +1341,16 @@ process.stdin.on('data', (chunk) => {
     }
   })
 
-  test('Check again waits for the status connection a plain read has borrowed', async (t) => {
+  test('a read alone waits for the status connection a plain read has borrowed', async (t) => {
     const root = await scratch(t, 'status-borrowed-')
     const { bridge, port } = await coordinator(t, root, { deadlineMs: 1800, peerWaitMs: 100 })
     const requests: Record<string, unknown>[] = []
+    let slow = false
     await fakeStatusPeer(t, root, port, 'codex', async (request) => {
       requests.push(request)
       // The plain read's answer takes longer than the short wait for an absent connection.
-      if (request.refresh !== true) {
+      if (slow) {
+        slow = false
         await delay(400)
       }
       return {
@@ -1362,26 +1365,26 @@ process.stdin.on('data', (chunk) => {
     })
     await waitFor(async () => (await bridge.providerStatus()).codex.state === 'signed_in', 'Codex')
     requests.length = 0
+    slow = true
     const plain = bridge.providerStatus()
     await waitFor(() => requests.length === 1, 'the plain read')
-    const forced = await bridge.providerStatus(undefined, true)
-    assert.strictEqual(forced.codex.state, 'signed_in')
+    const alone = await bridge.providerStatus(undefined, true)
+    assert.strictEqual(alone.codex.state, 'signed_in')
     assert.strictEqual((await plain).codex.state, 'signed_in')
-    assert.deepEqual(
-      requests.map((request) => request.refresh === true),
-      [false, true],
-    )
+    // It reached the guest itself rather than sharing the plain read's answer.
+    assert.strictEqual(requests.length, 2)
 
-    // Two Check agains at once each reach the guest: the first may predate a sign-in change.
+    // Two reads alone at once each reach the guest: the first may predate a credential change.
     requests.length = 0
     await Promise.all([
       bridge.providerStatus(undefined, true),
       bridge.providerStatus(undefined, true),
     ])
-    assert.deepEqual(
-      requests.map((request) => request.refresh === true),
-      [true, true],
-    )
+    assert.strictEqual(requests.length, 2)
+    // Control: two plain reads at once share one.
+    requests.length = 0
+    await Promise.all([bridge.providerStatus(), bridge.providerStatus()])
+    assert.strictEqual(requests.length, 1)
   })
 
   test('older, missing, busy and unreachable guests read as unknown, never signed out', async (t) => {

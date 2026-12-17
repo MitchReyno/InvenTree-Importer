@@ -23,7 +23,6 @@ import type { HeaderClient } from '#/header/types'
 import { Settings } from '../Settings'
 import {
   fakeApplyCredentials,
-  fakeCodexCheck,
   fakeCredentialCommands,
   fakeProviderStatus,
 } from './fake-runner'
@@ -85,10 +84,7 @@ const agents = {
   pause: async () => ({}),
   pauseAll: async (paused: boolean) => ({ paused, batch_ids: [] }),
   deliverInstructions: async () => ({ sessions: 0 }),
-  providerStatus: async (options?: { refresh?: boolean }) => {
-    if (options?.refresh) {
-      fakeCodexCheck()
-    }
+  providerStatus: async () => {
     await new Promise((resolve) => setTimeout(resolve, 150))
     return fakeProviderStatus(saved.revision)
   },

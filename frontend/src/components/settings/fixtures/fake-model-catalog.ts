@@ -35,7 +35,7 @@ export function fixtureListState(): FixtureListState {
   return STATES.find((state) => state === asked) ?? 'current'
 }
 
-/** How long the fake read takes after Check again, Try again or a sign-in. */
+/** How long the fake read takes after Read again, Try again or a sign-in. */
 const READ_MS = 1800
 
 const CODEX_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra']
@@ -161,8 +161,8 @@ export function fixtureSettings(state: FixtureListState): AgentSettingsDto {
 }
 
 /**
- * An in-memory catalogue read: the chosen state, and a read requested by Check again, Read again,
- * Try again or a sign-in that runs for a moment and then lands the provider's current list.
+ * An in-memory catalogue read: the chosen state, and a read requested by Read again, Try again
+ * or a sign-in that runs for a moment and then lands the provider's current list.
  */
 export function fakeModelCatalog(state: FixtureListState) {
   const lists: Record<AgentProviderId, AgentProviderCatalogDto> = {

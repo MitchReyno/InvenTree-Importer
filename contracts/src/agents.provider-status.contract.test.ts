@@ -124,11 +124,10 @@ test('the agents client reads provider status and refuses an answer with a secre
     })
   })
   assert.deepEqual(await client.providerStatus(), status)
-  // Check again asks the guest for a fresh check; the answer still comes at once.
-  assert.deepEqual(await client.providerStatus({ refresh: true }), status)
+  assert.deepEqual(await client.providerStatus({ credentials: true }), status)
   assert.deepEqual(urls, [
     'http://127.0.0.1:1/api/v1/agents/provider-status',
-    'http://127.0.0.1:1/api/v1/agents/provider-status?refresh=true',
+    'http://127.0.0.1:1/api/v1/agents/provider-status?credentials=true',
   ])
   answer = { ...status, codex: { ...status.codex, token: 'sentinel' } }
   await expect(client.providerStatus()).rejects.toThrow()

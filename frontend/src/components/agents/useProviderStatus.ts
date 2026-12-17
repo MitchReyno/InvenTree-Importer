@@ -8,6 +8,8 @@ import {
 } from '@tanstack/react-query'
 import type {
   AgentProviderId,
+  ProviderCheckDto,
+  ProviderCheckResultDto,
   ProviderSignInFailuresDto,
   ProviderStatusDto,
 } from '@invimport/contracts'
@@ -15,7 +17,6 @@ import { useServerScope } from '#/context'
 import { serverQueryKey } from '#/queries/scope'
 import {
   checkingPill,
-  confirmedPill,
   keyPill,
   providerPill,
   READ_FAILED,
@@ -74,6 +75,9 @@ export type CredentialsInPlace = {
   version: { subscription: VersionInUse; api_key: VersionInUse }
 }
 
+/** The sign-in method a card shows, which Check again names. */
+type CheckedMethod = ProviderCheckDto['authentication']
+
 /** The states that say a subscription sign-in is in place, and those that say none is. */
 const SUBSCRIPTION_IN_PLACE: Partial<Record<ProviderState, boolean>> = {
   saved: true,
@@ -83,14 +87,11 @@ const SUBSCRIPTION_IN_PLACE: Partial<Record<ProviderState, boolean>> = {
   signing_in: false,
 }
 
-type KnownState = Exclude<ProviderState, 'unknown'>
-
 /**
- * A sign-in change the card shows until the run of reads its own fresh read starts has an
- * answer, or a read fails. `freshAt` identifies that run; once `settled`, the entry stays only as
- * history for late dialog answers.
+ * A saved credential change the card shows as checking until the run of reads its own fresh read
+ * starts has an answer, or a read fails. `freshAt` identifies that run.
  */
-type Settling = { at: number; state?: KnownState; freshAt: number; settled: boolean }
+type Settling = { at: number; freshAt: number; settled: boolean }
 
 type SettlingState = {
   changes: Partial<Record<AgentProviderId, Settling>>
@@ -106,10 +107,12 @@ const NONE_SETTLING: SettlingState = { changes: {}, latestFresh: 0, freshOut: 0 
 const FRESH_ATTEMPTS = 3
 
 type StatusSource = {
-  providerStatus: (options?: {
-    refresh?: boolean
-    credentials?: boolean
-  }) => Promise<ProviderStatusDto>
+  providerStatus: (options?: { credentials?: boolean }) => Promise<ProviderStatusDto>
+  /** Checks the version in use again; the server refuses a version no longer in use. */
+  checkProvider?: (
+    provider: AgentProviderId,
+    check: ProviderCheckDto,
+  ) => Promise<ProviderCheckResultDto>
   /** The last-session lines from stored state alone, so live updates can refresh them. */
   signInFailures?: () => Promise<ProviderSignInFailuresDto>
 }
@@ -160,10 +163,8 @@ async function readStatus(
   freshAt?: number,
 ): Promise<StatusRead> {
   const asked = { at: Date.now(), monotonic: performance.now(), freshAt }
-  const refresh = freshAt !== undefined
   // The credentials in use come with every read, so a card can show its API key's status.
-  const options = refresh ? { refresh: true, credentials: true } : { credentials: true }
-  const status = await client.providerStatus(options)
+  const status = await client.providerStatus({ credentials: true })
   return { status, requestedAt: asked.at, run: runFor(status, previous, asked) }
 }
 
@@ -177,8 +178,8 @@ function pollInterval(query: Pick<Query<StatusRead>, 'state'>) {
 }
 
 /**
- * The read-only sign-in status of both providers: read when Settings › Agents opens, freshly on
- * Check again and after a sign-in change, and again each second while the VM's Codex check runs.
+ * The read-only sign-in status of both providers: read when Settings › Agents opens, freshly after
+ * Check again's check and after a saved credential change, and again each second while the VM's Codex check runs.
  */
 /** The newer of two agent-settings revisions. */
 function newer(one: string, other: string) {
@@ -197,6 +198,13 @@ export function useProviderStatus(client: StatusSource, settingsRevision?: strin
   // Each fresh read's own key, below the status read's, so cancelling that cancels them too.
   const freshKey = serverQueryKey(scope, 'provider-status', 'fresh')
   const freshFetching = useIsFetching({ queryKey: freshKey }) > 0
+  // A check's own key, apart from the status read's, so nothing that cancels a read ends it. It
+  // is kept with the scope: a section left and opened again still sees a check that is out.
+  const checkKey = serverQueryKey(scope, 'provider-check')
+  const checkOut = {
+    claude: useIsFetching({ queryKey: [...checkKey, 'claude'] }) > 0,
+    codex: useIsFetching({ queryKey: [...checkKey, 'codex'] }) > 0,
+  }
   const query = useQuery({
     queryKey,
     queryFn: () => {
@@ -255,7 +263,8 @@ export function useProviderStatus(client: StatusSource, settingsRevision?: strin
     enabled: client.signInFailures !== undefined,
     retry: false,
   })
-  const [checking, setChecking] = useState(false)
+  // How many Check agains of each provider are still reading.
+  const [reading, setReading] = useState({ claude: 0, codex: 0 })
   const [knownNoVm, setKnownNoVm] = useState<boolean>()
 
   /** The newest fresh read asked for. */
@@ -380,9 +389,9 @@ export function useProviderStatus(client: StatusSource, settingsRevision?: strin
   }
 
   /**
-   * A fresh read, identified by `freshAt`: the server skips its reused read and asks Codex for a
-   * new check. It runs under its own key, so no refetch of the status read can repeat it, and its
-   * answer becomes the status read unless a newer fresh read was asked for. A plain read still
+   * A fresh read, identified by `freshAt`: one asked for after a check or a save, whose answer
+   * can't be from before it. It runs under its own key, so no refetch of the status read can
+   * repeat it, and its answer becomes the status read unless a newer fresh read was asked for. A plain read still
    * running may have been asked for before it, so it is cancelled; when this read is cancelled
    * itself (by another fresh read or a sign-in change) it asks again, unless a newer fresh read has
    * taken over. It runs through the query client, so it completes after leaving too.
@@ -442,26 +451,55 @@ export function useProviderStatus(client: StatusSource, settingsRevision?: strin
     }
   }
 
-  /** Check again: a fresh read, then the reads until the VM's check lands. */
-  async function checkAgain() {
-    setChecking(true)
-    try {
-      await readAfresh(nextFresh())
-    } finally {
-      setChecking(false)
+  /**
+   * Asks the server to check one version again. A check already out for the same provider,
+   * method and version is joined, never sent twice. The server asks for that version's model
+   * list itself, so the list is only read again here. A refusal or failure is left to the status
+   * read that follows: it shows what stands for whatever is in use by then.
+   */
+  async function sendCheck(provider: AgentProviderId, check: ProviderCheckDto) {
+    const send = client.checkProvider
+    if (!send) {
+      return
     }
+    try {
+      await queryClient.fetchQuery({
+        queryKey: [...checkKey, provider, check.authentication, check.version_id],
+        queryFn: () => send(provider, check),
+        retry: false,
+        gcTime: 0,
+        meta: { liveReconcile: false },
+      })
+    } catch {
+      // TODO(#1023): the refusal or failure is not said on the card.
+      return
+    }
+    void queryClient.invalidateQueries({ queryKey: serverQueryKey(scope, 'model-catalog') })
   }
 
   /**
-   * A sign-in change: the card shows `state`, what the VM just confirmed, or "Checking…" when
-   * the outcome is the VM's to report, until its own fresh read and the run it starts answer.
+   * Check again for the sign-in method a card shows: the version in use is checked, then the
+   * status is read afresh, and read until the VM's check lands. With no version known (nothing
+   * chosen, or the status unread) only the status is read.
    */
-  function signInChanged(
-    provider: AgentProviderId,
-    state?: KnownState,
-    { late = false }: { late?: boolean } = {},
-  ) {
-    changed([provider], state, late)
+  async function checkAgain(provider: AgentProviderId, authentication: CheckedMethod) {
+    const version = inPlace(provider).version[authentication]
+
+    const count = (by: number) =>
+      setReading((current) => ({ ...current, [provider]: current[provider] + by }))
+
+    count(1)
+    try {
+      if (typeof version === 'string') {
+        // Read at once too: a check can wait on a worker or VM that isn't answering.
+        void readAfresh(nextFresh())
+        await sendCheck(provider, { authentication, version_id: version })
+      }
+      // Asked for only now, so its answer can't be from before the check.
+      await readAfresh(nextFresh())
+    } finally {
+      count(-1)
+    }
   }
 
   /**
@@ -469,20 +507,14 @@ export function useProviderStatus(client: StatusSource, settingsRevision?: strin
    * the save's providers share it: a read each would have the VM check twice at once.
    */
   function credentialsSaved(providers: readonly AgentProviderId[]) {
-    if (providers.length > 0) {
-      changed(providers)
+    if (providers.length === 0) {
+      return
     }
-  }
-
-  /** Marks each provider's sign-in as changed and sends the one fresh read they wait for. */
-  function changed(providers: readonly AgentProviderId[], state?: KnownState, late = false) {
     const freshAt = nextFresh()
     updateSettling((current) => {
       const changes = { ...current.changes }
       for (const provider of providers) {
-        // A late answer to an older change restarts the wait but keeps a newer confirmation.
-        const kept = late ? current.changes[provider]?.state : state
-        changes[provider] = { at: Date.now(), state: kept, freshAt, settled: false }
+        changes[provider] = { at: Date.now(), freshAt, settled: false }
       }
       return { ...current, changes }
     })
@@ -518,6 +550,11 @@ export function useProviderStatus(client: StatusSource, settingsRevision?: strin
 
   // A fresh read runs under its own key, so the status read alone doesn't say a check is out.
   const fetching = query.isFetching || freshFetching
+  // Check again runs for a provider while its check is out, then while the read after it is.
+  const checkingNow = {
+    claude: checkOut.claude || (reading.claude > 0 && fetching),
+    codex: checkOut.codex || (reading.codex > 0 && fetching),
+  }
   const waiting = read?.run !== undefined && !read.run.ended && !query.isError
 
   /**
@@ -577,11 +614,9 @@ export function useProviderStatus(client: StatusSource, settingsRevision?: strin
     // Only Codex has a check that runs in the VM; Claude is read on every request.
     const checks = provider === 'codex'
     const quiet = { savedAt: null, checkedAt: null, announcement: '', failedAt }
-    const change = changeShown(provider)
-    if (change) {
-      const pill = change.state ? confirmedPill(change.state) : checkingPill()
-      const refreshing = checks && change.state !== undefined
-      return { ...quiet, pill, refreshing, announcement: refreshing ? CHECKING_CODEX : '' }
+    if (changeShown(provider)) {
+      // The outcome of a saved change is the VM's to report.
+      return { ...quiet, pill: checkingPill(), refreshing: false, announcement: '' }
     }
     if (query.isError || !answer) {
       const pill = query.isError && !fetching ? READ_FAILED : checkingPill()
@@ -592,7 +627,7 @@ export function useProviderStatus(client: StatusSource, settingsRevision?: strin
     const known = answer.state !== 'unknown'
     const checkedAt = checks && known ? answer.checked_at : null
     // Check again keeps the known pill and says beside it that a check runs.
-    const refreshing = checks && known && ((checking && fetching) || waiting)
+    const refreshing = checks && known && (checkingNow[provider] || waiting)
     return {
       pill,
       savedAt,
@@ -627,8 +662,7 @@ export function useProviderStatus(client: StatusSource, settingsRevision?: strin
   function keyStatus(provider: AgentProviderId): KeyCardStatus {
     const answer = read?.status[provider]
     const quiet = { savedAt: null, checkedAt: null, refusedAt: null }
-    const change = changeShown(provider)
-    if (change && change.state === undefined) {
+    if (changeShown(provider)) {
       // A save changed this provider's credentials: the last read describes the key before it.
       return { ...quiet, pill: checkingPill() }
     }
@@ -697,10 +731,10 @@ export function useProviderStatus(client: StatusSource, settingsRevision?: strin
      * answered a status read, and then kept from the last answer.
      */
     noVm: noVmNow ?? knownNoVm,
-    checking: checking && fetching,
+    /** Check again is running for the provider. */
+    checking: checkingNow,
     checkAgain,
     settingsAt,
-    signInChanged,
     credentialsSaved,
   }
 }

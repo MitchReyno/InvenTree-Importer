@@ -1,7 +1,13 @@
 import { act, waitFor } from '@testing-library/react'
 import { useState } from 'react'
 import { afterEach, expect, test, vi } from 'vitest'
-import type { ProviderSignInFailuresDto, ProviderStatusDto } from '@invimport/contracts'
+import type {
+  AgentProviderId,
+  ProviderCheckDto,
+  ProviderCheckResultDto,
+  ProviderSignInFailuresDto,
+  ProviderStatusDto,
+} from '@invimport/contracts'
 import { createServerQueryClient } from '#/queries/client'
 import { serverQueryKey } from '#/queries/scope'
 import { deferred } from '#/test/deferred'
@@ -10,6 +16,11 @@ import { POLL_MS, useProviderStatus, type ProviderStatusState } from './useProvi
 import { READ_FAILED } from './provider-status'
 
 const CHECKED_AT = '2026-11-24T05:00:00.000Z'
+
+type CheckProvider = (
+  provider: AgentProviderId,
+  check: ProviderCheckDto,
+) => Promise<ProviderCheckResultDto>
 
 function status(
   claude: 'saved' | 'not_saved',
@@ -45,9 +56,10 @@ const codexChecking: ProviderStatusDto['codex'] = {
 
 /** Renders the hook, handing its latest state to the test. */
 function renderStatus(
-  providerStatus: (options?: { refresh?: boolean }) => Promise<ProviderStatusDto>,
+  providerStatus: () => Promise<ProviderStatusDto>,
   signInFailures?: () => Promise<ProviderSignInFailuresDto>,
   settingsRevision?: string,
+  checkProvider?: CheckProvider,
 ) {
   const cache = createServerQueryClient()
   const latest: {
@@ -58,7 +70,7 @@ function renderStatus(
   } = {}
 
   function Probe({ settings }: { settings?: string }) {
-    latest.current = useProviderStatus({ providerStatus, signInFailures }, settings)
+    latest.current = useProviderStatus({ providerStatus, signInFailures, checkProvider }, settings)
     return null
   }
 
@@ -78,32 +90,31 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-test('a sign-in change in the same moment as Check again still gets a fresh read of its own', async () => {
+test('a saved change in the same moment as Check again still gets a fresh read of its own', async () => {
   const first = deferred<ProviderStatusDto>()
-  const calls: boolean[] = []
-  const providerStatus = vi.fn(async (options?: { refresh?: boolean }) => {
-    calls.push(options?.refresh === true)
-    if (calls.length === 2) {
+  let reads = 0
+  const providerStatus = vi.fn(async () => {
+    reads++
+    if (reads === 2) {
       return first.promise
     }
-    // The change's own fresh read finds a token saved again elsewhere since.
+    // The change's own fresh read finds the token the save put in use.
     return status('saved')
   })
   const { latest } = renderStatus(providerStatus)
   await waitFor(() => expect(latest.current.claude.pill.word).toBe('Token saved'))
 
   act(() => {
-    void latest.current.checkAgain()
-    latest.current.signInChanged('claude', 'not_saved')
+    void latest.current.checkAgain('claude', 'subscription')
+    latest.current.credentialsSaved(['claude'])
   })
-  expect(latest.current.claude.pill.word).toBe('No token')
+  expect(latest.current.claude.pill.word).toBe('Checking…')
   // Both joined the first fresh read, which answers with the VM before the change; the change
   // then asks again with a fresh read of its own, which settles it.
-  await act(async () => first.resolve(status('saved')))
-  await waitFor(() => expect(calls.filter(Boolean).length).toBeGreaterThanOrEqual(2))
+  await act(async () => first.resolve(status('not_saved')))
+  await waitFor(() => expect(providerStatus).toHaveBeenCalledTimes(3))
   // Settled by its own read, the card follows the VM again.
   await waitFor(() => expect(latest.current.claude.pill.word).toBe('Token saved'))
-  expect(calls.at(-1)).toBe(true)
   expect(providerStatus).toHaveBeenCalledTimes(3)
 })
 
@@ -140,53 +151,30 @@ test('a failed refresh of the last-session line hides the line it retained', asy
   await waitFor(() => expect(latest.current.codex.failedAt).toBeNull())
 })
 
-test('after Check again, a refetch of the status read sends a plain read, never the forced one', async () => {
-  const calls: boolean[] = []
-  const forced = deferred<ProviderStatusDto>()
-  const providerStatus = vi.fn(async (options?: { refresh?: boolean }) => {
-    calls.push(options?.refresh === true)
-    return options?.refresh ? forced.promise : status('saved')
-  })
-  const { cache, latest } = renderStatus(providerStatus)
-  await waitFor(() => expect(latest.current.claude.pill.word).toBe('Token saved'))
+type Deferred = ReturnType<typeof deferred<ProviderStatusDto>>
 
-  let checked!: Promise<void>
-  act(() => {
-    checked = latest.current.checkAgain()
-  })
-  await waitFor(() => expect(calls).toEqual([false, true]))
-  // The provider UI closes while the check is out, so no observer supplies the plain fetcher.
-  act(() => latest.shown(false))
-  await act(async () => {
-    forced.resolve(status('saved'))
-    await checked
-  })
-  await act(() =>
-    cache.refetchQueries({
-      queryKey: serverQueryKey(fixtureScope, 'provider-status'),
-      exact: true,
-      type: 'all',
-    }),
-  )
-  expect(calls).toEqual([false, true, false])
-})
+/** The first read answers a saved token; the second is the fresh read; every later one is plain. */
+function secondReadIsFresh(fresh: Deferred, plain: Deferred) {
+  let reads = 0
 
-test('a plain read that started while a fresh read was out never replaces its answer', async () => {
-  const calls: boolean[] = []
-  const fresh = deferred<ProviderStatusDto>()
-  const plain = deferred<ProviderStatusDto>()
-  const providerStatus = vi.fn(async (options?: { refresh?: boolean }) => {
-    calls.push(options?.refresh === true)
-    if (calls.length === 1) {
+  return async () => {
+    reads++
+    if (reads === 1) {
       return status('saved')
     }
-    return options?.refresh ? fresh.promise : plain.promise
-  })
+    return reads === 2 ? fresh.promise : plain.promise
+  }
+}
+
+test('a plain read that started while a fresh read was out never replaces its answer', async () => {
+  const fresh = deferred<ProviderStatusDto>()
+  const plain = deferred<ProviderStatusDto>()
+  const providerStatus = vi.fn(secondReadIsFresh(fresh, plain))
   const { cache, latest } = renderStatus(providerStatus)
   await waitFor(() => expect(latest.current.claude.pill.word).toBe('Token saved'))
 
-  act(() => latest.current.signInChanged('claude', 'not_saved'))
-  await waitFor(() => expect(calls).toEqual([false, true]))
+  act(() => latest.current.credentialsSaved(['claude']))
+  await waitFor(() => expect(providerStatus).toHaveBeenCalledTimes(2))
   let refetched!: Promise<void>
   act(() => {
     refetched = cache.refetchQueries({
@@ -194,7 +182,7 @@ test('a plain read that started while a fresh read was out never replaces its an
       exact: true,
     })
   })
-  await waitFor(() => expect(calls).toEqual([false, true, false]))
+  await waitFor(() => expect(providerStatus).toHaveBeenCalledTimes(3))
   await act(async () => {
     fresh.resolve(status('not_saved'))
   })
@@ -213,21 +201,14 @@ test('a plain read that started while a fresh read was out never replaces its an
 })
 
 test('a plain read that started while a fresh read was out and then fails leaves its answer standing', async () => {
-  const calls: boolean[] = []
   const fresh = deferred<ProviderStatusDto>()
   const plain = deferred<ProviderStatusDto>()
-  const providerStatus = vi.fn(async (options?: { refresh?: boolean }) => {
-    calls.push(options?.refresh === true)
-    if (calls.length === 1) {
-      return status('saved')
-    }
-    return options?.refresh ? fresh.promise : plain.promise
-  })
+  const providerStatus = vi.fn(secondReadIsFresh(fresh, plain))
   const { cache, latest } = renderStatus(providerStatus)
   await waitFor(() => expect(latest.current.claude.pill.word).toBe('Token saved'))
 
-  act(() => latest.current.signInChanged('claude', 'not_saved'))
-  await waitFor(() => expect(calls).toEqual([false, true]))
+  act(() => latest.current.credentialsSaved(['claude']))
+  await waitFor(() => expect(providerStatus).toHaveBeenCalledTimes(2))
   let refetched!: Promise<void>
   act(() => {
     refetched = cache.refetchQueries({
@@ -235,7 +216,7 @@ test('a plain read that started while a fresh read was out and then fails leaves
       exact: true,
     })
   })
-  await waitFor(() => expect(calls).toEqual([false, true, false]))
+  await waitFor(() => expect(providerStatus).toHaveBeenCalledTimes(3))
   await act(async () => {
     fresh.resolve(status('not_saved'))
   })
@@ -252,21 +233,14 @@ test('a plain read that started while a fresh read was out and then fails leaves
 })
 
 test('a section reopened while a fresh read is out never lets its first plain read replace it', async () => {
-  const calls: boolean[] = []
   const fresh = deferred<ProviderStatusDto>()
   const plain = deferred<ProviderStatusDto>()
-  const providerStatus = vi.fn(async (options?: { refresh?: boolean }) => {
-    calls.push(options?.refresh === true)
-    if (calls.length === 1) {
-      return status('saved')
-    }
-    return options?.refresh ? fresh.promise : plain.promise
-  })
+  const providerStatus = vi.fn(secondReadIsFresh(fresh, plain))
   const { cache, latest } = renderStatus(providerStatus)
   await waitFor(() => expect(latest.current.claude.pill.word).toBe('Token saved'))
 
-  act(() => latest.current.signInChanged('claude', 'not_saved'))
-  await waitFor(() => expect(calls).toEqual([false, true]))
+  act(() => latest.current.credentialsSaved(['claude']))
+  await waitFor(() => expect(providerStatus).toHaveBeenCalledTimes(2))
   act(() => latest.shown(false))
   // Reopening reads the stale status again while the fresh read is still out.
   await cache.invalidateQueries({
@@ -274,7 +248,7 @@ test('a section reopened while a fresh read is out never lets its first plain re
     exact: true,
   })
   act(() => latest.shown(true))
-  await waitFor(() => expect(calls).toEqual([false, true, false]))
+  await waitFor(() => expect(providerStatus).toHaveBeenCalledTimes(3))
   await act(async () => {
     fresh.resolve(status('not_saved'))
   })
@@ -303,31 +277,24 @@ test.each([
 ])(
   'a plain read that %s after a newer fresh read failed leaves that failure showing',
   async (_outcome, land) => {
-    const calls: boolean[] = []
     const fresh = deferred<ProviderStatusDto>()
     const plain = deferred<ProviderStatusDto>()
-    const providerStatus = vi.fn(async (options?: { refresh?: boolean }) => {
-      calls.push(options?.refresh === true)
-      if (calls.length === 1) {
-        return status('saved')
-      }
-      return options?.refresh ? fresh.promise : plain.promise
-    })
+    const providerStatus = vi.fn(secondReadIsFresh(fresh, plain))
     const { cache, latest } = renderStatus(providerStatus)
     await waitFor(() => expect(latest.current.claude.pill.word).toBe('Token saved'))
 
     let checked!: Promise<void>
     act(() => {
-      checked = latest.current.checkAgain()
+      checked = latest.current.checkAgain('claude', 'subscription')
     })
-    await waitFor(() => expect(calls).toEqual([false, true]))
+    await waitFor(() => expect(providerStatus).toHaveBeenCalledTimes(2))
     act(() => latest.shown(false))
     await cache.invalidateQueries({
       queryKey: serverQueryKey(fixtureScope, 'provider-status'),
       exact: true,
     })
     act(() => latest.shown(true))
-    await waitFor(() => expect(calls).toEqual([false, true, false]))
+    await waitFor(() => expect(providerStatus).toHaveBeenCalledTimes(3))
     await act(async () => {
       fresh.reject(new Error('status unavailable'))
       await checked
@@ -362,31 +329,24 @@ test.each([
 ])(
   'a newer fresh read’s failure cancels a plain read still out, which then %s without covering it',
   async (_outcome, land) => {
-    const calls: boolean[] = []
     const fresh = deferred<ProviderStatusDto>()
     const plain = deferred<ProviderStatusDto>()
-    const providerStatus = vi.fn(async (options?: { refresh?: boolean }) => {
-      calls.push(options?.refresh === true)
-      if (calls.length === 1) {
-        return status('saved')
-      }
-      return options?.refresh ? fresh.promise : plain.promise
-    })
+    const providerStatus = vi.fn(secondReadIsFresh(fresh, plain))
     const { cache, latest } = renderStatus(providerStatus)
     await waitFor(() => expect(latest.current.claude.pill.word).toBe('Token saved'))
 
     let checked!: Promise<void>
     act(() => {
-      checked = latest.current.checkAgain()
+      checked = latest.current.checkAgain('claude', 'subscription')
     })
-    await waitFor(() => expect(calls).toEqual([false, true]))
+    await waitFor(() => expect(providerStatus).toHaveBeenCalledTimes(2))
     act(() => latest.shown(false))
     await cache.invalidateQueries({
       queryKey: serverQueryKey(fixtureScope, 'provider-status'),
       exact: true,
     })
     act(() => latest.shown(true))
-    await waitFor(() => expect(calls).toEqual([false, true, false]))
+    await waitFor(() => expect(providerStatus).toHaveBeenCalledTimes(3))
     await act(async () => {
       fresh.reject(new Error('status unavailable'))
       await checked
@@ -406,11 +366,11 @@ test.each([
   },
 )
 
-test('the newest of two sign-in changes in one millisecond is settled by its own failed read', async () => {
+test('the newest of two saved changes in one millisecond is settled by its own failed read', async () => {
   let reads = 0
-  const providerStatus = vi.fn(async (options?: { refresh?: boolean }) => {
+  const providerStatus = vi.fn(async () => {
     reads++
-    if (options?.refresh) {
+    if (reads > 1) {
       throw new Error('status unavailable')
     }
     return status('saved')
@@ -422,8 +382,8 @@ test('the newest of two sign-in changes in one millisecond is settled by its own
   const now = vi.spyOn(Date, 'now').mockReturnValue(Date.now())
   try {
     act(() => {
-      latest.current.signInChanged('claude', 'not_saved')
-      latest.current.signInChanged('claude', 'saved')
+      latest.current.credentialsSaved(['claude'])
+      latest.current.credentialsSaved(['claude'])
     })
     await waitFor(() => expect(reads).toBeGreaterThanOrEqual(3))
     await waitFor(() => expect(latest.current.claude.pill.word).toBe(READ_FAILED.word))
@@ -434,28 +394,32 @@ test('the newest of two sign-in changes in one millisecond is settled by its own
 
 test('an older fresh read that fails after a newer one answered leaves the newer run waiting', async () => {
   const older = deferred<ProviderStatusDto>()
-  const calls: boolean[] = []
-  const providerStatus = vi.fn(async (options?: { refresh?: boolean }) => {
-    calls.push(options?.refresh === true)
-    if (calls.length === 1) {
+  let reads = 0
+  const providerStatus = vi.fn(async () => {
+    reads++
+    if (reads === 1) {
       return status('saved')
     }
-    return calls.length === 2 ? older.promise : status('saved', codexRefreshing)
+    return reads === 2 ? older.promise : status('saved', codexRefreshing)
   })
   const { cache, latest } = renderStatus(providerStatus)
   await waitFor(() => expect(latest.current.codex.pill.word).toBe('Not signed in'))
 
-  act(() => latest.current.signInChanged('codex', 'signed_in'))
-  await waitFor(() => expect(calls).toEqual([false, true]))
-  act(() => latest.current.signInChanged('codex', 'signed_in'))
-  await waitFor(() => expect(calls.filter(Boolean).length).toBe(2))
-  await waitFor(() => expect(latest.current.codex.refreshing).toBe(true))
+  const runEnded = () =>
+    cache.getQueryData<{ run?: { ended: boolean } }>(
+      serverQueryKey(fixtureScope, 'provider-status'),
+    )?.run?.ended
+
+  act(() => latest.current.credentialsSaved(['codex']))
+  await waitFor(() => expect(providerStatus).toHaveBeenCalledTimes(2))
+  act(() => latest.current.credentialsSaved(['codex']))
+  await waitFor(() => expect(runEnded()).toBe(false))
   await act(async () => {
     older.reject(new Error('status unavailable'))
     await new Promise((resolve) => setTimeout(resolve, 20))
   })
-  expect(latest.current.codex.pill.word).toBe('Signed in')
-  expect(latest.current.codex.refreshing).toBe(true)
+  // Still waiting on the VM's check of the newer change, not failed by the older read.
+  expect(latest.current.codex.pill.word).toBe('Checking…')
   const held = cache.getQueryData<{ run?: { ended: boolean } }>(
     serverQueryKey(fixtureScope, 'provider-status'),
   )
@@ -464,25 +428,25 @@ test('an older fresh read that fails after a newer one answered leaves the newer
 
 test('a fresh read cancelled by a live hint asks again instead of settling on a plain read', async () => {
   const held = deferred<ProviderStatusDto>()
-  const calls: boolean[] = []
-  const providerStatus = vi.fn(async (options?: { refresh?: boolean }) => {
-    calls.push(options?.refresh === true)
-    if (calls.length === 2) {
+  let reads = 0
+  const providerStatus = vi.fn(async () => {
+    reads++
+    if (reads === 2) {
       return held.promise
     }
-    return status(calls.length === 1 ? 'saved' : 'not_saved')
+    return status(reads === 1 ? 'saved' : 'not_saved')
   })
   const { cache, latest } = renderStatus(providerStatus)
   await waitFor(() => expect(latest.current.claude.pill.word).toBe('Token saved'))
 
-  act(() => latest.current.signInChanged('claude', 'not_saved'))
-  await waitFor(() => expect(calls).toEqual([false, true]))
+  act(() => latest.current.credentialsSaved(['claude']))
+  await waitFor(() => expect(providerStatus).toHaveBeenCalledTimes(2))
   // Another fresh read cancels the one running, this one included.
   await act(() =>
     cache.cancelQueries({ queryKey: serverQueryKey(fixtureScope, 'provider-status') }),
   )
-  await waitFor(() => expect(calls.filter(Boolean).length).toBe(2))
-  expect(latest.current.claude.pill.word).toBe('No token')
+  await waitFor(() => expect(providerStatus).toHaveBeenCalledTimes(3))
+  await waitFor(() => expect(latest.current.claude.pill.word).toBe('No token'))
 })
 
 test('a failed read ends a run, so coming back starts a new one rather than reviving a change', async () => {
@@ -494,11 +458,11 @@ test('a failed read ends a run, so coming back starts a new one rather than revi
   const { latest } = renderStatus(providerStatus)
   await waitFor(() => expect(latest.current.codex.pill.word).toBe('Not signed in'))
 
-  // Signed in; the VM's check of the new account runs, so the card shows the confirmation.
+  // A sign-in was saved; the VM's check of the new account runs, so the card waits for it.
   answer = async () => status('saved', codexRefreshing)
-  act(() => latest.current.signInChanged('codex', 'signed_in'))
-  await waitFor(() => expect(latest.current.codex.refreshing).toBe(true))
-  expect(latest.current.codex.pill.word).toBe('Signed in')
+  act(() => latest.current.credentialsSaved(['codex']))
+  await waitFor(() => expect(providerStatus).toHaveBeenCalledTimes(2))
+  expect(latest.current.codex.pill.word).toBe('Checking…')
 
   // The next read fails: the wait ends, and the card says so, aloud too.
   answer = async () => {
@@ -567,7 +531,7 @@ test('a refused key says when the VM found it refused', async () => {
 test('a status read under older settings than those shown is not handed out, and is read again once', async () => {
   const next = deferred<ProviderStatusDto>()
   const providerStatus = vi
-    .fn<(options?: { refresh?: boolean }) => Promise<ProviderStatusDto>>()
+    .fn<() => Promise<ProviderStatusDto>>()
     .mockResolvedValueOnce(statusWithVersions('saved', '7'))
     .mockReturnValue(next.promise)
   const { latest } = renderStatus(providerStatus, undefined, '7')
@@ -597,7 +561,7 @@ test('a status read under older settings than those shown is not handed out, and
 test('a revision a save told of is needed too, and is kept while the section is closed', async () => {
   const next = deferred<ProviderStatusDto>()
   const providerStatus = vi
-    .fn<(options?: { refresh?: boolean }) => Promise<ProviderStatusDto>>()
+    .fn<() => Promise<ProviderStatusDto>>()
     .mockResolvedValue(statusWithVersions('saved', '7'))
   const { latest } = renderStatus(providerStatus, undefined, '7')
   await waitFor(() => expect(latest.current.inPlace.claude.api_key).toBe(true))
@@ -630,7 +594,7 @@ test('a revision a save told of is needed too, and is kept while the section is 
 test('a read asked under the revision needed is not asked again, whatever its answer', async () => {
   // The bound on the Effect: one plain read for each revision, even if an answer came back older.
   const providerStatus = vi
-    .fn<(options?: { refresh?: boolean }) => Promise<ProviderStatusDto>>()
+    .fn<() => Promise<ProviderStatusDto>>()
     .mockResolvedValue(statusWithVersions('saved', '7'))
   const { latest } = renderStatus(providerStatus, undefined, '7')
   await waitFor(() => expect(latest.current.inPlace.claude.api_key).toBe(true))
@@ -650,7 +614,7 @@ test('a read out when the revision rises is waited for, then read again once if 
   vi.useFakeTimers({ shouldAdvanceTime: true })
   const out = deferred<ProviderStatusDto>()
   const providerStatus = vi
-    .fn<(options?: { refresh?: boolean }) => Promise<ProviderStatusDto>>()
+    .fn<() => Promise<ProviderStatusDto>>()
     .mockResolvedValueOnce(statusWithVersions('saved', '7'))
     .mockReturnValueOnce(out.promise)
     .mockResolvedValue(statusWithVersions('saved', '8'))
@@ -680,7 +644,7 @@ test('a plain read discarded for a fresh read’s older answer does not count: t
   const fresh = deferred<ProviderStatusDto>()
   const discarded = deferred<ProviderStatusDto>()
   const providerStatus = vi
-    .fn<(options?: { refresh?: boolean }) => Promise<ProviderStatusDto>>()
+    .fn<() => Promise<ProviderStatusDto>>()
     .mockResolvedValueOnce(statusWithVersions('saved', '8'))
     .mockReturnValueOnce(fresh.promise)
     .mockReturnValueOnce(discarded.promise)
@@ -706,7 +670,7 @@ test('a plain read discarded for a fresh read’s older answer does not count: t
 
 test('a failed read hands out nothing and says it failed', async () => {
   const providerStatus = vi
-    .fn<(options?: { refresh?: boolean }) => Promise<ProviderStatusDto>>()
+    .fn<() => Promise<ProviderStatusDto>>()
     .mockResolvedValueOnce(statusWithVersions('saved', '7'))
     .mockRejectedValue(new Error('offline'))
   const { latest } = renderStatus(providerStatus, undefined, '7')
@@ -720,7 +684,7 @@ test('a failed read hands out nothing and says it failed', async () => {
 test('no plain read is asked for while a fresh read that will answer is out', async () => {
   const fresh = deferred<ProviderStatusDto>()
   const providerStatus = vi
-    .fn<(options?: { refresh?: boolean }) => Promise<ProviderStatusDto>>()
+    .fn<() => Promise<ProviderStatusDto>>()
     .mockResolvedValueOnce(statusWithVersions('saved', '7'))
     .mockReturnValue(fresh.promise)
   const { latest } = renderStatus(providerStatus, undefined, '7')
@@ -732,7 +696,7 @@ test('no plain read is asked for while a fresh read that will answer is out', as
     latest.settings('8')
   })
   await waitFor(() => expect(providerStatus).toHaveBeenCalledTimes(2))
-  expect(providerStatus).toHaveBeenLastCalledWith({ refresh: true, credentials: true })
+  expect(providerStatus).toHaveBeenLastCalledWith({ credentials: true })
   fresh.resolve(statusWithVersions('saved', '8'))
   await waitFor(() => expect(latest.current.inPlace.claude.api_key).toBe(true))
   expect(providerStatus).toHaveBeenCalledTimes(2)
@@ -761,19 +725,160 @@ test('a removal on record outranks a worker answer that still says signed in', a
   expect(latest.current.inPlace.claude.subscription).toBe(false)
 })
 
-test('a token a dialog just saved says nothing of the key: after a failed read the key waits for the next', async () => {
+test('a saved change after a failed read waits for the next read, the key too', async () => {
   const next = deferred<ProviderStatusDto>()
   const providerStatus = vi
-    .fn<(options?: { refresh?: boolean }) => Promise<ProviderStatusDto>>()
+    .fn<() => Promise<ProviderStatusDto>>()
     .mockRejectedValueOnce(new Error('offline'))
     .mockReturnValue(next.promise)
   const { latest } = renderStatus(providerStatus)
   await waitFor(() => expect(latest.current.keys.claude.pill.word).toBe('Status unavailable'))
 
-  act(() => latest.current.signInChanged('claude', 'saved'))
+  act(() => latest.current.credentialsSaved(['claude']))
 
-  await waitFor(() => expect(latest.current.claude.pill.word).toBe('Token saved'))
+  await waitFor(() => expect(latest.current.claude.pill.word).toBe('Checking…'))
   expect(latest.current.keys.claude.pill.word).toBe('Checking…')
   next.resolve(statusWithVersions('refused'))
   await waitFor(() => expect(latest.current.keys.claude.pill.word).toBe('Key rejected'))
+})
+
+const KEY_CHECK = { authentication: 'api_key', version_id: KEY_VERSION } as const
+const CATALOG_KEY = serverQueryKey(fixtureScope, 'model-catalog')
+
+/** A key the VM couldn't check, which is where the card offers Check again. */
+async function uncheckedKey(
+  providerStatus: () => Promise<ProviderStatusDto>,
+  check: CheckProvider,
+) {
+  const rendered = renderStatus(providerStatus, undefined, '7', check)
+  rendered.cache.setQueryData(CATALOG_KEY, 'listed')
+  await waitFor(() => expect(rendered.latest.current.keys.claude.pill.word).toBe('Key not checked'))
+  return rendered
+}
+
+test('Check again checks the version the card shows, then reads the status and the model list', async () => {
+  const checked = deferred<ProviderCheckResultDto>()
+  const check = vi.fn<CheckProvider>(() => checked.promise)
+  let answer = statusWithVersions('unknown')
+  const providerStatus = vi.fn(async () => answer)
+  const { cache, latest } = await uncheckedKey(providerStatus, check)
+
+  act(() => void latest.current.checkAgain('claude', 'api_key'))
+  await waitFor(() => expect(latest.current.checking.claude).toBe(true))
+  expect(check).toHaveBeenCalledExactlyOnceWith('claude', KEY_CHECK)
+  expect(latest.current.checking.codex).toBe(false)
+  // The status is read at once, since a check may be slow to answer. The read that shows the
+  // check's result is not asked for until the check has answered, and the list is left alone.
+  await waitFor(() => expect(providerStatus).toHaveBeenCalledTimes(2))
+  await act(() => new Promise((resolve) => setTimeout(resolve, 20)))
+  expect(providerStatus).toHaveBeenCalledTimes(2)
+  expect(latest.current.checking.claude).toBe(true)
+  expect(cache.getQueryState(CATALOG_KEY)?.isInvalidated).toBe(false)
+
+  answer = statusWithVersions('refused')
+  await act(async () => checked.resolve({ ...KEY_CHECK, provider: 'claude', result: 'refused' }))
+  await waitFor(() => expect(latest.current.keys.claude.pill.word).toBe('Key rejected'))
+  expect(providerStatus).toHaveBeenCalledTimes(3)
+  expect(providerStatus).toHaveBeenLastCalledWith({ credentials: true })
+  expect(cache.getQueryState(CATALOG_KEY)?.isInvalidated).toBe(true)
+  await waitFor(() => expect(latest.current.checking.claude).toBe(false))
+})
+
+test('the read after a check is not dropped for a read already out when the check answers', async () => {
+  const checked = deferred<ProviderCheckResultDto>()
+  const early = deferred<ProviderStatusDto>()
+  const check = vi.fn<CheckProvider>(() => checked.promise)
+  const providerStatus = vi
+    .fn<() => Promise<ProviderStatusDto>>()
+    .mockResolvedValueOnce(statusWithVersions('unknown'))
+    .mockReturnValueOnce(early.promise)
+    .mockResolvedValue(statusWithVersions('refused'))
+  const { latest } = await uncheckedKey(providerStatus, check)
+
+  act(() => void latest.current.checkAgain('claude', 'api_key'))
+  // The read sent with the check is still out: it can only describe the key before the check.
+  await waitFor(() => expect(providerStatus).toHaveBeenCalledTimes(2))
+  await act(async () => checked.resolve({ ...KEY_CHECK, provider: 'claude', result: 'refused' }))
+  await waitFor(() => expect(latest.current.keys.claude.pill.word).toBe('Key rejected'))
+  expect(providerStatus).toHaveBeenCalledTimes(3)
+  expect(check).toHaveBeenCalledExactlyOnceWith('claude', KEY_CHECK)
+
+  await act(async () => {
+    early.resolve(statusWithVersions('unknown'))
+    await new Promise((resolve) => setTimeout(resolve, 20))
+  })
+  expect(latest.current.keys.claude.pill.word).toBe('Key rejected')
+})
+
+test('a check that is out is not sent again after leaving and coming back', async () => {
+  const checked = deferred<ProviderCheckResultDto>()
+  const check = vi.fn<CheckProvider>(() => checked.promise)
+  const providerStatus = vi.fn(async () => statusWithVersions('unknown'))
+  const { latest } = await uncheckedKey(providerStatus, check)
+
+  act(() => void latest.current.checkAgain('claude', 'api_key'))
+  await waitFor(() => expect(check).toHaveBeenCalledTimes(1))
+  act(() => latest.shown(false))
+  act(() => latest.shown(true))
+  // The section that came back still says the check runs, and a second press joins it.
+  await waitFor(() => expect(latest.current.checking.claude).toBe(true))
+  act(() => void latest.current.checkAgain('claude', 'api_key'))
+  await act(() => new Promise((resolve) => setTimeout(resolve, 20)))
+  expect(check).toHaveBeenCalledTimes(1)
+
+  await act(async () =>
+    checked.resolve({ ...KEY_CHECK, provider: 'claude', result: 'unavailable' }),
+  )
+  await waitFor(() => expect(latest.current.checking.claude).toBe(false))
+  expect(check).toHaveBeenCalledTimes(1)
+})
+
+test('a check the server refuses re-reads the status, asks for no list, and marks no other card', async () => {
+  const refused = Object.assign(new Error('credential_changed'), { status: 409 })
+  const check = vi.fn<CheckProvider>(async () => {
+    throw refused
+  })
+  const replaced = statusWithVersions('saved')
+  replaced.credentials!.claude.api_key.version_id = '83000000000040008000000000000003'
+  const providerStatus = vi
+    .fn<() => Promise<ProviderStatusDto>>()
+    .mockResolvedValueOnce(statusWithVersions('unknown'))
+    .mockResolvedValue(replaced)
+  const { cache, latest } = await uncheckedKey(providerStatus, check)
+  const codexBefore = latest.current.codex.pill.word
+
+  await act(() => latest.current.checkAgain('claude', 'api_key'))
+
+  expect(check).toHaveBeenCalledExactlyOnceWith('claude', KEY_CHECK)
+  // The key another tab's save put in use is what the card shows; the refusal marks nothing.
+  await waitFor(() => expect(latest.current.keys.claude.pill.word).toBe('Key saved'))
+  expect(latest.current.inPlace.claude.version.api_key).toBe('83000000000040008000000000000003')
+  expect(providerStatus).toHaveBeenCalledTimes(3)
+  expect(cache.getQueryState(CATALOG_KEY)?.isInvalidated).toBe(false)
+  expect(latest.current.codex.pill.word).toBe(codexBefore)
+  expect(latest.current.keys.codex.pill.word).toBe('No key chosen')
+  expect(latest.current.readFailed).toBe(false)
+})
+
+test('Check again with no version in use only reads the status', async () => {
+  const check = vi.fn<CheckProvider>()
+  const providerStatus = vi.fn(async () => statusWithVersions('unknown'))
+  const { latest } = await uncheckedKey(providerStatus, check)
+
+  await act(() => latest.current.checkAgain('codex', 'api_key'))
+
+  expect(check).not.toHaveBeenCalled()
+  expect(providerStatus).toHaveBeenCalledTimes(2)
+})
+
+test('a save that changed both providers’ credentials is answered by one read', async () => {
+  const providerStatus = vi.fn(async () => statusWithVersions())
+  const { latest } = renderStatus(providerStatus, undefined, '7')
+  await waitFor(() => expect(latest.current.keys.claude.pill.word).toBe('Key saved'))
+
+  act(() => latest.current.credentialsSaved(['claude', 'codex']))
+
+  await waitFor(() => expect(providerStatus).toHaveBeenCalledTimes(2))
+  await act(() => new Promise((resolve) => setTimeout(resolve, 20)))
+  expect(providerStatus).toHaveBeenCalledTimes(2)
 })
