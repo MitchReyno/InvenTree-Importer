@@ -14,7 +14,7 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "vitest run --project unit --project policy --project contract --project integration ${COVERAGE_DIR:+--coverage --coverage.reportsDirectory=$COVERAGE_DIR/contracts}",
+    "test": "vitest run --project unit --project policy --project contract --project integration",
     "test:deep": "vitest run --project deep",
     "test:policy": "vitest run --project policy --passWithNoTests",
     "test:unit": "vitest run --project unit --project policy --project contract",

@@ -174,6 +174,46 @@ None yet.
 
 - **2026-12-17T16:33+11:00, review round 4, a confirmation round (GPT-6.2 Sol, `3c37a5c00`).** No blocking finding. The three renames, the suffix and map-file fixes and the resolution of the merge conflict with `main` were confirmed. Two non-blocking points were fixed afterwards, in a commit no round reviewed: a map file holding any JSON value that is not an object (`false`, a list) is now refused like `null`, with a test for each; and the round 3 note about `applyRecordChange` was corrected.
 
+### Task 2, PR-B: the checker, the gap list and coverage by level
+
+- **2026-12-17T17:30+11:00, what step 2.1 confirmed.**
+  - Every suite's lcov names a file by its path inside the package (`SF:src/x.ts`), which the checker joins to the package directory.
+  - With the shared include, a file no test loads appears with no line run: the media decoder's `src/decoder-main.ts` is 0 of 76 lines.
+  - A two-commit clone of a merge commit reads `HEAD^1`, shows its files and diffs against it. This was tried on a local clone; the pull request's first CI run is the real check (step 2.10).
+  - Coveralls already takes one upload per flag from this workflow, so a flag per suite and level uses the same mechanism. Whether its totals for a build match the runner's is read from the first CI run.
+  - The session that owns `add-test-coverage` was sent the new report paths, the new flags and the shared inventory. It was offline, so the message is queued, not confirmed read.
+- **2026-12-17T17:30+11:00, step 2.2: what the split costs.** Each suite ran whole, then by level, three times each on one machine. Mean seconds whole against the two levels added together: frontend 150 against 141, contracts 27 against 25, intake server 40 against 46, media decoder 13 against 17, test kit 1 against 1. The split adds at most a few seconds a suite. One of the three whole frontend runs failed a test under coverage, which the guide already says can happen.
+  - Files whose figures differed between runs of the same kind: the intake server's `src/media/blobs/store-binding.ts` (28 or 30 of 33 lines), and the frontend's `src/components/review/records/RecordsStage.tsx` (161 or 164 of 172 branches) and `src/context/ConfirmationContext.tsx` (6 or 7 of 7 lines). The other three suites gave the same figures every run. A rule on a file's exact figure would flake on these three; the report's thresholds are far from them.
+- **2026-12-17T17:30+11:00, totals before and after each step.** Lines covered over lines found.
+
+  | Suite         | One run, before        | By level, merged | With the shared inventory |
+  | ------------- | ---------------------- | ---------------- | ------------------------- |
+  | frontend      | 18402/20305, 597 files | the same         | 18383/20286, 596 files    |
+  | contracts     | 3223/3617, 70 files    | the same         | the same                  |
+  | test-kit      | 251/279, 9 files       | the same         | the same                  |
+  | media-decoder | 1094/1159, 12 files    | the same         | 1094/1235, 13 files       |
+  | intake-server | 10029/28193, 496 files | the same         | 10029/34744, 655 files    |
+
+  - The merged figure counts a line once and as covered when either level ran it. It equals the whole run's for lines, functions and branches in every suite, within the run-to-run difference of the three files above.
+  - The inventory adds the files no test loads: one in the media decoder and 159 in the intake server, whose line figure goes from 35.6 to 28.9 percent. It removes the frontend's generated `src/theme/generated/tokens.ts`. Contracts and the test kit already loaded every file.
+- **2026-12-17T17:30+11:00, the first gap list.** 1277 logic files, 360 with a unit test, 917 entries: intake server 544, frontend 328, contracts 36, media decoder 7, test kit 2. For 871 there is no test beside the file. For 46 the only test beside it is not a unit test of its package (a policy, integration or functional test, or a frontend feature test). None fails only on reach. The plan gave no estimate to compare with. A run takes about 1.2 seconds.
+- **2026-12-17T17:30+11:00, departures from the plan.**
+  - `contracts/src/capture-stock.ts` is logic: it declares 23 functions. The plan named it as the example of a declarations file. The shape the plan meant, a schema built by a call that takes callbacks, is tested as a made-up file, and the design's sentence is corrected.
+  - The frontend's coverage config does not import the shared inventory. The image that builds the UI copies only `frontend/` and the packages it imports, so a config that imported `tooling/` would fail the image build. It keeps literal globs, and a tooling test holds them, and its six projects' globs, equal to the shared modules. The four Node configs import it.
+  - The class rule also counts `export default` of a function, arrow function or class, and a `const` initialized by a class expression, as logic. The design named function and arrow initializers only.
+  - The inventory leaves out the frontend's `.d.ts` files and `src/theme/generated/`, besides what the frontend's coverage config already left out.
+  - The coverage command starts Vitest itself, once for each suite and level. The `COVERAGE_DIR` clause is gone from the four `test` scripts, and so is the frontend's `test:coverage` script. Rejected: two more scripts in each package, which the collection check would count as running each file twice. So the test kit's `src/owned.test.ts`, on the built-in runner, no longer runs under `pnpm coverage`; it was never measured. `tooling/tests/direct-runner-calls.test.mjs` exempts the runner with that reason, and a test holds each suite's measured projects equal to its projects in `node-projects.cjs`.
+  - The Coveralls flags are now `<suite>-<level>`, ten of them. The old five flags get no new upload and are no longer carried forward.
+  - Mutation 3 of the design's verification (a hand-added entry) cannot fail on this branch: the comparison commit has no gap list, so the first list is written whole. It was run in a clone whose comparison holds the list; see the verification record in the pull request.
+- **2026-12-17T17:30+11:00, pre-review impact check and adversarial pass (made by the author, on the working tree before the first commit).**
+  - Readers of what changed, found with `grep -rn "COVERAGE_DIR\|test:coverage\|lcov.info"` over the repository outside `node_modules`: the runner, its test, `coverage.yml` (ten uploads and the carried-forward list), root and frontend `TESTING.md`, the collection check's tests (they keep the clause as an argument the check still accepts) and the `add-test-coverage` plan, which is another change's record and is left as written.
+  - Found and fixed: a tooling test asserted that this repository has no violation at all. That test runs in the required `Test / Packages and tooling` job, so any pull request that added a logic file without a test, or a test for a listed file without `--update`, would have failed a required check while the plan says the rule only reports. The test now holds only the list's format and known kinds.
+  - Found and fixed: the test that only the launcher starts a runner on the Node packages failed on the new coverage runner. It is exempted with its reason, above.
+  - Tried: the job on a pull request that changes only a plan, and on a draft. The job has no condition and its caller in `ci.yml` has none, which a test holds; `test_changes_code.py` already refuses the word that would add a draft condition to `lint.yml`.
+  - Tried: a change to the gap list alone. Path selection runs both test jobs for it, since a tooling test reads the list.
+  - Tried: the three mutations on this repository, restoring from a copy: a new logic file with no test (reported), a test beside it that does not import it (reported, and the control that imports it passes), a hand-added entry (see the departure above).
+  - Not covered: Coveralls' own totals, and the first-parent comparison on a real pull request merge commit. Both are step 2.10.
+
 ## Open items
 
 - The drafted core-flow list in the design is for the owner to edit before task 5.

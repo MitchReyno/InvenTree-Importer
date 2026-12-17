@@ -42,7 +42,7 @@ The checker reads each inventory file with the TypeScript parser and looks only 
 | Logic        | Any top-level function or class declaration; a top-level `const` whose initializer is itself a function or arrow function; or a top-level statement that is not an import, an export, a type declaration or a `const` declaration | A unit test beside it                                                                       |
 | Declarations | Everything else: imports, exports, type declarations, and `const` declarations whose initializer is not a function                                                                                                                | No test file                                                                                |
 
-The classes are tried in that order, so a file is in exactly one. A schema built by a call is declarations even when the call takes callbacks, as `contracts/src/capture-stock.ts` does. A `const` initialized by a call with a side effect is also declarations: the rule is about syntax, and this is its accepted limit. The written-lines rule below applies to every class, so code inside such a file is still measured.
+The classes are tried in that order, so a file is in exactly one. A schema built by a call is declarations even when the call takes callbacks. (`contracts/src/capture-stock.ts` was the example here, but that file also declares functions, so it is logic; see `notes.md`.) A `const` initialized by a call with a side effect is also declarations: the rule is about syntax, and this is its accepted limit. The written-lines rule below applies to every class, so code inside such a file is still measured.
 
 A unit test is "beside" a source file when:
 
