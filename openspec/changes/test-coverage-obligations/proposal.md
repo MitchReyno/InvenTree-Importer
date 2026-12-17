@@ -88,7 +88,7 @@ In scope:
 
 - A written rule for what a change ships: a unit test per source file with logic, an integration or functional test where a listed trigger applies, and a flow test per core flow.
 - A check, `pnpm test:obligations`, that holds the rule for the five TypeScript packages and reports in CI.
-- A gap list of the files that lack a required test today, so the check passes on `main` from the first day and fails when a new gap is added.
+- A gap list of the files that lack a required test today, so the check passes on `main` from the first day and fails when a new gap is added. An entry follows its code through a rename or a pure split, and nothing else joins.
 - Coverage measured by level, and a rule that the lines a pull request writes are run by unit-level tests.
 - A report of the existing files that are under-covered at each level, for the follow-up to work from.
 - A register of core flows, first drafted from the main specs, with the tests that cover each.

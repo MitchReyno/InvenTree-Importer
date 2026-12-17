@@ -75,6 +75,31 @@ None yet.
   - A required check with no run on a stale pull request: the static job has run on every pull request event since PR-B, and task 6 checks each open pull request has a result before the job is required.
   - Left as stated limits: an effectful `const` is declarations; a deleted test is not gated; the rollup passes when jobs are skipped.
 
+- **2026-12-17T19:20+11:00, round 3 (GPT-6.2 Sol, `770ce5f0e`):** seven blocking findings and two minor ones. The reviewer confirmed the redesign closed the deletion case and the delivery-order problem. One case was left in each of the two classes, and five findings were separate consistency gaps. All are fixed in the plan:
+  1. A split that also adds a query could inherit a gap. Rule 3 now takes only a pure move, and new rule 4 makes a pull request that writes ten or more lines in a listed SQL, route, workflow or process file add the test.
+  2. Each coverage job would have judged the pull-request-wide figure on its own package. The jobs now only measure, and one checker in the rollup job applies the rule once.
+  3. Activation could rest on a run from before a rule, or on a notice in place of a result. Task 6 now runs the full rule set on every open pull request merged with `main`; task 8 counts only measured runs and waits for a fresh run on each open pull request, with the owner naming any exception.
+  4. `case-list.cjs compare` keys rows by file path, so it could not compare moved files. Task 1 adds a path map to it, test-first.
+  5. A policy audit beside a source file met the unit-test obligation. Policy is no longer a unit kind, for the file rule or for the measurement, and reach needs a run-time import.
+  6. Task 2 asked for unchanged Coveralls totals while widening what is counted. The split is now checked with the inventory unchanged, and the inventory change is a separate, recorded step.
+  7. The flow draft lacked dismissing a warning. Added `review-dismiss-warning`.
+  - Minor: the `request-logging` row and the BI-066 description were reworded.
+
+- **2026-12-17T19:35+11:00, impact check of the round 3 fixes:**
+  - Readers: rule 4 is read by the state table's invariant, the comparison-commit section, task 3's acceptance and mutation list, and the design's risks; each was updated. The move of the checker into the rollup job is read by tasks 4 and 7, the task map, the PR map and the "Report first" section; each was updated.
+  - Siblings: search `grep -n "unit level\|unit-level\|policy"` over the change. Matches: the unit-kind rule, the level table, the written-lines rule and the `tested-by` sentence, all now on the same list of unit kinds. The proposal's "unit-level tests" wording needs no change.
+  - Order: task 4 now adds the gathering job, always passing, in PR-C; task 7 turns it into the failing rollup. Task 2's steps were renumbered after the inventory step was split out.
+  - Found while checking: the required checks do not ask for an up-to-date branch (read from the repository's ruleset), so a pull request can merge on a result from before a rule. Recorded as a risk with its signal and fix.
+
+- **2026-12-17T19:40+11:00, adversarial pass on the round 3 fixes:**
+  - Rule 4 against a rename of a listed repository: moved lines are not written lines, so the entry carries. Against nine lines a time: allowed, and stated as a risk.
+  - A pull request spread over three packages with one suite unmeasured: that suite leaves both halves of the fraction, and the summary names it.
+  - A beside test that imports only a constant from its subject: meets the static rule; the subject's written lines must still run at the unit level.
+  - A draft opened before the rollup existed: marking it ready reruns CI on the current merge.
+  - Nothing new found.
+
+- **2026-12-17T19:40+11:00, the round cap.** Three rounds were the cap. Round 3 still found blocking items, so the plan was not marked ready on it. Decision: one confirmation pass limited to the seven fixes above, not an open review. If it confirms them, the plan goes ready; anything new it raises outside those fixes is recorded for the implementing task and does not hold the plan.
+
 ## Open items
 
 - The drafted core-flow list in the design is for the owner to edit before task 5.

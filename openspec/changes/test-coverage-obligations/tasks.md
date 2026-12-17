@@ -18,10 +18,10 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 | 1    | Test layout                | `contracts`, `test-kit` and `media-decoder` keep their tests beside the source, with the kind in the file name                        | None                                                             |
 | 2    | Tooling                    | `pnpm test:obligations` reports which logic files lack a unit test, from a gap list, and coverage is measured by level. Nothing fails | Task 1                                                           |
 | 3    | Tooling                    | The check knows the integration and functional triggers, entry points and `tested-by` links                                           | Task 2                                                           |
-| 4    | Tooling                    | The check reports whether the lines a pull request writes are covered at the unit level                                               | Task 3, in the same pull request                                 |
+| 4    | Tooling                    | The check reports, in one job over all measured suites, whether the lines a pull request writes are covered at the unit level         | Task 3, in the same pull request                                 |
 | 5    | Tooling and planning rules | The core-flow register exists and is checked, and plans name the flows they touch                                                     | Task 2                                                           |
 | 6    | CI                         | `Lint / Test obligations` fails on a violation and is required                                                                        | Tasks 3 and 5 merged; active sessions told; the owner's approval |
-| 7    | CI                         | A rollup reports the written-lines result on every pull request                                                                       | Task 4 merged                                                    |
+| 7    | CI                         | The rollup reports the written-lines result on every pull request, and fails on a violation                                           | Task 4 merged                                                    |
 | 8    | CI                         | The rollup is qualified on pull requests and made required                                                                            | Task 7 merged; the qualification; the owner's approval           |
 | 9    | Tooling                    | The integration level is measured for SQL, route and workflow files, as a report                                                      | Task 7; `add-test-coverage` task 4 merged                        |
 | 10   | Sync and archive           | The change is archived                                                                                                                | Every other PR merged                                            |
@@ -35,7 +35,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 | PR-C   | Triggers, entry points, `tested-by`, and the written-lines rule                                                                           | Tasks 3 and 4           | Both extend the checker, and the written-lines rule needs the trigger classes | PR-B                                                                    | Base `main`; branch `test/test-coverage-obligations-triggers`; subject `test(test-coverage-obligations): integration triggers and written lines (PR-C)`                    | Tooling tests, mutation runs, review, CI green                                                                                                                           |
 | PR-D   | The core-flow register, its check and the planning rules                                                                                  | Task 5                  | The register and the rule that plans use it are one outcome                   | PR-B. Independent of PR-C                                               | Base `main`; branch `test/test-coverage-obligations-core-flows`; subject `test(test-coverage-obligations): register the core flows (PR-D)`                                 | Tooling tests, `pnpm test:openspec`, review, CI green; the owner's edits to the flow list applied                                                                        |
 | PR-E   | The static job fails on a violation                                                                                                       | Task 6                  | Changes what blocks a merge, so it is alone                                   | PR-C and PR-D merged; active sessions told the date                     | Base `main`; branch `ci/test-coverage-obligations-static`; subject `ci(test-coverage-obligations): fail on a missing test file (PR-E)`                                     | Workflow tests, a scratch commit shown to fail, a spec-only run, review, CI green. The job is added to the required checks before this merges, with the owner's approval |
-| PR-F   | The rollup job, the results file, the retry and the attempt deadline                                                                      | Task 7                  | The job must exist and report on pull requests before it can be qualified     | PR-C                                                                    | Base `main`; branch `ci/test-coverage-obligations-rollup`; subject `ci(test-coverage-obligations): report written-line coverage on every pull request (PR-F)`              | Workflow tests, scratch commits, review, CI green                                                                                                                        |
+| PR-F   | The rollup's failing result, the results file, the retry and the attempt deadline                                                         | Task 7                  | The job must exist and report on pull requests before it can be qualified     | PR-C                                                                    | Base `main`; branch `ci/test-coverage-obligations-rollup`; subject `ci(test-coverage-obligations): report written-line coverage on every pull request (PR-F)`              | Workflow tests, scratch commits, review, CI green                                                                                                                        |
 | PR-G   | The qualification record and the guide's statement that the rollup is required                                                            | Task 8                  | The evidence is gathered after PR-F merges, so it cannot be in PR-F           | PR-F merged and qualified                                               | Base `main`; branch `ci/test-coverage-obligations-require-rollup`; subject `ci(test-coverage-obligations): require the coverage rollup (PR-G)`                             | The qualification listed in the pull request body, review, CI green. The rollup is added to the required checks before this merges, with the owner's approval            |
 | PR-H   | The integration level and the two reports for data-layer files                                                                            | Task 9                  | Depends on another change's delivery                                          | PR-F; `add-test-coverage` task 4 merged                                 | Base `main`; branch `test/test-coverage-obligations-integration-level`; subject `test(test-coverage-obligations): report data-layer files on the integration level (PR-H)` | Tooling tests, the tier's coverage run read in CI, review, CI green                                                                                                      |
 | PR-Z   | Archive the change. Fully archived only after merge and post-merge checkout cleanup.                                                      | Task 10                 | Closes the change once all delivered work has merged                          | Every other bundle merged, or tasks 8 and 9 moved to BI-067 as they say | Base `main`; branch `docs/test-coverage-obligations-archive`; subject `docs(test-coverage-obligations): sync specs and archive`                                            | Overlap check, strict validation, no unchecked box in `tasks.md`, review, CI green; post-merge checkout cleanup after merge                                              |
@@ -46,25 +46,25 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Outcome: `contracts`, `test-kit` and `media-decoder` name a test's kind in its file name and place it by the intake server's three rules. The same cases run.
 
-- Scope and approach: `tooling/test-placement/` (`node-projects.cjs`, `check.cjs`, `intake-kind.cjs`, `intake-rules.cjs`, the guard's file matching, the ESLint rule), the three packages' test files, `package.json` scripts, `vitest.config.ts` and coverage excludes, a `tests/placement.json` for each package that keeps tests under `tests/`, and the three `TESTING.md` files plus the root guide's placement sections. The suffix rules become shared; the intake server's behaviour does not change. `check.cjs` stops treating every file under `test-kit/src` as support. Design: "Tests beside source in the three small packages".
+- Scope and approach: `tooling/test-placement/` (`node-projects.cjs`, `check.cjs`, `intake-kind.cjs`, `intake-rules.cjs`, `case-list.cjs`'s comparison, the guard's file matching, the ESLint rule), the three packages' test files, `package.json` scripts, `vitest.config.ts` and coverage excludes, a `tests/placement.json` for each package that keeps tests under `tests/`, and the three `TESTING.md` files plus the root guide's placement sections. The suffix rules become shared; the intake server's behaviour does not change. `check.cjs` stops treating every file under `test-kit/src` as support. Design: "Tests beside source in the three small packages".
 
 - Prerequisites: None.
 
-- Acceptance: each package's case list is the same before and after under a mapping from old paths to new, with `contracts`' deep project and `test-kit`'s `owned.test.ts` in the lists. No file sits under `tests/<kind>/local/`. `owned.test.ts` still runs on the built-in runner. Each test is placed by the subject its cases assert on, and the pull request body lists each test with its subject. Fixtures, compile-only cases and support stay under `tests/`. The placement check reports a misplaced test under `test-kit/src`, and still follows the helpers there as support.
+- Acceptance: `case-list.cjs compare` takes a map from old test paths to new and compares cases under it; today it keys every row by file path, so a moved file reads as one case missing and one extra. With the map, a case dropped in the move, and a case that now appears twice, are still reported. Each package's case list is the same before and after under that map, with `contracts`' deep project and `test-kit`'s `owned.test.ts` in the lists. No file sits under `tests/<kind>/local/`. `owned.test.ts` still runs on the built-in runner. Each test is placed by the subject its cases assert on, and the pull request body lists each test with its subject. Fixtures, compile-only cases and support stay under `tests/`. The placement check reports a misplaced test under `test-kit/src`, and still follows the helpers there as support.
 
-- TDD approach: the placement tooling changes are test-first. The file move is not: its characterization is the case list taken before the move.
+- TDD approach: the placement tooling changes, the comparator's path map among them, are test-first. The file move is not: its characterization is the case list taken before the move.
 
-- Verification: `node tooling/test-placement/case-list.cjs compare <before> <after> --mapping <mapping.json>` for each package; `pnpm test:intake`; `pnpm --filter @invimport/contracts test:deep` left to CI, with its case list taken by listing; `pnpm lint:tests`; `pnpm test:tooling`; `pnpm typecheck:intake`; `pnpm coverage contracts test-kit media-decoder`.
+- Verification: `node tooling/test-placement/case-list.cjs compare <before> <after>` with the new path map for each package; `pnpm test:intake`; `pnpm --filter @invimport/contracts test:deep` left to CI, with its case list taken by listing; `pnpm lint:tests`; `pnpm test:tooling`; `pnpm typecheck:intake`; `pnpm coverage contracts test-kit media-decoder`.
 
 - Risks and decisions: an app image or script that copies a package's `src` now carries its tests, as the intake server's already does. Step 1.1 checks each consumer.
 
 - [ ] 1.1 Record each package's case list on `main`, the deep and built-in cases included, and list everything that reads the three packages' test paths or copies their `src`: scripts, workflows, images, `ci_paths.py`, the speed budgets and the coverage excludes.
 
-- [ ] 1.2 RED: extend the placement tooling's tests so the three packages are held to suffix kinds and the three placement rules, with a fixture for a test beside source in `test-kit`, and see them fail on the present layout.
+- [ ] 1.2 RED: extend the placement tooling's tests so the three packages are held to suffix kinds and the three placement rules, with a fixture for a test beside source in `test-kit`, and see them fail on the present layout. Add comparator tests for a path map: a moved file compares equal, and a dropped case and a duplicated case under the map are reported.
 
 - [ ] 1.3 GREEN: share the suffix rules across Node packages, read each test for its subject, move it to its place with `git mv`, fix imports, and add the placement register entries for tests whose subject is outside `src`.
 
-- [ ] 1.4 Update the scripts, Vitest projects and coverage excludes, write the path mapping, and compare the case lists.
+- [ ] 1.4 Update the scripts, Vitest projects and coverage excludes, write the path map, and compare the case lists.
 
 - [ ] 1.5 Update the three `TESTING.md` files and the root guide, and check each stated path and command against the code.
 
@@ -80,7 +80,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Prerequisites: Task 1.
 
-- Acceptance: on the branch, the check passes with the generated list. Each of these makes it report a violation: a new logic file with no test; a test beside a file that does not import it; a stale entry; a hand-added entry for a new file that holds no moved code; a new file beside an untouched listed one, claiming its kind; a kind the checker does not know; an unreadable comparison commit on a pull request. These pass after `--update`: a renamed listed file, and a listed file split in two where the new file's lines moved out of it. A file shaped like `contracts/src/capture-stock.ts` is declarations. `frontend/src/test-setup.ts` is not in the inventory. The intake server's `log.contract.test.ts` counts as a unit test. Coveralls' totals are unchanged by the level split. The job runs on a pull request that changes only a spec, and on a draft.
+- Acceptance: on the branch, the check passes with the generated list. Each of these makes it report a violation: a new logic file with no test; a test beside a file that does not import it; a stale entry; a hand-added entry for a new file that holds no moved code; a new file beside an untouched listed one, claiming its kind; a split that also adds a function; a policy audit as the only test beside a logic file; a beside test that imports only types; a kind the checker does not know; an unreadable comparison commit on a pull request. These pass after `--update`: a renamed listed file, and a listed file split in two where everything in the new file but its imports and exports moved out of it. A file shaped like `contracts/src/capture-stock.ts` is declarations. `frontend/src/test-setup.ts` is not in the inventory. The intake server's `log.contract.test.ts` counts as a unit test. With the inventory as it is today, each suite's Coveralls totals are the same before and after the level split. The shared inventory then changes the four Node packages' totals once, and the pull request body gives the totals on each side of that step. The job runs on a pull request that changes only a spec, and on a draft.
 
 - TDD approach: RED on fixture trees for each class, the name matching, the reach rule and each gap-list rule, each refusal beside a passing control; then GREEN.
 
@@ -96,17 +96,19 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 2.4 GREEN: write the shared inventory, the checker and `--update`, and generate the first gap list.
 
-- [ ] 2.5 Split the coverage runner by level, update the flag test and the coverage workflows, and add the report of under-covered files.
+- [ ] 2.5 Split the coverage runner by level with the inventory unchanged, update the flag test and the coverage workflows, and compare each suite's totals with the totals before the split.
 
-- [ ] 2.6 Add the reporting job to `lint.yml` with its tests, and the new paths to `ci_paths.py`.
+- [ ] 2.6 Point the five coverage configs at the shared inventory, record the totals before and after, and add the report of under-covered files.
 
-- [ ] 2.7 Run the mutation checks and the full verification commands.
+- [ ] 2.7 Add the reporting job to `lint.yml` with its tests, and the new paths to `ci_paths.py`.
 
-- [ ] 2.8 Write "What a change ships" in the root guide, with the table of levels, point each package guide and `AGENTS.md` at it, and check every stated command and figure against the code.
+- [ ] 2.8 Run the mutation checks and the full verification commands.
 
-- [ ] 2.9 Read the pull request's first CI run: the comparison commit was found, rule 3 ran, and what the summaries show. Record surprises in `notes.md`.
+- [ ] 2.9 Write "What a change ships" in the root guide, with the table of levels, point each package guide and `AGENTS.md` at it, and check every stated command and figure against the code.
 
-- [ ] 2.10 Tell each session with an active change that the check now reports and what it will later fail on.
+- [ ] 2.10 Read the pull request's first CI run: the comparison commit was found, rule 3 ran, and what the summaries show. Record surprises in `notes.md`.
+
+- [ ] 2.11 Tell each session with an active change that the check now reports and what it will later fail on.
 
 ## 3. Integration and functional triggers
 
@@ -118,11 +120,11 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Prerequisites: Task 2.
 
-- Acceptance: each trigger is detected, and its control is not: a file with a type-only driver import, a file that names `query` without calling it on a client, a file that imports the workflow SDK for a type. Every `*.repository.ts` file and every file that imports an exported query helper of `src/db/` at run time is marked, `intake-server/src/capture/observations.repository.ts` among them. An entry point that imports the workflow SDK owes only its named test. A `tested-by` entry is refused when the test is of the wrong kind or does not reach the file, accepted for a repository reached only through an assembled-app test, accepted for `session-worker-main.ts` from the functional test that starts it by path, and accepted for `contracts/src/client-runtime.ts` from a loopback test that imports the generated client.
+- Acceptance: each trigger is detected, and its control is not: a file with a type-only driver import, a file that names `query` without calling it on a client, a file that imports the workflow SDK for a type. Every `*.repository.ts` file and every file that imports an exported query helper of `src/db/` at run time is marked, `intake-server/src/capture/observations.repository.ts` among them. An entry point that imports the workflow SDK owes only its named test. A `tested-by` entry is refused when the test is of the wrong kind or does not reach the file, accepted for a repository reached only through an assembled-app test, accepted for `session-worker-main.ts` from the functional test that starts it by path, and accepted for `contracts/src/client-runtime.ts` from a loopback test that imports the generated client. A pull request that writes ten lines in a file listed for `integration-test` is reported until the entry is gone, and one that writes nine is not.
 
 - TDD approach: RED on fixtures for each trigger and control, both kinds of reach and each register rule; then GREEN.
 
-- Verification: `pnpm test:tooling`; `pnpm test:obligations`; mutation runs: add a route module with no integration test, point a `tested-by` entry at a unit test; `pnpm lint:tooling`; the Markdown checks.
+- Verification: `pnpm test:tooling`; `pnpm test:obligations`; mutation runs: add a route module with no integration test, point a `tested-by` entry at a unit test, add a ten-line query to a listed repository; `pnpm lint:tooling`; the Markdown checks.
 
 - Risks and decisions: the trigger can miss a file that runs SQL through a helper nobody listed, or mark one that only builds SQL text. Step 3.1 checks both directions.
 
@@ -142,11 +144,11 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Outcome: the coverage part reports the share of the lines a pull request writes that its package's unit level runs, over the pull request and over each new file.
 
-- Scope and approach: read the diff against the comparison commit, drop moved runs, join the rest to the unit level's lcov line records, apply the 80 percent rule, and name the uncovered lines by file in the coverage jobs' summary. It reports and fails nothing in this task. Design: "Written lines are covered".
+- Scope and approach: the coverage jobs publish each suite's lcov files as an artifact. A new job in the coverage workflow, `Coverage / Obligations`, gathers them, reads the diff against the comparison commit, drops moved runs, joins the rest to the unit level's lcov line records, applies the 80 percent rule once over the pull request and once per new file, and names the uncovered lines by file in its summary. It always passes in this task. Design: "Written lines are covered".
 
 - Prerequisites: Task 3, in the same pull request: the rule leaves out the files task 3 marks with a SQL, route or workflow trigger, and entry points.
 
-- Acceptance: a diff that writes ten lines of which seven run reports 70 percent and names the three. A new file under 80 percent is reported even when the pull request as a whole passes. A new helper run only by a feature test is reported. A pull request that writes six measured lines with two uncovered passes. Lines in test files, trigger files and entry points are left out. A rename with no edit counts no lines. A function of three or more lines moved between files, or into a deeper scope, counts none. One removed line that matches ten added lines exempts none of them. Copied code counts in full. A suite that was not measured is named and left out.
+- Acceptance: a diff that writes ten lines of which seven run reports 70 percent and names the three. A pull request with 7 of 10 written lines covered in the frontend and 10 of 10 in the intake server passes at 17 of 20. A new file under 80 percent is reported even when the pull request as a whole passes. A new helper run only by a feature test is reported. A pull request that writes six measured lines with two uncovered passes. Lines in test files, trigger files and entry points are left out. A rename with no edit counts no lines. A function of three or more lines moved between files, or into a deeper scope, counts none. One removed line that matches ten added lines exempts none of them. Copied code counts in full. A suite that was not measured is named and left out.
 
 - TDD approach: RED with a hand-written diff and lcov files for each case; then GREEN.
 
@@ -154,9 +156,9 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: lcov has no record for a line with no statement. Only lines with a record count, in both halves of the fraction.
 
-- [ ] 4.1 RED: write the written-lines tests, with the duplicate-line, copied-code, reindented-move, new-file and other-level controls.
+- [ ] 4.1 RED: write the written-lines tests, with the duplicate-line, copied-code, reindented-move, new-file, two-package and other-level controls, and the workflow test for the gathering job.
 
-- [ ] 4.2 GREEN: implement the rule and its summary.
+- [ ] 4.2 GREEN: implement the rule, publish the lcov artifacts, and add the gathering job and its summary.
 
 - [ ] 4.3 Prove it on the pull request with the scratch commit, and record the output in the pull request body.
 
@@ -198,17 +200,17 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Scope and approach: the job stops tolerating the checker's result; the guide's "In CI" text; the required checks. Design: "Report first, then binding", steps 2 and 3.
 
-- Prerequisites: Tasks 3 and 5 merged. The job's reports on every open pull request read, and every session with an active change told the date at least two working days ahead and what its pull requests would fail on. The owner's approval for the required-checks change.
+- Prerequisites: Tasks 3 and 5 merged. The full rule set run against every open pull request, drafts included, merged with `main` as it stands, and every session with an active change told the date at least two working days ahead and what its pull requests would fail on. The owner's approval for the required-checks change.
 
-- Acceptance: a scratch commit that adds an untested logic file fails the job with a message naming the file and the test to add. A spec-only pull request and a draft both run it. `main` passes. Every open pull request has a result from the job on its current head before the job is required.
+- Acceptance: a scratch commit that adds an untested logic file fails the job with a message naming the file and the test to add. A spec-only pull request and a draft both run it. `main` passes. For every open pull request, drafts included, the pull request body lists the result of `pnpm test:obligations` on its head merged with `main`, taken no more than a day before the job is required; a run already on the pull request is not used for this.
 
 - TDD approach: RED in the workflow tests for the failing step; then GREEN.
 
 - Verification: the workflow tests; `pnpm test:tooling`; the scratch commit on the pull request; the required checks read back.
 
-- Risks and decisions: an open pull request that already adds an untested file fails when it next merges `main`. Step 6.1 lists them from the reports, so each owner is told by name.
+- Risks and decisions: the required checks do not ask for an up-to-date branch, so a pull request can merge on a result from before a rule existed. Steps 6.1 and 6.5 find those ahead of time; if one lands, `main` fails the job on its next push and the fix is the missing test or a revert.
 
-- [ ] 6.1 Read the job's report on each open pull request. List those with a violation, check each violation is a true one, and tell each owning session the date and what to add.
+- [ ] 6.1 For each open pull request, drafts included, merge its head with `main` in a scratch worktree and run `pnpm test:obligations`. List those with a violation, check each violation is a true one, and tell each owning session the date and what to add.
 
 - [ ] 6.2 RED: write the workflow test for the failing step.
 
@@ -216,15 +218,15 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 6.4 Prove the failure with a scratch commit, then remove it.
 
-- [ ] 6.5 With the owner's approval, add `Lint / Test obligations` to the required checks before this pull request merges, read the setting back, and record it in `notes.md`.
+- [ ] 6.5 Repeat 6.1 on the day, then, with the owner's approval, add `Lint / Test obligations` to the required checks before this pull request merges, read the setting back, and record it in `notes.md`.
 
 ## 7. The coverage rollup
 
 - PR delivery: PR-F.
 
-- Outcome: `Coverage / Obligations` reports on every pull request event. It fails only when the checker ran and reported a written-lines violation. It is not required.
+- Outcome: `Coverage / Obligations` runs on every pull request event, including those where no coverage job ran. It fails only when the checker ran and reported a written-lines violation. It is not required.
 
-- Scope and approach: the coverage runner writes a results file, runs a failed or reportless suite once more, and gives each attempt a deadline that leaves time for a second attempt and the checker inside the job's 20 minutes; the checker applies the rule only to measured suites; a rollup job in the coverage workflow; the guide's CI text. Design: "Report first, then binding", step 4.
+- Scope and approach: the coverage runner writes a results file, runs a failed or reportless suite once more, and gives each attempt a deadline that leaves time for a second attempt and the checker inside the job's 20 minutes; the checker applies the rule only to measured suites; task 4's gathering job becomes the rollup, always reporting and failing on a violation; the guide's CI text. Design: "Report first, then binding", step 4.
 
 - Prerequisites: Task 4 merged.
 
@@ -252,9 +254,9 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Scope and approach: read the rollup's runs on pull requests since PR-F merged; get a fresh run on each open pull request; change the required checks; state it in the guide. Design: "Report first, then binding", step 5.
 
-- Prerequisites: Task 7 merged. At least 20 rollup runs from at least five pull requests since then. The owner's approval.
+- Prerequisites: Task 7 merged. Since then, at least 20 rollup runs, from at least five pull requests, in which the rule was applied to a measured suite. The owner's approval.
 
-- Acceptance: the pull request body lists the runs read, each reported violation and why it is a true one. Every open pull request that is not a draft holds a rollup run made after PR-F merged, on its current head, or its owner has been told to merge `main`; each failing one has been told what to add. The rollup is in the required checks, read back.
+- Acceptance: the pull request body lists the runs read, each reported violation and why it is a true one. Skipped and unmeasured runs are not in the count. Every open pull request that is not a draft holds a rollup run made after PR-F merged, on its current head; any exception is accepted by the owner and listed by number. Each failing one has been told what to add. Drafts are listed with a note that marking one ready reruns CI under the current rules. The rollup is in the required checks, read back.
 
 - TDD approach: not test-first; this task gathers evidence and changes a setting. Its verification is the listed evidence.
 
@@ -262,9 +264,9 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: if a reported violation was false, fix its cause in a pull request of its own and start the count again. If qualification is not met by the time every other bundle has merged, file a known issue for the cause, move this task to BI-067 and record it in `notes.md` before the archive.
 
-- [ ] 8.1 List the rollup's runs on pull requests since PR-F merged, and read each reported violation.
+- [ ] 8.1 List the rollup's runs on pull requests since PR-F merged in which a suite was measured, and read each reported violation.
 
-- [ ] 8.2 List the open pull requests that are not drafts, with each one's latest rollup run, and tell the owners of those with none or with a failure.
+- [ ] 8.2 List the open pull requests with each one's latest rollup run. Ask the owning session of each non-draft one with no run since PR-F to merge `main`, tell the owners of failing ones what to add, and wait until none is missing or the owner accepts it by number.
 
 - [ ] 8.3 Update the guide's CI text to say the rollup is required.
 

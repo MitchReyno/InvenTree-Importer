@@ -679,7 +679,7 @@ The intake server, contracts, media decoder and test kit ran their tests on Node
 
 #### BI-066 — Test and coverage obligations
 
-The testing guides say where a test goes, but nothing says which tests a change must ship, and the measured coverage decides nothing. Each source file with logic gets a unit test beside it, files that run SQL, serve routes or start processes also owe an integration or functional test, and a register lists each core flow with the tests that prove it. A checker holds the rules for the five TypeScript packages: today's gaps sit on a list that new files cannot join, and the lines a pull request writes must be run by unit-level tests. Plans name the core flows they touch, and `contracts`, `test-kit` and `media-decoder` move their tests beside the source. Writing the missing tests for existing files is BI-067.
+The testing guides say where a test goes, but nothing says which tests a change must ship, and the measured coverage decides nothing. Each source file with logic gets a unit test beside it, files that run SQL, serve routes or start processes also owe an integration or functional test, and a register lists each core flow with the tests that prove it. A checker holds the rules for the five TypeScript packages: today's gaps sit on a list that a file joins only when untested code is moved or renamed into it, and the lines a pull request writes must be run by unit-level tests. Plans name the core flows they touch, and `contracts`, `test-kit` and `media-decoder` move their tests beside the source. Writing the missing tests for existing files is BI-067.
 
 - Change: `test-coverage-obligations`
 - Status: Planned

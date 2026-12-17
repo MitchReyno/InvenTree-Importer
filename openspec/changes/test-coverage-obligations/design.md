@@ -48,12 +48,12 @@ A unit test is "beside" a source file when:
 
 - it is in the same directory;
 - its name is the source file's stem, then a dot, then anything, ending in `.test.ts` or `.test.tsx`;
-- the placement tooling classes it as a unit-level test of its package (the "unit level" column in the table below). The kind comes from the tooling that runs the file, not from words in its name, so the intake server's `log.contract.test.ts` is a unit test and `routes.integration.test.ts` is not;
-- its imports reach the source file, directly or through other files of the package.
+- the placement tooling classes it as a unit kind of its package (the "unit level" column in the table below). The kind comes from the tooling that runs the file, not from words in its name, so the intake server's `log.contract.test.ts` is a unit test and `routes.integration.test.ts` is not. A policy audit is not a unit kind: `logo-match.policy.test.ts` beside `logo-match.ts` does not meet the obligation;
+- its run-time imports reach the source file, directly or through other files of the package. An import of types only does not count.
 
 When two source files' stems match a test, the longer stem owns it. So `sessions.service.test.ts` and `sessions.service.supported.test.ts` both belong to `sessions.service.ts`.
 
-A file whose logic is tested from another unit-level test, with no test of its own, takes a `tested-by` entry in the register naming that test, which must reach it by import.
+A file whose logic is tested from another test of a unit kind, with no test of its own, takes a `tested-by` entry in the register naming that test, which must reach it by a run-time import.
 
 Rejected: a hand-kept list of exempt files by category. The class is a fact about the file, and a parser can read it.
 
@@ -63,24 +63,28 @@ Rejected: a test-file rule with no measurement. A test that never calls its subj
 
 The coverage runner runs each suite's projects in groups, one lcov file per suite and level, and each project still runs once:
 
-| Suite           | Unit level                                | Other level                        | Not measured                                                     |
-| --------------- | ----------------------------------------- | ---------------------------------- | ---------------------------------------------------------------- |
-| `frontend`      | `unit`, `unit-dom`, `component`, `policy` | `feature`, `scripts`               | End-to-end journeys                                              |
-| `contracts`     | `unit`, `policy`, `contract`              | `integration` (loopback listeners) | `deep`                                                           |
-| `media-decoder` | `unit`, `policy`                          | `functional`                       | –                                                                |
-| `test-kit`      | `unit`                                    | `integration`                      | `owned.test.ts`, on the built-in runner                          |
-| `intake-server` | `unit`, `policy`                          | –                                  | `integration` and `functional`, until `add-test-coverage` task 4 |
+| Suite           | Unit level                      | Other level                                  | Not measured                                                     |
+| --------------- | ------------------------------- | -------------------------------------------- | ---------------------------------------------------------------- |
+| `frontend`      | `unit`, `unit-dom`, `component` | `policy`, `feature`, `scripts`               | End-to-end journeys                                              |
+| `contracts`     | `unit`, `contract`              | `policy`, `integration` (loopback listeners) | `deep`                                                           |
+| `media-decoder` | `unit`                          | `policy`, `functional`                       | –                                                                |
+| `test-kit`      | `unit`                          | `integration`                                | `owned.test.ts`, on the built-in runner                          |
+| `intake-server` | `unit`                          | `policy`                                     | `integration` and `functional`, until `add-test-coverage` task 4 |
 
-The guide carries this table. Coveralls receives every file, as it does today, so its totals do not change; the test that holds the uploaded flags equal to the runner's suites is updated in the same task.
+The guide carries this table. `contracts`' `contract` project is a unit kind: its tests call the schemas in process. Policy audits are measured apart, so a line only an audit runs does not count as unit-tested.
+
+Coveralls still receives every level of every suite. The split by itself leaves each suite's totals as they are, which task 2 checks before anything else changes. The shared inventory then changes them once, in the four Node packages, because a source file no test loads starts to count. Task 2 records the totals on each side of that step, and the first upload from `main` after the merge is the new base. The test that holds the uploaded flags equal to the runner's suites is updated in the same task.
 
 ### Written lines are covered
 
 This is the one rule that coverage decides. Of the lines a pull request writes in inventory files, at least 80 percent are run by the unit level of the file's package. It is applied twice: over the whole pull request, and over each file the pull request adds.
 
+The coverage jobs only measure. Each publishes its suites' lcov files and outcomes, and one checker, in the rollup job, joins them with the diff and applies the rule once over the pull request. So a pull request with 7 of 10 written lines covered in one package and 10 of 10 in another is judged on 17 of 20.
+
 - **Written** means added or changed, and not moved. A run of three or more consecutive added lines is a move when the same pull request removes the same run, compared with indentation stripped. Each removed run is matched once. So one removed `return null` exempts nothing, copied code is written code, and a function moved into another file or scope is not.
 - Only lines that lcov has a record for count, in both halves of the fraction. Where fewer than ten such lines are written, in the pull request or in one new file, up to two of them may be uncovered.
 - A file with a SQL, route or workflow trigger (below) is left out. Its lines are mostly statements that only a real database runs, and the integration level is not measured yet. Entry points are left out too.
-- A suite that was not measured is left out, and the summary names it.
+- A suite that was not measured is left out of both halves of the fraction, and the summary names it.
 
 So new code arrives tested at the unit level, in new files and old ones. Code that only a feature test runs does not pass, which is the measured half of "a unit test beside it".
 
@@ -103,16 +107,19 @@ The rules:
 2. An entry for a file that is gone, or that no longer owes what the entry says, is stale and fails the check.
 3. Against the comparison commit (below), an entry may be new only when:
    - its kind is one the comparison's header does not name. Only a change to the checker adds a kind, and that pull request writes the kind's first entries; a kind the checker does not know fails the check; or
-   - its file is new, and at least half of the file's lines are moved, by the definition above, out of files the comparison's list held for the same kind. A rename is the whole-file case.
-4. `pnpm test:obligations --update` removes stale entries and adds the entries rule 3 allows.
+   - its file is new, and every line in it other than imports and exports is moved, by the definition above, out of files the comparison's list held for the same kind. A rename is the whole-file case. A split that also adds code does not qualify: the new file gets its test, or the split and the addition go in separate pull requests.
+4. A pull request that writes ten or more lines in a file listed for `integration-test` or `functional-test` removes the entry: it adds the test. Those files are outside the written-lines rule, so without this a listed repository could keep growing untested. Files listed for `unit-test` need no such rule, because the written-lines rule already measures what is added to them.
+5. `pnpm test:obligations --update` removes stale entries and adds the entries rule 3 allows.
 
-So a split or a rename of an untested file carries its gap, because the code physically moves. A new file cannot borrow a gap from a file it took nothing from. An existing file that comes to owe a test, because it gains its first function or its first SQL call, gets the test.
+So a rename or a pure split of an untested file carries its gap, because the code only moves. A new file cannot borrow a gap from a file it took nothing from, and cannot bring new code in under one. An existing file that comes to owe a test, because it gains its first function or its first SQL call, gets the test.
+
+What the list does not bound: fewer than ten written lines at a time in a listed SQL, route, workflow or process file. That is the allowance for a small fix, and it is in the risks below.
 
 The list only changes on lines for files a pull request touches, so two branches rarely conflict.
 
 ### The comparison commit
 
-Rule 3, the written-lines rule and the flow register's rule compare the tree under test with one commit:
+Rules 3 and 4, the written-lines rule and the flow register's rule compare the tree under test with one commit:
 
 - In CI on a pull request, the job tests the merge commit, and the comparison is its first parent: the base branch's tip. The jobs fetch two commits deep so that parent is present.
 - Locally, it is the merge base with `origin/main`.
@@ -204,6 +211,7 @@ The first draft, from the main specs. The owner edits this list; task 5 builds t
 | `agents-overview`         | List sessions across batches and recover a failed one                                                                                                                                       | `agents-overview`                                                              | Yes    | Yes | No      |
 | `review-lots-records`     | Review lots and records, edit a record, steer the proposing step and exclude a lot                                                                                                          | `review-records`, `review-workspace`                                           | Yes    | Yes | No      |
 | `review-map`              | Draw and edit regions on the review map                                                                                                                                                     | `review-workspace`                                                             | Yes    | Yes | No      |
+| `review-dismiss-warning`  | Dismiss a warning with a reason so review can go on; the dismissal holds across a restart and lapses when the subject's facts change                                                        | `approval-preparation`, `review-records`                                       | Yes    | Yes | No      |
 | `approval-prepare`        | Prepare the selected lots: read the target, freeze the plan and report blocking issues                                                                                                      | `approval-preparation`, `processing-match`                                     | Yes    | Yes | No      |
 | `apply-run`               | Approve the exact plan and apply it: one writer, one intent per request, honest results                                                                                                     | `apply-execution`, `changes-commit`                                            | Yes    | Yes | Yes     |
 | `apply-cancel-recover`    | Cancel a run, stop on an unknown outcome, and recover the original run                                                                                                                      | `apply-execution`                                                              | Yes    | Yes | Yes     |
@@ -215,7 +223,7 @@ The first draft, from the main specs. The owner edits this list; task 5 builds t
 | `operations-maintenance`  | Migrate, refuse a mismatched schema, report readiness, drain the web process, back up and restore                                                                                           | `operations-backup-restore`                                                    | Yes    | No  | Yes     |
 | `dev-launcher`            | `pnpm dev` brings up the stack and the agent VM, and stops what it started                                                                                                                  | `development-launcher`                                                         | Yes    | No  | Yes     |
 | `vm-setup`                | `pnpm vm:setup` prepares the agent VM from a fresh clone, and running it again is safe                                                                                                      | `development-launcher`                                                         | Yes    | No  | Yes     |
-| `request-logging`         | A request's records carry its ID through the web process and the tool server                                                                                                                | `server-logging`                                                               | Yes    | No  | Yes     |
+| `request-logging`         | Each request to the web process and to the tool server is recorded under that server's own request ID                                                                                       | `server-logging`                                                               | Yes    | No  | Yes     |
 
 Capabilities that hold no flow, with the reason the register records:
 
@@ -246,19 +254,25 @@ The move goes first, so the gap list is first written against the final layout.
 The check runs in two parts:
 
 - **Static part.** Test files beside source, triggers, the registers and the gap list. It needs no coverage and runs in seconds. It is its own job, `Lint / Test obligations`, selected on every pull request whatever paths changed, drafts included. So a pull request that only adds a spec, or only edits the gap list, is checked.
-- **Coverage part.** The written-lines rule and the report of under-covered files. It runs in the coverage jobs, on the suites those jobs measured.
+- **Coverage part.** The written-lines rule and the report of under-covered files. The coverage jobs measure and publish; the checker runs once, in the rollup job, over what they published.
 
 **What "measured" means.** The coverage runner writes a results file beside the lcov files: for each suite and level, whether it ran, whether its tests passed, whether its report is present and complete, and how many attempts it took. A suite whose tests fail, or which leaves no report, is run once more. Each attempt has its own deadline, set so that two attempts and the checker fit inside the job's 20 minutes; an attempt that passes its deadline is stopped and recorded. The checker applies the written-lines rule only to a suite whose final attempt passed with a complete report. Any other suite is unmeasured.
 
-**The result people merge on.** A rollup job, `Coverage / Obligations`, runs on every pull request event the coverage workflow does. It fails in exactly one case: the checker ran and reported a violation. In every other case it passes and says why at the top of its summary: the coverage jobs were skipped by path or because the pull request is a draft, a suite was unmeasured, or a coverage job failed or timed out before the checker ran. It is the only coverage job that becomes required. The coverage jobs' own results still show a failure, and a coverage run on `main` that leaves a suite unmeasured is logged as a known issue, as other speed failures are.
+**The result people merge on.** A rollup job, `Coverage / Obligations`, runs on every pull request event the coverage workflow does. From task 4 it reports and always passes. From task 7 it fails in exactly one case: the checker ran and reported a violation. In every other case it passes and says why at the top of its summary: the coverage jobs were skipped by path or because the pull request is a draft, a suite was unmeasured, or a coverage job failed or timed out before the checker ran. It is the only coverage job that becomes required. The coverage jobs' own results still show a failure, and a coverage run on `main` that leaves a suite unmeasured is logged as a known issue, as other speed failures are.
 
 **The order.** Each step is its own task:
 
 1. Both parts report and fail nothing (tasks 2 to 5).
 2. The static part's reports on open pull requests are read, and every session with an active change is told the date it will fail and what its own pull requests would fail on.
-3. `Lint / Test obligations` fails on a violation and is added to the required checks (task 6). It runs on every pull request event from the day it lands, so every open pull request has a result before then.
+3. `Lint / Test obligations` fails on a violation and is added to the required checks (task 6). Before that, the full rule set is run against every open pull request, drafts included, as it would merge today: its head merged with `main` in a scratch worktree, which takes seconds. A run already on the pull request does not count, because it may predate a rule. Each violation found is read and its owner told what to add. The job has run on every pull request event since task 2, so no pull request is left without a result when it becomes required.
 4. The rollup lands and reports the real result. It is not required (task 7).
-5. The rollup is qualified on pull requests, which is where its rule runs (task 8). Over at least 20 rollup runs from at least five pull requests, each reported violation is read: all must be true ones. Each open pull request that is not a draft must hold a rollup run made after task 7 merged, on its current head; those without are listed and their owners told to merge `main`, and those failing are told what to add. Then, with the owner's approval, the rollup is added to the required checks.
+5. The rollup is qualified on pull requests, which is where its rule runs (task 8):
+   - The sample is at least 20 rollup runs, from at least five pull requests, in each of which the rule was applied to a measured suite. Runs that were skipped or unmeasured do not count. Each reported violation in the sample is read: all must be true ones.
+   - Every open pull request that is not a draft holds a rollup run made after task 7 merged, on its current head. One without it gets one by merging `main`, which its owning session does. The rollup is not made required while any is missing, unless the owner accepts that pull request by name. Each failing one has been told what to add.
+   - A draft needs nothing: marking it ready reruns CI on the merge with `main` as it then stands, which gives it a rollup run under the current rules.
+   - Then, with the owner's approval, the rollup is added to the required checks.
+
+The required checks do not ask for a branch to be up to date, so a pull request can merge on a result from before a rule existed. Steps 3 and 5 find those ahead of time. If one lands anyway, `main` fails the static job on its next push, and the fix is the missing test or a revert.
 
 A rule added later reports first and is qualified the same way before it binds. Task 9's two measures stay reports in this change; making them bind belongs to BI-067.
 
@@ -274,11 +288,11 @@ Rejected: qualifying the rollup on runs on `main`. They have no comparison commi
 
 No application state changes. The change adds checked-in files the checker reads and writes, and one file the coverage runner writes for it:
 
-| File                  | Meaning                                                                                                                                                                               | Set by                                                                                                                                 | Cleared by                                                        | Read by                            | Invariant                                                                                                                                                              |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Gap list entry        | A source file that owes a test it does not have, or a flow side with no test                                                                                                          | Task 2, 3 or 5 writes a kind's first entries; after that `--update`, only for a new file made mostly of code moved out of listed files | `--update`, when the test exists or the file is gone              | The static part; BI-067            | Every entry names a file or flow side that exists and owes what it says; against the comparison commit, a new entry meets rule 3; a flow side is never new             |
-| Register entry        | A flow and its tests; a retired flow and its replacement; an entry point and its test; a `tested-by` link; a listed query helper or transport file; a capability with no flow and why | By hand, in the pull request that adds the flow, file or spec                                                                          | By hand, when the file goes; a flow leaves only through `retired` | The static part; plans, by flow ID | Every named file exists, has a kind that can prove what the entry claims, and reaches what it claims to test; no flow or side is missing against the comparison commit |
-| Coverage results file | Each suite and level's final outcome in one coverage run                                                                                                                              | The coverage runner, every run                                                                                                         | The next run                                                      | The coverage part and the rollup   | Not checked in. A suite absent from it is unmeasured                                                                                                                   |
+| File                  | Meaning                                                                                                                                                                               | Set by                                                                                                                                 | Cleared by                                                        | Read by                            | Invariant                                                                                                                                                                   |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- | ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Gap list entry        | A source file that owes a test it does not have, or a flow side with no test                                                                                                          | Task 2, 3 or 5 writes a kind's first entries; after that `--update`, only for a new file made wholly of code moved out of listed files | `--update`, when the test exists or the file is gone              | The static part; BI-067            | Every entry names a file or flow side that exists and owes what it says; against the comparison commit, a new entry meets rule 3 and rule 4 holds; a flow side is never new |
+| Register entry        | A flow and its tests; a retired flow and its replacement; an entry point and its test; a `tested-by` link; a listed query helper or transport file; a capability with no flow and why | By hand, in the pull request that adds the flow, file or spec                                                                          | By hand, when the file goes; a flow leaves only through `retired` | The static part; plans, by flow ID | Every named file exists, has a kind that can prove what the entry claims, and reaches what it claims to test; no flow or side is missing against the comparison commit      |
+| Coverage results file | Each suite and level's final outcome in one coverage run                                                                                                                              | The coverage runner, every run                                                                                                         | The next run                                                      | The coverage part and the rollup   | Not checked in. A suite absent from it is unmeasured                                                                                                                        |
 
 Failure behaviour:
 
@@ -291,10 +305,10 @@ Failure behaviour:
 
 - **Checker rules:** unit tests under `tooling/tests/`, on small fixture trees, each refusal beside a passing control:
   - each class of file, with `capture-stock.ts`'s shape and an effectful `const` as named cases;
-  - test-name matching with the longest stem, the kind taken from the placement tooling (`log.contract.test.ts` as a unit test), and a beside test that does not import its subject;
-  - each gap-list rule: a stale entry, an unknown kind, a newly enrolled kind, a renamed file, a split where the code moved, and the two borrowing cases the reviews found (a new file that names nothing moved, and a fully new repository beside an untouched listed one);
+  - test-name matching with the longest stem, the kind taken from the placement tooling (`log.contract.test.ts` as a unit test, a policy audit refused), and a beside test that does not import its subject or imports only its types;
+  - each gap-list rule: a stale entry, an unknown kind, a newly enrolled kind, a renamed file, a pure split, and the three cases the reviews found (a new file that holds nothing moved, a fully new repository beside an untouched listed one, and a split that also adds a query), with rule 4's ten-line threshold on each side;
   - each trigger with a control that must not match, entry-point precedence, and both ways a test reaches a file;
-  - the written-lines arithmetic against a diff and lcov files written by hand: the per-file rule for a new file, a file covered only at the other level, the small-change allowance, and controls for a duplicated line, copied code and a reindented move.
+  - the written-lines arithmetic against a diff and lcov files written by hand: the per-file rule for a new file, a file covered only at the other level, a pull request spread over two packages judged as one, the small-change allowance, and controls for a duplicated line, copied code and a reindented move.
 - **The inventory:** a test that the checker's file list and each coverage config's include and exclude agree.
 - **The checker on the repository:** `pnpm test:obligations` passes on the branch that adds it, and a mutation run shows it fails: add a logic file with no test, add a test beside it that does not import it, add a gap entry by hand for a new file, delete a named flow test, remove a flow. Restore from a copy each time.
 - **The file moves:** the case lists of the three packages before and after, compared with `tooling/test-placement/case-list.cjs compare` and a mapping from old paths to new, with the deep project's cases and `owned.test.ts`'s cases included.
@@ -314,6 +328,8 @@ To back out, remove the job from the required checks. The lists and guides are i
 - **Lost coverage on old lines is not gated.** A deleted or weakened test passes the checker. The diff and Coveralls' comparison are the guard. This is the price of keeping no recorded figures, accepted after two rounds showed what the figures cost.
 - **A written line that only looks covered.** Coverage shows a line ran, not that anything was asserted. Review, and the guide's rule that a regression test is shown to fail, stay the guard.
 - **A class that fits badly.** The class rule is syntactic. A `const` initialized by an effectful call is declarations and owes no test file; its lines are still under the written-lines rule.
+- **A listed file that grows a little.** Fewer than ten written lines at a time in a file listed for an integration or functional test are not gated. BI-067 removes the entries.
+- **A merge on a result from before a rule.** The required checks do not ask for an up-to-date branch. The pre-activation runs in tasks 6 and 8 are the guard, and a red `main` is the signal.
 - **A trigger that misses a file.** A file that runs SQL through a helper the register does not list is not marked. Task 3 lists every exported function of `src/db/` and every `*.repository.ts` file and checks each is caught.
 - **A rollup that passes without a measurement.** By design it passes when the jobs were skipped. If a push and a mark-ready together skip the jobs on a pull request that should have run them, as [#913](https://github.com/MitchReyno/InvenTree-Importer/issues/913) describes for the test jobs, the rollup passes too. This change does not fix that; the next push measures the pull request.
 - **Open pull requests when a check starts failing.** Steps 2 and 5 of the order are the mitigation.
