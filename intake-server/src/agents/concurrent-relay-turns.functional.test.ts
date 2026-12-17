@@ -1,4 +1,5 @@
 import { fastClock, useClock, useSystemClock } from '#test/support/clocks.ts'
+import { captureLogs } from '#test/support/logs.ts'
 import { test, describe } from 'vitest'
 import type { TestHooks } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
@@ -34,6 +35,9 @@ case "$1" in
 esac
 exit 2
 `
+
+  /** The coordinator timing records the start-gate case reads. */
+  const TIMING_EVENTS = new Set(['vm_guest_go', 'vm_turn_admitted'])
 
   /** Monotonic speedup for the in-process connection and slot wait timeouts. */
   const FAST_CLOCK_SPEED = 10
@@ -130,6 +134,12 @@ exit 2
     startRelay(own, root, port, guest, { holdReleasePath, admitReleasePath })
     const releaseHold = () => writeFile(holdReleasePath, '1')
     const releaseAdmit = () => writeFile(admitReleasePath, '1')
+    // Turns that have reached the coordinator's driver, counted before its startup gate.
+    const entered = { count: 0 }
+    const driver: typeof bridge.driver = (turn, context) => {
+      entered.count += 1
+      return bridge.driver(turn, context)
+    }
     // Each turn is owned from its start, so a failing test stops and joins it before the relay,
     // the bridge and the fixture whose pool it uses are released.
     const run = (attemptId: string) =>
@@ -145,7 +155,7 @@ exit 2
               codexExecutable: '/unused',
             },
             toolUrl: 'http://127.0.0.1:1',
-            drivers: { 'shared-vm-agent/3': bridge.driver },
+            drivers: { 'shared-vm-agent/3': driver },
             turnCapacity: bridge.turnCapacity,
           },
           attemptId,
@@ -153,7 +163,7 @@ exit 2
         ),
       )
 
-    return { root, fixture, sessions, run, port, releaseHold, releaseAdmit }
+    return { root, fixture, sessions, run, port, releaseHold, releaseAdmit, entered }
   }
 
   async function sessionRow(fixture: Fixture, attemptId: string) {
@@ -272,8 +282,10 @@ exit 2
       // The second starts once the first's guest has its command, so its connection is taken.
       await started(root, first)
       const secondTurn = run(second)
-      // Hold the first guest until the second has started too, proving overlap without a long sleep.
+      // Both guests hold their turns at once: the second has started and the first has not ended.
       await started(root, second)
+      const holding = await turnLog(root)
+      assert.equal(holding.get(first)?.end, undefined, JSON.stringify([...holding]))
       await releaseHold()
       const results = await Promise.all([firstTurn, secondTurn])
       const codes = await failureCodes(fixture, second)
@@ -281,11 +293,6 @@ exit 2
       for (const attemptId of sessions) {
         assert.deepEqual(await failureCodes(fixture, attemptId), [])
       }
-      const turns = await turnLog(root)
-      const a = turns.get(first)!
-      const b = turns.get(second)!
-      // They overlapped: the second started before the first ended.
-      assert.ok(b.start! < a.end!, JSON.stringify({ a, b }))
       assert.deepEqual(await heldSlots(fixture), [])
     },
   )
@@ -364,18 +371,32 @@ exit 2
     'turns started together start one at a time, then run at once',
     { timeout: 120_000 },
     async (t) => {
-      const { root, sessions, run, releaseHold, releaseAdmit } = await twoSessions(t, {
+      // The coordinator's own records of each guest start and admission, in the order it wrote them.
+      const logs = captureLogs(t, { keep: (record) => TIMING_EVENTS.has(String(record.event)) })
+      const timing = (event: string) => logs.records.filter((record) => record.event === event)
+      const { root, sessions, run, releaseHold, releaseAdmit, entered } = await twoSessions(t, {
         holdUntilRelease: true,
         admitUntilRelease: true,
       })
       const pending = Promise.all(sessions.map((attemptId) => run(attemptId)))
-      // Wait for the first turn to reach admission, then verify no second guest launches while it waits.
+      // Both turns have reached the driver, and the first's guest waits on admission.
+      const reached = Date.now() + 60_000
+      while (entered.count < 2) {
+        assert.ok(Date.now() < reached, 'both turns never reached the driver')
+        await new Promise((settle) => setTimeout(settle, 50))
+      }
       await startedCount(root, 1)
+      // The coordinator writes the start line itself, so a second start is recorded however slowly its guest boots.
       await new Promise((settle) => setTimeout(settle, 500))
-      assert.equal(await launches(root), 1)
+      assert.equal(timing('vm_guest_go').length, 1, JSON.stringify(logs.records))
       await releaseAdmit()
-      // Both turns start while the first is still holding, then finish together.
+      // Both turns start while the first is still holding.
       await startedCount(root, 2)
+      const holding = await turnLog(root)
+      assert.ok(
+        [...holding.values()].every((turn) => turn.end === undefined),
+        JSON.stringify([...holding]),
+      )
       await releaseHold()
       const results = await pending
       assert.deepEqual(results, ['finished', 'finished'])
@@ -388,8 +409,11 @@ exit 2
       assert.equal(launched.length, 2)
       assert.ok(launched[1] >= a.admitted!, JSON.stringify({ a, b, launched }))
       assert.ok(b.start! >= a.admitted!, JSON.stringify({ a, b }))
-      // ...and they still overlapped.
-      assert.ok(b.start! < a.end!, JSON.stringify({ a, b }))
+      // ...as the coordinator saw it: the second start line follows the first admission.
+      const order = logs.records.map((record) => String(record.event))
+      const secondGo = order.lastIndexOf('vm_guest_go')
+      assert.equal(timing('vm_guest_go').length, 2, JSON.stringify(order))
+      assert.ok(order.indexOf('vm_turn_admitted') < secondGo, JSON.stringify(order))
     },
   )
 })

@@ -31,6 +31,8 @@ describe('stale-slots', () => {
   )
   /** Monotonic speedup for slow expiry/recheck worker cases (`scaleWall: false`). */
   const FAST_CLOCK_SPEED = 10
+  /** Slower, so the 30 s shutdown bound and the probe's 45 s budget stay seconds apart in real time. */
+  const LATE_PROOF_SPEED = 5
 
   /** What a tool-worker relay's paired supervisor says when it connects. */
   const TOOL_GUEST_GREETING = {
@@ -357,17 +359,22 @@ describe('stale-slots', () => {
     async (t) => {
       const { own, root, fixture, port, first, command, attemptId } = await runningVmTurn(
         t,
-        FAST_CLOCK_SPEED,
+        LATE_PROOF_SPEED,
       )
+      const killedAt = performance.now()
       first.worker.kill('SIGTERM')
       // The relay reconnects and gets the probe, but the guest answers only after the 30 s bound
       // ends proof waits (`bridge.endProofWaits()`). A late proof must not count.
       const late = await guestPeer(t, root, port)
       assertSameCommand(await late.frames.read(), command)
-      await until(
-        async () => late.socket.destroyed,
-        (destroyed) => destroyed,
-        'settlement cutoff ended proof wait',
+      if (!late.socket.closed) {
+        await once(late.socket, 'close')
+      }
+      // In the worker's time: the 30 s bound closed the probe, not its own 45 s budget or teardown.
+      const closedAfterMs = (performance.now() - killedAt) * LATE_PROOF_SPEED
+      assert.ok(
+        closedAfterMs >= 29_000 && closedAfterMs < 37_500,
+        `closed after ${closedAfterMs} ms`,
       )
       await late.frames.send({ terminalOutcome: 'worker_removed' }).catch(() => undefined)
       const [code] = await first.exited
@@ -551,6 +558,7 @@ describe('stale-slots', () => {
           settingsRevision: '1',
         },
       })
+      // TODO(#993): the witness command keeps the driving turn's lineage and manifest.
       const witnessCommand: Record<string, unknown> = {
         ...command,
         attemptId: witness.attempt,
