@@ -1341,6 +1341,17 @@ describe('a credential a dialog checks waits in the page’s draft', () => {
     await waitFor(() => expectCard('Claude', 'Key saved'))
     expect(row.getByText('New key · save not confirmed')).toBeVisible()
     expect(row.queryByText('New key · unsaved')).not.toBeInTheDocument()
+    // The help says the same, and no longer promises the previous key until Save.
+    fireEvent.click(row.getByRole('button', { name: 'About Claude’s sign-in' }))
+    expect(await screen.findByText(/It may already be\s+in use\./)).toBeVisible()
+    expect(screen.queryByText(/Until then sessions keep using/)).not.toBeInTheDocument()
+
+    // Try again, its answer held open: the earlier missing answer still stands.
+    api.saveSettings.mockReturnValueOnce(deferred<AgentSettingsDto>().promise)
+    fireEvent.click(bar.getByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(api.saveSettings).toHaveBeenCalledTimes(2))
+    expect(row.getByText('New key · save not confirmed')).toBeVisible()
+    expect(row.queryByText('New key · unsaved')).not.toBeInTheDocument()
   })
 
   test('a replayed save shows nothing of the key until its settings are read: pill and note agree', async () => {

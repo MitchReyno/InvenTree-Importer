@@ -229,6 +229,8 @@ export function useAgentsPage({
   // The revision the unsettled save is known to have produced, when only the read of what it
   // left is missing.
   const [appliedAt, setAppliedAt] = useState<string | null>(null)
+  // The unsettled save has already ended once with no answer; a retry or Reload doesn't undo that.
+  const [answerMissed, setAnswerMissed] = useState(false)
   const appliedUnread = appliedAt !== null
   // The navigation waiting on the leave prompt, so a save that settles everything can let it go.
   const departure = useRef<((answer: true | 'stay') => void) | null>(null)
@@ -274,7 +276,7 @@ export function useAgentsPage({
       draft: values.credentials[provider][method],
       applied: appliedUnread ? unsettled : undefined,
       sent: appliedUnread ? null : unsettled,
-      sending: status.kind === 'saving',
+      sending: status.kind === 'saving' && !answerMissed,
       status: credentialStatus.inPlace(provider, method),
       failed: credentialStatus.failed,
     })
@@ -630,6 +632,9 @@ export function useAgentsPage({
     setFrozen(sent)
     setAnnounced(false)
     setStatus({ kind: 'saving' })
+    if (!resend) {
+      setAnswerMissed(false)
+    }
     // A replay's own answer starts the reads of what the save changed; they aren't started twice.
     let readsStarted = false
 
@@ -672,6 +677,7 @@ export function useAgentsPage({
       return
     }
     if (outcome.kind === 'unconfirmed') {
+      setAnswerMissed(true)
       setStatus({ kind: 'unconfirmed' })
       report(form.getValues(), latest.current.base, true)
 
@@ -679,6 +685,7 @@ export function useAgentsPage({
     }
     if (outcome.kind === 'unprovable' || outcome.kind === 'savedUnread') {
       // Still unsettled for the guard until Reload reads what is saved.
+      setAnswerMissed(true)
       setAppliedAt(outcome.kind === 'savedUnread' ? outcome.revision : null)
       setStatus({ kind: outcome.kind })
       if (outcome.kind === 'savedUnread') {
