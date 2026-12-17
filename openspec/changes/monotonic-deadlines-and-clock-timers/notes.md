@@ -406,3 +406,12 @@
 - `main`'s `concurrent-relay-turns` (287 s) and `stale-slots` (277 s) pass on this code.
 
 - `pnpm typecheck:intake`, `pnpm lint:readability`, `pnpm lint:tests`, `pnpm format:check`, and `pnpm test:tooling` (56 of 56) passed.
+
+### 2026-12-17 — PR-E Review Round 1 (Codex `gpt-6.2-sol`, reviewed `ec6b3e23b`)
+
+- **Important (fixed) — the new deadline test inferred two events from wall-clock sleeps.** `connectServicePeer` slept 25 ms to infer admission. On a loaded runner, the coordinator could start its manual-clock peer poll first, and the test then waited for a frame forever. It now waits, with `test-kit`'s `until` as a wall-clock watchdog, for the coordinator to store the peer's `Frames` in its peer map. The deferred-write case waits for its spy to take the write instead of sleeping 10 ms. The two remaining 25 ms waits come before asserting that no frame arrived, so they cannot hang. The file passed three times, 4 of 4 each.
+- **Three findings left in code that predates PR-E.** Each was filed as a known issue (Bug, Low) with `TODO(#n)` at its sites. This PR changed only which clock these sites read, not the order of their checks.
+  - **#998** (Effort S): the channel drops a request with under 1 ms of work budget and sends no reply, so the API reports `credential_outcome_unknown`.
+  - **#999** (Effort M): the default observation, the version lookup and a refresh read are not bounded by the caller's deadline.
+  - **#1000** (Effort S): turn acquisition takes a peer, and the guest's removal proof sends a record, after the deadline has passed.
+- **Impact check:** the test change touches only its own file; `until` is `test-kit`'s existing helper. The TODOs are comments only. `pnpm test:known-issues` will check them against the live issues in CI.

@@ -2,7 +2,7 @@ import { manualClock, useClock, useSystemClock } from '#test/support/clocks.ts'
 import { pairedCertificates } from '#test/support/vm-pairing.ts'
 import { assert, test, describe, vi } from 'vitest'
 import { deferred, testCleanup, type TestHooks } from '@invimport/test-kit'
-import { freePort } from '@invimport/test-kit/io'
+import { freePort, until } from '@invimport/test-kit/io'
 import { randomUUID } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { once } from 'node:events'
@@ -53,9 +53,29 @@ describe('coordinator-deadlines', () => {
     testCleanup(t).after(() => socket.destroy())
     await once(socket, 'secureConnect')
     const frames = new Frames(socket)
-    await frames.send(greeting)
-    // Let the coordinator's greeting handler admit the peer.
-    await new Promise<void>((resolve) => setTimeout(resolve, 25))
+    // The coordinator admits a service peer by storing its `Frames` in a peer map; wait for that.
+    let admitted = 0
+    const set = Map.prototype.set
+    const admission = vi.spyOn(Map.prototype, 'set').mockImplementation(function (
+      this: Map<unknown, unknown>,
+      key,
+      value,
+    ) {
+      if (value instanceof Frames && value !== frames) {
+        admitted += 1
+      }
+      return set.call(this, key, value)
+    })
+    try {
+      await frames.send(greeting)
+      await until(
+        'the coordinator admits the peer',
+        () => admitted,
+        (count) => count > 0,
+      )
+    } finally {
+      admission.mockRestore()
+    }
     return { socket, frames }
   }
 
@@ -383,6 +403,7 @@ describe('coordinator-deadlines', () => {
       provider: 'codex',
     })
     const gate = deferred<void>()
+    const taken = deferred<void>()
     const origSend = Frames.prototype.send
     let intercepted = false
     vi.spyOn(Frames.prototype, 'send').mockImplementation(function (this: Frames, ...args) {
@@ -393,6 +414,7 @@ describe('coordinator-deadlines', () => {
         'credential_command' in args[0]
       ) {
         intercepted = true
+        taken.resolve()
         return gate.promise.then(() => origSend.apply(this, args))
       }
       return origSend.apply(this, args)
@@ -400,7 +422,7 @@ describe('coordinator-deadlines', () => {
     try {
       const writeDeadline = time.clock.now() + 200
       const pendingWrite = bridge.credentialCommand(command, 200, undefined, writeDeadline)
-      await new Promise<void>((resolve) => setTimeout(resolve, 10))
+      await taken.promise
       // Advance clock so timer fires while frames.send is still pending.
       time.advance(200)
       gate.reject(new Error('socket_closed'))

@@ -296,6 +296,7 @@ export function credentialCommandServer(pool: Pool, binding: Binding, run: Comma
   ) => {
     const workDeadline = replyDeadline - REPLY_MARGIN_MS
     const budgetMs = Math.floor(workDeadline - clock.now())
+    // TODO(#998): a request with no work budget left gets no reply, so the API reads it as unknown.
     if (budgetMs < 1) {
       return
     }

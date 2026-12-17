@@ -722,6 +722,7 @@ export async function startSessionBridge(
       }
       const answer = commandAnswer(command, frame.credential_answer)
       if ('default' in answer) {
+        // TODO(#999): this database wait is not bounded by the command deadline.
         await observe?.(answer.default)
         if (deadline.aborted || clock.now() >= deadlineAt) {
           throw new Error('command_timeout')
@@ -959,6 +960,7 @@ export async function startSessionBridge(
           if (status.version_id !== null && status.version_id !== expected) {
             throw new Error('unexpected_status_version')
           }
+          // TODO(#999): this database wait is not bounded by the read deadline.
           await observe?.(status.default)
         }
         if (deadline.signal.aborted || clock.now() >= endsAt) {
@@ -1001,6 +1003,7 @@ export async function startSessionBridge(
     if (clock.now() >= endsAt) {
       return { state: 'unknown', reason: 'timeout' }
     }
+    // TODO(#999): the version lookup and a refresh read are not bounded by this caller's deadline.
     const version = await options?.selectVersion?.({ provider, authentication: 'subscription' })
     if (clock.now() >= endsAt) {
       return { state: 'unknown', reason: 'timeout' }
@@ -1302,6 +1305,7 @@ export async function startSessionBridge(
       // A busy connection or an offer of the route at any point shows its relay is running.
       let relaySeen = routeConnected(route)
       for (;;) {
+        // TODO(#1000): a peer taken here is used even when the deadline has just passed.
         const connection = idlePeer(waiter, manifest)
         if (connection) {
           idle.delete(connection[0])
