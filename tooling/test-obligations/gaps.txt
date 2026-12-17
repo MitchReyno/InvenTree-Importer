@@ -300,7 +300,6 @@ frontend/src/components/settings/agents/WebResearchForm.tsx unit-test
 frontend/src/components/settings/agents/model-options.ts unit-test
 frontend/src/components/settings/agents/useRegionVisible.ts unit-test
 frontend/src/components/settings/fixtures/SettingsProof.tsx unit-test
-frontend/src/components/settings/fixtures/fake-model-catalog.ts unit-test
 frontend/src/components/ui/BulkBar.tsx unit-test
 frontend/src/components/ui/DebugPanel.tsx unit-test
 frontend/src/components/ui/DebugRows.tsx unit-test
@@ -426,7 +425,6 @@ intake-server/src/agents/instructions.service.ts integration-test
 intake-server/src/agents/instructions.service.ts unit-test
 intake-server/src/agents/locks.repository.ts integration-test
 intake-server/src/agents/locks.repository.ts unit-test
-intake-server/src/agents/model-catalog/api.service.ts unit-test
 intake-server/src/agents/model-catalog/cli-readers.ts unit-test
 intake-server/src/agents/model-catalog/model-catalog.repository.ts integration-test
 intake-server/src/agents/model-catalog/model-catalog.repository.ts unit-test

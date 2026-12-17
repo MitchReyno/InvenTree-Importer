@@ -2,6 +2,7 @@ import { modelCatalogWorker } from './worker.service.ts'
 import { assert, describe, test } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
 import { processingFixture } from '#test/support/processing.ts'
+import { markListStale } from '#test/support/catalog-mark.ts'
 import { observeDefault } from '../credentials/credential-default.service.ts'
 import { readModelCatalog } from './api.service.ts'
 import { beginVersionRead } from './vm-catalog.repository.ts'
@@ -249,7 +250,7 @@ describe('vm-catalog', () => {
     )
   })
 
-  test('an invalidating refresh has the worker observe the changed default, and the earlier list is marked', async (t) => {
+  test('a marked list has the worker observe the changed default, and the earlier list reads as marked', async (t) => {
     const fixture = await processingFixture({ profileId: 'shared-vm-agent/3', autoStart: false })
     testCleanup(t).after(() => fixture.dispose())
     const pool = fixture.runner.pool
@@ -258,6 +259,7 @@ describe('vm-catalog', () => {
     const b = 'b'.repeat(32)
     let unreadable = false
     let busy = false
+    const readsAsked: (string | undefined)[] = []
     const worker = modelCatalogWorker({
       versioned: true,
       pool,
@@ -275,6 +277,7 @@ describe('vm-catalog', () => {
           return b
         },
         async read(_signal, version) {
+          readsAsked.push(version)
           if (unreadable) {
             throw new CatalogReadError('unavailable')
           }
@@ -290,14 +293,10 @@ describe('vm-catalog', () => {
     assert.strictEqual((await read()).state, 'current')
     assert.strictEqual((await read()).read_underway, false)
 
-    // The guest replaced the sign-in and its answer was lost: only the dialog's invalidation says so.
+    // The guest replaced the sign-in and its answer was lost: only the mark says so.
     unreadable = true
     busy = true
-    const receipt = await refreshModelCatalog(fixture.api.pool, fixture.config, {
-      provider: 'claude',
-      invalidate: true,
-    })
-    assert.strictEqual(receipt.stale_sign_in, true)
+    assert.strictEqual(await markListStale(fixture, kind), true)
     // Marked at once, and while the guest is too busy to say what its default is now.
     assert.strictEqual((await read()).state, 'stale_sign_in')
     // The state names the list shown; the read asked for with it is said apart.
@@ -305,13 +304,16 @@ describe('vm-catalog', () => {
     await worker.pass()
     await worker.idle()
     assert.strictEqual((await read()).state, 'stale_sign_in')
+    assert.ok(!readsAsked.includes(b))
     busy = false
     await worker.pass()
     await worker.idle()
+    // The changed default was observed and its list asked for; the earlier list still shows.
+    assert.ok(readsAsked.includes(b))
     assert.strictEqual((await read()).state, 'stale_sign_in')
   })
 
-  test('an invalidation stays unconfirmed through a failed discovery, and a retry asks the guest again', async (t) => {
+  test('a mark stays unconfirmed through a failed discovery, and a retry asks the guest again', async (t) => {
     const fixture = await processingFixture({ profileId: 'shared-vm-agent/3', autoStart: false })
     testCleanup(t).after(() => fixture.dispose())
     const pool = fixture.runner.pool
@@ -353,16 +355,13 @@ describe('vm-catalog', () => {
     assert.strictEqual(reads, 1)
 
     outdated = true
-    await refreshModelCatalog(fixture.api.pool, fixture.config, {
-      provider: 'claude',
-      invalidate: true,
-    })
+    await markListStale(fixture, kind)
     // The discovery fails and answers its request; the earlier version's list is not read again.
     assert.strictEqual((await round()).state, 'stale_sign_in')
     assert.strictEqual((await round()).state, 'stale_sign_in')
     assert.strictEqual(reads, 1)
 
-    // Try again, with no invalidation of its own, still goes to the guest first.
+    // Try again, which marks nothing, still goes to the guest first.
     outdated = false
     const before = asked
     const receipt = await refreshModelCatalog(fixture.api.pool, fixture.config, {
@@ -405,7 +404,7 @@ describe('vm-catalog', () => {
     assert.strictEqual(row.rows[0].reading_since, null)
   })
 
-  test("an unconfirmed invalidation is retried at the poll's pace, also while the guest is busy", async (t) => {
+  test("an unconfirmed mark is retried at the poll's pace, also while the guest is busy", async (t) => {
     const fixture = await processingFixture({ profileId: 'shared-vm-agent/3', autoStart: false })
     testCleanup(t).after(() => fixture.dispose())
     const pool = fixture.runner.pool
@@ -449,7 +448,7 @@ describe('vm-catalog', () => {
     assert.strictEqual((await round()).state, 'current')
 
     answer = 'outdated'
-    await refreshModelCatalog(fixture.api.pool, fixture.config, { ...kind, invalidate: true })
+    await markListStale(fixture, kind)
     await round()
     assert.strictEqual(asked, 1)
     // The supervisor's rounds come every half second; the guest is asked once a poll interval.
