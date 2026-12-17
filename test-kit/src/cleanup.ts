@@ -156,3 +156,18 @@ export async function testStep<T>(
     throw new Error(`test_step_failed: ${name}`, { cause: error })
   }
 }
+
+/** Scratch for the written-lines proof; removed in the next commit. */
+export function scratchUncovered(values: number[]): number {
+  let total = 0
+  for (const value of values) {
+    if (value > 10) {
+      total += value * 2
+    } else if (value < 0) {
+      total -= value
+    } else {
+      total += value
+    }
+  }
+  return total
+}
