@@ -73,6 +73,9 @@ export function CardCredentialDialog({
       saved={saved}
       inDraft={inDraft}
       onUse={onUse}
+      // The card's button signs out only while no change is drafted; over a drafted sign-in the
+      // dialog offers it.
+      onSignOut={saved && draft?.kind === 'hold' ? onRemove : undefined}
       onClose={onClose}
     />
   )

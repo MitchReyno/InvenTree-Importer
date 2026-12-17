@@ -973,6 +973,38 @@ describe('a credential a dialog checks waits in the page’s draft', () => {
     expect(sentCalls(send).map(({ path }) => path)).toEqual([CODEX_HOLDS, CODEX_HOLD_STATUS])
   })
 
+  test('over a drafted ChatGPT sign-in, the dialog still offers to sign out, keeping the page’s other edits', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const api = client()
+    api.providerStatus.mockResolvedValue(providerStatus({ codex: codex('signed_in') }))
+    await renderAgents(api)
+    await waitFor(() => expectCard('Codex', 'Signed in'))
+    const row = credentialRow('Codex')
+    fireEvent.click(screen.getByRole('switch', { name: 'Suggest tags for new batches' }))
+    fireEvent.click(row.getByRole('button', { name: 'Sign out' }))
+    fireEvent.click(row.getByRole('button', { name: 'Sign in to ChatGPT…' }))
+    const first = within(await screen.findByRole('dialog', { name: /Sign in to ChatGPT/ }))
+    // Nothing is drafted to sign in with yet: the card's own button signs out.
+    expect(first.queryByRole('button', { name: 'Sign out instead' })).not.toBeInTheDocument()
+    fireEvent.click(await first.findByRole('button', { name: 'Use this sign-in' }))
+    expect(row.getByText('New sign-in · unsaved')).toBeVisible()
+
+    fireEvent.click(row.getByRole('button', { name: 'Sign in to ChatGPT…' }))
+    const again = within(await screen.findByRole('dialog', { name: /Sign in to ChatGPT/ }))
+    fireEvent.click(again.getByRole('button', { name: 'Sign out instead' }))
+
+    expect(row.getByText('Signs out on save')).toBeVisible()
+    await waitFor(() =>
+      expect(sentCalls(send).map(({ path, body }) => [path, body?.hold_id])).toContainEqual([
+        RELEASE,
+        holdId(9),
+      ]),
+    )
+    await saved(() => expect(api.saveSettings).toHaveBeenCalledTimes(1))
+    expect(savedCredentials(api)).toEqual({ codex: { subscription: { remove: true } } })
+    expect(api.saveSettings.mock.calls[0]?.[0].auto_tags_default).toBe(true)
+  })
+
   test('a status read that finds a ChatGPT sign-in leaves the open sign-in dialog alone', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     const api = client()

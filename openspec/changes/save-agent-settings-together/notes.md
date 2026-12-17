@@ -2460,3 +2460,23 @@ Impact check, before review 12:
 - Order. The close's clean-up is queued after any start already queued. A reopened dialog's start decrements `startsQueued` as its entry begins, before it sends.
 - State. `startsQueued`: module state, raised when a dialog queues a start and lowered when that entry runs, whatever it then does; reset with the queue in tests.
 - Tried to break, by a test: both scenarios; "reopened while a start is still out" still sends the kept start once, as the reopened dialog's own. By reading only: the replayed start refused or lost again (the key is kept or dropped by the existing rule, and the clean-up stops: the recorded expiry limit); the replay answering a login that already ended (not pending, so nothing is cancelled); a save after leaving with no page open (the invalidation marks the cache stale for the next visit).
+
+### PR-D2b2 review 12 (db61b9644) and impact before review 13 (2026-12-17)
+
+GPT-6.2-Sol, read-only: changes requested, two blocking findings, one non-blocking (the proof fixture reports a removed key as unknown, for the Testing issue). Both fixed.
+
+- **1. Round 11's close-time clean-up stopped when the lost start was still running on the server.** The same key is answered `credential_command_in_progress` until the start's receipt is written. `endUnanswered` now asks again every two seconds, up to 45 times (the start's 90-second budget), then cancels the login the answer names. It still stops as soon as a reopened dialog queues a start.
+- **2. With a ChatGPT sign-in in place and a replacement drafted, there was no way to sign out without discarding the page.** The card's one button signs out only while no change is drafted. The ChatGPT dialog now takes `onSignOut` and shows "Sign out instead" when a sign-in is in place and the draft holds a new one; it makes the same draft change as the card's button, which releases the drafted sign-in through `setCredential`. This button is not in the Bench Intake Redesign canvas: it is the least addition that keeps the card at one button.
+
+Tests, each fix reverted once and restored from a copy; both fail when reverted:
+
+- Finding 1: `ChatGPTSignInDialog.test.tsx`, "closing while a lost start still runs on the server asks again until it answers, then cancels its login".
+- Finding 2: `AgentsSection.test.tsx`, "over a drafted ChatGPT sign-in, the dialog still offers to sign out, keeping the page's other edits".
+
+Impact check, before review 13:
+
+- Readers. `onSignOut` is optional and passed only by `CardCredentialDialog`. `RUNNING_RETRIES` and `stillRunning` are used only by `endUnanswered`.
+- Siblings. The pasted-credential dialog already offers Remove over a draft (`removable`). A start a dialog itself sends that meets `credential_command_in_progress` keeps its key (the classifier calls it unknown) and says the agent VM didn't answer; Get a new code sends it again.
+- Order. Sign out instead closes the dialog, whose closing ends the login it had just started, as any close does.
+- State. None added.
+- Tried to break, by a test: both scenarios, the second with another edit on the page that Save still carries. By reading only: the dialog opened with nothing in place (no Sign out instead); with a removal drafted (none: the button's label already says sign in); the clean-up's wait outliving the page (module state and the queue only).

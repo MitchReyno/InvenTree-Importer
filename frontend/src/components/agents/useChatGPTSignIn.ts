@@ -51,6 +51,13 @@ function mayBePending(error: unknown) {
   return !(error instanceof IntakeRequestError) || error.status >= SERVER_FAILED
 }
 
+/** How many times a start still running on the server is asked for again: its 90 s budget. */
+export const RUNNING_RETRIES = 45
+
+function stillRunning(error: unknown) {
+  return error instanceof IntakeRequestError && error.code === 'credential_command_in_progress'
+}
+
 function wait(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
@@ -290,17 +297,23 @@ export function useChatGPTSignIn({ client, inDraft }: Options) {
    * A start a later dialog already sent again is left to that dialog.
    */
   async function endUnanswered() {
-    if (unansweredStart === null || startsQueued > 0) {
+    for (let retries = 0; unansweredStart !== null && startsQueued === 0; retries += 1) {
+      let answer: Awaited<ReturnType<typeof sendStart>>
+      try {
+        answer = await sendStart()
+      } catch (error) {
+        // The start itself is still running on the server: its answer comes under the same key.
+        if (!stillRunning(error) || retries === RUNNING_RETRIES) {
+          return
+        }
+        await wait(BUSY_RETRY_MS)
+        continue
+      }
+      if (answer.state === 'pending') {
+        await cancelLogin(answer.login_id)
+      }
+
       return
-    }
-    let answer: Awaited<ReturnType<typeof sendStart>>
-    try {
-      answer = await sendStart()
-    } catch {
-      return
-    }
-    if (answer.state === 'pending') {
-      await cancelLogin(answer.login_id)
     }
   }
 

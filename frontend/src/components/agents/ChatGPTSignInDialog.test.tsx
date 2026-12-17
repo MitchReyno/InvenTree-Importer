@@ -580,6 +580,20 @@ test('closing after a start whose answer was lost sends that start again and can
   expect(keys[1]).toBe(keys[0])
 })
 
+test('closing while a lost start still runs on the server asks again until it answers, then cancels its login', async () => {
+  starts.push(
+    new TypeError('network_failed'),
+    apiError('credential_command_in_progress', 409),
+    codexStarted(1),
+  )
+  await open()
+  press('Close')
+  await tick(BUSY_RETRY_MS)
+
+  expect(sent()).toEqual(['start', 'start', 'start', 'cancel 1'])
+  expect(new Set(startKeys()).size).toBe(1)
+})
+
 test('a start with no answer is sent again as the same start, so a login it did begin is found', async () => {
   starts.push(new TypeError('network_failed'), codexStarted(1), codexStarted(2))
   polls.push(codexEnded('denied'))

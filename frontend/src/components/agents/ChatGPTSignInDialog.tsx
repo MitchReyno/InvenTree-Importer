@@ -14,6 +14,8 @@ type Props = {
   inDraft: string | null
   /** Adds the held sign-in to the draft. */
   onUse: (hold: CredentialHoldDto) => void
+  /** Signs out on save in place of the sign-in the draft holds; offered only when given. */
+  onSignOut?: () => void
   onClose: () => void
 }
 
@@ -22,7 +24,7 @@ type Props = {
  * the account, the sign-in the agent VM holds unsaved. "Use this sign-in" adds it to the page's
  * draft; nothing is in place until the page saves.
  */
-export function ChatGPTSignInDialog({ client, saved, inDraft, onUse, onClose }: Props) {
+export function ChatGPTSignInDialog({ client, saved, inDraft, onUse, onSignOut, onClose }: Props) {
   const { state, start, checkAgain, cancel, take } = useChatGPTSignIn({ client, inDraft })
 
   function use() {
@@ -83,6 +85,7 @@ export function ChatGPTSignInDialog({ client, saved, inDraft, onUse, onClose }: 
         {state.phase === 'ended' && <Bad role="alert">{state.text}</Bad>}
         <Actions>
           {state.phase === 'pending' && <Button onClick={cancel}>Cancel sign-in</Button>}
+          {onSignOut && <Button onClick={onSignOut}>Sign out instead</Button>}
           <Trailing>
             {state.phase === 'held' && <Button onClick={onClose}>Cancel</Button>}
             {state.phase === 'ended' && (
