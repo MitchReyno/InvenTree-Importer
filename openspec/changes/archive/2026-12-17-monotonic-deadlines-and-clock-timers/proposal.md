@@ -4,7 +4,7 @@
 
 ## Problem and intended outcome
 
-[BI-055](../../../docs/PLANNED_FUNCTIONALITY.md) (`inject-the-clock`) puts intake-server time reads behind the process-wide `clock` in `intake-server/src/time/clock.ts`, but deliberately leaves three problems untouched:
+[BI-055](../../../../docs/PLANNED_FUNCTIONALITY.md) (`inject-the-clock`) puts intake-server time reads behind the process-wide `clock` in `intake-server/src/time/clock.ts`, but deliberately leaves three problems untouched:
 
 1. **Wall-clock deadlines.** Roughly 55 in-process deadlines and wait budgets are still measured on wall time (`clock.epochMs()` or legacy `Date.now()`), so an NTP step or manual clock adjustment can stretch or cut a wait. [#481](https://github.com/MitchReyno/InvenTree-Importer/issues/481) (`AgentChild.close()` times its reap on the wall clock) is one concrete instance.
 2. **Real platform timers.** Sixty non-test files under `intake-server/src` still call `setTimeout`, `setInterval`, `AbortSignal.timeout`, `node:timers/promises` `setTimeout`, or socket/server `.setTimeout` directly rather than scheduling through `clock`. Only two non-test lines in the repository (`processing/match/ui-events-channel.ts:91` and `processing/match/sweep-schedule.ts:79`) currently use `clock.after(...)`. Installing a `manualClock()` or `fastClock()` in a test therefore controls what code *reads*, not when its timers *fire*.
@@ -20,7 +20,7 @@ The outcome sought:
 ## Change identity and linked items
 
 - Canonical change name: `monotonic-deadlines-and-clock-timers` (used in the directory, all delivering branches and every commit/PR subject, for example `refactor/monotonic-deadlines-and-clock-timers-rule` and `refactor(monotonic-deadlines-and-clock-timers): add clock timer helpers and lint rule (PR-A)`).
-- Linked BI items: [BI-062](../../../docs/PLANNED_FUNCTIONALITY.md) in `docs/PLANNED_FUNCTIONALITY.md`.
+- Linked BI items: [BI-062](../../../../docs/PLANNED_FUNCTIONALITY.md) in `docs/PLANNED_FUNCTIONALITY.md`.
 - Known issues:
   - Planned fix for [#481](https://github.com/MitchReyno/InvenTree-Importer/issues/481) (`AgentChild.close()` times its reap on the wall clock).
   - Related: [#643](https://github.com/MitchReyno/InvenTree-Importer/issues/643) (slow unit files on `tooling/test-budgets/allow.json`; three of its entries are resolved by this change, while CPU-bound entries remain tracked under `#643`).

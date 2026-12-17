@@ -3,11 +3,11 @@
 ## Plan context
 
 - Change name: `monotonic-deadlines-and-clock-timers` (used in every delivering branch and commit/PR subject).
-- Linked items: [BI-062](../../../docs/PLANNED_FUNCTIONALITY.md) in `docs/PLANNED_FUNCTIONALITY.md`. Planned fix for [#481](https://github.com/MitchReyno/InvenTree-Importer/issues/481); related to [#643](https://github.com/MitchReyno/InvenTree-Importer/issues/643) (three unit files on `tooling/test-budgets/allow.json`) and [#508](https://github.com/MitchReyno/InvenTree-Importer/issues/508).
+- Linked items: [BI-062](../../../../docs/PLANNED_FUNCTIONALITY.md) in `docs/PLANNED_FUNCTIONALITY.md`. Planned fix for [#481](https://github.com/MitchReyno/InvenTree-Importer/issues/481); related to [#643](https://github.com/MitchReyno/InvenTree-Importer/issues/643) (three unit files on `tooling/test-budgets/allow.json`) and [#508](https://github.com/MitchReyno/InvenTree-Importer/issues/508).
 - Artifacts: [proposal.md](proposal.md), [design.md](design.md) (decisions D1–D4), `skip_specs: true` in `.openspec.yaml`, and review notes carried forward in [README.md](README.md).
 - Reuse decision: extend `src/time/clock.ts` (`after` `{ unref }` + `sleep`, `every`, `timeoutSignal`), extend `tooling/eslint/clock.mjs` + `intake-server/clock-rule.json` (`legacyTimers` / `realTimeTimers`) with an independently owned `tooling/clock/timer-legacy-shrinks.cjs`, and use a test-only `node:module` `registerHooks` preload (following `tests/support/workers/drain-disabled-build.ts`) for cross-process `fastClock` in `stale-slots.functional.test.ts`.
 
-Before the first edit in any task, read the [shared](../../../CODE_GUIDELINES.md) and [intake-server](../../../intake-server/CODE_GUIDELINES.md) code guidelines and both testing guides ([root](../../../TESTING.md), [intake server](../../../intake-server/TESTING.md)).
+Before the first edit in any task, read the [shared](../../../../CODE_GUIDELINES.md) and [intake-server](../../../../intake-server/CODE_GUIDELINES.md) code guidelines and both testing guides ([root](../../../../TESTING.md), [intake server](../../../../intake-server/TESTING.md)).
 
 ## Completion and commit ordering
 
@@ -273,11 +273,11 @@ Every implementation bundle requires exact-head independent review, selected gre
 
 - Verification: `pnpm openspec:overlap --change monotonic-deadlines-and-clock-timers`, strict validation, no unchecked box in the PR head's `tasks.md`, then post-merge checkout cleanup after PR-Z merges into `main`.
 
-- [ ] 9.1 Reconcile `tasks.md` so every box outside this task is checked (check already-done lines in this PR; never check undone work).
+- [x] 9.1 Reconcile `tasks.md` so every box outside this task is checked (check already-done lines in this PR; never check undone work).
 
-- [ ] 9.2 Run `pnpm openspec:overlap --change monotonic-deadlines-and-clock-timers` (`skip_specs: true` has no delta specs to sync).
+- [x] 9.2 Run `pnpm openspec:overlap --change monotonic-deadlines-and-clock-timers` (`skip_specs: true` has no delta specs to sync).
 
-- [ ] 9.3 Record final open items in `notes.md`, archive the change, rebase and verify all outbound relative links inside the archived change directory (now one level deeper under `openspec/changes/archive/`), and mark BI-062 Done in `docs/PLANNED_FUNCTIONALITY.md` with its link updated to the archived path.
+- [x] 9.3 Record final open items in `notes.md`, archive the change, rebase and verify all outbound relative links inside the archived change directory (now one level deeper under `openspec/changes/archive/`), and mark BI-062 Done in `docs/PLANNED_FUNCTIONALITY.md` with its link updated to the archived path.
 
 After PR-Z merges into `main`, read and follow `openspec/schemas/bench-intake/guides/archive.md#post-merge-checkout-cleanup` to remove this change's safe worktrees and local branches and report any unsafe or ambiguous checkout. Do not add a checkbox for this removal; the change is fully archived only once every belonging checkout is removed or the user says to leave it.
 

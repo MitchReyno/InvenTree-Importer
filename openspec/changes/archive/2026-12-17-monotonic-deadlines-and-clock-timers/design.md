@@ -2,7 +2,7 @@
 
 ## Context and grounding
 
-On `main` at `42f72d969` (2026-12-15), [BI-055](../../../docs/PLANNED_FUNCTIONALITY.md) (`inject-the-clock`) has merged PR-A, PR-B, PR-G1 and PR-G2:
+On `main` at `42f72d969` (2026-12-15), [BI-055](../../../../docs/PLANNED_FUNCTIONALITY.md) (`inject-the-clock`) has merged PR-A, PR-B, PR-G1 and PR-G2:
 
 - `intake-server/src/time/clock.ts` exports `Clock` (`now()`, `wallNow()`, `epochMs()`, `after(ms, fire)`), `systemClock`, `installClock` and the process-wide `clock` facade. Every entry point imports `src/time/install.ts` first.
 - `intake-server/tests/support/clocks.ts` exports `manualClock`, `fastClock`, `capturedClock`, `useSystemClock`, `useClock` and `withClock`.
