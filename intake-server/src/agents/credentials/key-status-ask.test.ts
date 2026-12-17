@@ -104,40 +104,60 @@ describe('key-status-ask', () => {
     assert.deepStrictEqual(budgets, [2000, 1749, 1499])
   })
 
+  const flush = () => new Promise((resolve) => setImmediate(resolve))
+
   test('a wait that ends late sends no ask the worker has no time to answer', async (t) => {
     const manual = manualClock()
     useClock(t, manual.clock)
     const { worker, budgets } = scriptedWorker([busy, refused])
-    const stalled: typeof worker = {
+    const slowFirst: typeof worker = {
       send: async (...sent) => {
         const answer = await worker.send(...sent)
-        // The busy answer comes with 400 ms left, and the wait then overruns by 100 ms.
-        manual.stepNow(budgets.length === 1 ? 1700 : 0)
+        // The busy answer comes with 450 ms left, so the wait is armed.
+        manual.stepNow(budgets.length === 1 ? 1550 : 0)
         return answer
       },
     }
 
-    const answer = await settle(manual, askKeyStatus(stalled, 'claude', VERSION))
+    const asking = askKeyStatus(slowFirst, 'claude', VERSION)
+    await flush()
+    await flush()
+    assert.strictEqual(manual.nextAt(), 1550 + BUSY_RETRY_MS)
+    // The timer fires 100 ms late, with 100 ms left: under the worker's reply margin.
+    manual.stepNow(350)
+    manual.advance(0)
 
-    // 50 ms would be left: under the reply margin, so the busy answer stands.
-    assert.deepStrictEqual(answer, busy)
+    assert.deepStrictEqual(await asking, busy)
     assert.deepStrictEqual(budgets, [2000])
   })
 
   test('a read that starts later has its own deadline, whatever an earlier read has left', async (t) => {
     const manual = manualClock()
     useClock(t, manual.clock)
-    const early = scriptedWorker([busy])
-    const late = scriptedWorker([busy, refused])
+    const budgets: number[] = []
+    let slotFree = false
+    const worker: CredentialCommandContext['worker'] = {
+      send: (_command, _dispatchKey, budgetMs) => {
+        budgets.push(budgetMs)
+        return Promise.resolve(slotFree ? refused : busy)
+      },
+    }
 
-    const first = askKeyStatus(early.worker, 'claude', VERSION)
-    await new Promise((resolve) => setImmediate(resolve))
-    manual.advance(1700)
-    const second = askKeyStatus(late.worker, 'claude', VERSION)
+    const first = askKeyStatus(worker, 'claude', VERSION)
+    for (let waited = 0; waited < 1700; waited += 50) {
+      await flush()
+      manual.advance(50)
+    }
+    await flush()
+    const asksBefore = budgets.length
+    const second = askKeyStatus(worker, 'claude', VERSION)
+    await flush()
 
+    // The same worker, provider and key: the later read still starts with the whole deadline.
+    assert.strictEqual(budgets[asksBefore], STATUS_REQUEST_TIMEOUT_MS)
+    slotFree = true
     assert.deepStrictEqual(await settle(manual, second), refused)
-    assert.deepStrictEqual(late.budgets, [2000, 1750])
-    assert.deepStrictEqual(await settle(manual, first), busy)
+    await settle(manual, first)
   })
 
   test('no reply, or an answer other than busy, is not asked again', async (t) => {

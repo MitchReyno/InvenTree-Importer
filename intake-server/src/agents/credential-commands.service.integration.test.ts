@@ -206,11 +206,14 @@ describe('credential-commands', () => {
         return answer
       },
     }
+    let asking: ReturnType<typeof askKeyStatus> | undefined
     try {
-      while (guestCalls.length === 0) {
+      const enteredBy = performance.now() + 3000
+      while (guestCalls.length === 0 && performance.now() < enteredBy) {
         await delay(20)
       }
-      const asking = askKeyStatus(counted, 'claude', version_id)
+      assert.strictEqual(guestCalls.length, 1)
+      asking = askKeyStatus(counted, 'claude', version_id)
       // The worker has refused the status as busy before the slot is freed.
       const waitUntil = performance.now() + 1500
       while (busyAnswers === 0 && performance.now() < waitUntil) {
@@ -230,7 +233,7 @@ describe('credential-commands', () => {
       })
     } finally {
       release()
-      await listing
+      await Promise.allSettled([listing, asking])
     }
   })
 

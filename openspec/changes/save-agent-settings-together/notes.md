@@ -3433,6 +3433,15 @@ The loop now reads the whole-millisecond budget immediately before each ask and 
 
 **Adversarial pass (mine).** A fractional clock (budgets 2000, 1749, 1499); the worker busy throughout (8 asks, the last with 250 ms); a busy answer with 400 ms left followed by a wait that overruns by 100 ms (no further ask); a read starting 1.7 s after another that is still being refused (its own 2 s: asks with 2000 and 1750 ms and gets its answer). Mutations, each restored from a backup copy: no floor, no margin check and no retry each fail a unit test.
 
+## 2026-12-18 — PR-E: review round 8 (GPT-6.2 Sol, 47a87cbab), and where the loop stops
+
+One finding called blocking and three not blocking, all on `askKeyStatus` and its tests.
+
+- **Called blocking — a slot freed late in a read's 2 s is not asked for again.** With asks 250 ms apart and the worker's 150 ms reply margin, the last ask goes out about 1.6 s in. A slot freed after that is not tried. **Decision: not blocking, and the helper is not changed again.** This is the tail already on #1028 (a command holding the slot through the read's deadline), about 0.4 s wider than that entry said; the entry now says so. It needs a check running for 1.6 s or more of one read's 2 s, and the next read within a minute corrects it. Rounds 5 to 7 each changed this helper and two of those changes brought the next round's finding, so a fourth change for a narrower tail is the wrong trade. The server-side direction on #1028 (a key with no observation at the deadline must not count as able to run) closes the whole tail.
+- **Not blocking — three test gaps, fixed.** The late-timer test now arms the wait and fires it late; with the guard moved to before the wait it fails. The own-deadline test uses one worker for both reads. The real-channel test bounds its wait for the guest and joins both its tasks in `finally`.
+
+**The loop on PR-E, for the record.** Eight rounds. Rounds 1 and 2: a superseded readiness answer shown (rule: cancel in the cache before reading again). Rounds 3 to 5: a key observation answered busy counted as able to run (fix at the server: ask again). Rounds 6 to 8: defects and limits of that new helper. `47a87cbab` is the last reviewed commit of source; the commit after it changes tests and Markdown only and is not re-reviewed.
+
 ## Open items
 
 - \#1008 — a status stamped above the settings on screen is shown beside them (two tabs). Medium.
