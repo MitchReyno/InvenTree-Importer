@@ -412,7 +412,7 @@ const LISTED = {
   'intake-server/src/tested.ts': LOGIC,
   'intake-server/src/tested.test.ts': TEST_OF('./tested.ts'),
   [GAP_LIST]:
-    '# kinds: unit-test, integration-test, functional-test\nintake-server/src/old.ts unit-test\n',
+    '# kinds: unit-test, integration-test, functional-test, server-flow-test, ui-flow-test\nintake-server/src/old.ts unit-test\n',
 }
 
 test('the check passes when every logic file has its test or is on the list', (t) => {
@@ -457,7 +457,7 @@ test('a hand-added entry for a new file that holds no moved code is reported', (
   write(directory, {
     'intake-server/src/fresh.ts': LOGIC,
     [GAP_LIST]:
-      '# kinds: unit-test, integration-test, functional-test\nintake-server/src/fresh.ts unit-test\nintake-server/src/old.ts unit-test\n',
+      '# kinds: unit-test, integration-test, functional-test, server-flow-test, ui-flow-test\nintake-server/src/fresh.ts unit-test\nintake-server/src/old.ts unit-test\n',
   })
   assert.deepEqual(rules(check({ root: directory })), ['new-entry intake-server/src/fresh.ts'])
   // --update does not keep it, so the file is left owing its test.
@@ -473,7 +473,7 @@ test('an existing file that gains its first function gets the test, not an entry
   write(directory, {
     'intake-server/src/names.ts': `export const A = 1\n${LOGIC}`,
     [GAP_LIST]:
-      '# kinds: unit-test, integration-test, functional-test\nintake-server/src/names.ts unit-test\nintake-server/src/old.ts unit-test\n',
+      '# kinds: unit-test, integration-test, functional-test, server-flow-test, ui-flow-test\nintake-server/src/names.ts unit-test\nintake-server/src/old.ts unit-test\n',
   })
   assert.deepEqual(rules(check({ root: directory })), ['new-entry intake-server/src/names.ts'])
 })
@@ -498,7 +498,7 @@ const SPLIT_LISTED = {
   'intake-server/src/helper.test.ts': TEST_OF('./helper.ts', 'helper'),
   'intake-server/src/big.ts': BIG,
   [GAP_LIST]:
-    '# kinds: unit-test, integration-test, functional-test\nintake-server/src/big.ts unit-test\n',
+    '# kinds: unit-test, integration-test, functional-test, server-flow-test, ui-flow-test\nintake-server/src/big.ts unit-test\n',
 }
 
 const SECOND = [
@@ -821,7 +821,7 @@ test('a new file beside an untouched listed one cannot claim its kind', (t) => {
     // The same lines as the listed file holds, which nothing removed.
     'intake-server/src/copy.ts': BIG,
     [GAP_LIST]:
-      '# kinds: unit-test, integration-test, functional-test\nintake-server/src/big.ts unit-test\nintake-server/src/copy.ts unit-test\n',
+      '# kinds: unit-test, integration-test, functional-test, server-flow-test, ui-flow-test\nintake-server/src/big.ts unit-test\nintake-server/src/copy.ts unit-test\n',
   })
   assert.deepEqual(rules(check({ root: directory })), ['new-entry intake-server/src/copy.ts'])
 })
@@ -830,7 +830,8 @@ test('code moved out of a file that was not listed does not carry a gap', (t) =>
   const directory = repository(t, {
     ...SPLIT_LISTED,
     'intake-server/src/big.test.ts': TEST_OF('./big.ts', 'first'),
-    [GAP_LIST]: '# kinds: unit-test, integration-test, functional-test\n',
+    [GAP_LIST]:
+      '# kinds: unit-test, integration-test, functional-test, server-flow-test, ui-flow-test\n',
   })
   write(directory, {
     'intake-server/src/big.ts': BIG_WITHOUT_SECOND,
@@ -844,7 +845,7 @@ test('a kind the checker does not know is reported, in the header or on a line',
   const directory = repository(t, LISTED)
   write(directory, {
     [GAP_LIST]:
-      '# kinds: unit-test, integration-test, functional-test, smoke-test\nintake-server/src/old.ts smoke-test\nintake-server/src/old.ts unit-test\n',
+      '# kinds: unit-test, integration-test, functional-test, server-flow-test, ui-flow-test, smoke-test\nintake-server/src/old.ts smoke-test\nintake-server/src/old.ts unit-test\n',
   })
   assert.deepEqual(rules(check({ root: directory })), [
     'unknown-kind intake-server/src/old.ts',
@@ -996,7 +997,8 @@ test('the triggers are the intake server’s; contracts’ transport files are t
 
 // ----- integration and functional obligations -----
 
-const NEW_KINDS = '# kinds: unit-test, integration-test, functional-test\n'
+const NEW_KINDS =
+  '# kinds: unit-test, integration-test, functional-test, server-flow-test, ui-flow-test\n'
 const REGISTER_FILE = 'tooling/test-obligations/register.json'
 const registerOf = (register) => `${JSON.stringify({ ...NO_REGISTER, ...register }, null, 2)}\n`
 const TEST_STARTING = (path) =>
@@ -1277,11 +1279,11 @@ test('a register that is malformed, unsorted or repeats an item says so', () => 
       queryHelpers: ['b', 'a', 'a', 3],
       transportFiles: 'contracts/src/client-runtime.ts',
       entryPoints: [{ file: 'a.ts' }, { file: 'a.ts', test: 'a.test.ts', why: 'no' }],
-      flows: [],
+      owners: [],
     }),
   )
   assert.deepEqual(broken.errors, [
-    'flows is not a list the checker knows',
+    'owners is not a list the checker knows',
     'queryHelpers[1] is not sorted',
     'queryHelpers[2] repeats a',
     'queryHelpers[3] is not a string',
@@ -1299,7 +1301,7 @@ test('the check reports the register’s faults, a missing integration test and 
     'intake-server/src/spawn.ts': SPAWN,
     'intake-server/src/spawn.test.ts': TEST_OF('./spawn.ts', 'run'),
     [GAP_LIST]: NEW_KINDS,
-    [REGISTER_FILE]: '{ "flows": [] }\n',
+    [REGISTER_FILE]: '{ "owners": [] }\n',
   })
   const result = check({ root: directory })
   assert.deepEqual(rules(result), [
@@ -1977,6 +1979,48 @@ test('the written-lines command exits 1 on a violation, 0 when only reporting, a
   assert.equal(writtenCommand(directory, '--measured', 'contracts=true', '--report-only').status, 0)
 })
 
+test('the written-lines command fails on a measured suite beside an unmeasured one, and passes when none was measured', (t) => {
+  const directory = repository(t, {
+    'frontend/src/a.ts': LOGIC,
+    'intake-server/src/b.ts': LOGIC,
+  })
+  write(directory, {
+    'frontend/src/a.ts': GROWN(10),
+    'intake-server/src/b.ts': GROWN(10),
+    ...unitReport('frontend', { 'src/a.ts': { hit: span(6, 15) } }),
+    ...unitReport('intake-server', { 'src/b.ts': { hit: span(6, 10), missed: span(11, 15) } }),
+  })
+  const summary = join(directory, 'summary.md')
+  const failed = writtenCommand(
+    directory,
+    '--summary-file',
+    summary,
+    '--measured',
+    'frontend=false',
+    '--measured',
+    'intake-server=true',
+  )
+  assert.equal(failed.status, 1)
+  const text = readFileSync(summary, 'utf8')
+  assert.match(text, /\nNot measured, so left out: frontend\.\n/)
+  assert.match(text, /\n1 under the rule\.\n/)
+  assert.match(text, /\| `intake-server\/src\/b\.ts` \| 10 \| 5 \| 11-15 \|/)
+
+  // A test job that failed or was cancelled leaves nothing to judge, and that is not a failure.
+  const none = writtenCommand(
+    directory,
+    '--measured',
+    'frontend=false',
+    '--measured',
+    'intake-server=false',
+  )
+  assert.equal(none.status, 0)
+  assert.match(
+    none.stdout,
+    /^written lines: no unit level was measured, so the rule was not applied\n/,
+  )
+})
+
 test('the written-lines command refuses arguments it does not know', (t) => {
   const directory = repository(t, { 'frontend/src/a.ts': LOGIC })
   for (const args of [
@@ -2002,7 +2046,7 @@ test('on a pull request and on a push to main the comparison is the first parent
   write(directory, {
     'intake-server/src/fresh.ts': LOGIC,
     [GAP_LIST]:
-      '# kinds: unit-test, integration-test, functional-test\nintake-server/src/fresh.ts unit-test\nintake-server/src/old.ts unit-test\n',
+      '# kinds: unit-test, integration-test, functional-test, server-flow-test, ui-flow-test\nintake-server/src/fresh.ts unit-test\nintake-server/src/old.ts unit-test\n',
   })
   git(directory, 'add', '--all')
   git(directory, 'commit', '--quiet', '--message', 'change')
@@ -2138,7 +2182,7 @@ test('the reporting job has no condition, reads the first parent and fails nothi
   assert.equal(manifest.scripts['test:obligations'], 'node tooling/test-obligations/check.cjs')
 })
 
-test('the Coverage job reports the written lines of a pull request, and fails nothing on them', () => {
+test('the Coverage job checks the written lines of a pull request, and fails on a violation', () => {
   const workflow = readFileSync(join(root, '.github/workflows/ci.yml'), 'utf8')
   const start = workflow.indexOf('\n  coverage:\n')
   assert.notEqual(start, -1)
@@ -2146,19 +2190,26 @@ test('the Coverage job reports the written lines of a pull request, and fails no
   assert.match(job, /uses: actions\/checkout@v5\n {8}with:\n(?: {10}#.*\n)* {10}fetch-depth: 2\n/)
 
   const gather = job.indexOf('name: Gather the reports\n')
-  const report = job.indexOf('name: Report the lines the pull request writes\n')
+  const report = job.indexOf('name: Check the lines the pull request writes\n')
   assert.ok(gather !== -1 && gather < report)
+  assert.equal(job.indexOf('name: Check the lines the pull request writes\n'), report)
   const step = job.slice(report).split(/\n {6}- /)[0]
-  // A push to main has no pull request to judge, and the rule is not active yet.
+  // A push to main has no pull request to judge.
   assert.match(
     step,
     /\n {8}if: \$\{\{ !cancelled\(\) && github\.event_name == 'pull_request' \}\}\n/,
   )
-  assert.match(step, /\n {8}continue-on-error: true\n/)
+  // The checker's exit code is the step's, and so is its install's: a checker that could not
+  // start must not read as a pass.
+  const setup = job.indexOf('uses: pnpm/action-setup@')
+  const frozen = job.indexOf('run: pnpm install --frozen-lockfile\n')
+  assert.ok(gather < setup && setup < frozen && frozen < report)
+  const install = job.slice(setup, report)
+  assert.doesNotMatch(`${install}${step}`, /continue-on-error|--report-only|\|\| true/)
   const command = step.slice(step.indexOf('run: >-')).replace(/\s+/g, ' ')
   assert.ok(
     command.startsWith(
-      'run: >- node tooling/test-obligations/written-lines.cjs --coverage coverage --report-only --comparison first-parent --summary-file "$GITHUB_STEP_SUMMARY" ',
+      'run: >- node tooling/test-obligations/written-lines.cjs --coverage coverage --comparison first-parent --summary-file "$GITHUB_STEP_SUMMARY" ',
     ),
   )
   // Each suite's verdict is the collector's for its unit level.

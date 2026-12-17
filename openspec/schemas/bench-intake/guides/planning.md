@@ -70,6 +70,7 @@ For nontrivial changes:
 - Carry forward the proposal's reuse assessment and evidence. Confirm compatibility at the actual integration boundary, refresh research when assumptions change, and resolve proof-of-fit gaps before relying on them. Do not repeat the full proposal comparison unless a material decision changed.
 - Cover applicable data flow, authority, revision and identity rules, failure and recovery behavior, compatibility, security, observability and operational limits. Define tests at the boundaries that establish the claimed guarantees.
 - Address migration, rollout, rollback and retained effects when applicable, or explain why they do not apply. Until real batches exist, a change that cannot read some pre-change rows drops the affected rows (usually batches and related data) and leaves configuration and unaffected rows in place, per [AGENTS.md](../../../../AGENTS.md#database-contents). Design no backfill, dual-read or rollback that keeps the affected rows readable. A migration for the new shape, the schema compatibility gate and any external effect or witness still belong in the design when applicable.
+- Name, under "Verification strategy", each [core flow](../../../../TESTING.md#core-flows) the change touches: the flow's ID from `tooling/test-obligations/register.json`, what the change does to it, and the evidence for each side it touches. The evidence is a named flow test that already exercises the changed behaviour, or the flow test the change adds or extends. Write `None` with the reason when the change touches no flow. A change that makes a new flow plans its register entry and its flow test in the pull request that builds it.
 - When a change adds or alters persisted state (checkpoints, session `memory` fields, outbox or retry records), keep a state table in `design.md` recording each field's meaning, what sets, clears and reads it, and the invariant it keeps.
 - Resolve conflicts with the proposal or specs rather than silently weakening either. Consolidate repetition and write for a reviewer rather than preserving a discovery transcript verbatim.
 
@@ -92,6 +93,7 @@ Choose verification for the kind of work:
 - Do not require a separate RED/GREEN cycle for each checkbox or test case, a test for every production line, a one-test-per-scenario mapping, deletion of existing work to restart a test ceremony, or ceremonial per-test logs.
 - Refactors may rely on existing and characterization coverage; documentation needs reference and consistency checks; migrations need validation and recovery evidence (with no backfill or old-row recovery path until real batches exist, per [AGENTS.md](../../../../AGENTS.md#database-contents)).
 - Include required owning project checks, meaningful failure cases and honest manual or unavailable verification limits.
+- A task that builds or changes a core flow names the flow test in its verification, and a task that makes a new flow also adds the flow's register entry. Implementation may add a functional test the plan did not name; the plan does not have to list every one.
 
 Define an explicit PR delivery map before implementation:
 

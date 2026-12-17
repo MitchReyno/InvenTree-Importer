@@ -1,6 +1,7 @@
-# Source files that owe a test they do not have yet. See TESTING.md, "What a change ships".
+# Source files that owe a test they do not have yet, and flow sides no test proves. See
+# TESTING.md, "What a change ships".
 # Written by `pnpm test:obligations --update`. Add the test to remove a line.
-# kinds: unit-test, integration-test, functional-test
+# kinds: unit-test, integration-test, functional-test, server-flow-test, ui-flow-test
 contracts/src/agent-settings-page.ts unit-test
 contracts/src/batch-defaults.ts unit-test
 contracts/src/capture-primitives.ts unit-test
@@ -37,6 +38,30 @@ contracts/src/testing/steps.ts unit-test
 contracts/src/testing/vectors/continuation.ts unit-test
 contracts/src/unicode-text.ts unit-test
 contracts/src/validation-issues.ts unit-test
+flows/agent-cancel-recover ui-flow-test
+flows/agent-question-answer ui-flow-test
+flows/agent-raw-output ui-flow-test
+flows/agents-overview ui-flow-test
+flows/apply-cancel-recover ui-flow-test
+flows/capture-proposed-values ui-flow-test
+flows/capture-references ui-flow-test
+flows/capture-remove-restore server-flow-test
+flows/capture-remove-restore ui-flow-test
+flows/connection-status ui-flow-test
+flows/live-updates ui-flow-test
+flows/processing-examine ui-flow-test
+flows/processing-images ui-flow-test
+flows/processing-match ui-flow-test
+flows/processing-rework server-flow-test
+flows/processing-rework ui-flow-test
+flows/processing-stages ui-flow-test
+flows/processing-start ui-flow-test
+flows/request-logging server-flow-test
+flows/review-dismiss-warning ui-flow-test
+flows/review-map ui-flow-test
+flows/settings-inventory ui-flow-test
+flows/vm-setup server-flow-test
+flows/workflow-status server-flow-test
 frontend/src/App.tsx unit-test
 frontend/src/agents/raw-output.ts unit-test
 frontend/src/agents/useSessionList.ts unit-test

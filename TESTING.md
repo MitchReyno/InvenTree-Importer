@@ -37,7 +37,7 @@ Each package file says how the kind shows in a path or a file name.
 
 ## What a change ships
 
-Status: the **Lint / Test obligations** job reports the test-file rules and fails nothing yet: it runs `pnpm test:obligations --report-only`. Run locally without that flag, the command exits 1 on a violation. The **Coverage** job reports [the written-lines rule](#written-lines-are-covered) on a pull request and fails nothing on it either. The rule for core flows is still to come.
+Status: the **Lint / Test obligations** job reports the test-file rules and [the core flows](#core-flows), and fails nothing yet: it runs `pnpm test:obligations --report-only`. Run locally without that flag, the command exits 1 on a violation. The **Coverage** job checks [the written-lines rule](#written-lines-are-covered) on a pull request and fails on a violation. It is not a required check.
 
 **Every source file with logic has a unit test beside it.** A source file is a `.ts` or `.tsx` file under a package's `src`, other than tests, declaration files, the frontend's `src/test/`, `src/test-setup.ts` and generated code. Coverage counts the same files: `tooling/test-obligations/inventory.cjs` is the one list. The four Node packages' coverage configs import it. The frontend's config repeats its globs, because the image that builds the UI holds no `tooling/`, and a tooling test fails when the two differ, so change both together.
 
@@ -65,7 +65,7 @@ A unit test is **beside** a source file when all of these hold:
 | `test-kit`      | `unit`                          | `integration`                  | `src/owned.test.ts`, on the built-in runner, which still counts as a unit test beside `owned.ts` |
 | `intake-server` | `unit`                          | `policy`                       | `integration` and `functional`                                                                   |
 
-**The gap list.** A file that owes a test it does not have today is on `tooling/test-obligations/gaps.txt`: one line per file and the kind it owes (`unit-test`, `integration-test` or `functional-test`), sorted, under a header that names every kind the checker knows. It holds no figures.
+**The gap list.** A file that owes a test it does not have today is on `tooling/test-obligations/gaps.txt`: one line per file and the kind it owes (`unit-test`, `integration-test` or `functional-test`), sorted, under a header that names every kind the checker knows. It also holds the [core flows](#core-flows) with a side no test proves, as `flows/<id>` with `server-flow-test` or `ui-flow-test`, and those entries follow their own rule. It holds no figures.
 
 1. A file that owes a test and is not on the list has the test.
 2. An entry for a file that is gone, or that no longer owes what the entry says, is stale and is a violation.
@@ -100,12 +100,13 @@ A test **reaches** a file when the file is among its run-time imports, followed 
 
 **The register**, `tooling/test-obligations/register.json`, holds what the checker cannot read from the code. Its lists are sorted, and it is kept by hand:
 
-| List             | Holds                                                                                                                                                                                                                                    |
-| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `entryPoints`    | A process's main file (`main.ts` or `*-main.ts`) and the functional test that starts it by naming its path. An entry point owes that test and nothing else: no unit test, and no test for its triggers. An ordinary module cannot be one |
-| `testedBy`       | A file, the kind it owes and the test that proves it                                                                                                                                                                                     |
-| `queryHelpers`   | Functions of the intake server's `src/db/` that run a statement, besides the three built in. Add a new one here, or the files that call it are not marked                                                                                |
-| `transportFiles` | `contracts`' hand-written transport files. Only a source file of `contracts` may be listed                                                                                                                                               |
+| List                                        | Holds                                                                                                                                                                                                                                    |
+| ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `entryPoints`                               | A process's main file (`main.ts` or `*-main.ts`) and the functional test that starts it by naming its path. An entry point owes that test and nothing else: no unit test, and no test for its triggers. An ordinary module cannot be one |
+| `testedBy`                                  | A file, the kind it owes and the test that proves it                                                                                                                                                                                     |
+| `queryHelpers`                              | Functions of the intake server's `src/db/` that run a statement, besides the three built in. Add a new one here, or the files that call it are not marked                                                                                |
+| `transportFiles`                            | `contracts`' hand-written transport files. Only a source file of `contracts` may be listed                                                                                                                                               |
+| `flows`, `retiredFlows`, `specsWithoutFlow` | The [core flows](#core-flows), below                                                                                                                                                                                                     |
 
 The check fails on a register entry that does not hold: an entry point or a `tested-by` entry whose test is missing, of the wrong kind or does not reach the file; a `tested-by` entry for a file that does not owe that kind; and an obligation that is both on the gap list and in `testedBy`.
 
@@ -117,6 +118,52 @@ The check fails on a register entry that does not hold: an entry point or a `tes
 
 Do not fake the seam in those tests. A fake of the filesystem or of a socket proves the fake.
 
+### Core flows
+
+A core flow is a path a person or an operator takes through a public entry point that ends in a durable result: a row, a file, a write to the inventory, or a state another process acts on. Creating a batch is one. So is applying an approved plan. A rule of one screen or one function is not: unit and component tests own those.
+
+Each flow is an entry in the register's `flows` list:
+
+```json
+{
+  "id": "capture-archive-resume",
+  "name": "Archive a batch and resume it",
+  "specs": ["capture-records"],
+  "process": false,
+  "server": [
+    "intake-server/src/capture/capture.integration.test.ts",
+    "intake-server/src/inbox/inbox.functional.test.ts"
+  ],
+  "ui": ["frontend/src/App.capture-review.feature.test.tsx"]
+}
+```
+
+A flow has a `server` list, a `ui` list or both: the sides it has. Each list names the **flow tests** that prove that side, and a flow test is a test at the entry point:
+
+| Side     | Proved by                                                                                                                                                                                                |
+| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `server` | An intake-server integration test that assembles the app and goes through its routes, an intake-server functional test, or an end-to-end journey (a `.spec.ts` or `.test.ts` file under `e2e/journeys/`) |
+| `ui`     | A frontend feature test (`*.feature.test.tsx`) or an end-to-end journey                                                                                                                                  |
+
+`process: true` marks a flow that crosses a process: a worker, the decoder, the agent VM, a child. Such a flow has a server side, and that side needs a functional test among those it names, because an integration test starts no process. A flow that comes to cross a process names its functional test in that change, even when its server side was on the gap list.
+
+The check holds that:
+
+- every named test exists and is of a kind that can prove its side;
+- a side that names no test is on the gap list, as `flows/<id> server-flow-test` or `flows/<id> ui-flow-test`. The change that added the register wrote those entries, and none is added afterwards: a new flow, or a new side of one, arrives with its test. `pnpm test:obligations --update` removes an entry once the side names a test;
+- every directory under `openspec/specs/` is named by a flow's `specs`, or by `specsWithoutFlow` with the reason it holds no flow. So a new spec fails the check until someone decides which it is;
+- against [the comparison commit](#what-a-change-ships), no flow, no side of a flow and no `process` mark has gone. One that is really retired or merged goes in `retiredFlows`, with a `reason` and the flow that `replacedBy` it, and with a `side` (`server`, `ui` or `process`) when only that went. The reviewer reads the reason, which may not be blank. A comparison register that cannot be read is a violation, since nothing can be held against it.
+
+The check cannot tell whether a test exercises its flow, or whether an integration test assembles the app. Review does. A test may be named although it proves only part of its flow; say which part is unproved in the pull request that names it.
+
+**When you add or change a flow:**
+
+1. A change that makes a new flow adds its entry and its flow test in the same pull request. Keep `flows` sorted by `id`, and each list of tests sorted.
+2. A change to a flow's behaviour extends one of its flow tests, or names in its plan the flow test that already exercises the changed behaviour.
+3. A new spec directory gets a flow, joins an existing flow's `specs`, or goes in `specsWithoutFlow` with a reason.
+
+A plan's design names each flow it touches and the evidence for it; [the planning guide](openspec/schemas/bench-intake/guides/planning.md#proportional-design-assessment) has the rule. Implementation may add a functional test the plan did not name, and needs no plan update for it.
+
 ### Written lines are covered
 
 Of the lines a pull request writes in source files, at least 80 percent are run by the unit level of each file's package. The rule is applied twice: over the whole pull request, and over each file it adds. So a pull request with 7 of 10 written lines run in one package and 10 of 10 in another is judged on 17 of 20, and a new helper that only a feature test runs does not pass.
@@ -127,7 +174,7 @@ Of the lines a pull request writes in source files, at least 80 percent are run 
 - Left out: test files, entry points, and every file with a SQL, route or workflow trigger, whatever else it does. Only a database or an assembled app runs most of their lines, and that tier is not measured. A file whose only trigger is starting a process counts, and so do `contracts`' transport files.
 - A suite whose unit level was not measured is left out and named. The rule still applies to the others.
 
-The Coverage job runs it on a pull request, over the reports the test jobs published, and names the uncovered lines by file on its summary. It does not run on a push to `main`. To run it locally after `pnpm coverage`, with the change committed or not: `node tooling/test-obligations/written-lines.cjs --coverage coverage`. A local run takes a suite as measured when its report exists, and `pnpm coverage` leaves a report after a failed run too, so read the result only after a run that passed.
+The Coverage job runs it on a pull request, over the reports the test jobs published, and names the uncovered lines by file on its summary. A violation in a measured unit level fails the job. When a unit level was not measured, the summary opens by naming it and why: its job failed or was cancelled, the changed paths did not select it, its job has no result, it left no report, or the reports were not all downloaded. The rule then judges the levels that were measured, and has nothing to fail on when none was. The job can still fail for [its other reasons](#coverage). It does not run on a push to `main`. To run it locally after `pnpm coverage`, with the change committed or not: `node tooling/test-obligations/written-lines.cjs --coverage coverage`. A local run takes a suite as measured when its report exists, and `pnpm coverage` leaves a report after a failed run too, so read the result only after a run that passed.
 
 **The report of under-covered files.** After `pnpm coverage`, or with a CI run's `coverage-report` artifact unpacked into `coverage/`, `pnpm test:obligations --coverage coverage` lists, for each suite and level, the files under 80 percent of lines or 70 percent of branches. Nothing fails on it.
 
@@ -231,9 +278,9 @@ Each run writes to its own part, `coverage/<suite>/<level>/<part>/lcov.info`, wh
 **In CI, the test jobs measure coverage as they run.** No job runs the tests a second time.
 
 - `Test / Frontend`, `Test / Packages and tooling`, `Intake Tests / Unit` and `Intake Tests / Policy` set `TEST_COVERAGE_DIR` on the runs in the table and keep what they wrote as a `coverage-part-…` artifact. That upload is best effort: when it fails, the test job keeps its own result and the Coverage job reports the level as missing.
-- One job, **Coverage** in `ci.yml`, runs after them. It runs no tests. It downloads the parts, merges each level (`tooling/test-coverage/collect.cjs`), puts the table on its summary and keeps the merged reports as the `coverage-report` artifact for 14 days. On a pull request it then reports [the written-lines rule](#written-lines-are-covered) over the measured unit levels.
+- One job, **Coverage** in `ci.yml`, runs after them. It runs no tests. It downloads the parts, merges each level (`tooling/test-coverage/collect.cjs`), puts the table on its summary and keeps the merged reports as the `coverage-report` artifact for 14 days. On a pull request it then checks [the written-lines rule](#written-lines-are-covered) over the measured unit levels.
 - It runs on a ready pull request and on a push to `main`, when the changed paths select the frontend's or the intake packages' tests. A level whose job the paths did not select is listed as not run.
-- It is not a required check. It runs whatever the test jobs' results were. A test job that failed has already failed the run; the table marks its levels, whose figures are incomplete: they count what ran, which can be lower or higher than a passing run's. The Coverage job itself fails only when the reports and the results disagree: a test job that passed left a level without a report, a job the changed paths selected has no result, or a job said not to have run left a report. It also fails when the parts could not all be downloaded: no level is uploaded to Coveralls and no merged report is written, though the `coverage-report` artifact may still hold the parts that arrived.
+- It is not a required check. It runs whatever the test jobs' results were. A test job that failed has already failed the run; the table marks its levels, whose figures are incomplete: they count what ran, which can be lower or higher than a passing run's. The Coverage job itself fails when the written-lines rule is broken on a pull request, when its checker could not run, and when the reports and the results disagree: a test job that passed left a level without a report, a job the changed paths selected has no result, or a job said not to have run left a report. It also fails when the parts could not all be downloaded: no level is uploaded to Coveralls and no merged report is written, though the `coverage-report` artifact may still hold the parts that arrived.
 - A level is measured when its tests passed and its report is whole. Each measured level is uploaded to [Coveralls](https://coveralls.io/github/MitchReyno/InvenTree-Importer) under its own flag, such as `contracts-unit` and `contracts-other`, and the job then closes the build. Coveralls then holds the project's coverage for that commit. It reports on the pull request, with the change against the base, only once an admin has signed in to Coveralls and claimed the repository, and only when it has a build for the pull request's base commit. A level that was not measured, because its paths did not change, its tests failed or its job left no report, uploads nothing and keeps its figures from an earlier build. A Coveralls step that fails, because Coveralls refuses the upload or the action cannot install its reporter, does not fail the job. A green Coverage job therefore does not prove that Coveralls has the build: before relying on a comparison, check that Coveralls shows a finished build for the base commit.
 - A push to `main` that selects neither suite's tests makes no Coveralls build, and neither does a run that a later push cancelled. A pull request based on such a commit has no base build to compare with.
 - A test in `tooling/tests/coverage.test.cjs` holds the table of runs, the package scripts, the workflow steps, the uploaded flags and the carried-forward list to one another.
@@ -244,7 +291,7 @@ What the figures leave out:
 
 - Every package counts [its source files](#what-a-change-ships), loaded or not, so a file no test loads counts with no line run. Fixture modules under `src`, other than the frontend's `src/test/`, are counted. Only the package's Vitest runs are measured, not a file kept on the built-in runner such as the test kit's `src/owned.test.ts`, and not code a test runs in a child process, such as the media decoder's `src/decoder-main.ts`.
 - The intake server's integration and functional tests, contracts' `deep` test, the Python backend, the end-to-end journeys and the tooling tests are not measured.
-- No figure fails a check yet. [The written-lines rule](#written-lines-are-covered) is reported on pull requests.
+- No coverage figure fails a check. [The written-lines rule](#written-lines-are-covered) fails the Coverage job on a pull request.
 
 ## Commands
 
