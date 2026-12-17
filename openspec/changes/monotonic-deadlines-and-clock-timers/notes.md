@@ -355,6 +355,87 @@
   2. Minor (`credential-command-channel.test.ts:476,517`): fractional-budget and wall-rollback tests stubbed Codex `status` responses with Claude-only `outcome: 'stale'`. Switched both to valid Codex bridge `outcome: 'service_unavailable'`.
 - **Convergence note:** Rounds 1–3 each found one micro-deadline-ordering case in `provider-status-channel.ts` (0 findings in the other 16 files); all 3 are fixed and escalated to Mitch per the non-convergence rule.
 
+## PR-F implementation notes
+
+### Departures from the plan
+
+- **PR-F lands before PR-E.** Mitch asked on 2026-12-17 for the functional speedups to start before the other PRs. Task 7 lists Task 6 as a prerequisite, so PR-F ships what works on the PR-D timers alone: the `fake-vm-guest.ts` barriers, `fast-clock-preload.ts`, the `stale-slots` witness and cutoff synchronisation, and `fastClock` on the in-process cases.
+- **The combined target (under 1 minute) moves to PR-E.** Three cases still wait on `agents/shared-vm/coordinator.ts` budgets that use native `AbortSignal.timeout` and `delay`, which a fast clock cannot shorten: the busy-connection relay case (45 s connection wait), and the two `stale-slots` reap cases (`STARTED_TEARDOWN_MS` 30 s, `JOURNAL_PROBE_MS` 45 s). Locally the files went from 288.8 s and 280.5 s (CI baseline) to 71 s and 201 s at the final 3× speed (61 s and 175 s at the first 10× draft). PR-E converts those timers; it reruns both files and records the before/after timings in its PR body.
+- **Mixed clocks until PR-E.** Until PR-E, a `stale-slots` worker started with the preload scales the PR-D timers (`session-worker-main.ts`, `held-capacity.service.ts`, `driving-turns.ts`) and not the `shared-vm` ones. Every case passes with that mix; PR-E's conversion makes both sides scale together.
+
+### PR-F adversarial pass
+
+- **Driving-slot skip mutation (7.3):** Made `attemptStillDriving` in `held-capacity.service.ts` always return `false`. `a running worker does not ask a turn it is still driving for a removal receipt` failed with both the witness and the driving command probed, and `a dropped removal probe is asked again` failed with `agent_worker_interrupted`. The file was restored from a copy made beforehand (SHA-1 `8b60c0a7` unchanged) and all 8 cases passed.
+- **Preload match:** A preload whose URL stopped matching would leave the real clock installed and only slow the tests down. The evidence that it matches is the late-proof case: it asserts that the probe closed at the 30 s bound in the worker's scaled time, which only a matching preload can meet. A double install is impossible by design: the replaced module is the only install, and a second one throws `clock_already_installed`.
+- **Barrier teardown:** A test that fails before releasing a barrier does not hang the guest. `waitBarrier` ends when the guest's socket closes at teardown, and the guest then skips its `end` record and `done` frame.
+- **Witness slot:** The seeded witness is a running session's slot held by an attempt that no worker drives. A worker restart after a crash leaves this state. The witness command is the driving command with a new `attemptId` and credential `run_id`, so the two probes can be told apart.
+
+### PR-F verification
+
+- **Five consecutive runs, final 3× code (`c851acc16`):** `pnpm db:intake test:files src/agents/concurrent-relay-turns.functional.test.ts src/agents/stale-slots.functional.test.ts` passed five times in a row (65 of 65 cases, no timeout), 198–201 s per run with the two files side by side.
+- **Five consecutive runs, first 10× draft (`0492f262d`):** 65 of 65, 178–220 s per run. Later rounds' runs are listed under each round.
+- **Single-file timings (local):** at the first 10× draft, `concurrent-relay-turns` took 61 s (CI baseline 288.8 s) and `stale-slots` 175 s (CI baseline 280.5 s). At the final 3× they take 71 s and 201 s (round 5). The CI `test-speed-intake-process` comparison is in the PR body.
+
+### 2026-12-17 — PR-F Review Round 1 (Codex `gpt-6.2-sol`, reviewed `0492f262d`)
+
+- **Important — the late-proof case passed with the cutoff disabled.** It waited for the probe socket to close, which teardown does anyway. Confirmed: with `endProofWaits()` a no-op the case still passed. Fix: the case now runs its worker at 5× and times the probe's close against the worker's clock. The close must land at the 30 s bound and well before the probe's own 45 s budget and teardown (29 s ≤ close < 37.5 s; widened in round 2). The same mutation now fails it: the probe closed after 82 s of worker time.
+- **Important — the start-together case read the guest's records, which a slow guest boot can delay.** Fix: the case counts turns entering the coordinator's driver, before its startup gate, and captures the coordinator's own `vm_guest_go` and `vm_turn_admitted` timing records. It waits until both turns have reached the driver. It then asserts one `vm_guest_go` while the first is held at admission, and that the second `vm_guest_go` follows the first `vm_turn_admitted`. A first attempt that waited for two `vm_turn_acquiring` records failed every run: that record is written after the gate. Mutation: a `StartupGate.enter` that never holds fails it on the `vm_guest_go` count.
+- **Important — the overlap assertions compared millisecond timestamps strictly.** A healthy run could log the second `start` and the first `end` in the same millisecond. Fix: both overlap cases now prove overlap from the barrier. While the hold is still in place, both turns have logged `start` and neither has logged `end`. The two strict timestamp comparisons are gone.
+- **Minor — the witness command copies the driving turn's lineage and manifest.** It does not affect the driving-slot check: the probes are told apart by attempt, and the coordinator sends the stored command unchanged. Filed as [#993](https://github.com/MitchReyno/InvenTree-Importer/issues/993) (Testing, Low, XS), with a `TODO(#993)` at the site.
+- **Pre-review impact check:** the fixes change only the two test files. Readers: no other file imports them. Siblings, found by searching both files for `.end!`, `.start!`, `admitted!`, `launched[` and `socket.destroyed`:
+  - The remaining `>=` comparisons at the start-together case's end are non-strict. The two starts there are at least 500 ms apart, so ties cannot reorder them.
+  - `a running worker keeps a slot when the guest has no removal receipt` waits for `asked.socket.destroyed`. It is unchanged from main and needs no fix: no receipt is ever sent, so the slot is kept whatever closes the socket.
+  - `captureLogs` swaps the process log stream for one case only and is restored at the case's end.
+  - The driver wrapper only counts and delegates. The other relay cases use it unchanged.
+- **Verification after the fixes:** three consecutive runs of both files passed, 39 of 39 cases, 164–172 s per run.
+
+### 2026-12-17 — PR-F Review Round 2 (Codex `gpt-6.2-sol`, reviewed `cdcbffd26`)
+
+The merge of `origin/main` (`eca18c7a2`) was reviewed with the fixes. Codex found no problem in the vitest `assert` conversion.
+
+- **Important — the late-proof timing had only 1.5 s of real headroom at 5×.** The timer starts after the worker leaves its loop, and load adds to the measured time. Fix: the case runs at 2×, with the close required in 29 s ≤ t < 40 s of worker time. That leaves 5 s of real headroom over the bound, and teardown still lands outside the window. Mutation: a no-op `endProofWaits` closes the probe after 52 s of worker time and fails the case.
+- **Important — a delayed second relay offer could hide a broken gate.** The `vm_guest_go` checks depend on when the relay opens its next offer. Fix: the case observes the gate itself. The coordinator writes `vm_turn_acquiring` as a turn passes the startup gate (`coordinator.ts`, `runTurn`), so with both turns in the driver and the first held before admission, exactly one `vm_turn_acquiring` must be recorded. At the end, a recorded first `vm_turn_admitted` must precede the second `vm_turn_acquiring` and the second `vm_guest_go`; a missing admission record fails explicitly. The gate's own hold bound (`startupHoldMs`, 120 s) cannot open the gate within the test's window. Mutation: a `StartupGate.enter` that never holds fails it on the `vm_turn_acquiring` count.
+- **Minor — the late-proof case wrote a receipt after the socket had closed.** Removed, and the comment now says that the guest never answers before the bound.
+- **Verification after the fixes:** three runs of both files passed, 39 of 39 cases, 172–175 s per run.
+- **Not converging on one class:** rounds 1 and 2 both found test assertions that inferred an ordering from events that do not mark the boundary under test. The rule both fixes now follow: a case asserts on the event that marks the boundary (the coordinator's gate record; the worker's own scaled time from before its bound starts), never on a later or third-party event. Checked the other PR-F cases against the rule:
+  - The overlap cases assert while the barrier holds the guests.
+  - The driving-turn case waits for the witness release before counting probes, with both peers observed.
+  - The busy-connection and VM-memory cases assert on the second turn's own result (`queued`) and its session row, which are written while the hold keeps the first turn running. They then release the hold and check that the second turn runs.
+  - `an idle relay starts no guest` keeps its pre-existing 3 s wait. It is unchanged by PR-F.
+
+### 2026-12-17 — PR-F Review Round 3 (Codex `gpt-6.2-sol`, reviewed `fbeca230b`)
+
+Codex confirmed both round 2 fixes: the start-together case now observes the gate, and the witness case marks the right boundary.
+
+- **Important (filed, non-blocking under the weak-test bar) — the late-proof window accepts a slipped cutoff.** A cutoff moved to 35 s would still pass the 29–40 s window. The cutoff is 30 s today, so this names no present defect. Filed with the next item as [#996](https://github.com/MitchReyno/InvenTree-Importer/issues/996) (Testing, Low, S), with `TODO(#996)` at the site.
+- **Important (pre-existing, filed) — the no-receipt case reads the slot before the recheck's release could commit.** The check is unchanged from main, and the recheck does not treat a timed-out probe as confirmation. Filed in [#996](https://github.com/MitchReyno/InvenTree-Importer/issues/996), with `TODO(#996)` at the site.
+- **Minor (fixed) — the fake guest could wait for a `close` event it had already seen.** It now makes one close promise for the whole run and awaits that at shutdown.
+- **Loop decision:** this is the third round in a row to find assertions that do not mark their boundary. Under Mitch's bar for weak tests, such a finding blocks only when it names a defect the code has now, and neither does. Both are filed in one Testing issue with a checklist. One confirming round follows; then PR-F merges on green CI.
+
+### 2026-12-17 — PR-F Review Round 4 (Codex `gpt-6.2-sol`, reviewed `7ca0f4766`)
+
+Codex confirmed the round 3 fix: the fake guest makes its close promise before either barrier and awaits the same promise at shutdown.
+
+- **Important (fixed) — the driving-turn case answered its shutdown probe at 10×.** The 30 s shutdown bound left the parent 3 real seconds to offer a lane, complete TLS, read the probe and reply, which a loaded CI runner could miss. The case now stops the worker and checks only a clean exit. The system-clock case `a stopping worker waits for its VM turn’s removal proof and releases the slot` covers the answer. Search for siblings: of the cases started with `FAST_CLOCK_SPEED`, only this one ran a probe exchange after `SIGTERM`. The dropped-probe, missed-reap and no-receipt cases send `SIGTERM` and assert only the exit code.
+- **Nitpick (fixed) — the `LATE_PROOF_SPEED` comment described the wrong interval.** It now names the 5 s of real headroom above the 15 s that the bound takes at 2×.
+- **Verification:** `stale-slots` passed twice, 8 of 8 each run.
+
+### 2026-12-17 — PR-F Review Round 5 (Codex `gpt-6.2-sol`, reviewed `dc2420f0a`)
+
+- **Important (fixed) — two more cases needed a guest exchange within a 10× budget.** The missed-reap and driving-turn rechecks answer a probe within the 45 s proof budget, which is 4.5 real seconds at 10×. This is the same class as round 4. Rule: a scaled deadline that a fixture exchange must beat keeps enough real time for that exchange. One fix for every case, made once per file: `FAST_CLOCK_SPEED` is now 3 in both files. Every 45 s budget then has 15 s of real time:
+
+  - `stale-slots`: the removal proof (`held-capacity.service.ts`, `STARTUP_REAP_CHECK_MS`).
+  - `concurrent-relay-turns`: the in-process connection wait, which the first turn's guest start must also beat. In PR-F that wait is still a native timer, so here the speed scales only the slot wait. The limit matters once PR-E converts the connection wait.
+
+  The 15 s recheck interval still drops to 5 s. The driving-turn case keeps its round 4 change: it does not answer its shutdown probe.
+- **Timings at 3×:** `concurrent-relay-turns` 71 s (CI baseline 288.8 s), `stale-slots` 201 s (CI baseline 280.5 s). The combined under-a-minute target stays with PR-E.
+
+### 2026-12-17 — PR-F Review Round 6 (Codex `gpt-6.2-sol`, reviewed `c851acc16`)
+
+- **No blocking finding.** Codex traced every fast-clock case: no scaled fixture exchange has under about 10 s of real time.
+- **Minor (fixed) — the verification entries did not name the commit each ran on.** Each now names its SHA, and five consecutive runs were made on `c851acc16`: 65 of 65, 198–201 s per run.
+- The loop stops here.
+
 ## PR-E implementation notes
 
 ### Departures from the plan
