@@ -107,6 +107,8 @@ None yet.
   - Note taken: the gap list has one line per file and kind.
   - Checked for what these change: the static job on `main` now needs the two-commit fetch that the pull-request jobs already have (task 2's scope covers the job); nothing else reads the changed sentences.
 
+- **2026-12-17T20:40+11:00, second confirmation (GPT-6.2 Sol, `6c0197a47`):** corrections 2 and 3 confirmed. Two sentences in `tasks.md` still disagreed with the design: task 2's passing split still exempted every export, and task 4 did not say which rule wins for a file with two triggers. Both now follow the design: only imports and re-exports of names are exempt, and a SQL, route or workflow trigger leaves a file out whatever else it does. These were the last open points; no further round was run on a two-sentence alignment.
+
 ## Open items
 
 - The drafted core-flow list in the design is for the owner to edit before task 5.
