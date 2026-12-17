@@ -507,7 +507,7 @@ export async function notifyBefore(
           ),
           expired,
         ])
-        healthy &&= sent === true
+        healthy &&= sent === true && clock.now() < localDeadline
         // The query was issued, so the notification may have gone out.
         return true
       }

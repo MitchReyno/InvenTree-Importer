@@ -551,33 +551,83 @@ describe('credential-command-channel', () => {
     assert.deepEqual(budgets, [850, 50])
   })
 
-  test('a deferred pg_notify settling after stepNow crosses deadline returns unknown outcome with one send', async (t) => {
+  test('a deferred pg_notify settling after stepNow crosses deadline returns unknown outcome with one send and discards connection', async (t) => {
     const manual = manualClock(1_700_000_000_000)
     useClock(t, manual.clock)
     const listen = listeningPool()
-    const notifyGate = deferred<unknown[]>()
-    let sends = 0
-    const { pool: sendPool } = fakePool([
-      {
-        match: 'pg_notify',
-        reply: () => {
-          sends += 1
-          return notifyGate.promise
-        },
+
+    // Case 1: pg_notify settles after stepNow crosses deadline -> unknown outcome, one send, discarded connection.
+    const lateGate = deferred<{ rows: unknown[] }>()
+    let lateSends = 0
+    const lateReleased: (boolean | undefined)[] = []
+    const lateClient = Object.assign(new EventEmitter(), {
+      query: () => {
+        lateSends += 1
+        return lateGate.promise
       },
-    ])
-    const client = credentialCommandClient(listen.pool, sendPool, binding)
+      release: (destroy?: boolean) => {
+        lateReleased.push(destroy)
+      },
+    })
+    const latePool = { connect: () => Promise.resolve(lateClient) } as unknown as Pool
+    const lateCommandClient = credentialCommandClient(listen.pool, latePool, binding)
     try {
-      const sending = client.send(save, randomUUID(), 300)
+      const sending = lateCommandClient.send(save, randomUUID(), 300)
       await flushMicrotasks()
-      assert.equal(sends, 1)
+      assert.equal(lateSends, 1)
       // Cross deadline before timer fires while pg_notify is still in flight.
       manual.stepNow(350)
-      notifyGate.resolve([])
+      lateGate.resolve({ rows: [] })
       assert.equal(await sending, undefined)
-      assert.equal(sends, 1)
+      assert.equal(lateSends, 1)
+      assert.deepEqual(lateReleased, [true])
     } finally {
-      await client.close()
+      await lateCommandClient.close()
+    }
+
+    // Case 2 (control): pg_notify settles before deadline -> connection reused, reply accepted.
+    const timelyGate = deferred<{ rows: unknown[] }>()
+    let timelySends = 0
+    let sentPayload: string | undefined
+    const timelyReleased: (boolean | undefined)[] = []
+    const timelyClient = Object.assign(new EventEmitter(), {
+      query: (_sql: string, params?: string[]) => {
+        timelySends += 1
+        sentPayload = params?.[1]
+        return timelyGate.promise
+      },
+      release: (destroy?: boolean) => {
+        timelyReleased.push(destroy)
+      },
+    })
+    const timelyPool = { connect: () => Promise.resolve(timelyClient) } as unknown as Pool
+    const timelyCommandClient = credentialCommandClient(listen.pool, timelyPool, binding)
+    try {
+      const sending = timelyCommandClient.send(save, randomUUID(), 300)
+      await flushMicrotasks()
+      assert.equal(timelySends, 1)
+      manual.stepNow(299)
+      timelyGate.resolve({ rows: [] })
+      await flushMicrotasks()
+      assert.deepEqual(timelyReleased, [undefined])
+      const request = openMessage(binding, 'request', sentPayload)!
+      const reply = sealMessage(
+        binding,
+        { ...request.header, kind: 'reply' },
+        { answer: { provider: 'claude', outcome: 'saved', revision, default: noDefault } },
+      )
+      listen.listeners.at(-1)!.emit('notification', {
+        channel: COMMAND_REPLY_CHANNEL,
+        payload: reply,
+      })
+      assert.deepEqual(await sending, {
+        provider: 'claude',
+        outcome: 'saved',
+        revision,
+        default: noDefault,
+      })
+    } finally {
+      await timelyCommandClient.close()
     }
   })
 })
