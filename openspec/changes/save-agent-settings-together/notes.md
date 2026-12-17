@@ -2418,3 +2418,25 @@ Impact check, before review 10:
 - Order. The release after leaving runs when the answer arrives, after the draft was dropped; nothing else of the page runs then.
 - State. None added.
 - Tried to break, by a test: both scenarios above. By reading only: leaving, then the save answered as saved (nothing released); a resend refused before its receipt (kind unconfirmed, so nothing released); the hold already released by Discard before leaving (the release helper's request is refused as gone, which ends it).
+
+### PR-D2b2 review 10 (a877e56cf) and impact before review 11 (2026-12-17)
+
+GPT-6.2-Sol, read-only: changes requested, two blocking findings, one non-blocking (model and fixture differences, for the Testing issue). Both fixed.
+
+- **1. A save that succeeded after the operator left and came back left the reopened card on the status read before it applied.** `settle`'s abandoned branch returned before any read. It now publishes the saved settings (through the revision guard in `AgentsSection.publish`) and calls `onSaved`, as a save settled on the page does. Both act on the query client, so they reach the page that is open now.
+- **2. The leave prompt said a credential a sent save carries "will be thrown away".** The prompt listed every hold in the draft. `LeavePrompt` now carries `dropped`, the keys its count already counts, and `AgentsPage` names only held credentials among them.
+
+Rounds 8, 9 and 10 each found one more reader of "what a save that applied left": the card's note, the status read, then the leave prompt and the page left behind. The shared rule is that everything shown about the draft comes from `changes` (and `changesSince` the frozen save), never from the raw form values. Searched `page.values` and `values.credentials` under `frontend/src/components/settings` outside tests: `AgentsPage` (now filtered), `CardCredential` and `CardCredentialDialog` (the button's replace wording and the hold not to release, both right for a credential in place), `ProviderCard` (through `pendingCredential`). No other reader.
+
+Tests, each fix reverted once and restored from a copy; both fail when reverted:
+
+- Finding 1: `AgentsSection.test.tsx`, "a save that succeeds after the operator left and came back reads the status again".
+- Finding 2: `AgentsSection.test.tsx`, "the leave prompt names a checked key no save carries, and not one a sent save carries".
+
+Impact check, before review 11:
+
+- Readers. `LeavePrompt.dropped` is read by `AgentsPage` only. `publish` and `onSaved` after leaving run in closures of the unmounted section: `publish` and `invalidateStartFreshReads` use the query client alone; `credentialsSaved` and `signInsSaved` fetch through the query client and set state on unmounted hooks, which React ignores.
+- Siblings. A save unconfirmed or unprovable after leaving still reads nothing: whether it applied is unknown, and the next visit's own reads show it.
+- Order. After leaving, the settings are published before the status read starts, as on the page.
+- State. None added.
+- Tried to break, by a test: both scenarios above, and the prompt with no save sent. By reading only: the page not reopened when the save answers (the reads refresh the cache for the next visit); a newer revision already published (the guard keeps it).

@@ -1156,6 +1156,76 @@ describe('a credential a dialog checks waits in the page’s draft', () => {
     await waitFor(() => expectCard('Claude', 'Key saved'))
   })
 
+  /** Opens the dialog that replaces the Claude key in use, with one check staged. */
+  async function openKeyDialog(
+    api: Api,
+    dirty?: (value: boolean) => void,
+    key: 'saved' | 'refused' = 'saved',
+  ) {
+    api.providerStatus.mockResolvedValue(providerStatus({ credentials: versionsInUse(key) }))
+    await renderAgents(api, dirty)
+    fireEvent.click(
+      within(screen.getByRole('group', { name: 'Claude' })).getByRole('button', {
+        name: 'API key',
+      }),
+    )
+    checks.push(held(1))
+    fireEvent.click(
+      await credentialRow('Claude').findByRole('button', { name: 'Replace API key…' }),
+    )
+  }
+
+  test('a save that succeeds after the operator left and came back reads the status again', async () => {
+    const api = client()
+    await openKeyDialog(api, undefined, 'refused')
+    await useKey(API_KEY)
+
+    let finish: () => void = () => undefined
+
+    api.saveSettings.mockImplementationOnce(
+      ({ expected_revision: _, ...fields }) =>
+        new Promise<AgentSettingsDto>((resolve) => {
+          finish = () => resolve({ ...fields, revision: '8' } as AgentSettingsDto)
+        }),
+    )
+    await saved(() => expect(api.saveSettings).toHaveBeenCalledTimes(1))
+    fireEvent.click(screen.getByRole('button', { name: 'Leave Agents' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Return to Agents' }))
+    await screen.findByRole('group', { name: 'Claude' })
+
+    api.providerStatus.mockResolvedValue(providerStatus({ credentials: versionsInUse('saved') }))
+    await act(async () => finish())
+
+    await waitFor(() => expectCard('Claude', 'Key saved'))
+  })
+
+  test('the leave prompt names a checked key no save carries, and not one a sent save carries', async () => {
+    const dirty = vi.fn()
+    const api = client()
+    await openKeyDialog(api, dirty)
+    await useKey(API_KEY)
+
+    const ask = () => void act(() => void dirty.mock.lastCall?.[1]?.())
+
+    ask()
+    expect(await screen.findByRole('dialog')).toHaveTextContent(
+      'Claude’s checked new key will be thrown away too.',
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }))
+
+    // The save applies and its answer is lost; a later edit is all that leaving drops.
+    api.saveSettings.mockRejectedValueOnce(new TypeError('network_failed'))
+    await saved(() => expect(api.saveSettings).toHaveBeenCalledTimes(1))
+    await within(screen.getByRole('region', { name: 'Unsaved changes' })).findByRole('button', {
+      name: 'Try again',
+    })
+    fireEvent.click(screen.getByRole('switch', { name: 'Suggest tags for new batches' }))
+    ask()
+    const prompt = await screen.findByRole('dialog')
+    expect(prompt).toHaveTextContent('1 change made since hasn’t been sent')
+    expect(prompt).not.toHaveTextContent('thrown away')
+  })
+
   test('a save refused after the operator left releases the key it named', async () => {
     const api = client()
     api.providerStatus.mockResolvedValue(providerStatus({ credentials: versionsInUse('saved') }))

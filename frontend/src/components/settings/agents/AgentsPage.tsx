@@ -11,7 +11,7 @@ import { PageStack, VisuallyHidden } from '#/components/ui'
 import { AgentsPageContext } from '#/context'
 import type { BeforeLeave } from '#/navigation/useNavigationGuard'
 import { LeaveDialog } from './LeaveDialog'
-import { credentialNoun, heldCredentials, type ChangeKey } from './page-draft'
+import { credentialKey, credentialNoun, heldCredentials, type ChangeKey } from './page-draft'
 import { PageSaveBar } from './PageSaveBar'
 import { PROVIDER_LABEL } from './provider-form'
 import { useAgentsPage, type AgentsPage as AgentsPageDraft } from './useAgentsPage'
@@ -36,10 +36,14 @@ type Props = {
  */
 export function AgentsPage({ children, ...options }: Props) {
   const page = useAgentsPage(options)
-  const held = heldCredentials(page.values).map(
-    ({ provider, method }) =>
-      `${PROVIDER_LABEL[provider as AgentProviderId]}’s checked new ${credentialNoun(provider, method)}`,
-  )
+  // A credential a sent save carries isn't dropped by leaving: that save may put it in use.
+  const dropped = page.leaving?.dropped ?? []
+  const held = heldCredentials(page.values)
+    .filter(({ provider, method }) => dropped.includes(credentialKey(provider, method)))
+    .map(
+      ({ provider, method }) =>
+        `${PROVIDER_LABEL[provider as AgentProviderId]}’s checked new ${credentialNoun(provider, method)}`,
+    )
 
   const body = useRef<HTMLDivElement>(null)
   const { savedTimes } = page

@@ -98,6 +98,8 @@ export type LeavePrompt = {
   sent: 'none' | 'unknown' | 'applied'
   /** The unsaved changes no sent save carries, which leaving throws away. */
   count: number
+  /** Those changes' keys, so the prompt names only the checked credentials leaving drops. */
+  dropped: readonly ChangeKey[]
   answer: (leave: boolean) => void
 }
 
@@ -301,13 +303,15 @@ export function useAgentsPage({
       const setBack = unrebased.current ? changesSince(values, unrebased.current) : []
       const keys = new Set([...changes.map((change) => change.key), ...setBack])
 
-      return { sent: 'none', count: keys.size, answer }
+      return { sent: 'none', count: keys.size, dropped: [...keys], answer }
     }
+    const since = changesSince(values, frozen.values)
 
     return {
       // TODO(#965): a replay's receipt confirms the save before its read ends; this still says unknown.
       sent: appliedUnread ? 'applied' : 'unknown',
-      count: changesSince(values, frozen.values).length,
+      count: since.length,
+      dropped: since,
       answer,
     }
   }
@@ -575,6 +579,13 @@ export function useAgentsPage({
     sending.current = false
     // Leaving abandoned the save while it was in flight, and dropped the draft with it.
     if (!mounted.current || pending.current !== sent) {
+      if (outcome.kind === 'saved') {
+        publish(outcome.settings)
+      }
+      if (outcome.kind === 'saved' || outcome.kind === 'savedUnread') {
+        // The page may be open again, over reads made before the save applied.
+        onSaved(sent.changes)
+      }
       if (NOTHING_APPLIED.has(outcome.kind)) {
         // Nothing will use the holds it named.
         for (const { hold } of heldCredentials(sent.values)) {
