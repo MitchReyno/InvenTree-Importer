@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 // Photo removals and note changes, and the identities they make stale.
-import { assert } from '@invimport/test-kit/assert'
-import { test, describe } from 'vitest'
+import { assert, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import {
   formedBatch,

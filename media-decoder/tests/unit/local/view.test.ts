@@ -1,5 +1,4 @@
-import { assert } from '@invimport/test-kit/assert'
-import { expect, test } from 'vitest'
+import { assert, expect, test } from 'vitest'
 import sharp from 'sharp'
 import { sha256Hex } from '@invimport/test-kit'
 import { createCanvas } from '@napi-rs/canvas'
@@ -155,7 +154,7 @@ function assertColour(actual: Colour, expected: Colour, where: string) {
 
 async function ready(input: ViewInput) {
   const result = await renderView(input)
-  assert.strictEqual(result.state, 'ready')
+  assert(result.state === 'ready')
   assert.strictEqual(result.toolchain, MEDIA_TOOLCHAIN)
   return result
 }
@@ -277,7 +276,7 @@ test('a PDF page view cuts the decoded page like a photo', async () => {
     digest: sha256Hex(onePagePdf(900, 600)),
     bytes: onePagePdf(900, 600),
   })
-  assert.strictEqual(decoded.state, 'ready')
+  assert(decoded.state === 'ready')
   const [page] = decoded.pages
   assert.deepEqual([page.width, page.height], [900, 600])
   // The region straddles the blue half's right edge at x = 450.

@@ -1,5 +1,4 @@
-import { assert } from '@invimport/test-kit/assert'
-import { expect, test } from 'vitest'
+import { assert, expect, test } from 'vitest'
 
 import {
   CI_COUNTS,

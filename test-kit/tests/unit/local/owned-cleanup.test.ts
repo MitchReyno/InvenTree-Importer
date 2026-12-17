@@ -1,5 +1,4 @@
-import { assert } from '@invimport/test-kit/assert'
-import { expect, describe, test } from 'vitest'
+import { assert, expect, describe, test } from 'vitest'
 
 import { testCleanup } from '../../../src/cleanup.ts'
 import { deferred } from '../../../src/helpers.ts'

@@ -1,8 +1,7 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.service.ts'
 import { randomUUID } from 'node:crypto'
-import { assert } from '@invimport/test-kit/assert'
-import { test, type TestContext, describe } from 'vitest'
+import { assert, test, type TestContext, describe } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
 import type {
   BatchMatchDto,

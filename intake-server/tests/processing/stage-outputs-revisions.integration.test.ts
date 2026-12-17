@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 // The revision notices sent to sessions, and how they name what changed.
-import { assert } from '@invimport/test-kit/assert'
-import { test, describe } from 'vitest'
+import { assert, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { formedBatch, settleClear } from '#test/support/lot-pipeline.ts'
 import { running } from '#test/support/stage-sessions.ts'
@@ -62,20 +61,20 @@ describe('stage-outputs-revisions', () => {
     })
 
     const reading = {
-      kind: 'reading',
+      kind: 'reading' as const,
       observation_id: observationId,
       reading_from: observation.readings,
       reading_to: { markings: ['16.000 MHz ECS'] },
     }
-    const operator = { kind: 'operator', actor_id: fixture.config.actorId }
+    const operator = { kind: 'operator' as const, actor_id: fixture.config.actorId }
     const [identityId] = manifest.pinned_proposal_ids
     // Examine's identity relied on the reading too, so it is stale with what was built on it.
     const identityStale = {
-      kind: 'proposal',
+      kind: 'proposal' as const,
       proposal_id: identityId,
-      proposal_kind: 'examine-identity/1',
-      state: 'stale',
-      reason: 'operator_correction',
+      proposal_kind: 'examine-identity/1' as const,
+      state: 'stale' as const,
+      reason: 'operator_correction' as const,
     }
     const [toLead] = await revisions(fixture, leadJob)
     assert.strictEqual(toLead.schema_version, 'bench-intake-revision/2')
@@ -85,11 +84,11 @@ describe('stage-outputs-revisions', () => {
     const toResearch = await revisions(fixture, research.jobId)
     assert.strictEqual(toResearch.length, 1, JSON.stringify(toResearch))
     const researchStale = {
-      kind: 'proposal',
+      kind: 'proposal' as const,
       proposal_id: proposalId,
-      proposal_kind: 'research/1',
-      state: 'stale',
-      reason: 'operator_correction',
+      proposal_kind: 'research/1' as const,
+      state: 'stale' as const,
+      reason: 'operator_correction' as const,
     }
     // Changes name each stale proposal once, sorted by id.
     const sorted = (changes: object[]) =>
@@ -177,7 +176,7 @@ describe('stage-outputs-revisions', () => {
     const images = await stageJob(batch, '16 mhz crystal', 'images')
     const led = await stageJob(batch, 'led 0603 red', 'research')
     const [identityId] = (await inputOf(fixture, research.attemptId)).manifest.pinned_proposal_ids
-    const operator = { kind: 'operator', actor_id: fixture.config.actorId }
+    const operator = { kind: 'operator' as const, actor_id: fixture.config.actorId }
 
     // An answer: the asker gets the answer; the identity's owner and Images, pinned to it, are told
     // what was answered.
@@ -199,6 +198,7 @@ describe('stage-outputs-revisions', () => {
       }),
     )
     assert.strictEqual(asked.ok, true, JSON.stringify(asked))
+    assert(asked.id)
     const { digest } = await inputOf(fixture, research.attemptId)
     // Longer than a short field: an answer that fits the inbox arrives whole.
     const printed = `16.000 MHz ${'ECS-160-20-4X '.repeat(42)}`.trim()
@@ -245,6 +245,7 @@ describe('stage-outputs-revisions', () => {
       }),
     )
     assert.strictEqual(ledResearch.ok, true, JSON.stringify(ledResearch))
+    assert(ledResearch.id)
     await fixture.db.pool.query('UPDATE agent_session SET turn_count=1 WHERE attempt_id=$1', [
       led.attemptId,
     ])
@@ -278,6 +279,7 @@ describe('stage-outputs-revisions', () => {
       }),
     )
     assert.strictEqual(identity.ok, true, JSON.stringify(identity))
+    assert(identity.id)
     const republished = (await revisions(fixture, led.jobId)).at(-1)!
     const [earlierIdentity] = ledInput.pinned_proposal_ids
     assert.deepEqual(republished.changes, [
@@ -476,6 +478,7 @@ describe('stage-outputs-revisions', () => {
       }),
     )
     assert.strictEqual(asked.ok, true, JSON.stringify(asked))
+    assert(asked.id)
     // The answer the asker is given must fit the inbox itself, so its last step is cut until it
     // just does; the revision's own fields and stale proposals then take it past the bound.
     const answerSteps = (last: number) =>
@@ -650,6 +653,7 @@ describe('stage-outputs-revisions', () => {
     assert.strictEqual(relied.ok, true, JSON.stringify(relied))
     const question = syntheticQuestion(research.lot.id)
     const asked = await result(session.ask(await running(fixture, research.attemptId), question))
+    assert(asked.id)
     const { digest } = await inputOf(fixture, research.attemptId)
     const answered = await fixture.http(`/batches/${batchId}/questions/${asked.id}/answers`, {
       schema_version: 'bench-intake-answer/2',

@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { assert } from '@invimport/test-kit/assert'
-import { afterAll, beforeAll, test, describe } from 'vitest'
+import { assert, afterAll, beforeAll, test, describe } from 'vitest'
 import { createHash, randomUUID } from 'node:crypto'
 import {
   validate,
@@ -106,7 +105,7 @@ describe('media-executor', () => {
     assert.strictEqual(result.value.status, 'prepared', JSON.stringify(result.value))
     const preview = result.value.preparation as ManualPreviewDto
     assert.strictEqual(preview.capability, 'owned-fake-media/1')
-    assert.strictEqual(preview.attachments?.length, 1)
+    assert(preview.attachments?.length === 1)
     assert.strictEqual(
       preview.attachments[0].blob_sha256,
       createHash('sha256').update(png).digest('hex'),
@@ -134,7 +133,7 @@ describe('media-executor', () => {
 
   async function requestRecovery(fixture: Fixture, runId: string) {
     const run = (await fixture.http(`/runs/${runId}`)).value as ManualRunDto
-    assert.strictEqual(run.attachments?.length, 1)
+    assert(run.attachments?.length === 1)
     const accepted = await fixture.http(`/runs/${runId}/recover`, {
       expected_run_revision: run.revision,
       attachment_keys: [run.attachments[0].artifact_key],

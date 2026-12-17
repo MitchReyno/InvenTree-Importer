@@ -11,8 +11,7 @@ import { captureLogs, failOnWarnings, type CapturedLogs } from '#test/support/lo
 import { cancelProcessing } from '#/processing/jobs/jobs.service.ts'
 import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.service.ts'
 import { randomUUID } from 'node:crypto'
-import { assert } from '@invimport/test-kit/assert'
-import { expect, test, describe, type TestContext } from 'vitest'
+import { assert, expect, test, describe, type TestContext } from 'vitest'
 import type {
   BatchAttentionDto,
   BatchMatchDto,

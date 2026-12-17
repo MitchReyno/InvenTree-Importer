@@ -1,5 +1,4 @@
-import { assert } from '@invimport/test-kit/assert'
-import { test } from 'vitest'
+import { assert, test } from 'vitest'
 import sharp from 'sharp'
 import { viewLayout, type MediaLitViewRecipeDto } from '@invimport/contracts/media'
 import { sha256Hex } from '@invimport/test-kit'
@@ -71,7 +70,7 @@ async function derived(original: Original, recipe: MediaLitViewRecipeDto) {
     bytes: original.bytes,
     recipe,
   })
-  assert.strictEqual(result.state, 'ready')
+  assert(result.state === 'ready')
   assert.strictEqual(result.pages.length, 1)
   return result.pages[0]
 }
@@ -211,7 +210,7 @@ test('white balance keeps the script gains and pixels when the hue guard leaves 
   for (const fixture of await cropFixtures((item) => item.wb && !item.guard_holds_back)) {
     const recipe = recipeForCrop(fixture, original)
     const rendered = await renderLitCrop(page, recipe)
-    assert.strictEqual(rendered.state, 'rendered')
+    assert(rendered.state === 'rendered')
     assert.ok(rendered.whiteBalance)
     assert.strictEqual(rendered.whiteBalance.heldBack, false, `${fixture.name} gains kept`)
     const gains = [
@@ -250,7 +249,7 @@ test("the guard holds the script's own gains back where they would turn saturate
     await decode({ version: 'media-decode/1', digest: original.digest, bytes: original.bytes })
   ).pages[0]
   const rendered = await renderLitCrop(page, recipe)
-  assert.strictEqual(rendered.state, 'rendered')
+  assert(rendered.state === 'rendered')
   assert.ok(rendered.whiteBalance?.heldBack)
   const gains = rendered.whiteBalance.gains
   for (const [index, gain] of [gains.red, gains.green, gains.blue].entries()) {
@@ -281,7 +280,7 @@ test('the hue guard holds white balance back so resistor bands shift at most 5°
   const page = await bandedPage([120, 130, 190])
   const recipe = wholePage(page, { white_balance: true })
   const rendered = await renderLitCrop(page, recipe)
-  assert.strictEqual(rendered.state, 'rendered')
+  assert(rendered.state === 'rendered')
   assert.ok(rendered.whiteBalance)
   assert.strictEqual(rendered.whiteBalance.heldBack, true)
   const { red, blue } = rendered.whiteBalance.gains
@@ -318,7 +317,7 @@ test('a white balance the guard cannot keep within 5° is refused, and so is its
     bytes: page.bytes,
     recipe,
   })
-  assert.strictEqual(result.state, 'malformed')
+  assert(result.state === 'malformed')
 })
 
 for (const light of [
@@ -357,7 +356,7 @@ for (const light of [
     })
     const recipe = wholePage(page, light)
     const rendered = await renderLitCrop(page, recipe)
-    assert.strictEqual(rendered.state, 'rendered')
+    assert(rendered.state === 'rendered')
     assert.strictEqual(rendered.whiteBalance, null)
     const before = await rgbRaster(page.bytes)
     const after: Raster = {
@@ -391,8 +390,8 @@ test('gamma lifts and darkens the midtones', async () => {
   const page = await solidPage(32, 32, () => [100, 100, 100])
   const lifted = await renderLitCrop(page, wholePage(page, { gamma_thousandths: 1500 }))
   const darkened = await renderLitCrop(page, wholePage(page, { gamma_thousandths: 600 }))
-  assert.strictEqual(lifted.state, 'rendered')
-  assert.strictEqual(darkened.state, 'rendered')
+  assert(lifted.state === 'rendered')
+  assert(darkened.state === 'rendered')
   assert.ok(lifted.image.data[0] > 100)
   assert.ok(darkened.image.data[0] < 100)
 })
@@ -446,7 +445,7 @@ test('a straightened crop at the page edge is shrunk by the corner guard, never 
   const layout = viewLayout(recipe, 'full')
   assert.ok(layout.guard < 1)
   const rendered = await renderLitCrop(page, recipe)
-  assert.strictEqual(rendered.state, 'rendered')
+  assert(rendered.state === 'rendered')
   assert.strictEqual(rendered.cornerGuard, true)
   const image: Raster = {
     width: rendered.image.info.width,
@@ -483,7 +482,7 @@ test('the preview render and the derived crop are the same pixels', async () => 
     await decode({ version: 'media-decode/1', digest: original.digest, bytes: original.bytes })
   ).pages[0]
   const previewed = await renderLitCrop(page, recipe)
-  assert.strictEqual(previewed.state, 'rendered')
+  assert(previewed.state === 'rendered')
   const derivedPage = await rgbRaster((await derived(original, recipe)).bytes)
   assert.deepEqual(
     [previewed.image.info.width, previewed.image.info.height],
@@ -510,7 +509,7 @@ test('a recipe /2 that does not fit its page derives as malformed', async () => 
       bytes: original.bytes,
       recipe,
     })
-    assert.strictEqual(result.state, 'malformed', JSON.stringify(recipe.view.region))
+    assert(result.state === 'malformed', JSON.stringify(recipe.view.region))
   }
 })
 
@@ -696,7 +695,7 @@ for (const light of [
       bytes: page.bytes,
       recipe,
     })
-    assert.strictEqual(result.state, 'ready')
+    assert(result.state === 'ready')
     const output = await rgbRaster(result.pages[0].bytes)
     const band = pixelAt(output, 2, 4)
     const turned = hue(...band)
@@ -837,7 +836,7 @@ test('a documentary-rotated-region/1 derivation still resamples with bicubic', a
       aspect_ratio: null,
     },
   })
-  assert.strictEqual(result.state, 'ready')
+  assert(result.state === 'ready')
   const output = await rgbRaster(result.pages[0].bytes)
   const overshoot = [...output.data].filter((value) => value < 60 || value > 196).length
   assert.ok(overshoot > 20, `bicubic overshoots the stripes: ${overshoot} values`)

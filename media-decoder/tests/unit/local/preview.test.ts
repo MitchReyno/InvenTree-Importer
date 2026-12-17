@@ -1,5 +1,4 @@
-import { assert } from '@invimport/test-kit/assert'
-import { expect, test } from 'vitest'
+import { assert, expect, test } from 'vitest'
 import zlib from 'node:zlib'
 import sharp from 'sharp'
 import { MEDIA_TOOLCHAIN, type MediaLitViewRecipeDto } from '@invimport/contracts/media'
@@ -27,7 +26,7 @@ async function benchPage() {
     digest: sha256Hex(original),
     bytes: original,
   })
-  assert.strictEqual(decoded.state, 'ready')
+  assert(decoded.state === 'ready')
   const page = decoded.pages[0]
   return { originalDigest: sha256Hex(original), page, digest: sha256Hex(page.bytes) }
 }
@@ -119,7 +118,7 @@ test('the montage depicts each crop exactly as it renders for derivation', async
 
   for (const [index, crop] of crops.entries()) {
     const rendered = await renderLitCrop(bench.page, crop.recipe)
-    assert.strictEqual(rendered.state, 'rendered')
+    assert(rendered.state === 'rendered')
     const outcome: PreviewCropOutcome = result.crops[index]
     assert.ok(outcome.state === 'rendered')
     assert.strictEqual(outcome.label, crop.label)
@@ -153,7 +152,7 @@ test('each crop is labelled with its name and size under its cell', async () => 
     const result = await renderPreview(
       previewInput(bench, [{ label, page: 0, recipe: recipe(bench, [0, 0, side, side]) }]),
     )
-    assert.strictEqual(result.state, 'ready')
+    assert(result.state === 'ready')
     return sharp(result.montage.bytes)
       .extract({ left: 0, top: size, width: size, height: labelHeight })
       .raw()
@@ -225,7 +224,7 @@ test('a declared page that is not its PNG is malformed even when no crop uses it
   })
     .png()
     .toBuffer()
-  assert.strictEqual((await renderPreview(withPage(valid))).state, 'ready')
+  assert((await renderPreview(withPage(valid))).state === 'ready')
   // Cut through the image data chunk, leaving a header that still names 50 x 40.
   const truncated = valid.subarray(0, valid.length - 20)
   const chunks = pngChunks(valid)
@@ -242,7 +241,7 @@ test('a declared page that is not its PNG is malformed even when no crop uses it
   ]
   // Image data split over two chunks is still a whole PNG.
   const split = pngFrom([...beforeData, firstData, secondData, end])
-  assert.strictEqual((await renderPreview(withPage(split))).state, 'ready')
+  assert((await renderPreview(withPage(split))).state === 'ready')
   // A palette page with its PLTE before the data is a whole PNG too.
   const palette = await sharp({
     create: { width: 50, height: 40, channels: 3, background: '#2050c0' },
@@ -251,7 +250,7 @@ test('a declared page that is not its PNG is malformed even when no crop uses it
     .toBuffer()
   const paletteChunks = pngChunks(palette)
   assert.ok(paletteChunks.some((chunk) => chunk.type === 'PLTE'))
-  assert.strictEqual((await renderPreview(withPage(palette))).state, 'ready')
+  assert((await renderPreview(withPage(palette))).state === 'ready')
   const plte = paletteChunks.find((chunk) => chunk.type === 'PLTE')!
   const paletteData = paletteChunks.filter((chunk) => chunk.type === 'IDAT')
   const paletteAfterData = pngFrom([
@@ -266,10 +265,7 @@ test('a declared page that is not its PNG is malformed even when no crop uses it
   const truecolourWith = (paletteBytes: Buffer) =>
     pngFrom([...beforeData, pngChunk('PLTE', paletteBytes), firstData, secondData, end])
   // A truecolour page may carry a suggested palette of whole RGB entries.
-  assert.strictEqual(
-    (await renderPreview(withPage(truecolourWith(Buffer.alloc(6))))).state,
-    'ready',
-  )
+  assert((await renderPreview(withPage(truecolourWith(Buffer.alloc(6))))).state === 'ready')
   const headerWith = (field: number, value: number) => {
     const data = Buffer.from(header.data)
     data[field] = value
@@ -284,7 +280,7 @@ test('a declared page that is not its PNG is malformed even when no crop uses it
     .toBuffer()
   const greyChunks = pngChunks(grey)
   assert.strictEqual(greyChunks[0].data[9], 0, 'greyscale colour type')
-  assert.strictEqual((await renderPreview(withPage(grey))).state, 'ready')
+  assert((await renderPreview(withPage(grey))).state === 'ready')
   const greyWithPalette = pngFrom([
     greyChunks[0],
     pngChunk('PLTE', Buffer.alloc(6)),
@@ -305,7 +301,7 @@ test('a declared page that is not its PNG is malformed even when no crop uses it
       pngChunk('IEND', Buffer.alloc(0)),
     ])
   }
-  assert.strictEqual((await renderPreview(withPage(indexed(2)))).state, 'ready')
+  assert((await renderPreview(withPage(indexed(2)))).state === 'ready')
   const tooManyEntries = indexed(3)
   const twoPalettes = pngFrom([
     ...beforeData,
@@ -396,9 +392,9 @@ test('a crop at the page edge reports the corner guard', async () => {
       { label: 'edge', page: 0, recipe: recipe(bench, [0, 0, 480, 120], { straighten: 8 }) },
     ]),
   )
-  assert.strictEqual(result.state, 'ready')
+  assert(result.state === 'ready')
   const [edge] = result.crops
-  assert.strictEqual(edge.state, 'rendered')
+  assert(edge.state === 'rendered')
   assert.deepEqual(edge.flags, ['corner_guard'])
 })
 
@@ -428,13 +424,13 @@ test('a refused crop is reported and the others still render', async () => {
       { label: 'plain', page: 0, recipe: base },
     ],
   })
-  assert.strictEqual(result.state, 'ready')
+  assert(result.state === 'ready')
   assert.deepEqual(result.crops[0], {
     state: 'refused',
     label: 'refused',
     reason: 'white_balance_hue_guard',
   })
-  assert.strictEqual(result.crops[1].state, 'rendered')
+  assert(result.crops[1].state === 'rendered')
 })
 
 test('crops on two pages render from their own page', async () => {
@@ -463,7 +459,7 @@ test('crops on two pages render from their own page', async () => {
     bytes: second,
   })
   const result = await renderPreview(input)
-  assert.strictEqual(result.state, 'ready')
+  assert(result.state === 'ready')
   const shown = await cell(result.montage.bytes, 1, 50, 40)
   assert.deepEqual([...shown.data.subarray(0, 3)], [0x20, 0x50, 0xc0])
 })
@@ -691,7 +687,7 @@ test('crops whose full-resolution sizes together pass 104 MP exceed the limit; e
   // 35 + 35 + 34 MP = exactly 104 MP.
   const atBudget = [crop(width, height), crop(width, height), crop(6800, height)]
   const exact = await renderPreview(input(atBudget))
-  assert.strictEqual(exact.state, 'ready')
+  assert(exact.state === 'ready')
   // One more pixel.
   const over = await renderPreview(input([...atBudget, crop(1, 1)]))
   assert.deepEqual(over, { state: 'limit_exceeded', toolchain: MEDIA_TOOLCHAIN })

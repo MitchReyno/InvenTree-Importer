@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 // Successor sessions queued on an identity that has since changed.
-import { assert } from '@invimport/test-kit/assert'
-import { test, describe } from 'vitest'
+import { assert, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { formedBatch, settleClear } from '#test/support/lot-pipeline.ts'
 import { running } from '#test/support/stage-sessions.ts'

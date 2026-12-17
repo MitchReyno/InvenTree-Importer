@@ -1,5 +1,4 @@
-import { assert } from '@invimport/test-kit/assert'
-import { test } from 'vitest'
+import { assert, test } from 'vitest'
 import { spawn } from 'node:child_process'
 import zlib from 'node:zlib'
 import { fileURLToPath } from 'node:url'

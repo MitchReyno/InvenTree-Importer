@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { assert } from '@invimport/test-kit/assert'
-import { expect, test, describe } from 'vitest'
+import { assert, expect, test, describe } from 'vitest'
 import { Pool } from 'pg'
 import { processingFixture, type ProcessingFixtureAllocation } from '#test/support/processing.ts'
 import { ProcessingFixtureHttpError } from '#test/support/processing-http.ts'

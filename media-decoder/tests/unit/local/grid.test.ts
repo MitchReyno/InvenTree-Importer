@@ -1,5 +1,4 @@
-import { assert } from '@invimport/test-kit/assert'
-import { test } from 'vitest'
+import { assert, test } from 'vitest'
 import sharp from 'sharp'
 import { MEDIA_TOOLCHAIN } from '@invimport/contracts/media'
 import { sha256Hex } from '@invimport/test-kit'
@@ -19,7 +18,7 @@ async function benchPage() {
     digest: sha256Hex(original),
     bytes: original,
   })
-  assert.strictEqual(decoded.state, 'ready')
+  assert(decoded.state === 'ready')
   return decoded.pages[0]
 }
 
@@ -104,7 +103,7 @@ test('grid scale, step and box measurements match the script', async () => {
   const fixtures = await parityFixtures()
   for (const fixture of fixtures.grids) {
     const result = await renderGrid(gridInput(page, fixture))
-    assert.strictEqual(result.state, 'ready', fixture.name)
+    assert(result.state === 'ready', fixture.name)
     assert.strictEqual(result.toolchain, MEDIA_TOOLCHAIN)
     assert.deepEqual(printed(result, page), fixture.printed, fixture.name)
   }
@@ -115,7 +114,7 @@ test('grid labels are in page pixels, whatever the preview scale', async () => {
   const fixtures = await parityFixtures()
   const zoom = fixtures.grids.find((item) => item.name === 'zoom')!
   const result = await renderGrid(gridInput(page, zoom))
-  assert.strictEqual(result.state, 'ready')
+  assert(result.state === 'ready')
   // Region 150,160-330,240 at scale 5 and step 10 labels every 10 page pixels.
   assert.deepEqual(
     result.x_labels,
@@ -152,7 +151,7 @@ test('a dense grid labels every other line', async () => {
     object: null,
     boxes: [],
   })
-  assert.strictEqual(result.state, 'ready')
+  assert(result.state === 'ready')
   // 20 page pixels is under 45 preview pixels at this scale, so labels fall every 40.
   assert.deepEqual(result.x_labels, [40, 80, 120, 160, 200, 240, 280, 320, 360, 400, 440])
 })
@@ -199,7 +198,7 @@ test('the line budget counts the lines drawn: 400 render, 401 are refused', asyn
     })
   }
   // Step 2 across 801 px draws lines at 2, 4 ... 800; across 803 px it adds one at 802.
-  assert.strictEqual((await grid(801)).state, 'ready')
+  assert((await grid(801)).state === 'ready')
   assert.deepEqual(await grid(803), { state: 'limit_exceeded', toolchain: MEDIA_TOOLCHAIN })
 })
 
@@ -217,7 +216,7 @@ test('a region is clipped to the page, as the script does, and one wholly outsid
     object: null,
     boxes: [],
   })
-  assert.strictEqual(result.state, 'ready')
+  assert(result.state === 'ready')
   assert.deepEqual(result.region, { x: 400, y: 0, width: 80, height: 100 })
   const outside = await renderGrid({
     version: 'media-grid/1',

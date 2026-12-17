@@ -1,5 +1,4 @@
-import { assert } from '@invimport/test-kit/assert'
-import { test } from 'vitest'
+import { assert, test } from 'vitest'
 import { readFile } from 'node:fs/promises'
 import sharp from 'sharp'
 import { sha256Hex } from '@invimport/test-kit'
@@ -139,7 +138,7 @@ test('degraded logos rank their maker first, as the script ranks them', async ()
   for (const fixture of fixtures.logos) {
     assert.strictEqual(fixture.top[0], fixture.id, `the script ranks ${fixture.query} correctly`)
     const result = await matchLogo(await logoInput(await fixtureBytes(fixture.query)))
-    assert.strictEqual(result.state, 'ready')
+    assert(result.state === 'ready')
     assert.strictEqual(result.toolchain, MEDIA_TOOLCHAIN)
     assert.strictEqual(result.candidates.length, 5)
     assert.strictEqual(
@@ -163,7 +162,7 @@ test('a mark photographed sideways matches once the view turns it upright', asyn
     .png()
     .toBuffer()
   const result = await matchLogo(await logoInput(sideways, { quarter_turns: 3 }))
-  assert.strictEqual(result.state, 'ready')
+  assert(result.state === 'ready')
   assert.strictEqual(result.candidates[0].id, fixture.id)
 })
 
@@ -171,7 +170,7 @@ test('candidates carry their maker and the sheet shows the query and each candid
   const fixtures = await parityFixtures()
   const [fixture] = fixtures.logos
   const result = await matchLogo(await logoInput(await fixtureBytes(fixture.query), {}, 7))
-  assert.strictEqual(result.state, 'ready')
+  assert(result.state === 'ready')
   const index = JSON.parse(await readFile(new URL('index.json', LOGO_SET_DIRECTORY), 'utf8')) as {
     id: string
     manufacturer: string
@@ -232,7 +231,7 @@ test('a blank region has no candidates', async () => {
     .png()
     .toBuffer()
   const result = await matchLogo(await logoInput(blank))
-  assert.strictEqual(result.state, 'ready')
+  assert(result.state === 'ready')
   assert.deepEqual(result.candidates, [])
 })
 
