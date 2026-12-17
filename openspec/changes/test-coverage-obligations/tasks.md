@@ -162,7 +162,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [x] 4.2 GREEN: implement the rule and add the checker's step and its summary to the Coverage job.
 
-- [ ] 4.3 Prove it on the pull request with the scratch commit, and record the output in the pull request body.
+- [x] 4.3 Prove it on the pull request with the scratch commit, and record the output in the pull request body.
 
 ## 5. Core flows
 

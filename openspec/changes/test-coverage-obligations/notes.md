@@ -459,6 +459,8 @@ None yet.
 - **2026-12-17T23:59+11:00, final confirmation (GPT-6.2 Sol, `c1d212072`), the two fixes only.** The rule 3 fix was confirmed. The JSX fix held for a space after text and not for a space between two elements, because the token's start skipped it. Fixed by reading JSX text from its full start, with that case added to the regression. Two Low remarks are accepted limits in the design: trailing space in multi-line JSX text, and a listed file replaced by a link to a directory. No further pass was run on this one-line fix; the loop is past its cap, the rule is report-only until task 7, and the checks below ran on it.
   - Checks: `pnpm test:tooling` 56 of 56 files, 0 failed; the checker's tests 94 pass, 0 fail; `pnpm test:obligations` exit 0 with the gap list unchanged; `pnpm lint:tooling`, `pnpm lint:markdown` and `pnpm format:check` passed.
 
+- **2026-12-18T00:30+11:00, task 4.3, the written-lines report on CI.** Run 50059195362 on `919c48566` passed with every test job run, and the Coverage job reported that the change writes no line a measured unit level has a record for, with all five suites measured. Scratch commit `204563b18` appended one exported function that nothing calls to `test-kit/src/cleanup.ts`. In run 50061506184 the Coverage job reported 0 of its 8 recorded lines run, named lines 162-167, 169 and 172, and failed nothing. `Lint / TypeScript` failed on that commit, as an unused export should. The next commit restored the file. The output is in the pull request body.
+
 ## Open items
 
 - The drafted core-flow list in the design is for the owner to edit before task 5.
