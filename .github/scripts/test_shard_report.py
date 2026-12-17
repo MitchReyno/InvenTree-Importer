@@ -75,7 +75,7 @@ COLLECTION = [
     {"package": "intake-server", "file": "src/a.test.ts"},
     {"package": "intake-server", "file": "src/a.functional.test.ts"},
     {"package": "intake-server", "file": "src/a.functional.serial.test.ts"},
-    {"package": "contracts", "file": "tests/integration/local/x.integration.test.ts"},
+    {"package": "contracts", "file": "src/x.integration.test.ts"},
 ]
 
 

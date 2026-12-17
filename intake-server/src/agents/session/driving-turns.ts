@@ -1,4 +1,4 @@
-import { setTimeout as delay } from 'node:timers/promises'
+import { sleep } from '#/time/clock.ts'
 
 /**
  * The turns this worker is running. Shutdown waits for them, and a recheck leaves their attempts
@@ -41,7 +41,7 @@ export function drivingTurns() {
     async settle(boundMs: number) {
       const bound = new AbortController()
       const settledTurns = Promise.allSettled([...turns])
-      const expiry = delay(boundMs, undefined, { signal: bound.signal }).catch(() => undefined)
+      const expiry = sleep(boundMs, { signal: bound.signal }).catch(() => undefined)
       await Promise.race([settledTurns, expiry])
       bound.abort()
     },

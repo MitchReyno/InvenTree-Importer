@@ -1,4 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
+import { clock } from '#/time/clock.ts'
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
 import { test, type TestContext, describe } from 'vitest'
@@ -1094,7 +1095,7 @@ describe('match-validation', () => {
         targetPartPk: null,
         request: requestFor(capture.batch.id, capture.a.id, [{ kind: 'nsn', nsn: NSN }]),
       },
-      Date.now() + 30_000,
+      clock.now() + 30_000,
     )
     assert.notEqual(found.candidates, 'unavailable')
     const parts = (found.candidates as Exclude<typeof found.candidates, string>).filter(
@@ -1154,7 +1155,7 @@ describe('match-validation', () => {
         processing(fixture),
         fixture.matchReader,
         standing,
-        Date.now() + 30_000,
+        clock.now() + 30_000,
       )
     assert.deepEqual(validationFindings(decided, await search()), [])
     // More stock with the batch code, and the covered item's quantity changing, both block.
@@ -1192,7 +1193,7 @@ describe('match-validation', () => {
         return fixture.matchReader.list(operation, timeoutMs)
       },
     }
-    const deadline = Date.now() + 50
+    const deadline = clock.now() + 50
     const journal = journalledReader(
       fixture.api.pool,
       slow,
@@ -1264,7 +1265,7 @@ describe('match-validation', () => {
         targetPartPk: null,
         request: requestFor(capture.batch.id, capture.a.id, keys),
       },
-      Date.now() + 30_000,
+      clock.now() + 30_000,
     )
     // The question still shows five.
     const question = await matchSearch(
@@ -1303,7 +1304,7 @@ describe('match-validation', () => {
         targetPartPk: null,
         request: requestFor(capture.batch.id, capture.a.id, keys),
       },
-      Date.now() + 30_000,
+      clock.now() + 30_000,
     )
     const question = await matchSearch(
       fixture.api.pool,
@@ -1416,7 +1417,7 @@ describe('match-validation', () => {
       fixture.api.pool,
       counting,
       { batchId, commandId: command, lotId: capture.b.id },
-      Date.now() - 1,
+      clock.now() - 1,
     )
     const read = await journal.reader.list({
       kind: 'search_parts',
@@ -1465,7 +1466,7 @@ describe('match-validation', () => {
           targetPartPk: '144',
           request: requestFor(capture.batch.id, capture.a.id, keys),
         },
-        Date.now() + 30_000,
+        clock.now() + 30_000,
       )
       const target = (found.candidates as Exclude<typeof found.candidates, string>).find(
         (candidate) => candidate.kind === 'part' && candidate.part.pk === '144',
@@ -1519,7 +1520,7 @@ describe('match-validation', () => {
         targetPartPk: null,
         request: requestFor(capture.batch.id, capture.a.id, [{ kind: 'ipn', ipn: 'ASM-77' }]),
       },
-      Date.now() + 30_000,
+      clock.now() + 30_000,
     )
     assert.equal(found.candidates, 'unavailable')
   })
