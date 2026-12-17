@@ -322,6 +322,28 @@ None yet.
 
 - **2026-12-17T20:16+11:00, confirmation pass (GPT-6.2 Sol, `f41f763b7`), on the round 3 fixes only.** Nothing blocking. Each of the three fixes was found correct and complete, with the merged report's readers checked. One wording note, folded in: the guide now says the gathered artifact may still hold the parts that arrived from a failed download.
 
+- **2026-12-17T20:33+11:00, the first CI run with coverage on (run 50019136069, `62bd15fca`).** Every job passed.
+  - The hand-off works: the Coverage job received `success` for all four measuring jobs and both selections, downloaded four part artifacts, and measured all ten levels. Its table matches the local figures: frontend unit 18080 of 20286 lines, contracts 3221 of 3617 over both levels, test-kit 251 of 279, media-decoder 1094 of 1235, intake-server unit 10042 of 34821.
+
+  - Coveralls accepted all ten uploads and closed build 83760264. It reports that no Coveralls user is connected to the repository, so it sends no commit status; the guide already says an admin must claim the repository.
+
+  - Elapsed times with coverage on, and the gates set from them at twice the time, with the enforced minimum of 10 s:
+
+    | Run                                 | Measured | Gate before | Gate now |
+    | ----------------------------------- | -------- | ----------- | -------- |
+    | `contracts test:unit`               | 44.8 s   | 60          | 90       |
+    | `media-decoder test:unit`           | 16.4 s   | 19          | 33       |
+    | `test-kit test:unit`                | 1.4 s    | 10          | 10       |
+    | `intake-server test:unit`           | 118.9 s  | 130         | 238      |
+    | `frontend unit`                     | 12.9 s   | 19          | 26       |
+    | `frontend unit-dom`                 | 12.9 s   | 18          | 26       |
+    | `frontend policy`                   | 4.7 s    | 10          | 10       |
+    | `frontend scripts` (reports only)   | 2.7 s    | 2           | 5        |
+    | `frontend component` (reports only) | 258.0 s  | none        | 516      |
+    | `frontend feature` (reports only)   | 53.4 s   | none        | 107      |
+
+  - **Departure from task 11.6: the file and test budgets are not changed.** Every file and test outside `allow.json` passed them with coverage on. The closest were a component file at 15.7 s of its scaled 19.4 s and a feature test at 3.8 s of 4.9 s. Twice this run's 95th percentile would loosen the unit budget from 2.6 s to 10.7 s, because the slow files already listed in `allow.json` set that percentile, so the budgets stay as they are. The frontend's reference median also stays: this run's median was 0.711 s against 0.582 s, and the scaling it gives is what absorbs the cost of measuring.
+
 ## Open items
 
 - The drafted core-flow list in the design is for the owner to edit before task 5.

@@ -14,14 +14,16 @@
     }
   },
   "elapsedSeconds": {
-    "contracts test:unit": 60,
-    "media-decoder test:unit": 19,
+    "contracts test:unit": 90,
+    "media-decoder test:unit": 33,
     "test-kit test:unit": 10,
-    "intake-server test:unit": 130,
-    "frontend unit": 19,
-    "frontend unit-dom": 18,
+    "intake-server test:unit": 238,
+    "frontend unit": 26,
+    "frontend unit-dom": 26,
     "frontend policy": 10,
-    "frontend scripts": 2
+    "frontend scripts": 5,
+    "frontend component": 516,
+    "frontend feature": 107
   },
   "enforced": [
     "file:intake-server:unit",

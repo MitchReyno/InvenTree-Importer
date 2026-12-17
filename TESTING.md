@@ -183,7 +183,7 @@ Each run writes to its own part, `coverage/<suite>/<level>/<part>/lcov.info`, wh
 - A push to `main` that selects neither suite's tests makes no Coveralls build, and neither does a run that a later push cancelled. A pull request based on such a commit has no base build to compare with.
 - A test in `tooling/tests/coverage.test.cjs` holds the table of runs, the package scripts, the workflow steps, the uploaded flags and the carried-forward list to one another.
 
-**Measuring makes a run slower**, by 30 to 50 percent when measured locally, so the elapsed gates and file budgets were measured with coverage on. A test that depends on real time can fail under it: give it a controlled clock ([good tests anywhere](#good-tests-anywhere)). A measured frontend run also gets two-minute case and hook deadlines.
+**Measuring makes a run slower**, by 30 to 50 percent when measured locally, so the elapsed gates were measured on CI with coverage on. The file and test budgets are kept from before it: every file and test outside `allow.json` passed them with coverage on. A test that depends on real time can fail under it: give it a controlled clock ([good tests anywhere](#good-tests-anywhere)). A measured frontend run also gets two-minute case and hook deadlines.
 
 What the figures leave out:
 

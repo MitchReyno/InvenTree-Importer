@@ -346,7 +346,7 @@ After PR-Z merges into `main`, read and follow `openspec/schemas/bench-intake/gu
 
 - [x] 11.5 Update the guides, this plan and `add-test-coverage`'s task 4.
 
-- [ ] 11.6 Read the first CI run with coverage on, set the elapsed gates and file budgets from it, and record the figures in `notes.md`.
+- [x] 11.6 Read the first CI run with coverage on, set the elapsed gates from it, and record the figures in `notes.md`. The file budgets were read and kept; the notes say why.
 
 - [ ] 11.7 Read the Coverage job's summary and the Coveralls build on the pull request, and on `main` after the merge.
 
