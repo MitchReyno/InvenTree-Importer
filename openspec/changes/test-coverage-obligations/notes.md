@@ -512,6 +512,8 @@ None yet.
   - Checks on the working tree: `pnpm test:tooling` 57 of 57 files, 0 failed; the two checker test files 120 pass, 0 fail; `pnpm test:obligations` exit 0; `pnpm lint:tooling`, `pnpm lint:unused` and `pnpm format:check` passed.
   - The loop is capped at three rounds. Rounds 1 to 3 each found one more case of what the comparison is trusted for or of what counts as a test file, and each rule is now stated once in the code. A narrow confirmation pass on this fix follows; no further full round.
 
+- **2026-12-18T01:33+11:00, PR-D confirmation pass (GPT-6.2 Sol, `405f4b522`, the round 3 fix diff only).** Both fixes confirmed, 0 blocking findings. All 93 registered test paths pass the real-path check on macOS. One weak-test note, not acted on: no regression holds a known list's fault whose text ends like the unknown-list message.
+
 ## Open items
 
 - The drafted core-flow list in the design is for the owner to edit before task 5.
