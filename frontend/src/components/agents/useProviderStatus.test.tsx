@@ -853,6 +853,16 @@ test('the check is not sent until the status read before it has ended, and stays
   expect(check).toHaveBeenCalledTimes(1)
 })
 
+test('a client with no check route reads the status again for a known version', async () => {
+  const providerStatus = vi.fn(async () => statusWithVersions('unknown'))
+  const rendered = renderStatus(providerStatus, undefined, '7')
+  await waitFor(() => expect(rendered.latest.current.keys.claude.pill.word).toBe('Key not checked'))
+  const reads = providerStatus.mock.calls.length
+
+  await act(() => rendered.latest.current.checkAgain('claude', 'api_key'))
+  expect(providerStatus.mock.calls.length).toBeGreaterThan(reads)
+})
+
 test('a check that is out is not sent again after leaving and coming back', async () => {
   const checked = deferred<ProviderCheckResultDto>()
   const check = vi.fn<CheckProvider>(() => checked.promise)

@@ -3204,6 +3204,12 @@ No blocking finding; four not blocking. The loop stops here.
 3. Accepted: the ordering test waits 20 ms before asserting no check was sent, as its neighbours in the file do.
 4. Fixed in the commit after the round, not reviewed again (comments, plan and spec wording only): `design.md` named 8.6 for the catalogue `invalidate` option that 8.7 owns; the spec delta's Check again scenario now says a credential is in use and the check is accepted; `workerStatusSource`'s comment no longer promises one worker read per window.
 
+## 2026-12-18 — PR-D2c2: the Coverage job's written-lines rule
+
+CI's Coverage job failed on the ready PR: unit tests ran 42 of the 60 lines the change writes (70%, the rule is 80%). The lines not run were the fixture page's fake check, the hook's path for a client with no check route, and coordinator and guest lines that only the database tiers reach. Added `fixtures/fake-runner.test.ts` (the fake check's three answers, with the status it leaves) and a hook test for the client with no check route, and removed the fake runner's `unit-test` gap entry. Tests and the gap list only; not reviewed again.
+
+Also noted: `pnpm openspec:overlap --change save-agent-settings-together` fails on "Relays start guests only on demand", which this change's `shared-vm-execution` delta and `catch-version-skew-early` both change. No PR-D2c2 file is involved. PR-Z settles it before the specs are synced. The impact acknowledgement recorded for the round 2 commit says the overlap check passed, which is wrong.
+
 ## Open items
 
 - \#1008 — a status stamped above the settings on screen is shown beside them (two tabs). Medium.
