@@ -216,3 +216,37 @@
   2. Important: cyclic `const load = load; load('node:timers')` caused stack overflow in `isRequireLoader`/`isCreateRequireFn`. Added `visited` cycle guards to all provenance helpers with self-cycle and mutual-cycle fixtures.
   3. Important: `import * as timers from 'node:timers'` used exclusively for `timers.setImmediate(...)` was rejected. Allowed `ImportNamespaceSpecifier` when every runtime value reference selects `setImmediate`, with passing and failing controls.
 - **Pre-review impact check:** Verified clock tooling tests, `timer-legacy-shrinks.cjs`, `lint:tooling`, `lint:markdown`, and `format:check`.
+
+## PR-B implementation notes
+
+### Departures and additional fixes found during implementation
+
+- **Additional test files requiring `useSystemClock()` or monotonic deadline migration:** Converting `db/database.ts`, `inventory/transport.ts`, `review/match-gate.service.ts`, and `processing/match/search.service.ts` exposed additional tests that lacked a clock or passed wall-clock `Date.now() + ...` deadlines:
+  - Installed `useSystemClock()` in `src/db/database.cancel-statement.test.ts` and `src/db/database.db-prewarm.test.ts`, and imported `time/install.ts` in the three synthetic transport fixtures in `tooling/tests/test-placement.test.mjs`.
+  - Updated direct `runValidations`, `validationSearch`, and `journalledReader` calls in `src/review/match-gate.service.identity-work.integration.test.ts` (1 call) and `tests/processing/match-validation.integration.test.ts` (8 calls) from `Date.now()` to `clock.now()`.
+- **Fixed `#926`:** Rewriting `src/live/projection-gate.service.test.ts` to use `manualClock()` removed the real elapsed-time upper-bound assertions and both `#926` tracking comments (`Fixes #926`).
+- **Exported `parameterRows` in `src/review/match-gate.service.ts`:** Exported for direct unit testing of fractional and sub-1-ms monotonic remaining budgets alongside `journalledReader`.
+
+### PR-B pre-review impact check & adversarial pass
+
+- **Impact check:** Grepped all callers of `exitAfterDrainDeadline`, `runValidations`, `journalledReader`, `remoteCandidates`, `validationSearch`, `observePartTransfers`, and `parameterRows` across `intake-server/` and verified every caller agrees on monotonic `clock.now()` deadlines and cancel-function return types.
+- **Adversarial pass:**
+  1. Verified `inventory/transport.ts` `cancelOnBodyEnd` handles null-body responses, normal completion, stalled streaming bodies (default and `refuseEcho: true`), `TokenEchoError` propagation, and caller `body.cancel()`; verified premature cancellation in `request()` fails the loopback body-stall test (`TRANSPORT_MUTATION_EXIT=1`).
+  2. Verified `journalledReader.list` caps `timeoutMs ?? LIST_MAX_TIMEOUT_MS` at `remainingMs` (preventing `> 5000 ms` `matchListPath` refusal when `timeoutMs` is omitted) and writes an unavailable budget receipt with zero transport calls when the clock advances during intent commit leaving `< 1 ms`.
+  3. Verified `observePartTransfers` floors remaining monotonic budget before `inventoryBody` and cancels `response.body` when `< 1 ms` remains.
+  4. Verified `db/database.ts` `restoreIdleExpiry` keeps a native `Timeout` handle under `realTimeTimers` (`timers: 1`) that `pg-pool` clears via `clearTimeout` on checkout, and verified reintroducing a direct `setTimeout` in a delisted file (`src/drain-deadline.ts`) fails `clock/no-direct-timers`.
+
+### 2026-12-17 — PR-B Review Round 1 (Codex `gpt-6.2-sol`, reviewed `0b69b91f6`)
+
+- **Findings (0 Critical, 2 Important, 1 Minor, 0 Nitpick):**
+  1. Important: `inventory/transport.ts` `cancelOnBodyEnd` only cancelled the timeout inside `pull()`, leaving the timer armed if an upstream stream errored while the consumer was paused between reads. Observed `reader.closed` in `start()` to cancel the timer and propagate upstream errors immediately, with a `manualClock` regression for both default and `refuseEcho` paths.
+  2. Important: `records/existing.ts` `readWithin` cancelled its timer after `await Promise.race([read, expired])` without `try/finally`, leaking a referenced timer on rejected reads. Moved `cancelTimer?.()` into `finally` and added `src/records/existing.test.ts` asserting zero pending timers on rejected reads.
+  3. Minor: `header/connection-status.test.ts` only used `manual.advance()` and backward `stepWall()`, which would still pass if cache expiry reverted to wall time. Added a forward `stepWall(25_000)` across the 30 s boundary while monotonic elapsed time stays at 10 s, keeping the exact 29,999 ms / 30,000 ms and `-1` backward-step assertions.
+- **Pre-review impact check (Round 2):** Checked all `Promise.race` timer sites in PR-B (`header/connection.ts`, `processing/match/search.service.ts`, `review/match-gate.service.ts`, `review/part-attachments.service.ts`, `review/prepare-selection.service.ts`, `records/existing.ts`) — every single one now cancels its timer inside `finally`. Verified `transport.test.ts`, `existing.test.ts`, `connection-status.test.ts`, `typecheck:intake`, `lint:readability`, `lint:tests`, and `format:check`.
+
+### 2026-12-17 — PR-B Review Round 2 (Codex `gpt-6.2-sol`, reviewed `1bdc8ebd2`)
+
+- **Findings (0 Critical, 1 Important, 1 Minor, 0 Nitpick):**
+  1. Important: `inventory/transport.ts` `cancelOnBodyEnd` wrapped `withoutEcho`'s `TransformStream` output, so under multi-chunk backpressure an upstream error left the output's `reader.closed` pending and the timer armed. Extracted shared `tokenEchoScanner` and made `cancelOnBodyEnd` read directly from the original `response.body.getReader()` while scanning chunks inline when `refuseEcho` is enabled; extended `transport.test.ts` to enqueue 4 chunks for backpressure on both default and `refuseEcho` paths.
+  2. Minor: `src/records/existing.test.ts` cast an incomplete object to `BatchRecordDto`. Replaced with a contract-checked mapped Part from `batchRecords(captureSnapshot(...))`.
+- **Pre-review impact check (Round 3):** Verified `withoutEcho` retains its exported signature and behavior, and ran `transport.test.ts`, `existing.test.ts`, `typecheck:intake`, `lint:readability`, and `lint:tests`.
