@@ -13,7 +13,7 @@ export default defineConfig({
     // Used only when a run asks for coverage. A file no test loads is left out, not counted.
     coverage: {
       provider: 'v8',
-      exclude: ['tests/**'],
+      exclude: ['tests/**', 'src/**/*.test.ts'],
       reporter: ['lcovonly'],
       reportsDirectory: join(packageRoot, '../coverage/test-kit'),
       reportOnFailure: true,

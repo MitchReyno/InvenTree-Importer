@@ -1,6 +1,6 @@
 import { NativeSessionError } from '#/agents/failures/failure-model.ts'
 import { randomUUID } from 'node:crypto'
-import { setTimeout as delay } from 'node:timers/promises'
+import { clock, sleep } from '#/time/clock.ts'
 import { AgentChild, record } from '#/agents/child.ts'
 
 /**
@@ -82,7 +82,7 @@ async function inspect(child: AgentChild, tools: readonly string[], signal: Abor
     }
     const server = servers[0]
     if (server.status === 'pending') {
-      await delay(MCP_READY_POLL_MS, undefined, { signal })
+      await sleep(MCP_READY_POLL_MS, { signal })
       continue
     }
     const names = Array.isArray(server.tools)
@@ -104,16 +104,15 @@ export async function admitClaudeSession(
   tools: readonly string[],
   signal: AbortSignal,
 ) {
-  let timer: ReturnType<typeof setTimeout> | undefined
+  let cancelTimer: (() => void) | undefined
   const deadline = new Promise<never>((_, reject) => {
-    timer = setTimeout(
-      () => reject(new NativeSessionError('agent_admission_timeout')),
-      ADMISSION_TIMEOUT_MS,
+    cancelTimer = clock.after(ADMISSION_TIMEOUT_MS, () =>
+      reject(new NativeSessionError('agent_admission_timeout')),
     )
   })
   try {
     await Promise.race([inspect(child, tools, signal), deadline])
   } finally {
-    clearTimeout(timer)
+    cancelTimer?.()
   }
 }

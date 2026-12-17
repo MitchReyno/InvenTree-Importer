@@ -1,4 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
+import { clock } from '#/time/clock.ts'
 import { randomUUID } from 'node:crypto'
 import { assert, test, type TestContext, describe } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
@@ -206,7 +207,7 @@ describe('match-validation-identity', () => {
       deps,
       { batchId, commandId: command },
       gate.standings,
-      Date.now() + 30_000,
+      clock.now() + 30_000,
     )
     const issues = await transaction(fixture.db.pool, (client) =>
       publishValidations(client, fixture.config, { batchId, commandId: command }, validations),

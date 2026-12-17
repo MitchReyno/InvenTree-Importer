@@ -1,4 +1,5 @@
 import { IntakeError } from '#/errors/intake-error.ts'
+import { clock } from '#/time/clock.ts'
 export class BoundedBodyError extends IntakeError {
   readonly code: string
 
@@ -19,10 +20,10 @@ export async function readBoundedBody(
   let size = 0
   let timedOut = false
   let complete = false
-  const timer = setTimeout(() => {
+  const cancelTimer = clock.after(deadlineMs, () => {
     timedOut = true
     void reader.cancel()
-  }, deadlineMs)
+  })
   try {
     for (;;) {
       const result = await reader.read()
@@ -37,7 +38,7 @@ export async function readBoundedBody(
       chunks.push(result.value)
     }
   } finally {
-    clearTimeout(timer)
+    cancelTimer()
     if (!complete) {
       await reader.cancel()
     }

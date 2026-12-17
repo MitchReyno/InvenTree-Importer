@@ -1,3 +1,4 @@
+import { timeoutSignal } from '#/time/clock.ts'
 import { request as httpRequest, type RequestOptions } from 'node:http'
 import { request as httpsRequest } from 'node:https'
 import type { IncomingMessage } from 'node:http'
@@ -96,8 +97,8 @@ export function sourceFetcher(
     cancellation: AbortSignal,
   ): Promise<FetchedSource> {
     assertResearchActive(cancellation)
-    const deadline = AbortSignal.timeout(MAX_RESEARCH_REQUEST_MS)
-    const signal = AbortSignal.any([cancellation, deadline])
+    const deadline = timeoutSignal(MAX_RESEARCH_REQUEST_MS)
+    const signal = AbortSignal.any([cancellation, deadline.signal])
     try {
       await dependencies.ensureCurrent?.(signal)
       const destination = await pinSourceDestination(
@@ -131,13 +132,15 @@ export function sourceFetcher(
       if (cancellation.aborted) {
         throw new ResearchError('research_cancelled')
       }
-      if (deadline.aborted) {
+      if (deadline.signal.aborted) {
         throw new ResearchError('research_source_unavailable')
       }
       if (error instanceof ResearchError) {
         throw error
       }
       throw new ResearchError('research_source_unavailable', { cause: error })
+    } finally {
+      deadline.cancel()
     }
   }
 }

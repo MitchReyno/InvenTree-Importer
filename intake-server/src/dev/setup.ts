@@ -9,7 +9,7 @@ import { join } from 'node:path'
 import { manualFixture } from '../../tests/support/manual.ts'
 import type { Pool } from 'pg'
 import { database } from '#/db/database.ts'
-import { PROCESSING_CONNECTION_LIMIT } from '#/agents/raw-output-storage.service.ts'
+import { PROCESSING_CONNECTION_LIMIT } from '#/agents/raw-output/storage.service.ts'
 import {
   provisionStageRunnerConnections,
   raiseConnectionLimit,

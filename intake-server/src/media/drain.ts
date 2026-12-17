@@ -1,5 +1,4 @@
-import { clock } from '#/time/clock.ts'
-import { setTimeout as delay } from 'node:timers/promises'
+import { clock, sleep } from '#/time/clock.ts'
 import type { Pool } from 'pg'
 import type { CaptureBinding } from '#/capture/model.ts'
 import type { BlobStore } from './blobs/blob-store.service.ts'
@@ -31,7 +30,7 @@ export async function drainMedia(
   const render = isolatedViewRenderer(image)
   const backfill = backfillRuns()
   const renders = figureRenderRuns()
-  let nextSweep = 0
+  let nextSweep: number | undefined
 
   async function primaryStep() {
     const step = await mediaWorkerStep(pool, store, binding, image, { runs: backfill })
@@ -43,9 +42,9 @@ export async function drainMedia(
     if (stop.aborted) {
       return !pauseAfter(step)
     }
-    if (clock.epochMs() >= nextSweep) {
+    if (nextSweep === undefined || clock.now() >= nextSweep) {
       await sweepFigureRenders(pool, store, binding)
-      nextSweep = clock.epochMs() + RENDER_SWEEP_INTERVAL_MS
+      nextSweep = clock.now() + RENDER_SWEEP_INTERVAL_MS
     }
     if (stop.aborted) {
       return !pauseAfter(step)
@@ -66,7 +65,7 @@ export async function drainMedia(
         const worked = await step()
         if (!worked && !stop.aborted) {
           // Aborting the wait is how the lane stops; the loop condition sees it.
-          await delay(500, undefined, { signal: stop }).catch(() => undefined)
+          await sleep(500, { signal: stop }).catch(() => undefined)
         }
       }
     } catch (error) {

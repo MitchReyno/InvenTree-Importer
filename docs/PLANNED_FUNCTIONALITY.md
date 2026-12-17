@@ -662,7 +662,7 @@ Sweep the backend, frontend, contracts, scripts and skills for unused legacy cod
 Several source folders hold 50 to 125 files directly, which makes one feature's files hard to find. This change groups them into subfolders by responsibility, starting with the frontend's processing components and the agents' shared-vm folder, then the intake server's agents, media and processing modules. Each move is a rename with import rewrites, and every test still runs with the same outcome.
 
 - Change: `group-source-folders`
-- Status: Done — the frontend move (#907), the shared-vm move (#914) and the intake module move (#927) merged on 2026-12-15, each with its before-and-after test comparison. The `agents/raw-output` and `media/decoder` groups were left in place; the change's final notes say why.
+- Status: Done — the frontend move (#907), the shared-vm move (#914) and the intake module move (#927) merged on 2026-12-15, each with its before-and-after test comparison. The `agents/raw-output` and `media/decoder` groups were left in place; the change's final notes say why. `agents/raw-output` and `agents/session/synthetic-lead` have since moved into those folders. `media/decoder` stays until smoke stops loading `decoder-runner.ts` from an older app image.
 - Size: M — three move PRs, each a mapping, an import rewrite and a before-and-after test comparison.
 - Prerequisites: None for the frontend move. The shared-vm move follows #903 of [BI-055](../openspec/changes/archive/2026-12-15-inject-the-clock/); the intake modules follow the archive of [BI-052](../openspec/changes/archive/2026-12-15-intake-services-and-repositories/).
 - OpenSpec: [group-source-folders](../openspec/changes/archive/2026-12-15-group-source-folders/)
@@ -682,7 +682,7 @@ The intake server, contracts, media decoder and test kit ran their tests on Node
 The testing guides say where a test goes, but nothing says which tests a change must ship, and the measured coverage decides nothing. Each source file with logic gets a unit test beside it, files that run SQL, serve routes or start processes also owe an integration or functional test, and a register lists each core flow with the tests that prove it. A checker holds the rules for the five TypeScript packages: today's gaps sit on a list that a file joins only when untested code is moved or renamed into it, and the lines a pull request writes must be run by unit-level tests. Plans name the core flows they touch, and `contracts`, `test-kit` and `media-decoder` move their tests beside the source. Writing the missing tests for existing files is BI-067.
 
 - Change: `test-coverage-obligations`
-- Status: Planned
+- Status: In progress
 - Size: L — a checker about the size of the placement check, about 67 test files moved, a flow register mapped to the existing tests, planning-guide changes, and a staged move to two required checks, in eight PRs after the plan.
 - Prerequisites: None to start. Its last delivery task needs task 4 of [add-test-coverage](../openspec/changes/add-test-coverage/), which is not done.
 - OpenSpec: [test-coverage-obligations](../openspec/changes/test-coverage-obligations/)

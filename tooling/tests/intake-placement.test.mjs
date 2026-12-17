@@ -5,8 +5,11 @@ import { tmpdir } from 'node:os'
 import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import test from 'node:test'
-import { checkPackages, scriptRunnerArguments } from '../test-placement/check.cjs'
+import { PACKAGES, checkPackages, scriptRunnerArguments } from '../test-placement/check.cjs'
 import nodeProjects from '../test-placement/node-projects.cjs'
+
+// The real intake server's kinds and tiers, on a fixture directory.
+const INTAKE = PACKAGES.find((pkg) => pkg.name === 'intake-server')
 
 const { vitestProjects } = nodeProjects
 
@@ -166,11 +169,9 @@ test('integration permits database transport and writes but refuses a child', (t
   refuses(run(t, integration, spawn), 'process')
 })
 test('intake refuses directives even on integration tests', (t) => {
-  passes(run(t, 'tests/unit/local/x.test.ts', spawn, { contracts: true, header: directive }))
+  passes(run(t, 'src/x.test.ts', spawn, { contracts: true, header: directive }))
   const result = run(t, integration, spawn, { header: directive })
-  const report = checkPackages([
-    { name: 'intake-server', directory: result.cwd, kinds: ['integration'], tiers: ['pg'] },
-  ])
+  const report = checkPackages([{ ...INTAKE, directory: result.cwd, subjectPlacement: false }])
   assert.ok(report.findings.some((f) => f.rule === 'intake-allow'))
   refuses(result, 'process')
 })
@@ -292,10 +293,9 @@ function checkTree(t, files, scripts = namedScripts) {
   })
   const result = checkPackages([
     {
-      name: 'intake-server',
+      ...INTAKE,
       directory,
-      kinds: ['unit', 'policy', 'functional', 'integration', 'system'],
-      tiers: ['local', 'pg', 'process', 'serial'],
+      subjectPlacement: false,
     },
   ])
   return { directory, findings: result.findings.map((f) => [f.rule, f.file]) }

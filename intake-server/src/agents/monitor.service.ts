@@ -1,4 +1,4 @@
-import { setTimeout as delay } from 'node:timers/promises'
+import { clock, sleep } from '#/time/clock.ts'
 import type { Pool } from 'pg'
 import { nativeAttemptState } from '#/processing/reads.service.ts'
 
@@ -12,10 +12,10 @@ export function monitorNativeAttempt(pool: Pool, attemptId: string, shutdown?: A
   if (shutdown?.aborted) {
     controller.abort()
   }
-  const timeout = setTimeout(abort, 5 * 60 * 1000)
+  const cancelTimeout = clock.after(5 * 60 * 1000, abort)
   const monitor = (async () => {
     while (!controller.signal.aborted) {
-      await delay(500, undefined, { signal: controller.signal }).catch(() => undefined)
+      await sleep(500, { signal: controller.signal }).catch(() => undefined)
       if (controller.signal.aborted) {
         break
       }
@@ -32,7 +32,7 @@ export function monitorNativeAttempt(pool: Pool, attemptId: string, shutdown?: A
   return {
     controller,
     async stop() {
-      clearTimeout(timeout)
+      cancelTimeout()
       shutdown?.removeEventListener('abort', abort)
       controller.abort()
       await monitor

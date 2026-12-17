@@ -1,5 +1,5 @@
-import { capturedClock, useClock, useSystemClock } from '#test/support/clocks.ts'
-import { test, describe, vi } from 'vitest'
+import { manualClock, useClock, useSystemClock } from '#test/support/clocks.ts'
+import { test, describe } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -135,31 +135,29 @@ describe('connection-health', () => {
       undefined,
       () => finished(),
     )
-    // Installed before `Date` is mocked, so the observation's age stays on real time.
-    useClock(t, capturedClock())
+    const manual = manualClock(1_700_000_000_000)
+    useClock(t, manual.clock)
     try {
-      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
       status.start()
-      vi.advanceTimersByTime(0)
+      manual.advance(0)
       await first
       reachable = true
-      vi.advanceTimersByTime(1000)
+      manual.advance(1000)
       assert.equal((await status.check()).target.state, 'reachable')
-      vi.advanceTimersByTime(3500)
+      manual.advance(3500)
       assert.equal((await status.check()).target.state, 'reachable')
       assert.equal(probes, 2)
-      vi.advanceTimersByTime(26_499)
+      manual.advance(26_499)
       await status()
       assert.equal(probes, 2)
       const next = new Promise<void>((resolve) => {
         finished = resolve
       })
-      vi.advanceTimersByTime(1)
+      manual.advance(1)
       await next
       assert.equal(probes, 3)
     } finally {
       status.stop()
-      vi.useRealTimers()
       await db.dispose()
     }
   })
