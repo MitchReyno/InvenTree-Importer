@@ -69,7 +69,11 @@ const socket = connect({
 })
 await once(socket, 'secureConnect')
 const closed = new AbortController()
-socket.once('close', () => closed.abort())
+// One promise for the whole run, so a close during a barrier is not waited for again at the end.
+const socketClosed = once(socket, 'close').then(
+  () => closed.abort(),
+  () => closed.abort(),
+)
 const frames = new Frames(socket)
 await frames.send({
   ready: protocol,
@@ -108,4 +112,4 @@ if ('inspectTerminal' in packet) {
   }
 }
 socket.end()
-await once(socket, 'close').catch(() => undefined)
+await socketClosed

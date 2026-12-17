@@ -369,6 +369,7 @@ describe('stale-slots', () => {
       if (!late.socket.closed) {
         await once(late.socket, 'close')
       }
+      // TODO(#996): a cutoff that slipped within the window would still pass.
       // In the worker's time: the 30 s bound closed the probe, not its own 45 s budget or teardown.
       // Measured from the kill, which comes before the bound starts, so load only adds time.
       const closedAfterMs = (performance.now() - killedAt) * LATE_PROOF_SPEED
@@ -523,6 +524,7 @@ describe('stale-slots', () => {
       const asked = await guestPeer(t, root, port)
       assertSameCommand(await asked.frames.read(), command)
       // The receipt never arrives. The probe's own budget has to end with the slot still held.
+      // TODO(#996): these reads can run before the recheck's release would commit.
       await until(
         async () => asked.socket.destroyed,
         (destroyed) => destroyed,

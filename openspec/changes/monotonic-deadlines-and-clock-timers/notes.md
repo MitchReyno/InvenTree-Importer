@@ -401,3 +401,12 @@ The merge of `origin/main` (`eca18c7a2`) was reviewed with the fixes. Codex foun
   - The driving-turn case waits for the witness release before counting probes, with both peers observed.
   - The busy-connection and VM-memory cases assert on the second turn's own result (`queued`) and its session row, which are written while the hold keeps the first turn running. They then release the hold and check that the second turn runs.
   - `an idle relay starts no guest` keeps its pre-existing 3 s wait. It is unchanged by PR-F.
+
+### 2026-12-17 — PR-F Review Round 3 (Codex `gpt-6.2-sol`, reviewed `fbeca230b`)
+
+Codex confirmed both round 2 fixes: the start-together case now observes the gate, and the witness case marks the right boundary.
+
+- **Important (filed, non-blocking under the weak-test bar) — the late-proof window accepts a slipped cutoff.** A cutoff moved to 35 s would still pass the 29–40 s window. The cutoff is 30 s today, so this names no present defect. Filed with the next item as [#996](https://github.com/MitchReyno/InvenTree-Importer/issues/996) (Testing, Low, S), with `TODO(#996)` at the site.
+- **Important (pre-existing, filed) — the no-receipt case reads the slot before the recheck's release could commit.** The check is unchanged from main, and the recheck does not treat a timed-out probe as confirmation. Filed in [#996](https://github.com/MitchReyno/InvenTree-Importer/issues/996), with `TODO(#996)` at the site.
+- **Minor (fixed) — the fake guest could wait for a `close` event it had already seen.** It now makes one close promise for the whole run and awaits that at shutdown.
+- **Loop decision:** this is the third round in a row to find assertions that do not mark their boundary. Under Mitch's bar for weak tests, such a finding blocks only when it names a defect the code has now, and neither does. Both are filed in one Testing issue with a checklist. One confirming round follows; then PR-F merges on green CI.
