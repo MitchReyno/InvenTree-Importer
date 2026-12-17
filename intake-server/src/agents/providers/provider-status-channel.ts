@@ -3,7 +3,7 @@
 // Any role on the database can see these messages, so they carry only display states, and a MAC
 // over each one keeps other roles from asking or answering.
 import { isVersionId } from '#/agents/shared-vm/lane-binding.ts'
-import { clock, sleep } from '#/time/clock.ts'
+import { armDeadline, clock, sleep } from '#/time/clock.ts'
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto'
 import type { Notification, Pool, PoolClient } from 'pg'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
@@ -244,41 +244,6 @@ export function displayStatuses(statuses: BridgeProviderStatuses): DisplayProvid
         return { claude, codex: statuses.codex, hostKeys: { claude: hasClaude, codex: hasCodex } }
       }
       return { claude, codex: statuses.codex }
-  }
-}
-
-/**
- * Fires `onExpire` once `clock.now() >= deadline`, rounding waits up with `Math.ceil` and
- * rearming if a timer fires early. Returns a cancel function.
- */
-export function armDeadline(deadline: number, onExpire: () => void, unref = false) {
-  let cancel: (() => void) | undefined
-  let cancelled = false
-
-  const schedule = () => {
-    if (cancelled) {
-      return
-    }
-    const remaining = deadline - clock.now()
-    if (remaining <= 0) {
-      onExpire()
-      return
-    }
-    cancel = clock.after(
-      Math.ceil(remaining),
-      () => {
-        cancel = undefined
-        schedule()
-      },
-      { unref },
-    )
-  }
-
-  schedule()
-  return () => {
-    cancelled = true
-    cancel?.()
-    cancel = undefined
   }
 }
 

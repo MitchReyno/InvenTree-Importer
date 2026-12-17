@@ -3,7 +3,7 @@
 // a notification, so each message is sealed with AES-256-GCM under a key of its own, derived from
 // the Processing channel secret. The cleartext header is the associated data, so a sealed body
 // cannot be moved to another scope, request, dispatch key or deadline.
-import { clock, sleep } from '#/time/clock.ts'
+import { armDeadline, clock, sleep } from '#/time/clock.ts'
 import { createCipheriv, createDecipheriv, createHmac, randomBytes, randomUUID } from 'node:crypto'
 import type { Notification, Pool, PoolClient } from 'pg'
 import { CREDENTIAL_COMMAND_BUDGET_MS } from '@invimport/contracts'
@@ -18,11 +18,7 @@ import {
   type CredentialCommand,
 } from '#/agents/shared-vm/credentials/credential-command.ts'
 import type { StatusProvider } from '#/agents/shared-vm/provider-status.ts'
-import {
-  armDeadline,
-  notifyBefore,
-  REPLY_MARGIN_MS,
-} from '#/agents/providers/provider-status-channel.ts'
+import { notifyBefore, REPLY_MARGIN_MS } from '#/agents/providers/provider-status-channel.ts'
 
 export const COMMAND_REQUEST_CHANNEL = 'bench_credential_command_request'
 export const COMMAND_REPLY_CHANNEL = 'bench_credential_command_reply'

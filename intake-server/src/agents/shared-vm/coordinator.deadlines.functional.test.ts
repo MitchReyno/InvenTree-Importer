@@ -109,7 +109,23 @@ describe('coordinator-deadlines', () => {
           version_id: versionId,
           source: 'api',
           cli_version: null,
-          raw: [],
+          // As `answerRequest` in `shared-vm/model-catalog.ts` sends it: `anthropicModelPages` keeps at least one page.
+          raw: [
+            {
+              data: [
+                {
+                  type: 'model',
+                  id: 'claude-opus-5-5',
+                  display_name: 'Claude Opus 5.5',
+                  created_at: '2026-10-01T00:00:00Z',
+                  max_tokens: 128_000,
+                },
+              ],
+              has_more: false,
+              first_id: 'claude-opus-5-5',
+              last_id: 'claude-opus-5-5',
+            },
+          ],
         },
       },
       CATALOG_FRAME_BYTES,

@@ -290,3 +290,38 @@ export function timeoutSignal(ms: number, options?: TimeoutSignalOptions): Timeo
     },
   }
 }
+
+/**
+ * Fires `onExpire` once `clock.now() >= deadline`, rounding waits up with `Math.ceil` and
+ * rearming if a timer fires early. Returns a cancel function.
+ */
+export function armDeadline(deadline: number, onExpire: () => void, unref: boolean): () => void {
+  let cancel: (() => void) | undefined
+  let cancelled = false
+
+  const schedule = () => {
+    if (cancelled) {
+      return
+    }
+    const remaining = deadline - clock.now()
+    if (remaining <= 0) {
+      onExpire()
+      return
+    }
+    cancel = clock.after(
+      Math.ceil(remaining),
+      () => {
+        cancel = undefined
+        schedule()
+      },
+      { unref },
+    )
+  }
+
+  schedule()
+  return () => {
+    cancelled = true
+    cancel?.()
+    cancel = undefined
+  }
+}

@@ -1236,10 +1236,14 @@ describe('agent-child-lifecycle', () => {
         if (afterDeadline) {
           clock.set(clock.now + 1000)
         }
-        const closing = child.close()
+        let closed = false
+        const closing = child.close().finally(() => (closed = true))
         await release(`${afterDeadline}-late`)
-        await until(() => log.includes('close'), 'the close')
-        vi.advanceTimersByTime(20)
+        // The descendant can close its pipes before it is reaped, so the reap may take several ticks.
+        await until(() => {
+          vi.advanceTimersByTime(20)
+          return closed
+        }, 'the reap')
         await closing
         assert.deepEqual(await readAll(child, 2), {
           frames: [{ ready: true }, { last: true }],

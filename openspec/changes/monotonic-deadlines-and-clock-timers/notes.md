@@ -507,3 +507,10 @@ Codex confirmed the round 3 fix: the fake guest makes its close promise before e
   - Wider check: every unit file that imports a converted module directly (17 files, 308 of 308), and 25 shared-VM, credential and child functional or integration files not run before. All pass, with one skip that was already there.
   - The processing and session integration files that reach these modules are left to CI's full tiers.
 - **Minor (fixed) — the deadline test's Codex status request had `dispatch_key: null`.** It now carries a fixed key, as `pollCodexSignIn` sends one with every poll. The file passed, 4 of 4.
+
+### 2026-12-17 — PR-E Review Round 3 (Codex `gpt-6.2-sol`, reviewed `8e66d4438`)
+
+- **Important (fixed) — the drain-close test could hang.** It advanced the fake timer once and then awaited `child.close()`. The descendant can close its inherited pipes before it is reaped, and the reap loop then sleeps another 20 ms tick that nothing advanced. The test now advances a tick at a time, under the existing 3 s watchdog, until `close()` settles. `child.lifecycle` passed three times, 37 of 37 each. The other `advanceTimersByTime` sites switch back to real timers before `close()`, so they do not share the hang.
+- **Minor (fixed) — the bridge and the channel each had their own `armDeadline`.** It now lives once in `time/clock.ts`, with `unref` a required argument. Every caller already passed it explicitly: true in the coordinator, false in both channels. `clock.test.ts` covers rounding up, rearming on an early fire, cancelling and an already-passed deadline. The guest bundle builds.
+- **Minor (fixed) — the catalogue fixture answered with `raw: []`.** The guest always sends at least one page. The fixture now sends one valid models page and cites `answerRequest`.
+- **Verification:** the clock, provider-status channel and credential channel unit files pass (54 of 54). So do `coordinator.deadlines`, `shared-vm-provider-status`, `shared-vm-credential-command`, `model-catalog`, `provider-status.service` and `credential-commands.service`.

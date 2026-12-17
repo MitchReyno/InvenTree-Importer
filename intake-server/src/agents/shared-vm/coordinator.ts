@@ -1,5 +1,5 @@
 import type { DefaultFact } from './credentials/credential-versions.ts'
-import { clock, sleep, timeoutSignal } from '#/time/clock.ts'
+import { armDeadline, clock, sleep, timeoutSignal } from '#/time/clock.ts'
 import { evidenceFormatHeader, TurnEvidenceReleases } from './evidence/evidence-release.ts'
 import { evidenceRequest } from './evidence/evidence-request.ts'
 import { vmAgentProfile, vmToolProfile } from '#/processing/sessions/session-policy.ts'
@@ -1948,40 +1948,5 @@ async function probeTerminal(
   } finally {
     deadline.removeEventListener('abort', stop)
     claimed?.destroy()
-  }
-}
-
-/**
- * Fires `onExpire` once `clock.now() >= deadline`, rounding waits up with `Math.ceil` and
- * rearming if a timer fires early. Returns a cancel function.
- */
-function armDeadline(deadline: number, onExpire: () => void, unref = true) {
-  let cancel: (() => void) | undefined
-  let cancelled = false
-
-  const schedule = () => {
-    if (cancelled) {
-      return
-    }
-    const remaining = deadline - clock.now()
-    if (remaining <= 0) {
-      onExpire()
-      return
-    }
-    cancel = clock.after(
-      Math.ceil(remaining),
-      () => {
-        cancel = undefined
-        schedule()
-      },
-      { unref },
-    )
-  }
-
-  schedule()
-  return () => {
-    cancelled = true
-    cancel?.()
-    cancel = undefined
   }
 }
