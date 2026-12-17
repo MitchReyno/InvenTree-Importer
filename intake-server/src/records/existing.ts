@@ -50,12 +50,12 @@ const optionalText = (value: unknown) =>
 
 /** Settles with the response, or null once the budget is spent; a late response is cancelled. */
 async function readWithin(read: Promise<Response>, budgetMs: number): Promise<Response | null> {
-  let timer: ReturnType<typeof setTimeout> | undefined
+  let cancelTimer: (() => void) | undefined
   const expired = new Promise<null>((resolve) => {
-    timer = setTimeout(() => resolve(null), budgetMs)
+    cancelTimer = clock.after(budgetMs, () => resolve(null))
   })
   const settled = await Promise.race([read, expired])
-  clearTimeout(timer)
+  cancelTimer?.()
   if (settled === null) {
     void read.then((late) => late.body?.cancel()).catch(() => undefined)
   }

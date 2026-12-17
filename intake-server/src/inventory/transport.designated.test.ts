@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { createServer, type Server } from 'node:http'
@@ -6,6 +7,8 @@ import {
   isDesignatedOrigin,
   type TargetProfile,
 } from '#/inventory/transport.ts'
+
+useSystemClock()
 
 describe('transport.designated', () => {
   const binding = { targetId: 'designated-target', contextId: 'designated-context' }

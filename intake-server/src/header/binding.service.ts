@@ -77,16 +77,16 @@ export function scopedConnectionStatus(
     return status.generation() === generation ? result : status.latest()
   }
 
-  let timer: NodeJS.Timeout | undefined
+  let cancelTimer: (() => void) | undefined
   let running = false
   let epoch = 0
   const refresh = fenced(status.refresh)
 
   function schedule(delayMs: number) {
-    clearTimeout(timer)
+    cancelTimer?.()
+    cancelTimer = undefined
     if (running) {
-      timer = setTimeout(() => void poll(epoch), delayMs)
-      timer.unref()
+      cancelTimer = clock.after(delayMs, () => void poll(epoch), { unref: true })
     }
   }
 
@@ -151,7 +151,8 @@ export function scopedConnectionStatus(
     stop() {
       running = false
       epoch += 1
-      clearTimeout(timer)
+      cancelTimer?.()
+      cancelTimer = undefined
       status.stop()
     },
   })

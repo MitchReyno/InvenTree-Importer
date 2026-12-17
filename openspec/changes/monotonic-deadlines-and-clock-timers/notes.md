@@ -216,3 +216,22 @@
   2. Important: cyclic `const load = load; load('node:timers')` caused stack overflow in `isRequireLoader`/`isCreateRequireFn`. Added `visited` cycle guards to all provenance helpers with self-cycle and mutual-cycle fixtures.
   3. Important: `import * as timers from 'node:timers'` used exclusively for `timers.setImmediate(...)` was rejected. Allowed `ImportNamespaceSpecifier` when every runtime value reference selects `setImmediate`, with passing and failing controls.
 - **Pre-review impact check:** Verified clock tooling tests, `timer-legacy-shrinks.cjs`, `lint:tooling`, `lint:markdown`, and `format:check`.
+
+## PR-B implementation notes
+
+### Departures and additional fixes found during implementation
+
+- **Additional test files requiring `useSystemClock()` or monotonic deadline migration:** Converting `db/database.ts`, `inventory/transport.ts`, `review/match-gate.service.ts`, and `processing/match/search.service.ts` exposed additional tests that lacked a clock or passed wall-clock `Date.now() + ...` deadlines:
+  - Installed `useSystemClock()` in `src/db/database.cancel-statement.test.ts` and `src/db/database.db-prewarm.test.ts`, and imported `time/install.ts` in the three synthetic transport fixtures in `tooling/tests/test-placement.test.mjs`.
+  - Updated direct `runValidations`, `validationSearch`, and `journalledReader` calls in `src/review/match-gate.service.identity-work.integration.test.ts` (1 call) and `tests/processing/match-validation.integration.test.ts` (8 calls) from `Date.now()` to `clock.now()`.
+- **Fixed `#926`:** Rewriting `src/live/projection-gate.service.test.ts` to use `manualClock()` removed the real elapsed-time upper-bound assertions and both `TODO(#926)` comments (`Fixes #926`).
+- **Exported `parameterRows` in `src/review/match-gate.service.ts`:** Exported for direct unit testing of fractional and sub-1-ms monotonic remaining budgets alongside `journalledReader`.
+
+### PR-B pre-review impact check & adversarial pass
+
+- **Impact check:** Grepped all callers of `exitAfterDrainDeadline`, `runValidations`, `journalledReader`, `remoteCandidates`, `validationSearch`, `observePartTransfers`, and `parameterRows` across `intake-server/` and verified every caller agrees on monotonic `clock.now()` deadlines and cancel-function return types.
+- **Adversarial pass:**
+  1. Verified `inventory/transport.ts` `cancelOnBodyEnd` handles null-body responses, normal completion, stalled streaming bodies (default and `refuseEcho: true`), `TokenEchoError` propagation, and caller `body.cancel()`; verified premature cancellation in `request()` fails the loopback body-stall test (`TRANSPORT_MUTATION_EXIT=1`).
+  2. Verified `journalledReader.list` caps `timeoutMs ?? LIST_MAX_TIMEOUT_MS` at `remainingMs` (preventing `> 5000 ms` `matchListPath` refusal when `timeoutMs` is omitted) and writes an unavailable budget receipt with zero transport calls when the clock advances during intent commit leaving `< 1 ms`.
+  3. Verified `observePartTransfers` floors remaining monotonic budget before `inventoryBody` and cancels `response.body` when `< 1 ms` remains.
+  4. Verified `db/database.ts` `restoreIdleExpiry` keeps a native `Timeout` handle under `realTimeTimers` (`timers: 1`) that `pg-pool` clears via `clearTimeout` on checkout, and verified reintroducing a direct `setTimeout` in a delisted file (`src/drain-deadline.ts`) fails `clock/no-direct-timers`.

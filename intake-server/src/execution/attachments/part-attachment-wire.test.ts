@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
@@ -7,6 +8,8 @@ import {
   samePartAttachmentBytes,
 } from '#/execution/attachments/part-attachment-wire.ts'
 import { qualifiedAttachmentPath } from '#/inventory/transport.ts'
+
+useSystemClock()
 
 describe('part-attachment-wire', () => {
   const bytes = Buffer.from('literal approved documentary bytes Ω')

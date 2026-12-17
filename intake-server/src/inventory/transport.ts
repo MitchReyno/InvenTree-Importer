@@ -11,6 +11,7 @@ import {
   type GatedCapability,
 } from '#/execution/effects/effects-capability.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
+import { timeoutSignal } from '#/time/clock.ts'
 
 export class InventoryTransportError extends IntakeError {
   readonly code = 'target_redirect_refused'
@@ -497,6 +498,43 @@ export function withoutEcho(response: Response, token: string): Response {
   })
 }
 
+/** Ties a transport timeout cancellation to full body completion, error, or cancellation. */
+function cancelOnBodyEnd(response: Response, cancel: () => void): Response {
+  if (!response.body) {
+    cancel()
+    return response
+  }
+  const reader = response.body.getReader()
+  const stream = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        const { done, value } = await reader.read()
+        if (done) {
+          cancel()
+          controller.close()
+          return
+        }
+        controller.enqueue(value)
+      } catch (error) {
+        cancel()
+        controller.error(error)
+      }
+    },
+    async cancel(reason) {
+      try {
+        await reader.cancel(reason)
+      } finally {
+        cancel()
+      }
+    },
+  })
+  return new Response(stream, {
+    status: response.status,
+    statusText: response.statusText,
+    headers: response.headers,
+  })
+}
+
 /**
  * Transport defense in depth, NOT approval or request-journal authority. Only T03 apply may receive this closure.
  * Options apply only to the app's reads; the approval runner's transport keeps the defaults.
@@ -527,24 +565,39 @@ export function inventoryTransport(
     signal?: AbortSignal,
   ): Promise<Response> {
     const token = currentCredential()
-    const response = await send(new URL(path, destination), {
-      method,
-      body,
-      redirect: 'manual',
-      signal: signal
-        ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)])
-        : AbortSignal.timeout(timeoutMs),
-      headers: {
-        authorization: `Token ${token}`,
-        'content-type': 'application/json',
-        ...headers,
-      },
-    })
+    const timeout = timeoutSignal(timeoutMs, signal ? { signal } : undefined)
+    let response: Response
+    try {
+      response = await send(new URL(path, destination), {
+        method,
+        body,
+        redirect: 'manual',
+        signal: timeout.signal,
+        headers: {
+          authorization: `Token ${token}`,
+          'content-type': 'application/json',
+          ...headers,
+        },
+      })
+    } catch (error) {
+      timeout.cancel()
+      throw error
+    }
     if (response.status >= 300 && response.status < 400) {
-      await response.body?.cancel().catch(() => undefined)
+      try {
+        await response.body?.cancel().catch(() => undefined)
+      } finally {
+        timeout.cancel()
+      }
       throw new InventoryTransportError()
     }
-    return options.refuseEcho ? withoutEcho(response, token) : response
+    try {
+      const guarded = options.refuseEcho ? withoutEcho(response, token) : response
+      return cancelOnBodyEnd(guarded, timeout.cancel)
+    } catch (error) {
+      timeout.cancel()
+      throw error
+    }
   }
 
   function ownedTargetWritable() {

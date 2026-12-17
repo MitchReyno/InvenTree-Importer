@@ -1,9 +1,12 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { afterAll, beforeAll, test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { isolatedDatabase } from '#test/support/database.ts'
 import { inventoryFake } from '#test/fixtures/inventory-fake.ts'
 import { inventoryTransport } from '#/inventory/transport.ts'
 import { matchReader, type MatchReader } from '#/inventory/match-reads.ts'
+
+useSystemClock()
 
 describe('inventory-match-fake', () => {
   const BINDING = { targetId: 'target-match-pg', contextId: 'context-match-pg' }

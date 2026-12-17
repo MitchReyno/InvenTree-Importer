@@ -1,7 +1,10 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { afterAll, beforeAll, test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import { inventoryTransport, type TargetProfile } from '#/inventory/transport.ts'
+
+useSystemClock()
 
 describe('transport', () => {
   describe('protected loopback spellings deny before transport across ports; nearby non-loopbacks remain distinct', () => {
@@ -482,6 +485,55 @@ describe('transport', () => {
         'GET /api/parameter/5501/',
       ])
     } finally {
+      await new Promise<void>((resolve) => endpoint.close(() => resolve()))
+    }
+  })
+
+  test('response timeout stays live through a stalled streaming body on both default and refuseEcho paths', async () => {
+    const openResponses = new Set<import('node:http').ServerResponse>()
+    const endpoint = createServer((req, res) => {
+      res.writeHead(200, { 'content-type': 'application/json' })
+      if (req.url?.includes('search=fast')) {
+        res.end('{"count":0,"results":[]}')
+        return
+      }
+      openResponses.add(res)
+      res.on('close', () => openResponses.delete(res))
+      res.write('{"count":1,"results":[')
+    })
+    await new Promise<void>((resolve) => endpoint.listen(0, '127.0.0.1', resolve))
+    const address = endpoint.address()
+    assert(address && typeof address !== 'string')
+    const binding = { targetId: 'stall-target', contextId: 'stall-context' }
+    const profile: TargetProfile = {
+      ...binding,
+      kind: 'protected-read-only',
+      origin: `http://127.0.0.1:${address.port}`,
+      protectedOrigins: [`http://127.0.0.1:${address.port}`],
+      credential: 'stall-token-secret',
+    }
+    try {
+      for (const refuseEcho of [false, true]) {
+        const transport = inventoryTransport(profile, undefined, { refuseEcho })
+        const fast = await transport.list(
+          binding,
+          { kind: 'list_locations', limit: 1, offset: 0, search: 'fast' },
+          500,
+        )
+        assert.equal(await fast.text(), '{"count":0,"results":[]}')
+
+        const stalled = await transport.list(
+          binding,
+          { kind: 'list_locations', limit: 1, offset: 0, search: 'stall' },
+          80,
+        )
+        assert.equal(stalled.status, 200)
+        await assert.rejects(stalled.text())
+      }
+    } finally {
+      for (const res of openResponses) {
+        res.destroy()
+      }
       await new Promise<void>((resolve) => endpoint.close(() => resolve()))
     }
   })
