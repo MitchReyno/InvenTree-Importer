@@ -542,6 +542,8 @@ None yet.
 
 - **2026-12-18T02:36+11:00, PR-F confirmation pass (GPT-6.2 Sol, `323aaa952`, the round 2 fix diff only).** Confirmed, no findings.
 
+- **2026-12-18T02:53+11:00, task 7.3, the failing case on CI.** With the pull request ready, run 50090917031 on the scratch commit `10400a5e7` (an untested function added to `test-kit/src/cleanup.ts`): the Coverage job failed with `written-lines  (pull request)  unit tests run 0 of the 6 lines this change writes (0.0%); under 10 lines, at most 2 may be left. Not run: test-kit/src/cleanup.ts 161-164, 166, 169` and exit code 1. Every test job passed, and `Lint / TypeScript` failed on the unused export, as a scratch function would.
+
 ## Open items
 
 - The drafted core-flow list in the design is for the owner to edit before task 5.
