@@ -81,7 +81,7 @@ function markedStale(
   }
   const state = listed.builtin ? 'reading' : 'stale_sign_in'
 
-  // The save asked for the read with the mark, as `refreshModelCatalog` does on the server.
+  // The save put another version in use: its list is being read, and the earlier one shows marked.
   return { ...catalog, [provider]: { ...listed, state, read_underway: true } }
 }
 

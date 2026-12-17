@@ -853,7 +853,11 @@ describe('model-catalog', () => {
         JSON.stringify([sonnet]),
       ],
     )
-    await refreshModelCatalog(fixture.api.pool, fixture.config, { provider: 'claude' })
+    const receipt = await refreshModelCatalog(fixture.api.pool, fixture.config, {
+      provider: 'claude',
+    })
+    // The read asked for is the saved method's, not a default one.
+    assert.strictEqual(receipt.authentication, 'api_key')
     await round(catalog)
     const answer = await readModelCatalog(fixture.api.pool, fixture.config)
     assert.deepEqual(answer.claude.models, [...BUILT_IN_MODEL_CATALOG.claude])

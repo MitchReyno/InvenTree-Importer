@@ -3230,7 +3230,18 @@ Pre-review impact check:
 - **Order and state:** nothing moved, and nothing new is stored. The answer for `{provider}` is computed as before.
 - **A tab from before this change:** none sends the fields since PR-D2b2, so the write level stays.
 
-Adversarial pass: sent the old shapes at the route (400, with `{provider}` as the control); checked the grants case still shows the runner role cannot call the function and the API role can only call it; checked `?models=refused` on the fixture page now opens as `current`, which shows the same lists; read both branches of `refreshModelCatalog` for a changed receipt (none: `stale_sign_in` is computed from the same rows); ran the sequence test at `TEST_PROFILE=deep`. Found nothing to fix.
+Adversarial pass: sent the old shapes at the route (400, with `{provider}` as the control); checked the grants case still shows the runner role cannot call the function and the API role can only call it; checked `?models=refused` on the fixture page now opens as `current`, which shows the same lists; read both branches of `refreshModelCatalog` for a changed receipt (none: `stale_sign_in` is computed from the same rows); ran the sequence test's 24 fixed seeds (it is not registered with the run profiles, so `TEST_PROFILE=deep` changes nothing for it). Found nothing to fix.
+
+## 2026-12-18 — PR-D2c3: review round 1 (GPT-6.2 Sol, cc5bcee68)
+
+No blocking finding; six not blocking. The loop stops here. The fixes are tests, comments and wording, and were not reviewed again.
+
+1. Fixed: my pass said the sequence test ran at `TEST_PROFILE=deep`. That test is not registered with the run profiles, so it ran its fixed 24 seeds. It has since also run seeds 25 to 144 (`VM_CATALOG_SEQUENCE_FIRST=25 VM_CATALOG_SEQUENCE_SEEDS=120`).
+2. Fixed: "a marked list has the worker observe the changed default" could pass with no discovery. It now asserts the new version's list is asked for only after the guest stops being busy. Not proved by a mutation run.
+3. Fixed: the API-key refresh test asserts the receipt names `api_key`, so a handler that always chose the subscription fails it.
+4. Out of scope, added to #1027: the fixture's fake refresh takes the method from the list it holds, not the saved one.
+5. Fixed: `useModelCatalog.ts`'s comment, the architecture's sentence about dialogs naming a method, and `design.md`'s line about task 9 removing the scope row's write.
+6. Out of scope and from before this change, added to #726: the VM catalogue tests dispose of the fixture before closing the worker.
 
 ## Open items
 

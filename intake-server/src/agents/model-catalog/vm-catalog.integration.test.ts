@@ -259,6 +259,7 @@ describe('vm-catalog', () => {
     const b = 'b'.repeat(32)
     let unreadable = false
     let busy = false
+    const readsAsked: (string | undefined)[] = []
     const worker = modelCatalogWorker({
       versioned: true,
       pool,
@@ -276,6 +277,7 @@ describe('vm-catalog', () => {
           return b
         },
         async read(_signal, version) {
+          readsAsked.push(version)
           if (unreadable) {
             throw new CatalogReadError('unavailable')
           }
@@ -302,9 +304,12 @@ describe('vm-catalog', () => {
     await worker.pass()
     await worker.idle()
     assert.strictEqual((await read()).state, 'stale_sign_in')
+    assert.ok(!readsAsked.includes(b))
     busy = false
     await worker.pass()
     await worker.idle()
+    // The changed default was observed and its list asked for; the earlier list still shows.
+    assert.ok(readsAsked.includes(b))
     assert.strictEqual((await read()).state, 'stale_sign_in')
   })
 
