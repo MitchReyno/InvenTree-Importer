@@ -2266,4 +2266,3 @@ Impact check, before round 4: plan text only. Read the rule against decision 8's
 2. (Minor) The uncommitted-save scenario's last clause now carries the `ready` exception.
 
 This is the fourth round whose only blocking finding is the plan text for tasks 16 to 18, which this PR does not build. Each of those tasks has its own delivery PR and review, where its plan text is read against its code. The bar for this PR from round 5 on: a plan statement blocks only if it contradicts task 15's code or would break the spec sync; other disagreements in the text for tasks 16 to 18 are fixed in the PR that builds the task.
-
