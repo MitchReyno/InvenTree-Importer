@@ -550,3 +550,8 @@ Each open item about merged behaviour has an open known issue: #993, #996, #998,
 - **Minor (fixed) — "CI runs it on every change" was too broad.** A Markdown-only change skips the TypeScript lint job. `intake-server/CODE_GUIDELINES.md` and the script's header now say that job runs it, comment-only source changes included.
 - **Minor (fixed) — Task 8.2's command was not in the PR body.** The body now gives the command and its 14 lines.
 - **Impact check:** search `git grep -n "timer-legacy\|clock-timer-legacy\|every change"` over non-archived files. The remaining matches are proposal, design and task text describing PR-A, and this file's history. Each describes an earlier PR, so no further fix applies.
+
+### 2026-12-17 — PR-G Review Round 2 (Codex `gpt-6.2-sol`, reviewed `be3d5c2f0`)
+
+- **Blocking (fixed) — `design.md` D2 still named the deleted test for the socket inventory.** This is the same kind of finding as round 1. The rule they share: a sentence that describes how a check works now names the surviving file, while history of an earlier PR keeps the old name, qualified as before PR-G. Every mention of `timer-legacy`, `clock-timer-legacy` and `legacyTimers` in `design.md` was checked against it. Lines 63 and 120 described the current state and now name `timer-audits.cjs` and `clock-timer-audits.test.cjs`. Lines 66–84 describe PR-A's steps and PR-G's removal, and lines 132–133 are already qualified "before PR-G". `proposal.md` and Tasks 2 and 8's history describe PR-A.
+- **Minor (fixed) — the guidelines did not say which checks a comment-only change gets.** `intake-server/CODE_GUIDELINES.md` now says the tests run under `pnpm test:tooling`, and in its own sentence that the TypeScript lint job runs `timer-audits.cjs` directly.
