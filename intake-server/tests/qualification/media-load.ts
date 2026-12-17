@@ -25,7 +25,6 @@ import { scopedConnectionStatus } from '#/header/binding.service.ts'
 import { createDecoderDispatcher } from '#/media/decoder-dispatcher.ts'
 import { launchDecoder } from '#/media/docker-decoder.ts'
 import { drainMedia } from '#/media/drain.ts'
-import { discardLog } from '#/events/log.ts'
 import {
   enqueueFigureRenders,
   renderFigureStep,
@@ -83,7 +82,7 @@ async function run() {
     credentialRef: 'synthetic',
     apiKey: 'synthetic',
   }
-  const app = createServer(config, { mediaEnabled: true }, discardLog())
+  const app = createServer(config, { mediaEnabled: true })
   const store = await BlobStore.initialize(
     join(root, 'blobs'),
     await readMediaStoreIdentity(db.pool),
@@ -199,12 +198,7 @@ async function run() {
       .png()
       .toBuffer()
     const seed = await upload(maintenance.id, 1, data)
-    assert.equal(
-      await processMediaCommand(media.pool, store, binding, image!, {
-        log: discardLog(),
-      }),
-      true,
-    )
+    assert.equal(await processMediaCommand(media.pool, store, binding, image!, {}), true)
     await transaction(db.pool, async (client) => {
       await client.query(
         'ALTER TABLE media_preview_rendition DISABLE TRIGGER media_preview_rendition_immutable',
@@ -340,7 +334,7 @@ async function run() {
     worker = (
       profile === 'original'
         ? legacy()
-        : drainMedia(media.pool, store, binding, image!, slots, stop.signal, discardLog())
+        : drainMedia(media.pool, store, binding, image!, slots, stop.signal)
     ).catch((e) => {
       workerFailure ??= e
       stop.abort()

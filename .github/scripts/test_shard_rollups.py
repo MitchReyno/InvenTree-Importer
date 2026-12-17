@@ -48,7 +48,22 @@ class ShardRollupTests(unittest.TestCase):
         self.assertIn("python3 .github/scripts/shard_report.py", workflow)
         self.assertIn("actions/upload-artifact@v6", workflow)
         self.assertEqual(workflow.count("actions/download-artifact@v7"), 2)
-        self.assertIn("INTAKE_TEST_JUNIT", workflow)
+        # Each shard report is named for both runners, at one path.
+        for built_in, vitest in (
+            ("INTAKE_TEST_JUNIT", "TEST_VITEST_JUNIT"),
+            ("INTAKE_TEST_INVENTORY", "TEST_INVENTORY"),
+        ):
+            paths = re.findall(rf"^ +(?:{built_in}|{vitest}): (.+)$", workflow, re.M)
+            self.assertEqual(len(paths), 2, built_in)
+            self.assertEqual(len(set(paths)), 1, built_in)
+        self.assertIn(
+            'node tooling/test-placement/node-collection.cjs --list "$REPORT_DIR/collection.json"',
+            workflow,
+        )
+        # The shard says whether its checkout could write the list, for a baseline's rollup.
+        self.assertIn('"collection": os.environ["COLLECTION_LIST"],', workflow)
+        for value in ("uploaded", "unsupported"):
+            self.assertIn(f"export COLLECTION_LIST={value}\n", workflow)
         self.assertIn(
             "name: intake-shard-${{ matrix.tier.group }}-${{ strategy.job-index }}",
             workflow,
@@ -67,7 +82,10 @@ class ShardRollupTests(unittest.TestCase):
                 strict=True,
             )
         )
-        for shard_job, group in (("integration", "pg"), ("functional", "process")):
+        for shard_job, group, kinds in (
+            ("integration", "pg", "integration"),
+            ("functional", "process", "functional serial"),
+        ):
             with self.subTest(shard_job=shard_job):
                 shards, rollup = jobs[shard_job], jobs[shard_job + "-report"]
                 self.assertIn("    if: ${{ inputs.intake && !inputs.draft }}\n", shards)
@@ -90,6 +108,8 @@ class ShardRollupTests(unittest.TestCase):
                     f"          SHARD_RESULT: ${{{{ needs.{shard_job}.result }}}}\n"
                     f"          REPORT_TITLE: Intake {shard_job}\n"
                     f"          EXPECTED_SHARDS: {rows}\n"
+                    f"          TIER_KINDS: {kinds}\n"
+                    "          BASELINE: ${{ inputs.baseline }}\n"
                     "        run: python3 .github/scripts/shard_report.py",
                 )
                 # Nothing before the verdict can stop it from running.
@@ -127,6 +147,42 @@ class ShardRollupTests(unittest.TestCase):
 
     def test_shard_scripts_can_write_a_junit_report(self) -> None:
         scripts = json.loads(PACKAGE.read_text(encoding="utf-8"))["scripts"]
+        # The files kept on the built-in runner report beside the serial job's own files,
+        # and the shard step joins the two.
+        mounted = scripts["test:process:mounted"]
+        self.assertIn("--test-reporter-destination=$INTAKE_TEST_JUNIT.mounted", mounted)
+        self.assertIn(
+            "--test-reporter-destination=$INTAKE_TEST_INVENTORY.mounted", mounted
+        )
+        self.assertTrue(
+            scripts["test:process:serial"].endswith("&& pnpm run test:process:mounted")
+        )
+        workflow = INTAKE_TESTS_WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn(
+            'node tooling/test-placement/merge-reports.cjs "$REPORT_DIR/inventory.jsonl" '
+            '"$REPORT_DIR/junit.xml"',
+            workflow,
+        )
+        self.assertLess(
+            workflow.index("merge-reports.cjs"),
+            workflow.index("name: Upload the shard report"),
+        )
+        # The functional speed report reads both: Vitest's report for its files, and JUnit
+        # for the files on the built-in runner.
+        speed = workflow[workflow.index("REPORT_TITLE: Intake functional") :]
+        speed = speed[: speed.index("Intake functional speed")]
+        self.assertIn('args+=(--vitest "intake-server=${shard}vitest.json")', speed)
+        # Not an `else`: the serial shard has both.
+        self.assertIn(
+            '            fi\n            if [ -f "${shard}junit.xml" ]; then\n'
+            '              args+=(--junit "intake-server=${shard}junit.xml")',
+            speed,
+        )
+        # A Vitest script takes its reporters from the shared list, which reads this name.
+        reporting = (
+            ROOT / "tooling" / "test-placement" / "node-projects.cjs"
+        ).read_text(encoding="utf-8")
+        self.assertIn("env.TEST_VITEST_JUNIT", reporting)
         for script in (
             "test",
             "test:unit",
@@ -136,8 +192,8 @@ class ShardRollupTests(unittest.TestCase):
             "test:process:serial",
         ):
             with self.subTest(script=script):
-                self.assertIn("INTAKE_TEST_JUNIT", scripts[script])
-                self.assertIn("--test-reporter=junit", scripts[script])
+                self.assertIn("vitest run --project ", scripts[script])
+                self.assertNotIn("--test-reporter", scripts[script])
 
     def test_intake_tests_are_their_own_actions_group(self) -> None:
         # The Actions list collapses only a workflow ci.yml calls. A call inside

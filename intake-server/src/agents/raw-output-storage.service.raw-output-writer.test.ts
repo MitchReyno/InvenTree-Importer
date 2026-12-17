@@ -1,10 +1,9 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import type { PoolClient } from 'pg'
 import type { RawOutputCaptureDto } from '@invimport/contracts'
 import { startRawOutputWriter, type PendingRawOutput } from '#/agents/raw-output-storage.service.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

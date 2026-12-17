@@ -1,8 +1,7 @@
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import { inventoryTransport } from '#/inventory/transport.ts'
-import { describe } from 'node:test'
 
 describe('transport.single-send', () => {
   test('one authorized call makes exactly one POST even on HTTP 421 (fetch otherwise implicitly replays POST)', async () => {

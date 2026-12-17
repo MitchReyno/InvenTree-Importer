@@ -1,3 +1,4 @@
+import { testCleanup, type TestHooks } from '@invimport/test-kit'
 import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.service.ts'
 import { requestDriftedSearches } from '#/processing/match/match.service.ts'
 import { driftMemory } from '#/processing/match/drift-memory.ts'
@@ -23,7 +24,6 @@ import { transaction } from '#/db/database.ts'
 import { settlePendingSearches } from '#/processing/match/settle.service.ts'
 import { matchSearch } from '#/processing/match/search.service.ts'
 import type { MatchReader } from '#/inventory/match-reads.ts'
-import { discardLog } from '#/events/log.ts'
 
 export type Fixture = Awaited<ReturnType<typeof processingFixture>>
 
@@ -44,7 +44,7 @@ export async function settleMatch(fixture: Fixture, reader?: MatchReader) {
     )
     if (!settled.length && !scan.pageFilled) {
       // Lots Match queued wait unclaimed; the session worker's claim groups them.
-      await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(discardLog()))
+      await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns())
       return outcomes
     }
     outcomes.push(...settled)
@@ -76,7 +76,7 @@ export async function settleClear(fixture: Fixture) {
       }),
     )
     if (!settled.length && !scan.pageFilled) {
-      await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(discardLog()))
+      await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns())
       return
     }
   }
@@ -128,7 +128,7 @@ export interface Successor {
  * its image.
  */
 export async function formedBatch(
-  t: { after: (fn: () => Promise<void>) => void },
+  t: TestHooks,
   {
     stageInputs = false,
     images = false,
@@ -186,11 +186,10 @@ export async function formedBatch(
     config: fixture.config,
     store,
     statusIntervalMs: 0,
-    log: discardLog(),
     clock: systemClock,
   }
   const server = await startSessionToolServer(serverOptions)
-  t.after(async () => {
+  testCleanup(t).after(async () => {
     await server.close()
     await fixture.dispose()
     await rm(stateRoot, { recursive: true, force: true })
@@ -220,7 +219,6 @@ export async function formedBatch(
   await photoWithNote(fixture, batchId, 'Tray', note, store)
   await beforeExamine?.(fixture, batchId)
   await triggerExamine(fixture.writer.pool, fixture.config, {
-    log: discardLog(),
     quietMs: 0,
   })
   const lead = await fixture.db.pool.query<{ id: string; current_attempt_id: string }>(
@@ -250,7 +248,7 @@ export async function formedBatch(
   const lot = async (label: string) => (await read()).lots.find((item) => item.label === label)!
   const successors = async (lotId: string) => {
     // Lots queued since wait unclaimed until the session worker's claim groups them.
-    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(discardLog()))
+    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns())
     return (
       await fixture.db.pool.query<Successor>(
         `SELECT j.id AS job_id,j.stage,j.state AS job_state,a.id AS attempt_id,a.state AS attempt_state,

@@ -22,11 +22,13 @@ export const CI_COUNTS = {
   'intake/continuation-groups': 4,
   'intake/raw-output-storage': 1,
   'intake/match-sweep-schedule': 400,
+  'test-kit/cleanup-scope': 300,
   'frontend/write-gate': 120,
   'frontend/personal-claude-credential': 6,
   'frontend/chatgpt-sign-in': 11,
   'frontend/media-upload': 160,
   'frontend/retained-command': 8,
+  'frontend/agents-page': 300,
 } as const satisfies Record<string, number>
 
 export type Harness = keyof typeof CI_COUNTS

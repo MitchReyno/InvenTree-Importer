@@ -143,12 +143,33 @@ export function useModelCatalog(
     return marked
   }
 
+  /**
+   * A settings save changed these providers' sign-ins. The server marks their lists with the
+   * save; a read sent before it is dropped and the lists are marked here until the next one lands.
+   */
+  async function signInsSaved(providers: readonly AgentProviderId[]) {
+    await queryClient.cancelQueries({ queryKey })
+    queryClient.setQueryData<CatalogRead>(queryKey, (read) => {
+      if (!read) {
+        return read
+      }
+      const catalog = providers.reduce(
+        (marked, provider) => markedStale(marked, provider, marked[provider].authentication),
+        read.catalog,
+      )
+
+      return { catalog, settlingSince: read.settlingSince ?? Date.now() }
+    })
+    void queryClient.invalidateQueries({ queryKey })
+  }
+
   return {
     /** Each provider's list; one answered for another sign-in method than `authentication` waits. */
     viewsFor: (authentication?: CatalogAuthentication) =>
       catalogViews(query.data?.catalog, current, authentication),
     refresh,
     signInChanged,
+    signInsSaved,
   }
 }
 

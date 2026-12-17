@@ -114,7 +114,7 @@ const ProviderChanges = object({
 export const AgentSettings = object({ revision: CursorSequence, ...agentSettingsFields })
 /** The whole settings object, saved under one revision. */
 export const AgentSettingsUpdate = object({
-  page_save: Type.Optional(Type.Literal(1)),
+  page_save: Type.Literal(1),
   credentials: Type.Optional(
     object({
       claude: Type.Optional(ProviderChanges),

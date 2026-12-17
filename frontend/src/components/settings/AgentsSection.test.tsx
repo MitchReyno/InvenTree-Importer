@@ -201,6 +201,19 @@ function expectCard(provider: 'Claude' | 'Codex', status: string) {
   expect(screen.getByRole('group', { name: provider })).toHaveAccessibleDescription(status)
 }
 
+/** Opens a card's sign-in help, leaving any other open one closed, and answers its panel. */
+function signInHelp(provider: 'Claude' | 'Codex') {
+  const label = `About ${provider}’s sign-in`
+  fireEvent.click(screen.getByRole('button', { name: label }))
+  return within(screen.getByRole('dialog', { name: label }))
+}
+
+const unreachable: ProviderStatusDto['codex'] = {
+  state: 'unknown',
+  reason: 'vm_unreachable',
+  last_sign_in_failure: null,
+}
+
 /** The intake API's credential routes, as the sign-in dialogs' client reaches them. */
 let send: Mock<typeof fetch>
 /** Any request sent around the client; nothing on this page sends one. */
@@ -288,7 +301,7 @@ describe('provider cards read their sign-in status from the agent VM', () => {
     expectCard('Codex', 'Checking…')
   })
 
-  test('Codex says quietly when the VM last checked it', async () => {
+  test('the sign-in help says when the VM last checked Codex, and the card stays quiet', async () => {
     const api = client()
     const twoMinutesAgo = new Date(Date.now() - 2 * 60_000).toISOString()
     api.providerStatus.mockResolvedValue(
@@ -297,12 +310,11 @@ describe('provider cards read their sign-in status from the agent VM', () => {
     await renderAgents(api)
     await waitFor(() => expectCard('Codex', 'Signed in'))
     const card = within(screen.getByRole('group', { name: 'Codex' }))
-    expect(card.getByText(/^Checked/)).toHaveTextContent('Checked 2 minutes ago')
+    expect(card.queryByText(/^Checked/)).not.toBeInTheDocument()
     expect(card.queryByText('Checking…')).not.toBeInTheDocument()
-    // Claude is read on every request, so its card says nothing of when.
-    expect(
-      within(screen.getByRole('group', { name: 'Claude' })).queryByText(/^Checked/),
-    ).not.toBeInTheDocument()
+    expect(signInHelp('Codex').getByText(/^Checked/)).toHaveTextContent('Checked 2 minutes ago')
+    // Claude is read on every request, so its help says nothing of when.
+    expect(signInHelp('Claude').queryByText(/^Checked/)).not.toBeInTheDocument()
   })
 
   test('a check time ahead of the browser’s clock reads as just now, never in the future', async () => {
@@ -313,8 +325,7 @@ describe('provider cards read their sign-in status from the agent VM', () => {
     )
     await renderAgents(api)
     await waitFor(() => expectCard('Codex', 'Signed in'))
-    const card = within(screen.getByRole('group', { name: 'Codex' }))
-    expect(card.getByText(/^Checked/)).toHaveTextContent('Checked just now')
+    expect(signInHelp('Codex').getByText(/^Checked/)).toHaveTextContent('Checked just now')
   })
 
   test('a first check the VM is still making is read again until it lands', async () => {
@@ -335,47 +346,42 @@ describe('provider cards read their sign-in status from the agent VM', () => {
     await act(() => vi.advanceTimersByTimeAsync(POLL_MS * 5))
     expect(refreshes(api)).toEqual([false, false])
   })
-  test('Check again asks the VM for a fresh check, keeps the pill and reads until it lands', async () => {
+  test('Check again shows only where the status couldn’t be read, asks for a fresh check and reads until it lands', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     const api = client()
+    api.providerStatus.mockResolvedValue(providerStatus({ codex: unreachable }))
+    await renderAgents(api)
+    await waitFor(() => expectCard('Codex', 'Can’t reach the agent VM'))
+    const card = within(screen.getByRole('group', { name: 'Codex' }))
+    // Claude's status was read, so its card offers no check.
+    expect(
+      within(screen.getByRole('group', { name: 'Claude' })).queryByRole('button', {
+        name: 'Check again',
+      }),
+    ).not.toBeInTheDocument()
+
+    // The VM answers at once with the last check, and says a newer one is running.
     const earlier = new Date(Date.now() - 5 * 60_000).toISOString()
     api.providerStatus.mockResolvedValue(
-      providerStatus({ codex: codex('signed_in', { checkedAt: earlier }) }),
+      providerStatus({ codex: codex('signed_in', { checkedAt: earlier, refreshing: true }) }),
     )
-    await renderAgents(api)
-    await waitFor(() => expectCard('Codex', 'Signed in'))
-    const card = within(screen.getByRole('group', { name: 'Codex' }))
-    expect(card.getByText(/^Checked/)).toHaveTextContent('Checked 5 minutes ago')
-
-    // While Check again's read runs, Codex keeps its pill and says it is checking; Claude is read
-    // on every request, so only Codex has a check that runs.
-    const fresh = deferred<ProviderStatusDto>()
-    api.providerStatus.mockImplementationOnce(() => fresh.promise)
     fireEvent.click(card.getByRole('button', { name: 'Check again' }))
-    await waitFor(() => expect(card.getByText(/Checking…/)).toBeVisible())
+    await waitFor(() => expect(card.getByText('Checking…')).toBeVisible())
+    expect(card.getByRole('status')).toHaveTextContent('Checking Codex sign-in…')
     expectCard('Codex', 'Signed in')
     expect(
       within(screen.getByRole('group', { name: 'Claude' })).queryByText(/Checking…/),
     ).not.toBeInTheDocument()
-    // The VM answers at once with the last check, and says a newer one is running.
-    await act(async () =>
-      fresh.resolve(
-        providerStatus({ codex: codex('signed_in', { checkedAt: earlier, refreshing: true }) }),
-      ),
-    )
-    expect(card.getByText('Checking…')).toBeVisible()
-    expect(card.getByRole('status')).toHaveTextContent('Checking Codex sign-in…')
-    expectCard('Codex', 'Signed in')
 
     const now = new Date().toISOString()
     api.providerStatus.mockResolvedValue(
       providerStatus({ codex: codex('signed_in', { checkedAt: now }) }),
     )
     await act(() => vi.advanceTimersByTimeAsync(POLL_MS))
-    await waitFor(() => expect(card.getByText(/^Checked/)).toHaveTextContent('Checked just now'))
-    expect(card.queryByText('Checking…')).not.toBeInTheDocument()
+    await waitFor(() => expect(card.queryByText('Checking…')).not.toBeInTheDocument())
     // A screen reader hears the outcome too.
     expect(card.getByRole('status')).toHaveTextContent('Codex checked: Signed in')
+    expect(card.queryByRole('button', { name: 'Check again' })).not.toBeInTheDocument()
     // Only Check again asked for a fresh check; the reads after it ask for the result.
     expect(refreshes(api)).toEqual([false, true, false])
   })
@@ -383,8 +389,9 @@ describe('provider cards read their sign-in status from the agent VM', () => {
   test('reading until a check lands stops after a while', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     const api = client()
+    api.providerStatus.mockResolvedValue(providerStatus({ codex: unreachable }))
     await renderAgents(api)
-    await waitFor(() => expectCard('Codex', 'Not signed in'))
+    await waitFor(() => expectCard('Codex', 'Can’t reach the agent VM'))
     api.providerStatus.mockResolvedValue(
       providerStatus({ codex: codex('signed_out', { refreshing: true }) }),
     )
@@ -406,8 +413,9 @@ describe('provider cards read their sign-in status from the agent VM', () => {
   test('a read that fails while waiting for a check ends the wait', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     const api = client()
+    api.providerStatus.mockResolvedValueOnce(providerStatus({ codex: unreachable }))
     await renderAgents(api)
-    await waitFor(() => expectCard('Codex', 'Not signed in'))
+    await waitFor(() => expectCard('Codex', 'Can’t reach the agent VM'))
     api.providerStatus
       .mockResolvedValueOnce(providerStatus({ codex: codex('signed_out', { refreshing: true }) }))
       .mockRejectedValue(new IntakeRequestError(503, 'unavailable'))
@@ -451,7 +459,7 @@ describe('provider cards read their sign-in status from the agent VM', () => {
     expectCard('Codex', 'Status unavailable')
   })
 
-  test('the last session’s sign-in failure shows on its own line, apart from the pill', async () => {
+  test('the last session’s sign-in failure shows on the credential row, apart from the pill', async () => {
     const api = client()
     api.providerStatus.mockResolvedValue(
       providerStatus({
@@ -469,11 +477,196 @@ describe('provider cards read their sign-in status from the agent VM', () => {
     )
     await renderAgents(api)
     const claude = within(screen.getByRole('group', { name: 'Claude' }))
-    expect(await claude.findByText(/Last session couldn’t sign in/)).toBeVisible()
+    expect(await claude.findByText(/Session sign-in failed/)).toBeVisible()
     expectCard('Claude', 'Token saved')
     expect(
-      within(screen.getByRole('group', { name: 'Codex' })).queryByText(/couldn’t sign in/),
+      within(screen.getByRole('group', { name: 'Codex' })).queryByText(/sign-in failed/),
     ).not.toBeInTheDocument()
+  })
+
+  test('a subscription session’s failed sign-in is not shown against an API key', async () => {
+    const api = client()
+    api.providerStatus.mockResolvedValue(
+      providerStatus({
+        claude: {
+          state: 'saved',
+          saved_at: null,
+          checked_at: CHECKED_AT,
+          last_sign_in_failure: {
+            attempt_id: '70000000-0000-4000-8000-000000000007',
+            failure_id: '71000000-0000-4000-8000-000000000007',
+            failed_at: '2026-11-24T04:00:00.000Z',
+          },
+        },
+      }),
+    )
+    await renderAgents(api)
+    const claude = within(screen.getByRole('group', { name: 'Claude' }))
+    expect(await claude.findByText(/Session sign-in failed/)).toBeVisible()
+
+    fireEvent.click(claude.getByRole('button', { name: 'API key' }))
+    expect(claude.queryByText(/Session sign-in failed/)).not.toBeInTheDocument()
+
+    fireEvent.click(claude.getByRole('button', { name: 'Subscription' }))
+    expect(claude.getByText(/Session sign-in failed/)).toBeVisible()
+  })
+})
+
+const TOKEN_VERSION = '81000000000040008000000000000001'
+const KEY_VERSION = '82000000000040008000000000000002'
+
+/**
+ * The versions in use on a VM profile: a Claude token and key, and nothing chosen for Codex. With
+ * no row for a method the server answers `unknown` and no version
+ * (`intake-server/src/agents/credentials/credential-status.service.ts`, `project`). A key the
+ * guest couldn't check keeps both its times
+ * (`intake-server/src/agents/shared-vm/credentials/api-key.ts`, `status`).
+ */
+function versionsInUse(
+  key: 'saved' | 'refused' | 'unknown',
+): NonNullable<ProviderStatusDto['credentials']> {
+  const none = { state: 'unknown', version_id: null, saved_at: null, checked_at: null } as const
+  return {
+    claude: {
+      subscription: TOKEN_VERSION,
+      api_key: {
+        state: key,
+        version_id: KEY_VERSION,
+        saved_at: CHECKED_AT,
+        checked_at: CHECKED_AT,
+      },
+    },
+    codex: { api_key: none },
+  }
+}
+
+describe('a provider card follows the sign-in method it shows', () => {
+  test('on API key the pill and the credential row describe the key, and the token dialog is not offered', async () => {
+    const api = client()
+    api.providerStatus.mockResolvedValue(providerStatus({ credentials: versionsInUse('refused') }))
+    await renderAgents(api)
+    await waitFor(() => expectCard('Claude', 'Token saved'))
+    const card = within(screen.getByRole('group', { name: 'Claude' }))
+    const row = within(card.getByRole('group', { name: 'Claude credential' }))
+    expect(row.getByRole('button', { name: 'Subscription token…' })).toBeVisible()
+    expect(row.queryByText(/Refused/)).not.toBeInTheDocument()
+
+    fireEvent.click(card.getByRole('button', { name: 'API key' }))
+    expectCard('Claude', 'Key rejected')
+    expect(row.getByText(/^Refused ·/)).toBeVisible()
+    expect(row.queryByRole('button', { name: 'Subscription token…' })).not.toBeInTheDocument()
+    // A refused key is a known answer, so there is nothing to check again.
+    expect(row.queryByRole('button', { name: 'Check again' })).not.toBeInTheDocument()
+
+    // The draft's method decides, before any save: back on Subscription the token shows again.
+    fireEvent.click(card.getByRole('button', { name: 'Subscription' }))
+    expectCard('Claude', 'Token saved')
+    expect(row.getByRole('button', { name: 'Subscription token…' })).toBeVisible()
+    expect(api.saveSettings).not.toHaveBeenCalled()
+  })
+
+  test('with nothing chosen for a method, the card says so and offers no check', async () => {
+    const api = client()
+    api.providerStatus.mockResolvedValue(providerStatus({ credentials: versionsInUse('saved') }))
+    await renderAgents(api)
+    const card = within(screen.getByRole('group', { name: 'Codex' }))
+    fireEvent.click(card.getByRole('button', { name: 'API key' }))
+    await waitFor(() => expectCard('Codex', 'No key chosen'))
+    expect(card.queryByRole('button', { name: 'Check again' })).not.toBeInTheDocument()
+  })
+
+  test('with nothing chosen and the VM out of reach, the key reads as unreachable, not absent', async () => {
+    const api = client()
+    api.providerStatus.mockResolvedValue(
+      providerStatus({ codex: unreachable, credentials: versionsInUse('saved') }),
+    )
+    await renderAgents(api)
+    const card = within(screen.getByRole('group', { name: 'Codex' }))
+    fireEvent.click(card.getByRole('button', { name: 'API key' }))
+    await waitFor(() => expectCard('Codex', 'Can’t reach the agent VM'))
+    expect(card.getByRole('button', { name: 'Check again' })).toBeVisible()
+  })
+
+  test('the sign-in help repeats the status and the row’s notes in full', async () => {
+    const api = client()
+    api.providerStatus.mockResolvedValue(providerStatus({ credentials: versionsInUse('refused') }))
+    await renderAgents(api)
+    const card = within(screen.getByRole('group', { name: 'Claude' }))
+    fireEvent.click(card.getByRole('button', { name: 'API key' }))
+    await waitFor(() => expectCard('Claude', 'Key rejected'))
+
+    const help = signInHelp('Claude')
+    expect(help.getByText('Status: Key rejected')).toBeVisible()
+    expect(help.getByText(/^Refused/)).toBeVisible()
+  })
+
+  test('focus on Check again moves to the sign-in help when the check stops failing', async () => {
+    const api = client()
+    api.providerStatus.mockResolvedValue(providerStatus({ credentials: versionsInUse('unknown') }))
+    await renderAgents(api)
+    const card = within(screen.getByRole('group', { name: 'Claude' }))
+    fireEvent.click(card.getByRole('button', { name: 'API key' }))
+    await waitFor(() => expectCard('Claude', 'Key not checked'))
+    const again = card.getByRole('button', { name: 'Check again' })
+    again.focus()
+
+    const fresh = deferred<ProviderStatusDto>()
+    api.providerStatus.mockReturnValue(fresh.promise)
+    fireEvent.click(again)
+
+    // It stays focusable while its read runs, and a second press asks for nothing more.
+    await waitFor(() => expect(again).toHaveAttribute('aria-disabled', 'true'))
+    expect(again).toBeEnabled()
+    expect(again).toHaveFocus()
+    const asked = api.providerStatus.mock.calls.length
+    fireEvent.click(again)
+    expect(api.providerStatus).toHaveBeenCalledTimes(asked)
+
+    fresh.resolve(providerStatus({ credentials: versionsInUse('saved') }))
+    await waitFor(() => expectCard('Claude', 'Key saved'))
+    expect(card.getByRole('button', { name: 'About Claude’s sign-in' })).toHaveFocus()
+  })
+
+  test('Check again on a key the VM couldn’t check asks for a fresh status read', async () => {
+    const api = client()
+    api.providerStatus.mockResolvedValue(providerStatus({ credentials: versionsInUse('unknown') }))
+    await renderAgents(api)
+    const card = within(screen.getByRole('group', { name: 'Claude' }))
+    fireEvent.click(card.getByRole('button', { name: 'API key' }))
+    await waitFor(() => expectCard('Claude', 'Key not checked'))
+
+    api.providerStatus.mockResolvedValue(providerStatus({ credentials: versionsInUse('saved') }))
+    fireEvent.click(card.getByRole('button', { name: 'Check again' }))
+
+    await waitFor(() => expectCard('Claude', 'Key saved'))
+    expect(refreshes(api)).toContain(true)
+    expect(api.providerStatus).toHaveBeenCalledWith({ refresh: true, credentials: true })
+    expect(card.queryByRole('button', { name: 'Check again' })).not.toBeInTheDocument()
+  })
+
+  test.each([
+    ['both signed in', providerStatus({ codex: codex('signed_in') })],
+    ['the VM out of reach', providerStatus({ codex: unreachable })],
+    ['a Codex check running', providerStatus({ codex: codex('signed_in', { refreshing: true }) })],
+    ['keys in use', providerStatus({ credentials: versionsInUse('refused') })],
+  ])('each card keeps its four rows with %s', async (_state, answer) => {
+    const api = client()
+    api.providerStatus.mockResolvedValue(answer)
+    await renderAgents(api)
+    await waitFor(() => expectCard('Claude', 'Token saved'))
+
+    for (const provider of ['Claude', 'Codex'] as const) {
+      for (const method of ['Subscription', 'API key']) {
+        const card = within(screen.getByRole('group', { name: provider }))
+        fireEvent.click(card.getByRole('button', { name: method }))
+        expect(card.getByRole('switch', { name: 'On' })).toBeVisible()
+        expect(card.getByRole('group', { name: `${provider} sign-in` })).toBeVisible()
+        expect(card.getByRole('group', { name: `${provider} credential` })).toBeVisible()
+        expect(card.getByRole('group', { name: 'Default model and effort' })).toBeVisible()
+        // Detail sits behind the help buttons: no saved or checked time is printed on the card.
+        expect(card.queryByText(/^(Saved|Checked) /)).not.toBeInTheDocument()
+      }
+    }
   })
 })
 
@@ -636,23 +829,26 @@ describe('sign-in dialogs update the card', () => {
     send
       .mockResolvedValueOnce(claudeRead(true, 1))
       .mockResolvedValueOnce(claudeChanged('removed', 2))
-    api.providerStatus.mockResolvedValue(providerStatus({ claude: notSaved }))
+    // The change's own fresh read can't reach the VM, which settles the change.
+    const lost: ProviderStatusDto['claude'] = {
+      state: 'unknown',
+      reason: 'vm_unreachable',
+      last_sign_in_failure: null,
+    }
+    api.providerStatus.mockResolvedValue(providerStatus({ claude: lost }))
     fireEvent.click(screen.getByRole('button', { name: 'Subscription token…' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Remove token' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-    await waitFor(() => expect(refreshes(api)).toEqual([false, true]))
-    // A token saved elsewhere since, which Check again reads.
+    await waitFor(() => expectCard('Claude', 'Can’t reach the agent VM'))
+    // A token saved elsewhere since, which Check again reads: the removal doesn't show again.
     const claude = within(screen.getByRole('group', { name: 'Claude' }))
-    api.providerStatus.mockResolvedValue(providerStatus())
-    fireEvent.click(claude.getByRole('button', { name: 'Check again' }))
-    await waitFor(() => expectCard('Claude', 'Token saved'))
     const fresh = deferred<ProviderStatusDto>()
     api.providerStatus.mockImplementationOnce(() => fresh.promise)
     fireEvent.click(claude.getByRole('button', { name: 'Check again' }))
     await act(() => vi.advanceTimersByTimeAsync(10))
-    expectCard('Claude', 'Token saved')
+    expectCard('Claude', 'Can’t reach the agent VM')
     await act(async () => fresh.resolve(providerStatus()))
-    expectCard('Claude', 'Token saved')
+    await waitFor(() => expectCard('Claude', 'Token saved'))
   })
 
   test('a late answer to an older dialog keeps a newer confirmed change', async () => {
@@ -871,8 +1067,15 @@ function pick(picker: HTMLElement, option: string, search = option.split(' ').at
   fireEvent.click(screen.getByRole('option', { name: option }))
 }
 
-/** Waits past the autosave pause, for a save sent on its own. */
-const autosaved = (assertion: () => void) => waitFor(assertion, { timeout: 3000 })
+/** Presses the page's Save, then waits for what it sent. */
+async function saved(assertion: () => void) {
+  fireEvent.click(
+    within(screen.getByRole('region', { name: 'Unsaved changes' })).getByRole('button', {
+      name: 'Save changes',
+    }),
+  )
+  await waitFor(assertion)
+}
 
 const bothOn = agentSettings(
   '7',
@@ -886,12 +1089,13 @@ const bothOn = agentSettings(
   },
 )
 
-test('each provider card saves its switch, sign-in and default model as they change, with the steps', async () => {
+test('a provider card’s switch, sign-in and default model save with the steps, in one request', async () => {
   const api = await renderAgents()
   const codex = screen.getByRole('group', { name: 'Codex' })
   fireEvent.click(within(codex).getByRole('switch', { name: 'On' }))
   fireEvent.click(within(codex).getByRole('button', { name: 'API key' }))
-  expect(within(codex).getByText('OPENAI_API_KEY')).toBeVisible()
+  expect(signInHelp('Codex').getByText('OPENAI_API_KEY')).toBeVisible()
+  fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })
   expect(screen.queryByLabelText('API key')).not.toBeInTheDocument()
   // Codex's API-key list isn't read until the switch saves, so the ID is typed.
   pick(
@@ -899,7 +1103,12 @@ test('each provider card saves its switch, sign-in and default model as they cha
     'Use “gpt-6.1-sol” with Codex',
     'gpt-6.1-sol',
   )
-  await autosaved(() =>
+  pick(
+    within(codex).getByRole('combobox', { name: 'Default model' }),
+    'Use “gpt-6-luna” with Codex',
+    'gpt-6-luna',
+  )
+  await saved(() =>
     expect(api.saveSettings).toHaveBeenCalledWith(
       agentSettingsUpdate(
         '7',
@@ -907,7 +1116,7 @@ test('each provider card saves its switch, sign-in and default model as they cha
         {
           providers: {
             claude: { enabled: true, authentication: 'subscription', default_model: 'sonnet' },
-            codex: { enabled: true, authentication: 'api_key', default_model: 'gpt-6.1-sol' },
+            codex: { enabled: true, authentication: 'api_key', default_model: 'gpt-6-luna' },
           },
           stage_selections: { research: { provider: 'codex', model: 'gpt-6.1-sol' } },
         },
@@ -915,18 +1124,6 @@ test('each provider card saves its switch, sign-in and default model as they cha
     ),
   )
   expect(api.saveSettings).toHaveBeenCalledTimes(1)
-  pick(within(codex).getByRole('combobox', { name: 'Default model' }), 'GPT-6-Luna gpt-6-luna')
-  await autosaved(() =>
-    expect(api.saveSettings).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        expected_revision: '8',
-        providers: {
-          claude: { enabled: true, authentication: 'subscription', default_model: 'sonnet' },
-          codex: { enabled: true, authentication: 'api_key', default_model: 'gpt-6-luna' },
-        },
-      }),
-    ),
-  )
 })
 
 test('searching a step’s picker and picking Sonnet sets the step to Claude with it, and saves', async () => {
@@ -934,7 +1131,7 @@ test('searching a step’s picker and picking Sonnet sets the step to Claude wit
   api.settings.mockResolvedValue(bothOn)
   await renderAgents(api)
   pick(screen.getByRole('combobox', { name: 'Research' }), 'Sonnet 5.5 claude-sonnet-5-5', 'son')
-  await autosaved(() =>
+  await saved(() =>
     expect(api.saveSettings).toHaveBeenCalledWith(
       expect.objectContaining({
         stage_selections: { research: { provider: 'claude', model: 'claude-sonnet-5-5' } },
@@ -958,7 +1155,7 @@ test('a provider turned on with a default model picked in the same pause saves b
   pick(codex.getByRole('combobox', { name: 'Default model' }), 'GPT-6-Astra gpt-6-astra')
   fireEvent.click(codex.getByRole('switch', { name: 'On' }))
   expect(codex.getByRole('switch', { name: 'On' })).toBeChecked()
-  await autosaved(() =>
+  await saved(() =>
     expect(api.saveSettings).toHaveBeenCalledWith(
       expect.objectContaining({
         providers: expect.objectContaining({
@@ -984,7 +1181,7 @@ test('on/off settings are switches and the default provider is a two-option segm
   ])
 })
 
-test('turning a provider off shows its steps on Default with a note, and saves at once', async () => {
+test('turning a provider off keeps its steps on their choice, with a warning, and sends nothing', async () => {
   const api = client()
   api.settings.mockResolvedValue(bothOn)
   await renderAgents(api)
@@ -993,71 +1190,54 @@ test('turning a provider off shows its steps on Default with a note, and saves a
   fireEvent.click(
     within(screen.getByRole('group', { name: 'Codex' })).getByRole('switch', { name: 'On' }),
   )
-  expect(research.getByText('Default · Claude sonnet')).toBeVisible()
-  expect(research.getByText(/now uses Default/)).toBeVisible()
+  expect(research.getByText('Codex · GPT-6-Luna')).toBeVisible()
+  expect(research.getByText('Codex is off. Choose another model or turn Codex on.')).toBeVisible()
   expect(
     within(screen.getAllByRole('group', { name: 'Default provider' }).at(-1)!).getByRole('button', {
       name: 'Codex',
     }),
   ).toHaveAttribute('aria-disabled', 'true')
-  await waitFor(() =>
-    expect(api.saveSettings).toHaveBeenCalledWith(
-      expect.objectContaining({
-        providers: { ...bothOn.providers, codex: { ...bothOn.providers.codex, enabled: false } },
-        stage_selections: {},
-      }),
-    ),
-  )
+  await new Promise((done) => setTimeout(done, 20))
+  expect(api.saveSettings).not.toHaveBeenCalled()
 })
 
-test('on a fresh setup, Instructions save with no provider on', async () => {
+test('on a fresh setup, the page is refused until a provider is on, and the text is kept', async () => {
   const api = client()
   api.settings.mockResolvedValue(agentSettings('0', null))
   await renderAgents(api, undefined, 'Instructions for every new batch')
-  fireEvent.change(screen.getByRole('textbox', { name: 'Instructions for every new batch' }), {
-    target: { value: 'Count reels by their labels.' },
-  })
-  fireEvent.click(within(card('Instructions')).getByRole('button', { name: 'Save' }))
-  await waitFor(() =>
-    expect(api.saveSettings).toHaveBeenCalledWith(
-      agentSettingsUpdate('0', null, { new_batch_instructions: 'Count reels by their labels.' }),
-    ),
-  )
+  const instructions = screen.getByRole('textbox', { name: 'Instructions for every new batch' })
+  fireEvent.change(instructions, { target: { value: 'Count reels by their labels.' } })
+  await saved(() => expect(screen.getByText('Can’t save: 1 problem')).toBeVisible())
+  expect(api.saveSettings).not.toHaveBeenCalled()
+  expect(instructions).toHaveValue('Count reels by their labels.')
 })
 
-test('a save sends the loaded values for other subsections, and keeps their unsaved edits', async () => {
+test('a save sends every subsection’s edit with the loaded values of the rest', async () => {
   const api = await renderAgents()
   const instructions = screen.getByRole('textbox', { name: 'Instructions for every new batch' })
-  fireEvent.change(instructions, { target: { value: 'Draft, not saved yet' } })
+  fireEvent.change(instructions, { target: { value: 'Count reels by their labels.' } })
   fireEvent.click(
     within(screen.getAllByRole('group', { name: 'Sessions at once' }).at(-1)!).getByRole('button', {
       name: 'One fewer',
     }),
   )
-  await autosaved(() =>
+  await saved(() =>
     expect(api.saveSettings).toHaveBeenLastCalledWith(
-      agentSettingsUpdate('7', initialSelection, { session_concurrency: 2 }),
-    ),
-  )
-  expect(instructions).toHaveValue('Draft, not saved yet')
-  fireEvent.click(within(card('Instructions')).getByRole('button', { name: 'Save' }))
-  await waitFor(() =>
-    expect(api.saveSettings).toHaveBeenLastCalledWith(
-      agentSettingsUpdate('8', initialSelection, {
+      agentSettingsUpdate('7', initialSelection, {
         session_concurrency: 2,
-        new_batch_instructions: 'Draft, not saved yet',
+        new_batch_instructions: 'Count reels by their labels.',
       }),
     ),
   )
+  expect(instructions).toHaveValue('Count reels by their labels.')
 })
 
-test('a description style over 500 characters shows the limit and sends nothing', async () => {
+test('a description style over 500 characters shows the limit, and Save refuses the page', async () => {
   const api = await renderAgents()
   const style = screen.getByRole('textbox', { name: 'Part description style' })
   fireEvent.change(style, { target: { value: 'x'.repeat(501) } })
   expect(screen.getByText(/501 of 500 characters: shorten it to save/)).toBeVisible()
-  fireEvent.click(within(card('Descriptions and naming')).getByRole('button', { name: 'Save' }))
-  await new Promise((done) => setTimeout(done, 20))
+  await saved(() => expect(screen.getByText('Can’t save: 1 problem')).toBeVisible())
   expect(api.saveSettings).not.toHaveBeenCalled()
   expect(style).toHaveValue('x'.repeat(501))
 })
@@ -1072,55 +1252,12 @@ test('picking a model holds the navigation guard until its save confirms', async
     'Opus 5.5 claude-opus-5-5',
   )
   expect(dirty).toHaveBeenLastCalledWith(true, expect.any(Function))
-  await autosaved(() => expect(dirty).toHaveBeenLastCalledWith(false, undefined))
+  await saved(() => expect(dirty).toHaveBeenLastCalledWith(false, undefined))
 })
 
-test('pressing Save twice sends one save', async () => {
-  const api = await renderAgents()
-  fireEvent.change(screen.getByRole('textbox', { name: 'Instructions for every new batch' }), {
-    target: { value: 'Mine' },
-  })
-  const save = within(card('Instructions')).getByRole('button', { name: 'Save' })
-  fireEvent.click(save)
-  fireEvent.click(save)
-  await waitFor(() => expect(api.saveSettings).toHaveBeenCalledTimes(1))
-  await new Promise((done) => setTimeout(done, 20))
-  expect(api.saveSettings).toHaveBeenCalledTimes(1)
-})
-
-test('an edit made over instructions changed elsewhere is a conflict and sends nothing', async () => {
+test('a refresh never mixes into a draft, which is sent under the revision it was made over', async () => {
   const api = client()
-  api.settings
-    .mockResolvedValueOnce(initial)
-    .mockResolvedValueOnce({ ...initial, revision: '9', new_batch_instructions: 'Theirs' })
-  await renderAgents(api)
-  const instructions = screen.getByRole('textbox', { name: 'Instructions for every new batch' })
-  fireEvent.change(instructions, { target: { value: 'Mine' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Read settings again' }))
-  await waitFor(() => expect(api.settings).toHaveBeenCalledTimes(2))
-  fireEvent.click(within(card('Instructions')).getByRole('button', { name: 'Save' }))
-  expect(await screen.findByText(/changed in another tab/)).toBeVisible()
-  expect(api.saveSettings).not.toHaveBeenCalled()
-  expect(instructions).toHaveValue('Mine')
-})
-
-test('a Reload that fails keeps the conflict, the edit and the Reload action', async () => {
-  const api = client()
-  api.saveSettings.mockRejectedValue(new IntakeRequestError(409, 'revision_conflict'))
-  api.settings.mockResolvedValueOnce(initial).mockRejectedValueOnce(new Error('offline'))
-  await renderAgents(api)
-  const instructions = screen.getByRole('textbox', { name: 'Instructions for every new batch' })
-  fireEvent.change(instructions, { target: { value: 'Mine' } })
-  fireEvent.click(within(card('Instructions')).getByRole('button', { name: 'Save' }))
-  fireEvent.click(await screen.findByRole('button', { name: 'Reload' }))
-  expect(await screen.findByText(/couldn’t be loaded/)).toBeVisible()
-  expect(screen.getByRole('button', { name: 'Reload' })).toBeVisible()
-  expect(instructions).toHaveValue('Mine')
-})
-
-test('a refresh never mixes into a Providers draft, and saving it is a conflict', async () => {
-  const api = client()
-  api.settings.mockResolvedValueOnce(bothOn).mockResolvedValueOnce({
+  api.settings.mockResolvedValueOnce(bothOn).mockResolvedValue({
     ...bothOn,
     revision: '9',
     providers: {
@@ -1139,44 +1276,30 @@ test('a refresh never mixes into a Providers draft, and saving it is a conflict'
   await waitFor(() => expect(api.settings).toHaveBeenCalledTimes(2))
   await new Promise((done) => setTimeout(done, 20))
   expect(claude.getByRole('switch', { name: 'On' })).toBeChecked()
-  expect(
-    (await screen.findAllByText(/changed in another tab/, {}, { timeout: 3000 }))[0],
-  ).toBeVisible()
-  // Sent under the revision the edit was made over, so the server refuses it.
-  expect(api.saveSettings).toHaveBeenCalledWith(expect.objectContaining({ expected_revision: '7' }))
+  await saved(() =>
+    expect(api.saveSettings).toHaveBeenCalledWith(
+      expect.objectContaining({ expected_revision: '7' }),
+    ),
+  )
+  // The edit now sits on the newer settings.
+  expect(await screen.findByText(/Agent settings changed elsewhere at/)).toBeVisible()
+  expect(claude.getByRole('switch', { name: 'On' })).not.toBeChecked()
+  expect(codex.getByText('GPT-6-Luna')).toBeVisible()
 })
 
-test('a Reload answering late settles to the newest settings, not its own older answer', async () => {
+test('an untouched page follows a newer read', async () => {
   const api = client()
-
-  let answer: (value: AgentSettingsDto) => void = () => undefined
-
-  api.saveSettings.mockRejectedValueOnce(new IntakeRequestError(412, 'revision_conflict'))
   api.settings
     .mockResolvedValueOnce(initial)
-    .mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)))
-    .mockResolvedValueOnce({
-      ...initial,
-      revision: '9',
-      session_concurrency: 2,
-      new_batch_instructions: 'Newest',
-    })
+    .mockResolvedValue({ ...initial, revision: '9', new_batch_instructions: 'Theirs' })
   await renderAgents(api)
-  expect(await screen.findByText('3 of 3 in use · 1 queued')).toBeVisible()
-  const instructions = screen.getByRole('textbox', { name: 'Instructions for every new batch' })
-  fireEvent.change(instructions, { target: { value: 'Mine' } })
-  fireEvent.click(within(card('Instructions')).getByRole('button', { name: 'Save' }))
-  // Revision 7 answers the Reload late; a refresh loads 9 from elsewhere meanwhile.
-  fireEvent.click(await screen.findByRole('button', { name: 'Reload' }))
-  await waitFor(() => expect(api.settings).toHaveBeenCalledTimes(2))
   fireEvent.click(screen.getByRole('button', { name: 'Read settings again' }))
-  await waitFor(() => expect(api.settings).toHaveBeenCalledTimes(3))
-  await act(async () => {
-    answer(initial)
-    await new Promise((done) => setTimeout(done, 20))
-  })
-  expect(instructions).toHaveValue('Newest')
-  expect(screen.getByText('3 of 2 in use · 1 queued')).toBeVisible()
+  await waitFor(() =>
+    expect(screen.getByRole('textbox', { name: 'Instructions for every new batch' })).toHaveValue(
+      'Theirs',
+    ),
+  )
+  expect(screen.queryByRole('region', { name: 'Unsaved changes' })).toBeNull()
 })
 
 test('after a failed read the forms stay closed over cached settings until a read succeeds', async () => {
@@ -1243,43 +1366,18 @@ test('a return visit shows the cached settings read-only at once, and editable o
   )
 })
 
-test('an edit made before a change from elsewhere is refused, keeping the edit and Reload', async () => {
-  const api = client()
-  api.settings
-    .mockResolvedValueOnce(initial)
-    .mockResolvedValueOnce({ ...initial, revision: '9', auto_tags_default: true })
-  api.saveSettings.mockRejectedValue(new IntakeRequestError(412, 'revision_conflict'))
-  await renderAgents(api)
-  const instructions = screen.getByRole('textbox', { name: 'Instructions for every new batch' })
-  fireEvent.change(instructions, { target: { value: 'Mine' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Read settings again' }))
-  // The other tab's change has reached the page before Save.
-  await waitFor(() =>
-    expect(screen.getByRole('switch', { name: 'Suggest tags for new batches' })).toBeChecked(),
-  )
-  fireEvent.click(within(card('Instructions')).getByRole('button', { name: 'Save' }))
-  await waitFor(() =>
-    expect(api.saveSettings).toHaveBeenCalledWith(
-      expect.objectContaining({ expected_revision: '7', new_batch_instructions: 'Mine' }),
-    ),
-  )
-  expect(await screen.findByText(/changed in another tab/)).toBeVisible()
-  expect(instructions).toHaveValue('Mine')
-  expect(screen.getByRole('button', { name: 'Reload' })).toBeVisible()
-})
-
-test('changing a sign-in and back within the pause sends nothing and leaves nothing unsaved', async () => {
+test('changing a sign-in and back leaves nothing unsaved', async () => {
   const dirty = vi.fn()
-  const api = await renderAgents(client(), dirty)
+  await renderAgents(client(), dirty)
   const claude = within(screen.getByRole('group', { name: 'Claude' }))
   fireEvent.click(claude.getByRole('button', { name: 'API key' }))
   expect(dirty).toHaveBeenLastCalledWith(true, expect.any(Function))
   fireEvent.click(claude.getByRole('button', { name: 'Subscription' }))
-  await autosaved(() => expect(dirty).toHaveBeenLastCalledWith(false, undefined))
-  expect(api.saveSettings).not.toHaveBeenCalled()
+  expect(dirty).toHaveBeenLastCalledWith(false, undefined)
+  expect(screen.queryByRole('region', { name: 'Unsaved changes' })).toBeNull()
 })
 
-test('a save answering after leaving Agents never releases the guard', async () => {
+test('a save answering after leaving Agents reports nothing more', async () => {
   const dirty = vi.fn()
   const api = client()
 
@@ -1292,144 +1390,33 @@ test('a save answering after leaving Agents never releases the guard', async () 
   fireEvent.change(screen.getByRole('textbox', { name: 'Instructions for every new batch' }), {
     target: { value: 'Mine' },
   })
-  fireEvent.click(within(card('Instructions')).getByRole('button', { name: 'Save' }))
-  await waitFor(() => expect(api.saveSettings).toHaveBeenCalled())
+  await saved(() => expect(api.saveSettings).toHaveBeenCalled())
   fireEvent.click(screen.getByRole('button', { name: 'Leave Agents' }))
   dirty.mockClear()
   await act(async () => {
     finish({ ...initial, revision: '8', new_batch_instructions: 'Mine' })
     await new Promise((done) => setTimeout(done, 20))
   })
-  expect(dirty).not.toHaveBeenCalledWith(false)
+  expect(dirty).not.toHaveBeenCalled()
 })
 
-test('after an unconfirmed save, undoing the edit keeps the guard and Reload', async () => {
-  const dirty = vi.fn()
-  const api = client()
-  api.saveSettings.mockRejectedValue(new Error('offline'))
-  await renderAgents(api, dirty)
-  const instructions = screen.getByRole('textbox', { name: 'Instructions for every new batch' })
-  fireEvent.change(instructions, { target: { value: 'Mine' } })
-  fireEvent.click(within(card('Instructions')).getByRole('button', { name: 'Save' }))
-  expect(await screen.findByText(/wasn’t confirmed/)).toBeVisible()
-  fireEvent.change(instructions, { target: { value: '' } })
-  expect(dirty).toHaveBeenLastCalledWith(true, expect.any(Function))
-  expect(screen.getByRole('button', { name: 'Reload' })).toBeVisible()
-})
-
-test('Saved clears once the subsection is edited again', async () => {
-  await renderAgents()
-  const instructions = screen.getByRole('textbox', { name: 'Instructions for every new batch' })
-  fireEvent.change(instructions, { target: { value: 'Mine' } })
-  fireEvent.click(within(card('Instructions')).getByRole('button', { name: 'Save' }))
-  expect(await screen.findByText(/start with these instructions/)).toBeVisible()
-  fireEvent.change(instructions, { target: { value: 'Mine, again' } })
-  expect(screen.queryByText(/start with these instructions/)).toBeNull()
-})
-
-test('the Part description style saves its own text, and a conflict Reload restores the saved one', async () => {
-  const api = client()
-  api.saveSettings
-    .mockResolvedValueOnce({ ...initial, revision: '8', part_description_style: 'Type, value' })
-    .mockRejectedValueOnce(new IntakeRequestError(412, 'revision_conflict'))
-  api.settings.mockResolvedValueOnce(initial).mockResolvedValueOnce({
-    ...initial,
-    revision: '9',
-    part_description_style: 'Theirs',
-  })
-  await renderAgents(api)
-  const style = screen.getByRole('textbox', { name: 'Part description style' })
-  fireEvent.change(style, { target: { value: 'Type, value' } })
-
-  const save = () =>
-    fireEvent.click(within(card('Descriptions and naming')).getByRole('button', { name: 'Save' }))
-
-  save()
-  await waitFor(() =>
-    expect(api.saveSettings).toHaveBeenLastCalledWith(
-      agentSettingsUpdate('7', initialSelection, { part_description_style: 'Type, value' }),
-    ),
-  )
-  fireEvent.change(style, { target: { value: 'Mine' } })
-  save()
-  expect(await screen.findByText(/changed in another tab/)).toBeVisible()
-  expect(style).toHaveValue('Mine')
-  fireEvent.click(screen.getByRole('button', { name: 'Reload' }))
-  await waitFor(() => expect(style).toHaveValue('Theirs'))
-})
-
-test('when Reload keeps failing, Discard drops the edit and releases the guard', async () => {
-  const dirty = vi.fn()
-  const api = client()
-  api.saveSettings.mockRejectedValue(new Error('offline'))
-  api.settings.mockResolvedValueOnce(initial).mockRejectedValue(new Error('offline'))
-  await renderAgents(api, dirty)
-  const instructions = screen.getByRole('textbox', { name: 'Instructions for every new batch' })
-  fireEvent.change(instructions, { target: { value: 'Mine' } })
-  fireEvent.click(within(card('Instructions')).getByRole('button', { name: 'Save' }))
-  fireEvent.click(await screen.findByRole('button', { name: 'Reload' }))
-  expect(await screen.findByText(/couldn’t be loaded/)).toBeVisible()
-  fireEvent.click(screen.getByRole('button', { name: 'Discard my edit' }))
-  expect(instructions).toHaveValue('')
-  expect(dirty).toHaveBeenLastCalledWith(false, undefined)
-  expect(screen.queryByRole('button', { name: 'Reload' })).toBeNull()
-})
-
-test('a text Save waits for a running autosave, then saves on its revision', async () => {
-  const api = client()
-
-  let finish: (value: AgentSettingsDto) => void = () => undefined
-
-  api.saveSettings
-    .mockImplementationOnce(() => new Promise<AgentSettingsDto>((resolve) => (finish = resolve)))
-    .mockImplementationOnce(async (input) => {
-      const { expected_revision: _, save_id: _saveId, ...fields } = input
-      return { ...fields, revision: '9' }
-    })
-  await renderAgents(api)
-  fireEvent.click(
-    within(screen.getAllByRole('group', { name: 'Sessions at once' }).at(-1)!).getByRole('button', {
-      name: 'One fewer',
-    }),
-  )
-  await autosaved(() => expect(api.saveSettings).toHaveBeenCalledTimes(1))
-  const instructions = screen.getByRole('textbox', { name: 'Instructions for every new batch' })
-  fireEvent.change(instructions, { target: { value: 'Mine' } })
-  const save = within(card('Instructions')).getByRole('button', { name: 'Save' })
-  expect(save).toHaveAttribute('aria-disabled', 'true')
-  // The draft can still be discarded while it waits.
-  expect(
-    within(card('Instructions')).getByRole('button', { name: 'Discard my edit' }),
-  ).not.toHaveAttribute('aria-disabled')
-  fireEvent.click(save)
-  expect(api.saveSettings).toHaveBeenCalledTimes(1)
-  await act(async () => finish({ ...initial, revision: '8', session_concurrency: 2 }))
-  fireEvent.click(within(card('Instructions')).getByRole('button', { name: 'Save' }))
-  await waitFor(() =>
-    expect(api.saveSettings).toHaveBeenLastCalledWith(
-      agentSettingsUpdate('8', initialSelection, {
-        session_concurrency: 2,
-        new_batch_instructions: 'Mine',
-      }),
-    ),
-  )
-})
-
-test('Suggest tags for new batches saves on its own', async () => {
+test('Suggest tags for new batches saves with the page', async () => {
   const api = await renderAgents()
   fireEvent.click(screen.getByRole('switch', { name: 'Suggest tags for new batches' }))
-  await autosaved(() =>
+  await saved(() =>
     expect(api.saveSettings).toHaveBeenCalledWith(
       agentSettingsUpdate('7', initialSelection, { auto_tags_default: true }),
     ),
   )
 })
 
-test('editing a segmented control or the stepper reports unsaved input until their saves confirm', async () => {
+test('editing a segmented control or the stepper reports unsaved input until the save confirms', async () => {
   const dirty = vi.fn()
   const api = await renderAgents(client(), dirty)
   fireEvent.click(
-    within(screen.getByRole('group', { name: 'Claude' })).getByRole('button', { name: 'API key' }),
+    within(screen.getAllByRole('group', { name: 'Web research' }).at(-1)!).getByRole('switch', {
+      name: 'Allow public web pages',
+    }),
   )
   expect(dirty).toHaveBeenLastCalledWith(true, expect.any(Function))
   fireEvent.click(
@@ -1438,7 +1425,7 @@ test('editing a segmented control or the stepper reports unsaved input until the
     }),
   )
   expect(dirty).toHaveBeenLastCalledWith(true, expect.any(Function))
-  await autosaved(() => expect(api.saveSettings).toHaveBeenCalledTimes(2))
+  await saved(() => expect(api.saveSettings).toHaveBeenCalledTimes(1))
   await waitFor(() => expect(dirty).toHaveBeenLastCalledWith(false, undefined))
 })
 
@@ -1538,32 +1525,15 @@ test('Resume all agents waits for a list read started after the last live hint',
   await waitFor(() => expect(api.pauseAll).toHaveBeenCalledWith(false))
 })
 
-test('a stale revision is refused as a conflict, keeps the edit and offers Reload', async () => {
-  const api = client()
-  api.saveSettings.mockRejectedValue(new IntakeRequestError(409, 'revision_conflict'))
-  api.settings
-    .mockResolvedValueOnce(initial)
-    .mockResolvedValueOnce({ ...initial, revision: '9', session_concurrency: 5 })
-  await renderAgents(api)
-  const instructions = screen.getByRole('textbox', { name: 'Instructions for every new batch' })
-  fireEvent.change(instructions, { target: { value: 'Mine' } })
-  fireEvent.click(within(card('Instructions')).getByRole('button', { name: 'Save' }))
-
-  expect(await screen.findByText(/changed in another tab/)).toBeVisible()
-  expect(instructions).toHaveValue('Mine')
-  fireEvent.click(screen.getByRole('button', { name: 'Reload' }))
-  await waitFor(() => expect(instructions).toHaveValue(''))
-  expect(await screen.findByText('3 of 5 in use · 1 queued')).toBeVisible()
-})
-
-test('after a save the slot meter compares slot use with the saved limit', async () => {
-  await renderAgents()
+test('the slot meter compares slot use with the saved limit, not an unsaved one', async () => {
+  const api = await renderAgents()
   expect(await screen.findByText('3 of 3 in use · 1 queued')).toBeVisible()
   const sessions = screen.getAllByRole('group', { name: 'Sessions at once' }).at(-1)!
   fireEvent.click(within(sessions).getByRole('button', { name: 'One fewer' }))
   expect(screen.getByText('3 of 3 in use · 1 queued')).toBeVisible()
 
-  expect(await screen.findByText('3 of 2 in use · 1 queued', {}, { timeout: 3000 })).toBeVisible()
+  await saved(() => expect(api.saveSettings).toHaveBeenCalled())
+  expect(await screen.findByText('3 of 2 in use · 1 queued')).toBeVisible()
   expect(within(sessions).getByRole('status')).toHaveTextContent('2')
 })
 
@@ -1582,7 +1552,8 @@ test('a settings read that was already running cannot replace a confirmed save',
 
   const sessions = screen.getAllByRole('group', { name: 'Sessions at once' }).at(-1)!
   fireEvent.click(within(sessions).getByRole('button', { name: 'One fewer' }))
-  expect(await screen.findByText('3 of 2 in use · 1 queued', {}, { timeout: 3000 })).toBeVisible()
+  await saved(() => expect(api.saveSettings).toHaveBeenCalled())
+  expect(await screen.findByText('3 of 2 in use · 1 queued')).toBeVisible()
   await act(async () => {
     answerStale(initial)
     await new Promise((done) => setTimeout(done, 20))
@@ -1597,7 +1568,7 @@ describe('Web research', () => {
   const datasheets = () =>
     screen.getByRole('switch', { name: 'Prefer manufacturer datasheets over distributor pages' })
 
-  test('both settings start on, explain provider search and save as they change', async () => {
+  test('both settings start on, explain provider search and save with the page', async () => {
     const api = await renderAgents()
     expect(publicPages()).toBeChecked()
     expect(datasheets()).toBeChecked()
@@ -1605,7 +1576,7 @@ describe('Web research', () => {
       /sessions in the VM.*Provider web search stays on either way/,
     )
     fireEvent.click(publicPages())
-    await autosaved(() =>
+    await saved(() =>
       expect(api.saveSettings).toHaveBeenCalledWith(
         agentSettingsUpdate('7', initialSelection, {
           web: { public_pages: false, prefer_datasheets: true },
@@ -1626,7 +1597,7 @@ describe('Web research', () => {
     expect(cache.getQueryState(snapshot)?.isInvalidated).toBe(false)
 
     fireEvent.click(publicPages())
-    await autosaved(() => expect(api.saveSettings).toHaveBeenCalled())
+    await saved(() => expect(api.saveSettings).toHaveBeenCalled())
     await waitFor(() => expect(cache.getQueryState(snapshot)?.isInvalidated).toBe(true))
     expect(cache.getQueryState(page)?.isInvalidated).toBe(true)
   })
@@ -1666,23 +1637,9 @@ describe('Web research', () => {
     fireEvent.click(publicPages())
     await waitFor(() => expect(dirty).toHaveBeenLastCalledWith(true, expect.any(Function)))
     act(() => readiness.set('unavailable'))
-    await autosaved(() => expect(api.saveSettings).toHaveBeenCalledTimes(1))
+    await saved(() => expect(api.saveSettings).toHaveBeenCalledTimes(1))
     await waitFor(() => expect(publicPages()).not.toBeChecked())
     expect(publicPages()).toHaveAttribute('aria-disabled', 'true')
     expect(dirty).toHaveBeenLastCalledWith(false, undefined)
-  })
-
-  test('a save over settings changed elsewhere is a conflict that keeps the edit', async () => {
-    const api = client()
-    api.saveSettings.mockRejectedValue(new IntakeRequestError(412, 'revision_conflict'))
-    api.settings.mockResolvedValueOnce(initial).mockResolvedValueOnce({ ...initial, revision: '9' })
-    await renderAgents(api)
-    fireEvent.click(datasheets())
-    expect(
-      (await screen.findAllByText(/changed in another tab/, {}, { timeout: 3000 }))[0],
-    ).toBeVisible()
-    expect(datasheets()).not.toBeChecked()
-    fireEvent.click(screen.getByRole('button', { name: /Reload/ }))
-    await waitFor(() => expect(datasheets()).toBeChecked())
   })
 })

@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { discardLog } from '#/events/log.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { createServer } from '#/api/server.ts'
@@ -17,7 +16,6 @@ import {
   type CaptureObservationDto,
 } from '@invimport/contracts'
 import { clientLevel } from '#test/support/client-level.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -46,7 +44,7 @@ describe('capture', () => {
     }
     let reads = 0
     const start = async () => {
-      const app = createServer(config, undefined, discardLog())
+      const app = createServer(config)
       await registerCapture(app, runtime.pool, config, async (op) => {
         reads++
         return { label: `${op.model === 'part' ? '100 Ω resistor' : 'Drawer'} ${op.pk}` }

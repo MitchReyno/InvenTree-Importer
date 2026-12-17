@@ -1,5 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import type { ProcessingProposalV5Dto } from '@invimport/contracts'
@@ -10,11 +10,9 @@ import { onLeadIdentity } from '#/processing/stable-identity.service.ts'
 import { lockCaptureForInputSettlement } from '#/capture/capture.service.ts'
 import { claimSessionSlot } from '#/agents/session/slots.service.ts'
 import { singleProvider } from '#test/support/agent-settings.ts'
-import { saveAgentSettings, unsavedAgentSettings } from '#/agents/settings.service.ts'
+import { saveAgentSettings } from '#/agents/settings.service.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
 import { queueSessionResume, runSessionTurn } from '#/agents/session/session-runner.service.ts'
-import { discardLog } from '#/events/log.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -50,7 +48,6 @@ describe('stable-identity', () => {
     // A later photo of the same reel joins the LED lot: its observation set changes.
     await photoWithNote(fixture, batchId, 'Reel', 'LED 0603 red')
     await triggerExamine(fixture.writer.pool, fixture.config, {
-      log: discardLog(),
       quietMs: 0,
     })
     await transaction(fixture.runner.pool, (client) => queueSessionResume(client, leadJob))
@@ -92,7 +89,6 @@ describe('stable-identity', () => {
     )
     await photoWithNote(fixture, batchId, 'Reel', 'LED 0603 red')
     await triggerExamine(fixture.writer.pool, fixture.config, {
-      log: discardLog(),
       quietMs: 0,
     })
     await transaction(fixture.runner.pool, (client) => queueSessionResume(client, leadJob))
@@ -394,14 +390,9 @@ describe('stable-identity', () => {
       "UPDATE processing_attempt SET state='cancelled' WHERE id = ANY($1::uuid[])",
       [before.map((row) => row.attempt_id)],
     )
-    // Both providers turned off while the lead session runs.
-    const current = await fixture.http('/agent-settings')
-    const { revision: _revision, ...off } = unsavedAgentSettings()
-    await saveAgentSettings(fixture.api.pool, fixture.config, {
-      ...off,
-      expected_revision: (current.value as { revision: string }).revision,
-      save_id: randomUUID(),
-    })
+    // A save refuses a page with every provider off, so the rows are set directly.
+    await fixture.db.pool.query('UPDATE agent_provider_settings SET enabled=false')
+    await fixture.db.pool.query('UPDATE agent_settings SET default_provider=NULL')
     const [identity] = await identities(crystal.id)
     const native = { ...fixture.config, profileId: 'native-agent/2' as const }
     const outcome = await transaction(fixture.writer.pool, async (client) => {

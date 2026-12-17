@@ -85,7 +85,7 @@ The processing switches select one of the existing profiles, which the startup o
 | `false` | `false` | `false` | `native-agent/1` |
 | `false` | `true` | `true` | `shared-vm-agent/4`, or `shared-vm-agent/1` without VM tools |
 
-To drain an earlier tool-capable VM deployment, start the launcher with `INTAKE_VM_AGENT_DRAIN=true`. It serves `shared-vm-agent/3` and keeps the earlier effects configuration. When the worker reports `vm_agent_drain_complete`, stop the launcher, set the drain setting to `false` and start again. The switch launch prepares the fake inventory's stage effects runner and its verify-only predecessor before starting the API and worker. Fresh batches use the stage profile. Start a new batch for new work after the switch.
+To drain an earlier tool-capable VM deployment, start the launcher with `INTAKE_VM_AGENT_DRAIN=true`. It serves `shared-vm-agent/3` and keeps the earlier effects configuration. The worker reports `vm_agent_drain_complete` at `info`, so leave `INTAKE_LOG_LEVEL` at its default (or `debug`) for the drain: at `warn` or `error` the record is not written. When the worker reports it, stop the launcher, set the drain setting to `false` and start again. The switch launch prepares the fake inventory's stage effects runner and its verify-only predecessor before starting the API and worker. Fresh batches use the stage profile. Start a new batch for new work after the switch.
 
 The launcher passes the same `INTAKE_SYNTHETIC_ROUTE` to both children. It resolves `local` for scripted host sessions and `bridge` for scripted VM sessions. A direct API or worker defaults to the local synthetic session profile. Set `INTAKE_SYNTHETIC_ROUTE=bridge` on both children when using a paired synthetic guest.
 
@@ -206,6 +206,14 @@ Frontend source edits need a page reload: the development page has no hot reload
 Only changed source bytes trigger application reload. Runtime state, uploads, logs, docs, tests, build output and an unchanged-byte source save do not restart the API/workers. Watch roots are `frontend/src`, `contracts/src`, `intake-server/src` and `intake-server/migrations`. Changing dependency manifests, launcher tooling (including the pure `intake-server/src/dev/target.ts` policy) or reused test-fixture implementations requires restarting the command. Vite handles its configuration and HTML files using its normal development behavior.
 
 Until real batches exist, a stored-shape change may require the affected rows to be removed before the app will run. That is usually the batches and related data. Configuration and anything the change can still read stay ([Database contents](../AGENTS.md#database-contents)). Deleting retained data to get past a startup failure is a different case; the recovery notes in this section still apply.
+
+### Clearing batches
+
+`pnpm dev:wipe-batches` prints the batches it would remove from the development database `pnpm dev` is using, and the configuration it would keep. `pnpm dev:wipe-batches --write --yes` removes the batches and the rows linked to them: photos, sessions, review, apply history and the stored media files. Settings, saved agents, batch defaults, the inventory designation, processing profiles and the migration history stay.
+
+Stop `pnpm dev` first. A running app is refused. The write takes the supervisor lock and holds it until the batches and the media files are gone, so the app cannot start during the removal. If the tables are no longer the ones the plan printed, the write stops and leaves the database as it is.
+
+A run without `--write --yes` leaves the database as it is. Stock already written to the InvenTree server stays there. The local record of those writes is removed with the batches. `pnpm inventree:dev reset` is the separate command that wipes the InvenTree instance.
 
 Private state defaults to `$HOME/.local/state/bench-intake/app-<server id>`, a namespace scoped to the database server; set `INTAKE_APP_STATE` to another private directory **outside the repository** to select a separate retained app. Setup creates an `intake_dev_…` database and dedicated runtime roles. Its synthetic credentials and fixed fake-server port remain in private configuration; the shared PostgreSQL administrator credential is used only during setup/migrations. The development launchers load only the documented server settings from their selected environment file. Existing Python importer variables are not translated into target configuration.
 

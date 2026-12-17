@@ -10,8 +10,6 @@ import type { Pool, PoolClient } from 'pg'
 import {
   DEFAULT_MODEL_BEFORE_SAVE,
   AGENT_INSTRUCTION_STAGES,
-  AGENT_SETTINGS_STAGES,
-  STEP_INSTRUCTIONS_MAX_CHARACTERS,
   validate,
   type AgentProviderId,
   type AgentProviderSettingsDto,
@@ -25,13 +23,14 @@ import {
 import { canonicalRecord } from '@invimport/contracts/json'
 import type { CaptureBinding } from '#/capture/model.ts'
 import { transaction } from '#/db/database.ts'
+import type { Statements } from '#/db/statements.ts'
 import { fail } from '#/processing/model.ts'
-import { storableText } from '#/db/storable-text.ts'
 import {
   deletePrunedReceipts,
   insertSaveReceipt,
   insertSettings,
   lockSettingsRevision,
+  selectSettingsRevision,
   selectReceiptState,
   selectSaveReceipt,
   selectSettings,
@@ -45,8 +44,6 @@ export const DEFAULT_SESSION_CONCURRENCY = 3
 export const DEFAULT_LOTS_PER_SESSION: LotsPerSessionDto = { research: 5, images: 8 }
 
 const PROVIDERS = ['claude', 'codex'] as const satisfies readonly AgentProviderId[]
-// The model ID pattern of `AgentSelection`; free text otherwise.
-const MODEL_ID = /^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,127}$/
 
 function providerOff(provider: AgentProviderId): AgentProviderSettingsDto {
   return {
@@ -56,10 +53,22 @@ function providerOff(provider: AgentProviderId): AgentProviderSettingsDto {
   }
 }
 
+/** The revision a scope reports before its first save. */
+const UNSAVED_REVISION = '0'
+
+/** The scope's settings revision without the settings, as a settings read would report it. */
+export async function agentSettingsRevision(
+  db: Statements,
+  binding: Pick<CaptureBinding, 'actorId' | 'targetId' | 'targetContextId'>,
+): Promise<string> {
+  const saved = await selectSettingsRevision(db, binding)
+  return saved.rows[0]?.revision ?? UNSAVED_REVISION
+}
+
 /** What an actor with no saved settings reads: both providers off and every step on Default. */
 export function unsavedAgentSettings(): AgentSettingsDto {
   return {
-    revision: '0',
+    revision: UNSAVED_REVISION,
     providers: { claude: providerOff('claude'), codex: providerOff('codex') },
     default_provider: null,
     stage_selections: {},
@@ -129,51 +138,6 @@ export function stepInstructionsFor(settings: AgentSettingsDto, stage: string) {
 
 function isInstructionStage(stage: string): stage is AgentInstructionStage {
   return (AGENT_INSTRUCTION_STAGES as readonly string[]).includes(stage)
-}
-
-function stepInstructions(input: AgentSettingsUpdateDto) {
-  return AGENT_INSTRUCTION_STAGES.flatMap((stage) => {
-    const text = input.stage_instructions[stage]
-    return text === undefined ? [] : [text]
-  })
-}
-
-function storedText(input: AgentSettingsUpdateDto) {
-  return [
-    input.new_batch_instructions,
-    input.part_description_style,
-    ...stepInstructions(input),
-    ...PROVIDERS.map((provider) => input.providers[provider].default_model),
-  ]
-}
-
-/** Each step's instructions within the limit, counted in characters as the editor counts them. */
-function stepInstructionsFit(input: AgentSettingsUpdateDto) {
-  return stepInstructions(input).every(
-    (text) => [...text].length <= STEP_INSTRUCTIONS_MAX_CHARACTERS,
-  )
-}
-
-/** Refuses settings that could seal an attempt on a provider that is off or an invalid model. */
-function checkAgentSettings(input: AgentSettingsUpdateDto) {
-  const on = PROVIDERS.filter((provider) => input.providers[provider].enabled)
-  const defaultOn =
-    input.default_provider !== null && input.providers[input.default_provider].enabled
-  const invalid =
-    // Even a provider that is off keeps a model the column can store. Text with a NUL can't be
-    // stored, and an unpaired surrogate would be changed on the way in.
-    PROVIDERS.some((provider) => input.providers[provider].default_model.length > 128) ||
-    storedText(input).some((text) => !storableText(text)) ||
-    !stepInstructionsFit(input) ||
-    on.some((provider) => !MODEL_ID.test(input.providers[provider].default_model)) ||
-    (on.length > 0 ? !defaultOn : input.default_provider !== null) ||
-    AGENT_SETTINGS_STAGES.some((stage) => {
-      const choice = input.stage_selections[stage]
-      return choice && (!input.providers[choice.provider].enabled || !MODEL_ID.test(choice.model))
-    })
-  if (invalid) {
-    fail('invalid_agent_settings', 422)
-  }
 }
 
 /**
@@ -305,49 +269,31 @@ export async function saveAgentSettings(
   hostKeys?: HostKeys,
 ): Promise<AgentSettingsDto | AgentSettingsSaveReplayDto> {
   validate('AgentSettingsUpdate', input)
-  // PR-D switches credential authority when it removes immediate changes.
+  // Refused until the page's dialogs send held credentials and stop the immediate changes.
   if (input.credentials !== undefined) {
     fail('credential_changes_disabled', 422)
   }
-  return persistSettings(pool, binding, input, hostKeys)
+  return saveAgentPage(pool, binding, input, hostKeys)
 }
 
-/** Internal page transaction. The public route enables credentials only after the UI cutover. */
+/** The save itself, credential changes included. The public route does not reach those yet. */
 export async function saveAgentPage(
   pool: Pool,
   binding: CaptureBinding,
   input: AgentSettingsUpdateDto,
-) {
-  validate('AgentSettingsUpdate', input)
-  if (input.page_save !== 1) {
-    fail('invalid_agent_settings', 422)
-  }
-  return persistSettings(pool, binding, input)
-}
-
-async function persistSettings(
-  pool: Pool,
-  binding: CaptureBinding,
-  input: AgentSettingsUpdateDto,
   hostKeys?: HostKeys,
-) {
-  if (!input.page_save) {
-    checkAgentSettings(input)
-  }
+): Promise<AgentSettingsDto | AgentSettingsSaveReplayDto> {
+  validate('AgentSettingsUpdate', input)
   const digest = submittedDigest(input)
   return transaction(pool, async (client) => {
     await lockSettingsScope(client, binding)
-    if (input.page_save) {
-      await lockVmCredentials(client)
-    }
+    await lockVmCredentials(client)
     const replay = await replayOrCheckRevision(client, binding, input, digest)
     if (replay) {
       return replay
     }
-    if (input.page_save) {
-      const previous = await validatePage(client, input, hostKeys)
-      await applyCredentialChanges(client, input, previous)
-    }
+    const previous = await validatePage(client, input, hostKeys)
+    await applyCredentialChanges(client, input, previous)
     return writePageAndReceipt(client, binding, input, digest)
   })
 }
@@ -369,7 +315,7 @@ async function replayOrCheckRevision(
   if (expected < (await receiptState(client, binding)).prunedThrough) {
     fail('save_outcome_unknown', 409)
   }
-  if (input.page_save && expected !== revision) {
+  if (expected !== revision) {
     fail('revision_conflict', 412)
   }
   return undefined

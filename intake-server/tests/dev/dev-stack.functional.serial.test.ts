@@ -1,6 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
@@ -17,7 +17,6 @@ import { processingCheckpoint } from '#test/support/processing-process.ts'
 import { database } from '#/db/database.ts'
 import { provisionLegacyDevApi } from '#test/support/dev-legacy.ts'
 import { clientLevel } from '#test/support/client-level.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

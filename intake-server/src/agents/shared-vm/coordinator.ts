@@ -18,7 +18,7 @@ import { SessionCapacityUnavailable, type SessionTurn } from '#/agents/session/s
 import { MAX_SESSION_SLOTS } from '#/agents/session/slots.service.ts'
 import { NativeSessionError } from '#/agents/failures/failure-model.ts'
 import { dropReporter, readFinalFrame, readProbeAnswer, turnEndError } from './turns/turn-end.ts'
-import { discardLog, type EventLog } from '#/events/log.ts'
+import { log } from '#/events/log.ts'
 import { awaitTrailer, RAW_OUTPUT_FIELD, remainingMs, trailerSource } from './raw-output-trailer.ts'
 import {
   LaneOffers,
@@ -89,8 +89,6 @@ export interface SessionBridgeOptions {
     provider: 'claude' | 'codex'
     authentication: 'api_key' | 'subscription'
   }) => Promise<string | null | undefined>
-  /** Where the bridge's records go; none are kept by default. */
-  log?: EventLog
   /** Grants a confirmed release: the version to the job, and its page to the attempt that saw it. */
   confirmEvidence?: (
     job: string,
@@ -278,8 +276,7 @@ export async function startSessionBridge(
     throw new Error('invalid_bridge_port')
   }
   const evidenceReplyMaxBytes = coordinatorEvidenceReplyLimit(options?.evidenceImage ?? 'preview')
-  const log = options?.log ?? discardLog()
-  const reportDrop = dropReporter(log)
+  const reportDrop = dropReporter()
   const idle = new Map<TLSSocket, Frames>()
   // Guests that send a turn's raw output record after its final frame when asked.
   const trailerPeers = new WeakSet<TLSSocket>()
@@ -443,7 +440,7 @@ export async function startSessionBridge(
           const launch = launches.get(peer)
           if (launch) {
             turnLaunch.set(socket, launch)
-            timingEvent(log, 'vm_guest_greeted', launchFields(launch))
+            timingEvent('vm_guest_greeted', launchFields(launch))
           }
           offers.admitted(peer)
           // Nobody else may use it, so a guest whose waiter has gone is closed at once.
@@ -496,7 +493,7 @@ export async function startSessionBridge(
       return
     }
     outdatedLanes.add(route)
-    log.write('vm_lane_outdated', { route, seen })
+    log.warn({ event: 'vm_lane_outdated', route, seen })
   }
 
   /** Keeps the latest turn greeting's memory report and logs a change in the VM's capacity. */
@@ -506,7 +503,7 @@ export async function startSessionBridge(
     if (capacity !== loggedCapacity) {
       loggedCapacity = capacity
       const memoryMib = vmMemory === undefined ? null : Math.round(vmMemory / 1024 / 1024)
-      log.write('vm_turn_capacity', { memory_mib: memoryMib, turns: capacity })
+      log.info({ event: 'vm_turn_capacity', memory_mib: memoryMib, turns: capacity })
     }
   }
 
@@ -1008,7 +1005,7 @@ export async function startSessionBridge(
     socket.removeAllListeners('data')
     socket.pause()
     socket.write(laneStart(waiter.selector))
-    timingEvent(log, 'vm_guest_go', launchFields(launch))
+    timingEvent('vm_guest_go', launchFields(launch))
     server.emit('connection', socket)
   }
 
@@ -1265,7 +1262,7 @@ export async function startSessionBridge(
     const deadline = clock.epochMs() + waitMs
     const sampleId = newSampleId()
     const idleAtStart = new Set(idle.keys())
-    timingEvent(log, 'vm_turn_acquiring', { sample_id: sampleId, route: routeKey(route) })
+    timingEvent('vm_turn_acquiring', { sample_id: sampleId, route: routeKey(route) })
     const [socket, frames] = await turnConnection(
       route,
       context.manifest,
@@ -1289,7 +1286,7 @@ export async function startSessionBridge(
       if (!providerAdmitted) {
         providerAdmitted = true
         const launch = turnLaunch.get(socket)
-        timingEvent(log, 'vm_turn_admitted', {
+        timingEvent('vm_turn_admitted', {
           sample_id: sampleId,
           route: routeKey(route),
           peer: peerKey(socket),
@@ -1441,7 +1438,8 @@ export async function startSessionBridge(
               }
               // Not awaited, so the frame loop goes on; a failed commit leaves the view uncitable.
               releaseCommit = context.releaseView(release.viewSeq).catch((error: unknown) => {
-                log.write('vm_view_release_failed', {
+                log.warn({
+                  event: 'vm_view_release_failed',
                   attempt_id: context.identity.attemptId,
                   error,
                 })

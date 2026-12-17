@@ -1,13 +1,12 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { randomUUID } from 'node:crypto'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { partTransferKey, type PartTransfer } from '#/execution/attachments/part-attachment-plan.ts'
 import { linkEffectKey, stockAttachmentKey } from '#/execution/effects/fourth-effects-scope.ts'
 import type { SupportedState } from '#/execution/effects/effects-state.service.ts'
 import { supportedEffectResultState } from '#/review/supported-effect-result.ts'
 import { fourthEffectsFixture, keyHash, type FourthEffects } from '#test/support/fourth-effects.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

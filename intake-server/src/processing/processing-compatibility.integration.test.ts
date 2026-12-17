@@ -1,5 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { Pool } from 'pg'
 import { randomUUID } from 'node:crypto'
@@ -10,7 +10,6 @@ import { channelToken } from './attempts/attempts.service.ts'
 import { transaction } from '#/db/database.ts'
 import { readCommandMediaInputs } from '#/media/command-inputs.service.ts'
 import { strictJson } from '@invimport/contracts/json'
-import { describe } from 'node:test'
 
 useSystemClock()
 

@@ -1,6 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { discardLog } from '#/events/log.ts'
-import { test, type TestContext } from 'node:test'
+import { test, describe } from 'vitest'
+import { testCleanup, type TestHooks } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
@@ -24,7 +24,6 @@ import { createSessionAttempt } from '#/processing/sessions/session-attempts.ser
 import { decodeSessionInput } from '#/processing/session-input.ts'
 import { startProcessing } from '#/processing/jobs/jobs.service.ts'
 import { nativeProfileId } from '#/agents/policy.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -37,6 +36,7 @@ describe('agent-effort', () => {
     save_id: string = randomUUID(),
   ): AgentSettingsUpdateDto {
     return {
+      page_save: 1,
       expected_revision,
       save_id,
       providers: {
@@ -119,7 +119,7 @@ describe('agent-effort', () => {
     try {
       const first = withEfforts('0')
       const saved = await saveAgentSettings(fixture.api.pool, fixture.config, first)
-      const { expected_revision: _revision, save_id: _saveId, ...fields } = first
+      const { page_save: _page, expected_revision: _revision, save_id: _saveId, ...fields } = first
       assert.deepEqual(saved, { revision: '1', ...fields })
       assert.deepEqual(await readAgentSettings(fixture.api.pool, fixture.config), saved)
       const stored = await fixture.db.pool.query<{ provider: string; default_effort: string }>(
@@ -142,7 +142,12 @@ describe('agent-effort', () => {
       })
       // Default clears a saved effort.
       const cleared = await saveAgentSettings(fixture.api.pool, fixture.config, withoutEfforts('1'))
-      const { expected_revision: _next, save_id: _nextId, ...clearedFields } = withoutEfforts('1')
+      const {
+        page_save: _nextPage,
+        expected_revision: _next,
+        save_id: _nextId,
+        ...clearedFields
+      } = withoutEfforts('1')
       assert.deepEqual(cleared, { revision: '2', ...clearedFields })
       const nulls = await fixture.db.pool.query(
         'SELECT 1 FROM agent_provider_settings WHERE default_effort IS NOT NULL',
@@ -257,9 +262,9 @@ describe('agent-effort', () => {
    * Registers one teardown that releases what the test acquires, newest first. Every step runs
    * even if an earlier one fails; the failures are reported together.
    */
-  function teardown(t: TestContext) {
+  function teardown(t: TestHooks) {
     const steps: (() => Promise<unknown>)[] = []
-    t.after(async () => {
+    testCleanup(t).after(async () => {
       const failures: unknown[] = []
       for (const step of steps.reverse()) {
         try {
@@ -281,14 +286,13 @@ describe('agent-effort', () => {
    * Runs one turn of a queued `native-agent/2` session through the real driver and the fake CLI
    * in `mode`, and returns the session row's recorded effort.
    */
-  async function runSealedTurn(t: TestContext, agent: AgentSelectionDto, mode = 'normal') {
+  async function runSealedTurn(t: TestHooks, agent: AgentSelectionDto, mode = 'normal') {
     const release = teardown(t)
     const fixture = await processingFixture({ profileId: 'native-agent/2' })
     release(() => fixture.dispose())
     const stateRoot = await mkdtemp(join(tmpdir(), 'agent-effort-'))
     release(() => rm(stateRoot, { recursive: true, force: true }))
     const server = await startSessionToolServer({
-      log: discardLog(),
       pool: fixture.runner.pool,
       config: fixture.config,
       statusIntervalMs: 0,
@@ -373,7 +377,6 @@ describe('agent-effort', () => {
     const stateRoot = await mkdtemp(join(tmpdir(), 'agent-effort-'))
     release(() => rm(stateRoot, { recursive: true, force: true }))
     const server = await startSessionToolServer({
-      log: discardLog(),
       pool: fixture.runner.pool,
       config: fixture.config,
       statusIntervalMs: 0,

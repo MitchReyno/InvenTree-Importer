@@ -1,19 +1,19 @@
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
+import { testCleanup, type TestHooks } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PACKAGE_ROOT } from '#test/support/paths.ts'
-import { describe } from 'node:test'
 
 describe('build-guest', () => {
   const SCRIPT = join(PACKAGE_ROOT, 'scripts/build-guest.cjs')
   const BUILD_MS = 60_000
 
-  function workspace(t: { after: (cleanup: () => void) => void }) {
+  function workspace(t: TestHooks) {
     const root = mkdtempSync(join(tmpdir(), 'build-guest-'))
-    t.after(() => rmSync(root, { recursive: true, force: true }))
+    testCleanup(t).after(() => rmSync(root, { recursive: true, force: true }))
     return root
   }
 
@@ -74,7 +74,7 @@ describe('build-guest', () => {
     writeFileSync(join(root, 'entry.mjs'), 'import "ajv/dist/2020"\n')
     // Inside the package, so ajv itself resolves and only the missing extension can fail.
     const outdir = join(PACKAGE_ROOT, 'dist', `build-guest-test-${process.pid}`)
-    t.after(() => rmSync(outdir, { recursive: true, force: true }))
+    testCleanup(t).after(() => rmSync(outdir, { recursive: true, force: true }))
     const result = build('--entry', join(root, 'entry.mjs'), '--name', 'entry', '--outdir', outdir)
     assert.equal(result.status, 1)
     assert.match(result.stderr, /guest_bundle_external_unresolved:\najv\/dist\/2020/)
@@ -87,7 +87,7 @@ describe('build-guest', () => {
       'const ajv = require("ajv")\nconst fs = require("node:fs")\nconsole.log(typeof ajv, typeof fs)\n',
     )
     const outdir = join(PACKAGE_ROOT, 'dist', `build-guest-require-${process.pid}`)
-    t.after(() => rmSync(outdir, { recursive: true, force: true }))
+    testCleanup(t).after(() => rmSync(outdir, { recursive: true, force: true }))
     const result = build('--entry', join(root, 'entry.ts'), '--name', 'entry', '--outdir', outdir)
     assert.equal(result.status, 1)
     assert.match(result.stderr, /entry\.mjs requires ajv/)
@@ -101,7 +101,7 @@ describe('build-guest', () => {
       'const name = process.argv[2] ?? "ajv"\nconsole.log(typeof require(name))\n',
     )
     const outdir = join(PACKAGE_ROOT, 'dist', `build-guest-shim-${process.pid}`)
-    t.after(() => rmSync(outdir, { recursive: true, force: true }))
+    testCleanup(t).after(() => rmSync(outdir, { recursive: true, force: true }))
     const result = build('--entry', join(root, 'entry.ts'), '--name', 'entry', '--outdir', outdir)
     assert.equal(result.status, 1)
     assert.match(result.stderr, /guest_bundle_require_shim:\n.*entry\.mjs/)
@@ -111,7 +111,7 @@ describe('build-guest', () => {
     const root = workspace(t)
     writeFileSync(join(root, 'entry.mjs'), 'import "ts-only-package"\n')
     const outdir = join(PACKAGE_ROOT, 'dist', `build-guest-ts-export-${process.pid}`)
-    t.after(() => rmSync(outdir, { recursive: true, force: true }))
+    testCleanup(t).after(() => rmSync(outdir, { recursive: true, force: true }))
     const pkg = join(outdir, 'node_modules', 'ts-only-package')
     mkdirSync(pkg, { recursive: true })
     writeFileSync(

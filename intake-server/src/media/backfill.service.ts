@@ -26,7 +26,7 @@ import { retainBlob } from './blobs/blob-reference.service.ts'
 import { lockMediaRevision } from './batches.service.ts'
 import { renderIsolated } from './decoder-runner.ts'
 import { processMediaCommand } from './worker.service.ts'
-import { discardLog, type EventLog } from '#/events/log.ts'
+import { log } from '#/events/log.ts'
 import {
   failureRun,
   keyedFailureRun,
@@ -47,8 +47,6 @@ interface Claim extends BackfillCandidate {
 export interface BackfillOptions {
   /** Test seam: runs after candidates are selected and before each claim. */
   beforeClaim?: () => Promise<void>
-  /** Where a media command's failure is recorded with its cause. */
-  log?: EventLog
   /** The backfill's failure runs, which the worker keeps across passes. */
   runs?: BackfillRuns
   /** Test seam: takes a decoder admission, as `withDecoderAdmission` does. */
@@ -143,7 +141,7 @@ export async function backfillRenditions(
   options: BackfillOptions = {},
 ): Promise<BackfillOutcome | null> {
   const ownerId = randomUUID()
-  const runs = options.runs ?? backfillRuns(options.log ?? discardLog())
+  const runs = options.runs ?? backfillRuns()
   await recoverAbandoned(pool, binding, clock.wallNow())
   const candidates = await selectEligiblePreviews(
     pool,
@@ -192,30 +190,25 @@ export async function backfillRenditions(
 
 /** The backfill's failure runs: a pass's reads, decoder admission, and each chosen preview's work. */
 export interface BackfillRuns {
-  pass: FailureRun<'rendition_backfill_failed', 'rendition_backfill_resumed'>
-  admission: FailureRun<
-    'rendition_backfill_admission_failed',
-    'rendition_backfill_admission_recovered'
-  >
-  previews: KeyedFailureRun<'rendition_backfill_interrupted', 'rendition_backfill_recovered'>
-  log: EventLog
+  pass: FailureRun
+  admission: FailureRun
+  previews: KeyedFailureRun
 }
 
-export function backfillRuns(log: EventLog): BackfillRuns {
+export function backfillRuns(): BackfillRuns {
   return {
-    pass: failureRun(log, {
+    pass: failureRun({
       failed: 'rendition_backfill_failed',
       recovered: 'rendition_backfill_resumed',
     }),
-    admission: failureRun(log, {
+    admission: failureRun({
       failed: 'rendition_backfill_admission_failed',
       recovered: 'rendition_backfill_admission_recovered',
     }),
-    previews: keyedFailureRun(log, {
+    previews: keyedFailureRun({
       failed: 'rendition_backfill_interrupted',
       recovered: 'rendition_backfill_recovered',
     }),
-    log,
   }
 }
 
@@ -257,7 +250,7 @@ async function run(
       return 'interrupted' as const
     }
     if (cause !== undefined) {
-      runs.log.write('rendition_backfill_skipped', { ...preview, error: cause })
+      log.warn({ event: 'rendition_backfill_skipped', ...preview, error: cause })
     }
     runs.previews.gone(held.id)
     return outcome
@@ -333,9 +326,8 @@ export async function mediaWorkerStep(
   image: string,
   options: BackfillOptions = {},
 ): Promise<WorkerStep> {
-  const log = options.log ?? discardLog()
-  const runs = options.runs ?? backfillRuns(log)
-  if (await processMediaCommand(pool, store, binding, image, { log })) {
+  const runs = options.runs ?? backfillRuns()
+  if (await processMediaCommand(pool, store, binding, image, {})) {
     return 'decoded'
   }
   // A failing backfill never stops decoding; a decode failure still stops the worker, as before.

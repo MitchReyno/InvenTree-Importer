@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { discardLog } from '#/events/log.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import type {
@@ -20,7 +19,7 @@ import { AUTO_TAGS_REQUESTED } from '#/capture/context-input.ts'
 import { inputManifest } from '#/processing/model.ts'
 import { materialize } from '#/review/model.ts'
 import { clientLevel } from '#test/support/client-level.ts'
-import { describe } from 'node:test'
+import { singleProvider } from '#test/support/agent-settings.ts'
 
 useSystemClock()
 
@@ -110,7 +109,7 @@ describe('batch-defaults', () => {
         return record ? { status: 'found', record } : { status: 'not_found' }
       },
     }
-    const app = createServer(config, undefined, discardLog())
+    const app = createServer(config)
     await registerCapture(app, runtime.pool, config, undefined, catalogue)
     config.origin = await app.listen({ host: '127.0.0.1', port: 0 })
     const token = (await (await fetch(`${config.origin}/api/v1/bootstrap`)).json())
@@ -216,14 +215,17 @@ describe('batch-defaults', () => {
   test('a new batch copies the defaults into its first revision through the picker writes', async () => {
     const api = await captureApi()
     try {
-      const { revision, ...fields } = unsavedAgentSettings()
-      await saveAgentSettings(api.db.pool, api.binding, {
-        ...fields,
-        expected_revision: revision,
-        save_id: randomUUID(),
-        auto_tags_default: true,
-        new_batch_instructions: 'Count reels by their labels.',
-      })
+      const { revision } = unsavedAgentSettings()
+      await saveAgentSettings(
+        api.db.pool,
+        api.binding,
+        singleProvider({
+          expected_revision: revision,
+          selection: { provider: 'claude', authentication: 'api_key', model: 'claude-sonnet-5-5' },
+          auto_tags_default: true,
+          new_batch_instructions: 'Count reels by their labels.',
+        }),
+      )
       await api.saveDefaults('0', '11', '7')
       const batch = await api.createBatch()
       assert.equal(batch.revision, '1')
@@ -291,13 +293,16 @@ describe('batch-defaults', () => {
 
       // A later change applies only to batches created after it.
       await api.saveDefaults('1', '12', null)
-      await saveAgentSettings(api.db.pool, api.binding, {
-        ...fields,
-        expected_revision: '1',
-        save_id: randomUUID(),
-        auto_tags_default: true,
-        new_batch_instructions: 'Weigh small parts instead of counting.',
-      })
+      await saveAgentSettings(
+        api.db.pool,
+        api.binding,
+        singleProvider({
+          expected_revision: '1',
+          selection: { provider: 'claude', authentication: 'api_key', model: 'claude-sonnet-5-5' },
+          auto_tags_default: true,
+          new_batch_instructions: 'Weigh small parts instead of counting.',
+        }),
+      )
       const reread = (await api.http(`/batches/${batch.id}`)).value as CaptureSnapshotDto
       assert.deepEqual(reread.defaults.location, batch.defaults.location)
       const next = await api.createBatch()

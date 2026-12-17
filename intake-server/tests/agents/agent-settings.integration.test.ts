@@ -1,5 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
+import { testCleanup, type TestHooks } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
@@ -37,8 +38,7 @@ import { sealed } from '#/processing/model.ts'
 import { nativeProfileId } from '#/agents/policy.ts'
 import { sessionProfiles } from '#/processing/sessions/session-policy.ts'
 import { openingText, runSessionTurn } from '#/agents/session/session-runner.service.ts'
-import { discardLog, recordingLog } from '#/events/log.ts'
-import { describe } from 'node:test'
+import { captureLogs } from '#test/support/logs.ts'
 
 useSystemClock()
 
@@ -48,6 +48,7 @@ describe('agent-settings', () => {
   /** Claude on with subscription sign-in as the default, Codex on with an API key. */
   function bothProviders(expected_revision: string): AgentSettingsUpdateDto {
     return {
+      page_save: 1,
       expected_revision,
       save_id: randomUUID(),
       providers: {
@@ -122,7 +123,7 @@ describe('agent-settings', () => {
 
   test('page saves report every problem, check revision first and keep credential changes off', async (t) => {
     const fixture = await processingFixture({ profileId: 'shared-vm-agent/1', autoStart: false })
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const save = (input: AgentSettingsUpdateDto) =>
       saveAgentSettings(fixture.api.pool, fixture.config, input)
     const page: AgentSettingsUpdateDto = { ...bothProviders('0'), page_save: 1 }
@@ -150,16 +151,13 @@ describe('agent-settings', () => {
       code: 'invalid_agent_settings',
       problems: [{ field: 'providers', code: 'no_provider' }],
     })
-    for (const page_save of [undefined, 1] as const) {
-      await assert.rejects(
-        save({
-          ...bothProviders('0'),
-          ...(page_save ? { page_save } : {}),
-          credentials: { claude: { subscription: { remove: true } } },
-        }),
-        { code: 'credential_changes_disabled' },
-      )
-    }
+    await assert.rejects(
+      save({
+        ...bothProviders('0'),
+        credentials: { claude: { subscription: { remove: true } } },
+      }),
+      { code: 'credential_changes_disabled' },
+    )
     for (const table of [
       'agent_settings',
       'agent_settings_save_receipt',
@@ -171,14 +169,11 @@ describe('agent-settings', () => {
     assert.equal((await save(valid)).revision, '1')
     assert.deepEqual(await save(valid), { save_id: valid.save_id, replayed: true, revision: '1' })
     await assert.rejects(save(page), { code: 'revision_conflict', statusCode: 412 })
-    const legacy = { ...off, expected_revision: '1' }
-    delete legacy.page_save
-    assert.equal((await save(legacy)).revision, '2')
   })
 
   test('host page saves use only key presence reported by the worker', async (t) => {
     const fixture = await processingFixture({ profileId: 'native-agent/2', autoStart: false })
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const page = { ...bothProviders('0'), page_save: 1 as const }
     const save = (codex: boolean) =>
       saveAgentSettings(fixture.api.pool, fixture.config, page, { codex })
@@ -191,7 +186,7 @@ describe('agent-settings', () => {
 
   test('a late default cannot undo removal or a guest reset and never overrides dispatch', async (t) => {
     const fixture = await processingFixture({ profileId: 'shared-vm-agent/1', autoStart: false })
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const kind = { provider: 'claude', authentication: 'subscription' } as const
     const runner = fixture.runner.pool
     const a = 'a'.repeat(32)
@@ -221,9 +216,9 @@ describe('agent-settings', () => {
     assert.deepEqual(await read(), [{ ...kind, selected: true, version_id: null }])
   })
 
-  async function credentialPageFixture(t: import('node:test').TestContext) {
+  async function credentialPageFixture(t: TestHooks) {
     const fixture = await processingFixture({ profileId: 'shared-vm-agent/1', autoStart: false })
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const holds = ['a'.repeat(32), 'b'.repeat(32)]
     for (const id of holds) {
       await fixture.db.pool.query(
@@ -362,7 +357,7 @@ describe('agent-settings', () => {
 
   test('page transaction adopts once, retires a replaced credential and replays after deletion', async (t) => {
     const fixture = await processingFixture({ profileId: 'shared-vm-agent/1', autoStart: false })
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const pool = fixture.db.pool
     const save = (input: AgentSettingsUpdateDto) =>
       saveAgentPage(fixture.api.pool, fixture.config, input)
@@ -419,7 +414,12 @@ describe('agent-settings', () => {
     const fixture = await processingFixture()
     try {
       const saved = await saveAgentSettings(fixture.api.pool, fixture.config, bothProviders('0'))
-      const { expected_revision: _, save_id: _saveId, ...fields } = bothProviders('0')
+      const {
+        page_save: _page,
+        expected_revision: _,
+        save_id: _saveId,
+        ...fields
+      } = bothProviders('0')
       assert.deepEqual(saved, { revision: '1', ...fields })
       assert.deepEqual(await readAgentSettings(fixture.api.pool, fixture.config), saved)
       // The rollback columns follow the default provider.
@@ -501,29 +501,6 @@ describe('agent-settings', () => {
         )
       }
       assert.equal((await readAgentSettings(fixture.api.pool, fixture.config)).revision, '1')
-    } finally {
-      await fixture.dispose()
-    }
-  })
-
-  test('a first save with no provider on keeps other settings and valid rollback columns', async () => {
-    const fixture = await processingFixture()
-    try {
-      const { revision, ...fields } = unsavedAgentSettings()
-      const saved = await saveFresh(fixture, {
-        ...fields,
-        expected_revision: revision,
-        save_id: randomUUID(),
-        new_batch_instructions: 'Count reels by their labels.',
-      })
-      assert.equal(saved.revision, '1')
-      assert.equal(saved.default_provider, null)
-      assert.equal(saved.new_batch_instructions, 'Count reels by their labels.')
-      assert.deepEqual(await legacyColumns(fixture), {
-        provider: 'claude',
-        authentication: 'subscription',
-        model: 'sonnet',
-      })
     } finally {
       await fixture.dispose()
     }
@@ -681,7 +658,6 @@ describe('agent-settings', () => {
       const capture = await fixture.seedCapture()
       await seedPhoto(fixture, capture.batch.id, { width: 768, height: 512 })
       await triggerExamine(fixture.writer.pool, fixture.config, {
-        log: discardLog(),
         quietMs: 0,
       })
       const lead = await fixture.db.pool.query<{ input_id: string }>(
@@ -700,16 +676,16 @@ describe('agent-settings', () => {
     }
   })
 
-  test('a retried Examine batch waiting for a provider is not recovered until its lead starts', async () => {
+  test('a retried Examine batch waiting for a provider is not recovered until its lead starts', async (t) => {
     const fixture = await processingFixture({ profileId: 'native-agent/2' })
     try {
       const capture = await fixture.seedCapture()
       await seedPhoto(fixture, capture.batch.id, { width: 768, height: 512 })
-      const log = recordingLog()
+      const log = captureLogs(t)
       // An earlier sweep's failure left the batch to retry.
       const retrying = new Set([capture.batch.id])
       const sweep = () =>
-        triggerExamine(fixture.writer.pool, fixture.config, { log, quietMs: 0, retrying })
+        triggerExamine(fixture.writer.pool, fixture.config, { quietMs: 0, retrying })
 
       assert.deepEqual((await sweep()).created, [])
       assert.equal(log.records.length, 0)
@@ -875,12 +851,12 @@ describe('agent-settings', () => {
     try {
       await saveAgentSettings(fixture.api.pool, fixture.config, bothProviders('0'))
       const read = await readAgentSettings(fixture.api.pool, fixture.config)
-      // Saved after the read: both providers off, no style.
-      const { revision, ...off } = unsavedAgentSettings()
+      // Saved after the read: Research back on the default provider, no style.
+      const { revision } = unsavedAgentSettings()
       await saveAgentSettings(fixture.api.pool, fixture.config, {
-        ...off,
-        expected_revision: '1',
-        save_id: randomUUID(),
+        ...bothProviders('1'),
+        stage_selections: {},
+        part_description_style: '',
       })
       const capture = await fixture.seedCapture()
       const attempt = await queueLotAttempt(fixture, capture, capture.packetA.id, 'research', read)

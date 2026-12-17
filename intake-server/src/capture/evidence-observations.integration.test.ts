@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { discardLog } from '#/events/log.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { lotItemCount, type CaptureSnapshotDto } from '@invimport/contracts'
@@ -17,7 +16,6 @@ import {
   regroup,
   type LeadWriter,
 } from '#/capture/evidence-observations.service.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -512,7 +510,6 @@ describe('evidence-observations', () => {
     const { lotSession } = await import('#test/support/sessions.ts')
     const fixture = await processingFixture()
     const server = await startSessionToolServer({
-      log: discardLog(),
       pool: fixture.runner.pool,
       writerPool: fixture.writer.pool,
       config: fixture.config,
@@ -916,7 +913,6 @@ describe('evidence-observations', () => {
     const broken = database(fixture.writer.url)
     await broken.close()
     const server = await startSessionToolServer({
-      log: discardLog(),
       pool: fixture.runner.pool,
       writerPool: broken.pool,
       config: fixture.config,
@@ -1016,7 +1012,6 @@ describe('evidence-observations', () => {
     const { sealed } = await import('#/processing/model.ts')
     const fixture = await processingFixture()
     const server = await startSessionToolServer({
-      log: discardLog(),
       pool: fixture.runner.pool,
       writerPool: fixture.writer.pool,
       config: fixture.config,

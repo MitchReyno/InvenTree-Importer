@@ -1,10 +1,9 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 // A VM turn's raw output record from the real guest's CLI to a stored row, through the real
 // coordinator and runner: the direct route's API key and capability are redacted, its text kept.
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { guestTurn } from '#test/support/guest-turn.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

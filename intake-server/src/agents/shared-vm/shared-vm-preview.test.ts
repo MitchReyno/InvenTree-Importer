@@ -1,14 +1,13 @@
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import { test, describe, vi } from 'vitest'
 import { syncBuiltinESMExports } from 'node:module'
 import fs, { mkdtemp, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { sha256Hex } from '@invimport/test-kit'
+import { sha256Hex, testCleanup } from '@invimport/test-kit'
 import { evidenceRequest } from './evidence/evidence-request.ts'
 import { stagePreview } from './evidence/stage-evidence.ts'
 import { startMcpProxy } from '#/agents/shared-vm/mcp-proxy.ts'
-import { describe } from 'node:test'
 
 describe('shared-vm-preview', () => {
   test('a duplicate argument cannot hide a reflected guest key from the proxy', async (t) => {
@@ -22,7 +21,7 @@ describe('shared-vm-preview', () => {
       'file',
       'fixture-key',
     )
-    t.after(() => proxy.close())
+    testCleanup(t).after(() => proxy.close())
     const response = await fetch(proxy.toolUrl, {
       method: 'POST',
       headers: { authorization: 'Bearer ' + proxy.capability },
@@ -55,7 +54,7 @@ describe('shared-vm-preview', () => {
       'file',
       'fixture-key',
     )
-    t.after(() => proxy.close())
+    testCleanup(t).after(() => proxy.close())
     const response = await fetch(proxy.toolUrl, {
       method: 'POST',
       headers: { authorization: 'Bearer ' + proxy.capability },
@@ -124,7 +123,7 @@ describe('shared-vm-preview', () => {
 
   test('a staged preview must match the trusted listing, at most five images, with no source', async (t) => {
     const dir = await mkdtemp(join(tmpdir(), 'bench-preview-test-'))
-    t.after(() => rm(dir, { recursive: true, force: true }))
+    testCleanup(t).after(() => rm(dir, { recursive: true, force: true }))
     const directory = async () => dir
 
     const five = images(5)
@@ -174,10 +173,12 @@ describe('shared-vm-preview', () => {
   test('the guest proxy refuses a preview reply that carries a release receipt', async (t) => {
     // The guest stages under its own temporary root. Keep the host fixture under ours.
     const create = mkdtemp
-    const staging = t.mock.method(fs, 'mkdtemp', () => create(join(tmpdir(), 'preview-')))
+    const staging = vi
+      .spyOn(fs, 'mkdtemp')
+      .mockImplementation(() => create(join(tmpdir(), 'preview-')))
     syncBuiltinESMExports()
-    t.after(() => {
-      staging.mock.restore()
+    testCleanup(t).after(() => {
+      staging.mockRestore()
       syncBuiltinESMExports()
     })
     const mcp = JSON.stringify({

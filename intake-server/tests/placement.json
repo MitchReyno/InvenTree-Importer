@@ -207,6 +207,12 @@
     "why": "most cases call the vm-drain functions, runSessionTurn and the wake sweep and assert parking, withheld inbox and drain completion; several call startProcessing, replaceSession, triggerExamine and the command dispatch and assert they refuse or queue nothing under the fence"
   },
   {
+    "file": "tests/api/log-contract.integration.test.ts",
+    "reason": "cross-area",
+    "areas": ["api", "events", "db"],
+    "why": "cases run each log call shape through the web API factory's request and server loggers and assert the logger's guarantees on the written lines, then that a pooled connection's error carries no request ID"
+  },
+  {
     "file": "tests/api/web-logging.integration.test.ts",
     "reason": "cross-area",
     "areas": ["api", "live", "header", "attention", "operator-review"],
@@ -216,7 +222,7 @@
     "file": "tests/api/web-process-logging.functional.test.ts",
     "reason": "cross-area",
     "areas": [".", "events", "redaction"],
-    "why": "three cases spawn the web process and assert its startup and shutdown log records and exit code; the last writes an error through recordingLog with a LogRedactor and asserts the password is redacted"
+    "why": "three cases spawn the web process and assert its startup and shutdown log records and exit code; the last writes an error through the logger under a capture with a LogRedactor and asserts the password is redacted"
   },
   {
     "file": "tests/app/cutover-phase.test.ts",

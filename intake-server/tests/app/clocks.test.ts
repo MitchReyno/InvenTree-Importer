@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
-import { describe, it } from 'node:test'
+import { cleanupScope, testCleanup, type TestHooks } from '@invimport/test-kit'
+import { beforeAll, describe, it, vi } from 'vitest'
 
 import {
   MANUAL_WALL_START,
@@ -67,7 +68,7 @@ describe('test clocks', () => {
     assert.equal(time.clock.wallNow().getTime(), 5_001)
   })
 
-  it('rounds wall readings down just under a millisecond at a present-day epoch', (t) => {
+  it('rounds wall readings down just under a millisecond at a present-day epoch', () => {
     const time = manualClock()
     time.advance(0.9999)
 
@@ -84,8 +85,8 @@ describe('test clocks', () => {
     assert.equal(fractional.clock.wallNow().getTime(), 5_001)
 
     let real = 1_000
-    t.mock.method(performance, 'now', () => real)
-    t.mock.method(Date, 'now', () => MANUAL_WALL_START)
+    vi.spyOn(performance, 'now').mockImplementation(() => real)
+    vi.spyOn(Date, 'now').mockImplementation(() => MANUAL_WALL_START)
     const fast = fastClock(1)
     real += 0.9999
 
@@ -93,11 +94,11 @@ describe('test clocks', () => {
     assert.equal(fast.wallNow().getTime(), MANUAL_WALL_START)
   })
 
-  it('runs the fast clock wall readings at its speed, in whole milliseconds, unless scaleWall is false', (t) => {
+  it('runs the fast clock wall readings at its speed, in whole milliseconds, unless scaleWall is false', () => {
     let real = 1_000
-    t.mock.method(performance, 'now', () => real)
+    vi.spyOn(performance, 'now').mockImplementation(() => real)
     let wall = 50_000
-    t.mock.method(Date, 'now', () => wall)
+    vi.spyOn(Date, 'now').mockImplementation(() => wall)
     const scaled = fastClock(10)
     const unscaledWall = fastClock(10, Number.POSITIVE_INFINITY, { scaleWall: false })
 
@@ -155,12 +156,12 @@ describe('test clocks', () => {
 
   it('useFastClock installs a fast clock on the process-wide clock', (t) => {
     let real = 1_000
-    t.mock.method(performance, 'now', () => real)
+    vi.spyOn(performance, 'now').mockImplementation(() => real)
     let wall = 50_000
-    t.mock.method(Date, 'now', () => wall)
+    vi.spyOn(Date, 'now').mockImplementation(() => wall)
 
     useFastClock(10, { scaleWall: false })
-    t.after(() => useSystemClock())
+    testCleanup(t).after(() => useSystemClock())
 
     real += 5
     wall += 5
@@ -168,18 +169,18 @@ describe('test clocks', () => {
     assert.equal(clock.epochMs(), 50_005)
   })
 
-  it('captures the date and the epoch reading separately, as the real clock reads them', (t) => {
-    t.mock.method(Date, 'now', () => 1_000)
+  it('captures the date and the epoch reading separately, as the real clock reads them', () => {
+    vi.spyOn(Date, 'now').mockImplementation(() => 1_000)
     const clock = capturedClock()
 
     assert.equal(clock.epochMs(), 1_000)
     assert.notEqual(clock.wallNow().getTime(), 1_000)
   })
 
-  it('keeps a captured clock on the readings that were current when it was made', (t) => {
+  it('keeps a captured clock on the readings that were current when it was made', () => {
     const clock = capturedClock()
-    t.mock.timers.enable({ apis: ['Date'], now: 1_000 })
-    t.mock.method(performance, 'now', () => -1)
+    vi.useFakeTimers({ toFake: ['Date'], now: 1_000 })
+    vi.spyOn(performance, 'now').mockImplementation(() => -1)
 
     assert.equal(Date.now(), 1_000)
     assert.notEqual(clock.epochMs(), 1_000)
@@ -189,8 +190,8 @@ describe('test clocks', () => {
 })
 
 describe('installing a clock in a test', () => {
-  it('installs the system clock for the file, and again without complaint', (t) => {
-    t.mock.method(Date, 'now', () => 7_000)
+  it('installs the system clock for the file, and again without complaint', () => {
+    vi.spyOn(Date, 'now').mockImplementation(() => 7_000)
 
     useSystemClock()
     useSystemClock()
@@ -198,28 +199,27 @@ describe('installing a clock in a test', () => {
     assert.equal(clock.epochMs(), 7_000)
   })
 
-  it('puts the earlier clock back when the test ends', async (t) => {
+  // What a test's end puts back is read by the last cleanup the case registers. Cleanup runs in
+  // the order it was registered, so that one runs after the helpers' own.
+  it('puts the earlier clock back when the test ends', (t) => {
     useSystemClock()
-    const manual = manualClock(0, 5_000)
+    useClock(t, manualClock(0, 5_000).clock)
+    assert.equal(clock.epochMs(), 5_000)
 
-    await t.test('inside', (inner) => {
-      useClock(inner, manual.clock)
-      assert.equal(clock.epochMs(), 5_000)
+    testCleanup(t).after(() => {
+      assert.notEqual(clock.epochMs(), 5_000)
     })
-
-    assert.notEqual(clock.epochMs(), 5_000)
   })
 
-  it('swaps the clock again within one test and unwinds to the first', async (t) => {
+  it('swaps the clock again within one test and unwinds to the first', (t) => {
     useSystemClock()
+    useClock(t, manualClock(0, 1_000).clock)
+    useClock(t, manualClock(0, 2_000).clock)
+    assert.equal(clock.epochMs(), 2_000)
 
-    await t.test('inside', (inner) => {
-      useClock(inner, manualClock(0, 1_000).clock)
-      useClock(inner, manualClock(0, 2_000).clock)
-      assert.equal(clock.epochMs(), 2_000)
+    testCleanup(t).after(() => {
+      assert.ok(clock.epochMs() > 2_000)
     })
-
-    assert.ok(clock.epochMs() > 2_000)
   })
 
   it('puts the earlier clock back after one awaited call', async () => {
@@ -233,36 +233,35 @@ describe('installing a clock in a test', () => {
 
   it('does not bring back a clock from a call that has ended', async (t) => {
     useSystemClock()
+    await withClock(manualClock(0, 4_000).clock, async () => {
+      useClock(t, manualClock(0, 5_000).clock)
+      assert.equal(clock.epochMs(), 5_000)
+    })
+    assert.ok(clock.epochMs() > 5_000)
 
-    await t.test('inside', async (inner) => {
-      await withClock(manualClock(0, 4_000).clock, async () => {
-        useClock(inner, manualClock(0, 5_000).clock)
-        assert.equal(clock.epochMs(), 5_000)
-      })
+    testCleanup(t).after(() => {
       assert.ok(clock.epochMs() > 5_000)
     })
-
-    assert.ok(clock.epochMs() > 5_000)
   })
 
   it('restores after a second swap that follows an ended call', async (t) => {
     useSystemClock()
-
-    await t.test('inside', async (inner) => {
-      await withClock(manualClock(0, 4_000).clock, async () => {
-        useClock(inner, manualClock(0, 5_000).clock)
-      })
-      useClock(inner, manualClock(0, 6_000).clock)
-      assert.equal(clock.epochMs(), 6_000)
+    await withClock(manualClock(0, 4_000).clock, async () => {
+      useClock(t, manualClock(0, 5_000).clock)
     })
+    useClock(t, manualClock(0, 6_000).clock)
+    assert.equal(clock.epochMs(), 6_000)
 
-    assert.ok(clock.epochMs() > 6_000)
+    testCleanup(t).after(() => {
+      assert.ok(clock.epochMs() > 6_000)
+    })
   })
 
   // The rule every nesting of the helpers follows: when a stretch ends, the clock from before it is
-  // back, and the stretches started inside it have ended with it.
-  it('keeps to the nesting rule over random sequences of the helpers', async (t) => {
-    useSystemClock()
+  // back, and the stretches started inside it have ended with it. Each seed is a real test, whose
+  // end its own last cleanup checks; a stretch nested inside it is a cleanup scope, which ends as
+  // a test does.
+  describe('keeps to the nesting rule over random sequences of the helpers', () => {
     const BASE = 0
     // Each fake clock reads its own number; the real clock reads far above them all.
     const current = () => (clock.epochMs() < 1_000_000 ? clock.epochMs() : BASE)
@@ -270,85 +269,88 @@ describe('installing a clock in a test', () => {
     interface Stretch {
       before: number
     }
-    type Test = Pick<typeof t, 'after' | 'test'>
+
+    beforeAll(() => {
+      useSystemClock()
+    })
 
     for (let seed = 1; seed <= 200; seed += 1) {
-      let state = seed
-      const random = (below: number) => {
-        state = (state * 1_103_515_245 + 12_345) % 2_147_483_648
-        return Math.floor(state / 65_536) % below
-      }
-      let made = 0
-      const fresh = () => {
-        made += 1
-        return { id: made, clock: manualClock(0, made).clock }
-      }
-      const log: string[] = []
-      const stack: Stretch[] = []
-      const ofTest = new Map<Test, Stretch>()
-      let expected = BASE
-      const check = (step: string) => {
-        log.push(`${step}=${expected}`)
-        assert.equal(current(), expected, `seed ${seed}: ${log.join(' ')}`)
-      }
-      const end = (stretch: Stretch | undefined) => {
-        const at = stretch ? stack.indexOf(stretch) : -1
-        if (stretch && at !== -1) {
-          stack.length = at
-          expected = stretch.before
+      it(`seed ${seed}`, async (t) => {
+        let state = seed
+        const random = (below: number) => {
+          state = (state * 1_103_515_245 + 12_345) % 2_147_483_648
+          return Math.floor(state / 65_536) % below
         }
-      }
-
-      const run = async (owner: Test, depth: number): Promise<void> => {
-        for (let steps = 1 + random(4); steps > 0; steps -= 1) {
-          const choice = depth >= 3 ? 0 : random(3)
-          if (choice === 0) {
-            const next = fresh()
-            const mine = ofTest.get(owner)
-            if (!mine || !stack.includes(mine)) {
-              const stretch = { before: expected }
-              stack.push(stretch)
-              ofTest.set(owner, stretch)
-            }
-            useClock(owner, next.clock)
-            expected = next.id
-            check('use')
-          } else if (choice === 1) {
-            const next = fresh()
-            const stretch = { before: expected }
-            stack.push(stretch)
-            const fails = random(4) === 0
-            const work = withClock(next.clock, async () => {
-              expected = next.id
-              check('with')
-              await run(owner, depth + 1)
-              if (fails) {
-                throw new Error('work failed')
-              }
-            })
-            await (fails ? assert.rejects(work, /work failed/) : work)
-            end(stretch)
-            check(fails ? 'failWith' : 'endWith')
-          } else {
-            let sub: Test | undefined
-            await owner.test('sub', async (inner) => {
-              sub = inner
-              await run(inner, depth + 1)
-            })
-            end(sub && ofTest.get(sub))
-            check('endSub')
+        let made = 0
+        const fresh = () => {
+          made += 1
+          return { id: made, clock: manualClock(0, made).clock }
+        }
+        const log: string[] = []
+        const stack: Stretch[] = []
+        const ofOwner = new Map<TestHooks, Stretch>()
+        let expected = BASE
+        const check = (step: string) => {
+          log.push(`${step}=${expected}`)
+          assert.equal(current(), expected, `seed ${seed}: ${log.join(' ')}`)
+        }
+        const end = (stretch: Stretch | undefined) => {
+          const at = stretch ? stack.indexOf(stretch) : -1
+          if (stretch && at !== -1) {
+            stack.length = at
+            expected = stretch.before
           }
         }
-      }
 
-      let top: Test | undefined
-      await t.test(`seed ${seed}`, async (inner) => {
-        top = inner
-        await run(inner, 0)
+        const run = async (owner: TestHooks, depth: number): Promise<void> => {
+          for (let steps = 1 + random(4); steps > 0; steps -= 1) {
+            const choice = depth >= 3 ? 0 : random(3)
+            if (choice === 0) {
+              const next = fresh()
+              const mine = ofOwner.get(owner)
+              if (!mine || !stack.includes(mine)) {
+                const stretch = { before: expected }
+                stack.push(stretch)
+                ofOwner.set(owner, stretch)
+              }
+              useClock(owner, next.clock)
+              expected = next.id
+              check('use')
+            } else if (choice === 1) {
+              const next = fresh()
+              const stretch = { before: expected }
+              stack.push(stretch)
+              const fails = random(4) === 0
+              const work = withClock(next.clock, async () => {
+                expected = next.id
+                check('with')
+                await run(owner, depth + 1)
+                if (fails) {
+                  throw new Error('work failed')
+                }
+              })
+              await (fails ? assert.rejects(work, /work failed/) : work)
+              end(stretch)
+              check(fails ? 'failWith' : 'endWith')
+            } else {
+              let sub: TestHooks | undefined
+              await cleanupScope(async (inner) => {
+                sub = inner
+                await run(inner, depth + 1)
+              })
+              end(sub && ofOwner.get(sub))
+              check('endSub')
+            }
+          }
+        }
+
+        await run(t, 0)
+        testCleanup(t).after(() => {
+          end(ofOwner.get(t))
+          check('endTest')
+          assert.equal(expected, BASE)
+        })
       })
-      end(top && ofTest.get(top))
-      check('endTest')
-      assert.equal(expected, BASE)
     }
   })
 })

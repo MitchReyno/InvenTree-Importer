@@ -1,8 +1,7 @@
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import type { AgentSettingsDto } from '@invimport/contracts'
 import { resolveSelection } from '#/agents/resolve-selection.ts'
-import { describe } from 'node:test'
 
 describe('resolve-selection', () => {
   const settings = (

@@ -1,34 +1,52 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import test from 'node:test'
 import { ESLint } from 'eslint'
 
+const { keptOnNodeTest } = createRequire(import.meta.url)('../test-placement/node-projects.cjs')
+
 const root = resolve(import.meta.dirname, '../..')
-const imports = "import {describe,test} from 'node:test';"
+// A functional file must start a process, so each probe does.
+const imports =
+  "import {describe,test} from 'node:test';import cp from 'node:child_process';" +
+  "cp.spawnSync(process.execPath,['-e','']);"
 const bare = "test('outside',()=>{})"
 const wrapped = "describe('owner',()=>{test('inside',()=>{})})"
 const scripts = JSON.parse(readFileSync(join(root, 'intake-server/package.json'), 'utf8')).scripts
 
 for (const [label, source] of Object.entries({
   direct: imports + bare,
-  dynamic: "const {test}=await import('node:test');" + bare,
-  helper: "import {register} from './helper.ts';register()",
+  dynamic: imports + "const {test:late}=await import('node:test');late('outside',()=>{})",
+  helper: imports + "import {register} from './helper.ts';register()",
   wrapped: imports + wrapped,
 })) {
-  test('suite reporter checks ' + label + ' through the real intake script', (t) => {
+  // The mounted script is the one on the built-in runner, which is the suite reporter's.
+  test('suite reporter checks ' + label + ' through a real intake script', (t) => {
     const base = mkdtempSync(join(tmpdir(), 'intake-suites-'))
     t.after(() => rmSync(base, { recursive: true, force: true }))
     const cwd = join(base, 'intake-server')
-    mkdirSync(join(cwd, 'src'), { recursive: true })
-    mkdirSync(join(cwd, 'tests'))
+    mkdirSync(join(cwd, 'tests/agents'), { recursive: true })
+    mkdirSync(join(cwd, 'tests/support'), { recursive: true })
+    writeFileSync(join(cwd, 'tests/support/global-setup.ts'), '')
+    // The script preloads this file; the stand-in package has no logger to quieten.
+    writeFileSync(join(cwd, 'tests/support/quiet-logs.ts'), '')
     symlinkSync(join(root, 'tooling'), join(base, 'tooling'), 'dir')
     symlinkSync(join(root, 'intake-server/node_modules'), join(cwd, 'node_modules'), 'dir')
     writeFileSync(join(cwd, 'package.json'), '{"type":"module"}')
-    writeFileSync(join(cwd, 'src/probe.test.ts'), source)
-    writeFileSync(join(cwd, 'src/helper.ts'), imports + 'export function register(){' + bare + '}')
+    // The script names its files, so each must exist: one holds the probe, the rest pass.
+    const [probe, ...others] = keptOnNodeTest('intake-server')
+    writeFileSync(join(cwd, probe), source)
+    for (const other of others) {
+      writeFileSync(join(cwd, other), imports + wrapped)
+    }
+    writeFileSync(
+      join(cwd, 'tests/agents/helper.ts'),
+      imports + 'export function register(){' + bare + '}',
+    )
     const env = {
       ...process.env,
       PATH: join(cwd, 'node_modules/.bin') + ':' + process.env.PATH,
@@ -36,7 +54,7 @@ for (const [label, source] of Object.entries({
       INTAKE_TEST_INVENTORY: join(base, 'inventory.jsonl'),
     }
     delete env.NODE_TEST_CONTEXT
-    const result = spawnSync('sh', ['-c', scripts.test], {
+    const result = spawnSync('sh', ['-c', scripts['test:process:mounted']], {
       cwd,
       env,
       encoding: 'utf8',
@@ -45,13 +63,13 @@ for (const [label, source] of Object.entries({
     assert.ifError(result.error)
     assert.equal(result.status, label === 'wrapped' ? 0 : 1, result.stdout + result.stderr)
     if (label !== 'wrapped') {
-      assert.match(result.stderr, /probe\.test\.ts|helper\.ts/)
+      assert.match(result.stderr, /session-worker\.functional\.test\.ts|helper\.ts/)
     }
     if (label !== 'wrapped') {
       assert.match(result.stderr, /outside/)
     }
-    assert.match(readFileSync(env.INTAKE_TEST_JUNIT, 'utf8'), /testcase/)
-    assert.match(readFileSync(env.INTAKE_TEST_INVENTORY, 'utf8'), /inside|outside/)
+    assert.match(readFileSync(env.INTAKE_TEST_JUNIT + '.mounted', 'utf8'), /testcase/)
+    assert.match(readFileSync(env.INTAKE_TEST_INVENTORY + '.mounted', 'utf8'), /inside|outside/)
   })
 }
 

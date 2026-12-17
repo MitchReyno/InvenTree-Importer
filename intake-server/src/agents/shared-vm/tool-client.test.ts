@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { discardLog } from '#/events/log.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -12,7 +11,6 @@ import { evidenceReplyLimit, guestEvidenceReplyLimit, Frames } from '#/agents/sh
 import { evidenceRequest } from './evidence/evidence-request.ts'
 import { isolatedToolTurnAt } from '#/agents/shared-vm/tool-client.ts'
 import type { SessionDriverContext } from '#/agents/session/session-runner.service.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -55,15 +53,11 @@ describe('shared-vm-tool-client', () => {
         signal: AbortSignal.timeout(5000),
         identity: { attemptId: 'a', turn: '1', lineage: 'l' },
       }
-      await isolatedToolTurnAt(
-        socketPath,
-        {
-          route: 'claude',
-          version_id: '1'.repeat(32),
-          run_id: '00000000-0000-4000-8000-000000000000',
-        },
-        discardLog(),
-      )(context, { text: 'Opening', instructions: 'Rules', tools: [] }, async (operation) => {
+      await isolatedToolTurnAt(socketPath, {
+        route: 'claude',
+        version_id: '1'.repeat(32),
+        run_id: '00000000-0000-4000-8000-000000000000',
+      })(context, { text: 'Opening', instructions: 'Rules', tools: [] }, async (operation) => {
         forwarded.push(operation)
         return answer(operation)
       })

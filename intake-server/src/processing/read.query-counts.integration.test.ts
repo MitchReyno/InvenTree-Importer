@@ -1,5 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import type { PoolClient } from 'pg'
 import type { ProcessingSnapshotDto } from '@invimport/contracts'
@@ -22,7 +22,6 @@ import {
 import { processingHeaderWork } from '#/header/processing.service.ts'
 import { processingFixture } from '#test/support/processing.ts'
 import { acceptEnvelope, claimProcessingCommand } from '#/processing/runner.service.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

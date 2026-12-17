@@ -1,5 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
 import { once } from 'node:events'
@@ -9,7 +9,6 @@ import type { Pool } from 'pg'
 import { registerLive } from '#/live/routes.ts'
 import type { LogRecord } from '#/events/log.ts'
 import { loggedServer, until } from '#test/support/web-logging.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -281,7 +280,7 @@ describe('request-recorder-sequence', () => {
         throw new Error('no projection database in this test')
       },
     } as unknown as Pool
-    return loggedServer((app, log, config) => {
+    return loggedServer((app, _log, config) => {
       app.addHook('preValidation', async (request) => {
         const pause = request.headers['x-test-pause']
         if (typeof pause === 'string') {
@@ -314,7 +313,7 @@ describe('request-recorder-sequence', () => {
       app.post(ECHO, async (request) => request.body)
       // Fastify marks itself closing just before these hooks run.
       app.addHook('preClose', async () => onPreClose())
-      registerLive(app, pool, config, undefined, log)
+      registerLive(app, pool, config, undefined)
     })
   }
 

@@ -1,9 +1,9 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
+import { testCleanup } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
 import pg from 'pg'
 import { RawOutputConnection } from '#/agents/raw-output-storage.service.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -12,7 +12,7 @@ describe('raw-output-storage.raw-output-connection-open', () => {
     const connect = pg.Client.prototype.connect
     const end = pg.Client.prototype.end
     let ended = 0
-    t.after(() => {
+    testCleanup(t).after(() => {
       pg.Client.prototype.connect = connect
       pg.Client.prototype.end = end
     })

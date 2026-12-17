@@ -170992,6 +170992,30 @@
             "type": "object",
             "required": [
               "type",
+              "protocol",
+              "revision"
+            ],
+            "properties": {
+              "type": {
+                "const": "agent_settings",
+                "type": "string"
+              },
+              "protocol": {
+                "const": "bench-intake-live/3",
+                "type": "string"
+              },
+              "revision": {
+                "pattern": "^(0|[1-9][0-9]{0,18})(?![\\s\\S])",
+                "format": "int64",
+                "type": "string"
+              }
+            }
+          },
+          {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "type",
               "protocol"
             ],
             "properties": {
@@ -171607,6 +171631,7 @@
         "additionalProperties": false,
         "type": "object",
         "required": [
+          "page_save",
           "expected_revision",
           "save_id",
           "providers",

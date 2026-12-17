@@ -1,5 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { execFile } from 'node:child_process'
@@ -34,7 +34,6 @@ import { manualFixture } from '#test/support/manual.ts'
 import { PACKAGE_ROOT } from '#test/support/paths.ts'
 import { approved, dispatch, prepared, recover, run, start } from '#test/support/effects-cutover.ts'
 import { lotSession } from '#test/support/sessions.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

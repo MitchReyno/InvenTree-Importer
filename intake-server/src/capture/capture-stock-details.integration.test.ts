@@ -1,5 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import {
@@ -18,7 +18,6 @@ import { captureService, lockCaptureForOperatorCommand } from '#/capture/capture
 import { applyRestructure } from '#/capture/operator-commands.service.ts'
 import { transaction } from '#/db/database.ts'
 import { CaptureError } from '#/capture/model.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -1113,7 +1112,7 @@ describe('capture-stock-details', () => {
    * fields it sends, and only from the values its writer read. A write made from an earlier read is
    * refused, by revision or by field, and keeps nothing it didn't see.
    */
-  test('seeded sequences of stock edits, Confirms, drafts, settings, notes, splits and merges never change a value their writer didn’t read', async (t) => {
+  test('seeded sequences of stock edits, Confirms, drafts, settings, notes, splits and merges never change a value their writer didn’t read', async () => {
     const seed = Number(process.env.STOCK_SEQUENCE_SEED ?? 20261211)
     const random = generator(seed)
     const { db, binding, repo, batch, lots } = await setup()
@@ -1370,7 +1369,7 @@ describe('capture-stock-details', () => {
         assert.deepEqual(read.stock, expectedDetails(model))
         assert.equal(currencyMissing(model), false)
       }
-      t.diagnostic(`stock sequence seed ${seed}: ${JSON.stringify(accepted)}`)
+      process.stdout.write(`stock sequence seed ${seed}: ${JSON.stringify(accepted)}\n`)
       // The sequence must reach the cases it is for, not only stale refusals.
       if (process.env.STOCK_SEQUENCE_SEED === undefined) {
         // Each case is reached more than once, so one lucky step doesn't stand for it.

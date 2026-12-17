@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
-import { describe, it } from 'node:test'
+import { describe, it, vi } from 'vitest'
+import { testCleanup } from '@invimport/test-kit'
 import { manualClock } from '#test/support/clocks.ts'
 
 import {
@@ -16,35 +17,35 @@ import {
 
 describe('clock', () => {
   describe('processStartedAt', () => {
-    it("reads the process's time origin, which a mocked Date does not move", (t) => {
-      t.mock.timers.enable({ apis: ['Date'], now: 86_400_000 })
+    it("reads the process's time origin, which a mocked Date does not move", () => {
+      vi.useFakeTimers({ toFake: ['Date'], now: 86_400_000 })
 
       assert.equal(processStartedAt().getTime(), Math.trunc(performance.timeOrigin))
     })
   })
 
   describe('systemClock', () => {
-    it('reads epoch milliseconds through Date.now and leaves the date reading on the real clock', (t) => {
-      t.mock.method(Date, 'now', () => 1_000)
+    it('reads epoch milliseconds through Date.now and leaves the date reading on the real clock', () => {
+      vi.spyOn(Date, 'now').mockImplementation(() => 1_000)
 
       assert.equal(systemClock.epochMs(), 1_000)
       assert.notEqual(systemClock.wallNow().getTime(), 1_000)
     })
 
-    it('reads both wall members from a mocked Date', (t) => {
-      t.mock.timers.enable({ apis: ['Date'], now: 86_400_000 })
+    it('reads both wall members from a mocked Date', () => {
+      vi.useFakeTimers({ toFake: ['Date'], now: 86_400_000 })
 
       assert.equal(systemClock.epochMs(), 86_400_000)
       assert.equal(systemClock.wallNow().getTime(), 86_400_000)
 
-      t.mock.timers.tick(250)
+      vi.advanceTimersByTime(250)
 
       assert.equal(systemClock.epochMs(), 86_400_250)
       assert.equal(systemClock.wallNow().toISOString(), '1970-01-02T00:00:00.250Z')
     })
 
-    it('reads monotonic time through performance.now', (t) => {
-      t.mock.method(performance, 'now', () => 42.5)
+    it('reads monotonic time through performance.now', () => {
+      vi.spyOn(performance, 'now').mockImplementation(() => 42.5)
 
       assert.equal(systemClock.now(), 42.5)
     })
@@ -67,13 +68,13 @@ describe('clock', () => {
 
     it('refuses a second install and installs again once the first is removed', (t) => {
       const remove = installClock(fixed(1))
-      t.after(remove)
+      testCleanup(t).after(remove)
 
       assert.throws(() => installClock(fixed(2)), /clock_already_installed/)
 
       remove()
       const removeSecond = installClock(fixed(2))
-      t.after(removeSecond)
+      testCleanup(t).after(removeSecond)
 
       assert.equal(clock.epochMs(), 2)
     })
@@ -86,7 +87,7 @@ describe('clock', () => {
       assert.equal(clock.wallNow().getTime(), 10)
 
       removeFirst()
-      t.after(installClock(fixed(20)))
+      testCleanup(t).after(installClock(fixed(20)))
 
       assert.equal(epochMs(), 20)
     })
@@ -94,7 +95,7 @@ describe('clock', () => {
     it('leaves the clock in place when a stale remove is called after a later install', (t) => {
       const removeFirst = installClock(fixed(1))
       removeFirst()
-      t.after(installClock(fixed(2)))
+      testCleanup(t).after(installClock(fixed(2)))
 
       removeFirst()
 
@@ -105,7 +106,7 @@ describe('clock', () => {
       const same = fixed(3)
       const removeFirst = installClock(same)
       removeFirst()
-      t.after(installClock(same))
+      testCleanup(t).after(installClock(same))
 
       removeFirst()
 
@@ -115,7 +116,7 @@ describe('clock', () => {
     it('passes a timer and its options to the installed clock and returns its cancel', (t) => {
       const calls: { ms: number; options: AfterOptions | undefined }[] = []
       let cancelled = 0
-      t.after(
+      testCleanup(t).after(
         installClock({
           ...fixed(0),
           after: (ms, _fire, options) => {
@@ -156,9 +157,9 @@ describe('clock', () => {
       }
     }
 
-    it('systemClock.after calls unref only when requested', (t) => {
+    it('systemClock.after calls unref only when requested', () => {
       const handles: { unrefCalls: number }[] = []
-      t.mock.method(globalThis, 'setTimeout', () => {
+      vi.spyOn(globalThis, 'setTimeout').mockImplementation((() => {
         const handle = {
           unrefCalls: 0,
           unref() {
@@ -168,8 +169,8 @@ describe('clock', () => {
         }
         handles.push(handle)
         return handle as unknown as ReturnType<typeof setTimeout>
-      })
-      t.mock.method(globalThis, 'clearTimeout', () => undefined)
+      }) as unknown as typeof setTimeout)
+      vi.spyOn(globalThis, 'clearTimeout').mockImplementation(() => undefined)
 
       systemClock.after(10, () => undefined)()
       systemClock.after(10, () => undefined, { unref: false })()
@@ -183,7 +184,7 @@ describe('clock', () => {
 
     it('sleep resolves after ms and forwards unref', async (t) => {
       const fake = fakeClock()
-      t.after(installClock(fake.clock))
+      testCleanup(t).after(installClock(fake.clock))
 
       let settled = false
       const waiting = sleep(50, { unref: true }).then(() => {
@@ -203,7 +204,7 @@ describe('clock', () => {
 
     it('sleep rejects with AbortError, ABORT_ERR and cause on pre-abort and mid-wait abort', async (t) => {
       const fake = fakeClock()
-      t.after(installClock(fake.clock))
+      testCleanup(t).after(installClock(fake.clock))
 
       const cause = new Error('stop_now')
       const pre = new AbortController()
@@ -257,7 +258,7 @@ describe('clock', () => {
       const syncController = new AbortController()
       const syncCause = new Error('aborted during sync after')
       let syncCancelled = 0
-      t.after(
+      testCleanup(t).after(
         installClock({
           now: () => 0,
           wallNow: () => new Date(0),
@@ -280,7 +281,7 @@ describe('clock', () => {
 
     it('every clamps zero intervals, cancels cleanly, and rearms from actual start with ceil rounding', (t) => {
       const fake = fakeClock()
-      t.after(installClock(fake.clock))
+      testCleanup(t).after(installClock(fake.clock))
 
       // Zero-ms clamp prevents infinite loops in manualClock.advance().
       const zeroTicks: number[] = []
@@ -340,7 +341,7 @@ describe('clock', () => {
 
     it('timeoutSignal fires TimeoutError, defaults unref true, and clears timer on cancel or parent abort', (t) => {
       const fake = fakeClock()
-      t.after(installClock(fake.clock))
+      testCleanup(t).after(installClock(fake.clock))
 
       const timed = timeoutSignal(100)
       assert.deepEqual(fake.recorded.at(-1), { ms: 100, unref: true })
@@ -414,7 +415,7 @@ describe('clock', () => {
       const abortFirstParent = new AbortController()
       const abortReason = new Error('early parent')
       let abortFirstCancelled = 0
-      t.after(
+      testCleanup(t).after(
         installClock({
           now: () => 0,
           wallNow: () => new Date(0),
@@ -438,7 +439,7 @@ describe('clock', () => {
       const manual = manualClock(0, 0)
       let firstInline = true
       let ticks = 0
-      t.after(
+      testCleanup(t).after(
         installClock({
           now: manual.clock.now,
           wallNow: manual.clock.wallNow,
@@ -470,7 +471,7 @@ describe('clock', () => {
       const manual = manualClock(0, 0)
       let firstInline = true
       let ticks = 0
-      t.after(
+      testCleanup(t).after(
         installClock({
           now: manual.clock.now,
           wallNow: manual.clock.wallNow,
@@ -529,7 +530,7 @@ describe('clock', () => {
       const timeoutController = new AbortController()
       const timeoutReason = new Error('aborted during timeoutSignal after')
       let timeoutCancels = 0
-      t.after(
+      testCleanup(t).after(
         installClock({
           now: () => 0,
           wallNow: () => new Date(0),

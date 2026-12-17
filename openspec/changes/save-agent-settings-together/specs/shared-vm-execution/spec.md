@@ -216,7 +216,7 @@ Only an authorized Settings save choosing a checked version SHALL be able to set
 
 ### Requirement: ChatGPT sign-in for the runner
 
-Agent Settings SHALL support a runner-owned Codex device-code sign-in through the intake API. The operator SHALL see the verification URL and temporary user code, polling or receiving status until completion, expiry, cancellation or the sign-in dialog closing. A completed sign-in SHALL be held, not put in use, until a page save chooses it. A sign-in MAY be held while another account is signed in. Closing the dialog SHALL first make one final poll through the intake API, which completes a login already approved into a hold, then cancel a login still pending, so none is left for the read-only status to report as signing in indefinitely. Sign out SHALL be a held change made by a page save. Browser and application storage SHALL receive no provider access or refresh token.
+Agent Settings SHALL support a runner-owned Codex device-code sign-in through the intake API. The operator SHALL see the verification URL and temporary user code, polling or receiving status until completion, expiry, cancellation or the sign-in dialog closing. A completed sign-in SHALL be held, not put in use, until a page save chooses it. A sign-in MAY be held while another account is signed in. Closing the dialog SHALL ask the guest once, through the intake API, to cancel a login still pending. Starting a held sign-in (`start_sign_in_hold`) while a held sign-in's login that this database started is still pending SHALL ask the provider to cancel that login, abandon it and its staging home whether or not the provider answers, and start the new one, so a cancel that never arrived leaves nothing that blocks the next sign-in or that the read-only status reports as signing in indefinitely. A start SHALL NOT end a login another database started, nor one today's dialog started; it is refused, and that login is unchanged. Sign out SHALL be a held change made by a page save. Browser and application storage SHALL receive no provider access or refresh token.
 
 #### Scenario: Approve from a different device
 
@@ -232,7 +232,37 @@ Agent Settings SHALL support a runner-owned Codex device-code sign-in through th
 
 - **GIVEN** a Codex device sign-in in progress in its dialog
 - **WHEN** the operator closes the dialog
-- **THEN** one final poll runs through the intake API, an approved login is held and then released because it wasn't added to the draft, a login still pending is cancelled, and the card then reads the status
+- **THEN** one cancel is sent through the intake API, a login still pending is abandoned with its staging home, and the card then reads the status
+
+#### Scenario: Signing in again after a cancel was lost
+
+- **GIVEN** a held sign-in's device login that this database started with `start_sign_in_hold` is still pending, because its dialog's cancel never reached the guest
+- **WHEN** the operator starts a held sign-in
+- **THEN** the guest asks the provider to cancel the pending login, abandons it and its staging home, and answers with a new code, and a later poll or cancel for the old login, which never completed, reads as expired and leaves the new login pending
+
+#### Scenario: A completed sign-in's lost answer, with a new login pending
+
+- **GIVEN** a login that a poll completed into a held sign-in whose answer was lost, and a new login this database has since started
+- **WHEN** the completed login is polled again
+- **THEN** the guest answers the same held sign-in, and the new login stays pending
+
+#### Scenario: The provider does not cancel the replaced login
+
+- **GIVEN** this database's held sign-in login is pending, and the provider's cancel fails or times out
+- **WHEN** the operator starts a held sign-in
+- **THEN** the guest still abandons the old login and its staging home, so nothing can complete it into a version, and answers with a new code
+
+#### Scenario: Another database's pending login
+
+- **GIVEN** a device login another database started on the same agent VM is pending
+- **WHEN** this database starts a sign-in
+- **THEN** the start is refused and the other database's login is unchanged
+
+#### Scenario: A login today's dialog started
+
+- **GIVEN** a device login that today's sign-in dialog started is pending
+- **WHEN** the same database starts a held sign-in
+- **THEN** the start is refused and that login is unchanged
 
 #### Scenario: Sign out on save
 

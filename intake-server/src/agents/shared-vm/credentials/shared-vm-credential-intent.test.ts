@@ -1,9 +1,10 @@
+import { captureLogs } from '#test/support/logs.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 // Every multi-step credential change records its intent first (design decision 3). Each change
 // here is stopped after its Nth step, for every N, then the management process "restarts": new
 // store and account objects run the same start-up the process runs, and the invariants are checked.
-import { discardLog } from '#/events/log.ts'
-import { test, type TestContext } from 'node:test'
+import { test, describe } from 'vitest'
+import { cleanupScope, testCleanup, type TestHooks } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
@@ -18,8 +19,6 @@ import { prepareClaude, prepareCodex } from './credential-start.ts'
 import { CodexAccount, type AccountRpc } from './codex-login.ts'
 import { claudeVersionRunner, legacyRevision, type RetireClient } from './credential-command.ts'
 import type { KeeperRetry } from './credential-intent.ts'
-import { recordingLog } from '#/events/log.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -47,9 +46,9 @@ describe('shared-vm-credential-intent', () => {
     return { hook, checkpoint }
   }
 
-  async function guest(t: TestContext) {
+  async function guest(t: TestHooks) {
     const root = await mkdtemp(join(tmpdir(), 'intent-'))
-    t.after(() => rm(root, { recursive: true, force: true }))
+    testCleanup(t).after(() => rm(root, { recursive: true, force: true }))
     const paths: CredentialProcessPaths = {
       claudeStore: join(root, 'claude-store'),
       claudeVersions: join(root, 'claude-versions'),
@@ -139,7 +138,6 @@ describe('shared-vm-credential-intent', () => {
   /** The management process's start, with its keeper. */
   function startClaude(g: Guest, store: VersionStore, keeper: Keeper) {
     return prepareClaude(g.paths, store, {
-      log: discardLog(),
       keeper: keeper.client,
       retry: retryNow(),
     })
@@ -147,7 +145,6 @@ describe('shared-vm-credential-intent', () => {
 
   function startCodex(g: Guest, store: VersionStore, account: CodexAccount, keeper: Keeper) {
     return prepareCodex(g.paths, store, {
-      log: discardLog(),
       account,
       keeper: keeper.client,
       retry: retryNow(),
@@ -202,18 +199,16 @@ describe('shared-vm-credential-intent', () => {
    * step is a stopping point once. Answers how many steps the whole change takes.
    */
   async function everyStop(
-    t: TestContext,
-    scenario: (t: TestContext, crash: ReturnType<typeof crashAfter>) => Promise<boolean>,
+    context: TestHooks,
+    scenario: (t: TestHooks, crash: ReturnType<typeof crashAfter>) => Promise<boolean>,
   ) {
     for (let n = 1; n < 100; n++) {
-      let finished = false
-      let passed = false
-      await t.test(`stopped after step ${n}`, async (t) => {
-        finished = await scenario(t, crashAfter(n))
-        passed = true
-      })
-      if (!passed) {
-        throw new Error(`the invariants failed after a stop at step ${n}`)
+      let finished: boolean
+      try {
+        // Each stop owns what its scenario registers, cleaned up before the next stop starts.
+        finished = await cleanupScope((stop) => scenario(stop, crashAfter(n)), context)
+      } catch (error) {
+        throw new Error(`the invariants failed after a stop at step ${n}`, { cause: error })
       }
       if (finished) {
         return n - 1
@@ -264,8 +259,8 @@ describe('shared-vm-credential-intent', () => {
     await rename(join(codexState, 'account'), join(codexState, `signed-out-${name}`))
   }
 
-  test('a Claude re-upgrade importing a token changed on the older release, stopped anywhere', async (t) => {
-    const steps = await everyStop(t, async (t, crash) => {
+  test('a Claude re-upgrade importing a token changed on the older release, stopped anywhere', async (context) => {
+    const steps = await everyStop(context, async (t, crash) => {
       const g = await guest(t)
       const keeper = turnKeeper()
       saveLegacyToken(g.paths.claudeStore, firstToken)
@@ -291,8 +286,8 @@ describe('shared-vm-credential-intent', () => {
     assert.ok(steps >= 4, `only ${steps} steps`)
   })
 
-  test('a Claude re-upgrade after the token was removed on the older release, stopped anywhere', async (t) => {
-    await everyStop(t, async (t, crash) => {
+  test('a Claude re-upgrade after the token was removed on the older release, stopped anywhere', async (context) => {
+    await everyStop(context, async (t, crash) => {
       const g = await guest(t)
       const keeper = turnKeeper()
       saveLegacyToken(g.paths.claudeStore, firstToken)
@@ -312,8 +307,8 @@ describe('shared-vm-credential-intent', () => {
     })
   })
 
-  test('a Codex re-upgrade after the older release resumed a thread and refreshed its sign-in, stopped anywhere', async (t) => {
-    const steps = await everyStop(t, async (t, crash) => {
+  test('a Codex re-upgrade after the older release resumed a thread and refreshed its sign-in, stopped anywhere', async (context) => {
+    const steps = await everyStop(context, async (t, crash) => {
       const g = await guest(t)
       const keeper = turnKeeper()
       const codex = fakeCodex()
@@ -364,8 +359,8 @@ describe('shared-vm-credential-intent', () => {
     assert.ok(steps >= 6, `only ${steps} steps`)
   })
 
-  test('a Codex re-upgrade after a sign-out on the older release keeps its resumed threads, stopped anywhere', async (t) => {
-    await everyStop(t, async (t, crash) => {
+  test('a Codex re-upgrade after a sign-out on the older release keeps its resumed threads, stopped anywhere', async (context) => {
+    await everyStop(context, async (t, crash) => {
       const g = await guest(t)
       const codex = fakeCodex()
       const keeper = turnKeeper()
@@ -413,8 +408,8 @@ describe('shared-vm-credential-intent', () => {
     })
   })
 
-  test("today's Codex disconnect, stopped anywhere, finishes on the next start", async (t) => {
-    const steps = await everyStop(t, async (t, crash) => {
+  test("today's Codex disconnect, stopped anywhere, finishes on the next start", async (context) => {
+    const steps = await everyStop(context, async (t, crash) => {
       const g = await guest(t)
       const codex = fakeCodex()
       const keeper = turnKeeper()
@@ -445,8 +440,8 @@ describe('shared-vm-credential-intent', () => {
 
   for (const promote of [false, true]) {
     const flow = promote ? "today's sign-in" : 'A sign-in hold'
-    test(`${flow} completing, stopped anywhere, answers the same version after a restart`, async (t) => {
-      const steps = await everyStop(t, async (t, crash) => {
+    test(`${flow} completing, stopped anywhere, answers the same version after a restart`, async (context) => {
+      const steps = await everyStop(context, async (t, crash) => {
         const g = await guest(t)
         const codex = fakeCodex()
         const keeper = turnKeeper()
@@ -619,8 +614,8 @@ describe('shared-vm-credential-intent', () => {
 
     // Back within the retries: the sign-out finishes before the start completes.
     keeper.state.failures = 2
-    const log = recordingLog()
-    const again = new CodexAccount(restarted, codex.factory, { keeper: keeper.client, log })
+    const log = captureLogs(t)
+    const again = new CodexAccount(restarted, codex.factory, { keeper: keeper.client })
     await startCodex(g, restarted, again, keeper)
     assert.equal((await restarted.list()).default, null)
     assert.ok(!existsSync(restarted.path(kept)))
@@ -655,11 +650,11 @@ describe('shared-vm-credential-intent', () => {
 
     codex.state.logoutFails = true
     const restarted = g.store('signin')
-    const log = recordingLog()
+    const log = captureLogs(t)
     await startCodex(
       g,
       restarted,
-      new CodexAccount(restarted, codex.factory, { keeper: keeper.client, log }),
+      new CodexAccount(restarted, codex.factory, { keeper: keeper.client }),
       keeper,
     )
     // The logout's error is kept, and a given-up sign-out is not written as a recovery.
@@ -676,8 +671,8 @@ describe('shared-vm-credential-intent', () => {
     await assertNoChangeRecorded(restarted)
   })
 
-  test("today's Claude save replacing a token, stopped anywhere, leaves no retired default and removes the replaced one", async (t) => {
-    const steps = await everyStop(t, async (t, crash) => {
+  test("today's Claude save replacing a token, stopped anywhere, leaves no retired default and removes the replaced one", async (context) => {
+    const steps = await everyStop(context, async (t, crash) => {
       const g = await guest(t)
       const keeper = turnKeeper()
       saveLegacyToken(g.paths.claudeStore, firstToken)
@@ -716,53 +711,50 @@ describe('shared-vm-credential-intent', () => {
     assert.ok(steps >= 6, `only ${steps} steps`)
   })
 
-  test('an import reuses a version with the same content only once the keeper has released it', async (t) => {
+  describe('an import reuses a version with the same content only once the keeper has released it', () => {
     for (const provider of ['claude', 'codex'] as const) {
       for (const reachable of [true, false]) {
-        await t.test(
-          `${provider}, keeper ${reachable ? 'reachable' : 'unreachable'}`,
-          async (t) => {
-            const g = await guest(t)
-            const keeper = turnKeeper()
-            const codex = fakeCodex()
-            const store = g.store(provider === 'claude' ? 'token' : 'signin')
-            // A version with the legacy credential's content, which a delete stopped after retiring.
-            const earlier =
-              provider === 'claude'
-                ? await store.createSecret({
-                    secret: firstToken,
+        test(`${provider}, keeper ${reachable ? 'reachable' : 'unreachable'}`, async (t) => {
+          const g = await guest(t)
+          const keeper = turnKeeper()
+          const codex = fakeCodex()
+          const store = g.store(provider === 'claude' ? 'token' : 'signin')
+          // A version with the legacy credential's content, which a delete stopped after retiring.
+          const earlier =
+            provider === 'claude'
+              ? await store.createSecret({
+                  secret: firstToken,
+                  checked: 'imported',
+                  modelCount: null,
+                })
+              : await store.create(
+                  async (home) =>
+                    writeFile(join(home, 'auth.json'), JSON.stringify({ account: 'a' })),
+                  {
                     checked: 'imported',
                     modelCount: null,
-                  })
-                : await store.create(
-                    async (home) =>
-                      writeFile(join(home, 'auth.json'), JSON.stringify({ account: 'a' })),
-                    {
-                      checked: 'imported',
-                      modelCount: null,
-                      contentHash: contentHash(JSON.stringify({ account: 'a' })),
-                    },
-                  )
-            keeper.retired.add(earlier)
-            if (provider === 'claude') {
-              saveLegacyToken(g.paths.claudeStore, firstToken)
-            } else {
-              await legacyCodexHome(g.paths.codexState, 'a')
-            }
-            // Retire and release fail only while unreachable; the start retries nothing here.
-            keeper.state.failures = reachable ? 0 : 1
-            if (provider === 'claude') {
-              await startClaude(g, store, keeper)
-            } else {
-              const account = new CodexAccount(store, codex.factory, { keeper: keeper.client })
-              await startCodex(g, store, account, keeper)
-            }
+                    contentHash: contentHash(JSON.stringify({ account: 'a' })),
+                  },
+                )
+          keeper.retired.add(earlier)
+          if (provider === 'claude') {
+            saveLegacyToken(g.paths.claudeStore, firstToken)
+          } else {
+            await legacyCodexHome(g.paths.codexState, 'a')
+          }
+          // Retire and release fail only while unreachable; the start retries nothing here.
+          keeper.state.failures = reachable ? 0 : 1
+          if (provider === 'claude') {
+            await startClaude(g, store, keeper)
+          } else {
+            const account = new CodexAccount(store, codex.factory, { keeper: keeper.client })
+            await startCodex(g, store, account, keeper)
+          }
 
-            const chosen = (await store.list()).default!
-            assert.ok(!keeper.retired.has(chosen))
-            assert.equal(chosen === earlier, reachable)
-          },
-        )
+          const chosen = (await store.list()).default!
+          assert.ok(!keeper.retired.has(chosen))
+          assert.equal(chosen === earlier, reachable)
+        })
       }
     }
   })
@@ -814,7 +806,7 @@ describe('shared-vm-credential-intent', () => {
 
   for (const { provider, reupgrade } of rollbackCases) {
     const upgrade = reupgrade ? 'a re-upgrade' : 'a first upgrade'
-    test(`a ${provider} rollback after ${upgrade} stopped anywhere leaves the newest credential`, async (t) => {
+    describe(`a ${provider} rollback after ${upgrade} stopped anywhere leaves the newest credential`, () => {
       const home = (g: Guest) => join(g.paths.codexState, 'account')
       const newest = reupgrade ? 'acct-1-refreshed' : 'acct-1'
       const arrange = async (g: Guest, keeper: Keeper) => {
@@ -864,56 +856,59 @@ describe('shared-vm-credential-intent', () => {
       }
 
       // Before the import made anything.
-      await t.test('stopped before the import started', async (t) => {
+      test('stopped before the import started', async (t) => {
         const g = await guest(t)
         await arrange(g, turnKeeper())
         await rollback(g)
         await assertNewest(g)
       })
-      const steps = await everyStop(t, async (t, crash) => {
-        const g = await guest(t)
-        const keeper = turnKeeper()
-        await arrange(g, keeper)
-        const finished = await runStopped(crash, () =>
-          provider === 'claude'
-            ? importLegacyClaude(
-                g.paths.claudeStore,
-                g.store('token', crash.checkpoint),
-                keeper.client,
-              )
-            : importLegacyCodex(
-                g.paths.codexState,
-                g.paths.codexThreads,
-                g.store('signin', crash.checkpoint),
-                keeper.client,
+
+      test('stopped at every step of the import', async (context) => {
+        const steps = await everyStop(context, async (t, crash) => {
+          const g = await guest(t)
+          const keeper = turnKeeper()
+          await arrange(g, keeper)
+          const finished = await runStopped(crash, () =>
+            provider === 'claude'
+              ? importLegacyClaude(
+                  g.paths.claudeStore,
+                  g.store('token', crash.checkpoint),
+                  keeper.client,
+                )
+              : importLegacyCodex(
+                  g.paths.codexState,
+                  g.paths.codexThreads,
+                  g.store('signin', crash.checkpoint),
+                  keeper.client,
+                ),
+          )
+          await rollback(g)
+          await assertNewest(g)
+          // And upgrading again chooses it.
+          const restarted = g.store(provider === 'claude' ? 'token' : 'signin')
+          if (provider === 'claude') {
+            await startClaude(g, restarted, keeper)
+            assert.equal(
+              await restarted.readSecret((await restarted.list()).default!),
+              reupgrade ? olderToken : firstToken,
+            )
+          } else {
+            const account = new CodexAccount(restarted, fakeCodex().factory, {
+              keeper: keeper.client,
+            })
+            await startCodex(g, restarted, account, keeper)
+            assert.equal(
+              await readFile(
+                join(restarted.path((await restarted.list()).default!), 'auth.json'),
+                'utf8',
               ),
-        )
-        await rollback(g)
-        await assertNewest(g)
-        // And upgrading again chooses it.
-        const restarted = g.store(provider === 'claude' ? 'token' : 'signin')
-        if (provider === 'claude') {
-          await startClaude(g, restarted, keeper)
-          assert.equal(
-            await restarted.readSecret((await restarted.list()).default!),
-            reupgrade ? olderToken : firstToken,
-          )
-        } else {
-          const account = new CodexAccount(restarted, fakeCodex().factory, {
-            keeper: keeper.client,
-          })
-          await startCodex(g, restarted, account, keeper)
-          assert.equal(
-            await readFile(
-              join(restarted.path((await restarted.list()).default!), 'auth.json'),
-              'utf8',
-            ),
-            JSON.stringify({ account: newest }),
-          )
-        }
-        return finished
+              JSON.stringify({ account: newest }),
+            )
+          }
+          return finished
+        })
+        assert.ok(steps >= 4, `only ${steps} steps`)
       })
-      assert.ok(steps >= 4, `only ${steps} steps`)
     })
   }
 })

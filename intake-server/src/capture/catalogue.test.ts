@@ -1,14 +1,12 @@
 import { systemClock } from '#/time/clock.ts'
 import { useClock, useSystemClock } from '#test/support/clocks.ts'
-import { discardLog } from '#/events/log.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { validate } from '@invimport/contracts'
 import { catalogueReader, type ListOperation } from '#/capture/catalogue.ts'
 import { inventoryTransport, type ReadOperation } from '#/inventory/transport.ts'
-import { recordingLog } from '#/events/log.ts'
+import { captureLogs } from '#test/support/logs.ts'
 import type { ErrorRecord } from '#/events/error-record.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -42,7 +40,6 @@ describe('catalogue', () => {
       new Response('{}', { status: 404 }),
   ) {
     return catalogueReader({
-      log: discardLog(),
       list,
       read,
       targetContextId: CONTEXT,
@@ -331,7 +328,6 @@ describe('catalogue', () => {
     useClock(t, { ...systemClock, now: () => clock })
     const timeouts: number[] = []
     const slow = catalogueReader({
-      log: discardLog(),
       targetContextId: CONTEXT,
       read: async () => new Response('{}', { status: 404 }),
       list: async (operation, timeoutMs) => {
@@ -375,13 +371,12 @@ describe('catalogue', () => {
     assert.deepEqual(await lapsed.record('supplier', '42'), { status: 'not_found' })
   })
 
-  test('a refused catalogue read logs its cause with the target’s status, never the body', async () => {
-    const log = recordingLog()
+  test('a refused catalogue read logs its cause with the target’s status, never the body', async (t) => {
+    const log = captureLogs(t)
     const limited = catalogueReader({
       list: async () => new Response('{"detail":"slow down please"}', { status: 429 }),
       read: async () => new Response('{}', { status: 404 }),
       targetContextId: CONTEXT,
-      log,
     })
     await assert.rejects(limited.search('location', 'A'), { code: 'catalogue_unavailable' })
     const [record] = log.records.filter((entry) => entry.event === 'catalogue_read_failed')

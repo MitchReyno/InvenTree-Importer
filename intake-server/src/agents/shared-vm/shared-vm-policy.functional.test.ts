@@ -1,8 +1,8 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { discardLog } from '#/events/log.ts'
 import { createServer as httpServer } from 'node:http'
 import { evidenceFormatHeader } from './evidence/evidence-release.ts'
-import { test, type TestContext } from 'node:test'
+import { test, describe } from 'vitest'
+import { testCleanup, testStep, type TestHooks } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
@@ -41,7 +41,6 @@ import { serveGuestTurn } from './turns/guest-turn.ts'
 import { NativeSessionError } from '#/agents/failures/failure-model.ts'
 import type { nativeTurn } from './turns/native-turn.ts'
 import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -50,7 +49,7 @@ describe('shared-vm-policy', () => {
 
   /** One tool turn from a real coordinator to the real supervisor handler, with a fake provider. */
   async function pairedToolTurn(
-    t: TestContext,
+    t: TestHooks,
     guest: (root: string) => { policyPath: string; runNative: typeof nativeTurn },
     setup?: (
       fixture: Awaited<ReturnType<typeof processingFixture>>,
@@ -257,7 +256,6 @@ describe('shared-vm-policy', () => {
             [randomUUID(), job, evidence, photo.version],
           )
           return startSessionToolServer({
-            log: discardLog(),
             pool: fixture.runner.pool,
             config: fixture.config,
             store,
@@ -376,25 +374,21 @@ describe('shared-vm-policy', () => {
     },
   )
 
-  test(
-    'a tool-policy refusal in the VM keeps its code through the journal and the coordinator',
-    { timeout: 60000 },
-    async (t) => {
-      for (const code of ['agent_tool_refused', 'agent_policy_refused']) {
-        await t.test(code, async (t) => {
-          const { outcome, result, failureCodes } = await pairedToolTurn(t, (root) => ({
-            policyPath: join(root, 'policy', 'policy.json'),
-            runNative: async () => {
-              throw new NativeSessionError(code)
-            },
-          }))
-          assert.equal(outcome, code)
-          assert.equal(result, 'failed')
-          assert.deepEqual(failureCodes, [code])
-        })
-      }
-    },
-  )
+  describe('a tool-policy refusal in the VM keeps its code through the journal and the coordinator', () => {
+    for (const code of ['agent_tool_refused', 'agent_policy_refused']) {
+      test(code, { timeout: 60000 }, async (t) => {
+        const { outcome, result, failureCodes } = await pairedToolTurn(t, (root) => ({
+          policyPath: join(root, 'policy', 'policy.json'),
+          runNative: async () => {
+            throw new NativeSessionError(code)
+          },
+        }))
+        assert.equal(outcome, code)
+        assert.equal(result, 'failed')
+        assert.deepEqual(failureCodes, [code])
+      })
+    }
+  })
 
   test(
     'a policy the supervisor cannot write is a recorded failure and the provider never starts',
@@ -556,9 +550,9 @@ describe('shared-vm-policy', () => {
     { timeout: 60000 },
     async (t) => {
       const root = await mkdtemp(join(tmpdir(), 'bench-bad-opening-'))
-      t.after(() => rm(root, { recursive: true, force: true }))
+      testCleanup(t).after(() => rm(root, { recursive: true, force: true }))
       const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
-      t.after(() => fixture.dispose())
+      testCleanup(t).after(() => fixture.dispose())
       const capture = await fixture.seedCapture()
       const { attempt } = await lotSession(fixture, capture, capture.packetA, {
         state: 'queued',
@@ -584,7 +578,7 @@ describe('shared-vm-policy', () => {
         ['an empty resume', { ...valid, resume: '' }],
         ['missing evidence confirmation', { ...valid, evidenceRelease: undefined }],
       ] as const) {
-        await t.test(label, async (t) => {
+        await testStep(t, label, async (t) => {
           const turnRoot = join(root, label.replaceAll(' ', '-'))
           const sessionsRoot = join(turnRoot, 'guest-sessions')
           await mkdir(join(turnRoot, 'reap'), { recursive: true })
@@ -593,12 +587,12 @@ describe('shared-vm-policy', () => {
           const listener = createServer()
           listener.listen(0, '127.0.0.1')
           await once(listener, 'listening')
-          t.after(() => listener.close())
+          testCleanup(t).after(() => listener.close())
           const accepted = once(listener, 'connection')
           const guest = netConnect((listener.address() as AddressInfo).port, '127.0.0.1')
-          t.after(() => guest.destroy())
+          testCleanup(t).after(() => guest.destroy())
           const [coordinator] = (await accepted) as [Socket]
-          t.after(() => coordinator.destroy())
+          testCleanup(t).after(() => coordinator.destroy())
           const frames = new Frames(coordinator)
           const coordinatorSide = (async () => {
             await frames.read()
@@ -646,7 +640,7 @@ describe('shared-vm-policy', () => {
     { timeout: 30000 },
     async (t) => {
       const root = await mkdtemp(join(tmpdir(), 'bench-old-peer-'))
-      t.after(() => rm(root, { recursive: true, force: true }))
+      testCleanup(t).after(() => rm(root, { recursive: true, force: true }))
       await pairedCertificates(root)
       // A refused greeting holds further starts on that bridge for the teardown interval.
       // Give each incompatible greeting its own bridge so they are tested independently.
@@ -655,13 +649,13 @@ describe('shared-vm-policy', () => {
         const bridge = await startSessionBridge(join(root, 'bench-coordinator'), port, {
           protectedHosts,
         })
-        t.after(() => bridge.close())
+        testCleanup(t).after(() => bridge.close())
         const offered = await laneOffer(t, { port, root }, 'claude', 'tools')
         const stop = new AbortController()
         const turn = laneContext(laneManifest('claude', 'tools'), { signal: stop.signal })
         const running = bridge.driver(laneTurn, turn.value).catch(() => undefined)
         const { socket, binding: lane } = await offered.started
-        t.after(() => socket.destroy())
+        testCleanup(t).after(() => socket.destroy())
         const received: Buffer[] = []
         socket.on('data', (bytes: Buffer) => received.push(bytes))
         const frames = new Frames(socket)
@@ -697,7 +691,7 @@ describe('shared-vm-policy', () => {
     /** Environment overrides, after any files or listeners the case needs. */
     prepare: (
       root: string,
-      t: TestContext,
+      t: TestHooks,
       fixture: Awaited<ReturnType<typeof processingFixture>>,
     ) => Promise<Record<string, string>>
   }
@@ -739,7 +733,7 @@ describe('shared-vm-policy', () => {
         const holder = createServer()
         holder.listen(port, '127.0.0.1')
         await once(holder, 'listening')
-        t.after(() => holder.close())
+        testCleanup(t).after(() => holder.close())
         return {
           INTAKE_AGENT_PROTECTED_ORIGINS: validOrigins,
           INTAKE_VM_PAIR: join(root, 'bench-coordinator'),
@@ -885,7 +879,7 @@ describe('shared-vm-policy', () => {
         let root: string | undefined
         const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
         // One ordered teardown: the worker is reaped before its database is dropped.
-        t.after(async () => {
+        testCleanup(t).after(async () => {
           if (worker && finished && worker.exitCode === null && worker.signalCode === null) {
             worker.kill('SIGKILL')
             const reaped = await Promise.race([
@@ -972,7 +966,7 @@ describe('shared-vm-policy', () => {
 
   test('retained session inputs decode with and without sealed web settings', async (t) => {
     const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const capture = await fixture.seedCapture()
     const { attempt } = await lotSession(fixture, capture, capture.packetA, {
       state: 'queued',

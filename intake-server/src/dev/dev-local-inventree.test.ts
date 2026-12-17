@@ -1,12 +1,11 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { readLocalInventree, readLocalWriter } from '#/dev/local-inventree.ts'
 import { readDevState } from '#/dev/state.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

@@ -1,6 +1,7 @@
 import { systemClock } from '#/time/clock.ts'
 import { useSystemClock, useClock } from '#test/support/clocks.ts'
-import { test, type TestContext } from 'node:test'
+import { test, type TestContext, describe, vi } from 'vitest'
+import { testCleanup } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -8,7 +9,6 @@ import { tmpdir } from 'node:os'
 import { CodexAccount, parseDevice, type AccountRpc } from './codex-login.ts'
 import { VersionStore } from './credential-versions.ts'
 import type { RetireClient } from './credential-command.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -23,7 +23,7 @@ describe('shared-vm-codex-login', () => {
 
   async function signins(t: TestContext) {
     const root = await mkdtemp(join(tmpdir(), 'codex-login-'))
-    t.after(() => rm(root, { recursive: true, force: true }))
+    testCleanup(t).after(() => rm(root, { recursive: true, force: true }))
     return new VersionStore(join(root, 'codex-versions', 'signin'))
   }
 
@@ -31,9 +31,21 @@ describe('shared-vm-codex-login', () => {
    * A fake app-server per home, as Codex keeps a sign-in in its home: a completed device login
    * writes `auth.json` there, and `account/logout` removes it.
    */
-  function fakeCodex(options: { completion?: Record<string, unknown>; connected?: boolean } = {}) {
-    const calls: Array<{ home: string; method: string }> = []
-    const state = { completion: options.completion, connected: options.connected ?? true }
+  function fakeCodex(
+    options: {
+      completion?: Record<string, unknown>
+      connected?: boolean
+      /** The login ID each start answers, in order; every start answers `id` without it. */
+      loginIds?: string[]
+    } = {},
+  ) {
+    const calls: Array<{ home: string; method: string; loginId?: unknown }> = []
+    const state = {
+      completion: options.completion,
+      connected: options.connected ?? true,
+      cancelFails: false,
+    }
+    const loginIds = [...(options.loginIds ?? [])]
     const factory = (home: string): AccountRpc => ({
       get completion() {
         return state.completion
@@ -49,10 +61,17 @@ describe('shared-vm-codex-login', () => {
         }
         return state.connected && (state.completion?.success === true || home.includes('/signin/'))
       },
-      request: async (method: string) => {
-        calls.push({ home, method })
+      request: async (method: string, params?: unknown) => {
+        const named = params as { loginId?: unknown } | undefined
+        calls.push({ home, method, loginId: named?.loginId })
         if (method === 'account/logout') {
           await rm(join(home, 'auth.json'), { force: true })
+        }
+        if (method === 'account/login/cancel' && state.cancelFails) {
+          throw new Error('cancel_failed')
+        }
+        if (method === 'account/login/start') {
+          return { ...device, loginId: loginIds.shift() ?? id }
         }
         return device
       },
@@ -129,12 +148,12 @@ describe('shared-vm-codex-login', () => {
   test('expiry cancels the native login and discards even a late successful completion', async (t) => {
     const store = await signins(t)
     const when = Date.now()
-    t.mock.timers.enable({ apis: ['Date', 'setInterval'], now: when })
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'], now: when })
     const codex = fakeCodex({ completion: { loginId: id, success: true } })
     const account = new CodexAccount(store, codex.factory)
     await account.action('start')
-    t.mock.timers.setTime(when + 16 * 60_000)
-    t.mock.timers.tick(10_000)
+    vi.setSystemTime(when + 16 * 60_000)
+    vi.advanceTimersByTime(10_000)
     // Until the background cancel has closed the login and removed its staging home.
     const staging = async () =>
       (await readdir(store.directory)).filter((name) => name.startsWith('.incoming-'))
@@ -205,6 +224,110 @@ describe('shared-vm-codex-login', () => {
     assert.ok(codex.calls.some((call) => call.method === 'account/login/cancel'))
     assert.deepEqual(await account.action('poll_sign_in_hold', id, owner), { state: 'expired' })
     assert.deepEqual((await store.list()).versions, [])
+  })
+
+  describe('a start while a hold login is pending', () => {
+    const owner = '11111111-1111-4111-8111-111111111111'
+    const otherOwner = '22222222-2222-4222-8222-222222222222'
+    const second = 'c1a2b3c4-0000-4000-8000-000000000002'
+
+    const stagingHomes = async (store: VersionStore) =>
+      (await readdir(store.directory)).filter((entry) => !entry.endsWith('.json'))
+
+    test("the same database's start cancels the pending login and answers a new one", async (t) => {
+      const store = await signins(t)
+      const codex = fakeCodex({ loginIds: [id, second] })
+      const account = new CodexAccount(store, codex.factory)
+      const first = await account.action('start_sign_in_hold', undefined, owner)
+      assert.ok(first.state === 'pending' && first.loginId === id)
+      const firstHomes = await stagingHomes(store)
+      assert.equal(firstHomes.length, 1)
+
+      const replaced = await account.action('start_sign_in_hold', undefined, owner)
+      assert.ok(replaced.state === 'pending' && replaced.loginId === second)
+      assert.deepEqual(
+        codex.calls.filter((call) => call.method === 'account/login/cancel').map((c) => c.loginId),
+        [id],
+      )
+      const homes = await stagingHomes(store)
+      assert.equal(homes.length, 1)
+      assert.notDeepEqual(homes, firstHomes)
+
+      // The old login's dialog reads it as expired, and its late cancel ends nothing.
+      assert.deepEqual(await account.action('poll_sign_in_hold', id, owner), { state: 'expired' })
+      assert.deepEqual(await account.action('cancel_sign_in_hold', id, owner), {
+        state: 'expired',
+      })
+      assert.equal(codex.calls.filter((call) => call.method === 'account/login/cancel').length, 1)
+      // Another database still cannot ask about either login.
+      await assert.rejects(account.action('poll_sign_in_hold', id, otherOwner))
+      assert.equal((await account.action('poll_sign_in_hold', second, owner)).state, 'pending')
+      codex.state.completion = { loginId: second, success: true }
+      const held = await account.action('poll_sign_in_hold', second, owner)
+      assert.equal(held.state, 'held')
+      assert.equal((await store.list()).versions.length, 1)
+    })
+
+    test('a completed login still answers its version while a new login is pending', async (t) => {
+      const store = await signins(t)
+      const codex = fakeCodex({ loginIds: [id, second] })
+      const account = new CodexAccount(store, codex.factory)
+      await account.action('start_sign_in_hold', undefined, owner)
+      codex.state.completion = { loginId: id, success: true }
+      const held = await account.action('poll_sign_in_hold', id, owner)
+      assert.ok(held.state === 'held')
+      codex.state.completion = undefined
+
+      const next = await account.action('start_sign_in_hold', undefined, owner)
+      assert.ok(next.state === 'pending' && next.loginId === second)
+      assert.deepEqual(await account.action('poll_sign_in_hold', id, owner), held)
+      assert.equal((await account.action('poll_sign_in_hold', second, owner)).state, 'pending')
+    })
+
+    test('a login approved but never polled is abandoned, and makes no version', async (t) => {
+      const store = await signins(t)
+      const codex = fakeCodex({ loginIds: [id, second] })
+      const account = new CodexAccount(store, codex.factory)
+      await account.action('start_sign_in_hold', undefined, owner)
+      codex.state.completion = { loginId: id, success: true }
+      const replaced = await account.action('start_sign_in_hold', undefined, owner)
+      assert.ok(replaced.state === 'pending' && replaced.loginId === second)
+      assert.deepEqual((await store.list()).versions, [])
+      // The old login's completion is not the new login's.
+      assert.equal((await account.action('poll_sign_in_hold', second, owner)).state, 'pending')
+    })
+
+    test('a cancel the provider fails still abandons the old login and starts the new one', async (t) => {
+      const store = await signins(t)
+      const codex = fakeCodex({ loginIds: [id, second] })
+      const account = new CodexAccount(store, codex.factory)
+      await account.action('start_sign_in_hold', undefined, owner)
+      codex.state.cancelFails = true
+      const replaced = await account.action('start_sign_in_hold', undefined, owner)
+      assert.ok(replaced.state === 'pending' && replaced.loginId === second)
+      assert.equal((await stagingHomes(store)).length, 1)
+    })
+
+    test("another database's start is refused, and the pending login is unchanged", async (t) => {
+      const store = await signins(t)
+      const codex = fakeCodex({ loginIds: [id, second] })
+      const account = new CodexAccount(store, codex.factory)
+      await account.action('start_sign_in_hold', undefined, owner)
+      await assert.rejects(account.action('start_sign_in_hold', undefined, otherOwner))
+      assert.equal(codex.calls.filter((call) => call.method === 'account/login/cancel').length, 0)
+      assert.equal((await account.action('poll_sign_in_hold', id, owner)).state, 'pending')
+    })
+
+    test("a start is refused while today's dialog has a login pending, and it is unchanged", async (t) => {
+      const store = await signins(t)
+      const codex = fakeCodex({ loginIds: [id, second] })
+      const account = new CodexAccount(store, codex.factory)
+      await account.action('start')
+      await assert.rejects(account.action('start_sign_in_hold', undefined, owner))
+      await assert.rejects(account.action('start'))
+      assert.equal(codex.calls.filter((call) => call.method === 'account/login/cancel').length, 0)
+      assert.equal((await account.action('status', id)).state, 'pending')
+    })
   })
 
   test('deleting a sign-in version logs it out first, and a version a turn holds is refused', async (t) => {

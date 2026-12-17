@@ -24,6 +24,9 @@ function withinAgentsPage(from: string, to: string) {
   return onAgents(from) && onAgents(to)
 }
 
+/** What a page does before it is left; see `useNavigationGuard`. */
+export type BeforeLeave = () => Promise<boolean | 'stay'>
+
 /**
  * Accept routes only when the mounted fact form can safely be left; a form that can save its
  * changes is saved first, and the navigation continues once nothing is left unsaved. Also follows
@@ -38,27 +41,25 @@ export function useNavigationGuard() {
   const [routeFromScroll, setRouteFromScroll] = useState(false)
   const dirty = useRef(false)
   const protectedUrl = useRef<string | null>(null)
-  // Saves what can be saved before leaving, answering whether nothing is left unsaved.
-  const beforeLeave = useRef<(() => Promise<boolean>) | undefined>(undefined)
+  // Settles unsaved work before leaving: by saving it, or by asking. Answers whether nothing is
+  // left unsaved, or 'stay' when the operator chose to keep editing.
+  const beforeLeave = useRef<BeforeLeave | undefined>(undefined)
   // The navigation waiting for that save, if any.
   const leaving = useRef<(() => void) | undefined>(undefined)
 
   const isDirty = () => dirty.current || hasUnsavedDrafts()
 
-  const onDirtyChange = useCallback(
-    (value: boolean, saveBeforeLeaving?: () => Promise<boolean>) => {
-      if (value && !dirty.current) {
-        protectedUrl.current = location.href
-      }
-      dirty.current = value
-      beforeLeave.current = value ? saveBeforeLeaving : undefined
-      if (!value && !hasUnsavedDrafts()) {
-        protectedUrl.current = null
-        setNavigationBlocked(false)
-      }
-    },
-    [],
-  )
+  const onDirtyChange = useCallback((value: boolean, saveBeforeLeaving?: BeforeLeave) => {
+    if (value && !dirty.current) {
+      protectedUrl.current = location.href
+    }
+    dirty.current = value
+    beforeLeave.current = value ? saveBeforeLeaving : undefined
+    if (!value && !hasUnsavedDrafts()) {
+      protectedUrl.current = null
+      setNavigationBlocked(false)
+    }
+  }, [])
 
   useEffect(() => {
     const syncDrafts = () => {
@@ -81,7 +82,7 @@ export function useNavigationGuard() {
      * Saves first, then continues when nothing is left unsaved; otherwise stays, showing why.
      * The page shows the failed save with its Try again.
      */
-    function saveThenLeave(save: () => Promise<boolean>, leave: () => void) {
+    function saveThenLeave(save: BeforeLeave, leave: () => void) {
       // One destination at a time: a later request replaces the one waiting for the save.
       const pending = leaving.current
       leaving.current = leave
@@ -93,6 +94,10 @@ export function useNavigationGuard() {
         leaving.current = undefined
         if (!destination) {
           // The departure was dropped while its save ran; its outcome shows on the page.
+          return
+        }
+        if (saved === 'stay') {
+          // The operator answered the page's own prompt; nothing more to say.
           return
         }
         if (saved && !isDirty()) {

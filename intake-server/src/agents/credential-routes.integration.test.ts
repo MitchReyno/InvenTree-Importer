@@ -1,6 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { discardLog } from '#/events/log.ts'
-import { test, type TestContext } from 'node:test'
+import { test, type TestContext, describe } from 'vitest'
+import { testCleanup } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { request } from 'node:http'
@@ -21,7 +21,6 @@ import type { WorkerCommandAnswer } from './credentials/credential-command-chann
 import type { CredentialCommand } from './shared-vm/credentials/credential-command.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { clientLevel } from '#test/support/client-level.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -69,7 +68,7 @@ describe('credential-routes', () => {
     profile: ProcessingConfig = processing,
     pool: Pool = noDatabase,
   ) {
-    const app = createServer(config, undefined, discardLog())
+    const app = createServer(config)
     const sent: Sent[] = []
     const worker = {
       send: async (command: CredentialCommand, dispatchKey: string | null, budgetMs: number) => {
@@ -84,8 +83,8 @@ describe('credential-routes', () => {
       worker,
       locks,
     })
-    t.after(() => app.close())
-    t.after(() => locks.close())
+    testCleanup(t).after(() => app.close())
+    testCleanup(t).after(() => locks.close())
     return { app, sent }
   }
 
@@ -96,7 +95,7 @@ describe('credential-routes', () => {
 
   test('Check again keeps a token refusal until the same version passes or is replaced', async (t) => {
     const fixture = await processingFixture({ profileId: 'shared-vm-agent/1', autoStart: false })
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const provider = 'claude'
     const authentication = 'subscription'
     const version_id = 'a'.repeat(32)
@@ -143,7 +142,7 @@ describe('credential-routes', () => {
 
   test('Check again compares method and version before sending and schedules only that list', async (t) => {
     const fixture = await processingFixture({ profileId: 'shared-vm-agent/1', autoStart: false })
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const version_id = 'a'.repeat(32)
     const provider = 'claude'
     const authentication = 'api_key'
@@ -194,7 +193,7 @@ describe('credential-routes', () => {
 
   test('readiness ignores a refused API key after a replacement commits during the check', async (t) => {
     const fixture = await processingFixture({ profileId: 'shared-vm-agent/1', autoStart: false })
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const first = 'a'.repeat(32)
     const second = 'b'.repeat(32)
     const provider = 'claude'
@@ -264,7 +263,7 @@ describe('credential-routes', () => {
       fixture.config,
       fixture.api.pool,
     )
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const headers = await commandHeaders(app)
     const url = '/api/v1/agents/credentials/holds'
     const payload = {
@@ -320,7 +319,7 @@ describe('credential-routes', () => {
       { provider: 'claude', outcome: 'refused' },
     ]
     const { app, sent } = server(t, async () => replies.shift(), fixture.config, fixture.api.pool)
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const headers = await commandHeaders(app)
     const url = '/api/v1/agents/credentials/holds'
     const check = (token: string) =>
@@ -377,7 +376,7 @@ describe('credential-routes', () => {
       fixture.config,
       fixture.api.pool,
     )
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const headers = await commandHeaders(app)
     const url = '/api/v1/agents/credentials/holds'
     const check = (idempotency_key: string, key = 'sk-proj-disposable-key') =>
@@ -425,7 +424,7 @@ describe('credential-routes', () => {
     // can return that ID after this page has released the credential.
     const replies = [pending, pending, completed, completed, completed]
     const { app, sent } = server(t, async () => replies.shift(), fixture.config, fixture.api.pool)
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const headers = await commandHeaders(app)
     const url = '/api/v1/agents/credentials/holds/codex'
     const startKey = randomUUID()
@@ -611,6 +610,25 @@ describe('credential-routes', () => {
       assert.equal(saved.json().code, 'credential_not_configured')
       assert.equal(sent.length, 0)
     }
+  })
+
+  test('the settings route refuses a save not marked as a whole page, and takes the marked one', async (t) => {
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/1', autoStart: false })
+    testCleanup(t).after(() => fixture.dispose())
+    const { app } = server(t, async () => undefined, fixture.config, fixture.api.pool)
+    const headers = await commandHeaders(app)
+    const marked = singleProvider({
+      expected_revision: '0',
+      selection: { provider: 'claude', authentication: 'subscription', model: 'sonnet' },
+    })
+    const { page_save: _page, ...unmarked } = marked
+    const put = (payload: object) =>
+      app.inject({ method: 'PUT', url: '/api/v1/agent-settings', headers, payload })
+    assert.equal((await put(unmarked)).statusCode, 400)
+    assert.equal((await fixture.db.pool.query('SELECT 1 FROM agent_settings')).rowCount, 0)
+    const saved = await put(marked)
+    assert.equal(saved.statusCode, 200)
+    assert.equal(saved.json().revision, '1')
   })
 
   test('a request whose deadline has passed before sending is refused unsent', async () => {

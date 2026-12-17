@@ -1,6 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { AgentChild } from '#/agents/child.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { mkdtemp, readFile, writeFile, mkdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -14,7 +14,6 @@ import { runCodex } from './providers/codex.ts'
 import { runClaude } from './providers/claude.ts'
 import { decodeNativeResult } from '#/agents/result.ts'
 import { unsavedAgentSettings } from '#/agents/settings.service.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -170,7 +169,7 @@ describe('agents', () => {
   test('settings contracts and structured outcomes refuse credentials, missing models and ambiguous results', () => {
     validate('AgentSettings', unsavedAgentSettings())
     const { revision, ...fields } = unsavedAgentSettings()
-    const update = { ...fields, expected_revision: revision, save_id: randomUUID() }
+    const update = { ...fields, page_save: 1, expected_revision: revision, save_id: randomUUID() }
     validate('AgentSettingsUpdate', update)
     assert.throws(() =>
       validate('AgentSettingsUpdate', {

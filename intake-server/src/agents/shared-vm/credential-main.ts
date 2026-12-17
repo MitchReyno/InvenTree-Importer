@@ -8,10 +8,9 @@ import { CATALOG_SOCKET } from './model-catalog.ts'
 import { keeperRetireClient } from './keeper-retire.ts'
 import { rawOutputEvents } from '#/agents/raw-output-events.ts'
 import { runEntrypoint } from '#/events/entrypoint.ts'
-import type { EventLog } from '#/events/log.ts'
 
-async function main(log: EventLog) {
-  rawOutputEvents.attach(log)
+async function main() {
+  rawOutputEvents.enable()
   process.umask(0o077)
   const provider = process.env.INTAKE_VM_CODEX_SUBSCRIPTION === '1' ? 'codex' : 'claude'
   // Node fetch for key checks and lists has its own API-only socket. Account CLI
@@ -37,7 +36,6 @@ async function main(log: EventLog) {
     keeperRetireClient(),
     processStartedAt,
     undefined,
-    log,
   )
 }
 

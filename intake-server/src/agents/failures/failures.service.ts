@@ -19,21 +19,17 @@ import { groupMembers } from '#/agents/session/group-members.service.ts'
 import { transaction } from '#/db/database.ts'
 import { fail } from '#/processing/model.ts'
 import { latestStatuses } from '#/agents/tools/outbox.service.ts'
-import type { EventLog } from '#/events/log.ts'
 import {
   insertSessionFailure,
   selectLatestFailures,
   selectScopedFailure,
 } from './failures.repository.ts'
+import { log } from '#/events/log.ts'
 
 const MAX_DIAGNOSTIC_BYTES = 16 * 1024
 
 /** Savepoint failure cannot poison settlement or release a still-running child. */
-export async function retainSessionFailure(
-  client: PoolClient,
-  diagnostic: SessionFailureDto,
-  log: EventLog,
-) {
+export async function retainSessionFailure(client: PoolClient, diagnostic: SessionFailureDto) {
   await client.query('SAVEPOINT session_failure')
   try {
     validate('SessionFailure', diagnostic)
@@ -47,7 +43,8 @@ export async function retainSessionFailure(
   } catch (error) {
     await client.query('ROLLBACK TO SAVEPOINT session_failure')
     await client.query('RELEASE SAVEPOINT session_failure')
-    log.write('session_diagnostic_unavailable', {
+    log.warn({
+      event: 'session_diagnostic_unavailable',
       correlation_id: diagnostic.correlation_id,
       error,
     })

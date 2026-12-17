@@ -62,3 +62,8 @@ export function liveReady(
     ...(options.history_id === undefined ? {} : { history_id: options.history_id }),
   })
 }
+
+/** The `agent_settings` frame a socket's pass sends when it reads a new settings revision. */
+export function liveAgentSettings(revision: string): LiveFrameDto {
+  return checked('LiveFrame', { type: 'agent_settings', protocol: LIVE_PROTOCOL, revision })
+}

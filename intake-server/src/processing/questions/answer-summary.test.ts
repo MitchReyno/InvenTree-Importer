@@ -1,4 +1,4 @@
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import {
   MAX_ANSWER_SUMMARY_BYTES,
@@ -13,7 +13,6 @@ import {
   fullAnswerSummary,
   type BudgetedAnswer,
 } from './answer-summary.ts'
-import { describe } from 'node:test'
 
 describe('answer-summary', () => {
   const id = (n: number) => `7c3e1d04-92ab-4f6e-b81d-${n.toString(16).padStart(12, '0')}`

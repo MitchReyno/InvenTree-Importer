@@ -31,6 +31,7 @@ export function singleProvider({
 >): AgentSettingsUpdateDto {
   const other = selection.provider === 'claude' ? 'codex' : 'claude'
   return {
+    page_save: 1,
     expected_revision,
     save_id: randomUUID(),
     providers: {

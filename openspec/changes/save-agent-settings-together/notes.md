@@ -1898,3 +1898,395 @@ Independent read-only review of `0d8c6dfb9` confirmed round 13's fix and returne
 - #926, Low: the projection gate's elapsed-time test bound. On main.
 - To file when PR-C merges, each Low: the two items above; the catalogue sequence test's fake reader and zero poll interval (Testing); readiness's missing runner tests for the requeue paths and its API-key organisation-refusal fixture (Testing).
 
+
+### PR-D split into PR-D1 and PR-D2, and PR-D1's build (2026-12-16)
+
+**Departure from the plan.** PR-D (tasks 7 to 9) is delivered as two pull requests. PR-D1 is task 7, the page form and its Save, with task 8's "Off providers stay chosen" requirement, because removing the switch's automatic resets is part of the form. PR-D2 is the cards, the dialogs and task 9. The reason is review size: PR-C took fourteen rounds, and the form's save states can be reviewed alone against the server PR-C merged. `tasks.md`'s delivery table and the three task headers say which PR delivers what; every other "PR-D" in the plan now reads PR-D2, the PR that switches credential authority.
+
+**What PR-D1 leaves for PR-D2.**
+
+- The server still accepts an unmarked save, and `page_save` is still optional in the contract. Making it required touches about forty intake test files that save settings unmarked, and belongs with the server switch in task 9.
+- Today's sign-in dialogs still apply at once, with their own catalogue marking (`afterSignInChange`). Between the two PRs the page holds no credential change: the draft's credential slots and the hold release rules exist in `useAgentsPage` and `page-draft.ts`, covered by unit tests, and nothing sets them yet.
+- The page doesn't read what the agent VM holds, so "On, but no key" comes from the server's refusal, not the page's own check. PR-D2 reads the status with `credentials=true` and passes it to `pageProblems`.
+- The cards keep today's layout and help text (`SignInHelp.tsx`).
+
+**Decisions made while building.**
+
+- The navigation guard's `beforeLeave` may answer `'stay'`: the operator chose Keep editing in the page's own prompt, so the guard shows no banner of its own.
+- A conflict whose rebase leaves no change (the other save made the same edits) shows no conflict message: the page shows the newer settings and there is nothing to check or save.
+- Reload after `save_outcome_unknown` shows what is saved, as the spec says, and keeps only edits made after that save was sent. The frozen save's own edits are not kept as changes, since the operator can't tell whether they applied until the page shows what is saved.
+- The page is `inert` while a save is sent ("Everything locks", S3). An edit that still lands is kept on top of what was saved, which the hook's tests cover.
+- After a confirmed save the bar leaves, so the page announces "Agent settings saved." and takes focus back if the bar held it.
+- `SaveBar.tsx` moved from `settings/agents/` to `settings/`: Batch defaults still uses it, with its `SaveState` type.
+
+**Tests replaced.** `AgentsAutosave.test.tsx`, `save-queue.test.ts` and `provider-form.test.ts` tested the debounce, the serial queue, the automatic resend and the switch's resets, none of which exists now. `AgentsPageSave.test.tsx` and `page-draft.test.ts` cover the acceptance scenarios of task 7. In `AgentsSection.test.tsx` and `AgentsStepInstructions.test.tsx`, the per-subsection Save, Reload and resend-focus tests were removed or rewritten to press the page's Save.
+
+**Open items.**
+
+- #937, #938 (Low, bugs) and #939, #940 (Low, testing) were filed when PR-C merged.
+- A Back between Agents subsections while the leave prompt is open drops the pending departure, so Discard and leave then discards without leaving. Low, and a limit of this change; PR-D2 reviews the prompt again with the dialogs.
+
+**PR-D1 pre-review pass (`7632956f3`).** Tried: pressing Save twice in one tick (two sends; fixed with a guard and a test); Discard and leave while a save is unconfirmed (the guard stayed held; leaving now abandons the frozen save); a 422 `invalid_agent_settings` with no problems (the bar read as a plain draft; now "Couldn’t save"); a failed Reload (its wording changed; it now keeps its state); an edit during a save in flight and after a lost answer; a conflict whose rebase leaves no change; a background read during a draft; an older read after a save; turning off the default or only provider.
+
+**PR-D1 review round 1 (`7632956f3`).** Independent read-only review: BLOCKING, three Important findings, all fixed.
+
+1. A step choice was compared as JSON text, so the key order PostgreSQL's `jsonb` answers made an untouched step look changed, and a conflict rebase could carry the stale choice over another tab's. `sameField` now compares by value whatever the key order.
+2. After a conflict, setting the field to the newer value left a Save that sent an empty draft, and its "Changed in both places" mark stayed. The marks are now derived from the fields still changed, a conflict with no change left is settled, and Save sends nothing when nothing is changed.
+3. Reload after `save_outcome_unknown` announced "Agent settings saved." Only a replayed save, which is known to have applied, is announced now.
+
+Also fixed from its follow-ups: `access_denied` is a refusal that proves nothing was saved, not a lost answer; a hold named by a save in flight is protected from the press that sends it (a ref, not the render's state), which matters once PR-D2's dialogs add holds; task 7's text no longer says this PR makes `page_save` required.
+
+**Impact check of the round 1 fixes.** Readers of `sameField`: `pageChanges` and `rebaseDraft` in `page-draft.ts`, both wanting value equality. Sibling comparisons, by `grep -rn "JSON.stringify" frontend/src/components/settings`: one more, the credential comparison in `afterSaved`, which compares two values the page built itself in one key order, so it stands. Readers of `status` and `both`: `PageSaveBar` and `FieldMark`, which now get the derived values; the hook's own handlers keep reading the stored status. `pending` is set in `settle` before the send and cleared on settlement, on Reload and when leaving abandons the save; a save that settles after being abandoned is ignored. Each fix has a test that fails without it (checked by reverting the fixes).
+
+**The fixture page's guard.** `SettingsProof.tsx` passed a no-op for `onDirtyChange`, so the fixture never asked before leaving. It now passes the guard's, as the app does.
+
+**PR-D1 review round 2 (`3f73845a3`).** Independent read-only review: BLOCKING, four Important findings. Three were more cases of two classes round 1 had already found, so the loop was not converging and the fix changed approach: the two rules below are written down, the state they cover is derived in `useAgentsPage`, and a seeded sequence test checks them after every step.
+
+- **Rule 1, outcomes.** Only evidence about one save changes what the page says of it. A refusal made before the save's receipt is looked up (`access_denied`, `invalid_contract`) proves only that this attempt wrote nothing, so on a resend it leaves the save unconfirmed with its request and `save_id`. "Agent settings saved." is said only straight after a confirmed save, and an edit, a new attempt, Discard or Reload takes it back. The leave prompt says whether a save was sent: "Leave before this save is confirmed?" when it may still apply, "Leave Agent settings?" when it applied and only its read failed, and "Discard N unsaved changes?" only when nothing was sent. It counts only the edits no sent save carries.
+- **Rule 2, display.** What the page shows describes the current draft. Conflict marks and the conflict message are derived from the fields still changed. A note a control keeps about its last pick ("Effort set to Default", the cut-paste message) shows only while the control still holds that pick. One mark can stand for two fields, and "Show it" finds it by either.
+
+Findings and fixes: (1) `access_denied` on Try again cleared a save that may have applied: fixed by rule 1. (2) Reload or Discard re-announced an earlier save: fixed by rule 1. (3) The leave prompt offered to discard a sent save: fixed by rule 1. (4) Discard left "Effort set to Default" under a row whose effort was back: fixed by rule 2. Non-blocking, fixed: "Show it" for a provider's default effort; the retry test used `credential_changed`, which this page can't receive yet, and now uses `access_denied`. The sequence test also found that a conflict whose settings read failed left the guard holding a draft with no change; fixed.
+
+`useAgentsPage.dom.test.ts` (harness `frontend/agents-page`, 300 seeds in CI) drives random sequences of edits, saves with lost, refused and late answers, other tabs' saves, pruned receipts, Reload, Discard and leave prompts, with an edit injected while a save is in flight. It was checked by reverting five fixes, one per class; each is caught.
+
+**Left for PR-D2 (a limit of behaviour not built yet).** Once dialogs can add holds, replacing a hold that ran out leaves the bar on its "wasn't saved in time" state, because that state is stored, not derived from the held credentials. Task 8 owns it.
+
+**PR-D1 review round 3 (`281bf2cb7`).** Independent read-only review: BLOCKING, two Important findings, both further cases of the two rules that the sequence test's generator could not reach. Fixed, and the generator extended so it reaches them.
+
+1. A save that succeeded while the leave prompt was open left the prompt saying "Discard 0 unsaved changes?". When a save leaves nothing unsaved, the prompt now closes and the navigation goes on.
+2. A resent save refused for a problem (such as "On, but no key") marked it on a draft the operator had fixed since. A refusal is of the draft as sent: when the draft has changed since, the bar says "Couldn’t save" and marks nothing, and the next Save checks the draft as it is.
+
+Non-blocking, fixed: a save known to have applied stays "applied" in the leave prompt while Reload reads; the sequence test now records what a request broke and asserts it outside the client the hook calls, requires a pending edit to be carried (not just the base value), generates late commits, a leave prompt held open across a save's answer, and a sign-in method change with a missing credential, and checks that every problem shown is a problem of the current draft. Reverting either round 3 fix is caught.
+
+Non-blocking, left as they are (test fidelity, Low): the fake settings server compares a resend's payload as text where the server hashes canonical fields, and its `prune()` moves the watermark even when no receipt was deleted. Neither affects a resend of the same request, which is all the page sends. The leave prompt naming a held credential a sent save already carries is PR-D2's, with task 8.0a.
+
+**PR-D1 review round 4 (`5ca7debdd`).** Independent read-only review: BLOCKING, two Important findings, both Rule 2. Fixed.
+
+1. The Save bar and its marks outlived the last edit: after a refused Save, undoing the edit left "Can’t save" and a Save with nothing to send. What an attempt left behind (refused, failed, conflict, ran out) is now over once the draft has no change and no save is out, for the bar and the marks alike. The sequence test asserts it.
+2. A step's effort-only edit was named "Research model". A step's change is now named for the part that changed: model, effort, or model and effort.
+
+Non-blocking, fixed: a step's instructions box opened, filled, saved, cleared and saved in one visit now gives its button back; `changesSince` counts a credential change that was cleared; the sequence test's model no longer drops a value set back to the saved one while a save is out.
+
+Non-blocking, left (Low): between a replayed save's receipt and the read that follows it, the leave prompt still says the save may apply. It lasts for that one read.
+
+**PR-D1 review round 5 (`e776e0daf`).** Independent read-only review, with the blocking bar stated as: lost edits, a false statement about whether a save applied, an unrequested or doubled save, or a page the operator cannot leave without reloading. BLOCKING, one finding (Rule 1). Fixed.
+
+1. After a replayed save was confirmed but its read failed, the bar said "Saved" while the saved fields still carried "Changed, not saved". The unsaved marks and count now compare against the request known to have applied, so only edits made since it was sent are marked. The sequence test asserts it.
+
+Non-blocking, fixed: a conflict banner no longer comes back on a new edit after the draft was undone to nothing; the Web research row keeps its mark when readiness disables it.
+
+Non-blocking, left for follow-up (to file as known issues when this merges): a save the app's write gate blocks before it is sent reads as a lost answer (Low; needs an app-wide lifecycle transition at the moment of the first Save); the sequence test's model accepts the base value for a field set back to the saved value while a save was out, so it could miss that edit being dropped (Low, Testing).
+
+**PR-D1 review round 6 (`e1f93abdf`).** Independent read-only review, same bar as round 5. BLOCKING, one finding (an edit lost). Fixed.
+
+1. A value set back to what was saved while a lost save was out was dropped when the retry met a conflict: the rebase compared the draft with the old settings only, so the field took the other tab's value. The rebase after a conflict now also keeps every field that differs from what the save carried, and marks it changed in both places when the newer value differs.
+
+Non-blocking, fixed: a "Changed in both places" mark no longer returns on a fresh edit after the draft was undone to nothing.
+
+Non-blocking, left (Low): when a replayed save is confirmed, its read fails and the operator has edited since, the bar says "Saved" with Reload and does not count the later edits, though their fields are marked; Reload keeps them. Confirmed credentials still counting as unsaved in that state is PR-D2's, with task 8.0a.
+
+**PR-D1 review round 7 (`2b7fd30c8`).** Independent read-only review, same bar. BLOCKING, one finding: the round 6 case again, reached when the read after the conflict fails and the operator retries. Rounds 5 to 7 share one cause, so it is written as a third rule and the sequence test now checks it directly.
+
+**Rule 3 (edits).** A value the operator set is theirs until a save of it is confirmed, Reload reads past it, or they discard it. Comparing the draft with the saved settings cannot tell a field set back to its saved value after a send from an untouched one, so the page keeps what a save carried for as long as that question is open: while the save is unsettled (`frozen`), and after a conflict until the newer settings are read (`unrebased`, new). While `unrebased` is set the page counts as unsettled for the navigation guard, the bar stays, Try again sends again so the conflict is read again, and the leave prompt counts the values set back. Reload, a confirmed save, a successful conflict read and Discard clear it.
+
+State added (in memory only, not persisted): `unrebased`: the values a conflicted save carried. Set when the read after a conflict fails; cleared by a successful conflict read, a save, Reload and Discard; read by the conflict rebase, the bar's and guard's unsettled state, Save's nothing-to-send check and the leave prompt.
+
+The sequence test now holds every operator edit in its model until one of those three endings and asserts after every step that the draft still has it. Its generator sets a carried field back while a save is unconfirmed and has another tab change the same field. Reverting the round 6 fix or the round 7 fix fails it. Extending it found one more case in the round 7 fix before review (the leave prompt reading "Discard 0 unsaved changes?" after a failed conflict read), fixed in the same commit. This closes the model gap recorded in round 5.
+
+Non-blocking, fixed: a conflict mark no longer returns when a field set to the newer value is changed again. Left (Low, PR-D2): the frontend's fake settings server accepts a save carrying credentials, which the public route refuses until task 9.
+
+**PR-D1 review round 8 (`066b7feb5`).** Independent read-only review, same bar. BLOCKING, one finding, not fixed: it is a question of what counts as the operator's edit, and is put to Mitch.
+
+1. Open. The operator sets Sessions at once to 4 and edits another field; another tab saves 4; the conflict rebase shows 4 with no mark, since the draft and the saved settings agree. The other tab then saves 5; the next Save conflicts and the draft takes 5. The page defines a change by value: a field equal to the saved value is not a change (the spec's "A change back to the saved value" scenario, and round 1's fix for a conflict resolved to the newer value). By that definition the operator's 4 stopped being a change when the server held 4, and the bar said so. The reviewer's reading of Rule 3 is that a field the operator touched stays theirs across rebases until they accept the newer value, which needs a per-field record of what was touched, and a way to tell accepting a value from choosing it.
+
+Non-blocking, fixed: a refusal of the next attempt while a conflict is unread no longer releases the navigation guard.
+
+Non-blocking, left (same open question, Medium): `unrebased` keeps the first conflicted request's values, so a set-back made against a second request whose answer was also lost is not kept. Left (Low): Reload after an unprovable save can mark a provider's model list as from an earlier sign-in until its next read.
+
+**Decision on round 8 (Mitch, 2026-12-17).** Keep the by-value definition of a change. Round 8's finding is recorded as #964 (Medium) and PR-D1 merges on green CI without a clean review round. Left in merged code and filed, each with a TODO at its site: #964 (a chosen value equal to the saved one is not kept across later conflicts; includes `unrebased` holding the first conflicted request only), #965 (after a confirmed replay whose read fails, the bar omits later edits and the leave prompt says unconfirmed), #966 (a save the write gate blocks before sending reads as a lost answer), #967 (Reload after an unprovable save can mark a current model list stale), #968 (browser Back between subsections while the leave prompt is open drops the departure), #969 (the frontend's fake settings server differs from the server; Testing). PR-D2 adds holds to the sequence test and owns the expired-hold and carried-hold limits (task 8.0a).
+
+**CI on PR-D1 (2026-12-17).** Three failures after marking ready, all fixed. The end-to-end settings journey waited for an automatic save: it now presses Save changes, after turning Claude on and choosing it as the default provider, since a new server has neither and Save refuses such a page. The sequence test ran 8.9 s against the 2.6 s unit file budget: listed in `tooling/test-budgets/allow.json` against #970. The Deep workflow's larger seed list failed the sequence test at seed 1428, a model error and not a page defect: a field set back to the value the unsettled save carries was modelled as a later edit, where by value it is that save's own edit again (#964's definition); the model now follows the page, and the test's timeout covers the deep profile's count (94 s locally).
+
+**PR-D2 split (2026-12-17).** PR-D1 took eight review rounds for the page form alone, so PR-D2 is delivered as three pull requests, each reviewable on its own:
+
+- PR-D2a (task 9.0): the server requires `page_save`, so every save is a whole-page save. It still refuses `credentials`.
+- PR-D2b (task 8): cards and dialogs on holds. The server takes credential changes in a page save from this PR, and the frontend stops calling the immediate routes in the same PR.
+- PR-D2c (the rest of task 9): the immediate routes, the guest's old commands, their contracts and docs go.
+
+This departs from design decision 10's "PR-D2 turns credential changes on in the same commit that removes those commands": between PR-D2b and PR-D2c the immediate routes and guest commands still exist, with no caller in the app. A request made by hand to one of them in that window would move the guest default. Where a page save has written an in-use row for that provider and method, sessions keep the credential the row names; where none exists yet, the next turn follows the moved default (design decision 3). That window is two merges on a server that holds only test data.
+
+PR-D2a notes:
+
+- A page save refuses a page with no provider on, so a saved row with every provider off can no longer be written through a save. The provider-runtime spec keeps such rows valid to load, and two tests of that state (`stable-identity`, `agent-session-rows`) now set the rows directly. The test of a first save with no provider on is removed with the behaviour.
+- `checkAgentSettings`, the unmarked save's own check, is removed: `checkAgentSettingsPage` covers each of its rules. `saveAgentPage` stays as the save without the credential refusal, which the credential tests call directly; the route calls `saveAgentSettings`, which refuses `credentials` and then calls it.
+- The first-save fallback for the rollback columns (`FIRST_SAVE_FALLBACK`) can no longer be reached through a save, because a valid page has a default provider. It is left in place; the rollback columns are outside this change.
+- A browser tab left open from before PR-D1 sends unmarked autosaves. The server now refuses each as an invalid request (400) and changes nothing. `CLIENT_LEVEL` is not raised for this: the server does not read that write differently, it refuses it, and the tab shows a failed save until reloaded.
+
+**PR-D2a impact check and adversarial pass (before review round 1).**
+
+- Scope: the settings save contract and service. Non-goals: credential changes in a page save (PR-D2b), removing the immediate routes (PR-D2c). Bar for a blocking finding: a save the shipped client sends that the server now refuses or reads differently, or a saved state that sessions read wrongly.
+- Readers of the changed code. `saveAgentSettings` has one caller in `src`, the route (`agents/routes.ts`). The shipped client has sent `page_save: 1` on every save since PR-D1 (`page-draft.ts`), so its saves are checked exactly as before. Search used: `saveAgentSettings|saveAgentPage|singleProvider|agent-settings'` across `intake-server`, `e2e`, `tooling`, `test-kit`, `scripts` and `.github`. Matches outside tests: the route only.
+- What the unmarked path allowed that a page save refuses: a page with no provider on, and a provider on whose saved credential is recorded missing. Five tests saved the first; they now save a valid page or set the rows directly. No test relied on the second. Text over the new-batch and style lengths was already refused by the request schema (400) on either path.
+- Siblings. `checkAgentSettings` (removed) and `checkAgentSettingsPage` were the two copies of the page rules. Each removed rule was matched to its line in `checkAgentSettingsPage`: model length and storable text, model ID for a provider that is on, default provider on, step provider on and step model ID, step instruction length and storable text. `storableText` refused NUL and unpaired surrogates, as `invalidText` does.
+- Order. Unchanged for a marked save: receipt replay, `save_outcome_unknown`, `revision_conflict`, page validation, write. The credential refusal still runs before the transaction.
+- State. No stored field added or changed. A receipt's digest covers `page_save`; a receipt written by an unmarked save before this change does not match a marked resend of the same `save_id`, which answers `save_receipt_mismatch` (409) and changes nothing. Only test data holds such receipts.
+- Tried to break it: an unmarked body (refused by the contract, control: the same body marked saves); `page_save: 2` and `page_save: true` (refused by the literal); a marked body with `credentials` (still `credential_changes_disabled`, tested); the host profile route, which now always reads worker key presence where it read it only for marked saves (the shipped client always marked them); the real-VM smoke world, which saves through `singleProvider` on a fresh database with no resolution rows, so presence is unknown and the save passes.
+
+**PR-D2a review round 1 (gpt-6.2-sol, `a7ceeeb27`).** No regression found in the save path or in session reads; the page check covers each removed rule. Three wording findings, fixed: the architecture said a provider on without its credential is refused, where only a credential known to be missing is; this note gave the wrong answer for a marked resend over an unmarked receipt (`save_receipt_mismatch`); and the split note left out that a hand-made call to an immediate route moves the credential of a method with no in-use row. One non-blocking finding, taken: the marker test stopped at the validator, so `credential-routes.integration.test.ts` now sends an unmarked and a marked `PUT` through the route. Impact of the fixes: docs and one added test; no code read by anything changed.
+
+**PR-D2a review round 2 (gpt-6.2-sol, `f48749d47`).** No regression found in the save path or in session reads. Fixed: the architecture and this note said over-length text is a page refusal, where the request schema refuses it first (400), on the unmarked path too; the delivery map, design decision 10 and task 9's prerequisite still described one PR-D2; `agents.functional.test.ts` validated an unmarked update as its valid control, which the functional tier would have failed on (it built the body untyped, so the typecheck did not catch it, and the file was not among those run because it names neither the save function nor the helper). Search for other untyped bodies: `validate('AgentSettingsUpdate'`, `saveSettings(` and `api/v1/agent-settings` across `intake-server`, `contracts`, `frontend` and `e2e`. Matches: the service's two validations; the contract tests (marked in this PR); `page-draft.test.ts` and `useAgentsPage.ts` (the client's own marked request); `settings.service.save-receipts.integration.test.ts` (typed, passes); the new route test; `agents.functional.test.ts` (fixed); the qualification driver (#972). Out of scope, filed as #972 (Low): the native session qualification driver sends the settings shape from before independent providers, on `main` too.
+
+Both rounds' blocking findings were statements in docs and the plan, not behaviour. If round 3 finds only more of the same, the wording is fixed in one batch and the PR goes ahead.
+
+Open items: #972.
+
+**PR-D2a review round 3 (gpt-6.2-sol, `5ac1e12db`).** No regression found. One plan finding, fixed: decision 10, tasks 2 and 9 and the proposal still said the old commands go "with their last caller", which did not say that the browser's calls go in PR-D2b and the routes and guest commands in PR-D2c. One wording finding, fixed: the schema refuses step instructions over 2,000 UTF-16 units before the page check counts 1,000 characters. Three rounds found no behaviour defect and one test defect; every blocking finding was a statement in docs or the plan. The loop stops here on wording: these fixes are not sent for a fourth round.
+
+**PR-D2b split (2026-12-17).** Task 8 is delivered as two pull requests, for the same reason PR-D2 was split: each is reviewable on its own.
+
+- PR-D2b1: the provider card. Four fixed rows (header with the pill and the On switch; sign-in method; credential; default model and effort), detail behind help buttons, the pill and the row's notes following the sign-in method the card shows, and Check again shown only on a failed check. (Check again by method and version was built here first and moved to PR-D2b2 after review round 2; see that round.)
+- PR-D2b2: the dialogs on holds, Check again by method and version, the API key dialogs, Sign out, the pending-change text, the server taking `credentials` in a page save, the browser's last calls to today's commands, and task 8.0a.
+
+What PR-D2b1 leaves as it is, until PR-D2b2:
+
+- The credential button still opens today's subscription dialogs, which apply at once. It shows only while the card's method is Subscription. With API key chosen the row has no button; the sign-in help button says where the key is set.
+- A sign-in change made in those dialogs still asks for a fresh status read (`refresh=true`), and so does Check again, with its provider-only list refresh, as before.
+
+Departures from the S2 board in PR-D2b1, each because S3 replaced the rule or the contract cannot carry it:
+
+- No automatic switch-off, no locked switch and no "refused switch" popover. S3 says nothing locks or flips by itself; Save refuses the page instead, with the problem marked on the card's row.
+- The sign-in help shows saved and checked times, not the signed-in account: the status contract carries no account.
+- A row's notes wrap beside its button. The credential row is as tall as two lines of notes, so the card keeps its height for one or two; three at once (a refused key, a failed session sign-in and a save's refusal) would grow it.
+
+PR-D2b1 notes:
+
+- The card and hook were written before their tests, not RED first. To show the tests detect what they claim, two mutations were run and restored from copies: the pill ignoring the method (4 card tests failed), and Check again never naming a version (2 hook tests and 2 card tests failed).
+- `HelpButton` gained `detail`, for facts shown under its explanation. Its rule narrows from "never status" to "never a warning or anything a person must read to act": the S2 board puts saved and checked times behind an info button.
+- Check again shows only where the pill reports a failed check (tone `warn`), as S2 says. A known answer, a refused key included, offers none: the VM already answered.
+- With API key chosen, a status with no `credentials` block (a profile with no agent VM) reads "Host key not checked" (round 1 changed it from "Key set on the host"). With a block but no key in use, the server says `unknown` with no version; the card reads that as "No key", since there was nothing to check.
+
+**PR-D2b1 impact check and adversarial pass (before review round 1).**
+
+- Readers. `useProviderStatus` is read by `AgentsSection` only, which passes it to `ProvidersAndSteps`; `checkAgain` has that one caller, and `signInChanged` keeps its two (today's dialogs). `ProviderCard` has one caller. `HelpButton` has many, none passing `detail`. Search: `rg "useProviderStatus|checkAgain|ProviderCard\b|HelpButton" frontend/src` outside tests.
+- Siblings. The status route's other client callers: `request-targets-api.ts` (unchecked query, #786) and the settings fixture's fake, which ignore the new `credentials=true`; the server's schema already takes it. `useModelCatalog.refresh` still sends its provider-only refresh from Check again (PM-7's other half, PR-D2b2).
+- Order. A version-bound check awaits the POST, then a plain status read. A plain read asked for while a fresh read is out ends as the status read stands, as before. The fresh-read path is unchanged.
+- State. No stored field. Two pieces of component state: `checking` (now true for the POST as well as the read) and `checkRefused`, set by a failed check and cleared by the next Check again; the card shows it only while the pill still reports a failed check, so it cannot sit beside a known answer.
+- Tried to break it: Check again with the version replaced by another tab (`credential_changed`: read again, nothing reported, tested); the POST failing for any other reason (reported on that card only, status still read, tested); no version in use (falls back to the fresh read, tested); a profile with no VM (no block: "Key set on the host", no check offered); the method switched in the draft before any save (pill, button and notes follow at once, tested, and nothing is sent); a Codex check running while API key is shown (the "Checking…" note and the screen-reader announcement belong to the subscription sign-in, so both are silent on API key); a second click while a check runs (button disabled). Checked in a browser at 1440 and 430 px wide: both cards the same height on Subscription and API key, with and without a note.
+
+**PR-D2b1 review round 1 (GPT-6.2-Sol, read-only, on `5cb60fd7c`): changes requested.** Four blocking findings and two minor ones.
+
+1. Check again no longer shows on a settled status. Not fixed in code: the S2 board says "Check again appears only here" of the failed-check state, S3 keeps that state unchanged and shows a refused key with no Check again, and the designs are to be followed. The spec scenarios that started from a settled status were the stale part, so they now match the board: the status requirement says when Check again is offered, "Check again while the VM checks Codex" now starts from a failed check, "The VM checks Codex while it is signed in" keeps the quiet "Checking…" rule, and "A refused API key" and the model list's "Check again" no longer start from a settled status. The operator's remaining way to re-check a settled sign-in is to open the section again, which reads the status. This choice between the board and the earlier spec text was made in the change, not by Mitch; it is raised in the PR body.
+2. The API-key pill could read "Token saved": after a failed status read, a token saved in the dialog made `keyStatus` borrow the subscription card's pill. Fixed: the key's loading and failed pills come from the read's own state. Regression test added and checked by restoring the old line (it failed).
+3. "Key set on the host" claimed a key the status can't see. Fixed: "Host key not checked", with a spec sentence and scenario for it.
+4. The header could wrap on a narrow card with a long pill. Fixed: the header is one line at every width and a pill too long for it is cut short, with its words as its `title`. Measured in a browser with "Session worker not answering" and an edited On switch at 12 widths from 1440 to 360 px: header 32 px and equal card heights in each.
+5. (Minor, pre-existing) "Session sign-in failed" followed the operator onto the API-key row. Fixed: shown on Subscription only, since only subscription sessions report one (`failures/sign-in-failures.service.ts`). Test added.
+6. (Minor) The check mocks answered less than the contract's result. Fixed: `checkProvider` is typed to `ProviderCheckResultDto` in the hook and the mocks echo the request.
+
+Impact check of these fixes, before round 2:
+
+- Readers of `keyStatus().pill`: `ProviderCard` only (pill, `checkFailed`, Check again). A failed read now gives "Status unavailable" (tone `warn`), so Check again shows on API key as it does on Subscription; with no version known it asks for the fresh read.
+- Siblings of the key pill's error branch: `cardStatus` keeps the dialog's confirmed state on purpose (subscription only). Search: `rg "isError" frontend/src/components/agents/useProviderStatus.ts`, 8 lines: `waiting` (1, unaffected), the failed-sign-in line (2, subscription only), `cardStatus` (2), `announce` (1, subscription announcement), `keyStatus` (2, fixed).
+- `KEY_ELSEWHERE` readers: `keyPill` only. Tone stays `outline`, so no Check again on a host profile.
+- The header change moves nothing between rows; the pill's id stays on its wrapper, which the card's `aria-describedby` names, so a cut pill is still read in full.
+- `failedAt` hidden on API key: the readiness strip and the session list read the failure elsewhere and are unchanged.
+- Tried to break the fixes: the failed read followed by a slow one with the dialog's change (tested); switching to API key and back with a failed sign-in (tested); the longest pill at the narrowest side-by-side width (measured).
+
+**PR-D2b1 review round 2 (GPT-6.2-Sol, read-only, on `8fecc401c`): changes requested.** The round 1 fixes were confirmed. Seven new findings and two minor ones.
+
+Findings 1, 2, 3 and 5 are one class, which round 1's finding 2 also belonged to: the new version-bound Check again running beside today's fresh-read machinery. The POST also sent a provider-only list refresh (1); its follow-up read could be dropped for a dialog's fresh read already out (2); its in-flight guard was component state, so leaving and returning could send it twice (3); and its failure was kept by provider alone, so it followed the operator across methods (5). Two rounds running found this class, so the cases were not patched one at a time. The cause was removed: **Check again by method and version moves to PR-D2b2.** Two facts make that the right place. No operator can reach the path before PR-D2b2, because no in-use row exists until a page save may carry credentials. And three of the four cases come from the immediate dialogs' fresh read, which PR-D2b2 removes. PR-D2b1's Check again is again the fresh read it was on main. The rules the path must hold are written into design.md PM-7 for PR-D2b2. This was decided in the change, not by Mitch; it is raised in the PR body.
+
+4. An unknown key took "Checking…" from a Codex subscription check and hid Check again. Fixed: a subscription check says nothing of the key, so it reads "Key not checked".
+6. The model heading's warning could wrap under the label on a narrow card. Fixed: the label and help button keep their width and the warning is cut short on one line. Measured with a stand-in warning at 1440, 900, 660, 430 and 360 px: heading 22 px and equal card heights.
+7. `SignInTimes` and `ListWarning` shared the card's file. Fixed: `SignInTimes.tsx`; the warning is a value in the card.
+8. (Minor) The no-key fixture is now the absent-row form the server projects, citing `credential-status.service.ts`.
+9. (Minor, pre-existing, out of scope) The `shared-vm-execution` overlap with `catch-version-skew-early`: for PR-Z's sync.
+
+Impact check of these changes, before round 3:
+
+- Readers of the removed names: `rg "checkRefused|checkProvider|CheckTarget|versionInUse" frontend/src` finds nothing. `checkAgain()` has its one caller back in the form main has; `checking` is again the state and a read in flight.
+- `keyPill` readers: `keyStatus` only. "Key not checked" is tone `warn`, so Check again shows and asks for the fresh read; Codex's check then runs and the key is read again with it.
+- `ModelHead` holds the label, the help button and the warning only; `ModelEffortRow` sits outside it.
+- Not covered: at 320 px wide, below the narrowest width measured elsewhere, an unsaved mark on the sign-in row wraps it and that card is 15 px taller.
+
+**PR-D2b1 review round 3 (GPT-6.2-Sol, read-only, on `97663c1ec`): changes requested.** No ordering findings; three blocking findings about what the card displays, and two minor ones.
+
+1. With no row for the API-key method the server answers `unknown` with no version, and the card read that as "No key", also with the VM stopped. Fixed: the provider's reason comes first ("Can't reach the agent VM"); otherwise "No key chosen" (outline, no Check again). "No key" is kept for the server's `not_saved`. Spec wording added.
+2. A pill cut short on a narrow card could be read in full only by hover or a screen reader. Fixed: the sign-in help repeats the status in full, with the row's refusal or failed-sign-in note and the times (`SignInFacts`, was `SignInTimes`).
+3. At 320 px an unsaved mark wrapped the sign-in row (recorded in round 2 as not covered). Fixed: the mark hangs off the help button without a place in the row.
+4. (Minor) The unknown-key fixture had a save time and no check time, which neither real path gives. Fixed: both times, as the guest's `unavailable` gives, citing `api-key.ts`.
+5. (Minor, pre-existing, out of scope) `SignInHelp` gives host steps on a VM profile: #402, fixed in PR-D2b2.
+
+Card height came up in all three rounds (the header in round 1, the model heading in round 2, the sign-in row in round 3), so the rule the cases share is now written down and held by construction, not case by case: **no row's height depends on its content at any width.** The header, the sign-in row and the model heading are single lines whose parts cannot wrap; the credential row's notes are held to two lines; what a row cuts short is repeated in full in the sign-in help. Measured in a browser at 12 widths from 1440 to 360 px and at 320 px, before and after an edit: equal card heights in each. Left outside the rule: `ModelEffortRow`'s own picker and effort controls, shared with the step pickers and unchanged here, and a save's refusal text there.
+
+Impact check of these changes, before round 4:
+
+- `keyPill` readers: `keyStatus` only. "No key chosen" is tone `outline`, so no Check again; with the VM out of reach the reason pill is `warn` and Check again asks for the fresh read.
+- `SignInFacts` has one user, `ProviderCard`. The help panel mounts only while open, so the repeated notes are not found twice by the card's tests or by a screen reader until it is opened.
+- The mark: `changeMark` finds it by attribute wherever it sits, so the Save bar's "Show it" still scrolls to it; "Changed in both places" is text beside the dot and now runs past the row's end on a narrow card instead of wrapping it.
+- Notes held to two lines: a third line is cut; the sign-in help has the refusal and failed sign-in, and the Save bar names a save's refusal.
+
+**PR-D2b1 review round 4 (GPT-6.2-Sol, read-only, on `a56a895ec`): changes requested.** Two blocking findings and three minor ones.
+
+1. A Codex subscription timeout showed on the API-key pill as "Status timed out" with Check again, though no key was chosen. This is the third case of the subscription's status reaching the key's pill (round 1: a dialog's confirmed token; round 2: a subscription check), so the rule is now one line of code, not a list of exceptions: **the key's pill takes the provider's reason only when that reason means the VM or its worker can't be asked at all** (`VM_WIDE`: unreachable, needs an update, worker not answering, no VM in the profile). Every other reason belongs to the subscription sign-in, and the key then reads "No key chosen" or "Key not checked". Tested for each subscription-only reason.
+2. At an effective width near 240 px the credential row's button labels could wrap inside the buttons and grow the row when Check again appeared. Fixed under the row-height rule: a button in that row never wraps its label or shrinks. Measured with a stand-in Check again at 320, 280 and 240 px: the row stays 44 px.
+3. (Minor) The unit helper's saved and refused keys had no times. Fixed: an answered version has both, an unanswered one neither, citing the guest and the projection.
+4. (Minor) The architecture now says the Codex announcement speaks only on Subscription.
+5. (Minor, pre-existing, out of scope) #402 again.
+
+Impact check, before round 5: `keyPill` has one reader, `keyStatus`; the card's Check again follows the pill's tone, so a subscription-only failure no longer offers it on API key. The row's button rule reaches the credential button and Check again only (`rg "<CredentialRow" frontend/src` finds one use).
+
+**PR-D2b1 review round 5 (GPT-6.2-Sol, read-only, on `7a1189aee`): changes requested.** Round 4's fixes confirmed. Two blocking findings and three minor ones.
+
+1. On a 320 px card a failed session sign-in could fill the two lines of notes and cut a save's refusal ("On, but not signed in"). Fixed: the refusal is the first note in the row, so it is never the one cut. No component test pins the order (a refusal beside a failed sign-in needs a refused page save and a session failure together); recorded as a weak-test gap, not blocking.
+2. A keyboard's focus on Check again was lost when a status read recovered and the button went. Fixed: focus the button held moves to the same card's sign-in help, which says the new status. Tested, and the test fails with the focus call removed.
+3. (Minor) The spec said Check again goes at a known answer; it goes when the pill stops reporting a failed check, "Checking…" included. Reworded.
+4. (Minor) The weak-test gap of finding 1, as above.
+5. (Minor, pre-existing, out of scope) #402 again.
+
+Impact check, before round 6: the effect reads `failed` only and acts once per disappearance; a button that loses focus normally clears the mark on blur, so a later recovery moves no focus. `FieldProblem`'s anchor id is unchanged, so "Show first problem" still scrolls to it.
+
+**PR-D2b1 review round 6 (GPT-6.2-Sol, read-only, on `7b966cece`): changes requested.** One blocking finding and three minor ones.
+
+1. Pressing Enter on Check again disabled the focused button, which a browser blurs, so round 5's focus hand-off had nothing to move. Fixed: the button stays focusable with `aria-disabled` while its read runs and ignores a second press. The test now holds the read open and checks focus, the attribute and that a second press asks for nothing.
+2. (Minor, weak test) The model-list tests read the help button's `title`, not the opened panel. Not changed; `HelpButton.test.tsx` covers that the panel shows the same explanation.
+3. (Minor) The architecture overview described the card's old layout. Shortened to point at the four-row description.
+4. (Minor, pre-existing, out of scope) #402 again.
+
+Impact check, before round 7: `Button` styles `aria-disabled` as it does `disabled`; `checking` is true only while a Check again read is out, so the guard and the attribute cover the same span the `disabled` did.
+
+**PR-D2b1 review round 7 (GPT-6.2-Sol, read-only, on `193154608`): changes requested.** Round 6's fix confirmed. One blocking finding and two minor ones.
+
+1. With Check again beside the credential button, a narrow card left about 22 px for a save's refusal. Round 5 found the same refusal cut another way, and measuring showed cards this narrow at about 660 to 720 px and 900 px as well as at 320 px, so the row's design changed instead of taking another patch: **the credential row is two lines of fixed height, the buttons and then the notes across the card's whole width.** No button can crowd a note, the refusal is first, and it fits whole at 320 px (119 px of 262). The row is 51 px on a wide screen where it was 44, and the same in every state. This departs from the boards, which draw a note beside its button at desktop width.
+2. (Minor) The host-key unit test now uses the host worker's own answer, `not_configured`.
+3. (Minor, pre-existing, out of scope) #402 again.
+
+Impact check, before round 8: the row's `role="group"` and name are unchanged, so tests and the card's four-row structure find it as before; the buttons line is as tall with no button (API key) as with one, at the control height and at the touch height on a compact screen. Measured in a browser at 12 widths from 1440 to 360 px, and at 320, 280 and 240 px with a stand-in Check again and refusal: equal cards and a 62 px row in each compact case.
+
+**PR-D2b1 review round 8 (GPT-6.2-Sol, read-only, on `906a5831d`): clean, no blocking finding.** Two minor findings, both applied in the commit after it, which was not reviewed again and changes no shipped code: the API-key retry test also asserts that the fresh read asks for the credentials, and the architecture says when Check again goes after a failed status read. #402 was noted again as out of scope.
+
+Eight rounds ran. Three rules came out of the findings that repeated, each now held in one place: Check again by version waits for PR-D2b2 (round 2); the key's pill takes only a VM-wide reason from the provider's status (round 4); no row's height depends on its content, with the credential row's notes on their own line (rounds 3 and 7).
+
+## 2026-12-17 — Plan revised after thirteen review rounds of PR-D2b2
+
+**What happened.** PR-D2b2 ([#975](https://github.com/MitchReyno/InvenTree-Importer/pull/975)) had thirteen review rounds without a clean one: 7, 5, 6, 5, 5, 3, 3, 1, 2, 2, 2, 2 and 2 blocking findings. From round 8 on, each round found one or two new cases of the same three classes. The loop was not converging, so it was stopped at `c3316c080`, which is unreviewed, and Mitch was asked.
+
+| Class | Rounds | Shared cause |
+| --- | --- | --- |
+| A draft merged over another tab's save | 5, 6, 7 | The page kept, for each drafted credential, what the agent VM's status showed when it was drafted, and compared it with a later status |
+| A pending ChatGPT login nobody can end | 4, 5, 6, 7, 11, 12 | Only the dialog that started a login knew its ID, so every way its cancel could be lost needed recovery code in the browser |
+| Parts of the page disagreeing after a save | 5, 8, 10, 13 | The pill, notes, button, Save bar and leave prompt each combined the draft, the sent save and the status read themselves |
+
+**Decisions, all by Mitch on 2026-12-17, in the session's conversation.**
+
+1. Prioritise quality: stop patching one case at a time and change the designs.
+2. When another tab has saved, this tab may not save until it reloads with those changes (design decision 8). He proposed this; the merge is removed.
+3. A WebSocket notice tells the page the agent settings changed (decision 11). He proposed this too.
+4. He asked whether a tab should subscribe only while Settings is open. Decision 11 records why the scoping is done in the browser instead; this is my default, and he can overrule it.
+5. A new sign-in may end one another tab is still waiting on (decision 13).
+
+**Departures from the earlier plan.**
+
+- Decision 8 is replaced. Task 7's conflict rebase, delivered in PR-D1, is removed by task 17.
+- "Closing a sign-in dialog drops its work" no longer asks for a final poll. The poll completed an approved login into a hold only so the dialog could release it; a cancel abandons it directly.
+- `live-updates` joins the change's capabilities, with one added requirement.
+- Tasks 15 to 18 and pull requests PR-D2b3 and PR-D2b4 are added. PR-D2b2 stays open and takes tasks 17 and 18.
+
+**Sizing of the guest change (decision 13).** `CodexAccount.performPending` refuses every action but a poll or cancel of the pending login. The change is one more case there, for `start_sign_in_hold` from the login's own owner, plus tests. It needs no migration and no protocol change. The real VM gets it with the image refresh task 11.1 already needs.
+
+**Open items.**
+
+- PR-D2b2's limits and its planned Testing known issue, listed in its PR body, are reviewed again once tasks 17 and 18 land: several describe code those tasks remove.
+- The redesign canvas has no board for the "changed in another tab or window" message or for the dialogs' "Remove the unsaved sign-in" button. Both follow the canvas's existing banner and button styles.
+
+## 2026-12-17 — Task 15.1: what the code showed, and two departures from the first draft of decision 11
+
+- `LiveUpdates` calls `hinted()` on every `ready`: it refreshes every retained read. So `ready` needs no settings revision, and the first draft's `agent_settings_revision` field was dropped before any code was written.
+- A frame the browser does not know fails `validate('LiveFrame')`, and the handler then asks for a reload and closes the socket. So an old tab already ends where a protocol refusal would put it, and the protocol stays `/3`. That also keeps this change off "Live authorized channel", which `push-agent-activity-live` modifies; the first draft's delta of it made `pnpm openspec:overlap` report a second conflict, and is removed.
+- The frame is handled as a `changed` frame is (`hinted()`), not as a refresh of the settings read alone: other retained reads depend on the settings, and a command without a revision should wait for a read started after the change.
+- A pass reads the heads in `projectHeads` (`live/projection.service.ts`) through a guarded statement runner, scoped by the server's actor, target and target context, which is also the settings row's key. The settings have no row before their first save, and a read then reports revision `0` (`unsavedAgentSettings`).
+
+## 2026-12-17 — PR-D2b3 (task 15): scope, bar and the pass before review 1
+
+**Scope.** The `agent_settings` live frame: its contract, the pass's revision read and send rule, and the browser treating it as a hint. The plan revision of 2026-12-17 rides in the same pull request.
+
+**Non-goals.** What the Settings page does with a newer settings read (task 17), the guest's sign-in replacement (task 16), and subscriptions that follow the open page (decision 11).
+
+**Bar.** Blocking: a save another tab makes that an open, connected page never hears of in normal use; a frame sent for a save that did not commit, or repeated without a change; a draft changed by the frame; an existing live behaviour broken. Wording and weak-test findings are not blocking.
+
+**What the change does, and what I tried against it.**
+
+- *The pass reads the revision in the heads' snapshot.* Tried: a save uncommitted during a pass (no frame, by test); a scope with no settings row (reads `0`, the first save then sends `1`); the API role's grants (`capture/grants.ts` gives it `SELECT` on `agent_settings`, and the twelve existing socket tests pass with the new read on that role).
+- *A frame only when the revision differs from the last pass's and no `ready` goes out.* Tried: the first pass (baseline, no frame, by test); a pass that replaces `ready` in the step the revision changed (the browser refreshes everything on `ready`, and the baseline still moves); a revision that goes down after a restore (still a difference, so a frame); a second pass with no change (no frame, by test). Nothing awaits between the send and the baseline's assignment, so a failed pass cannot leave them apart.
+- *The browser calls `hinted()`.* Tried: a frame with an extra field (refused, reload asked, by test); a heartbeat as the control (no read); the draft input (unchanged, by test). On `main` the Agents page keeps its pinned base while the form is touched (`useAgentsPage`: `base = touched ? pinned : newestRevision(...)`), and any batch `changed` frame already refreshed the settings read, so the page meets nothing new.
+- *No protocol change.* Tried: an old tab against this server. It fails `validate('LiveFrame')` on the first frame and asks for a reload.
+
+Each behaviour was broken once and its test failed: the frame sent on every pass, the baseline never moved, and the browser's hint removed. Each was restored from a copy.
+
+**Siblings, by search** (`grep -rn "LiveFrame" --include=*.ts --include=*.tsx`, generated files apart): `contracts/src/live.ts` and `testing/live.ts` (changed), `intake-server/src/live/routes.ts` (changed), `frames.ts` (validates any frame; no change), `frontend/.../LiveUpdates.tsx` (changed), `frontend/src/test/app-feature.tsx` (relays frames a test sends; no change), `intake-server/tests/operations/operations-recovery.functional.test.ts` (reads frames by type and ignores others; no change).
+
+**PR-D2b3 review round 1 (GPT-6.2-Sol, read-only, on `35255d196`): changes requested.** No blocking finding in task 15's code. Two blocking findings in the plan, one minor.
+
+1. The plan gave two answers for a poll that completes a sign-in as its dialog closes: the spec released the unused hold, and task 18 sent nothing after the close but a cancel. Fixed in the plan: each hold has one owner. A hold the dialog has at the close is released then; one a poll in flight hands the browser afterwards is released once, when the answer arrives; one whose answer never arrives expires after an hour. Decision 13, the app-settings requirement with a scenario, task 18's tests and task 9's close-and-reopen test now say the same.
+2. The shared-vm-execution requirement said any pending login this database started is replaced, while decision 13 and task 16 kept a login today's dialog started. Fixed: the requirement is limited to a held sign-in's login, both refusals are in the spec with a scenario each, and task 16's outcome names them.
+3. (Minor) The live spec's committed-save scenario promised a frame even when the pass replaces `ready`. The scenario is qualified and one is added for that pass. No socket test covers it: both commits must land between two passes a second apart, which a test cannot place without reaching into the pass. Listed in the PR's "Not covered".
+
+Impact check, before round 2: the fixes are plan text. Searched the change for "final poll" (three places, all now agree) and for "expired" in the sign-in requirements. The guest behaviour the reworded text describes for a late poll or cancel of a replaced login (answers expired, leaves the pending login) is what task 16's code and tests do in its own branch.
+
+**PR-D2b3 review round 2 (GPT-6.2-Sol, read-only, on `44e8f8726`): changes requested.** Again no blocking finding in task 15's code. Three blocking findings in the plan text and two minor.
+
+1. The close-and-reopen scenario still said a late answer is ignored, beside the new scenario that releases a late hold. One rule now covers both: a late response changes no dialog and never the draft, and a hold it carries is released once, whether or not a dialog is open.
+2. The lost-cancel scenario and the state table's row did not name the held flow, so they included a login today's dialog started. Both now name `start_sign_in_hold` and a held sign-in's login.
+3. The requirement said the old login is ended at the provider, and the task said a failed provider cancel still starts the new one. The requirement now says the guest asks the provider, abandons the login either way and starts the new one, with a scenario.
+4. (Minor) Two live scenarios' preconditions tightened: the new batch must enter the socket's tracked streams, and an uncommitted save suppresses only the `agent_settings` frame.
+5. (Minor, weak test) The browser test would pass with the refresh alone. A test now checks that a command with no revision is held from the moment the frame arrives until a read started after it settles; removing `noteHint` from the handler's path fails it.
+
+**The same class twice.** Rounds 1 and 2 both found one rule stated differently in two artifacts of the plan revision. The cause is the same each time: I wrote each of decisions 8 and 11 to 13 into the design, a requirement, its scenarios, a task's test list and a table row, by hand, and fixed a finding only where it was reported. Before round 3 I read every statement of each rule side by side, using this list, and fixed what differed:
+
+| Rule | Stated in |
+| --- | --- |
+| What a start replaces, and what it refuses | Decision 13; state table "Pending device login"; failure table; verification table; shared-vm-execution requirement and four scenarios; task 16 outcome and tests; proposal |
+| The provider's cancel is best effort | Decision 13; shared-vm-execution requirement and scenario; task 16 tests |
+| A late poll or cancel of a replaced login | Decision 13; shared-vm-execution scenario; task 16 tests |
+| What the browser sends after a dialog closes | Decision 13; app-settings "Closing a sign-in dialog drops its work" and three scenarios; task 18 tests and 18.3; task 9's test |
+| When a frame is sent | Decision 11; state table; live-updates requirement and five scenarios; task 15 tests; verification table |
+| What a change elsewhere does to the page | Decision 8; failure table; app-settings requirement and four scenarios, and the three older scenarios reworded; task 17 tests |
+
+Impact check, before round 3: plan text and one added test. The test file's other cases are unchanged.
+
+**PR-D2b3 review round 3 (GPT-6.2-Sol, read-only, on `3f9e1fdae`): changes requested.** No blocking finding in task 15's code. One blocking finding in the plan and one minor.
+
+1. Decision 8 did not say how much a settled save accounts for. Tab A saves revision 11, loses the answer and edits again; tab B saves 12; Try again settles A at 11 and the read shows 12. The own-save scenario read as "no banner", which would put A's edit on B's settings. This is a missing rule, not a rule stated two ways: a save accounts for exactly the revision its answer or receipt names, settling moves the base there and no further, and a later revision is a change elsewhere. Decision 8, the state table's "Draft base revision" row, the requirement, a new scenario and task 17's tests now say it.
+2. (Minor, weak test) The new browser test does not hold a read started before the frame and resolve it first. `useFreshRead`'s own tests cover a read in flight at a hint, and the frame reaches it through the same `noteHint` call as `changed`, so no defect is missed. Listed in the PR's "Not covered".
+
+Impact check, before round 4: plan text only. Read the rule against decision 8's other bullets, the 412 path (reaches the same state; the base does not move) and the failure table's rows for a save; they agree.
+
+**PR-D2b3 review round 4 (GPT-6.2-Sol, read-only, on `a664342b4`): changes requested.** No blocking finding in task 15's code. One blocking finding in the plan and one minor.
+
+1. Decision 13 said a poll for a login "no longer pending" answers expired, which read as covering a login that completed into a version, against decision 7's rule that a lost answer's next poll gets the same version. The expired answer is now limited to a login that was abandoned or replaced and never completed, and a completed login's replay is stated in decision 13, a scenario and task 16's tests. The guest code already answers a completed login before it looks at the pending one.
+2. (Minor) The uncommitted-save scenario's last clause now carries the `ready` exception.
+
+This is the fourth round whose only blocking finding is the plan text for tasks 16 to 18, which this PR does not build. Each of those tasks has its own delivery PR and review, where its plan text is read against its code. The bar for this PR from round 5 on: a plan statement blocks only if it contradicts task 15's code or would break the spec sync; other disagreements in the text for tasks 16 to 18 are fixed in the PR that builds the task.
+
+**PR-D2b3 review round 5 (GPT-6.2-Sol, read-only, on `c431c29fb`, narrowed bar): changes requested.** No finding in the code. One blocking finding against the bar: the live spec's uncommitted-save scenario said the pass sends no `agent_settings` frame at all, while the code rightly sends one for an earlier committed revision the socket has not read. The scenario, the verification table and task 15's test list now say a revision is never announced before it commits. Two out-of-scope items: decision 13's close rule now carries "when it knows of a login still pending" (task 18); the overlap error with `catch-version-skew-early` is the one task 12.2 already owns.
+
+**PR-D2b3 review round 6 (GPT-6.2-Sol, read-only, on `8f3304183`): clean, no blocking finding.** Merged as #976 (`e16f9ec24`) after its CI passed, the intake Integration and Functional jobs included. Two items carried into PR-D2b4: a comment in `settings.service.ts` that sat above the constant instead of the function it describes (moved), and the reload requirement not saying that nothing is reported while the page's own save is unsettled (requirement and task 17's tests now say it).
+
+## 2026-12-17 — Design asks from Mitch after the canvas review
+
+- The Screens board for Settings › Agents now shows the S2/S3 design (canvas v353). Against it Mitch named four styling gaps in the built cards, added as task 18.5: a light border under the card's top strip, the strip darker when the switch is off, the grey uppercase field labels, and no separator above the Default provider row. He agreed they go into #975.
+- A manual read of the model list (board S9) is design decision 14 and task 19, with its own pull request after #975. He agreed it joins this change.
+- The S3 board's "changed elsewhere" state was redrawn to decision 8's reload rule. The two authentication modal boards on Screens still show a Save inside the dialog; S3's check then "Use this …" is what this change builds.
+
+## PR-D2b4 (task 16): scope, bar and the pass before review 1
+
+**Scope.** The guest's `CodexAccount`: a `start_sign_in_hold` from the database whose own held login is pending cancels it at the provider as best effort, abandons it and starts a new one; a late poll or cancel naming the replaced login answers expired and leaves the pending one. Plus the plan additions above. **Non-goals:** the browser's clean-up removal (task 18), the reload rule (17), Read again (19). **Bar:** blocking is a start that ends another database's login or one today's dialog started; a replaced login that can still complete into a version; a completed login that stops answering its version; a pending login the new rule leaves unable to be replaced by its owner. Plan text for tasks 17 to 19 blocks only where it contradicts this PR's code.
+
+**16.1, confirmed by reading.** `perform` answers a completed login's poll from `completedVersion` before it looks at the pending login, so replay is unaffected. `performPending` refused every start. The expiry timer and staging home are cleared by `abandon()`. The server's start (`codexHoldCommand`) sends each start under its own idempotency key through `mutateCredential`; its only check before sending is the hold capacity, which counts holds, not pending logins. Nothing there refuses a second start, so no server change.
+
+**What changed.** `replaceLogin` (cancel in a try, `abandon()` in its finally, then `startLogin(false, ownerId)`), reached from `performPending` when the pending login is a held one of the caller's database. One more case there: a hold poll or cancel from that database naming another login answers expired. `ownFlow` now reads the same `ownHold` value.
+
+**Impact check.** Readers of `performPending`: only `perform`. Sibling rule: today's dialog (`start`, `status`, `cancel`) is unchanged, and its pending login still refuses both kinds of start. Order: the replacement runs before the expiry check, so an expired own login is replaced directly instead of answering expired to the start. State: `pending`, its timer and staging home are set by `startLogin` and cleared by `abandon()`, both inside the one guest action that `busy` serialises. The server maps an expired answer to a cancel or poll as before.
+
+**Adversarial pass.** Tried by test: replacement with two login IDs; the old login approved but never polled; the provider's cancel failing; another database's start; a start while today's dialog is pending; a late poll and cancel for the replaced login, and another database asking about either; a completed login polled again while a new one is pending. Tried by reading: a start while the own login is past its deadline; two starts in a row; a start from a restarted guest with no pending login. Four mutants each failed a test and were restored from a copy: replacing a login today's dialog started, replacing any owner's login, the late-poll case removed, the failed cancel not caught. Found while writing: the first version left a late cancel for the replaced login refused with an error; it answers expired.
+
+**Checks** on the staged content: `typecheck:intake`, `lint:tests`, `lint:unused`, `lint:readability`, `format:check`, `lint:markdown`, `test:known-issues`, `test:intake`, `openspec validate --strict`, and `pnpm db:intake test:files src/agents/credential-routes.integration.test.ts`. Not run: the full PostgreSQL and process tiers (CI), and no real VM: the guest image takes this change at task 11.1's refresh, which needs Mitch's go-ahead.

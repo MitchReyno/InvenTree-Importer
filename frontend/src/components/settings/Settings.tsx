@@ -11,6 +11,7 @@ import {
 } from '#/navigation/app-route'
 import { settingsBack } from '#/navigation/settings-return'
 import { useCachedBatchReads } from '#/header/useCachedBatchReads'
+import type { BeforeLeave } from '#/navigation/useNavigationGuard'
 import { AgentsSection } from './AgentsSection'
 import { AppearanceSection } from './AppearanceSection'
 import { BatchDefaultsSection } from './BatchDefaultsSection'
@@ -34,7 +35,7 @@ type Props = {
   /** Absent where this setup has no agent settings. */
   agents: ReturnType<typeof agentsClient> | null
   /** Reports unsaved input, with how to save what can be saved before leaving. */
-  onDirtyChange: (dirty: boolean, beforeLeave?: () => Promise<boolean>) => void
+  onDirtyChange: (dirty: boolean, beforeLeave?: BeforeLeave) => void
 }
 
 const SECTIONS: SettingsSection[] = [

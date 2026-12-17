@@ -140,13 +140,13 @@ Each provider card SHALL offer the dialog for its selected sign-in method, on or
 
 ### Requirement: Agent settings saves report their outcome
 
-A save SHALL change the settings and every credential in it, or none of them. The Save bar SHALL report a conflict by keeping the operator's edits on top of the newer settings and marking fields changed in both; a failure with nothing changed by offering Try again; and an undecided outcome by offering Try again, which settles that same save and never sends a second one, or Reload once the outcome can no longer be proven.
+A save SHALL change the settings and every credential in it, or none of them. A conflict SHALL be reported as settings changed elsewhere and SHALL NOT be merged. The Save bar SHALL report a failure with nothing changed by offering Try again; and an undecided outcome by offering Try again, which settles that same save and never sends a second one, or Reload once the outcome can no longer be proven.
 
 #### Scenario: Changed in another tab
 
 - **GIVEN** this tab's draft changes Research and sessions at once, and another tab has since saved a different sessions at once
 - **WHEN** this tab chooses Save changes
-- **THEN** nothing is saved. The page shows the other tab's settings with this tab's two edits on top, marks sessions at once as changed in both places, and saves only when the operator chooses Save again.
+- **THEN** nothing is saved. The page says the settings were changed in another tab or window, keeps this tab's two edits on screen with Save disabled, and offers Reload.
 
 #### Scenario: Saved while the agent VM is offline
 
@@ -165,6 +165,64 @@ A save SHALL change the settings and every credential in it, or none of them. Th
 - **GIVEN** a save whose settings commit answer was lost
 - **WHEN** the save's time runs out
 - **THEN** the bar says the save couldn't be confirmed and offers Try again. Try again sends the same save ID: a save that committed is answered as saved, one that didn't runs once, and the page then shows the outcome.
+
+### Requirement: Settings changed elsewhere ask for a reload
+
+When the agent settings are saved elsewhere, a page with nothing unsaved SHALL show them without a message. A page with unsaved changes SHALL say so, disable Save, keep the operator's values and offer Reload, which discards the draft and releases its holds. The page SHALL learn of the change from the live connection, and a Save sent before then SHALL be refused. The page's own save SHALL account only for the revision its answer or receipt names, and SHALL NOT be reported as a change elsewhere.
+
+#### Scenario: Another tab saves while this one has nothing unsaved
+
+- **GIVEN** two tabs on Settings › Agents, this one with no unsaved changes
+- **WHEN** the other tab saves a different sessions at once
+- **THEN** this tab shows the new value without a message and without the operator acting
+
+#### Scenario: Another tab saves while this one has unsaved changes
+
+- **GIVEN** this tab's draft changes Research and holds a checked new Claude key
+- **WHEN** the other tab saves
+- **THEN** this tab says "These settings were changed in another tab or window. Reload to continue.", Save is disabled with that reason, and both edits stay on screen
+- **WHEN** the operator chooses Reload
+- **THEN** the held key is released and the page shows the other tab's settings with nothing unsaved
+
+#### Scenario: The notice does not arrive
+
+- **GIVEN** this tab's live connection is down, and another tab has saved
+- **WHEN** the operator chooses Save changes
+- **THEN** the save is refused as a conflict, nothing is saved, and the page reaches the same message with Reload
+
+#### Scenario: The page's own save
+
+- **GIVEN** a save from this tab whose answer was lost, and no save from anywhere else since
+- **WHEN** Try again settles it as saved
+- **THEN** the page shows the saved settings with nothing unsaved, and says nothing about a change elsewhere
+
+#### Scenario: A newer read while the page's own save is unsettled
+
+- **GIVEN** a save from this tab whose answer was lost, and a later save from another tab
+- **WHEN** the settings read shows the later revision before Try again is chosen
+- **THEN** the page still shows its save as unsettled and says nothing about a change elsewhere until that save is settled
+
+#### Scenario: Another save follows the page's own unsettled save
+
+- **GIVEN** a save from this tab whose answer was lost, an edit made in this tab since, and a later save from another tab
+- **WHEN** Try again settles this tab's save at its own revision and the settings read shows the later one
+- **THEN** the edit stays on screen, Save is disabled, and the page says the settings were changed elsewhere and offers Reload
+
+### Requirement: Each credential is shown one way across the page
+
+For each provider and sign-in method, the pill, the credential button, the unsaved note, the dialogs, the Save bar and the leave prompt SHALL agree on whether a credential is in place, whether the draft changes it, and whether its status is still being read. After a save changes a credential, its button SHALL wait for a status read newer than the save. A change only in the draft SHALL be removable without discarding other edits.
+
+#### Scenario: After a saved sign-out
+
+- **GIVEN** a save that signed Codex out has been confirmed, and the status read after it has not landed
+- **WHEN** the operator looks at the Codex card
+- **THEN** the pill says it is checking, the button offers nothing and says why, and once the read lands it offers Sign in
+
+#### Scenario: A first sign-in only drafted
+
+- **GIVEN** no ChatGPT sign-in in place, a draft holding a new one, and one other unsaved edit
+- **WHEN** the operator removes the unsaved sign-in in its dialog
+- **THEN** its hold is released, no sign-out is drafted, and the other edit is still unsaved
 
 ### Requirement: Leaving Settings › Agents with unsaved changes
 
@@ -209,6 +267,12 @@ Explanations, failure details and the model-list source SHALL sit behind help bu
 - **WHEN** the cards render side by side
 - **THEN** both cards and both headers have the same height, and the failure and the sign-out note sit in the credential rows
 
+#### Scenario: A narrow card
+
+- **GIVEN** a card too narrow for its status pill or for its credential row's notes
+- **WHEN** the card renders
+- **THEN** each row keeps its height by cutting short what does not fit, a save's refusal is the first note and shows whole, and the sign-in help repeats the status and the other notes in full
+
 ### Requirement: Agent readiness strip on every page
 
 Every page SHALL show a strip under the masthead when no provider can run agents, or when the default provider is on but can't run, so Default steps will fail. A provider can't run when it is off, its credential is missing, signed out or refused by a check, or a turn using that same credential couldn't sign in. An unreadable status SHALL NOT count. The strip SHALL name the provider, link to Settings › Agents › Providers and clear with its reason.
@@ -242,6 +306,22 @@ Every page SHALL show a strip under the masthead when no provider can run agents
 - **GIVEN** Claude's subscription refused at its last turn, and the operator switching Claude to an API key that was saved before that turn
 - **WHEN** the page saves
 - **THEN** the strip doesn't blame the key for the subscription's refusal
+
+### Requirement: Model list read again by hand
+
+The operator SHALL be able to start a read of a provider's model list from the info popover on its card's model row and from an open model list, whether or not the last read failed. The action SHALL read "Try again" after a failed read and "Read again" otherwise, SHALL be disabled while that provider's read runs, and SHALL NOT change a chosen model, add an unsaved change or change the card's rows.
+
+#### Scenario: Refreshing a current list
+
+- **GIVEN** Claude's list read today, and unsaved changes on the page
+- **WHEN** the operator opens the model row's info popover and chooses Read again
+- **THEN** the list is read again, the popover shows the new time, the chosen model is unchanged and the Save bar counts the same changes
+
+#### Scenario: The built-in list
+
+- **GIVEN** Codex's list was never read and its read failed, so the built-in list shows
+- **WHEN** the operator chooses Try again in the popover or in the open list's note
+- **THEN** the read is started again, and a second press while it runs starts no second read
 
 ## MODIFIED Requirements
 
@@ -282,7 +362,7 @@ The cards SHALL offer the personal Claude credential (add, replace, remove), a C
 
 - **GIVEN** settings were changed in another tab
 - **WHEN** this tab saves its draft
-- **THEN** the save is refused as a conflict, the operator's values stay in their controls and fields on top of the newer settings, and fields changed in both places are marked
+- **THEN** the save is refused as a conflict, the operator's values stay in their controls and fields, Save is disabled, and the page offers Reload to continue from the newer settings
 
 #### Scenario: Removing the credential updates the card
 
@@ -374,10 +454,12 @@ Each provider card SHALL show the status of its selected sign-in method as a sta
 
 - Claude subscription: "Token saved" or "No token".
 - Codex subscription: "Signed in", "Signing in" or "Not signed in".
-- An API key: "Key saved", "No key", or "Key rejected" when the VM's last check of the key was refused by the provider.
+- An API key: "Key saved", "No key", or "Key rejected" when the VM's last check of the key was refused by the provider; "No key chosen" where no key was ever chosen for the method, so there is no version to ask the VM about.
 - Any method: "Checking…", or an unknown state naming its reason, such as "Can't reach the agent VM", "Agent VM needs an update", "Agent VM busy" or "Status timed out".
 
 A status read SHALL NOT turn a provider off or change the draft.
+
+The card SHALL offer "Check again" only while the pill reports a check that failed. A known answer, a refused key included, offers none. On a profile with no agent VM the status cannot say whether the host has a key, so an API key's pill SHALL say "Host key not checked" and claim neither a key nor its absence.
 
 #### Scenario: Opening Settings
 
@@ -393,15 +475,27 @@ A status read SHALL NOT turn a provider off or change the draft.
 
 #### Scenario: Check again while the VM checks Codex
 
-- **GIVEN** Codex signed in, last checked some minutes ago
+- **GIVEN** Codex's pill says "Can't reach the agent VM"
 - **WHEN** the operator chooses Check again
-- **THEN** the pill keeps "Signed in" with a quiet "Checking…" beside it, and the card reads the VM again until that check lands, a read fails or about 15 seconds pass; once the check finishes it says "Checked just now".
+- **THEN** the card asks the VM again and reads until the check lands, a read fails or about 15 seconds pass. Check again goes once the pill stops reporting a failed check, which includes "Checking…" before a known answer.
+
+#### Scenario: The VM checks Codex while it is signed in
+
+- **GIVEN** Codex signed in, and the VM running its own check
+- **WHEN** the card reads its status
+- **THEN** the pill keeps "Signed in" with a quiet "Checking…" beside it and no Check again; once the check finishes the sign-in help says "Checked just now".
+
+#### Scenario: A host profile's API key
+
+- **GIVEN** the host profile and Codex set to API key
+- **WHEN** the card renders
+- **THEN** the pill says "Host key not checked" whether or not the worker has a key, and Save still refuses a missing one.
 
 #### Scenario: A refused API key
 
 - **GIVEN** Claude on with a saved API key that Anthropic now refuses
-- **WHEN** the operator chooses Check again
-- **THEN** the pill says "Key rejected" with the check's time, the switch stays on, and the readiness strip follows the rules for a provider that can't run
+- **WHEN** the card reads its status
+- **THEN** the pill says "Key rejected" with the check's time, no Check again shows, the switch stays on, and the readiness strip follows the rules for a provider that can't run
 
 ### Requirement: Subscription sign-in in a dialog
 
@@ -435,7 +529,7 @@ Each dialog SHALL give the S1 step-by-step instructions for getting its credenti
 
 - **GIVEN** a draft holding a checked token, and the token replaced by a save from another tab since the page loaded
 - **WHEN** the operator chooses Save changes
-- **THEN** the save is refused as a conflict, the held token is kept in the draft on top of the newer settings, and the credential row is marked as changed in both places
+- **THEN** the save is refused as a conflict and the page asks for a reload. Reload releases the held token and shows the other tab's token as the one in use
 
 #### Scenario: Codex sign-in
 
@@ -469,13 +563,19 @@ Each dialog SHALL give the S1 step-by-step instructions for getting its credenti
 
 ### Requirement: Closing a sign-in dialog drops its work
 
-Closing a sign-in dialog SHALL stop its polling, cancel queued requests that have not been sent, ignore any late response and release any credential it checked but did not add to the draft. Closing the Codex dialog SHALL first make one final poll through the intake API and cancel a login still pending, as shared-vm-execution requires. A credential already added to the draft SHALL stay held until the page saves or discards.
+Closing a sign-in dialog SHALL stop its polling, cancel queued requests that have not been sent, and release any credential it checked but did not add to the draft. A response that arrives after the close SHALL change no dialog, including one opened since, and SHALL NOT change the draft. Closing the Codex dialog SHALL ask the intake API once to cancel a login still pending, and SHALL resend nothing after it closes: a login the cancel missed is replaced by the next sign-in, as shared-vm-execution requires. When such a late response carries a hold, the browser SHALL release that hold once, on receiving it, whether or not a dialog is open; a hold whose response never arrives is left to its one-hour expiry. A credential already added to the draft SHALL stay held until the page saves or discards.
 
 #### Scenario: Closing during a request
 
 - **GIVEN** the Codex dialog polling a sign-in
 - **WHEN** the operator closes it and opens it again
-- **THEN** one final poll runs and a login still pending is cancelled, later answers from the old dialog are ignored, and the new dialog shows only its own sign-in
+- **THEN** one cancel is sent for the old login, and the new dialog starts and shows only its own sign-in, whether or not the cancel arrived. A later answer to the old dialog's requests changes neither the new dialog nor the draft, and a hold it carries is released once
+
+#### Scenario: A poll completes the sign-in as the dialog closes
+
+- **GIVEN** the Codex dialog with a poll in flight, and the operator has just approved the code
+- **WHEN** the operator closes the dialog and the poll then answers with a held sign-in, with or without the dialog opened again in between
+- **THEN** that hold is released once, the draft is unchanged and no open dialog shows it; had the answer been lost, nothing more is sent and the hold expires after an hour
 
 #### Scenario: Closing after a check, before Use
 
@@ -525,7 +625,7 @@ Before a provider's first read lands, its picker SHALL show "Reading <provider>'
 
 #### Scenario: Check again
 
-- **GIVEN** Claude's list read this morning
+- **GIVEN** Claude's list read this morning, and a status check that failed
 - **WHEN** the operator chooses Check again on the Claude card
 - **THEN** Claude's list is read again and the card's read time updates when it lands.
 

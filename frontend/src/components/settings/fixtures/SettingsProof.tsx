@@ -49,8 +49,13 @@ const agents = {
   saveSettings: async ({
     expected_revision,
     save_id: _saveId,
+    page_save: _page,
+    credentials: _credentials,
     ...fields
   }: AgentSettingsUpdateDto) => {
+    if (expected_revision !== saved.revision) {
+      throw new IntakeRequestError(412, 'revision_conflict')
+    }
     saved = { ...fields, revision: String(Number(expected_revision) + 1) }
     return saved
   },
@@ -230,7 +235,8 @@ const batchDefaults = {
 export function SettingsProof() {
   const [cache] = useState(batchReads)
   // The app's guard follows the hash, so the sub-nav's scrolling replaces the address as in the app.
-  const { route, routeFromScroll, replaceSubsection, reopenSubsection } = useNavigationGuard()
+  const { route, routeFromScroll, replaceSubsection, reopenSubsection, onDirtyChange } =
+    useNavigationGuard()
 
   return (
     <ServerStateProvider scope={scope} client={cache}>
@@ -246,7 +252,7 @@ export function SettingsProof() {
               onSubsectionReopened={reopenSubsection}
               returnTo={`${batchId}/processing/overview`}
               agents={agents}
-              onDirtyChange={() => {}}
+              onDirtyChange={onDirtyChange}
             />
           </Page>
         </ApiClientsProvider>

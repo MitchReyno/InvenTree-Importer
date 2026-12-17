@@ -45,7 +45,7 @@ export function agentSettings(
 }
 
 /**
- * The same settings as a whole update sent under `expectedRevision`, matching any save ID: the
+ * The same settings as the page's save sent under `expectedRevision`, matching any save ID: the
  * client generates one per save.
  */
 export function agentSettingsUpdate(
@@ -55,5 +55,5 @@ export function agentSettingsUpdate(
 ): AgentSettingsUpdateDto {
   const { revision: _revision, ...fields } = agentSettings('0', selection, overrides)
   const anySaveId: string = expect.any(String)
-  return { ...fields, expected_revision: expectedRevision, save_id: anySaveId }
+  return { ...fields, page_save: 1, expected_revision: expectedRevision, save_id: anySaveId }
 }

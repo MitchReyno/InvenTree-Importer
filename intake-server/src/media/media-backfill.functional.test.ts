@@ -1,6 +1,6 @@
 import { useSystemClock, withClock } from '#test/support/clocks.ts'
 import { systemClock } from '#/time/clock.ts'
-import { after, before, test } from 'node:test'
+import { afterAll, beforeAll, test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { chmod, writeFile } from 'node:fs/promises'
@@ -13,18 +13,18 @@ import type { BlobStore } from './blobs/blob-store.service.ts'
 import { mediaContent } from '#/media/content.service.ts'
 import { withDecoderAdmission } from '#/media/decoder-admission.ts'
 import { backfillRenditions, backfillRuns, mediaWorkerStep } from '#/media/backfill.service.ts'
-import { recordingLog } from '#/events/log.ts'
+import { captureLogs } from '#test/support/logs.ts'
 import { database } from '#/db/database.ts'
 import { mediaWorld } from '#test/support/media-world.ts'
 import { decodeQueuedMedia } from '#test/support/media-decode.ts'
 import { installPrivateDispatcher } from '#test/support/stand-in-dispatcher.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
 describe('media-backfill', () => {
   const image = process.env.INTAKE_MEDIA_DECODER_IMAGE
-  const skip = image ? false : 'Explicit decoder image needed for PG/decoder boundary'
+  // 'Explicit decoder image needed for PG/decoder boundary'
+  const skip = !image
   /** A well-formed image reference that no container can run, so the render is interrupted. */
   const missingImage = `sha256:${'0'.repeat(64)}`
 
@@ -37,10 +37,10 @@ describe('media-backfill', () => {
   // No test here is about admission, so the file admits through a private dispatcher, which its own
   // hooks remove whatever happens to a fixture.
   let restoreDispatcher: (() => Promise<void>) | undefined
-  before(async () => {
+  beforeAll(async () => {
     restoreDispatcher = await installPrivateDispatcher()
   })
-  after(() => restoreDispatcher?.())
+  afterAll(() => restoreDispatcher?.())
 
   /** Decoded media with its renditions removed, as if it were decoded before renditions existed. */
   async function retainedFixture() {
@@ -283,13 +283,13 @@ describe('media-backfill', () => {
   test(
     'an interrupted page is upgraded on its retry once the backoff passes',
     { skip },
-    async () => {
+    async (t) => {
       const fixture = await retainedFixture()
       try {
         await fixture.upload('Photo', await jpeg(2400, 1600))
         await fixture.forgetRenditions()
-        const log = recordingLog()
-        const runs = backfillRuns(log)
+        const log = captureLogs(t)
+        const runs = backfillRuns()
         const run = (target: string, now?: () => Date) =>
           steppedTo(now, () =>
             backfillRenditions(fixture.decoder, fixture.store, fixture.binding, target, { runs }),
@@ -317,7 +317,7 @@ describe('media-backfill', () => {
   test(
     'a held page whose write fails is that page’s failure, and the idle passes before its retry record nothing',
     { skip },
-    async () => {
+    async (t) => {
       const fixture = await retainedFixture()
       try {
         await fixture.upload('Photo', await jpeg(2400, 1600))
@@ -334,8 +334,8 @@ describe('media-backfill', () => {
             return typeof value === 'function' ? value.bind(store) : value
           },
         })
-        const log = recordingLog()
-        const runs = backfillRuns(log)
+        const log = captureLogs(t)
+        const runs = backfillRuns()
         const step = (store: BlobStore, now?: () => Date) =>
           steppedTo(now, () =>
             mediaWorkerStep(fixture.decoder, store, fixture.binding, image!, { runs }),
@@ -367,7 +367,7 @@ describe('media-backfill', () => {
   test(
     'a claim that fails is the chosen page’s failure, recovered only when that page completes',
     { skip },
-    async () => {
+    async (t) => {
       const fixture = await retainedFixture()
       try {
         await fixture.upload('Photo', await jpeg(2400, 1600))
@@ -389,8 +389,8 @@ describe('media-backfill', () => {
             return typeof value === 'function' ? value.bind(pool) : value
           },
         })
-        const log = recordingLog()
-        const runs = backfillRuns(log)
+        const log = captureLogs(t)
+        const runs = backfillRuns()
         assert.equal(
           await mediaWorkerStep(refusing, fixture.store, fixture.binding, image!, {
             runs,
@@ -523,7 +523,7 @@ describe('media-backfill', () => {
   test(
     'a corrupt retained page is skipped for good; a transient read failure is retried',
     { skip },
-    async () => {
+    async (t) => {
       const fixture = await retainedFixture()
       try {
         await fixture.upload('Corrupt', await jpeg(2400, 1600))
@@ -540,8 +540,8 @@ describe('media-backfill', () => {
         await chmod(path(corrupt), 0o600)
         await writeFile(path(corrupt), 'not the retained page')
         await chmod(path(unreadable), 0o000)
-        const log = recordingLog()
-        const runs = backfillRuns(log)
+        const log = captureLogs(t)
+        const runs = backfillRuns()
         const outcomes: (string | null)[] = []
         for (let index = 0; index < 3; index++) {
           outcomes.push(
@@ -598,7 +598,7 @@ describe('media-backfill', () => {
   test(
     'a corrupt page whose skip fails to settle is an interruption, not a skip',
     { skip },
-    async () => {
+    async (t) => {
       const fixture = await retainedFixture()
       try {
         await fixture.upload('Corrupt', await jpeg(2400, 1600))
@@ -643,10 +643,10 @@ describe('media-backfill', () => {
             return typeof value === 'function' ? value.bind(pool) : value
           },
         })
-        const log = recordingLog()
+        const log = captureLogs(t)
         assert.equal(
           await backfillRenditions(refusing, store, fixture.binding, image!, {
-            runs: backfillRuns(log),
+            runs: backfillRuns(),
           }),
           'interrupted',
         )
@@ -672,7 +672,7 @@ describe('media-backfill', () => {
   test(
     'a transient read failure whose settlement fails keeps both causes in one record',
     { skip },
-    async () => {
+    async (t) => {
       const fixture = await retainedFixture()
       try {
         await fixture.upload('Photo', await jpeg(2400, 1600))
@@ -705,10 +705,10 @@ describe('media-backfill', () => {
             return typeof value === 'function' ? value.bind(pool) : value
           },
         })
-        const log = recordingLog()
+        const log = captureLogs(t)
         assert.equal(
           await backfillRenditions(refusing, store, fixture.binding, image!, {
-            runs: backfillRuns(log),
+            runs: backfillRuns(),
           }),
           'interrupted',
         )
@@ -733,7 +733,7 @@ describe('media-backfill', () => {
   test(
     'an admission failure recovers only when admission is granted, not when the decoder is busy',
     { skip },
-    async () => {
+    async (t) => {
       const fixture = await retainedFixture()
       try {
         await fixture.upload('Photo', await jpeg(2400, 1600))
@@ -751,8 +751,8 @@ describe('media-backfill', () => {
           }
           return step === 'busy' ? busy : withDecoderAdmission(admitImage, kind, busy, action)
         }) as unknown as typeof withDecoderAdmission
-        const log = recordingLog()
-        const runs = backfillRuns(log)
+        const log = captureLogs(t)
+        const runs = backfillRuns()
         const outcomes: (string | null)[] = []
         for (let index = 0; index < 4; index++) {
           outcomes.push(

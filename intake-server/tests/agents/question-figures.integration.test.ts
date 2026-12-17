@@ -1,7 +1,6 @@
 import { useSystemClock, withClock } from '#test/support/clocks.ts'
-import { discardLog } from '#/events/log.ts'
 import { systemClock } from '#/time/clock.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdtemp, readFile, realpath, rm, stat, utimes } from 'node:fs/promises'
@@ -63,8 +62,7 @@ import { evidenceRequest } from '#/agents/shared-vm/evidence/evidence-request.ts
 import { stageEvidence } from '#/agents/shared-vm/evidence/stage-evidence.ts'
 import { startMcpProxy } from '#/agents/shared-vm/mcp-proxy.ts'
 import { evidenceReplyLimit, Frames } from '#/agents/shared-vm/frames.ts'
-import { recordingLog } from '#/events/log.ts'
-import { describe } from 'node:test'
+import { captureLogs } from '#test/support/logs.ts'
 
 useSystemClock()
 
@@ -1217,7 +1215,6 @@ describe('question-figures', () => {
       }
       const stop = consumer(setup, fakeRenderer(options))
       const server = await startSessionToolServer({
-        log: discardLog(),
         pool: setup.fixture.runner.pool,
         config: setup.fixture.config,
         store: setup.store,
@@ -1479,7 +1476,7 @@ describe('question-figures', () => {
     }
   })
 
-  test('render claims honour leases, recover an expired one, fail after three attempts and publish processing_changed', async () => {
+  test('render claims honour leases, recover an expired one, fail after three attempts and publish processing_changed', async (t) => {
     await withFigureSession(async (setup) => {
       const { fixture, tools, token, lot, photoFigure, media, store, binding } = setup
       await fetched(setup, setup.photo)
@@ -1513,8 +1510,8 @@ describe('question-figures', () => {
         [exhausted!.id, randomUUID(), new Date(t0.getTime() + 3_600_000), MAX_RENDER_ATTEMPTS],
       )
       const ok = fakeRenderer()
-      const renderLog = recordingLog()
-      const renderRuns = figureRenderRuns(renderLog)
+      const renderLog = captureLogs(t)
+      const renderRuns = figureRenderRuns()
       const step = (clock: () => Date, render: RenderView = ok) =>
         withClock({ ...systemClock, wallNow: clock }, () =>
           renderFigureStep(media.pool, store, binding, render, renderRuns),

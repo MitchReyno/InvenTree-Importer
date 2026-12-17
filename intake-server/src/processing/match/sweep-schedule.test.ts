@@ -1,7 +1,8 @@
-import { describe, test } from 'node:test'
+import { describe, test } from 'vitest'
 import assert from 'node:assert/strict'
 import { deferred, runs } from '@invimport/test-kit'
-import { recordingLog } from '#/events/log.ts'
+import { captureLogs } from '#test/support/logs.ts'
+import type { TestHooks } from '@invimport/test-kit'
 import { manualClock, useSystemClock } from '#test/support/clocks.ts'
 import type { Clock } from '#/time/clock.ts'
 import {
@@ -29,13 +30,13 @@ type Attempt = {
  * A scheduler whose passes and subscribe attempts the test settles by hand. With `earlyMs`, every
  * timer fires that much before its delay, as a truncated `setTimeout` delay can.
  */
-function sweepHarness({ earlyMs = 0 } = {}) {
+function sweepHarness(t: TestHooks, { earlyMs = 0 } = {}) {
   const time = manualClock()
   const clock: Clock = {
     ...time.clock,
     after: (ms, fire) => time.clock.after(Math.max(0, ms - earlyMs), fire),
   }
-  const log = recordingLog()
+  const log = captureLogs(t)
   const starts: number[] = []
   const passes: Array<ReturnType<typeof deferred<SweepPassResult>>> = []
   const attempts: Attempt[] = []
@@ -55,7 +56,6 @@ function sweepHarness({ earlyMs = 0 } = {}) {
       attempts.push(attempt)
       return attempt.result.promise
     },
-    log,
     clock,
   )
 
@@ -113,8 +113,8 @@ function sweepHarness({ earlyMs = 0 } = {}) {
 }
 
 describe('Match sweep schedule', () => {
-  test('polls each second until it listens, then catches up and waits for the fallback', async () => {
-    const h = sweepHarness()
+  test('polls each second until it listens, then catches up and waits for the fallback', async (t) => {
+    const h = sweepHarness(t)
     assert.deepEqual(h.starts, [0])
     await h.finish()
     assert.equal(h.time.nextAt(), GAP)
@@ -131,8 +131,8 @@ describe('Match sweep schedule', () => {
     await h.sweep.stop()
   })
 
-  test('a notification runs a pass, no sooner than a gap after the last start', async () => {
-    const h = sweepHarness()
+  test('a notification runs a pass, no sooner than a gap after the last start', async (t) => {
+    const h = sweepHarness(t)
     await h.listen()
     await h.finish()
     h.time.advance(GAP)
@@ -152,8 +152,8 @@ describe('Match sweep schedule', () => {
     await h.sweep.stop()
   })
 
-  test('a notification during a pass runs one more pass after it, and only one', async () => {
-    const h = sweepHarness()
+  test('a notification during a pass runs one more pass after it, and only one', async (t) => {
+    const h = sweepHarness(t)
     await h.listen()
     h.attempts[0]!.handlers.notified()
     h.attempts[0]!.handlers.notified()
@@ -166,8 +166,8 @@ describe('Match sweep schedule', () => {
     await h.sweep.stop()
   })
 
-  test('a due retry brings the next pass forward, and a full page or failed pass runs it at the gap', async () => {
-    const h = sweepHarness()
+  test('a due retry brings the next pass forward, and a full page or failed pass runs it at the gap', async (t) => {
+    const h = sweepHarness(t)
     await h.listen()
     await h.finish()
     h.time.advance(GAP)
@@ -185,8 +185,8 @@ describe('Match sweep schedule', () => {
     await h.sweep.stop()
   })
 
-  test('losing the listener logs once, polls each second, listens again at the fallback and logs recovery', async () => {
-    const h = sweepHarness()
+  test('losing the listener logs once, polls each second, listens again at the fallback and logs recovery', async (t) => {
+    const h = sweepHarness(t)
     await h.listen()
     await h.finish()
     h.time.advance(GAP)
@@ -219,8 +219,8 @@ describe('Match sweep schedule', () => {
     await h.sweep.stop()
   })
 
-  test('a timer that fires early waits out the rest of the gap', async () => {
-    const h = sweepHarness({ earlyMs: 0.5 })
+  test('a timer that fires early waits out the rest of the gap', async (t) => {
+    const h = sweepHarness(t, { earlyMs: 0.5 })
     await h.finish()
     h.time.advance(GAP - 0.5)
     assert.deepEqual(h.starts, [0], 'no pass before the gap')
@@ -231,8 +231,8 @@ describe('Match sweep schedule', () => {
     await h.sweep.stop()
   })
 
-  test('a refused first listen is a failure, and the sweep keeps polling', async () => {
-    const h = sweepHarness()
+  test('a refused first listen is a failure, and the sweep keeps polling', async (t) => {
+    const h = sweepHarness(t)
     await h.listen(new Error('LISTEN refused'))
     assert.deepEqual(h.events(), ['match_listen_failed'])
     await h.finish()
@@ -242,8 +242,8 @@ describe('Match sweep schedule', () => {
     await h.sweep.stop()
   })
 
-  test('stop waits for the running pass and the subscribe attempt, and closes what it got', async () => {
-    const h = sweepHarness()
+  test('stop waits for the running pass and the subscribe attempt, and closes what it got', async (t) => {
+    const h = sweepHarness(t)
     let stopped = false
     const stopping = h.sweep.stop().then(() => {
       stopped = true
@@ -260,8 +260,8 @@ describe('Match sweep schedule', () => {
     assert.deepEqual(h.starts, [0])
   })
 
-  test('a listen that succeeds after stop is closed and logs no recovery', async () => {
-    const h = sweepHarness()
+  test('a listen that succeeds after stop is closed and logs no recovery', async (t) => {
+    const h = sweepHarness(t)
     await h.listen(new Error('LISTEN refused'))
     await h.finish()
     for (let second = 0; second < 15; second += 1) {
@@ -276,8 +276,8 @@ describe('Match sweep schedule', () => {
     assert.deepEqual(h.events(), ['match_listen_failed'])
   })
 
-  test('stop closes a held subscription and ignores its later loss', async () => {
-    const h = sweepHarness()
+  test('stop closes a held subscription and ignores its later loss', async (t) => {
+    const h = sweepHarness(t)
     await h.listen()
     await h.finish()
     await h.sweep.stop()
@@ -289,10 +289,10 @@ describe('Match sweep schedule', () => {
     assert.deepEqual(h.events(), [])
   })
 
-  test('a seeded sequence of passes, notifications and listener changes keeps the schedule rules', async () => {
+  test('a seeded sequence of passes, notifications and listener changes keeps the schedule rules', async (t) => {
     const sequences = runs('intake/match-sweep-schedule')
     for (let seed = 1; seed <= sequences; seed += 1) {
-      await scheduleSequence(seed)
+      await scheduleSequence(t, seed)
     }
   })
 })
@@ -302,13 +302,13 @@ describe('Match sweep schedule', () => {
  * pass end and notification owes, one subscribe attempt at a time, and failure and recovery
  * records alternating. At the end, stop leaves no pass, timer or subscription behind.
  */
-async function scheduleSequence(seed: number) {
+async function scheduleSequence(t: TestHooks, seed: number) {
   let state = seed
   const random = () => {
     state = (Math.imul(state, 1103515245) + 12345) >>> 0
     return state / 4294967296
   }
-  const h = sweepHarness()
+  const h = sweepHarness(t)
   const steps: string[] = []
   const fail = (message: string): never =>
     assert.fail(`${message}\nseed ${seed}, steps: ${steps.join(', ')}`)

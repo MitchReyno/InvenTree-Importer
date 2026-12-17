@@ -1,6 +1,5 @@
 import { clock } from '#/time/clock.ts'
 import { withDecoderAdmission } from '#/media/decoder-admission.ts'
-import { discardLog, type EventLog } from '#/events/log.ts'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { Pool } from 'pg'
 import type { CaptureBinding } from '#/capture/model.ts'
@@ -52,8 +51,6 @@ export interface RenderConsumerOptions {
   yieldMs?: number
   sweepIntervalMs?: number
   onOutcome?: (outcome: string) => void
-  /** Where a render retried for an infrastructure failure is recorded with its cause. */
-  log?: EventLog
 }
 
 /**
@@ -81,7 +78,7 @@ export async function runFigureRenderConsumer(options: RenderConsumerOptions) {
     throw lost ?? error
   }
   let nextSweep = 0
-  const renders = figureRenderRuns(options.log ?? discardLog())
+  const renders = figureRenderRuns()
   try {
     while (!options.signal.aborted) {
       if (lost) {

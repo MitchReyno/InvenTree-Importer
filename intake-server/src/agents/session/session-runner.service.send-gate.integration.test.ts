@@ -1,5 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, type TestContext } from 'node:test'
+import { test, type TestContext, describe } from 'vitest'
+import { testCleanup } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -20,8 +21,6 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { transaction } from '#/db/database.ts'
 import { appendSessionInbox } from '#/agents/tools/inbox.service.ts'
 import { captureService } from '#/capture/capture.service.ts'
-import { describe } from 'node:test'
-import { discardLog } from '#/events/log.ts'
 
 useSystemClock()
 
@@ -137,12 +136,11 @@ describe('send-gate-sequence', () => {
   /** The Examine lead's turn, which Match doesn't gate: a cancellation is the only event. */
   async function gatedLeadTurn(t: TestContext, beforeChild: GateEvent, beforeSend: GateEvent) {
     const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     fixture.config.syntheticRoute = 'local'
     const capture = await fixture.seedCapture()
     await photoWithNote(fixture, capture.batch.id, 'Tray', 'LED 0603 red ×500')
     await triggerExamine(fixture.writer.pool, fixture.config, {
-      log: discardLog(),
       quietMs: 0,
     })
     const {
@@ -170,7 +168,7 @@ describe('send-gate-sequence', () => {
     }
     let sent = 0
     const stateRoot = await mkdtemp(join(tmpdir(), 'bench-send-gate-'))
-    t.after(() => rm(stateRoot, { recursive: true, force: true }))
+    testCleanup(t).after(() => rm(stateRoot, { recursive: true, force: true }))
     const deps = {
       pool: fixture.runner.pool,
       config: fixture.config,
@@ -265,14 +263,13 @@ describe('send-gate-sequence', () => {
 
   test('a fresh Examine turn whose photo is removed before the send is put back and opens without it', async (t) => {
     const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     fixture.config.syntheticRoute = 'local'
     const capture = await fixture.seedCapture()
     const batchId = capture.batch.id
     await photoWithNote(fixture, batchId, 'Tray', 'LED 0603 red ×500')
     const removed = await photoWithNote(fixture, batchId, 'Reel', 'Capacitor 100n ×4000')
     await triggerExamine(fixture.writer.pool, fixture.config, {
-      log: discardLog(),
       quietMs: 0,
     })
     const {
@@ -285,7 +282,7 @@ describe('send-gate-sequence', () => {
     const openings: string[] = []
     let sent = 0
     const stateRoot = await mkdtemp(join(tmpdir(), 'bench-send-gate-'))
-    t.after(() => rm(stateRoot, { recursive: true, force: true }))
+    testCleanup(t).after(() => rm(stateRoot, { recursive: true, force: true }))
     const deps = {
       pool: fixture.runner.pool,
       config: fixture.config,
@@ -379,13 +376,12 @@ describe('send-gate-sequence', () => {
 
   test('a lead whose batch is archived before the send is put back unsent, holding no slot', async (t) => {
     const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     fixture.config.syntheticRoute = 'local'
     const capture = await fixture.seedCapture()
     const batchId = capture.batch.id
     await photoWithNote(fixture, batchId, 'Tray', 'LED 0603 red ×500')
     await triggerExamine(fixture.writer.pool, fixture.config, {
-      log: discardLog(),
       quietMs: 0,
     })
     const {
@@ -396,7 +392,7 @@ describe('send-gate-sequence', () => {
     )
     let sent = 0
     const stateRoot = await mkdtemp(join(tmpdir(), 'bench-send-gate-'))
-    t.after(() => rm(stateRoot, { recursive: true, force: true }))
+    testCleanup(t).after(() => rm(stateRoot, { recursive: true, force: true }))
     const deps = {
       pool: fixture.runner.pool,
       config: fixture.config,

@@ -12,9 +12,7 @@
   "response": {
     "status": 400,
     "body": {
-      "name": [
-        "Parameter Template with this Name already exists."
-      ]
+      "name": ["Parameter Template with this Name already exists."]
     }
   }
 }

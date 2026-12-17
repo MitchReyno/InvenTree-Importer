@@ -567,21 +567,29 @@ const MUST_PASS = [
 
 const guardRuns = new Map()
 
-/** Runs one control alone, collected by the intake fast-tier script's own arguments and glob. */
+/**
+ * The test kit's built-in-runner command, the one package script that still runs unit files under
+ * that runner. The Vitest guard has its own controls in node-packages-vitest.test.mjs.
+ */
+function builtInUnitScript() {
+  return JSON.parse(readFileSync(join(root, 'test-kit/package.json'), 'utf8'))
+    .scripts.test.split(' && ')
+    .find((command) => command.includes(' --test '))
+}
+
+/** Runs one control alone, with that script's own arguments. */
 function runControl(file) {
   if (guardRuns.has(file)) {
     return guardRuns.get(file)
   }
-  const directive = /(?:allowed-write|split-allow|quoted-allow)\.test/.test(file)
-  // Intake refuses allowances, so a directive runs as the test kit's built-in-runner file does.
-  const pkg = directive ? join(root, 'test-kit') : intake
+  const pkg = join(root, 'test-kit')
   const directory = fixture({ [file]: GUARD_CONTROLS[file] })
   // The package's dependencies, such as Sharp, resolve from the fixture as from the package.
   symlinkSync(join(intake, 'node_modules'), join(directory, 'node_modules'), 'dir')
-  const script = JSON.parse(readFileSync(join(pkg, 'package.json'), 'utf8'))
-    .scripts.test.split(' && ')
-    .find((command) => command.includes(' --test '))
-  const args = scriptRunnerArguments(script, pkg, ['--test-reporter=tap', 'tests/**/*.test.ts'])
+  const args = scriptRunnerArguments(builtInUnitScript(), pkg, [
+    '--test-reporter=tap',
+    'tests/**/*.test.ts',
+  ])
   const env = { ...process.env }
   // A nested node:test run skips its files while it sees the parent's context.
   delete env.NODE_TEST_CONTEXT
@@ -599,9 +607,8 @@ function runControl(file) {
   return result
 }
 
-test('the intake fast-tier script loads the guard', () => {
-  const script = JSON.parse(readFileSync(join(intake, 'package.json'), 'utf8')).scripts.test
-  assert.match(script, /--import[= ]\S*tooling\/test-placement\/guard\.mjs/)
+test("the test kit's built-in-runner command loads the guard", () => {
+  assert.match(builtInUnitScript(), /--import[= ]\S*tooling\/test-placement\/guard\.mjs/)
 })
 
 for (const [file, capability] of Object.entries(MUST_FAIL)) {
@@ -1053,16 +1060,6 @@ test('a package test file no test script collects is reported', () => {
     'uncollected-test tests/unit/local/renamed.spec.ts',
     'uncollected-test tests/unit/local/renamed.test.mts',
   ])
-})
-
-test('a package whose scripts run tests/policy accepts the policy kind', () => {
-  const { PACKAGES } = require('../test-placement/check.cjs')
-  for (const pkg of PACKAGES) {
-    const scripts = JSON.parse(readFileSync(join(pkg.directory, 'package.json'), 'utf8')).scripts
-    if (Object.values(scripts).some((script) => script.includes('tests/policy/'))) {
-      assert.ok(pkg.kinds.includes('policy'), `${pkg.name} runs tests/policy but rejects it`)
-    }
-  }
 })
 
 test('every script the uncollected-test rule counts as CI is one a workflow runs', () => {

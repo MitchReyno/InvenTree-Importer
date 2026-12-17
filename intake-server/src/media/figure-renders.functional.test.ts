@@ -1,6 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { createDecoderDispatcher } from '#/media/decoder-dispatcher.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { randomBytes, randomUUID } from 'node:crypto'
@@ -36,13 +36,13 @@ import { grantProcessing } from '#/processing/grants.ts'
 import { captureService } from '#/capture/capture.service.ts'
 import { issueSessionCapability } from '#/agents/tools/capability.service.ts'
 import { sessionTools, type SessionToolOutput } from '#/agents/tools/handlers.service.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
 describe('figure-renders', () => {
   const image = process.env.INTAKE_MEDIA_DECODER_IMAGE
-  const skip = image ? false : 'Set INTAKE_MEDIA_DECODER_IMAGE to the explicitly built owned image'
+  // 'Set INTAKE_MEDIA_DECODER_IMAGE to the explicitly built owned image'
+  const skip = !image
   const serverRoot = fileURLToPath(new URL('../../', import.meta.url))
 
   /** Run the deployed dispatcher protocol against the pinned decoder on a private test socket. */

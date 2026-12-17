@@ -37271,6 +37271,13 @@ export interface components {
             }[];
         } | {
             /** @constant */
+            type: "agent_settings";
+            /** @constant */
+            protocol: "bench-intake-live/3";
+            /** Format: int64 */
+            revision: string;
+        } | {
+            /** @constant */
             type: "heartbeat";
             /** @constant */
             protocol: "bench-intake-live/3";
@@ -37385,7 +37392,7 @@ export interface components {
         };
         AgentSettingsUpdate: {
             /** @constant */
-            page_save?: 1;
+            page_save: 1;
             credentials?: {
                 claude?: {
                     subscription?: {

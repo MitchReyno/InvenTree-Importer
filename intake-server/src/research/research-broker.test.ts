@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { discardLog } from '#/events/log.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
 import type { ResearchReceiptDto } from '@invimport/contracts'
@@ -9,7 +8,6 @@ import { stagedEvidenceReader } from '#/research/evidence.ts'
 import { researchBroker } from '#/research/broker.ts'
 import { assertResearchActive, refuseResearch } from '#/research/errors.ts'
 import { researchInputFixture } from '#test/support/research-input.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -48,7 +46,6 @@ describe('research-broker', () => {
     let inventoryReads = 0
     let sourceSends = 0
     const broker = researchBroker({
-      log: discardLog(),
       access: {
         manifest: fixture.manifest,
         scope: {

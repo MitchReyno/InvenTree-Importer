@@ -1,8 +1,7 @@
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { PassThrough } from 'node:stream'
 import { Frames } from '#/agents/shared-vm/frames.ts'
-import { describe } from 'node:test'
 
 describe('frames', () => {
   test('stream boundaries do not split or merge two dispatch messages', async () => {

@@ -1,5 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import type { Pool, PoolClient } from 'pg'
@@ -9,7 +9,6 @@ import {
   ProjectionAborted,
   projectionGate,
 } from '#/live/projection-gate.service.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

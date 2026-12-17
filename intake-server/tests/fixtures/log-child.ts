@@ -1,12 +1,11 @@
 import '#/time/install.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
-import { processLog } from '#/events/log.ts'
+import { configureLog, log } from '#/events/log.ts'
 import { runEntrypoint } from '#/events/entrypoint.ts'
 import { createServer } from 'node:net'
 import { once } from 'node:events'
-import { writeMarker } from '#/events/interface-lines.ts'
+import { writeMarker, writeTurnClaimed } from '#/events/interface-lines.ts'
 import { TURN_CLAIMED_MARKER } from '#/agents/shared-vm/turns/turn-claimed.ts'
-import { LogRedactor } from '#/redaction/log-redaction.ts'
 
 /** A child that logs, then ends the way its first argument names. Used by the log process tests. */
 
@@ -14,11 +13,7 @@ class ChildFailure extends IntakeError {
   readonly code = 'child_failure'
 }
 
-const log = processLog({
-  role: 'test-child',
-  level: 'debug',
-  redactor: new LogRedactor(),
-})
+configureLog({ role: 'test-child', level: 'debug' })
 const mode = process.argv[2]
 
 if (mode === 'large' || mode === 'large-nonblocking') {
@@ -32,27 +27,29 @@ if (mode === 'large' || mode === 'large-nonblocking') {
   error.stack = '✓'.repeat(16000)
   const count = Number(process.argv[3])
   for (let index = 0; index < count; index += 1) {
-    log.write('match_scan_failed', { error })
+    log.warn({ event: 'match_scan_failed', error })
   }
-  log.write('web_draining')
+  log.info({ event: 'web_draining' })
 } else if (mode === 'marker') {
   // A claim report between two records, as a guest writes it.
-  log.write('web_draining')
+  log.info({ event: 'web_draining' })
   writeMarker('stderr', TURN_CLAIMED_MARKER)
-  log.write('web_draining')
+  log.info({ event: 'web_draining' })
+} else if (mode === 'turn-claimed') {
+  // The guest's claim report beside a record written through the process's logger.
+  log.info({ event: 'web_draining' })
+  writeTurnClaimed()
 } else if (mode === 'held-open') {
   // A service whose startup fails after it opened a listener, which keeps the process alive.
-  runEntrypoint(
-    'test-child',
-    async () => {
-      const server = createServer().listen(0, '127.0.0.1')
-      await once(server, 'listening')
-      throw new ChildFailure('startup failed after listening')
-    })
+  runEntrypoint('test-child', async () => {
+    const server = createServer().listen(0, '127.0.0.1')
+    await once(server, 'listening')
+    throw new ChildFailure('startup failed after listening')
+  })
 } else if (mode === 'exit') {
-  log.write('match_scan_failed', { error: new ChildFailure('before exit') })
+  log.warn({ event: 'match_scan_failed', error: new ChildFailure('before exit') })
   process.exit(1)
 } else if (mode === 'throw') {
-  log.write('match_scan_failed', { error: new ChildFailure('before throw') })
+  log.warn({ event: 'match_scan_failed', error: new ChildFailure('before throw') })
   throw new Error('uncaught after logging')
 }

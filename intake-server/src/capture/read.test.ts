@@ -1,10 +1,8 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { discardLog } from '#/events/log.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { captureRead } from '#/capture/read.ts'
-import { recordingLog } from '#/events/log.ts'
-import { describe } from 'node:test'
+import { captureLogs } from '#test/support/logs.ts'
 
 useSystemClock()
 
@@ -14,7 +12,7 @@ describe('capture-read', () => {
     const read = captureRead(async (op) => {
       operations.push(op)
       return new Response('{"pk":"9007199254740993","name":"100 Ω"}')
-    }, discardLog())
+    })
     assert.deepEqual(await read({ model: 'part', pk: '9007199254740993' }), { label: '100 Ω' })
     assert.deepEqual(operations, [{ kind: 'get_part', pk: '9007199254740993' }])
     for (const [body, status] of [
@@ -26,18 +24,12 @@ describe('capture-read', () => {
       ['{}', 404],
     ] as const) {
       await assert.rejects(
-        captureRead(
-          async () => new Response(body, { status }),
-          discardLog(),
-        )({ model: 'part', pk: '93' }),
+        captureRead(async () => new Response(body, { status }))({ model: 'part', pk: '93' }),
         /inventory_read_unavailable/,
       )
     }
     assert.deepEqual(
-      await captureRead(
-        async () => new Response('{"pk":104,"name":"Drawer 4"}'),
-        discardLog(),
-      )({
+      await captureRead(async () => new Response('{"pk":104,"name":"Drawer 4"}'))({
         model: 'location',
         pk: '104',
       }),
@@ -45,18 +37,15 @@ describe('capture-read', () => {
     )
   })
 
-  test('a refused answer whose body has already failed keeps the upstream status in its log record', async () => {
-    const log = recordingLog()
+  test('a refused answer whose body has already failed keeps the upstream status in its log record', async (t) => {
+    const log = captureLogs(t)
     const body = new ReadableStream({
       start(controller) {
         controller.error(new Error('connection reset'))
       },
     })
     await assert.rejects(
-      captureRead(
-        async () => new Response(body, { status: 502 }),
-        log,
-      )({ model: 'part', pk: '93' }),
+      captureRead(async () => new Response(body, { status: 502 }))({ model: 'part', pk: '93' }),
       /inventory_read_unavailable/,
     )
     const failed = log.records.filter((record) => record.event === 'inventory_read_failed')

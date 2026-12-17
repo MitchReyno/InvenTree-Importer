@@ -1,5 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { copyFile, mkdir, readFile, readdir, realpath, rename, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
@@ -50,7 +50,6 @@ import {
   start,
   stockAttachment,
 } from '#test/support/effects-cutover.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

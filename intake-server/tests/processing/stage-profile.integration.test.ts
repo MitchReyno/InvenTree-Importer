@@ -1,12 +1,12 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import { validate } from '@invimport/contracts'
 import type { BriefEntryDto, ProcessingInputV7Dto, SessionInputDto } from '@invimport/contracts'
 import { canonicalRecord } from '@invimport/contracts/json'
-import { sha256Hex } from '@invimport/test-kit'
+import { sha256Hex, testCleanup } from '@invimport/test-kit'
 import { formedBatch, photoWithNote, type Fixture } from '#test/support/lot-pipeline.ts'
 import { processingFixture } from '#test/support/processing.ts'
 import { transaction } from '#/db/database.ts'
@@ -28,8 +28,6 @@ import {
   syntheticSessionDriver,
   type SessionDriver,
 } from '#/agents/session/session-runner.service.ts'
-import { describe } from 'node:test'
-import { discardLog } from '#/events/log.ts'
 
 useSystemClock()
 
@@ -234,7 +232,7 @@ describe('stage-profile', () => {
 
   test('the /4 profile row, its stage packs and guides match the policy and are immutable', async (t) => {
     const fixture = await processingFixture({ profileId: 'shared-vm-agent/4' })
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const profile = await fixture.db.pool.query<{
       handler_version: string
       tool_profile_version: string
@@ -377,7 +375,7 @@ describe('stage-profile', () => {
 
   test('the VM stage profile seals /7 independently of the synthetic route and refuses a /6 attempt', async (t) => {
     const fixture = await processingFixture({ profileId: 'shared-vm-agent/4' })
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const settings = await fixture.http('/agent-settings')
     await saveAgentSettings(
       fixture.api.pool,
@@ -413,7 +411,6 @@ describe('stage-profile', () => {
     )
     assert.equal(fixture.config.syntheticRoute, 'bridge')
     const created = await triggerExamine(fixture.writer.pool, fixture.config, {
-      log: discardLog(),
       quietMs: 0,
     })
     assert.equal(created.created.length, 1)

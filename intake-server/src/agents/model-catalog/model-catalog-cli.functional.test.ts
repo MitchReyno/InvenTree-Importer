@@ -1,5 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
+import { testCleanup } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -15,7 +16,6 @@ import { hostClaudeApiReader, hostCodexApiReader } from '#/agents/model-catalog/
 import { nativeAgentHost } from '#/agents/environment.ts'
 import { NativeSessionError } from '#/agents/failures/failure-model.ts'
 import { FIXTURES } from '#test/support/paths.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -31,7 +31,7 @@ describe('model-catalog-cli', () => {
 
   test('no catalogue read writes anything but its catalogue requests', async (t) => {
     const root = await mkdtemp(join(tmpdir(), 'catalog-cli-'))
-    t.after(() => rm(root, { recursive: true, force: true }))
+    testCleanup(t).after(() => rm(root, { recursive: true, force: true }))
     const log = join(root, 'cli.log')
     const env = { PATH: process.env.PATH, MODEL_CATALOG_LOG: log }
 
@@ -59,7 +59,7 @@ describe('model-catalog-cli', () => {
 
   test('a CLI that never answers is stopped and reaped when the read is abandoned', async (t) => {
     const root = await mkdtemp(join(tmpdir(), 'catalog-cli-hang-'))
-    t.after(() => rm(root, { recursive: true, force: true }))
+    testCleanup(t).after(() => rm(root, { recursive: true, force: true }))
     const log = join(root, 'cli.log')
     const env = { PATH: process.env.PATH, MODEL_CATALOG_LOG: log, MODEL_CATALOG_MODE: 'hang' }
     await assert.rejects(
@@ -99,7 +99,7 @@ describe('model-catalog-cli', () => {
 
   test('a host OpenAI key gone from the environment reads as signed out', async (t) => {
     const root = await mkdtemp(join(tmpdir(), 'catalog-codex-gone-'))
-    t.after(() => rm(root, { recursive: true, force: true }))
+    testCleanup(t).after(() => rm(root, { recursive: true, force: true }))
     const host = nativeAgentHost({
       INTAKE_AGENT_STATE_ROOT: join(root, 'state'),
       INTAKE_CODEX_EXECUTABLE: fakeCli,
@@ -123,7 +123,7 @@ describe('model-catalog-cli', () => {
 
   test('an environment failure other than a missing key is not read as signed out', async (t) => {
     const root = await mkdtemp(join(tmpdir(), 'catalog-codex-env-'))
-    t.after(() => rm(root, { recursive: true, force: true }))
+    testCleanup(t).after(() => rm(root, { recursive: true, force: true }))
     const host = nativeAgentHost({
       INTAKE_AGENT_STATE_ROOT: join(root, 'state'),
       PATH: process.env.PATH,

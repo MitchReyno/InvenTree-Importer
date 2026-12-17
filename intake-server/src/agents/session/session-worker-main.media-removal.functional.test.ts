@@ -1,5 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
@@ -13,7 +13,6 @@ import { seedPhoto } from '#test/support/sessions.ts'
 import { ownedResources, stoppable } from '@invimport/test-kit/owned'
 import { mediaEditor } from '#test/support/media-removal.ts'
 import { grantMedia } from '#/media/grants.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

@@ -6,7 +6,7 @@ import re
 from tempfile import TemporaryDirectory
 import unittest
 
-from tier_baseline import EXPECTED_SHARDS, problems
+from tier_baseline import EXPECTED_SHARDS, problems, writes_inventory
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = ROOT / ".github" / "workflows"
@@ -54,14 +54,43 @@ class TierBaselineTests(unittest.TestCase):
                     json.dumps(
                         {
                             "file": "example.test.ts",
-                            "names": ["a"],
+                            # A name may hold a line break that is not the row's end.
+                            "names": ["keeps\u2028both lines"],
                             "type": "case",
                             "outcome": "pass",
-                        }
+                        },
+                        ensure_ascii=False,
                     )
-                    + "\n"
+                    + "\n",
+                    encoding="utf-8",
                 )
             self.assertEqual(problems(root, SHA, shards, inventory=True), [])
+
+    def test_a_checkout_lists_its_cases_on_either_runner(self):
+        def manifest(scripts):
+            return json.dumps({"scripts": scripts})
+
+        tiers = ("test:pg", "test:process:parallel", "test:process:serial")
+        built_in = "tsx --test ${INTAKE_TEST_INVENTORY:+--test-reporter=x}"
+        self.assertTrue(writes_inventory(manifest(dict.fromkeys(tiers, built_in))))
+        vitest = dict.fromkeys(tiers, "vitest run --project functional")
+        self.assertTrue(writes_inventory(manifest(vitest)))
+        # A serial script that sets a variable first is still a Vitest run.
+        vitest["test:process:serial"] = "INTAKE_TEST_NO_SWEEP=1 vitest run --project s"
+        self.assertTrue(writes_inventory(manifest(vitest)))
+        # From before the list: the built-in runner with no reporter for it.
+        older = dict.fromkeys(tiers, "tsx --test 'tests/**/*.test.ts'")
+        self.assertFalse(writes_inventory(manifest(older)))
+        self.assertFalse(
+            writes_inventory(manifest({**vitest, "test:pg": older["test:pg"]}))
+        )
+        self.assertFalse(writes_inventory(manifest({"test:pg": "vitest run"})))
+        self.assertFalse(writes_inventory("not a manifest"))
+        self.assertFalse(writes_inventory("[]"))
+        # This checkout's own scripts.
+        package = (ROOT / "intake-server" / "package.json").read_text(encoding="utf-8")
+        self.assertTrue(writes_inventory(package))
+        self.assertTrue(writes_inventory(package.replace("INTAKE_TEST_INVENTORY", "X")))
 
     def test_a_missing_shard_fails(self):
         with TemporaryDirectory() as directory:

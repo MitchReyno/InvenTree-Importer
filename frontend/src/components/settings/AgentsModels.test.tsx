@@ -115,11 +115,25 @@ async function renderAgents(api: Api) {
   await waitFor(() => expect(api.modelCatalog).toHaveBeenCalled())
 }
 
-const autosaved = (assertion: () => void) => waitFor(assertion, { timeout: 3000 })
+/** Presses the page's Save, then waits for what it sent. */
+async function saved(assertion: () => void) {
+  fireEvent.click(
+    within(screen.getByRole('region', { name: 'Unsaved changes' })).getByRole('button', {
+      name: 'Save changes',
+    }),
+  )
+  await waitFor(assertion)
+}
 
 function pick(picker: HTMLElement, option: string, search: string) {
   fireEvent.change(picker, { target: { value: search } })
   fireEvent.click(screen.getByRole('option', { name: option }))
+}
+
+/** A card's line about its model list, which its help button holds. */
+function listLine(provider: 'Claude' | 'Codex') {
+  const card = within(screen.getByRole('group', { name: provider }))
+  return card.getByRole('button', { name: `About ${provider}’s model list` }).title
 }
 
 const optionTexts = (select: HTMLElement) =>
@@ -154,7 +168,7 @@ test('Effort lists Default naming Codex’s own level, then the model’s levels
     'Ultra',
   ])
   fireEvent.change(effort, { target: { value: 'high' } })
-  await autosaved(() =>
+  await saved(() =>
     expect(api.saveSettings).toHaveBeenCalledWith(
       expect.objectContaining({
         stage_selections: {
@@ -164,6 +178,16 @@ test('Effort lists Default naming Codex’s own level, then the model’s levels
       }),
     ),
   )
+})
+
+test('Discard takes back the model pick and what was said about its effort', async () => {
+  await renderAgents(client())
+  pick(screen.getByRole('combobox', { name: 'Images' }), 'Haiku 5.5 claude-haiku-5-5', 'haiku 5')
+  expect(screen.getByText('Effort set to Default: Haiku 5.5 has no Max.')).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: 'Discard' }))
+
+  expect(screen.getByRole('combobox', { name: 'Images effort' })).toHaveValue('max')
+  expect(screen.queryByText(/Effort set to Default/)).not.toBeInTheDocument()
 })
 
 test('Claude’s Default reads plain Default, since Claude doesn’t name its level', async () => {
@@ -179,7 +203,7 @@ test('picking a model that lacks the level sets Default, says so, and saves both
   pick(screen.getByRole('combobox', { name: 'Images' }), 'Haiku 5.5 claude-haiku-5-5', 'haiku 5')
   expect(screen.getByRole('combobox', { name: 'Images effort' })).toHaveValue('')
   expect(screen.getByText('Effort set to Default: Haiku 5.5 has no Max.')).toBeVisible()
-  await autosaved(() => expect(api.saveSettings).toHaveBeenCalledTimes(1))
+  await saved(() => expect(api.saveSettings).toHaveBeenCalledTimes(1))
   expect(api.saveSettings.mock.calls[0][0].stage_selections.images).toEqual({
     provider: 'claude',
     model: 'claude-haiku-5-5',
@@ -207,7 +231,7 @@ test('a provider card saves its default model and effort as a pair', async () =>
   fireEvent.change(claude.getByRole('combobox', { name: 'Default effort' }), {
     target: { value: 'high' },
   })
-  await autosaved(() =>
+  await saved(() =>
     expect(api.saveSettings).toHaveBeenCalledWith(
       expect.objectContaining({
         providers: expect.objectContaining({
@@ -224,7 +248,7 @@ test('a provider card saves its default model and effort as a pair', async () =>
   expect(api.saveSettings).toHaveBeenCalledTimes(1)
 })
 
-test('the card says how many models were read, from where and when', async () => {
+test('the card’s list help says how many models were read, from where and when', async () => {
   await renderAgents(
     client(
       settings(),
@@ -232,11 +256,7 @@ test('the card says how many models were read, from where and when', async () =>
     ),
   )
   const time = eventTimeText(READ_0912, Date.now())!.replace('Today', 'today')
-  expect(
-    within(screen.getByRole('group', { name: 'Claude' })).getByText(
-      `13 models · read from Claude Code in the agent VM ${time}`,
-    ),
-  ).toBeVisible()
+  expect(listLine('Claude')).toBe(`13 models · read from Claude Code in the agent VM ${time}`)
 })
 
 test('a saved model no longer offered stays selected with its warning, and nothing is saved', async () => {
@@ -286,12 +306,10 @@ test('while the first read runs, the saved model and effort are kept and Effort 
   const effort = screen.getByRole('combobox', { name: 'Research effort' })
   expect(effort).toBeDisabled()
   expect(effort).toHaveDisplayValue('High')
-  expect(
-    within(screen.getByRole('group', { name: 'Codex' })).getByText('Reading Codex’s models…'),
-  ).toBeVisible()
+  expect(listLine('Codex')).toBe('Reading Codex’s models…')
 })
 
-test('the built-in list is marked on the card and Effort offers only Default', async () => {
+test('the built-in list is named in the card’s list help and Effort offers only Default', async () => {
   const builtin = modelCatalog({ claude: builtinCatalog([...BUILT_IN_MODEL_CATALOG.claude]) })
   await renderAgents(
     client(
@@ -299,15 +317,11 @@ test('the built-in list is marked on the card and Effort offers only Default', a
       builtin,
     ),
   )
-  expect(
-    within(screen.getByRole('group', { name: 'Claude' })).getByText(
-      'Built-in list, may be out of date',
-    ),
-  ).toBeVisible()
+  expect(listLine('Claude')).toBe('Built-in list, may be out of date')
   expect(optionTexts(screen.getByRole('combobox', { name: 'Images effort' }))).toEqual(['Default'])
 })
 
-test('a setup token’s built-in list says why on the card and Effort offers only Default', async () => {
+test('a setup token’s built-in list says why in the card’s list help and Effort offers only Default', async () => {
   const notListed = modelCatalog({
     claude: builtinCatalog([...BUILT_IN_MODEL_CATALOG.claude], {
       state: 'not_listed',
@@ -321,11 +335,7 @@ test('a setup token’s built-in list says why on the card and Effort offers onl
       notListed,
     ),
   )
-  const card = within(screen.getByRole('group', { name: 'Claude' }))
-  expect(
-    card.getByText('Built-in list · Claude doesn’t list models for a setup token'),
-  ).toBeVisible()
-  expect(card.queryByText('Built-in list, may be out of date')).toBeNull()
+  expect(listLine('Claude')).toBe('Built-in list · Claude doesn’t list models for a setup token')
   expect(optionTexts(screen.getByRole('combobox', { name: 'Images effort' }))).toEqual(['Default'])
 })
 
@@ -347,8 +357,7 @@ test('rereading after a setup token’s answer keeps the built-in list and Effor
       rereading,
     ),
   )
-  const card = within(screen.getByRole('group', { name: 'Claude' }))
-  expect(card.getByText('Reading Claude’s models…')).toBeVisible()
+  expect(listLine('Claude')).toBe('Reading Claude’s models…')
   const effort = screen.getByRole('combobox', { name: 'Images effort' })
   expect(effort).toBeEnabled()
   expect(optionTexts(effort)).toEqual(['Default', 'Max'])
@@ -364,9 +373,15 @@ test('rereading after a setup token’s answer keeps the built-in list and Effor
 
 test('Check again on a card asks for that provider’s list to be read again', async () => {
   const api = client()
+  // Check again is offered where the status couldn't be read.
+  api.providerStatus.mockResolvedValue({
+    claude: { state: 'saved', saved_at: null, checked_at: READ_0912, last_sign_in_failure: null },
+    codex: { state: 'unknown', reason: 'vm_unreachable', last_sign_in_failure: null },
+    read_at: READ_0912,
+  })
   await renderAgents(api)
   fireEvent.click(
-    within(screen.getByRole('group', { name: 'Codex' })).getByRole('button', {
+    await within(screen.getByRole('group', { name: 'Codex' })).findByRole('button', {
       name: 'Check again',
     }),
   )
@@ -474,7 +489,7 @@ test('a list from an earlier sign-in never resets the effort of a model picked f
   await renderAgents(api)
   pick(screen.getByRole('combobox', { name: 'Images' }), 'Haiku 5.5 claude-haiku-5-5', 'haiku 5')
   expect(screen.queryByText(/Effort set to Default/)).not.toBeInTheDocument()
-  await autosaved(() => expect(api.saveSettings).toHaveBeenCalledTimes(1))
+  await saved(() => expect(api.saveSettings).toHaveBeenCalledTimes(1))
   expect(api.saveSettings.mock.calls[0][0].stage_selections.images).toEqual({
     provider: 'claude',
     model: 'claude-haiku-5-5',

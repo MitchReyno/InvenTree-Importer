@@ -14,9 +14,7 @@
   "response": {
     "status": 400,
     "body": {
-      "units": [
-        "Checkbox parameters cannot have units"
-      ]
+      "units": ["Checkbox parameters cannot have units"]
     }
   }
 }

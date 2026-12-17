@@ -178,6 +178,48 @@ test('dropping an old row needs a reason, and an entry needs a well-formed shape
   }
 })
 
+test('an entry with "rows" drops that many old rows of one name, and no other number', () => {
+  const step = ['owner', 'releases', 'step']
+  const withSteps = [...WITH_SUBTESTS, row(step), row(step), row(step)]
+  const dropping = (rows) =>
+    mappingWith({ from: step, to: null, reason: 'a step, not a case', rows })
+
+  const result = compare(withSteps, CONVERTED, dropping(3))
+  assert.deepEqual(result.errors, [])
+  assert.equal(result.equal, true)
+  assert.equal(result.summary, 'case lists equal: 3 cases in 1 file, 4 mapping entries applied')
+
+  for (const rows of [2, 4]) {
+    const wrong = compare(withSteps, CONVERTED, dropping(rows))
+    assert.equal(wrong.equal, false)
+    assert.deepEqual(wrong.errors, [
+      `${FILE} > ${step.join(' > ')}: matches 3 rows of the old list, not the ${rows} its entry drops`,
+    ])
+  }
+
+  const single = mappingWith({ from: step, to: null, reason: 'a step, not a case' })
+  assert.deepEqual(compare(withSteps, CONVERTED, single).errors, [
+    `${FILE} > ${step.join(' > ')}: matches 3 rows of the old list`,
+  ])
+
+  const twice = mappingWith(...dropping(3)[FILE].slice(-1), ...dropping(3)[FILE].slice(-1))
+  assert.deepEqual(compare(withSteps, CONVERTED, twice).errors, [
+    `${FILE} > ${step.join(' > ')}: mapped by more than one entry`,
+  ])
+
+  for (const malformed of [
+    { from: step, to: null, reason: 'a step', rows: 1 },
+    { from: step, to: null, reason: 'a step', rows: 2.5 },
+    { from: step, to: step, rows: 3 },
+    { from: null, to: step, reason: 'added', rows: 3 },
+  ]) {
+    const refused = compare(withSteps, CONVERTED, mappingWith(malformed))
+    assert.equal(refused.equal, false, JSON.stringify(malformed))
+    assert.equal(refused.errors.length, 1, JSON.stringify(malformed))
+    assert.match(refused.errors[0], /has "rows"/)
+  }
+})
+
 const ADDED_CASE = ['owner', 'released by the end of the test before']
 
 const WITH_ADDED = [...CONVERTED, row(ADDED_CASE)]

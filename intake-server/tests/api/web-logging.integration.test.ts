@@ -1,6 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { discardLog } from '#/events/log.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
+import { testCleanup } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
 import { connect } from 'node:net'
 import { once } from 'node:events'
@@ -13,14 +13,14 @@ import type { Pool } from 'pg'
 import { LIVE_PROTOCOL } from '@invimport/contracts'
 import { fail } from '#/capture/model.ts'
 import type { ErrorRecord } from '#/events/error-record.ts'
-import { recordingLog } from '#/events/log.ts'
+import { log } from '#/events/log.ts'
+import { captureLogs } from '#test/support/logs.ts'
 import { targetHealthReport } from '#/header/binding.service.ts'
 import { registerLive } from '#/live/routes.ts'
 import { registerFrontendAssets } from '#/api/frontend-assets.ts'
 import { registerAttention } from '#/attention/routes.ts'
 import { registerOperatorReview } from '#/operator-review/routes.ts'
 import { loggedServer, until } from '#test/support/web-logging.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -40,7 +40,7 @@ describe('web-logging', () => {
         throw databaseError()
       })
     })
-    t.after(() => server.app.close())
+    testCleanup(t).after(() => server.app.close())
     const response = await server.send({ path: '/api/v1/test/broken' })
     assert.equal(response.status, 500)
     const id = response.json().correlation_id
@@ -62,11 +62,37 @@ describe('web-logging', () => {
     )
   })
 
+  test('a record written below a route that read a request body carries the request ID', async (t) => {
+    const server = await loggedServer((app) => {
+      app.post('/api/v1/test/echo', async (request) => {
+        log.info({ event: 'below_route' })
+        return request.body
+      })
+    })
+    testCleanup(t).after(() => server.app.close())
+    // Sent over a real socket: Fastify resumes after the body from the socket's callback.
+    const response = await server.send({
+      path: '/api/v1/test/echo',
+      method: 'POST',
+      headers: server.commandHeaders,
+      body: JSON.stringify({ padding: 'x'.repeat(70_000) }),
+    })
+    assert.equal(response.status, 200)
+    await until(() => server.log.records.some((record) => record.event === 'request_completed'))
+    const below = server.log.records.filter((record) => record.event === 'below_route')
+    assert.equal(below.length, 1)
+    const completed = server.log.records.find(
+      (record) => record.event === 'request_completed' && record.method === 'POST',
+    )
+    assert.equal(typeof below[0]!.request_id, 'string')
+    assert.equal(below[0]!.request_id, completed!.request_id)
+  })
+
   test('a 409 refusal writes only its request_completed', async (t) => {
     const server = await loggedServer((app) => {
       app.get('/api/v1/test/conflict', async () => fail('revision_conflict', 409))
     })
-    t.after(() => server.app.close())
+    testCleanup(t).after(() => server.app.close())
     const before = server.log.records.length
     const response = await server.send({ path: '/api/v1/test/conflict' })
     assert.equal(response.status, 409)
@@ -79,7 +105,7 @@ describe('web-logging', () => {
 
   test('request IDs are random UUIDs and a client x-request-id is ignored', async (t) => {
     const server = await loggedServer(() => undefined)
-    t.after(() => server.app.close())
+    testCleanup(t).after(() => server.app.close())
     const before = server.log.records.length
     await server.send({ path: '/api/v1/bootstrap', headers: { 'x-request-id': 'client-chosen' } })
     await server.send({ path: '/api/v1/bootstrap', headers: { 'x-request-id': 'client-chosen' } })
@@ -96,7 +122,7 @@ describe('web-logging', () => {
     const server = await loggedServer((app) => {
       app.get('/api/v1/test/items/:id', async () => ({ ok: true }))
     })
-    t.after(() => server.app.close())
+    testCleanup(t).after(() => server.app.close())
     const before = server.log.records.length
     await server.send({ path: '/api/v1/health' })
     await server.send({ path: '/api/v1/test/items/secret-path-id?query=hidden' })
@@ -112,11 +138,12 @@ describe('web-logging', () => {
     const server = await loggedServer((app) => {
       app.post('/api/v1/test/echo', async (request) => request.body)
     })
-    t.after(() => server.app.close())
-    const listening = server.log.records.filter((record) => record.event === 'framework_info')
+    testCleanup(t).after(() => server.app.close())
+    // Fastify's own lines are plain messages with no event.
+    const listening = server.log.records.filter((record) => record.event === undefined)
     assert.deepEqual(
-      listening.map((record) => record.message),
-      ['listening'],
+      listening.map((record) => [record.level, record.message]),
+      [['info', 'listening']],
     )
     assert.equal(JSON.stringify(listening).includes('127.0.0.1'), false)
 
@@ -129,8 +156,10 @@ describe('web-logging', () => {
     await once(socket, 'close')
     await until(() => server.log.records.length > before)
     assert.deepEqual(
-      server.log.records.slice(before).map((record) => [record.event, record.level]),
-      [['framework_debug', 'debug']],
+      server.log.records
+        .slice(before)
+        .map((record) => [record.event, record.level, typeof record.message]),
+      [[undefined, 'debug', 'string']],
     )
 
     const afterClientError = server.log.records.length
@@ -155,10 +184,10 @@ describe('web-logging', () => {
         throw new Error('projection database unreachable')
       },
     } as unknown as Pool
-    const server = await loggedServer((app, log, config) => {
-      registerLive(app, pool, config, undefined, log)
+    const server = await loggedServer((app, _log, config) => {
+      registerLive(app, pool, config, undefined)
     })
-    t.after(() => server.app.close())
+    testCleanup(t).after(() => server.app.close())
     const socket = new WebSocket(`ws://127.0.0.1:${server.port}/api/v1/live`, {
       headers: { host: server.host },
       origin: server.origin,
@@ -204,7 +233,7 @@ describe('web-logging', () => {
         throw databaseError()
       })
     })
-    t.after(() => server.app.close())
+    testCleanup(t).after(() => server.app.close())
     const before = server.log.records.length
     const socket = connect(server.port, '127.0.0.1')
     await once(socket, 'connect')
@@ -224,9 +253,9 @@ describe('web-logging', () => {
     )
   })
 
-  test('a failing target-health scope read warns once with its cause and recovers only after a read works', () => {
-    const log = recordingLog()
-    const report = targetHealthReport(log)
+  test('a failing target-health scope read warns once with its cause and recovers only after a read works', (t) => {
+    const log = captureLogs(t)
+    const report = targetHealthReport()
     const cause = Object.assign(new Error('connection refused'), { code: 'ECONNREFUSED' })
     const scopeEvents = () =>
       log.records.filter((record) => String(record.event).startsWith('target_health_scope'))
@@ -270,7 +299,7 @@ describe('web-logging', () => {
         throw databaseError()
       })
     })
-    t.after(() => server.app.close())
+    testCleanup(t).after(() => server.app.close())
     const response = await server.send({ path: `/api/v1/batches/${batch}/attention` })
     assert.equal(response.status, 500)
     assert.equal(response.json().code, 'internal_error')
@@ -287,9 +316,9 @@ describe('web-logging', () => {
       Promise.reject(Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' }))
     const pool = { query: refused, connect: refused } as unknown as Pool
     const server = await loggedServer((app, _log, config) => {
-      registerOperatorReview(app, pool, config as never, discardLog())
+      registerOperatorReview(app, pool, config as never)
     })
-    t.after(() => server.app.close())
+    testCleanup(t).after(() => server.app.close())
     const response = await server.send({ path: `/api/v1/batches/${batch}/operator-review` })
     assert.equal(response.status, 500, response.text)
     const error = await failedError(server, response.json().correlation_id as string)
@@ -300,11 +329,11 @@ describe('web-logging', () => {
 
   test('an unknown API path the static fallback answers is an info record with no route; an asset stays quiet', async (t) => {
     const dist = await mkdtemp(join(tmpdir(), 'web-logging-dist-'))
-    t.after(() => rm(dist, { recursive: true, force: true }))
+    testCleanup(t).after(() => rm(dist, { recursive: true, force: true }))
     await writeFile(join(dist, 'index.html'), '<!doctype html>')
     await writeFile(join(dist, 'app.js'), 'export {}')
     const server = await loggedServer((app) => registerFrontendAssets(app, dist, undefined))
-    t.after(() => server.app.close())
+    testCleanup(t).after(() => server.app.close())
     const asset = await server.send({ path: '/app.js' })
     const missing = await server.send({ path: '/api/v1/no-such-endpoint?secret=never-logged' })
     assert.equal(asset.status, 200)

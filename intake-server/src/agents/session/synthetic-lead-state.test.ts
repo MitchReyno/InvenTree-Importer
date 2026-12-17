@@ -1,4 +1,4 @@
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -12,7 +12,6 @@ import {
   type LeadEvent,
   type LeadState,
 } from '#/agents/session/synthetic-lead-state.ts'
-import { describe } from 'node:test'
 
 describe('synthetic-lead-state', () => {
   const OPENING = { revision: '1', originals: ['v1', 'v2'] }

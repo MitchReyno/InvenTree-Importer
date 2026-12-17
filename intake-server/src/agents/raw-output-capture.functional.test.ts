@@ -1,5 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, type TestContext } from 'node:test'
+import { test, describe } from 'vitest'
+import { testCleanup, type TestHooks } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { closeSync, constants, openSync } from 'node:fs'
@@ -26,7 +27,6 @@ import {
   type SessionTurn,
 } from '#/agents/session/session-adapters.ts'
 import { rawOutputRoute } from '#/agents/session/session-raw-output.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -385,9 +385,9 @@ describe('raw-output-capture', () => {
   const CAPABILITY = 'cap-canary-7c3e1d04-92ab-4f6e'
   const API_KEY = 'sk-ant-api03-adapterCanaryKey0123456789'
 
-  async function harness(t: TestContext) {
+  async function harness(t: TestHooks) {
     const root = await mkdtemp(join(tmpdir(), 'raw-output-'))
-    t.after(() => rm(root, { recursive: true, force: true }))
+    testCleanup(t).after(() => rm(root, { recursive: true, force: true }))
     const executable = join(root, 'provider.cjs')
     const source = await readFile(
       new URL('../../tests/fixtures/session-agent.cjs', import.meta.url),
@@ -408,7 +408,7 @@ describe('raw-output-capture', () => {
     })
     tools.listen(0, '127.0.0.1')
     await once(tools, 'listening')
-    t.after(() => tools.close())
+    testCleanup(t).after(() => tools.close())
     const cwd = join(root, 'session')
     await mkdir(cwd, { mode: 0o700 })
     const codexHome = join(root, 'codex-home')
@@ -684,13 +684,13 @@ describe('raw-output-capture', () => {
    * writer without blocking succeeds only once the reader is inside `open`, which is the barrier;
    * closing it at teardown lets the reader's thread end.
    */
-  async function stalledStore(t: TestContext, root: string) {
+  async function stalledStore(t: TestHooks, root: string) {
     const store = join(root, 'claude-token')
     await mkdir(store)
     const fifo = join(store, 'secret')
     await promisify(execFile)('mkfifo', [fifo])
     let writer: number | undefined
-    t.after(() => {
+    testCleanup(t).after(() => {
       if (writer !== undefined) {
         closeSync(writer)
       }

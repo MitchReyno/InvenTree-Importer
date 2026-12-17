@@ -1,6 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 // The synthetic lead's stale proposals, and which observations an identity cites.
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
 import { sha256Hex } from '@invimport/test-kit'
@@ -25,7 +25,6 @@ import {
   viewing,
   withCwd,
 } from '#test/support/synthetic-lead-world.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

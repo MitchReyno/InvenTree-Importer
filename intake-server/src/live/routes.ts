@@ -12,7 +12,6 @@ import {
 import { strictJson } from '@invimport/contracts/json'
 import { authorizeLive } from '#/api/server.ts'
 import { bootstrap, type DevConfig } from '#/config.ts'
-import type { EventLog } from '#/events/log.ts'
 import { requestRecorder } from '#/events/request-recorder.ts'
 import { projectHeads } from './projection.service.ts'
 import {
@@ -21,6 +20,7 @@ import {
   projectionGate,
 } from './projection-gate.service.ts'
 import { sendLiveFrame } from './frames.ts'
+import { log } from '#/events/log.ts'
 
 const MAX_CONNECTIONS = 8
 const READ_INTERVAL_MS = 1000
@@ -36,7 +36,6 @@ export function registerLive(
   pool: Pool,
   config: DevConfig,
   historyId: string | undefined,
-  log: EventLog,
 ) {
   const configured = bootstrap(config).status === 'configured'
   const gate = projectionGate(pool)
@@ -86,6 +85,8 @@ export function registerLive(
         let alive = true
         let cursors: LiveCursorDto[] = []
         let truncated = false
+        // The agent settings revision this socket's last pass read.
+        let settingsRevision: string | undefined
         let heartbeat: NodeJS.Timeout | undefined
         let interval: NodeJS.Timeout | undefined
         // Aborts the pass in flight, if any, when the socket closes.
@@ -124,13 +125,13 @@ export function registerLive(
               const sent = previous.get(head.stream_id)
               return sent !== undefined && BigInt(head.sequence) < BigInt(sent)
             })
-            if (
+            const replaced =
               initial ||
               state.truncated !== truncated ||
               streamAdded ||
               streamRemoved ||
               headRegressed
-            ) {
+            if (replaced) {
               send({
                 type: 'ready',
                 protocol: LIVE_PROTOCOL,
@@ -160,6 +161,15 @@ export function registerLive(
                 }
               }
             }
+            // A `ready` already makes the browser read everything again.
+            if (!replaced && state.settingsRevision !== settingsRevision) {
+              send({
+                type: 'agent_settings',
+                protocol: LIVE_PROTOCOL,
+                revision: state.settingsRevision,
+              })
+            }
+            settingsRevision = state.settingsRevision
             cursors = state.heads.map(({ stream_id, sequence }) => ({ stream_id, sequence }))
             truncated = state.truncated
             if (initial) {
@@ -180,7 +190,7 @@ export function registerLive(
                 : 'projection_unavailable'
             // A pass the closing socket aborted is not a fault; anything else is absorbed here.
             if (!(error instanceof ProjectionAborted && error.reason === 'closed')) {
-              log.write('live_socket_closed', { reason, error })
+              log.warn({ event: 'live_socket_closed', reason, error })
             }
             socket.close(1012, reason)
           } finally {
@@ -242,7 +252,7 @@ export function registerLive(
 
         socket.on('close', cleanup)
         // A socket error ends only this subscriber. The upgrade's record was already written, and
-        // @fastify/websocket logs the error itself as a framework_error.
+        // @fastify/websocket logs the error itself.
         socket.on('error', () => {
           socket.terminate()
           cleanup()

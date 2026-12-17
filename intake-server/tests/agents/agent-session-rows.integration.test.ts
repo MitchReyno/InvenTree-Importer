@@ -1,5 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import {
@@ -27,7 +27,6 @@ import { readSessionHistory } from '#/agents/tools/history.service.ts'
 import { startFreshEligibility } from '#/processing/start-fresh-eligibility.service.ts'
 import { replaceSession } from '#/processing/sessions/session-replacement.service.ts'
 import { processingService } from '#/processing/processing.service.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -733,15 +732,9 @@ describe('agent-session-rows', () => {
       assert.deepEqual((await eligibility(f, [session.job], native)).get(session.job), {
         allowed: true,
       })
-      const enabled = singleProvider({ expected_revision: '1', selection })
-      await saveAgentSettings(f.api.pool, f.config, {
-        ...enabled,
-        providers: {
-          ...enabled.providers,
-          claude: { ...enabled.providers.claude, enabled: false },
-        },
-        default_provider: null,
-      })
+      // A save refuses a page with every provider off, so the rows are set directly.
+      await f.db.pool.query('UPDATE agent_provider_settings SET enabled=false')
+      await f.db.pool.query('UPDATE agent_settings SET default_provider=NULL')
       assert.deepEqual((await eligibility(f, [session.job], native)).get(session.job), {
         allowed: false,
         reason: 'agent_settings_required',

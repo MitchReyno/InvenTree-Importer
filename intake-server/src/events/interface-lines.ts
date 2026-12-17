@@ -1,5 +1,6 @@
 import type { LogRedactor } from '#/redaction/log-redaction.ts'
 import { processRedactor } from '#/redaction/secrets.ts'
+import { TURN_CLAIMED_MARKER } from '#/agents/shared-vm/turns/turn-claimed.ts'
 import { writeWhole } from './log.ts'
 
 /** The stream an interface line goes to, which its reader expects. */
@@ -13,6 +14,11 @@ const FDS: Record<InterfaceStream, number> = { stdout: 1, stderr: 2 }
  */
 export function writeMarker(stream: InterfaceStream, text: string) {
   writeWhole(FDS[stream], `${text}\n`)
+}
+
+/** The guest's report that the coordinator has claimed its connection, which the relay waits for. */
+export function writeTurnClaimed() {
+  writeMarker('stderr', TURN_CLAIMED_MARKER)
 }
 
 /**

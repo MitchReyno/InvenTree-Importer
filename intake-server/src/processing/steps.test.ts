@@ -1,7 +1,6 @@
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { activeSubjectJobs, countStageWork, countSteps, liveLotIds } from '#/processing/steps.ts'
-import { describe } from 'node:test'
 
 describe('steps', () => {
   const lot = '00000000-0000-4000-8000-000000000101'

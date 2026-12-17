@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { Writable } from 'node:stream'
 import { fileURLToPath } from 'node:url'
-import { after, before, describe, test } from 'node:test'
+import { afterAll, beforeAll, describe, test } from 'vitest'
 import { setTimeout as delay } from 'node:timers/promises'
 import { decodeIsolated } from '#/media/decoder-runner.ts'
 import { withDecoderAdmission } from '#/media/decoder-admission.ts'
@@ -281,14 +281,14 @@ describe('host-decoder', () => {
     const served: string[] = []
     let installed: Awaited<ReturnType<typeof installHostDecoder>>
 
-    before(async () => {
+    beforeAll(async () => {
       installed = await installHostDecoder(async (image, packet, signal) => {
         served.push(image)
         return hostLaunch(image, packet, signal)
       })
     })
 
-    after(async () => {
+    afterAll(async () => {
       assert.ok(await within(installed.restore(), CHILD_WATCHDOG_MS), 'the dispatcher shut down')
     })
 
@@ -836,11 +836,11 @@ describe('host-decoder', () => {
   describe('a failing host launch at the dispatcher socket', () => {
     let installed: Awaited<ReturnType<typeof installHostDecoder>>
 
-    before(async () => {
+    beforeAll(async () => {
       installed = await installHostDecoder(hostLauncher({ program: ['-e', 'process.exit(1)'] }))
     })
 
-    after(async () => {
+    afterAll(async () => {
       assert.ok(await within(installed.restore(), CHILD_WATCHDOG_MS), 'the dispatcher shut down')
     })
 

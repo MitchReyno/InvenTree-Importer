@@ -1,8 +1,9 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import type { Pool } from 'pg'
-import { recordingLog, type LogRecord } from '#/events/log.ts'
+import { log as serverLog, type LogRecord } from '#/events/log.ts'
+import { captureLogs } from '#test/support/logs.ts'
 import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.service.ts'
 import type { ProcessingConfig } from './attempts/attempts.service.ts'
 import { triggerExamine } from '#/processing/examine-trigger.service.ts'
@@ -11,7 +12,6 @@ import {
   identityWorkRuns,
 } from '#/processing/match/identity-work.service.ts'
 import { ProcessingError } from '#/processing/model.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -77,9 +77,9 @@ describe('sweep-failures', () => {
 
   const PAIR = { batch_id: BATCH, stage: 'research' }
 
-  test('a failing lot claim writes one retrying record with its cause, and a taken pair is not recovery', async () => {
-    const log = recordingLog({ role: 'session-worker' })
-    const runs = lotClaimRuns(log)
+  test('a failing lot claim writes one retrying record with its cause, and a taken pair is not recovery', async (t) => {
+    const log = captureLogs(t, { role: 'session-worker' })
+    const runs = lotClaimRuns()
     let failing = true
     const pool = scriptedPool(() => ({ pairs: () => [PAIR], connects: !failing }))
 
@@ -111,9 +111,9 @@ describe('sweep-failures', () => {
     })
   })
 
-  test('a failed pair that leaves the scan is not recovered by another pair’s claim', async () => {
-    const log = recordingLog()
-    const runs = lotClaimRuns(log)
+  test('a failed pair that leaves the scan is not recovered by another pair’s claim', async (t) => {
+    const log = captureLogs(t)
+    const runs = lotClaimRuns()
     let paused = false
     const other = { batch_id: '55555555-5555-4555-8555-555555555555', stage: 'images' }
     const pool = scriptedPool(() => ({
@@ -129,9 +129,9 @@ describe('sweep-failures', () => {
     assert.deepEqual(events(log.records), ['lot_claim_retrying'])
   })
 
-  test('a second pair failing while the first still fails is recorded too', async () => {
-    const log = recordingLog()
-    const runs = lotClaimRuns(log)
+  test('a second pair failing while the first still fails is recorded too', async (t) => {
+    const log = captureLogs(t)
+    const runs = lotClaimRuns()
     const other = { batch_id: '55555555-5555-4555-8555-555555555555', stage: 'images' }
     let pairs = [PAIR]
     const pool = scriptedPool(() => ({ pairs: () => pairs }))
@@ -146,9 +146,9 @@ describe('sweep-failures', () => {
     assert.deepEqual(contexts, [PAIR, other])
   })
 
-  test('a failed read of the waiting pairs keeps its cause, and its next read recovers', async () => {
-    const log = recordingLog()
-    const runs = lotClaimRuns(log)
+  test('a failed read of the waiting pairs keeps its cause, and its next read recovers', async (t) => {
+    const log = captureLogs(t)
+    const runs = lotClaimRuns()
     let failing = true
     const pool = scriptedPool(() => ({
       pairs: () => {
@@ -170,9 +170,9 @@ describe('sweep-failures', () => {
     assert.equal(error.cause.code, '57P01')
   })
 
-  test('a failed group that cannot be settled is retried with its cause, and not recovered when it leaves', async () => {
-    const log = recordingLog()
-    const runs = lotClaimRuns(log)
+  test('a failed group that cannot be settled is retried with its cause, and not recovered when it leaves', async (t) => {
+    const log = captureLogs(t)
+    const runs = lotClaimRuns()
     let phase: 'failing' | 'archived' = 'failing'
     const pool = scriptedPool(() => ({
       failedGroups: () =>
@@ -209,20 +209,20 @@ describe('sweep-failures', () => {
     } as unknown as Pool
   }
 
-  test('an Examine trigger failure is recorded once with its cause until the batch is swept', async () => {
-    const log = recordingLog()
+  test('an Examine trigger failure is recorded once with its cause until the batch is swept', async (t) => {
+    const log = captureLogs(t)
     const retrying = new Set<string>()
     let error: unknown = connectionLost()
     const pool = examinePool(() => error)
 
     for (let pass = 0; pass < 2; pass += 1) {
-      const swept = await triggerExamine(pool, CONFIG, { log, quietMs: 0, retrying })
+      const swept = await triggerExamine(pool, CONFIG, { quietMs: 0, retrying })
       assert.deepEqual(swept.failed, [BATCH])
     }
     // A concurrent sweep's lead job is the batch being swept.
     error = Object.assign(new Error('duplicate key value'), { code: '23505' })
-    await triggerExamine(pool, CONFIG, { log, quietMs: 0, retrying })
-    await triggerExamine(pool, CONFIG, { log, quietMs: 0, retrying })
+    await triggerExamine(pool, CONFIG, { quietMs: 0, retrying })
+    await triggerExamine(pool, CONFIG, { quietMs: 0, retrying })
 
     assert.deepEqual(events(log.records), ['examine_trigger_retrying', 'examine_trigger_recovered'])
     assert.equal(log.records[0].batch_id, BATCH)
@@ -232,12 +232,12 @@ describe('sweep-failures', () => {
     assert.equal(log.records[1].batch_id, BATCH)
   })
 
-  test('a batch too large for one lead input is skipped with its error', async () => {
-    const log = recordingLog()
+  test('a batch too large for one lead input is skipped with its error', async (t) => {
+    const log = captureLogs(t)
     const skipped = new Map<string, string>()
     const pool = examinePool(() => new ProcessingError('processing_input_capacity'))
 
-    await triggerExamine(pool, CONFIG, { log, quietMs: 0, skipped })
+    await triggerExamine(pool, CONFIG, { quietMs: 0, skipped })
 
     assert.deepEqual(events(log.records), ['examine_trigger_skipped'])
     assert.deepEqual(skipped, new Map([[BATCH, '1']]))
@@ -246,20 +246,20 @@ describe('sweep-failures', () => {
     assert.equal(recorded.code, 'processing_input_capacity')
   })
 
-  test('every identity work failure of a pass is kept, not only the first', async () => {
+  test('every identity work failure of a pass is kept, not only the first', async (t) => {
     const pool = {
       query: async () => ({ rows: [{ proposal_id: 'proposal-a' }, { proposal_id: 'proposal-b' }] }),
       connect: async () => {
         throw connectionLost()
       },
     } as unknown as Pool
-    const log = recordingLog()
+    const log = captureLogs(t)
 
     const error = await applyPendingIdentityWork(pool, CONFIG).then(
       () => assert.fail('the pass failed'),
       (failure: unknown) => failure,
     )
-    log.write('identity_work_retrying', { error })
+    serverLog.warn({ event: 'identity_work_retrying', error })
 
     const recorded = log.records[0].error as {
       type: string
@@ -276,7 +276,7 @@ describe('sweep-failures', () => {
     )
   })
 
-  test('each identity proposal warns once and recovers on its own, so a later one’s failure is kept', async () => {
+  test('each identity proposal warns once and recovers on its own, so a later one’s failure is kept', async (t) => {
     let pending: string[] = []
     const failing = new Set<string>()
     const pool = {
@@ -295,8 +295,8 @@ describe('sweep-failures', () => {
         release: () => undefined,
       }),
     } as unknown as Pool
-    const log = recordingLog()
-    const runs = identityWorkRuns(log)
+    const log = captureLogs(t)
+    const runs = identityWorkRuns()
     const pass = () => applyPendingIdentityWork(pool, CONFIG, undefined, runs)
 
     pending = ['proposal-a']
@@ -327,7 +327,7 @@ describe('sweep-failures', () => {
     )
   })
 
-  test('a failed read of pending identity work recovers on its next read, naming no proposal', async () => {
+  test('a failed read of pending identity work recovers on its next read, naming no proposal', async (t) => {
     let reads = 0
     const pool = {
       query: async () => {
@@ -338,8 +338,8 @@ describe('sweep-failures', () => {
         return { rows: [] }
       },
     } as unknown as Pool
-    const log = recordingLog()
-    const runs = identityWorkRuns(log)
+    const log = captureLogs(t)
+    const runs = identityWorkRuns()
     assert.deepEqual(await applyPendingIdentityWork(pool, CONFIG, undefined, runs), [])
     await applyPendingIdentityWork(pool, CONFIG, undefined, runs)
     assert.deepEqual(events(log.records), ['identity_work_retrying', 'identity_work_recovered'])

@@ -1,5 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -16,8 +16,6 @@ import {
   runSessionTurn,
   syntheticSessionDriver,
 } from '#/agents/session/session-runner.service.ts'
-import { discardLog } from '#/events/log.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -37,7 +35,6 @@ describe('examine-lead', () => {
     const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
     const stateRoot = await mkdtemp(join(tmpdir(), 'examine-lead-'))
     const server = await startSessionToolServer({
-      log: discardLog(),
       pool: fixture.runner.pool,
       writerPool: fixture.writer.pool,
       config: fixture.config,
@@ -63,7 +60,6 @@ describe('examine-lead', () => {
       )
       const reel = await photoWithNote(fixture, batchId, 'Reel', 'LED 0603 red ×500')
       await triggerExamine(fixture.writer.pool, fixture.config, {
-        log: discardLog(),
         quietMs: 0,
       })
       const lead = await fixture.db.pool.query<{ id: string; current_attempt_id: string }>(
@@ -108,7 +104,6 @@ describe('examine-lead', () => {
       // A later photo of the same reel: only it is examined, and it joins the LED lot.
       const back = await photoWithNote(fixture, batchId, 'Reel back', 'LED 0603 red')
       const notified = await triggerExamine(fixture.writer.pool, fixture.config, {
-        log: discardLog(),
         quietMs: 0,
       })
       assert.deepEqual(notified.notified, [back.version])

@@ -1,5 +1,4 @@
 import {
-  AGENT_SETTINGS_STAGES,
   type AgentInstructionStage,
   type AgentProviderId,
   type AgentSettingsDto,
@@ -12,10 +11,7 @@ export type SettingsFields = Omit<AgentSettingsDto, 'revision'>
 /** A stage whose sessions take a group of lots. */
 type LotGroupStage = keyof AgentSettingsDto['lots_per_session']
 
-/**
- * One setting a subsection can own. A save sends the newest confirmed settings with only its
- * owned fields replaced, so it never carries another field's draft.
- */
+/** One setting of the page, as its changes and conflicts are told apart. */
 export type FieldKey =
   | `providers.${AgentProviderId}.enabled`
   | `providers.${AgentProviderId}.authentication`
@@ -31,8 +27,6 @@ export type FieldKey =
   | 'auto_tags_default'
   | 'web.public_pages'
   | 'web.prefer_datasheets'
-
-const PROVIDERS = ['claude', 'codex'] as const satisfies readonly AgentProviderId[]
 
 type ProviderField = 'enabled' | 'authentication' | 'default_model' | 'default_effort'
 
@@ -86,8 +80,23 @@ export function fieldValue(settings: SettingsFields, key: FieldKey): unknown {
   return settings[key as keyof SettingsFields]
 }
 
+/** A value as text, with object keys in one order: the server's stored order isn't the page's. */
+function canonical(value: unknown): string {
+  if (value === null || typeof value !== 'object') {
+    return JSON.stringify(value) ?? 'undefined'
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map(canonical).join(',')}]`
+  }
+  const entries = Object.entries(value)
+    .filter(([, held]) => held !== undefined)
+    .sort(([a], [b]) => (a < b ? -1 : 1))
+
+  return `{${entries.map(([name, held]) => `${JSON.stringify(name)}:${canonical(held)}`).join(',')}}`
+}
+
 export function sameField(a: SettingsFields, b: SettingsFields, key: FieldKey) {
-  return JSON.stringify(fieldValue(a, key)) === JSON.stringify(fieldValue(b, key))
+  return canonical(fieldValue(a, key)) === canonical(fieldValue(b, key))
 }
 
 /** `target` with the given fields copied from `source`; every other field stays as it is. */
@@ -143,30 +152,4 @@ export function withFields(
     }
   }
   return next
-}
-
-/**
- * Settings a save can send whatever was queued before it: a step naming a provider that is off
- * goes back to Default, and the default provider is one that is on, or none when none is.
- * Returns the steps it reset.
- */
-export function withUsableProviders(settings: SettingsFields) {
-  const on = PROVIDERS.filter((provider) => settings.providers[provider].enabled)
-  const reset = AGENT_SETTINGS_STAGES.filter((stage) => {
-    const choice = settings.stage_selections[stage]
-    return choice !== undefined && !on.includes(choice.provider)
-  })
-  const stageSelections = { ...settings.stage_selections }
-  for (const stage of reset) {
-    delete stageSelections[stage]
-  }
-  const defaultOn = settings.default_provider !== null && on.includes(settings.default_provider)
-  return {
-    settings: {
-      ...settings,
-      stage_selections: stageSelections,
-      default_provider: defaultOn ? settings.default_provider : (on[0] ?? null),
-    },
-    reset,
-  }
 }

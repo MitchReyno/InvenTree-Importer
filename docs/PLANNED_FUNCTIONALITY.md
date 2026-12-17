@@ -109,15 +109,23 @@ Build the backend for the design-refresh controls that BI-014 shipped disabled, 
 Give each processing agent its own job, the context earlier stages found, and an output something actually uses.
 
 - Examine, Research and Images each get a sealed brief that weighs the operator's corrections, answers and notes first.
+
 - Each stage publishes a typed output that the server keeps within the stage's scope, and Images proposes crop recipes the app renders.
+
 - The Inventory agent is replaced by an app-side Match step. Match searches InvenTree after Examine, after Research identifies an item, and before approval, and asks the operator before spending research or photo work on a Part that may already exist.
+
 - The repository's skills become per-stage instruction packs and intake MCP tools.
+
 - Research and Images sessions each handle several lots, up to separate configurable caps per stage.
 
 - Change: `agent-stage-inputs-outputs`
+
 - Status: Done. The plan (#245), sealed briefs (#275), decoder ports (#274), brief view (#292), stage packs (#294), typed outputs (#299), Images review (#304), Match (#305), identity handling (#306), Records and approval effects (#316), the multi-lot session core and its settings (#320), the effects cutover (#328), the lot group views (#338), the VM stage profile (PR-G2a, #510) and Match within Examine and Research in the activity popover (PR-G2b, #600) have merged. Effects activation (#669) and the drain fence (#755) have merged. Fresh-batch routing (#793) has merged. Activation merged in #799. Mitch accepted the Claude and Codex live evidence on 2026-12-13. All-candidate Match pagination remains open.
+
 - Size: XL — a new input version and typed outputs, an app Match step with its own questions, identity amendments, media decoder ports that extend BI-019's shared view renderer, records and approval effects, multi-lot sessions with their caps, and a new profile with a drain, fresh-batch switch-on and live requalification.
+
 - Prerequisites: [BI-019](#bi-019--agent-interaction-improvements) (`improve-agent-interaction`) PR-B (#251), PR-D1 (#257), PR-E (#263), PR-F (#258), PR-G (#266, for multi-lot session rows) and PR-K (#272, the shared view recipe and decoder operation, before PR-E1), all satisfied. BI-017's web policy and instructions are shipped (satisfied). [BI-023](#bi-023--exact-agent-models-effort-and-step-instructions) PR-F (step instructions in multi-lot groups, #331), which PR-G2a (#510) waited for, is satisfied. The live requalification needs Mitch's go-ahead.
+
 - OpenSpec: [agent-stage-inputs-outputs](../openspec/changes/archive/2026-12-13-agent-stage-inputs-outputs/)
 
 #### BI-023 — Exact agent models, effort and step instructions
@@ -646,7 +654,7 @@ Sweep the backend, frontend, contracts, scripts and skills for unused legacy cod
 - Change: `remove-unused-legacy-code`
 - Status: Proposed
 - Size: Unknown
-- Prerequisites: Unknown — not assessed. Running it after BI-008's styling uplift (PR-K), which retires the legacy UI primitives itself, would avoid overlapping that work. From BI-055: `withLegacyClock` and `legacyClockOption` in `intake-server/tests/support/clocks.ts`, and their uses in the files the VM smoke tests mount, go once no smoke-tested app image predates #919.
+- Prerequisites: Unknown — not assessed. Running it after BI-008's styling uplift (PR-K), which retires the legacy UI primitives itself, would avoid overlapping that work.
 - OpenSpec: [remove-unused-legacy-code](../openspec/changes/remove-unused-legacy-code/)
 
 #### BI-063 — Large source folders grouped into subfolders
@@ -661,13 +669,13 @@ Several source folders hold 50 to 125 files directly, which makes one feature's 
 
 #### BI-064 — Node packages' tests on Vitest
 
-The intake server, contracts, media decoder and test kit run their tests on Node's built-in runner, while the frontend uses Vitest, so mocking, fake timers, the placement guard and the CI reports exist twice. This change moves those four packages to Vitest with assertions unchanged. A trial on 2026-12-15 converted 153 files, all passing, and ran the intake unit files in 31–39 s against 48–65 s. The nine tests that run inside app images stay on the built-in runner.
+The intake server, contracts, media decoder and test kit ran their tests on Node's built-in runner, while the frontend used Vitest, so mocking, fake timers, the placement guard and the CI reports existed twice. This change moves those four packages to Vitest with assertions unchanged. A trial on 2026-12-15 converted 153 files, all passing, and ran the intake unit files in 31–39 s against 48–65 s. The nine tests that run inside app images stay on the built-in runner.
 
 - Change: `node-tests-on-vitest`
-- Status: Planned
+- Status: Done — the plan merged in #909. PR-A (#921) added the shared runner, guard, launcher and codemod and moved the test kit and the media decoder; PR-B (#936) moved contracts; PR-C (#944), PR-D (#950) and PR-E (#955) moved the intake server's unit and policy, integration and functional tests, each with its case list equal to the base's (compared locally for PR-C and from CI reports for PR-D and PR-E); PR-F (#959) removed the codemod and the leftover built-in-runner tooling. The nine tests that run inside app images and one test-kit file stay on the built-in runner.
 - Size: L — about 450 test files by codemod, 11 by hand, and the CI shard, report, budget and coverage tooling.
 - Prerequisites: None for the shared pieces and small packages. The intake-server work follows the archive of [BI-052](../openspec/changes/archive/2026-12-15-intake-services-and-repositories/), the intake moves of [BI-063](../openspec/changes/archive/2026-12-15-group-source-folders/) and the test changes of [BI-055](../openspec/changes/archive/2026-12-15-inject-the-clock/).
-- OpenSpec: [node-tests-on-vitest](../openspec/changes/node-tests-on-vitest/)
+- OpenSpec: [node-tests-on-vitest](../openspec/changes/archive/2026-12-16-node-tests-on-vitest/)
 
 ### Unassessed
 
@@ -707,7 +715,7 @@ Fifty-five intake-server deadlines are measured on the wall clock, so a clock st
 
 - Change: `monotonic-deadlines-and-clock-timers`
 - Status: In progress — plan merged (#942); PR-A in progress on `refactor/monotonic-deadlines-and-clock-timers-rule`.
-- Size: L — 60 `legacyTimers` files on `main` (re-scanned after BI-063) plus 9 audited socket/server `.setTimeout` calls across 4 files and ~55 wall-clock deadline reads across `intake-server/src`, in seven delivery PRs (PR-A to PR-G) and an archive PR (PR-Z).
+- Size: L — 60 `legacyTimers` files on `main` (re-scanned after BI-063) plus 9 audited socket/server `.setTimeout` calls across 4 files and \~55 wall-clock deadline reads across `intake-server/src`, in seven delivery PRs (PR-A to PR-G) and an archive PR (PR-Z).
 - Prerequisites: [BI-055](../openspec/changes/archive/2026-12-15-inject-the-clock/), satisfied (archived in #935).
 - OpenSpec: [monotonic-deadlines-and-clock-timers](../openspec/changes/monotonic-deadlines-and-clock-timers/)
 
@@ -716,7 +724,7 @@ Fifty-five intake-server deadlines are measured on the wall clock, so a clock st
 Writing a log line in the intake server means being handed a logger, which is a parameter in 68 source files, and declaring the event in a 115-entry catalogue first. About 15 functions default that parameter to a discard logger, so a forgotten argument loses the record silently. Any file instead imports one Pino logger and calls `log.warn({ …fields }, 'message')`, and each record written during a request carries its ID without anything being passed down. Redaction of auth tokens and keys by value, and bounded error records, stay. The custom logger, the catalogue and the Fastify adapter are removed.
 
 - Change: `log-through-pino`
-- Status: Planned — plan in review, with three decisions awaiting Mitch (timestamps, raw-output events in the web process, records with no event code).
+- Status: Done — plan merged in #923; PR-A to PR-E merged in #947, #951, #953, #954 and #958. The specs are synced and the change is archived. Open known issues from it: #945, #946, #948, #949 and #961 (Low).
 - Size: L — one logger module, then a codemod over about 68 source files and the tests that build or pass a logger, in five PRs after the plan.
-- Prerequisites: The archive of [BI-055](../openspec/changes/archive/2026-12-15-inject-the-clock/) and the intake moves of [BI-063](../openspec/changes/archive/2026-12-15-group-source-folders/). Coordinates test wiring with [BI-064](../openspec/changes/node-tests-on-vitest/).
-- OpenSpec: [log-through-pino](../openspec/changes/log-through-pino/)
+- Prerequisites: The archive of [BI-055](../openspec/changes/archive/2026-12-15-inject-the-clock/) and the intake moves of [BI-063](../openspec/changes/archive/2026-12-15-group-source-folders/). Coordinates test wiring with [BI-064](../openspec/changes/archive/2026-12-16-node-tests-on-vitest/).
+- OpenSpec: [log-through-pino](../openspec/changes/archive/2026-12-16-log-through-pino/)

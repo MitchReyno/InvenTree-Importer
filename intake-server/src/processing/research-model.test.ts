@@ -1,12 +1,11 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { validate } from '@invimport/contracts'
 import { mediaInputManifest, researchInputManifest, sealed } from '#/processing/model.ts'
 import { processingInputIsCurrent } from '#/processing/authority.service.ts'
 import { processingProfiles } from '#/processing/policy.ts'
 import { manualInputFixture, emptyProcessingMedia } from '#test/support/processing-input.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

@@ -1,4 +1,5 @@
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
+import { testCleanup } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
 import { mkdtemp, open, readdir, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -10,7 +11,6 @@ import {
   protectedHosts,
 } from '#/agents/shared-vm/protected-hosts.ts'
 import { MAX_TURN_POLICY_BYTES, turnPolicy, writeTurnPolicy } from './turns/turn-policy.ts'
-import { describe } from 'node:test'
 
 describe('shared-vm-protected-hosts', () => {
   test('protected hosts come from every configured origin in a standard form, without non-public literals', () => {
@@ -176,12 +176,12 @@ describe('shared-vm-protected-hosts', () => {
 
   test('the policy file is replaced atomically and leaves no temporary file', async (t) => {
     const directory = await mkdtemp(join(tmpdir(), 'turn-policy-'))
-    t.after(() => rm(directory, { recursive: true, force: true }))
+    testCleanup(t).after(() => rm(directory, { recursive: true, force: true }))
     const path = join(directory, 'policy.json')
     await writeTurnPolicy(path, turnPolicy(manifest(), ['inventory.example.com']))
     // A reader that opened the old policy keeps reading it whole; an in-place rewrite would not.
     const earlier = await open(path)
-    t.after(() => earlier.close())
+    testCleanup(t).after(() => earlier.close())
     await writeTurnPolicy(path, turnPolicy(manifest(), ['203.0.113.10']))
     assert.deepEqual(JSON.parse(await earlier.readFile('utf8')), {
       version: 2,

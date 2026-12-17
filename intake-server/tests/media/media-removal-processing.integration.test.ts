@@ -1,5 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { mkdtemp, realpath, rm } from 'node:fs/promises'
@@ -29,7 +29,7 @@ import {
   type ProcessingReceiptDto,
 } from '@invimport/contracts'
 import { canonical, strictJson } from '@invimport/contracts/json'
-import { sha256Hex } from '@invimport/test-kit'
+import { sha256Hex, testCleanup } from '@invimport/test-kit'
 import { nativeProfileId } from '#/agents/policy.ts'
 import { singleProvider } from '#test/support/agent-settings.ts'
 import { saveAgentSettings } from '#/agents/settings.service.ts'
@@ -37,8 +37,6 @@ import { stageNativePrompt, verifyInspectedSources } from '#/agents/prompt.servi
 import { startProcessing } from '#/processing/jobs/jobs.service.ts'
 import { claimProcessingCommand } from '#/processing/runner.service.ts'
 import type { BlobStore as Store } from '#/media/blobs/blob-store.service.ts'
-import { discardLog } from '#/events/log.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -184,7 +182,7 @@ describe('media-removal-processing', () => {
   test('each of the three joins stales a proposal, and publication refuses removed sources even after delivery', async (t) => {
     const fixture = await processingFixture()
     const root = await realpath(await mkdtemp(join(tmpdir(), 'removal-sources-')))
-    t.after(async () => {
+    testCleanup(t).after(async () => {
       await fixture.dispose()
       await rm(root, { recursive: true, force: true })
     })
@@ -390,20 +388,18 @@ describe('media-removal-processing', () => {
 
   test('the Examine trigger skips a removed photo, and a restored one wakes it', async (t) => {
     const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     await grantMedia(fixture.db.pool, fixture.api.name, 'api')
     const capture = await fixture.seedCapture()
     const photo = await seedPhoto(fixture, capture.batch.id, { width: 32, height: 24 }, 'Reel', 60)
     const media = mediaEditor(fixture.api.pool, fixture.config, capture.batch.id)
     await media.applied({ kind: 'remove', evidence_ids: [photo.evidence] })
     const swept = await triggerExamine(fixture.writer.pool, fixture.config, {
-      log: discardLog(),
       quietMs: 0,
     })
     assert.deepEqual(swept.created, [], 'removed evidence never wakes the lead')
     await media.applied({ kind: 'restore', evidence_ids: [photo.evidence] })
     const woken = await triggerExamine(fixture.writer.pool, fixture.config, {
-      log: discardLog(),
       quietMs: 0,
     })
     assert.equal(woken.created.length, 1)
@@ -411,7 +407,7 @@ describe('media-removal-processing', () => {
 
   test('a full batch with removed items still validates, and removed items keep counting', async (t) => {
     const fixture = await processingFixture()
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     await grantMedia(fixture.db.pool, fixture.api.name, 'api')
     const capture = await fixture.seedCapture()
     const evidence: string[] = []
@@ -440,7 +436,7 @@ describe('media-removal-processing', () => {
   test('a proposal citing a removed photo only in its catalogue goes stale, and Inventory waits', async (t) => {
     const fixture = await processingFixture()
     const root = await realpath(await mkdtemp(join(tmpdir(), 'removal-catalogue-')))
-    t.after(async () => {
+    testCleanup(t).after(async () => {
       await fixture.dispose()
       await rm(root, { recursive: true, force: true })
     })
@@ -552,7 +548,7 @@ describe('media-removal-processing', () => {
 
   test('a native attempt sealed before a removal stages none of the removed item and goes stale', async (t) => {
     const fixture = await processingFixture({ profileId: nativeProfileId })
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     await grantMedia(fixture.db.pool, fixture.api.name, 'api')
     const capture = await fixture.seedCapture()
     const batchId = capture.batch.id

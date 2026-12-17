@@ -1,5 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { mkdtemp, realpath, rm } from 'node:fs/promises'
@@ -16,7 +16,6 @@ import { transaction } from '#/db/database.ts'
 import { issueSessionCapability } from '#/agents/tools/capability.service.ts'
 import { sessionTools, type SessionToolContext } from '#/agents/tools/handlers.service.ts'
 import { appendSessionOutbox } from '#/agents/tools/outbox.service.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

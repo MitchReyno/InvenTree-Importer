@@ -1,10 +1,11 @@
+import { captureLogs, type CapturedLogs } from '#test/support/logs.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 // Characterizes what each VM hop writes and reads at a turn's end: the tool worker's frame and
 // the supervisor's reading of it, the guest's final frame and the coordinator's reading of it,
 // and the probe answer. Expected values are written out; none is computed by the code under test.
 // Each fixture row names its source: `produced` cites the code that sends it today, and
 // `injected` marks input no current sender produces (a newer or forged peer, or a mutated error).
-import { test, type TestContext } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { randomUUID } from 'node:crypto'
@@ -13,7 +14,7 @@ import { createConnection, createServer as createNetServer, type Socket } from '
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { SessionInputDto } from '@invimport/contracts'
-import { deferred } from '@invimport/test-kit'
+import { deferred, testCleanup, type TestHooks } from '@invimport/test-kit'
 import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
 import { serveGuestTurn } from './turns/guest-turn.ts'
 import { isolatedToolTurnAt } from '#/agents/shared-vm/tool-client.ts'
@@ -21,7 +22,6 @@ import { NativeSessionError, providerError } from '#/agents/failures/failure-mod
 import { SessionResumeUnavailable } from '#/agents/session/session-adapters.ts'
 import type { SessionDriverContext } from '#/agents/session/session-runner.service.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
-import { discardLog, recordingLog, type EventLog, type RecordingLog } from '#/events/log.ts'
 import {
   closes,
   frameBytes,
@@ -39,7 +39,6 @@ import {
   coordinatorContext,
   coordinatorTurn,
 } from '#test/support/vm-hops.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -460,13 +459,12 @@ describe('shared-vm-turn-end', () => {
 
   /** The supervisor's reading of one worker frame, through its real relay. */
   async function supervisorReads(
-    t: TestContext,
+    t: TestHooks,
     frame: Record<string, unknown>,
     provider: Provider = 'claude',
-    log: EventLog = discardLog(),
   ) {
     const root = await mkdtemp(join(tmpdir(), 'turn-end-worker-'))
-    t.after(() => rm(root, { recursive: true, force: true }))
+    testCleanup(t).after(() => rm(root, { recursive: true, force: true }))
     const socketPath = join(root, 'worker.sock')
     let closed: Promise<void> | undefined
     const worker = createNetServer((socket: Socket) => {
@@ -479,18 +477,18 @@ describe('shared-vm-turn-end', () => {
     })
     worker.listen(socketPath)
     await once(worker, 'listening')
-    t.after(() => worker.close())
+    testCleanup(t).after(() => worker.close())
     const context = {
       manifest: { agent: { provider } } as unknown as SessionInputDto,
       cwd: root,
       signal: AbortSignal.timeout(5000),
       identity: { attemptId: 'a', turn: '1', lineage: 'l' },
     } satisfies SessionDriverContext
-    const settled = await isolatedToolTurnAt(
-      socketPath,
-      { route: provider, version_id: '1'.repeat(32), run_id: randomUUID() },
-      log,
-    )(context, { text: 'Opening', instructions: 'Rules', tools: [] }, async () => ({})).then(
+    const settled = await isolatedToolTurnAt(socketPath, {
+      route: provider,
+      version_id: '1'.repeat(32),
+      run_id: randomUUID(),
+    })(context, { text: 'Opening', instructions: 'Rules', tools: [] }, async () => ({})).then(
       () => undefined,
       (error: unknown) => error,
     )
@@ -641,7 +639,7 @@ describe('shared-vm-turn-end', () => {
     const serving = serveGuestTurn(turn.socket, {
       ...guestOptions(root, 'codex'),
       isolated: true,
-      runNative: isolatedToolTurnAt(worker.socketPath, worker.credential, discardLog()),
+      runNative: isolatedToolTurnAt(worker.socketPath, worker.credential),
     })
     assert.equal((await turn.coordinator.frame()).ready, protocol)
     // A tool turn's command, as the coordinator sends it (coordinator.ts, `command`).
@@ -685,7 +683,7 @@ describe('shared-vm-turn-end', () => {
    * coordinator then reads: the final frame, and the answer a later probe of the same command gets.
    */
   async function guestEnds(
-    t: TestContext,
+    t: TestHooks,
     root: string,
     profile: 'shared-vm-agent/1' | 'synthetic-session/1',
     error: unknown,
@@ -953,7 +951,7 @@ describe('shared-vm-turn-end', () => {
   })
 
   /** The `turn_end_field_dropped` records `log` gains while `run` settles, without the envelope. */
-  async function dropEvents(log: RecordingLog, run: () => Promise<unknown>) {
+  async function dropEvents(log: CapturedLogs, run: () => Promise<unknown>) {
     const before = log.records.length
     await run()
     return log.records
@@ -970,16 +968,12 @@ describe('shared-vm-turn-end', () => {
   })
 
   test('each receiving hop logs a field it drops, and nothing for an ordinary frame', async (t) => {
+    // The newest capture receives the records: this one until the bridge fixture starts its own.
+    const workerLog = captureLogs(t)
     // Injected: a cause on a refusal, which no worker sends.
-    const workerLog = recordingLog()
     assert.deepEqual(
       await dropEvents(workerLog, () =>
-        supervisorReads(
-          t,
-          { outcome: 'agent_tool_refused', cause: 'agent_timeout' },
-          'claude',
-          workerLog,
-        ),
+        supervisorReads(t, { outcome: 'agent_tool_refused', cause: 'agent_timeout' }, 'claude'),
       ),
       [dropped('worker', 'cause', 'not_accepted')],
     )
@@ -990,7 +984,7 @@ describe('shared-vm-turn-end', () => {
       { outcome: 'agent_turn_failed', provider_error: listed },
     ]) {
       assert.deepEqual(
-        await dropEvents(workerLog, () => supervisorReads(t, frame, 'claude', workerLog)),
+        await dropEvents(workerLog, () => supervisorReads(t, frame, 'claude')),
         [],
         JSON.stringify(frame),
       )

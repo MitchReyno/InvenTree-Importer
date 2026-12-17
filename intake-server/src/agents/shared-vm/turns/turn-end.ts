@@ -9,8 +9,8 @@ import {
   type ProviderErrorDto,
 } from '#/agents/failures/failure-model.ts'
 import { SessionResumeUnavailable } from '#/agents/session/session-adapters.ts'
-import type { EventLog } from '#/events/log.ts'
 import { refusalOutcome, TURN_OUTCOMES, type TurnOutcome } from '#/agents/shared-vm/journal.ts'
+import { log } from '#/events/log.ts'
 
 /** One turn's end, as a fact independent of any envelope. */
 export interface TurnEnd {
@@ -42,8 +42,8 @@ export interface FieldDrop {
 type DropReport = (drop: FieldDrop) => void
 
 /** Logs each dropped field to `log` as a fixed event. The field's value is never logged. */
-export function dropReporter(log: EventLog): DropReport {
-  return (drop) => log.write('turn_end_field_dropped', drop)
+export function dropReporter(): DropReport {
+  return (drop) => log.warn({ event: 'turn_end_field_dropped', ...drop })
 }
 
 /**

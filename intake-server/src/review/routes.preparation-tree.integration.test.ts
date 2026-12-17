@@ -1,5 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import type {
@@ -9,7 +9,6 @@ import type {
   PreparationTreeDto,
 } from '@invimport/contracts'
 import { manualFixture } from '#test/support/manual.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

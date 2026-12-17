@@ -1,5 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
@@ -25,8 +25,6 @@ import { deliverInstructions } from '#/agents/instructions.service.ts'
 import { retainSessionFailure } from '#/agents/failures/failures.service.ts'
 import { NativeSessionError, sessionFailure } from '#/agents/failures/failure-model.ts'
 import { readSessionHistory } from '#/agents/tools/history.service.ts'
-import { discardLog } from '#/events/log.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -837,7 +835,6 @@ describe('session-history', () => {
           turn: '0',
           stage: 'turn',
         }),
-        discardLog(),
       ),
     )
   }
@@ -1396,7 +1393,6 @@ describe('session-history', () => {
     await setState(fixture, research.attempt_id, 'running', 'running')
     await photoWithNote(fixture, batchId, 'Reel', 'LED 0603 red')
     await triggerExamine(fixture.writer.pool, fixture.config, {
-      log: discardLog(),
       quietMs: 0,
     })
     await transaction(fixture.runner.pool, (client) => queueSessionResume(client, leadJob))

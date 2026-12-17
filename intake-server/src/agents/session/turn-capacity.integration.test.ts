@@ -1,5 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
+import { testCleanup } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -13,7 +14,6 @@ import { saveAgentSettings } from '#/agents/settings.service.ts'
 import { singleProvider } from '#test/support/agent-settings.ts'
 import { SessionCapacityUnavailable } from '#/agents/session/session-adapters.ts'
 import { wakePendingSessions } from '#/agents/session/session-execution.service.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -43,7 +43,7 @@ describe('turn-capacity', () => {
 
   test('a turn that finds no free connection goes to the back of the queue as if it never ran', async (t) => {
     const fixture = await processingFixture()
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const capture = await fixture.seedCapture()
     const { attempt } = await lotSession(fixture, capture, capture.packetA, { state: 'queued' })
     // A woken session keeps the state its wake came from until a turn runs.
@@ -53,7 +53,7 @@ describe('turn-capacity', () => {
     )
     const before = await sessionRow(fixture, attempt)
     const root = await mkdtemp(join(tmpdir(), 'turn-capacity-'))
-    t.after(() => rm(root, { recursive: true, force: true }))
+    testCleanup(t).after(() => rm(root, { recursive: true, force: true }))
     let recorded = 0
 
     const state = await runSessionTurn(
@@ -164,7 +164,7 @@ describe('turn-capacity', () => {
 
   test('a cancellation committed while a turn waits for its runner stops it recording a command', async (t) => {
     const fixture = await processingFixture()
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const capture = await fixture.seedCapture()
     const { attempt } = await lotSession(fixture, capture, capture.packetA, { state: 'queued' })
     let child: string | undefined
@@ -191,7 +191,7 @@ describe('turn-capacity', () => {
 
   test('a turn out of capacity whose attempt was cancelled meanwhile settles as cancelled', async (t) => {
     const fixture = await processingFixture()
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const capture = await fixture.seedCapture()
     const { attempt } = await lotSession(fixture, capture, capture.packetA, { state: 'queued' })
 
@@ -212,7 +212,7 @@ describe('turn-capacity', () => {
 
   test('a requeued session goes behind younger queued ones, so it holds no free slot back', async (t) => {
     const fixture = await processingFixture()
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     await saveAgentSettings(
       fixture.api.pool,
       fixture.config,

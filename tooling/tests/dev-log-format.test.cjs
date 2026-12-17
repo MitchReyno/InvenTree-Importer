@@ -122,6 +122,54 @@ test('an envelope record shows its own time and level, and hides its role', () =
   )
 })
 
+test('a record with a message and no event renders as a structured line', () => {
+  const time = new Date(2026, 11, 8, 9, 30, 15).toISOString()
+  const line = JSON.stringify({
+    time,
+    level: 'debug',
+    role: 'web',
+    request_id: 'r-1',
+    message: 'Server listening',
+    error: { type: 'Error', message: 'socket hang up', stack: 'Error: socket hang up\n    at a' },
+  })
+  assert.equal(
+    plain(line, 'api'),
+    [
+      '09:30:15 debug api             Server listening  request_id=r-1 error="Error: socket hang up"',
+      '    stack: Error: socket hang up',
+      '               at a',
+    ].join('\n'),
+  )
+})
+
+test('a record with an event and a message shows the event, then the message', () => {
+  const time = new Date(2026, 11, 8, 9, 30, 15).toISOString()
+  const line = JSON.stringify({
+    time,
+    level: 'warn',
+    role: 'web',
+    event: 'target_health',
+    message: 'slower than usual',
+    elapsedMs: 120,
+  })
+  assert.equal(
+    plain(line, 'api'),
+    '09:30:15 warn  api             target health: slower than usual  elapsedMs=120',
+  )
+})
+
+test('a message record with no role stays a legacy line on the launcher clock', () => {
+  const time = new Date(2026, 11, 8, 9, 30, 15).toISOString()
+  assert.equal(
+    plain(JSON.stringify({ time, level: 'info', message: 'plain' }), 'api'),
+    '12:48:01 info  api             plain',
+  )
+  assert.equal(
+    plain(JSON.stringify({ event: 'web_ready', message: 'kept as a field' }), 'api'),
+    '12:48:01 info  api             web ready  message="kept as a field"',
+  )
+})
+
 test('a record without a time uses the launcher clock, as before', () => {
   assert.equal(
     plain('{"level":"info","role":"web","event":"web_draining"}', 'api'),

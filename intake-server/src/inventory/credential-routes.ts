@@ -9,10 +9,10 @@ import {
 import { readModelError } from '#/api/errors.ts'
 import { fail } from '#/capture/model.ts'
 import { readBoundedBody } from '#/capture/bounded-body.ts'
-import type { EventLog } from '#/events/log.ts'
 import { registerSecret } from '#/redaction/secrets.ts'
 import { deleteCredential, saveCredential, SecretStoreError } from './credential-store.ts'
 import type { ReadTarget } from './read-target.ts'
+import { log } from '#/events/log.ts'
 
 /**
  * The longest token with every character JSON-escaped (`"` and `\` take two bytes), plus the
@@ -28,17 +28,16 @@ export interface InventoryCredentialRoutes {
   fence: () => Promise<void>
   /** Runs after the token in use changes, so no observation of the old one survives. */
   changed: () => void
-  log: EventLog
 }
 
 /** Turns a store failure into its response; anything else stays an internal error. */
-async function storing<T>(log: EventLog, run: () => Promise<T>): Promise<T> {
+async function storing<T>(run: () => Promise<T>): Promise<T> {
   try {
     return await run()
   } catch (error) {
     if (error instanceof SecretStoreError) {
       // The refusal carries only the code, so the store's own cause is logged here.
-      log.write('credential_store_failed', { refusal_code: error.code, error })
+      log.warn({ event: 'credential_store_failed', refusal_code: error.code, error })
       fail(error.code, 503)
     }
     throw error
@@ -57,13 +56,13 @@ const CHECK_BODY_DEADLINE_MS = 3000
  * and deadline that is a paginated `{results: [...]}` or a plain list. Anything else, including
  * a body that fails part-way or echoes the token, proves nothing.
  */
-async function requireAccepted(probeWith: ReadTarget['probeWith'], token: string, log: EventLog) {
+async function requireAccepted(probeWith: ReadTarget['probeWith'], token: string) {
   let response
   try {
     response = await probeWith(token)
   } catch (error) {
     // The refusal carries none of this, so the cause is logged here.
-    log.write('credential_probe_failed', { refusal_code: 'target_unavailable', error })
+    log.warn({ event: 'credential_probe_failed', refusal_code: 'target_unavailable', error })
     fail('target_unavailable', 503)
   }
   if (response.status === 401 || response.status === 403) {
@@ -71,7 +70,7 @@ async function requireAccepted(probeWith: ReadTarget['probeWith'], token: string
     await response.body?.cancel().catch(() => undefined)
     fail('token_refused', 422)
   }
-  if (!(await answersPartList(response, log))) {
+  if (!(await answersPartList(response))) {
     fail('target_unavailable', 503)
   }
 }
@@ -91,13 +90,13 @@ class ProbeAnswerUnusable extends IntakeError {
 }
 
 /** Whether the answer is the part list in full; when it isn't, the reason is logged. */
-async function answersPartList(response: Response, log: EventLog) {
+async function answersPartList(response: Response) {
   try {
     await requirePartList(response)
     return true
   } catch (error) {
     // The refusal carries none of this, so the cause is logged here.
-    log.write('credential_probe_failed', { refusal_code: 'target_unavailable', error })
+    log.warn({ event: 'credential_probe_failed', refusal_code: 'target_unavailable', error })
     return false
   }
 }
@@ -148,7 +147,6 @@ export function registerInventoryCredential(
   app: FastifyInstance,
   routes: InventoryCredentialRoutes,
 ) {
-  const log = routes.log
   // One change at a time; another arriving meanwhile is refused rather than queued past its
   // caller's deadline.
   let changing = false
@@ -178,10 +176,10 @@ export function registerInventoryCredential(
       fail('secret_store_unavailable', 503)
     }
     await routes.fence()
-    await requireAccepted(probeWith, token, log)
+    await requireAccepted(probeWith, token)
     // The context may have rotated while InvenTree answered.
     await routes.fence()
-    const saved = await storing(log, () => saveCredential(routes.secretsDir, token, binding))
+    const saved = await storing(() => saveCredential(routes.secretsDir, token, binding))
     holder.replace(saved)
     routes.changed()
     return holder.state()
@@ -190,7 +188,7 @@ export function registerInventoryCredential(
   async function revert(): Promise<InventoryCredentialDto> {
     const { holder } = requireTarget()
     await routes.fence()
-    await storing(log, () => deleteCredential(routes.secretsDir))
+    await storing(() => deleteCredential(routes.secretsDir))
     holder.revert()
     routes.changed()
     return holder.state()

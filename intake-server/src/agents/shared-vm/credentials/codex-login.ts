@@ -24,7 +24,7 @@ import {
   type RemovalEffects,
 } from './credential-intent.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
-import { discardLog, type EventLog } from '#/events/log.ts'
+import { log } from '#/events/log.ts'
 import { failureRun, type FailureRun } from '#/events/failure-run.ts'
 
 type Device = { loginId: string; verificationUrl: string; userCode: string }
@@ -237,8 +237,6 @@ const NO_KEEPER: RetireClient = {
 export interface CodexAccountOptions {
   status?: Partial<CodexStatusOptions>
   keeper?: RetireClient
-  /** Where the account's records go; none are kept by default. */
-  log?: EventLog
 }
 
 /**
@@ -270,11 +268,7 @@ export class CodexAccount {
   /** Bumped by each sign-in change, so a check that started before it is never reported. */
   private generation = 0
 
-  private readonly log: EventLog
-  private readonly checkRuns: FailureRun<
-    'codex_account_check_retrying',
-    'codex_account_check_recovered'
-  >
+  private readonly checkRuns: FailureRun
 
   constructor(
     private readonly store: VersionStore,
@@ -283,8 +277,7 @@ export class CodexAccount {
   ) {
     this.status = { ...CODEX_STATUS_OPTIONS, ...options.status }
     this.keeper = options.keeper ?? NO_KEEPER
-    this.log = options.log ?? discardLog()
-    this.checkRuns = failureRun(this.log, {
+    this.checkRuns = failureRun({
       failed: 'codex_account_check_retrying',
       recovered: 'codex_account_check_recovered',
     })
@@ -390,7 +383,7 @@ export class CodexAccount {
     }
     this.busy = true
     try {
-      await finishAtStart(this.store, this.removalEffects(), retry, this.log)
+      await finishAtStart(this.store, this.removalEffects(), retry)
     } finally {
       this.busy = false
     }
@@ -411,7 +404,7 @@ export class CodexAccount {
       // A failed logout gives a sign-out up, which keeps only its outcome; the record keeps why.
       logOut: (versionId) =>
         this.logOut(versionId).catch((error: unknown) => {
-          this.log.write('codex_logout_failed', { error })
+          log.warn({ event: 'codex_logout_failed', error })
           throw error
         }),
       onRetired: (versionId) => {
@@ -794,9 +787,16 @@ export class CodexAccount {
     const polls = action === 'status' || action === 'poll_sign_in_hold'
     const holdAction = action === 'poll_sign_in_hold' || action === 'cancel_sign_in_hold'
     // A held sign-in answers only its own database's hold actions; today's dialog only its own.
-    const ownFlow = holdAction
-      ? !login.promote && ownerId !== undefined && login.ownerId === ownerId
-      : login.promote
+    const ownHold = !login.promote && ownerId !== undefined && login.ownerId === ownerId
+    const ownFlow = holdAction ? ownHold : login.promote
+    if (ownHold && action === 'start_sign_in_hold') {
+      return this.replaceLogin(login, ownerId)
+    }
+    // A login this database replaced or ended: its dialog's late poll or cancel leaves the
+    // pending one alone.
+    if (ownHold && holdAction && typeof loginId === 'string' && !named) {
+      return { state: 'expired' }
+    }
     // Any action that finds the login expired ends it first, and says so, as today's flow did.
     const expired = clock.epochMs() >= login.expires
     if (
@@ -842,6 +842,22 @@ export class CodexAccount {
   }
 
   /**
+   * Ends this database's pending hold login and starts another, so a cancel its dialog never
+   * delivered cannot block the next sign-in. The provider's cancel is best effort: the login is
+   * abandoned here either way, and nothing can complete it.
+   */
+  private async replaceLogin(login: Login, ownerId: string): Promise<CodexActionResult> {
+    try {
+      await login.rpc.request('account/login/cancel', { loginId: login.device.loginId })
+    } catch {
+      // Abandoned below whatever the provider answered.
+    } finally {
+      await this.abandon()
+    }
+    return this.startLogin(false, ownerId)
+  }
+
+  /**
    * A confirmed login becomes a version; today's flow also makes it the default. The completion is
    * recorded before the version is placed, and its answer kept in the same write that ends it. A
    * failure after the record leaves it, and the next command or start places the same version.
@@ -882,7 +898,7 @@ export class CodexAccount {
     try {
       await finishRecordedChange(this.store, this.removalEffects())
     } catch (error) {
-      this.log.write('codex_replaced_removal_unfinished', { error })
+      log.warn({ event: 'codex_replaced_removal_unfinished', error })
     }
   }
 

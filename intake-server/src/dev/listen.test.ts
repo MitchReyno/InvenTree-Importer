@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import { devListenPort } from '#/dev/listen.ts'
-import { describe } from 'node:test'
 
 describe('listen', () => {
   test('private development listener does not change browser origin authority and rejects malformed ports', () => {

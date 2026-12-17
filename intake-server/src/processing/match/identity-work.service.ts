@@ -39,7 +39,6 @@ import { matchQuestion } from './questions.ts'
 import { appliedMode, effectiveMatch, reliesOnMovedOutcome } from './modes.service.ts'
 import { pinsOf } from './queue.service.ts'
 import { keyedFailureRun, type KeyedFailureRun } from '#/events/failure-run.ts'
-import type { EventLog } from '#/events/log.ts'
 import type { processingIdentityWork } from './schema.ts'
 import { openMatchQuestion, settleWithoutReads, tellOutcome } from './settle.service.ts'
 import {
@@ -717,10 +716,10 @@ export class IdentityWorkFailed extends IntakeError {
 const PENDING_READ = 'pending'
 
 /** Each pending proposal's failure, and the pending read's, kept until that work goes through. */
-export type IdentityWorkRuns = KeyedFailureRun<'identity_work_retrying', 'identity_work_recovered'>
+export type IdentityWorkRuns = KeyedFailureRun
 
-export function identityWorkRuns(log: EventLog): IdentityWorkRuns {
-  return keyedFailureRun(log, {
+export function identityWorkRuns(): IdentityWorkRuns {
+  return keyedFailureRun({
     failed: 'identity_work_retrying',
     recovered: 'identity_work_recovered',
   })

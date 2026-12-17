@@ -8,6 +8,7 @@ report exactly once, so a duplicated shard cannot stand in for a missing one.
 from __future__ import annotations
 
 from collections import Counter
+import itertools
 import json
 import os
 from pathlib import Path
@@ -49,7 +50,10 @@ def problems(
             if not report.is_file() or not report.stat().st_size:
                 issues.append(f"{name} has no inventory")
             else:
-                for line in report.read_text(encoding="utf-8").splitlines():
+                # A row ends with a line feed; a name may hold any other line break.
+                for line in report.read_text(encoding="utf-8").split("\n"):
+                    if not line:
+                        continue
                     row = json.loads(line)
                     if not (
                         row.get("names")
@@ -69,13 +73,40 @@ def problems(
     return issues
 
 
+def writes_inventory(manifest: str) -> bool:
+    """Whether the measured checkout's tier scripts list their cases.
+
+    A built-in-runner script names the list's variable itself. A Vitest script names nothing:
+    its shared configuration always writes the list.
+    """
+    if "INTAKE_TEST_INVENTORY" in manifest:
+        return True
+    try:
+        scripts = json.loads(manifest).get("scripts", {})
+    except (ValueError, AttributeError):
+        return False
+    tiers = [
+        scripts.get(script) for script in sorted({name for name, _ in EXPECTED_SHARDS})
+    ]
+    return all(isinstance(script, str) and runs_vitest(script) for script in tiers)
+
+
+def runs_vitest(script: str) -> bool:
+    """Whether a package script starts Vitest's `run` command."""
+    words = script.split()
+    return any(
+        word == "vitest" and following == "run"
+        for word, following in itertools.pairwise(words)
+    )
+
+
 def main() -> int:
     expected_sha = os.environ["EXPECTED_SHA"]
     expected = EXPECTED_SHARDS
     if os.environ.get("FAST") == "true":
         expected = (*expected, ("test", ""))
     package = Path(os.environ["MEASURED_PACKAGE"])
-    inventory = "INTAKE_TEST_INVENTORY" in package.read_text(encoding="utf-8")
+    inventory = writes_inventory(package.read_text(encoding="utf-8"))
     if not inventory:
         print("Older checkout. JUnit names only, no case inventory.")
     issues = problems(

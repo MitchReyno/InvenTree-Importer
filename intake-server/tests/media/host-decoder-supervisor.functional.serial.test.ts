@@ -5,12 +5,11 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Readable } from 'node:stream'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import type { DecoderGroups } from '#test/support/decoder-child.ts'
 import { killProcessGroup, processGroupAlive } from '#test/support/process-group.ts'
-import { describe } from 'node:test'
 
 describe('host-decoder-supervisor', () => {
   const PARENT = fileURLToPath(new URL('../fixtures/host-decoder-parent.ts', import.meta.url))

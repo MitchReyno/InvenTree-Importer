@@ -1,5 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, type TestContext } from 'node:test'
+import { test, type TestContext, describe } from 'vitest'
+import { testCleanup } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -43,8 +44,6 @@ import {
   retainedVmWork,
   stampDrainCompleted,
 } from '#/agents/vm-drain.service.ts'
-import { describe } from 'node:test'
-import { discardLog } from '#/events/log.ts'
 
 useSystemClock()
 
@@ -75,17 +74,16 @@ describe('vm-agent-drain', () => {
       }),
     )
     const root = await mkdtemp(join(tmpdir(), 'vm-agent-drain-'))
-    t.after(() => rm(root, { recursive: true, force: true }))
+    testCleanup(t).after(() => rm(root, { recursive: true, force: true }))
     // The real session tool server, so a turn's inbox reads go through `read_inbox`.
     const tools = await startSessionToolServer({
-      log: discardLog(),
       pool: fixture.runner.pool,
       writerPool: fixture.writer.pool,
       config: fixture.config,
       statusIntervalMs: 0,
     })
     // The server before the database it uses.
-    t.after(async () => {
+    testCleanup(t).after(async () => {
       await tools.close()
       await fixture.dispose()
     })
@@ -244,7 +242,6 @@ describe('vm-agent-drain', () => {
     const lock = await lockAgentSupervisor(fixture.runner.pool, fixture.config)
     try {
       await recoverHeldCapacity(lock.owner, fixture.config, {
-        log: discardLog(),
         confirmVmReaped: async () => true,
       })
     } finally {
@@ -313,7 +310,6 @@ describe('vm-agent-drain', () => {
       { code: 'vm_agent_draining', statusCode: 409 },
     )
     const swept = await triggerExamine(fixture.writer.pool, fixture.config, {
-      log: discardLog(),
       quietMs: 0,
     })
     assert.deepEqual(swept.created, [])
@@ -370,7 +366,6 @@ describe('vm-agent-drain', () => {
     )) as { attempt_id: string }
     assert.notEqual(replaced.attempt_id, interrupted.attempt)
     const swept = await triggerExamine(fixture.writer.pool, fixture.config, {
-      log: discardLog(),
       quietMs: 0,
     })
     assert.equal(swept.created.length, 1)
@@ -893,7 +888,6 @@ describe('vm-agent-drain', () => {
     assert.equal(
       (
         await triggerExamine(fixture.writer.pool, fixture.config, {
-          log: discardLog(),
           quietMs: 0,
         })
       ).created.length,
@@ -931,7 +925,6 @@ describe('vm-agent-drain', () => {
     await seedPhoto(fixture, capture.batch.id, { width: 768, height: 512 }, 'Front')
     const trigger = () =>
       triggerExamine(fixture.writer.pool, fixture.config, {
-        log: discardLog(),
         quietMs: 0,
       })
     assert.equal((await trigger()).created.length, 1)
@@ -959,7 +952,6 @@ describe('vm-agent-drain', () => {
     await seedPhoto(fixture, capture.batch.id, { width: 768, height: 512 }, 'Tape front')
     const trigger = () =>
       triggerExamine(fixture.writer.pool, fixture.config, {
-        log: discardLog(),
         quietMs: 0,
       })
     assert.equal((await trigger()).created.length, 1)

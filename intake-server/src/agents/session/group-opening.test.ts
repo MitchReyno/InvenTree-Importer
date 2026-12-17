@@ -1,7 +1,7 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import type { SessionBriefDto } from '@invimport/contracts'
 import { groupBrief } from '#/agents/session/group-opening.ts'
 import {
@@ -9,7 +9,6 @@ import {
   BRIEF_OPENING_MAX_BYTES,
   sealBrief,
 } from '#/processing/brief/brief-pages.service.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

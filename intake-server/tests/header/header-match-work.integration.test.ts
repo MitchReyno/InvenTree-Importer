@@ -1,5 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, type TestContext } from 'node:test'
+import { test, type TestContext, describe } from 'vitest'
+import { testCleanup } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
 import type {
   BatchAttentionDto,
@@ -20,8 +21,6 @@ import { manualFixture } from '#test/support/manual.ts'
 import { clientLevel } from '#test/support/client-level.ts'
 import { olderBuildIssues } from '#test/support/read-level-zero.ts'
 import { READ_LEVEL_HEADER } from '@invimport/contracts'
-import { discardLog } from '#/events/log.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -146,7 +145,7 @@ describe('header-match-work', () => {
 
   async function matchFixture(t: TestContext) {
     const fixture = await manualFixture({ effects: true, match: true, sessions: true })
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     await fixture.fake.seedMatch(RES_0144)
     return fixture
   }
@@ -199,7 +198,7 @@ describe('header-match-work', () => {
     // Once packet B's Research has run, a new search for it is Research's, and one InvenTree
     // couldn't answer stays Research's. Its finished Research isn't held; its Images still is.
     // The session worker's claim gives the queued job its attempt, which then finishes.
-    await claimLotGroups(fixture.writer!.pool, processing(fixture), lotClaimRuns(discardLog()))
+    await claimLotGroups(fixture.writer!.pool, processing(fixture), lotClaimRuns())
     const ran = await fixture.api.pool.query<{ id: string; current_attempt_id: string }>(
       "SELECT id,current_attempt_id FROM processing_job WHERE subject_id=$1 AND stage='research'",
       [capture.b.id],
@@ -265,7 +264,7 @@ describe('header-match-work', () => {
 
   test('an earlier batch has no Match work in either read', async (t) => {
     const fixture = await manualFixture({ processing: true })
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const capture = await fixture.seedCapture()
     assert.equal((await headerEntry(fixture, capture.batch.id)).match_work, undefined)
     assert.equal((await attentionOf(fixture, capture.batch.id)).processing.match_work, undefined)

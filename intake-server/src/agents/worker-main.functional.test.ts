@@ -1,6 +1,7 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { processingMediaFixture } from '#test/support/processing-media.ts'
-import { after, before, test } from 'node:test'
+import { afterAll, beforeAll, test, describe } from 'vitest'
+import { testCleanup } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises'
@@ -14,18 +15,17 @@ import { saveAgentSettings } from '#/agents/settings.service.ts'
 import { listAgentSessions } from '#/agents/session/sessions.service.ts'
 import { nativeProfileId } from '#/agents/policy.ts'
 import { installHostDecoder } from '#test/support/host-decoder.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
 describe('agents', () => {
   let hostDecoder: Awaited<ReturnType<typeof installHostDecoder>>
 
-  before(async () => {
+  beforeAll(async () => {
     hostDecoder = await installHostDecoder()
   })
 
-  after(async () => {
+  afterAll(async () => {
     await hostDecoder.restore()
   })
 
@@ -35,10 +35,10 @@ describe('agents', () => {
       { timeout: 45000 },
       async (t) => {
         const fixture = await processingFixture({ profileId: nativeProfileId })
-        t.after(() => fixture.dispose())
+        testCleanup(t).after(() => fixture.dispose())
         const capture = await fixture.seedCapture()
         const media = await processingMediaFixture(fixture, capture.batch.id)
-        t.after(() => media.dispose())
+        testCleanup(t).after(() => media.dispose())
         await media.upload(capture.packetA.id, 'Synthetic image for native staging')
         await media.decodeNext(hostDecoder.image)
         const root = await mkdtemp(join(tmpdir(), 'native-worker-test-'))

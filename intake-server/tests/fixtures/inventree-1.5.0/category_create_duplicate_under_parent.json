@@ -13,9 +13,7 @@
   "response": {
     "status": 400,
     "body": {
-      "non_field_errors": [
-        "Duplicate names cannot exist under the same parent"
-      ]
+      "non_field_errors": ["Duplicate names cannot exist under the same parent"]
     }
   }
 }
