@@ -787,9 +787,16 @@ export class CodexAccount {
     const polls = action === 'status' || action === 'poll_sign_in_hold'
     const holdAction = action === 'poll_sign_in_hold' || action === 'cancel_sign_in_hold'
     // A held sign-in answers only its own database's hold actions; today's dialog only its own.
-    const ownFlow = holdAction
-      ? !login.promote && ownerId !== undefined && login.ownerId === ownerId
-      : login.promote
+    const ownHold = !login.promote && ownerId !== undefined && login.ownerId === ownerId
+    const ownFlow = holdAction ? ownHold : login.promote
+    if (ownHold && action === 'start_sign_in_hold') {
+      return this.replaceLogin(login, ownerId)
+    }
+    // A login this database replaced or ended: its dialog's late poll or cancel leaves the
+    // pending one alone.
+    if (ownHold && holdAction && typeof loginId === 'string' && !named) {
+      return { state: 'expired' }
+    }
     // Any action that finds the login expired ends it first, and says so, as today's flow did.
     const expired = clock.epochMs() >= login.expires
     if (
@@ -832,6 +839,22 @@ export class CodexAccount {
       await this.abandon()
       throw error
     }
+  }
+
+  /**
+   * Ends this database's pending hold login and starts another, so a cancel its dialog never
+   * delivered cannot block the next sign-in. The provider's cancel is best effort: the login is
+   * abandoned here either way, and nothing can complete it.
+   */
+  private async replaceLogin(login: Login, ownerId: string): Promise<CodexActionResult> {
+    try {
+      await login.rpc.request('account/login/cancel', { loginId: login.device.loginId })
+    } catch {
+      // Abandoned below whatever the provider answered.
+    } finally {
+      await this.abandon()
+    }
+    return this.startLogin(false, ownerId)
   }
 
   /**

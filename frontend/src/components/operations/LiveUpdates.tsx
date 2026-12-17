@@ -299,6 +299,9 @@ export function LiveUpdates({ csrfToken, refreshBootstrap, children, showStatus 
             const previous = boundCursor(bindings, frame)
             previous.sequence = frame.sequence
             hinted()
+          } else if (frame.type === 'agent_settings') {
+            // No batch owns the settings, so the frame has no cursor to check.
+            hinted()
           } else if (frame.type === 'progress') {
             // Display-only, and nothing shows it yet: checked like its window's hint, then dropped.
             boundCursor(bindings, frame)

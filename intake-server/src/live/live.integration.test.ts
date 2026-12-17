@@ -14,6 +14,8 @@ import {
   type LiveFrameDto,
 } from '@invimport/contracts'
 import { manualFixture } from '#test/support/manual.ts'
+import { singleProvider } from '#test/support/agent-settings.ts'
+import { saveAgentSettings } from '#/agents/settings.service.ts'
 import { appendEvent } from '#/db/authority.ts'
 import { liveProjection } from '#/live/projection.service.ts'
 import { isEventKind } from '#/live/topics.ts'
@@ -517,6 +519,94 @@ describe('live', () => {
       ])
     } finally {
       socket?.terminate()
+      await fixture.dispose()
+    }
+  })
+
+  test('a committed settings save sends each socket one agent_settings frame; an earlier, uncommitted or unchanged one sends none', async () => {
+    const fixture = await manualFixture()
+    const sockets: WebSocket[] = []
+    let writer: PoolClient | undefined
+    try {
+      const capture = await fixture.seedCapture()
+      // Saved before either socket's first pass: `ready` covers it. The fixture's API role has
+      // no grant to save settings, so the owner's pool writes them.
+      const saved = await saveAgentSettings(
+        fixture.db.pool,
+        fixture.config,
+        singleProvider({
+          expected_revision: '0',
+          selection: { provider: 'codex', authentication: 'subscription', model: 'gpt-test-one' },
+        }),
+      )
+      assert.equal(saved.revision, '1')
+      const peers = [await connect(fixture), await connect(fixture)]
+      for (const peer of peers) {
+        sockets.push(peer.socket)
+        peer.subscribe()
+      }
+      const count = (peer: (typeof peers)[number], type: LiveFrameDto['type']) =>
+        peer.frames.filter((frame) => frame.type === type).length
+      const settingsFrames = (peer: (typeof peers)[number]) =>
+        peer.frames.filter((frame) => frame.type === 'agent_settings')
+      for (const peer of peers) {
+        await until(
+          'ready frame',
+          async () => count(peer, 'ready'),
+          (ready) => ready === 1,
+        )
+      }
+      let revision = capture.batch.revision
+      // A committed edit shows as a `changed` frame, which proves a pass ran after it.
+      const passRan = async (title: string) => {
+        const expected = count(peers[0], 'changed') + 1
+        const edited = await fixture.http(`/batches/${capture.batch.id}/edits`, {
+          expected_revision: revision,
+          change: { kind: 'batch', title },
+        })
+        assert.equal(edited.status, 200)
+        revision = edited.value.revision
+        for (const peer of peers) {
+          await until(
+            `changed frame ${expected}`,
+            async () => count(peer, 'changed'),
+            (changed) => changed === expected,
+          )
+        }
+      }
+
+      writer = await fixture.db.pool.connect()
+      await writer.query('BEGIN')
+      const bumped = await writer.query(
+        `UPDATE agent_settings SET revision = revision + 1
+         WHERE actor_id = $1 AND target_id = $2 AND target_context_id = $3`,
+        [fixture.config.actorId, fixture.config.targetId, fixture.config.targetContextId],
+      )
+      assert.equal(bumped.rowCount, 1)
+      await passRan('Edited while a settings save is uncommitted')
+      assert.deepEqual(peers.map(settingsFrames), [[], []])
+
+      await writer.query('COMMIT')
+      for (const peer of peers) {
+        await until(
+          'agent_settings frame',
+          async () => settingsFrames(peer).length,
+          (frames) => frames === 1,
+        )
+      }
+      await passRan('Edited after the settings save')
+      for (const peer of peers) {
+        assert.deepEqual(settingsFrames(peer), [
+          { type: 'agent_settings', protocol: LIVE_PROTOCOL, revision: '2' },
+        ])
+        assert.equal(count(peer, 'ready'), 1)
+      }
+    } finally {
+      await writer?.query('ROLLBACK').catch(() => {})
+      writer?.release()
+      for (const socket of sockets) {
+        socket.terminate()
+      }
       await fixture.dispose()
     }
   })

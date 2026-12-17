@@ -95,6 +95,8 @@ export const LiveFrame = Type.Union([
     min_sort: Type.Union([SessionHistoryCursor, Type.Null()]),
     entries: Type.Array(progressEntry, { maxItems: LIVE_PROGRESS_ENTRIES }),
   }),
+  /** The agent settings were saved: a hint to read, like `changed`, for state no batch owns. */
+  object({ type: Type.Literal('agent_settings'), protocol, revision: CursorSequence }),
   object({ type: Type.Literal('heartbeat'), protocol }),
 ])
 /**

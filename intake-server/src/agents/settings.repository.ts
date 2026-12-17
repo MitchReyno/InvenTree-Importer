@@ -2,6 +2,7 @@ import { and, eq, sql } from 'drizzle-orm'
 import type { Pool, PoolClient } from 'pg'
 import type { CaptureBinding } from '#/capture/model.ts'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
+import type { Statements } from '#/db/statements.ts'
 import type { ProviderRow } from './model.ts'
 import { agentProviderSettings, agentSettings, agentSettingsSaveReceipts } from './schema.ts'
 
@@ -30,6 +31,19 @@ export function selectSessionLimit(
           eq(agentSettings.targetContextId, targetContextId),
         ),
       ),
+  )
+}
+
+/** The scope's settings revision alone, on any statement runner. No row before the first save. */
+export function selectSettingsRevision(
+  db: Statements,
+  binding: Pick<CaptureBinding, 'actorId' | 'targetId' | 'targetContextId'>,
+) {
+  return db.query<{ revision: string }>(
+    `SELECT revision::text AS revision
+     FROM public.agent_settings
+     WHERE actor_id = $1 AND target_id = $2 AND target_context_id = $3`,
+    [binding.actorId, binding.targetId, binding.targetContextId],
   )
 }
 

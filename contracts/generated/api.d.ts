@@ -37271,6 +37271,13 @@ export interface components {
             }[];
         } | {
             /** @constant */
+            type: "agent_settings";
+            /** @constant */
+            protocol: "bench-intake-live/3";
+            /** Format: int64 */
+            revision: string;
+        } | {
+            /** @constant */
             type: "heartbeat";
             /** @constant */
             protocol: "bench-intake-live/3";
