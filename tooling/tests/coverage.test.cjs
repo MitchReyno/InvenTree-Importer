@@ -461,6 +461,37 @@ test('the summary has a row per level, a row per suite and a total over the suit
   assert.doesNotMatch(summary, /figures are incomplete|No report|No result|Reports found|Not run/)
 })
 
+test('the summary opens by naming each unit level that was not measured, and why', () => {
+  const summary = renderSummary(
+    [
+      result('frontend', 'unit', 'failed', TOTALS),
+      result('frontend', 'other', 'passed', TOTALS),
+      result('contracts', 'unit', 'cancelled', null),
+      result('test-kit', 'unit', 'skipped', null),
+      result('media-decoder', 'unit', 'passed', null),
+      result('intake-server', 'unit', 'unknown', null),
+      // Only the unit level is the written-lines rule's, so another level is not named here.
+      result('intake-server', 'other', 'failed', TOTALS),
+    ],
+    { frontend: TOTALS },
+  )
+  assert.ok(
+    summary.startsWith(
+      [
+        '### Coverage',
+        '',
+        'Unit level not measured, so the written-lines rule leaves it out: frontend (its tests failed), contracts (its job was cancelled), test-kit (the changed paths did not select it), media-decoder (it left no report), intake-server (its job has no result).',
+        '',
+        '| Suite | Level | Tests | Files | Lines | Functions | Branches |',
+      ].join('\n'),
+    ),
+    summary,
+  )
+
+  const measured = renderSummary([result('contracts', 'unit', 'passed', TOTALS)], {})
+  assert.doesNotMatch(measured, /not measured/)
+})
+
 test('levels whose tests did not pass, that left no report, or that did not run are named', () => {
   const summary = renderSummary(
     [

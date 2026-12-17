@@ -514,6 +514,20 @@ None yet.
 
 - **2026-12-18T01:33+11:00, PR-D confirmation pass (GPT-6.2 Sol, `405f4b522`, the round 3 fix diff only).** Both fixes confirmed, 0 blocking findings. All 93 registered test paths pass the real-path check on macOS. One weak-test note, not acted on: no regression holds a known list's fault whose text ends like the unknown-list message.
 
+### PR-F: the Coverage job fails on a violation (task 7)
+
+- **2026-12-18T02:20+11:00, tasks 7.1, 7.2 and 7.4.**
+  - RED: the collector's test for the opening note and the workflow test for the step both failed. The command's test for a measured suite beside an unmeasured one, and for no measured suite, passed as written: task 4 had already built that behaviour, so the test only pins it.
+  - GREEN: the collector's summary opens with one line naming each unit level that was not measured and why. The written-lines step and its install lose `continue-on-error`, and the step loses `--report-only`. The checker itself did not change.
+  - Departure: the plan says the job fails "only when the checker ran and reported a violation". It also fails when the checker could not run: the install failed, a report said to be measured is missing, or the comparison commit cannot be read. A checker that crashed and passed would switch the rule off without a sign, which matters more once the job is required. The job is not required yet, so a rerun clears an install failure.
+  - Two more reasons join the plan's three in the note: a level whose job passed and left no report, and one whose selected job has no result. The job already fails on both; the note says which level.
+
+- **2026-12-18T02:23+11:00, PR-F scope, bar and the adversarial pass before review (by the author).**
+  - Scope: the collector's opening note, the Coverage job's written-lines step and its install, the guide's text. Non-goals: the rule itself; making the job required (task 8); whether a passed job with no report keeps failing the job (task 8).
+  - Bar: the job is not required. A finding blocks when the job would fail a pull request that breaks no rule in an ordinary run, pass a violation in a measured level, or misname why a level was not measured.
+  - Tried: the gather step failing before or after it writes its outputs (empty or `false` verdicts, so the checker judges nothing and the gather step's failure stands); a download that failed (every verdict false); a failed written-lines step followed by the Coveralls and artifact steps (each has `!cancelled()`, so they still run); a push to `main` (the three steps are skipped by their condition); a suite the paths did not select (named in the note, left out by the checker); the note when every unit level was measured (absent, a test).
+  - Known and left: the note names an unselected suite on every pull request that touches only one group, which is most of them. It is one line.
+
 ## Open items
 
 - The drafted core-flow list in the design is for the owner to edit before task 5.

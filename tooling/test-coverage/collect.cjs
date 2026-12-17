@@ -129,9 +129,33 @@ function unexplained({ outcome, found }) {
   return outcome === 'skipped' && found > 0
 }
 
+// Why a level has no measurement, by its job's outcome. A level that passed is missing its report.
+const UNMEASURED_BECAUSE = {
+  passed: 'it left no report',
+  failed: 'its tests failed',
+  cancelled: 'its job was cancelled',
+  skipped: 'the changed paths did not select it',
+  unknown: 'its job has no result',
+}
+
+/** The line that opens the summary when the written-lines rule has a unit level it cannot read. */
+function unmeasuredNote(results) {
+  const unread = results.filter((result) => result.level === 'unit' && !measured(result))
+  if (unread.length === 0) {
+    return []
+  }
+  const named = unread.map(({ suite, outcome }) => `${suite} (${UNMEASURED_BECAUSE[outcome]})`)
+
+  return [
+    `Unit level not measured, so the written-lines rule leaves it out: ${named.join(', ')}.`,
+    '',
+  ]
+}
+
 /**
  * The Markdown table: a row for each level that ran, a row for each suite over its levels, and
- * the total over the suites. Failed, missing, unknown and skipped levels are named below it.
+ * the total over the suites. Unmeasured unit levels are named above it, and failed, missing,
+ * unknown and skipped levels below it.
  */
 function renderSummary(results, suiteTotals = {}) {
   const total = lcovTotals('')
@@ -159,6 +183,7 @@ function renderSummary(results, suiteTotals = {}) {
   const lines = [
     '### Coverage',
     '',
+    ...unmeasuredNote(results),
     '| Suite | Level | Tests | Files | Lines | Functions | Branches |',
     '| --- | --- | --- | --- | --- | --- | --- |',
     ...rows,
