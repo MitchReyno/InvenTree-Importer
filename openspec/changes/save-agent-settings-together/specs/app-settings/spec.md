@@ -353,6 +353,18 @@ The operator SHALL be able to start a read of a provider's model list from the i
 - **WHEN** the operator presses Enter, the read starts, and Enter is pressed again
 - **THEN** the action's row is still in the list saying Reading…, the place is on it, and nothing is chosen
 
+#### Scenario: A list lands under the older-models toggle
+
+- **GIVEN** the keyboard's place on the older-models toggle the operator has just opened
+- **WHEN** a list with fewer older models, or none, lands and Enter is pressed again
+- **THEN** the place is still on the toggle, it folds the group, and nothing is chosen
+
+#### Scenario: The list is opened again
+
+- **GIVEN** an action's row kept in a search after it was used
+- **WHEN** the operator picks a model or closes the list, then opens it and searches again
+- **THEN** the list is as any search shows it, without the kept row
+
 ## MODIFIED Requirements
 
 ### Requirement: Agent settings section

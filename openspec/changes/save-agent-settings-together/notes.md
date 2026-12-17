@@ -3001,6 +3001,28 @@ Two blocking findings and three that do not block.
 - Mutants, each caught and restored from copies: the row not kept in a first read; not kept in a search; not cleared on close; an answer without the field read as not reading; the clock re-armed before the request is taken; the field ignored.
 - Server files run on the test database: `vm-catalog.integration` (14), `model-catalog.functional` (34), `header-match-work.integration` (5), `session-continuation.integration` (16).
 
+## 2026-12-18 — PR-D2b5: review round 3 (GPT-6.2 Sol, 9eab3159c) and the pass before round 4
+
+One blocking finding and two that do not block, all three of the class rounds 1 and 2 found: an action's row in the menu losing its place or outliving its menu. The read-level work passed the reviewer's probes at levels 0, 2, 3 and 4.
+
+1. **Blocking.** Picking a model closed the menu without clearing the kept read row, so the next search showed a stray Read again ahead of the typed-ID rows.
+2. Not blocking. A list landing with a different count of older models replaced the toggle's object (its count was part of it), and the place fell to Default.
+3. Not blocking. The option map starting over at 500 could replace a focused row's object.
+
+**The loop was not converging on this class, so the mechanism was replaced, not patched a third time.** The shared rule: a row that acts in the menu stays in it, as the same object, while the menu is open. What now holds it:
+
+- Each action row is one fixed object per provider (`ACTIONS` in `model-options.ts`). Nothing about a row that can change is part of it: the toggle's count is worked out when it is drawn. The map of kept options is gone, so there is nothing to evict and nothing that grows; model rows are plain objects again, as before this PR.
+- Both actions, once used, stay listed (`acted` in `ModelPicker`): the read row through a first read and a search, the toggle through a list with no older models.
+- One clearing rule in one place: `acted` starts over whenever the search is set. The shared picker clears the search on every close (a pick, Escape, a blur), so every close path is covered by the path typing already uses, and there is no separate close handler to miss. A new search by the operator also starts over; that is their own change to the list, not the action's.
+
+**Pass before round 4.**
+
+- Readers: `modelMenu` has one caller (`ModelPicker`); `MenuLive` gained `query` for the toggle's count, read by `modelOptionText` (label, accessible name) through `ModelOptionLabel`. `SearchablePicker` is unchanged in this commit.
+- Siblings: the two action kinds are the only options `keepsMenuOpen` names; both follow the rule through the same `acted` record and `keep`.
+- Set and cleared: `acted` is set in `pick` for either action and cleared in the picker's `onInputChange`. Tried each close path: a model picked, Escape, and a retyped search.
+- Mutants, each caught and restored from copies: not cleared when the search is set; the toggle not kept (two forms); action rows built fresh instead of fixed; the read row not kept; not kept in a search; not kept in a first read.
+- Accepted, not fixed: after a rollback, an older server's answer for a list from an earlier sign-in does not say whether its reread runs, so the action is offered as it was before this PR. A second request is harmless.
+
 ## Open items
 
 - \#1008 — a status stamped above the settings on screen is shown beside them (two tabs). Medium.

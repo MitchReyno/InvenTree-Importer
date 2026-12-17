@@ -17,9 +17,11 @@ export type ModelChoice = { provider: AgentProviderId; model: string }
 
 /**
  * What a model picker's menu holds. Notes say how the list stands and pick nothing; reading the
- * list again and the older group's toggle act within the menu. Those two hold only what names
- * them, and say what they do from `MenuLive`, so the menu keeps its place on one when it acts.
- * The rule: a row that acts in the menu stays in it, as the same object, while the menu is open.
+ * list again and the older group's toggle act within the menu. The rule for those two: a row
+ * that acts in the menu stays in it, as the same object, while the menu is open, so the picker
+ * keeps its place on it. Each is one fixed object per provider (`ACTIONS`), says what it does from
+ * `MenuLive`, and once acted on is listed until the menu closes or the operator changes the
+ * search, which starts the list over (`MenuInput.acted`).
  */
 export type ModelOption =
   | { kind: 'default'; label: string }
@@ -33,15 +35,35 @@ export type ModelOption =
     }
   | { kind: 'note'; provider: AgentProviderId; text: string; tone: 'warn' | 'quiet' | 'reading' }
   | { kind: 'read'; provider: AgentProviderId }
-  | { kind: 'older'; provider: AgentProviderId; count: number }
+  | { kind: 'older'; provider: AgentProviderId }
   | { kind: 'exact'; provider: AgentProviderId; model: string }
   | { kind: 'invalid'; model: string }
 
 export type ModelOptions = (ModelOption | GroupBase<ModelOption>)[]
 
-/** What the menu's own actions say now: each list, which older groups are open, and the time. */
+type ActionOption = Extract<ModelOption, { kind: 'read' | 'older' }>
+
+function actions(provider: AgentProviderId): Record<ActionOption['kind'], ModelOption> {
+  return { read: { kind: 'read', provider }, older: { kind: 'older', provider } }
+}
+
+const ACTIONS: Record<AgentProviderId, Record<ActionOption['kind'], ModelOption>> = {
+  claude: actions('claude'),
+  codex: actions('codex'),
+}
+
+/** The action rows acted on in the open menu's current search, by provider. */
+export type MenuActed = Record<AgentProviderId, Record<ActionOption['kind'], boolean>>
+
+export const NONE_ACTED: MenuActed = {
+  claude: { read: false, older: false },
+  codex: { read: false, older: false },
+}
+
+/** What the menu's own actions say now: each list, the search, the open older groups, the time. */
 export type MenuLive = {
   catalogs: CatalogViews
+  query: string
   olderOpen: Record<AgentProviderId, boolean>
   now: number
 }
@@ -80,7 +102,7 @@ export function modelOptionText(option: ModelOption, live: MenuLive) {
     case 'older':
       return live.olderOpen[option.provider]
         ? 'Hide older models'
-        : `Older models (${option.count})`
+        : `Older models (${olderModels(live.catalogs[option.provider], live.query).length})`
     case 'exact':
       return `Use “${option.model}” with ${PROVIDER_LABEL[option.provider]}`
     case 'invalid':
@@ -94,6 +116,20 @@ export function offReason(provider: AgentProviderId) {
 
 function matches(text: string, query: string) {
   return text.toLowerCase().includes(query.toLowerCase())
+}
+
+function found(view: ProviderCatalogView, model: AgentCatalogModelDto, query: string) {
+  return (
+    !query ||
+    matches(model.name, query) ||
+    matches(model.id, query) ||
+    matches(PROVIDER_LABEL[view.provider], query)
+  )
+}
+
+/** The older models the search matches; none while a first read shows no list. */
+function olderModels(view: ProviderCatalogView, query: string) {
+  return view.waiting ? [] : view.models.filter((model) => model.older && found(view, model, query))
 }
 
 function modelOption(provider: AgentProviderId, model: AgentCatalogModelDto): ModelOption {
@@ -143,7 +179,7 @@ function stateNotes(view: ProviderCatalogView, now: number): ModelOption[] {
   if (view.builtin) {
     return [
       { kind: 'note', provider, text: 'Built-in list, may be out of date', tone: 'warn' },
-      { kind: 'read', provider },
+      ACTIONS[provider].read,
     ]
   }
   switch (view.state) {
@@ -155,7 +191,7 @@ function stateNotes(view: ProviderCatalogView, now: number): ModelOption[] {
           tone: 'warn',
           text: `Couldn’t read ${name}’s models just now.${shownAt ? ` Showing the list from ${inSentence(shownAt)}.` : ''}`,
         },
-        { kind: 'read', provider },
+        ACTIONS[provider].read,
       ]
     case 'stale_sign_in':
       return [
@@ -181,8 +217,8 @@ type GroupInput = {
   /** The current choice, when it is this provider's. */
   chosen: ModelChoice | null
   olderOpen: boolean
-  /** Reading again was chosen in this open menu, so its row stays whatever the list does next. */
-  readKept: boolean
+  /** The action rows acted on in this open menu; each stays whatever the list does next. */
+  acted: MenuActed[AgentProviderId]
   now: number
 }
 
@@ -192,16 +228,9 @@ type GroupInput = {
  * footer to read the list again where no note offers it. While the first read runs it holds only
  * that note and the saved model.
  */
-function providerGroup({ view, query, chosen, olderOpen, readKept, now }: GroupInput) {
+function providerGroup({ view, query, chosen, olderOpen, acted, now }: GroupInput) {
   const provider = view.provider
-  // The row the picker's place is on never leaves under it: a second Enter lands on it again.
-  const keptRead: ModelOption[] = readKept ? [{ kind: 'read', provider }] : []
-
-  const found = (model: AgentCatalogModelDto) =>
-    !query ||
-    matches(model.name, query) ||
-    matches(model.id, query) ||
-    matches(PROVIDER_LABEL[provider], query)
+  const { read, older: toggle } = ACTIONS[provider]
 
   const unlisted = chosen && chosen.model && !findModel(view, chosen.model) ? chosen : null
   const keptUnlisted =
@@ -216,17 +245,22 @@ function providerGroup({ view, query, chosen, olderOpen, readKept, now }: GroupI
       text: `Reading ${PROVIDER_LABEL[provider]}’s models…`,
     }
     const saved = chosen?.model && (!query || matches(chosen.model, query))
-    return saved ? [reading, chosenOption(view, chosen), ...keptRead] : [reading, ...keptRead]
+    return [
+      reading,
+      ...(saved ? [chosenOption(view, chosen)] : []),
+      ...(acted.older ? [toggle] : []),
+      ...(acted.read ? [read] : []),
+    ]
   }
 
-  const current = view.models.filter((model) => !model.older && found(model))
-  const older = view.models.filter((model) => model.older && found(model))
+  const current = view.models.filter((model) => !model.older && found(view, model, query))
+  const older = olderModels(view, query)
   const options: ModelOption[] = [
     ...current.map((model) => modelOption(provider, model)),
     ...savedOption,
   ]
-  if (older.length > 0) {
-    options.push({ kind: 'older', provider, count: older.length })
+  if (older.length > 0 || acted.older) {
+    options.push(toggle)
     if (olderOpen) {
       options.push(...older.map((model) => modelOption(provider, model)))
     }
@@ -238,11 +272,9 @@ function providerGroup({ view, query, chosen, olderOpen, readKept, now }: GroupI
     return [...notes, ...options]
   }
   // The footer ends the whole list; a search shows only what it matches.
-  if (query) {
-    return [...notes, ...options, ...keptRead]
-  }
+  const footer = !query || acted.read
 
-  return [...notes, ...options, { kind: 'read', provider } satisfies ModelOption]
+  return footer ? [...notes, ...options, read] : [...notes, ...options]
 }
 
 /** Whether `query` is a model ID some provider's group already lists. */
@@ -288,8 +320,7 @@ export type MenuInput = {
   fallback?: string
   query: string
   olderOpen: Record<AgentProviderId, boolean>
-  /** The providers whose read row was acted on while this menu has been open. */
-  readKept: Record<AgentProviderId, boolean>
+  acted: MenuActed
   now: number
 }
 
@@ -305,7 +336,7 @@ export function modelMenu({
   fallback,
   query,
   olderOpen,
-  readKept,
+  acted,
   now,
 }: MenuInput): ModelOptions {
   const list: ModelOptions = []
@@ -326,7 +357,7 @@ export function modelMenu({
       query,
       chosen: value?.provider === provider ? value : null,
       olderOpen: olderOpen[provider],
-      readKept: readKept[provider],
+      acted: acted[provider],
       now,
     })
     if (options.length > 0) {
@@ -340,33 +371,5 @@ export function modelMenu({
     list.push(...exactOptions(query, providers, selectable, catalogs, value))
   }
 
-  return list.map((entry) =>
-    'options' in entry ? { ...entry, options: entry.options.map(kept) } : kept(entry),
-  )
-}
-
-const keptOptions = new Map<string, ModelOption>()
-/** Past this the map starts over; a menu open then loses its place once, as react-select would. */
-const KEPT_OPTIONS = 500
-
-/**
- * The one object for an option of this content. A menu rebuilt around an option, as when a read
- * starts or a list lands, then holds the same object, and the picker keeps its place on it: a
- * second Enter doesn't land on whatever came first. Typed IDs change with each key and aren't kept.
- */
-function kept(option: ModelOption) {
-  if (option.kind === 'exact' || option.kind === 'invalid') {
-    return option
-  }
-  const key = JSON.stringify(option)
-  const same = keptOptions.get(key)
-  if (same) {
-    return same
-  }
-  if (keptOptions.size >= KEPT_OPTIONS) {
-    keptOptions.clear()
-  }
-  keptOptions.set(key, option)
-
-  return option
+  return list
 }

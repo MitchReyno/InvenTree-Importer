@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { StrictMode, useState } from 'react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
@@ -550,3 +550,79 @@ test('a read row kept through a search leaves with the menu', async () => {
   expect(screen.getAllByRole('option').length).toBeGreaterThan(0)
   expect(readRows()).toHaveLength(0)
 })
+
+test('a read row kept through a search leaves when a model is picked', async () => {
+  const user = userEvent.setup()
+  const failed = providerCatalog(CLAUDE_MODELS, { state: 'failed', failure: 'timeout' })
+  render(
+    <AskingPicker
+      onChange={vi.fn()}
+      onRead={vi.fn()}
+      first={modelCatalog({ claude: failed })}
+      then={modelCatalog()}
+    />,
+  )
+  const input = screen.getByRole('combobox', { name: 'Research model' })
+  await user.type(input, 'fable')
+  await user.click(screen.getByRole('option', { name: 'Try again' }))
+
+  const readRows = () => optionNames().filter((name) => /Read again$/.test(name ?? ''))
+
+  expect(readRows()).toHaveLength(1)
+  const model = screen.getAllByRole('option').find((row) => /Fable/.test(row.textContent))
+  await user.click(model!)
+  await user.type(input, 'some-exact-id')
+  expect(optionNames().some((name) => /^Use “some-exact-id”/.test(name ?? ''))).toBe(true)
+  expect(readRows()).toHaveLength(0)
+})
+
+test.each([
+  ['fewer older models', 1],
+  ['no older models', 0],
+])(
+  'Enter pressed twice on the older toggle keeps its place when a list with %s lands',
+  async (_, left) => {
+    const user = userEvent.setup()
+    const onChange = vi.fn()
+    const older = CLAUDE_MODELS.filter((model) => model.older)
+    expect(older.length).toBeGreaterThan(1)
+    const landing = CLAUDE_MODELS.filter((model) => !model.older || older.indexOf(model) < left)
+
+    function Landing() {
+      const [landed, setLanded] = useState(false)
+      const catalog = modelCatalog({ claude: providerCatalog(landed ? landing : CLAUDE_MODELS) })
+      return (
+        <>
+          <button type="button" onClick={() => setLanded(true)}>
+            land
+          </button>
+          <ModelPicker
+            label="Research model"
+            providers={['claude', 'codex']}
+            selectable={{ claude: true, codex: true }}
+            value={{ provider: 'claude', model: CLAUDE_MODELS[0].id }}
+            fallback="Default"
+            catalogs={catalogViews(catalog, true)}
+            onChange={onChange}
+            onReadAgain={vi.fn()}
+          />
+        </>
+      )
+    }
+
+    render(<Landing />)
+    const input = screen.getByRole('combobox', { name: 'Research model' })
+    await user.click(input)
+    while (!/^Older models/.test(activeOption(input) ?? '')) {
+      await user.keyboard('{ArrowDown}')
+    }
+    await user.keyboard('{Enter}')
+    expect(activeOption(input)).toBe('Hide older models')
+    // The list lands without the menu losing focus.
+    fireEvent.click(screen.getByRole('button', { name: 'land' }))
+    expect(activeOption(input)).toBe('Hide older models')
+    await user.keyboard('{Enter}')
+    expect(activeOption(input)).toBe(`Older models (${left})`)
+    expect(onChange).not.toHaveBeenCalled()
+  },
+)

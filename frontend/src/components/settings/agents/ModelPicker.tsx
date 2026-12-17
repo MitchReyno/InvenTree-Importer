@@ -8,6 +8,7 @@ import {
   chosenOption,
   modelMenu,
   modelOptionText,
+  NONE_ACTED,
   readLabel,
   type MenuLive,
   type ModelChoice,
@@ -58,8 +59,9 @@ export function ModelPicker({
 }: Props) {
   const [input, setInput] = useState('')
   const [olderOpen, setOlderOpen] = useState(CLOSED)
-  // Read rows acted on since the menu opened; they stay in it until it closes.
-  const [readKept, setReadKept] = useState(CLOSED)
+  // Action rows acted on in this search; the picker clears the search on every close, so they
+  // start over with the search, whether typed or closed.
+  const [acted, setActed] = useState(NONE_ACTED)
   const now = useMinute()
   const single = providers.length === 1
   const query = input.trim()
@@ -74,13 +76,20 @@ export function ModelPicker({
         fallback,
         query,
         olderOpen,
-        readKept,
+        acted,
         now,
       }),
-    [providers, selectable, catalogs, value, fallback, query, olderOpen, readKept, now],
+    [providers, selectable, catalogs, value, fallback, query, olderOpen, acted, now],
   )
 
-  const live: MenuLive = { catalogs, olderOpen, now }
+  const live: MenuLive = { catalogs, query, olderOpen, now }
+
+  function keep(option: Extract<ModelOption, { kind: 'read' | 'older' }>) {
+    setActed((was) => ({
+      ...was,
+      [option.provider]: { ...was[option.provider], [option.kind]: true },
+    }))
+  }
 
   function pick(option: ModelOption) {
     switch (option.kind) {
@@ -92,10 +101,11 @@ export function ModelPicker({
         onChange({ provider: option.provider, model: option.model })
         return
       case 'read':
-        setReadKept((kept) => ({ ...kept, [option.provider]: true }))
+        keep(option)
         onReadAgain(option.provider)
         return
       case 'older':
+        keep(option)
         setOlderOpen((open) => ({ ...open, [option.provider]: !open[option.provider] }))
         return
       case 'note':
@@ -133,7 +143,10 @@ export function ModelPicker({
       options={options}
       value={shown}
       inputValue={input}
-      onInputChange={setInput}
+      onInputChange={(next) => {
+        setInput(next)
+        setActed(NONE_ACTED)
+      }}
       onChange={pick}
       getOptionLabel={(option) => modelOptionText(option, live)}
       getOptionValue={optionKey}
@@ -141,7 +154,6 @@ export function ModelPicker({
         <ModelOptionLabel option={option} context={context} single={single} live={live} />
       )}
       keepsMenuOpen={(option) => option.kind === 'read' || option.kind === 'older'}
-      onMenuClose={() => setReadKept(CLOSED)}
       isOptionDisabled={(option) =>
         option.kind === 'invalid' ||
         option.kind === 'note' ||
