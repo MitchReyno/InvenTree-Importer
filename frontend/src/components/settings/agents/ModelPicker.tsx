@@ -8,7 +8,8 @@ import {
   chosenOption,
   modelMenu,
   modelOptionText,
-  NONE_ACTED,
+  menuRows,
+  olderCount,
   readLabel,
   type MenuLive,
   type ModelChoice,
@@ -59,9 +60,9 @@ export function ModelPicker({
 }: Props) {
   const [input, setInput] = useState('')
   const [olderOpen, setOlderOpen] = useState(CLOSED)
-  // Action rows acted on in this search; the picker clears the search on every close, so they
-  // start over with the search, whether typed or closed.
-  const [acted, setActed] = useState(NONE_ACTED)
+  // The action rows of this search. The picker sets the search on every key and every close, so
+  // they start over then: new objects, none kept.
+  const [rows, setRows] = useState(menuRows)
   const now = useMinute()
   const single = providers.length === 1
   const query = input.trim()
@@ -76,18 +77,18 @@ export function ModelPicker({
         fallback,
         query,
         olderOpen,
-        acted,
+        rows,
         now,
       }),
-    [providers, selectable, catalogs, value, fallback, query, olderOpen, acted, now],
+    [providers, selectable, catalogs, value, fallback, query, olderOpen, rows, now],
   )
 
   const live: MenuLive = { catalogs, query, olderOpen, now }
 
   function keep(option: Extract<ModelOption, { kind: 'read' | 'older' }>) {
-    setActed((was) => ({
-      ...was,
-      [option.provider]: { ...was[option.provider], [option.kind]: true },
+    setRows(({ actions, acted }) => ({
+      actions,
+      acted: { ...acted, [option.provider]: { ...acted[option.provider], [option.kind]: true } },
     }))
   }
 
@@ -145,7 +146,7 @@ export function ModelPicker({
       inputValue={input}
       onInputChange={(next) => {
         setInput(next)
-        setActed(NONE_ACTED)
+        setRows(menuRows())
       }}
       onChange={pick}
       getOptionLabel={(option) => modelOptionText(option, live)}
@@ -158,6 +159,9 @@ export function ModelPicker({
         option.kind === 'invalid' ||
         option.kind === 'note' ||
         (option.kind === 'read' && readLabel(option.provider, live).busy) ||
+        (option.kind === 'older' &&
+          !olderOpen[option.provider] &&
+          olderCount(option.provider, live) === 0) ||
         (option.kind === 'model' && !selectable[option.provider])
       }
       disabled={disabled}

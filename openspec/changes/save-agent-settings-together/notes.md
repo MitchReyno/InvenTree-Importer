@@ -3023,6 +3023,22 @@ One blocking finding and two that do not block, all three of the class rounds 1 
 - Mutants, each caught and restored from copies: not cleared when the search is set; the toggle not kept (two forms); action rows built fresh instead of fixed; the read row not kept; not kept in a search; not kept in a first read.
 - Accepted, not fixed: after a rollback, an older server's answer for a list from an earlier sign-in does not say whether its reread runs, so the action is offered as it was before this PR. A second request is harmless.
 
+## 2026-12-18 — PR-D2b5: review round 4 (GPT-6.2 Sol, 8401005f4) and the pass before round 5
+
+One blocking finding and three that do not block.
+
+1. **Blocking, fixed. The class again, with the lifetime reversed.** With the toggle a fixed object for the whole page, typing a search after opening the older group left the picker's place on the toggle where a match was still listed, and Enter folded the group instead of picking the first match. The rule gains its other half: the row is the same object **for as long as the search stands**, and a new object once the operator sets the search. `menuRows()` makes a picker's action rows and its acted-on record together, `ModelPicker` holds them in one state, and the one place that sets the search replaces both. Two pickers no longer share objects.
+2. Not blocking, fixed. A list read sent before the request to read was taken could answer after it and say nothing was being read. After the request is taken, the read in flight is dropped and the list is read again.
+3. Not blocking, fixed. A kept toggle with no older models left offered "Older models (0)". It now reads "No older models" and does nothing while folded.
+4. Not blocking, fixed. The test helper answers `failed` with a failure and its attempt's time, as the server does (`catalogState`).
+
+**Pass before round 5.**
+
+- Readers: `menuRows` and `olderCount` are used by `ModelPicker` only; `stateNotes` takes the read row from its group. `modelMenu` still has one caller.
+- Set and cleared: the rows are made on mount and replaced in the picker's `onInputChange`, which `SearchablePicker` calls on each key, on a pick that closes, on Escape and on blur. An in-menu action does not set the search (`set-value` is skipped for a picker that owns its menu), so the rows stand through it.
+- Order: after a taken request, the cancel runs before the invalidation and before `asked` clears.
+- Mutants, each caught and restored from copies: acted-on record cleared but objects kept; objects replaced but record kept; the in-flight read not dropped; the empty toggle enabled; the empty toggle's wording; toggle not kept with none left; read row not kept in a search.
+
 ## Open items
 
 - \#1008 — a status stamped above the settings on screen is shown beside them (two tabs). Medium.

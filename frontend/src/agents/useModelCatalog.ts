@@ -176,6 +176,8 @@ export function useModelCatalog(
       await client?.refreshModelCatalog?.({ provider })
       // Only a read the server took starts the 10 s over.
       setAskedAt((at) => ({ ...at, [provider]: Date.now() }))
+      // A read of the list sent before the request can't say the read it started.
+      await queryClient.cancelQueries({ queryKey })
     } catch {
       // TODO(#1015): the refusal is not said beside the action.
       // The list's own schedule reads it again; the card keeps showing the last read.

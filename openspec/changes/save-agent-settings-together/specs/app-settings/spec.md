@@ -358,6 +358,13 @@ The operator SHALL be able to start a read of a provider's model list from the i
 - **GIVEN** the keyboard's place on the older-models toggle the operator has just opened
 - **WHEN** a list with fewer older models, or none, lands and Enter is pressed again
 - **THEN** the place is still on the toggle, it folds the group, and nothing is chosen
+- **AND** with none left the folded toggle says there are no older models and does nothing
+
+#### Scenario: The operator types after using an action
+
+- **GIVEN** the keyboard's place on an action's row the operator has just used
+- **WHEN** the operator types a search and presses Enter
+- **THEN** the first match is chosen, as in any search
 
 #### Scenario: The list is opened again
 

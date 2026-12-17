@@ -318,3 +318,21 @@ test('a start-over the server refused leaves the first read overdue', async () =
   await advance(0)
   expect(result.current.viewsFor().codex).toMatchObject({ asked: false, overdue: true })
 })
+
+test('a list read sent before Try again was taken is read again', async () => {
+  const idle = modelCatalog({ codex: builtinCatalog([...BUILT_IN_MODEL_CATALOG.codex]) })
+  const first = deferred<AgentModelCatalogDto>()
+  const client = source(idle)
+  client.modelCatalog.mockReturnValueOnce(first.promise)
+  const { result } = mount(client)
+  await advance(0)
+  expect(client.modelCatalog).toHaveBeenCalledTimes(1)
+
+  const asked = act(() => result.current.refresh('codex'))
+  await advance(0)
+  // The first read answers late, from before the request.
+  first.resolve(idle)
+  await asked
+  await advance(0)
+  expect(client.modelCatalog).toHaveBeenCalledTimes(2)
+})

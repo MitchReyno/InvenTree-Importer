@@ -622,7 +622,24 @@ test.each([
     fireEvent.click(screen.getByRole('button', { name: 'land' }))
     expect(activeOption(input)).toBe('Hide older models')
     await user.keyboard('{Enter}')
-    expect(activeOption(input)).toBe(`Older models (${left})`)
+    expect(activeOption(input)).toBe(left ? `Older models (${left})` : 'No older models')
+    await user.keyboard('{Enter}')
+    expect(activeOption(input)).toBe(left ? 'Hide older models' : 'No older models')
     expect(onChange).not.toHaveBeenCalled()
   },
 )
+
+test('typing after opening the older models puts the place on the first match', async () => {
+  const user = userEvent.setup()
+  const { input, onChange } = picker()
+  await user.click(input)
+  while (!/^Older models/.test(activeOption(input) ?? '')) {
+    await user.keyboard('{ArrowDown}')
+  }
+  await user.keyboard('{Enter}')
+  expect(activeOption(input)).toBe('Hide older models')
+  await user.type(input, 'opus')
+  expect(activeOption(input)).toBe('Opus 5.5 claude-opus-5-5')
+  await user.keyboard('{Enter}')
+  expect(onChange).toHaveBeenCalledExactlyOnceWith({ provider: 'claude', model: 'claude-opus-5-5' })
+})

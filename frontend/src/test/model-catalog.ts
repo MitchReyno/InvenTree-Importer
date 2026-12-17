@@ -80,7 +80,8 @@ export function providerCatalog(
     cli_version: '2.1.319',
     read_at: READ_AT,
     attempted_at: READ_AT,
-    failure: null,
+    // The server answers `failed` only with the failure and its attempt's time (`catalogState`).
+    failure: fields.state === 'failed' ? 'timeout' : null,
     builtin: false,
     models,
     ...fields,
