@@ -168,7 +168,7 @@ A save SHALL change the settings and every credential in it, or none of them. A 
 
 ### Requirement: Settings changed elsewhere ask for a reload
 
-When the agent settings are saved elsewhere, a page with nothing unsaved SHALL show them without a message. A page with unsaved changes SHALL say so, disable Save, keep the operator's values on screen and offer Reload, which discards the draft and releases its held credentials. The page SHALL learn of the change from the live connection, and a Save sent before then SHALL be refused. The page's own saves SHALL NOT be reported as a change elsewhere.
+When the agent settings are saved elsewhere, a page with nothing unsaved SHALL show them without a message. A page with unsaved changes SHALL say so, disable Save, keep the operator's values and offer Reload, which discards the draft and releases its holds. The page SHALL learn of the change from the live connection, and a Save sent before then SHALL be refused. The page's own save SHALL account only for the revision its answer or receipt names, and SHALL NOT be reported as a change elsewhere.
 
 #### Scenario: Another tab saves while this one has nothing unsaved
 
@@ -192,9 +192,15 @@ When the agent settings are saved elsewhere, a page with nothing unsaved SHALL s
 
 #### Scenario: The page's own save
 
-- **GIVEN** a save from this tab whose answer was lost
+- **GIVEN** a save from this tab whose answer was lost, and no save from anywhere else since
 - **WHEN** Try again settles it as saved
 - **THEN** the page shows the saved settings with nothing unsaved, and says nothing about a change elsewhere
+
+#### Scenario: Another save follows the page's own unsettled save
+
+- **GIVEN** a save from this tab whose answer was lost, an edit made in this tab since, and a later save from another tab
+- **WHEN** Try again settles this tab's save at its own revision and the settings read shows the later one
+- **THEN** the edit stays on screen, Save is disabled, and the page says the settings were changed elsewhere and offers Reload
 
 ### Requirement: Each credential is shown one way across the page
 

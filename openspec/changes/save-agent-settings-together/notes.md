@@ -2253,3 +2253,10 @@ Impact check, before round 2: the fixes are plan text. Searched the change for "
 
 Impact check, before round 3: plan text and one added test. The test file's other cases are unchanged.
 
+**PR-D2b3 review round 3 (GPT-6.2-Sol, read-only, on `3f9e1fdae`): changes requested.** No blocking finding in task 15's code. One blocking finding in the plan and one minor.
+
+1. Decision 8 did not say how much a settled save accounts for. Tab A saves revision 11, loses the answer and edits again; tab B saves 12; Try again settles A at 11 and the read shows 12. The own-save scenario read as "no banner", which would put A's edit on B's settings. This is a missing rule, not a rule stated two ways: a save accounts for exactly the revision its answer or receipt names, settling moves the base there and no further, and a later revision is a change elsewhere. Decision 8, the state table's "Draft base revision" row, the requirement, a new scenario and task 17's tests now say it.
+2. (Minor, weak test) The new browser test does not hold a read started before the frame and resolve it first. `useFreshRead`'s own tests cover a read in flight at a hint, and the frame reaches it through the same `noteHint` call as `changed`, so no defect is missed. Listed in the PR's "Not covered".
+
+Impact check, before round 4: plan text only. Read the rule against decision 8's other bullets, the 412 path (reaches the same state; the base does not move) and the failure table's rows for a save; they agree.
+

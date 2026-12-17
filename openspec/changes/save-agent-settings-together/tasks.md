@@ -620,7 +620,8 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
   - nothing unsaved and a newer settings read: the page shows it, with no message;
   - unsaved changes and a newer read: the message, Save disabled with the reason, values kept; Reload releases each held credential once and opens the form on the newer settings;
   - a save refused as a conflict reaches the same state;
-  - a lost answer settled as saved by Try again shows no message, and one settled as not applied with a newer revision shows it;
+  - a lost answer settled as saved by Try again, with the read at the receipt's revision, shows no message, and one settled as not applied with a newer revision shows it;
+  - a lost answer settled as saved at revision 11 while the read shows 12: with an edit made while the save was unsettled, the edit is kept, Save is disabled and the message shows; with none, the page shows revision 12 with no message;
   - the page's own confirmed save followed by its own notice shows no message;
   - leaving and returning while the message shows opens the form on the newer settings.
 
