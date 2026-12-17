@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto'
 import { executedTuples, runs, sha256Hex } from '@invimport/test-kit'
 import { check, fc } from '@invimport/test-kit/sequence'
 import { checked } from '@invimport/contracts/testing'
-import { syntheticLeadTurn } from '#/agents/session/synthetic-lead.ts'
+import { syntheticLeadTurn } from './synthetic-lead.ts'
 import {
   type Photo,
   type Reply,

@@ -1,8 +1,8 @@
 import { homedir } from 'node:os'
 import type { AgentSelectionDto } from '@invimport/contracts'
 import type { NativeAgentHost } from '#/agents/environment.ts'
-import { RawOutputRecorder, type RawOutputRoute } from '#/agents/raw-output.ts'
-import { environmentSecrets } from '#/agents/raw-output-redaction.ts'
+import { RawOutputRecorder, type RawOutputRoute } from '#/agents/raw-output/raw-output.ts'
+import { environmentSecrets } from '#/agents/raw-output/redaction.ts'
 import { claudeTokenReader } from '#/agents/shared-vm/credentials/claude-token-reader.ts'
 
 /**

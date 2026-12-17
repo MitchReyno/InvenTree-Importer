@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import { homedir } from 'node:os'
 import { performance } from 'node:perf_hooks'
 import type { RawOutputCaptureDto } from '@invimport/contracts'
-import { frameText, type WorkBudget } from '#/agents/raw-output-frames.ts'
+import { frameText, type WorkBudget } from './frames.ts'
 import {
   nextCaptureUnit,
   RAW_OUTPUT_LIMITS,
@@ -13,7 +13,7 @@ import {
   RawOutputSink,
   type RawOutputRecorderOptions,
   type RawOutputRoute,
-} from '#/agents/raw-output.ts'
+} from './raw-output.ts'
 import {
   bearerSpans,
   environmentSecrets,
@@ -21,7 +21,7 @@ import {
   partialEnding,
   Redactor,
   quotingUndone,
-} from '#/agents/raw-output-redaction.ts'
+} from './redaction.ts'
 import { sessionRawOutputRecorder } from '#/agents/session/session-raw-output.ts'
 import {
   CANARY,

@@ -1,15 +1,15 @@
 import { clock } from '#/time/clock.ts'
 import { Client, type PoolClient } from 'pg'
-import type { Statements } from './model.ts'
+import type { Statements } from '#/agents/model.ts'
 import {
   assertRawOutputCapture,
   jsonStringBytes,
   type RawOutputCaptureDto,
   type SessionStateDto,
 } from '@invimport/contracts'
-import type { RawOutputProvider } from '#/agents/raw-output.ts'
-import { rawOutputEvents, type RawOutputEvent } from '#/agents/raw-output-events.ts'
-import { nextCaptureUnit } from '#/agents/raw-output.ts'
+import type { RawOutputProvider } from './raw-output.ts'
+import { rawOutputEvents, type RawOutputEvent } from './events.ts'
+import { nextCaptureUnit } from './raw-output.ts'
 import {
   DEFAULT_POOL_CONNECTIONS,
   cancelRunningStatement,

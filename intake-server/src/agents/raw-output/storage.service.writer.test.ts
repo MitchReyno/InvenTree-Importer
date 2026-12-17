@@ -3,7 +3,7 @@ import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import type { PoolClient } from 'pg'
 import type { RawOutputCaptureDto } from '@invimport/contracts'
-import { startRawOutputWriter, type PendingRawOutput } from '#/agents/raw-output-storage.service.ts'
+import { startRawOutputWriter, type PendingRawOutput } from './storage.service.ts'
 
 useSystemClock()
 

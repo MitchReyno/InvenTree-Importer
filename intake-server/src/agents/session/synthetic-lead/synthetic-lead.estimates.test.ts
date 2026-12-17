@@ -3,7 +3,7 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { syntheticLeadTurn } from '#/agents/session/synthetic-lead.ts'
+import { syntheticLeadTurn } from './synthetic-lead.ts'
 import {
   PHOTO,
   type Photo,

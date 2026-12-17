@@ -19,8 +19,8 @@ import {
   TOOL_SESSION_LIMITS,
   type ChildLimits,
 } from '#/agents/child.ts'
-import { NativeSessionError } from './failures/failure-model.ts'
-import { RawOutputRecorder, RawOutputSink, type ChildOutputTap } from '#/agents/raw-output.ts'
+import { NativeSessionError } from '#/agents/failures/failure-model.ts'
+import { RawOutputRecorder, RawOutputSink, type ChildOutputTap } from './raw-output.ts'
 import {
   runClaudeSession,
   runCodexSession,
@@ -390,7 +390,7 @@ describe('raw-output-capture', () => {
     testCleanup(t).after(() => rm(root, { recursive: true, force: true }))
     const executable = join(root, 'provider.cjs')
     const source = await readFile(
-      new URL('../../tests/fixtures/session-agent.cjs', import.meta.url),
+      new URL('../../../tests/fixtures/session-agent.cjs', import.meta.url),
       'utf8',
     )
     await writeFile(executable, '#!/usr/bin/env node\n' + source)

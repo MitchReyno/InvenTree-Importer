@@ -5,14 +5,8 @@ import { performance } from 'node:perf_hooks'
 import type { RawOutputCaptureDto } from '@invimport/contracts'
 import { executedTuples, runs } from '@invimport/test-kit'
 import { check, fc } from '@invimport/test-kit/sequence'
-import { RawOutputRecorder, type RawOutputProvider } from '#/agents/raw-output.ts'
-import {
-  decodedFully,
-  decodedWithStarts,
-  LEAK_WINDOW,
-  startOf,
-  unescapeJson,
-} from '#/agents/raw-output-redaction.ts'
+import { RawOutputRecorder, type RawOutputProvider } from './raw-output.ts'
+import { decodedFully, decodedWithStarts, LEAK_WINDOW, startOf, unescapeJson } from './redaction.ts'
 
 useSystemClock()
 

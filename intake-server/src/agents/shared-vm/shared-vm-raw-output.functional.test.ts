@@ -5,7 +5,7 @@ import { useClock, useSystemClock } from '#test/support/clocks.ts'
 import { test, describe } from 'vitest'
 import { testCleanup, type TestHooks } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
-import { rawOutputEvents } from '#/agents/raw-output-events.ts'
+import { rawOutputEvents } from '#/agents/raw-output/events.ts'
 import { once } from 'node:events'
 import { randomUUID } from 'node:crypto'
 import { createConnection, createServer as createNetServer, type Socket } from 'node:net'
@@ -25,7 +25,7 @@ import {
   trailerSource,
   type TrailerDrop,
 } from '#/agents/shared-vm/raw-output-trailer.ts'
-import { RawOutputSink } from '#/agents/raw-output.ts'
+import { RawOutputSink } from '#/agents/raw-output/raw-output.ts'
 import { serveGuestTurn } from './turns/guest-turn.ts'
 import { isolatedToolTurnAt } from '#/agents/shared-vm/tool-client.ts'
 import { serveWorkerTurn } from './turns/worker-turn.ts'
