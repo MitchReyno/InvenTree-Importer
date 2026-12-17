@@ -102,3 +102,117 @@
   - Important: apply per-waiter `workDeadline` in `serveProviderStatusRequests`'s coalescer (`provider-status-channel.ts:430,454`) with an unequal-deadline test; mark attempted delivery *before* starting `frames.send()` (`coordinator.ts:629`) so pending-write expiry/disconnect reports `timeout`/`lost` (`credential_outcome_unknown`) rather than `service_unavailable`, with a deferred-write regression.
   - Minor: round deadline timer scheduling up with `Math.ceil` and recheck `expired()` / rearm on early-firing clocks (with an early-firing clock test); align `docs/PLANNED_FUNCTIONALITY.md:711` prerequisites with `tasks.md`'s exact merge order.
 - **Convergence note:** Rounds 10–14 all exercised micro-event-ordering cases on the same channel-to-bridge seam (PR-D/PR-E); all four Round 14 findings are folded in and the plan is escalated to Mitch per the non-convergence rule before running further plan-only rounds.
+
+## PR-A implementation notes
+
+### Departures from the plan at `3d2008f27`
+
+- **BI-055 (`inject-the-clock`) already merged and archived (#934, #935):** `intake-server/clock-rule.json` no longer carries a `legacy` key and `tooling/clock/legacy-shrinks.cjs` was replaced by `tooling/clock/rule-checks.cjs`. `clock/no-direct-timers` therefore only needs a single flat-config block excluding `src/time/clock.ts`, `*.test.ts`, and `legacyTimers`, which composes cleanly across entry points, `withoutThem`, and `src/time/*.ts`.
+- **BI-063 (`group-source-folders`) moved and split agent/media files:** Re-scanning `intake-server/src/**/*.ts` at `3d2008f27` yielded **60** `legacyTimers` files (up from 58 at `42f72d969`, reflecting `credential-cleanup.service.ts`, `credential-receipt.service.ts`, and `shared-vm/credentials/credential-intent.ts` plus folder moves under `src/agents/credentials/`, `src/agents/providers/`, `src/agents/shared-vm/credentials/`, and `src/media/figure-renders/`) and **9** `socketTimeouts` calls across the same 4 files (with `credential-routes.ts` now at `src/agents/credentials/credential-routes.ts`).
+
+### PR-A pre-review impact check & adversarial pass
+
+- **Impact check:** Checked all importers and references from `pnpm impact report` (`eslint.config.mjs`, `tooling/tests/clock-eslint.test.mjs`, `tooling/tests/clock-rule-checks.test.cjs`, `tooling/tests/clock-timer-legacy.test.cjs`, `tooling/tests/formatting.test.mjs`, `.github/workflows/lint.yml` + `.github/scripts/test_ci_paths.py`).
+- **Adversarial pass:**
+  1. Checked `sleep` and `timeoutSignal` against a synchronous `clock.after` firing before `addEventListener`: added `settled` guard so neither leaks an abort listener onto a long-lived parent signal.
+  2. Checked `every` with `0`, negative, and `NaN` intervals: clamped with `Number.isFinite(ms) && ms >= 1 ? ms : 1`.
+  3. Checked `manualClock` `unref` visibility: `unref` was stored on private `timers` entries with no read accessor; exposed `pendingTimers()` and asserted `unref: false` / `unref: true` in `tests/app/clocks.test.ts`.
+  4. Checked `tests/support/clocks.ts` JSDoc against `ownershipFailures`: removed quoted `time/install.ts` literal so `clock-rule-checks.test.cjs` stays clean.
+  5. Checked `clock/no-direct-timers` against `ReturnType<typeof setTimeout>` (`TSTypeQuery`), shadowed `setTimeout` parameters, `setImmediate`, and member `.setTimeout()` calls (`socketTimeouts`).
+
+### 2026-12-16 — PR-A Review Round 1 (Codex `gpt-6.2-sol`, reviewed `d5cc23774`)
+
+- **Findings (0 Critical, 5 Important, 1 Minor, 0 Nitpick):**
+  1. Important: `sleep` and `timeoutSignal` used `addEventListener('abort', ...)` which could be bypassed by an earlier listener calling `stopImmediatePropagation()`. Switched both to `node:events` `addAbortListener()` with `Symbol.dispose` cleanup on settlement/cancellation and added `stopImmediatePropagation()` regressions.
+  2. Important: `clock/no-direct-timers` missed destructuring from `globalThis`/`AbortSignal` and runtime re-exports from `node:timers`/`timers` (including `/promises`). Added `VariableDeclarator`, `AssignmentExpression`, `ExportNamedDeclaration`, and `ExportAllDeclaration` checks with unshadowed-global detection and paired controls.
+  3. Important: `timerDisableFailures` allowed file-wide `eslint-disable clock/no-direct-timers` and inline `/* eslint clock/no-direct-timers: off */` overrides. Switched to TypeScript-scanner comment parsing accepting only scoped `eslint-disable-next-line clock/no-direct-timers -- real time timer: <reason>` and rejecting file-wide, blanket, multi-rule, and inline rule overrides.
+  4. Important: comment-only CI (`intake-static`) skipped `test:tooling` so removing `-- real time timer: <reason>` was not caught by lint CI. Updated `timer-legacy-shrinks.cjs` `main()` to run `timerDisableFailures` and `socketTimeoutFailures` alongside `compare()`.
+  5. Important: `manualClock.stepNow()` accepted negative/non-finite deltas and could rewind monotonic time. Added `RangeError` guard for `!Number.isFinite(ms) || ms < 0` and regression assertions.
+  6. Minor: Updated Task 2.2 count in `tasks.md` from 58 to 60 files to match `clock-rule.json` and `notes.md`.
+- **Pre-review impact check (Round 2):** Checked all callers of `timer-legacy-shrinks.cjs` `main()` (`.github/workflows/lint.yml`, `clock-timer-legacy.test.cjs`), `clock/no-direct-timers` across the entire repo (`pnpm lint:readability`), `clock.ts` (`addAbortListener` + `Disposable` under TypeScript 6 / Node 24), and `clocks.ts` (`stepNow` positive-only invariant).
+
+### 2026-12-16 — PR-A Review Round 2 (Codex `gpt-6.2-sol`, reviewed `a5040f37d`)
+
+- **Findings (0 Critical, 3 Important, 1 Minor, 0 Nitpick):**
+  1. Important: `timerDisableFailures` missed quoted rule names (`/* eslint-disable "clock/no-direct-timers" */`) and `ts.createScanner` lost comment positions after interpolated template literals. Switched to `ts.createSourceFile` AST comment ranges (`getLeadingCommentRanges`/`getTrailingCommentRanges` + `endOfFileToken`) and unquoted ESLint rule names, with paired fixtures.
+  2. Important: `clock/no-direct-timers` missed uncomputed string keys in destructuring (`const { "setTimeout": timer } = globalThis`, `const { "timeout": timeout } = AbortSignal`) and `globalThis.AbortSignal.timeout(10)`. Updated `staticPatternKey`/`staticPropertyName` and added recursive `isGlobalObject`/`isGlobalAbortSignal` helpers with shadowed controls.
+  3. Important: `socketTimeoutFailures` only counted dot-property `.setTimeout()` and missed bracket-form `sock["setTimeout"](100)`. Extended walker to count static string/no-substitution-template element-access calls too.
+  4. Minor: Updated Task 2 acceptance and 2.1 in `tasks.md` to reflect the post-BI-055 configuration (no `legacy` list).
+- **Pre-review impact check (Round 3):** Verified `clock-eslint.test.mjs`, `clock-timer-legacy.test.cjs`, `clock-rule-checks.test.cjs`, `timer-legacy-shrinks.cjs`, `lint:readability`, `lint:tooling`, `lint:markdown`, and `format:check` on the updated tree.
+
+### 2026-12-16 — PR-A Review Round 3 (Codex `gpt-6.2-sol`, reviewed `875ad17fe`)
+
+- **Findings (0 Critical, 3 Important, 1 Minor, 0 Nitpick):**
+  1. Important: `timerDisableFailures` missed comments attached to punctuation (`{`, `(`) via TS AST ranges. Unified `timerDisableFailures` and `socketTimeoutFailures` onto `typescript-eslint`'s `parser.parseForESLint` (`ast.comments` and `scopeManager`) — the exact parser ESLint runs — and added `{`/`(` directive regressions.
+  2. Important: `clock/no-direct-timers` missed TS wrappers (`(AbortSignal!).timeout(10)`) and nested destructuring (`const { AbortSignal: { timeout } } = globalThis`). Extracted shared `tooling/clock/ast-helpers.cjs` (`unwrapExpression`, `classifyReceiver`) and recursive `walkObjectPattern`, with shadowed controls.
+  3. Important: `socketTimeoutFailures` disagreed with ESLint on `globalThis.globalThis.setTimeout` and shadowed `globalThis['setTimeout']`. Switched `socketTimeoutFailures` to use the exact same `parseForESLint` scope manager and `classifyReceiver` from `ast-helpers.cjs`, with paired regressions.
+  4. Minor: Replaced the duplicated scheduler in `intake-server/src/time/clock.test.ts` with `manualClock()` from `#test/support/clocks.ts` wrapped with a thin call recorder.
+- **Pre-review impact check (Round 4):** Added `tooling/clock/ast-helpers.cjs` to `tooling/tests/formatting.test.mjs` fixture copies; verified `clock.test.ts`, `clocks.test.ts`, `clock-eslint.test.mjs`, `clock-timer-legacy.test.cjs`, `clock-rule-checks.test.cjs`, `formatting.test.mjs`, `timer-legacy-shrinks.cjs`, `lint:readability`, `lint:tooling`, `lint:tests`, `lint:markdown`, `typecheck:intake`, and `format:check`.
+
+### 2026-12-16 — PR-A Review Round 4 (Codex `gpt-6.2-sol`, reviewed `6c82075fe`)
+
+- **Findings (0 Critical, 4 Important, 2 Minor, 0 Nitpick):**
+  1. Important: `ast-helpers.cjs` manual scope walk disagreed with `scopeManager` on module-level bindings, named function expressions, and default parameter initializers. Replaced manual scope walking with `buildReferenceMap(scopeManager)` using the parser's own `ref.resolved` in both ESLint and `socketTimeoutFailures`, with paired fixtures.
+  2. Important: `clock/no-direct-timers` missed default-parameter destructuring (`AssignmentPattern`). Added `AssignmentPattern` visitor routing to `checkDestructuring`, with global and shadowed fixtures.
+  3. Important: `timerDisableFailures` checked raw comment text for `clock/no-direct-timers`, missing Unicode-escaped inline `/* eslint { "clock/no-direct-\u0074imers": "off" } */`. Updated `timerDisableFailures` to forbid all inline `/* eslint ... */` block configuration comments in `intake-server/src`, with a Unicode-escape fixture.
+  4. Important: `sleep` could resolve if an earlier abort listener advanced the clock past the deadline before `sleep`'s abort listener ran. Added a shared `finish()` path and `if (signal?.aborted)` check in the timer callback, with a regression.
+  5. Minor: `every` dropped the interval if the callback threw. Moved rearming into `finally` when `!stopped`, with a regression.
+  6. Minor: `timeoutSignal` returned `parent` directly when pre-aborted instead of `AbortSignal.any([parent])`. Updated to return `AbortSignal.any([parent])` (still scheduling zero timers), with a regression.
+- **Pre-review impact check (Round 5):** Verified zero `/* eslint ... */` inline configs exist in `intake-server/src`; ran clock tests, clock tooling tests, `timer-legacy-shrinks.cjs`, `lint:readability`, `lint:tooling`, `lint:tests`, `lint:markdown`, `typecheck:intake`, and `format:check`.
+
+### 2026-12-16 — PR-A Review Round 5 (Codex `gpt-6.2-sol`, reviewed `cfd856d36`)
+
+- **Findings (0 Critical, 4 Important, 1 Minor, 0 Nitpick):**
+  1. Important: `sleep` could hit a `ReferenceError` on `cancelTimer` if a synchronous test clock aborted the signal and invoked the callback before `clock.after()` returned. Declared `let cancelTimer` before `clock.after()` and invoked `cancel()` immediately when `settled` is already true on return (applied symmetrically to `timeoutSignal`), with a synchronous abort-and-fire regression.
+  2. Important: `import { default as timers } from 'node:timers'` and `export { default as timers } from 'node:timers'` bypassed `clock/no-direct-timers`. Refused `default` named specifiers in both `ImportDeclaration` and `ExportNamedDeclaration`, with fixtures.
+  3. Important: ambient `declare const setInterval` / `declare const globalThis` hid runtime timer calls from `clock/no-direct-timers` and `ast-helpers.cjs`. Added `hasRuntimeBinding(variable)` (ignoring ambient `declare` defs) and used it in both `ast-helpers.cjs` and `Program:exit`, with fixtures.
+  4. Important: dynamic `import('node:timers/promises')` rejected explicit `setImmediate` selection (`const { setImmediate } = await import('node:timers/promises')`). Allowed statically identifiable `setImmediate`-only destructuring and member access while continuing to reject timer selections and unrestricted imports, with fixtures.
+  5. Minor: Clarified `manualClock()` wording in `intake-server/TESTING.md` (`advance`, `stepNow`, `stepWall`).
+- **Pre-review impact check (Round 6):** Verified `clock.test.ts`, `clocks.test.ts`, `clock-eslint.test.mjs`, `clock-timer-legacy.test.cjs`, `clock-rule-checks.test.cjs`, `timer-legacy-shrinks.cjs`, `eslint`, `lint:tooling`, `typecheck`, `lint:markdown`, and `format:check`.
+
+### 2026-12-16 — PR-A Review Round 6 (Codex `gpt-6.2-sol`, reviewed `f7151675b`)
+
+- **Findings (0 Critical, 3 Important, 0 Minor, 0 Nitpick):**
+  1. Important: `timeoutSignal` created `AbortSignal.any([parent, controller.signal])` after `clock.after()`, so a synchronous fire-then-parent-abort clock produced the parent's reason instead of `TimeoutError`. Moved `AbortSignal.any` before `clock.after()` and checked `parent?.aborted` in the timer callback, with synchronous regressions for both orders.
+  2. Important: dynamic `import('node:timers/promises')` rejected wrapped `setImmediate` (`(await import(...))!`) and `.then(({ setImmediate }) => ...)`. Added `climbTransparentParents` and `.then()` callback parameter checking while keeping timer/rest/unrestricted refusals, with fixtures.
+  3. Important: `import { scheduler } from 'node:timers/promises'` (`scheduler.wait()`) bypassed `clock/no-direct-timers`. Added `'scheduler'` to `TIMER_MODULE_EXPORTS` for imports and re-exports, with fixtures.
+- **Pre-review impact check (Round 7):** Verified clock tests, clock tooling tests, `timer-legacy-shrinks.cjs`, `eslint`, `lint:tooling`, `typecheck`, `lint:markdown`, and `format:check`.
+
+### 2026-12-16 — PR-A Review Round 7 (Codex `gpt-6.2-sol`, reviewed `db24f4211`)
+
+- **Findings (0 Critical, 3 Important, 1 Minor, 0 Nitpick):**
+  1. Important: `every()` overwrote the successor's cancel handle when `clock.after()` fired the first tick inline. Added a per-arm `generation` counter so an older `after()` return cannot overwrite a newer active timer, with an inline-tick regression.
+  2. Important: `sleep()` and `timeoutSignal()` left timers pending until a microtask when `after()` aborted the parent without firing, and `timeoutSignal.cancel()` could double-invoke the underlying cancel. Checked `signal?.aborted` / `parent?.aborted` synchronously after `clock.after()` returns and routed all cancellation through an idempotent `cancelOnce()`, with regressions for both helpers.
+  3. Important: dynamic `.then()` exception allowed regular `function ({ setImmediate }) { arguments[0].scheduler.wait(1) }` and rejected wrapped arrows `(({ setImmediate }) => ...)!`. Unwrapped the callback with `unwrapExpression` and restricted it to `ArrowFunctionExpression` (no `arguments` binding), with both fixtures.
+  4. Minor: Wrapped `intake-server/src/time/clock.test.ts` under one outer `describe('clock', ...)` suite per `intake-server/TESTING.md`.
+- **Pre-review impact check (Round 8):** Verified clock tests, clock tooling tests, `timer-legacy-shrinks.cjs`, `eslint`, `lint:tooling`, `lint:tests`, `typecheck`, `lint:markdown`, and `format:check`.
+
+### 2026-12-16 — PR-A Review Round 8 (Codex `gpt-6.2-sol`, reviewed `34835ca3c`)
+
+- **Findings (0 Critical, 2 Important, 1 Minor, 0 Nitpick):**
+  1. Important: `every()` could leave a successor timer pending if an inline first tick threw before `every()` returned `stop()`. Wrapped initial `schedule(period)` in `try/catch` calling `stop()` before rethrowing, with a regression.
+  2. Important: `ImportExpression` did not unwrap TS wrappers on `node.source` (`import('node:timers/promises' as const)`), and `unwrapExpression` omitted `TSInstantiationExpression` for `.then()` callbacks. Added `unwrapExpression(node.source)` and `TSInstantiationExpression` support in `ast-helpers.cjs` / `clock.mjs`, with both fixtures.
+  3. Minor: Updated `design.md` D3 to reflect the shipped 60 `legacyTimers` files (retaining the 58 pre-rebase count as historical context) and that BI-055 PR-F already removed `legacy`.
+- **Pre-review impact check (Round 9):** Verified clock tests, clock tooling tests, `timer-legacy-shrinks.cjs`, `eslint`, `lint:tooling`, `typecheck`, `lint:markdown`, and `format:check`.
+
+### 2026-12-16 — PR-A Review Round 9 (Codex `gpt-6.2-sol`, reviewed `228f428ab`)
+
+- **Findings (0 Critical, 1 Important, 0 Minor, 0 Nitpick):**
+  1. Important: `ImportExpression`, `staticPropertyName`, and `staticPatternKey` only recognized inline literals, missing statically known `const` string bindings (`const mod = 'node:timers/promises'; await import(mod)` and `const key = 'setInterval'; globalThis[key](...)`). Added `resolveStaticString(refMap, node)` in `tooling/clock/ast-helpers.cjs` and reused it across `clock.mjs` and `timer-legacy-shrinks.cjs`, with paired regressions preserving shadowed bindings and `setImmediate`.
+- **Pre-review impact check (Round 10):** Verified clock tooling tests, `timer-legacy-shrinks.cjs`, `lint:tooling`, `lint:markdown`, and `format:check`.
+
+### 2026-12-16 — PR-A Review Round 10 (Codex `gpt-6.2-sol`, reviewed `4340295df`)
+
+- **Findings (0 Critical, 3 Important, 0 Minor, 0 Nitpick):**
+  1. Important: `resolveStaticString` kept `variable` in `visited` after returning, misclassifying reused `const` parts (`suffix + 'setTimeout' + suffix`) as cycles. Cleared `visited` in `finally`, with ESLint and socket-audit regressions.
+  2. Important: `resolveStaticString` resolved destructured declarators (`const { length: index } = 'setTimeout'`) to the whole initializer, falsely counting `handlers[index]()` as a socket timeout. Required `def.node.id === def.name`, with numeric-index control fixtures in both suites.
+  3. Important: `createRequire(import.meta.url)('node:timers')` bypassed `clock/no-direct-timers`. Tracked `createRequire` imports/loaders from `node:module`/`module` and applied the shared `isSetImmediateOnlyAccess` check to loader calls, with `setImmediate` and local-loader controls.
+- **Pre-review impact check (Round 11):** Verified clock tooling tests, `timer-legacy-shrinks.cjs`, `lint:tooling`, `lint:markdown`, and `format:check`.
+
+### 2026-12-16 — PR-A Review Round 11 (Codex `gpt-6.2-sol`, reviewed `31b231201`)
+
+- **Findings (0 Critical, 3 Important, 0 Minor, 0 Nitpick):**
+  1. Important: destructured `const { createRequire } = Module` and `getBuiltinModule('node:timers/promises')` bypassed `clock/no-direct-timers`. Added provenance tracking for destructured `createRequire` and `process.getBuiltinModule` / `node:process` `getBuiltinModule` with `setImmediate` controls.
+  2. Important: cyclic `const load = load; load('node:timers')` caused stack overflow in `isRequireLoader`/`isCreateRequireFn`. Added `visited` cycle guards to all provenance helpers with self-cycle and mutual-cycle fixtures.
+  3. Important: `import * as timers from 'node:timers'` used exclusively for `timers.setImmediate(...)` was rejected. Allowed `ImportNamespaceSpecifier` when every runtime value reference selects `setImmediate`, with passing and failing controls.
+- **Pre-review impact check:** Verified clock tooling tests, `timer-legacy-shrinks.cjs`, `lint:tooling`, `lint:markdown`, and `format:check`.

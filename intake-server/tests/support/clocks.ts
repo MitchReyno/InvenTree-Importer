@@ -1,5 +1,5 @@
 import { testCleanup, type TestHooks } from '@invimport/test-kit'
-import type { Clock } from '../../src/time/clock.ts'
+import type { AfterOptions, Clock } from '../../src/time/clock.ts'
 import * as time from '../../src/time/clock.ts'
 
 /** Where a manual clock's wall readings start unless the test says: 2026-01-01T00:00:00Z. */
@@ -14,10 +14,10 @@ export function manualClock(start = 0, wallStart = MANUAL_WALL_START) {
   let now = start
   let wallStep = 0
   let sequence = 0
-  const timers = new Map<number, { at: number; fire: () => void }>()
+  const timers = new Map<number, { at: number; fire: () => void; unref: boolean }>()
 
   const nextDue = (until: number) => {
-    let found: [number, { at: number; fire: () => void }] | undefined
+    let found: [number, { at: number; fire: () => void; unref: boolean }] | undefined
     for (const entry of timers) {
       if (entry[1].at <= until && (!found || entry[1].at < found[1].at)) {
         found = entry
@@ -34,10 +34,10 @@ export function manualClock(start = 0, wallStart = MANUAL_WALL_START) {
     now: () => now,
     wallNow: () => new Date(epochMs()),
     epochMs,
-    after(ms, fire) {
+    after(ms, fire, options) {
       sequence += 1
       const id = sequence
-      timers.set(id, { at: now + Math.max(0, ms), fire })
+      timers.set(id, { at: now + Math.max(0, ms), fire, unref: Boolean(options?.unref) })
       return () => {
         timers.delete(id)
       }
@@ -46,15 +46,22 @@ export function manualClock(start = 0, wallStart = MANUAL_WALL_START) {
 
   return {
     clock,
-    /** Moves time on by `ms`, firing each timer due on the way at its own time, oldest first. */
+    /** Moves time on by `ms`, firing each timer due on the way at `Math.max(now, due.at)`, oldest first. */
     advance(ms: number) {
       const until = now + ms
       for (let due = nextDue(until); due; due = nextDue(until)) {
         timers.delete(due[0])
-        now = due[1].at
+        now = Math.max(now, due[1].at)
         due[1].fire()
       }
-      now = until
+      now = Math.max(now, until)
+    },
+    /** Moves monotonic and wall readings on by `ms` without firing due timers (models an event-loop stall). */
+    stepNow(ms: number) {
+      if (!Number.isFinite(ms) || ms < 0) {
+        throw new RangeError(`manualClock.stepNow requires a finite non-negative delta, got ${ms}`)
+      }
+      now += ms
     },
     /** Moves the wall readings by `ms`, as a clock change does; monotonic time and timers stay. */
     stepWall(ms: number) {
@@ -64,7 +71,19 @@ export function manualClock(start = 0, wallStart = MANUAL_WALL_START) {
     nextAt() {
       return nextDue(Number.POSITIVE_INFINITY)?.[1].at
     },
+    /** Snapshot of pending timers in due order, including whether each requested `unref`. */
+    pendingTimers(): readonly { readonly at: number; readonly unref: boolean }[] {
+      return [...timers.values()]
+        .map(({ at, unref }) => ({ at, unref }))
+        .sort((left, right) => left.at - right.at)
+    },
   }
+}
+
+/** Options for `fastClock`. */
+export interface FastClockOptions {
+  /** When false, keeps wall readings on real time while scaling monotonic time and timers. */
+  readonly scaleWall?: boolean
 }
 
 /**
@@ -72,21 +91,32 @@ export function manualClock(start = 0, wallStart = MANUAL_WALL_START) {
  * 10. Timers set further than `dropAfterMs` (clock time) ahead never fire, so a test can show
  * that something happened without them.
  */
-export function fastClock(speed: number, dropAfterMs = Number.POSITIVE_INFINITY): Clock {
+export function fastClock(
+  speed: number,
+  dropAfterMs = Number.POSITIVE_INFINITY,
+  options?: FastClockOptions,
+): Clock {
   const origin = performance.now()
   const wallOrigin = Date.now()
+  const scaleWall = options?.scaleWall ?? true
   const now = () => (performance.now() - origin) * speed
   const wallWhole = Math.floor(wallOrigin)
-  const epochMs = () => wallWhole + Math.floor(wallOrigin - wallWhole + now())
+  const epochMs = scaleWall
+    ? () => wallWhole + Math.floor(wallOrigin - wallWhole + now())
+    : () => Date.now()
+  const wallNow = scaleWall ? () => new Date(epochMs()) : () => new Date()
   return {
     now,
-    wallNow: () => new Date(epochMs()),
+    wallNow,
     epochMs,
-    after(ms, fire) {
+    after(ms, fire, afterOptions?: AfterOptions) {
       if (ms > dropAfterMs) {
         return () => undefined
       }
       const timer = setTimeout(fire, ms / speed)
+      if (afterOptions?.unref) {
+        timer.unref()
+      }
       return () => clearTimeout(timer)
     },
   }
@@ -106,8 +136,11 @@ export function capturedClock(): Clock {
     now: () => performanceNow(),
     wallNow: () => new RealDate(),
     epochMs: () => dateNow(),
-    after(ms, fire) {
+    after(ms, fire, options) {
       const timer = realSetTimeout(fire, ms)
+      if (options?.unref) {
+        timer.unref()
+      }
       return () => realClearTimeout(timer)
     },
   }
@@ -153,6 +186,18 @@ function close(scope: Scope) {
  */
 export function useSystemClock() {
   install(time.systemClock)
+}
+
+/**
+ * Installs a `fastClock` for the rest of this process. Used by test-only worker preloads so a
+ * spawned worker runs accelerated monotonic time and timers without altering the production
+ * clock-install module.
+ */
+export function useFastClock(
+  speed: number,
+  options?: FastClockOptions & { readonly dropAfterMs?: number },
+) {
+  install(fastClock(speed, options?.dropAfterMs, { scaleWall: options?.scaleWall }))
 }
 
 const testScopes = new WeakMap<object, Scope>()
