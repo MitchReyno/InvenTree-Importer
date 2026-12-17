@@ -143,7 +143,7 @@ function intakeTier(tier) {
     'tests/processing/stage-preparation.functional.test.ts',
     'tests/records/record-effects.functional.test.ts',
     'src/review/manual.functional.test.ts',
-    'src/agents/raw-output-storage.service.functional.test.ts',
+    'src/agents/raw-output/storage.service.functional.test.ts',
     'tests/media/host-decoder.functional.test.ts',
     'src/media/media-backfill.functional.test.ts',
     'src/media/media-busy-decoder.functional.test.ts',

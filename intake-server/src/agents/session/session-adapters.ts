@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import type { AgentEffortDto, AgentSelectionDto } from '@invimport/contracts'
 import { AgentChild, DEFAULT_LIMITS, record, TOOL_SESSION_LIMITS } from '#/agents/child.ts'
 import type { NativeAgentHost } from '#/agents/environment.ts'
-import type { RawOutputSink } from '#/agents/raw-output.ts'
+import type { RawOutputSink } from '#/agents/raw-output/raw-output.ts'
 import { sessionRawOutputRecorder } from './session-raw-output.ts'
 import { admitClaudeSession } from './claude-session-admission.ts'
 import {

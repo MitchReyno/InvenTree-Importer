@@ -5,7 +5,7 @@ import { mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { createRequire, syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { syntheticLeadTurn } from '#/agents/session/synthetic-lead.ts'
+import { syntheticLeadTurn } from './synthetic-lead.ts'
 import {
   OVERLONG_MARKING,
   REFERENCE,
@@ -1217,7 +1217,10 @@ describe('synthetic-lead.resume', () => {
   const twoKeysScenario = async (): Promise<Scenario> => {
     const fixture = JSON.parse(
       await readFile(
-        new URL('../../../tests/fixtures/synthetic-lead-4c0ca4e3-two-keys.json', import.meta.url),
+        new URL(
+          '../../../../tests/fixtures/synthetic-lead-4c0ca4e3-two-keys.json',
+          import.meta.url,
+        ),
         'utf8',
       ),
     ) as { checkpoint: Checkpoint; batch: BatchSnapshot }

@@ -28,7 +28,7 @@ import {
   type EvidenceDelivery,
 } from '#/agents/shared-vm/evidence/stage-evidence.ts'
 import { workerFailure, workerFrame } from './turn-end.ts'
-import { RawOutputSink } from '#/agents/raw-output.ts'
+import { RawOutputSink } from '#/agents/raw-output/raw-output.ts'
 import {
   RAW_OUTPUT_FIELD,
   receivedCutoff,

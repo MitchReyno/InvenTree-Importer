@@ -3,7 +3,7 @@ import { test, describe } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
 import pg from 'pg'
-import { RawOutputConnection } from '#/agents/raw-output-storage.service.ts'
+import { RawOutputConnection } from './storage.service.ts'
 
 useSystemClock()
 

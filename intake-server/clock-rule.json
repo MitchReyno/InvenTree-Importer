@@ -50,7 +50,7 @@
   ],
   "realTime": [
     {
-      "file": "src/agents/raw-output.ts",
+      "file": "src/agents/raw-output/raw-output.ts",
       "reads": 2,
       "reason": "the slicer yields after 1 ms of real work"
     }
@@ -64,14 +64,14 @@
     "src/agents/model-catalog/worker.service.ts",
     "src/agents/monitor.service.ts",
     "src/agents/providers/provider-status-channel.ts",
-    "src/agents/raw-output-storage.service.ts",
-    "src/agents/raw-output.ts",
+    "src/agents/raw-output/raw-output.ts",
+    "src/agents/raw-output/storage.service.ts",
     "src/agents/session/claude-session-admission.ts",
     "src/agents/session/driving-turns.ts",
     "src/agents/session/session-adapters.ts",
     "src/agents/session/session-runner.service.ts",
     "src/agents/session/session-worker-main.ts",
-    "src/agents/session/synthetic-lead.ts",
+    "src/agents/session/synthetic-lead/synthetic-lead.ts",
     "src/agents/shared-vm/coordinator.ts",
     "src/agents/shared-vm/credentials/api-key.ts",
     "src/agents/shared-vm/credentials/claude-token-reader.ts",
