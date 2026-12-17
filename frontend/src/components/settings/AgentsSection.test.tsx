@@ -1053,7 +1053,9 @@ describe('a credential a dialog checks waits in the page’s draft', () => {
 
     // The read before the save still says signed in; the button neither says so nor acts on it.
     const button = await row.findByRole('button', { name: 'Sign-in…' })
-    await waitFor(() => expect(button).toHaveAccessibleDescription('Reading the sign-in status.'))
+    await waitFor(() =>
+      expect(button).toHaveAccessibleDescription('The sign-in status isn’t known yet.'),
+    )
     expect(row.queryByRole('button', { name: 'Sign out' })).not.toBeInTheDocument()
     fireEvent.click(button)
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
@@ -1293,7 +1295,9 @@ describe('a credential a dialog checks waits in the page’s draft', () => {
       async ({ save_id }) => ({ save_id, revision: '8', replayed: true }) as never,
     )
     api.settings.mockRejectedValueOnce(new TypeError('network_failed'))
-    api.providerStatus.mockResolvedValue(providerStatus({ credentials: versionsInUse('saved') }))
+    api.providerStatus.mockResolvedValue(
+      providerStatus({ credentials: versionsInUse('saved', '8') }),
+    )
     fireEvent.click(await bar.findByRole('button', { name: 'Try again' }))
 
     expect(await bar.findByText('Saved.')).toBeVisible()
@@ -1321,6 +1325,62 @@ describe('a credential a dialog checks waits in the page’s draft', () => {
     )
   }
 
+  test('a sign-out save that answers after leaving and returning stops the card offering Sign out at once', async () => {
+    const api = client()
+    api.providerStatus.mockResolvedValue(providerStatus({ codex: codex('signed_in') }))
+    await renderAgents(api)
+    fireEvent.click(await credentialRow('Codex').findByRole('button', { name: 'Sign out' }))
+
+    let finish = () => {}
+
+    api.saveSettings.mockImplementationOnce(
+      ({ expected_revision: _, ...fields }) =>
+        new Promise<AgentSettingsDto>((resolve) => {
+          finish = () => resolve({ ...fields, revision: '8' } as AgentSettingsDto)
+        }),
+    )
+    await saved(() => expect(api.saveSettings).toHaveBeenCalledTimes(1))
+    fireEvent.click(screen.getByRole('button', { name: 'Leave Agents' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Return to Agents' }))
+    // Open again on the settings and status from before the save: still signed in.
+    await waitFor(() =>
+      expect(credentialRow('Codex').getByRole('button', { name: 'Sign out' })).not.toHaveAttribute(
+        'aria-disabled',
+        'true',
+      ),
+    )
+
+    // The save answers; the reads it starts are still out.
+    const next = deferred<ProviderStatusDto>()
+    api.providerStatus.mockReturnValue(next.promise)
+    api.settings.mockReturnValue(deferred<AgentSettingsDto>().promise)
+    await act(async () => finish())
+
+    const row = credentialRow('Codex')
+    expect(row.queryByRole('button', { name: 'Sign out' })).not.toBeInTheDocument()
+    expect(row.getByRole('button', { name: 'Sign-in…' })).toHaveAttribute('aria-disabled', 'true')
+    expectCard('Codex', 'Checking…')
+  })
+
+  test('a save refused for its revision stops the card acting on the status it held', async () => {
+    const api = client()
+    api.providerStatus.mockResolvedValue(providerStatus({ codex: codex('signed_in') }))
+    await renderAgents(api)
+    const row = credentialRow('Codex')
+    await row.findByRole('button', { name: 'Sign out' })
+    fireEvent.click(screen.getByRole('switch', { name: 'Suggest tags for new batches' }))
+    // Another tab saved first; this tab's read of those settings and its status read are out.
+    api.saveSettings.mockRejectedValueOnce(new IntakeRequestError(412, 'revision_conflict'))
+    api.settings.mockReturnValue(deferred<AgentSettingsDto>().promise)
+    api.providerStatus.mockReturnValue(deferred<ProviderStatusDto>().promise)
+    await saved(() => expect(api.saveSettings).toHaveBeenCalledTimes(1))
+
+    await waitFor(() =>
+      expect(row.queryByRole('button', { name: 'Sign out' })).not.toBeInTheDocument(),
+    )
+    expectCard('Codex', 'Checking…')
+  })
+
   test('a save that succeeds after the operator left and came back reads the status again', async () => {
     const api = client()
     await openKeyDialog(api, undefined, 'refused')
@@ -1346,7 +1406,9 @@ describe('a credential a dialog checks waits in the page’s draft', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Return to Agents' }))
     await screen.findByRole('group', { name: 'Claude' })
 
-    api.providerStatus.mockResolvedValue(providerStatus({ credentials: versionsInUse('saved') }))
+    api.providerStatus.mockResolvedValue(
+      providerStatus({ credentials: versionsInUse('saved', '8') }),
+    )
     await act(async () => {
       api.settings.mockResolvedValue(finish())
     })
@@ -1445,7 +1507,7 @@ describe('a credential a dialog checks waits in the page’s draft', () => {
     expectCard('Claude', 'Checking…')
     expect(row.queryByText(/^Refused ·/)).not.toBeInTheDocument()
     await act(async () =>
-      afterSave.resolve(providerStatus({ credentials: versionsInUse('saved') })),
+      afterSave.resolve(providerStatus({ credentials: versionsInUse('saved', '8') })),
     )
     await waitFor(() => expectCard('Claude', 'Key saved'))
   })
@@ -1855,7 +1917,9 @@ test('settings saved elsewhere have the cards wait for a status read made after 
 
   // The other save may have signed Codex out: the status from before it offers nothing.
   const button = await row.findByRole('button', { name: 'Sign-in…' })
-  await waitFor(() => expect(button).toHaveAccessibleDescription('Reading the sign-in status.'))
+  await waitFor(() =>
+    expect(button).toHaveAccessibleDescription('The sign-in status isn’t known yet.'),
+  )
   // One read is asked for the newer settings, with no new provider check.
   expect(api.providerStatus.mock.calls.slice(before)).toEqual([[{ credentials: true }]])
   await act(async () =>
@@ -1879,7 +1943,7 @@ test('a page that opens on settings newer than the status it holds waits for a n
 
   const button = await row.findByRole('button', { name: 'Sign-in…' })
   await waitFor(() => expect(api.providerStatus).toHaveBeenCalledTimes(2))
-  expect(button).toHaveAccessibleDescription('Reading the sign-in status.')
+  expect(button).toHaveAccessibleDescription('The sign-in status isn’t known yet.')
   expect(row.queryByRole('button', { name: 'Sign out' })).not.toBeInTheDocument()
 
   await act(async () =>

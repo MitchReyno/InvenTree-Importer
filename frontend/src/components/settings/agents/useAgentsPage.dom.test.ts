@@ -7,12 +7,13 @@ import { agentSettings } from '#/test/agent-settings'
 import { agentSettingsServer } from '#/test/agent-settings-server'
 import { holdId } from '#/test/credential-api'
 import { credentialVm } from '#/test/credential-vm'
+import { deferred } from '#/test/deferred'
 import type { BeforeLeave } from '#/navigation/useNavigationGuard'
 import { credentialButton, removable } from './credential-view'
 import { credentialKey, draftFields, FIELD_KEYS, METHODS, pageProblems } from './page-draft'
 import { PROVIDERS } from './provider-form'
 import { fieldValue, sameField } from './settings-fields'
-import { type CredentialStatus, useAgentsPage } from './useAgentsPage'
+import { useAgentsPage } from './useAgentsPage'
 
 /*
  * Nine rules, checked after every step of random sequences of edits, saves, lost answers, refusals,
@@ -36,10 +37,11 @@ import { type CredentialStatus, useAgentsPage } from './useAgentsPage'
  *    shows one pending, and the leave prompt names no other. Every pending change can be taken
  *    back with the page's other edits kept.
  * 8. No hold is released twice.
- * 9. A status counts only when it is at least as new as the settings the page knows of. With an
- *    older one, a failed read or none, the key's presence is unknown, its button waits and no
- *    removal is offered, and a read for the newer settings has been asked for. A status new
- *    enough is shown as it is. Status reads are stamped when sent, and land late or fail.
+ * 9. A status counts only when it is at least as new as the settings the page knows of, which
+ *    the page reports as it learns them: from a save's answer, and from a refusal for the
+ *    revision. With an older status, a failed read or none, the key's presence is unknown, its
+ *    button waits and no removal is offered. A status new enough is shown as it is. Status reads
+ *    are stamped when sent, and land late or fail.
  */
 
 const claude = { provider: 'claude', authentication: 'subscription', model: 'opus' } as const
@@ -76,7 +78,7 @@ const reach = {
   sawStatusFail: false,
   sawStatusBehind: false,
   sawLateStatus: false,
-  sawStatusAsked: false,
+  sawRevisionRefusal: false,
   sawSentNotUndoable: false,
   sawUndoRestore: false,
 }
@@ -152,6 +154,20 @@ async function run(seed: number, steps: number) {
   let statusOut: StatusAnswer | null = null
   // The newest revision a save's answer gave the page.
   let answered = '0'
+  // The newest revision the page reported, and the newest a save was refused for expecting.
+  let raised = '0'
+  let refusedAt = '0'
+
+  /**
+   * As `useProviderStatus` decides it: the status counts only when stamped at least as new as
+   * the settings shown and every revision the page reported.
+   */
+  function statusCurrent() {
+    const needed = BigInt(shown.revision) > BigInt(raised) ? shown.revision : raised
+
+    return landed !== undefined && BigInt(landed.revision) >= BigInt(needed)
+  }
+
   // The key change the unsettled save carries, as its request named it.
   let sentKey: { hold_id: string } | { remove: true } | null = null
   // What a request broke, noted where it was seen and asserted outside the client the hook calls.
@@ -203,6 +219,10 @@ async function run(seed: number, steps: number) {
       if (caught instanceof DOMException) {
         late.push(request.save_id)
       }
+      if (caught instanceof IntakeRequestError && caught.code === 'revision_conflict') {
+        reach.sawRevisionRefusal = true
+        refusedAt = request.expected_revision
+      }
       const problems = caught instanceof IntakeRequestError ? (caught.problems ?? []) : []
       // Rule 4: Save the rest dropped the hold that ran out, so the rest must stand without it.
       if (fresh && lastAction === 'save the rest' && problems.length > 0) {
@@ -241,18 +261,20 @@ async function run(seed: number, steps: number) {
         // As the page has it before it reads the agent VM: the server's check decides.
         presence: () => 'unknown',
         credentialStatus: {
-          revision: landed?.revision,
           failed: statusFailed,
-          reading: false,
-          inPlace: (provider, method) =>
-            provider === 'claude' && method === 'api_key'
-              ? landed?.key
-              : vm.inUse(provider, method) !== null,
+          inPlace: (provider, method) => {
+            if (provider !== 'claude' || method !== 'api_key') {
+              return vm.inUse(provider, method) !== null
+            }
+
+            return statusCurrent() ? landed?.key : undefined
+          },
         },
-        // As `useProviderStatus.readAgain`: a read sent now.
-        onStatusBehind: () => {
-          reach.sawStatusAsked = true
-          statusOut = statusNow()
+        // As `useProviderStatus.settingsAt`: the revision needed only grows.
+        onRevisionKnown: (revision) => {
+          if (BigInt(revision) > BigInt(raised)) {
+            raised = revision
+          }
         },
         publish: (settings) => {
           queueMicrotask(() => act(() => show(settings)))
@@ -316,7 +338,13 @@ async function run(seed: number, steps: number) {
     const view = credential('claude', 'api_key')
     const button = credentialButton(view, KEY_SUBJECT)
     // Rule 9.
-    const known = BigInt(shown.revision) > BigInt(answered) ? shown.revision : answered
+    // What the page has been told: the settings shown, a save's answer, or past a refusal.
+    const told = [
+      shown.revision,
+      answered,
+      refusedAt === '0' ? '0' : String(BigInt(refusedAt) + 1n),
+    ]
+    const known = told.reduce((most, one) => (BigInt(one) > BigInt(most) ? one : most))
     if (landed !== undefined && BigInt(landed.revision) >= BigInt(known)) {
       expect(view.inPlace, `differs from the status read; ${where}`).toBe(landed.key ? 'yes' : 'no')
     } else {
@@ -325,13 +353,12 @@ async function run(seed: number, steps: number) {
       expect(view.inPlace, `uses a status older than its settings; ${where}`).toBe('unknown')
       expect(button.does, `the button acts on an unknown credential; ${where}`).toBe('wait')
       expect(removable(view), `removal offered for an unknown credential; ${where}`).toBe(false)
-      if (landed !== undefined) {
-        expect(
-          statusOut !== null && BigInt(statusOut.revision) >= BigInt(known),
-          `no status read was asked for the newer settings; ${where}`,
-        ).toBe(true)
-      }
     }
+    // A save refused for its revision proves the server is past it: the page says so.
+    expect(
+      refusedAt === '0' || BigInt(raised) > BigInt(refusedAt),
+      `a revision refusal left the needed revision at ${raised}; ${where}`,
+    ).toBe(true)
     // A change the unsettled save carries may already be saved: it can't be taken back.
     const draft = page().values.credentials.claude.api_key
     const carried =
@@ -941,13 +968,13 @@ async function run(seed: number, steps: number) {
   return reached
 }
 
-const NO_STATUS = { revision: undefined, failed: false, reading: false, inPlace: () => undefined }
+const NO_STATUS = { failed: false, inPlace: () => undefined }
 
 /**
  * A page over a server at revision 7 whose first save applies and loses its answer. `status` is
  * the agent VM's status as the page holds it.
  */
-function pageWithLostSave(status: () => CredentialStatus = () => NO_STATUS) {
+function pageWithLostSave() {
   const asked = vi.fn()
   const server = agentSettingsServer(agentSettings('7', claude), credentialVm())
   const hook = renderHook(
@@ -956,8 +983,8 @@ function pageWithLostSave(status: () => CredentialStatus = () => NO_STATUS) {
         client: server.client as unknown as Parameters<typeof useAgentsPage>[0]['client'],
         loaded,
         presence: () => 'unknown',
-        credentialStatus: status(),
-        onStatusBehind: asked,
+        credentialStatus: NO_STATUS,
+        onRevisionKnown: asked,
         publish: (settings) => {
           queueMicrotask(() => act(() => hook.rerender({ loaded: settings })))
         },
@@ -1034,15 +1061,9 @@ test('a lost save settled as saved, with another save after it and no edit since
   unmount()
 })
 
-test('a save known to have applied, its settings unread, needs a status as new as that save', async () => {
-  let revision = '7'
-  const { server, page, settle, set, asked, unmount } = pageWithLostSave(() => ({
-    revision,
-    failed: false,
-    reading: false,
-    inPlace: () => true,
-  }))
-  expect(page().credential('claude', 'api_key').inPlace).toBe('yes')
+test('the page reports the revision of a save known to have applied, though its settings are unread', async () => {
+  const { server, page, settle, set, asked, unmount } = pageWithLostSave()
+  expect(asked).toHaveBeenLastCalledWith('7')
   set('session_concurrency', 5)
   server.deliver('lost-after-commit')
   act(() => page().save())
@@ -1052,17 +1073,39 @@ test('a save known to have applied, its settings unread, needs a status as new a
   act(() => page().tryAgain())
   await settle()
   await settle()
+
   expect(page().status.kind).toBe('savedUnread')
-
-  // The status is from revision 7: it says nothing of what revision 8 left in use.
-  expect(page().credential('claude', 'api_key').inPlace).toBe('unknown')
-  expect(asked).toHaveBeenCalledTimes(1)
-
-  revision = '8'
-  act(() => set('new_batch_instructions', 'Count twice.'))
-  expect(page().credential('claude', 'api_key').inPlace).toBe('yes')
-  expect(asked).toHaveBeenCalledTimes(1)
+  expect(asked).toHaveBeenLastCalledWith('8')
   unmount()
+})
+
+test('a save refused for its revision reports a revision past the one it expected', async () => {
+  const { server, page, settle, set, asked, unmount } = pageWithLostSave()
+  set('session_concurrency', 5)
+  server.otherTab({ auto_tags_default: false })
+  // The read of the newer settings is still out when the refusal lands.
+  const read = deferred<AgentSettingsDto>()
+  server.client.settings.mockReturnValueOnce(read.promise)
+  act(() => page().save())
+  await settle()
+
+  expect(asked).toHaveBeenCalledWith('8')
+  read.resolve(server.saved)
+  await settle()
+  unmount()
+})
+
+test('a save that answers after the page was left still reports its revision', async () => {
+  const { server, page, settle, set, asked, unmount } = pageWithLostSave()
+  set('session_concurrency', 5)
+  const release = server.hold()
+  act(() => page().save())
+  unmount()
+  asked.mockClear()
+  release()
+  await settle()
+
+  expect(asked).toHaveBeenCalledWith('8')
 })
 
 test('random sequences of edits, saves, lost answers, refusals and other tabs keep the rules', async () => {
@@ -1089,7 +1132,7 @@ test('random sequences of edits, saves, lost answers, refusals and other tabs ke
     sawStatusFail: true,
     sawStatusBehind: true,
     sawLateStatus: true,
-    sawStatusAsked: true,
+    sawRevisionRefusal: true,
     sawSentNotUndoable: true,
     sawUndoRestore: true,
   })

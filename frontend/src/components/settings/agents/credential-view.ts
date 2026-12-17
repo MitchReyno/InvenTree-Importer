@@ -116,7 +116,7 @@ export function credentialButton(view: CredentialView, subject: Subject): Creden
   if (view.inPlace === 'unknown') {
     const reason = view.failed
       ? 'The sign-in status couldn’t be read. Check again.'
-      : 'Reading the sign-in status.'
+      : 'The sign-in status isn’t known yet.'
 
     return { does: 'wait', reason }
   }

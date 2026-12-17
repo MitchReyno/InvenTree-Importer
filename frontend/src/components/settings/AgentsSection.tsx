@@ -67,7 +67,6 @@ export function AgentsSection({
 }: Props) {
   const scope = useServerScope()
   const poll = useRetainedPollInterval()
-  const providerStatus = useProviderStatus(client)
   // Shared with Processing; a save that changes a sign-in marks its list until it is read again.
   const catalog = useModelCatalog(client)
   const queryClient = useQueryClient()
@@ -77,6 +76,8 @@ export function AgentsSection({
     queryFn: () => client.settings(),
   })
   const settings = settingsFresh.query
+  // Given the settings on screen, cached ones too, so it hands out no status older than them.
+  const providerStatus = useProviderStatus(client, settings.data?.revision)
   // Forms open only once a read has succeeded this visit, never on cached settings after a
   // failed one; a later failed refresh keeps them, and their drafts, open.
   const [readThisVisit, setReadThisVisit] = useState(false)
@@ -221,12 +222,10 @@ export function AgentsSection({
       loaded={shown}
       presence={PRESENCE_UNKNOWN}
       credentialStatus={{
-        revision: providerStatus.credentials.revision,
-        failed: providerStatus.credentials.failed,
-        reading: providerStatus.credentials.reading,
+        failed: providerStatus.readFailed,
         inPlace: (provider, method) => providerStatus.inPlace[provider][method],
       }}
-      onStatusBehind={providerStatus.readAgain}
+      onRevisionKnown={providerStatus.settingsAt}
       publish={publish}
       onSaved={readAfterSave}
       onSavedAfterLeaving={() => void queryClient.invalidateQueries({ queryKey: settingsKey })}

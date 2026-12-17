@@ -739,6 +739,7 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
   - [x] 18.10.2 Browser: gate the status on the revision the page needs; unknown presence waits and is never treated as absent, on the card and in open dialogs; one fresh read per revision. Remove `ownCredentials`, `ownRevisions`, `confirmed` and `unread`.
   - [x] 18.10.3 Tests: the view table, the page sequence test (its status model stamps a revision and may answer late or fail), page tests for the open-time race and the failed read after returning; fixtures stamp what their settings server holds.
   - [ ] 18.10.4 Docs, checks, PR body, then review round 16.
+  - [x] 18.10.5 Review round 16: the freshness decision moves into `useProviderStatus` (pill, key status and presence all follow it); the revision needed is kept per scope across mounts and raised by save answers and revision refusals; a removal on record outranks the worker's answer in the pill.
 
 ## 19. Read the model list again by hand
 

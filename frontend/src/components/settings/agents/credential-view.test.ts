@@ -106,7 +106,7 @@ describe('the card’s button', () => {
       for (const subject of [chatGPT, claudeKey]) {
         expect(credentialButton(view({ draft }), subject)).toEqual({
           does: 'wait',
-          reason: 'Reading the sign-in status.',
+          reason: 'The sign-in status isn’t known yet.',
         })
         expect(credentialButton(view({ draft, failed: true }), subject)).toEqual({
           does: 'wait',

@@ -105,6 +105,16 @@ function fieldsOf(settings: AgentSettingsDto): SettingsFields {
   return fields
 }
 
+/** The settings revision a save's outcome proves the server holds, or is past. */
+function revisionTold(outcome: Sent, expected: string) {
+  if (outcome.kind === 'saved' || outcome.kind === 'savedUnread') {
+    return outcome.revision
+  }
+
+  // Refused for its revision: the server holds a later one than the save expected.
+  return outcome.kind === 'conflict' ? String(BigInt(expected) + 1n) : null
+}
+
 /**
  * What a refused or failed send proves about the save. `resend` is a send of a save whose earlier
  * attempt had no answer, so only an answer that looked up its receipt settles it.
@@ -140,15 +150,11 @@ function refusal(caught: unknown, resend: boolean): Sent {
   return !resend && ATTEMPT_REFUSED.has(caught.code) ? { kind: 'refused' } : { kind: 'unconfirmed' }
 }
 
-/** The agent VM's credential status, as its last read has it. */
+/** The agent VM's credential status, as its last read new enough for the settings has it. */
 export type CredentialStatus = {
-  /** The agent-settings revision the read's credentials are at least as new as, if it gave one. */
-  revision: string | undefined
   /** The last read failed. */
   failed: boolean
-  /** A read that will answer for the newest settings is already out. */
-  reading: boolean
-  /** Whether a sign-in method's credential is in use; undefined until the agent VM has said. */
+  /** Whether a sign-in method's credential is in use; undefined until a read new enough says. */
   inPlace: (provider: AgentProviderId, method: AgentCredentialMethod) => boolean | undefined
 }
 
@@ -160,8 +166,11 @@ type Options = {
   presence: CredentialFacts['presence']
   /** What the agent VM's status says of the credentials in use. */
   credentialStatus: CredentialStatus
-  /** The status is older than the settings the page knows of: it is read again. */
-  onStatusBehind: () => void
+  /**
+   * A save told the page of this settings revision, or a refusal of one above the revision it
+   * expected. Called for a save that answers after the page was left, too.
+   */
+  onRevisionKnown: (revision: string) => void
   /** Publishes settings a save or read confirmed to the shared read. */
   publish: (settings: AgentSettingsDto) => void
   /** A save was confirmed, or may have applied; `changes` names what it changed. */
@@ -182,7 +191,7 @@ export function useAgentsPage({
   loaded,
   presence,
   credentialStatus,
-  onStatusBehind,
+  onRevisionKnown,
   publish,
   onSaved,
   onSavedAfterLeaving,
@@ -236,40 +245,30 @@ export function useAgentsPage({
   const changes =
     appliedUnread && frozen ? pageChangesAfter(values, frozen.values) : pageChanges(values, saved)
 
-  // The newest settings revision the page knows of: the one it shows, or the one a save known
-  // to have applied produced. A status stamped below it says nothing of what is in use now.
+  // The newest settings revision the page holds: the one it shows, or the one a save known to
+  // have applied produced.
   const shownRevision = newestRevision(base, loaded).revision
-  const neededRevision =
+  const heldRevision =
     appliedAt !== null && BigInt(appliedAt) > BigInt(shownRevision) ? appliedAt : shownRevision
-  const statusRevision = credentialStatus.revision
-  const statusBehind =
-    statusRevision !== undefined && BigInt(statusRevision) < BigInt(neededRevision)
-  const statusReading = credentialStatus.reading
-  const askedFor = useRef<string | null>(null)
-  const latestStatus = useRef(onStatusBehind)
+  const latestKnown = useRef(onRevisionKnown)
   useEffect(() => {
-    latestStatus.current = onStatusBehind
+    latestKnown.current = onRevisionKnown
   })
-  // Syncs the agent VM's status read with the server's settings: a status older than the settings
-  // is read again, once for each revision, unless a read that will answer for it is already out.
+  // Syncs the status read's needed revision with the settings this page holds, however it came
+  // by them: a status read under older settings says nothing of what is in use now.
   useEffect(() => {
-    if (!statusBehind || statusReading || askedFor.current === neededRevision) {
-      return
-    }
-    askedFor.current = neededRevision
-    latestStatus.current()
-  }, [statusBehind, statusReading, neededRevision])
+    latestKnown.current(heldRevision)
+  }, [heldRevision])
 
   /** The one view of a credential that the card, its dialogs and the leave prompt all show. */
   function credential(provider: AgentProviderId, method: AgentCredentialMethod): CredentialView {
     const unsettled = frozen ? frozen.values.credentials[provider][method] : null
-    const fresh = statusRevision !== undefined && !statusBehind
 
     return credentialView({
       draft: values.credentials[provider][method],
       applied: appliedUnread ? unsettled : undefined,
       sent: appliedUnread ? null : unsettled,
-      status: fresh ? credentialStatus.inPlace(provider, method) : undefined,
+      status: credentialStatus.inPlace(provider, method),
       failed: credentialStatus.failed,
     })
   }
@@ -618,6 +617,11 @@ export function useAgentsPage({
     setStatus({ kind: 'saving' })
     const outcome = await send(sent.request, resend)
     sending.current = false
+    // Before anything else reads the status: what it says may now be from older settings.
+    const told = revisionTold(outcome, sent.request.expected_revision)
+    if (told !== null) {
+      onRevisionKnown(told)
+    }
     // Leaving abandoned the save while it was in flight, and dropped the draft with it.
     if (!mounted.current || pending.current !== sent) {
       if (outcome.kind === 'saved' || outcome.kind === 'savedUnread') {

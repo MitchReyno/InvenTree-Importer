@@ -21,7 +21,7 @@ type Props = {
   loaded: AgentSettingsDto
   presence: CredentialFacts['presence']
   credentialStatus: CredentialStatus
-  onStatusBehind: () => void
+  onRevisionKnown: (revision: string) => void
   publish: (settings: AgentSettingsDto) => void
   onSaved: (changes: readonly ChangeKey[]) => void
   onSavedAfterLeaving: () => void

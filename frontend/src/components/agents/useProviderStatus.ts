@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   isCancelledError,
   useIsFetching,
@@ -180,7 +180,16 @@ function pollInterval(query: Pick<Query<StatusRead>, 'state'>) {
  * The read-only sign-in status of both providers: read when Settings › Agents opens, freshly on
  * Check again and after a sign-in change, and again each second while the VM's Codex check runs.
  */
-export function useProviderStatus(client: StatusSource) {
+/** The newer of two agent-settings revisions. */
+function newer(one: string, other: string) {
+  return BigInt(one) >= BigInt(other) ? one : other
+}
+
+/**
+ * `settingsRevision` is the agent-settings read the caller shows, where it has one. A status
+ * whose credentials were read under older settings is handed out as not read yet.
+ */
+export function useProviderStatus(client: StatusSource, settingsRevision?: string) {
   const scope = useServerScope()
   const queryClient = useQueryClient()
   const queryKey = serverQueryKey(scope, 'provider-status')
@@ -208,6 +217,18 @@ export function useProviderStatus(client: StatusSource) {
     gcTime: Infinity,
   })
   const settling = settlingQuery.data
+  // The newest settings revision a save told this browser of. Kept with the status read, so it
+  // holds while the section is closed and a save still out answers.
+  const neededKey = serverQueryKey(scope, 'provider-status', 'needed')
+  const learned = useQuery({
+    queryKey: neededKey,
+    queryFn: () => '0',
+    enabled: false,
+    initialData: '0',
+    staleTime: Infinity,
+    gcTime: Infinity,
+  }).data
+  const needed = newer(settingsRevision ?? '0', learned)
   const failures = useQuery({
     queryKey: serverQueryKey(scope, 'provider-sign-in-failures'),
     queryFn: () => client.signInFailures!(),
@@ -400,14 +421,6 @@ export function useProviderStatus(client: StatusSource) {
     }
   }
 
-  /**
-   * Reads the status again without asking Codex for a new check: the credentials in use and
-   * their settings revision come from the server's own records on every read.
-   */
-  function readAgain() {
-    void query.refetch()
-  }
-
   /** Check again: a fresh read, then the reads until the VM's check lands. */
   async function checkAgain() {
     setChecking(true)
@@ -455,7 +468,29 @@ export function useProviderStatus(client: StatusSource) {
     void readAfresh(freshAt)
   }
 
-  const read = query.data
+  const held = query.data
+  const stamp = query.isError ? undefined : held?.status.credentials?.settings_revision
+  // The one freshness decision: the pill, the key and each credential's presence all follow it.
+  const behind = stamp !== undefined && BigInt(stamp) < BigInt(needed)
+  const read = behind ? undefined : held
+  const freshIsOut = settling.freshOut > 0
+  const askedFor = useRef<string | null>(null)
+  const { refetch } = query
+  // Syncs the status read with the server's settings: a status older than the settings is read
+  // again, once for each revision, unless a fresh read that will answer for it is already out.
+  useEffect(() => {
+    if (!behind || freshIsOut || askedFor.current === needed) {
+      return
+    }
+    askedFor.current = needed
+    void refetch()
+  }, [behind, freshIsOut, needed, refetch])
+
+  /** A save told the caller of this settings revision; a refusal for the revision, of one above. */
+  function settingsAt(revision: string) {
+    queryClient.setQueryData<string>(neededKey, (current = '0') => newer(revision, current))
+  }
+
   // A fresh read runs under its own key, so the status read alone doesn't say a check is out.
   const fetching = query.isFetching || freshFetching
   const waiting = read?.run !== undefined && !read.run.ended && !query.isError
@@ -492,8 +527,26 @@ export function useProviderStatus(client: StatusSource) {
     return query.isError ? null : (answer?.last_sign_in_failure?.failed_at ?? null)
   }
 
-  function cardStatus(provider: AgentProviderId): ProviderCardStatus {
+  /**
+   * The worker's answer for a provider's subscription, unless the server's records say it was
+   * removed: the records are as new as the settings, and the worker's answer may come from a
+   * read that began before them.
+   */
+  function subscriptionAnswer(provider: AgentProviderId) {
     const answer = read?.status[provider]
+    const removed = read?.status.credentials?.[provider].subscription === null
+    if (!answer || !removed || answer.state === 'unknown') {
+      return answer
+    }
+    const { checked_at, last_sign_in_failure } = answer
+
+    return provider === 'codex'
+      ? { state: 'signed_out' as const, checked_at, refreshing: false, last_sign_in_failure }
+      : { state: 'not_saved' as const, checked_at, last_sign_in_failure }
+  }
+
+  function cardStatus(provider: AgentProviderId): ProviderCardStatus {
+    const answer = subscriptionAnswer(provider)
     const failedAt = failedAtFor(provider, answer)
     const savedAt = answer?.state === 'saved' ? answer.saved_at : null
     // Only Codex has a check that runs in the VM; Claude is read on every request.
@@ -588,7 +641,8 @@ export function useProviderStatus(client: StatusSource) {
     }
   }
 
-  const claude = read?.status.claude
+  // What kind of profile this is doesn't depend on how new the status is.
+  const claude = held?.status.claude
   // A worker that gave no answer says nothing of the profile; any other answer is the worker's.
   const answered =
     claude !== undefined && !(claude.state === 'unknown' && claude.reason === 'worker_unavailable')
@@ -597,7 +651,7 @@ export function useProviderStatus(client: StatusSource) {
     : undefined
   // The server sends its credential records only for a profile with an agent VM
   // (`readProviderStatus` in the intake server's provider status service).
-  const noVmNow = read?.status.credentials ? false : hostAnswer
+  const noVmNow = held?.status.credentials ? false : hostAnswer
   // The profile doesn't change while the server runs, so the last answer stands through reads
   // that say nothing of it.
   if (noVmNow !== undefined && noVmNow !== knownNoVm) {
@@ -609,14 +663,8 @@ export function useProviderStatus(client: StatusSource) {
     codex: cardStatus('codex'),
     keys: { claude: keyStatus('claude'), codex: keyStatus('codex') },
     inPlace: { claude: inPlace('claude'), codex: inPlace('codex') },
-    /** What the credentials in use were read under, for the page to judge how new they are. */
-    credentials: {
-      /** The agent-settings revision they are at least as new as; none from a host profile. */
-      revision: query.isError ? undefined : read?.status.credentials?.settings_revision,
-      failed: query.isError,
-      /** A fresh read is out: it started after whatever asked for it. */
-      reading: settling.freshOut > 0,
-    },
+    /** The last status read failed: nothing is reading what is unknown. */
+    readFailed: query.isError,
     /**
      * This profile has no agent VM: its agents run on the host. Unknown until the worker has
      * answered a status read, and then kept from the last answer.
@@ -624,7 +672,7 @@ export function useProviderStatus(client: StatusSource) {
     noVm: noVmNow ?? knownNoVm,
     checking: checking && fetching,
     checkAgain,
-    readAgain,
+    settingsAt,
     signInChanged,
     credentialsSaved,
   }
