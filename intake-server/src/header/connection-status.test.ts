@@ -52,7 +52,12 @@ describe('connection-status', () => {
     const result = await first
     assert.deepEqual(await second, result)
     assert.equal(result.target.state, 'reachable')
-    manual.advance(29_999)
+    manual.advance(10_000)
+    // A forward wall step past 30 s must not expire the monotonic cache.
+    manual.stepWall(25_000)
+    assert.deepEqual(await read(), result)
+    assert.equal(calls, 1)
+    manual.advance(19_999)
     assert.deepEqual(await read(), result)
     assert.equal(calls, 1)
     manual.advance(1)

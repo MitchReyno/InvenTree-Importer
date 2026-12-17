@@ -505,18 +505,41 @@ function cancelOnBodyEnd(response: Response, cancel: () => void): Response {
     return response
   }
   const reader = response.body.getReader()
+  let streamController: ReadableStreamDefaultController<Uint8Array> | undefined
+  let finished = false
+
+  const finish = () => {
+    if (finished) {
+      return
+    }
+    finished = true
+    cancel()
+  }
+
   const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      streamController = controller
+      void reader.closed.then(
+        () => {
+          finish()
+        },
+        (error: unknown) => {
+          finish()
+          streamController?.error(error)
+        },
+      )
+    },
     async pull(controller) {
       try {
         const { done, value } = await reader.read()
         if (done) {
-          cancel()
+          finish()
           controller.close()
           return
         }
         controller.enqueue(value)
       } catch (error) {
-        cancel()
+        finish()
         controller.error(error)
       }
     },
@@ -524,7 +547,7 @@ function cancelOnBodyEnd(response: Response, cancel: () => void): Response {
       try {
         await reader.cancel(reason)
       } finally {
-        cancel()
+        finish()
       }
     },
   })

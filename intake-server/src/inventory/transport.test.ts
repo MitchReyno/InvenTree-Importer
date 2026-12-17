@@ -1,4 +1,4 @@
-import { useSystemClock } from '#test/support/clocks.ts'
+import { manualClock, useClock, useSystemClock } from '#test/support/clocks.ts'
 import { afterAll, beforeAll, test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
@@ -535,6 +535,49 @@ describe('transport', () => {
         res.destroy()
       }
       await new Promise<void>((resolve) => endpoint.close(() => resolve()))
+    }
+  })
+
+  test('an upstream body error between reads cancels the transport timer immediately on default and refuseEcho paths', async (t) => {
+    const manual = manualClock()
+    useClock(t, manual.clock)
+    const binding = { targetId: 'err-target', contextId: 'err-context' }
+    const profile: TargetProfile = {
+      ...binding,
+      kind: 'protected-read-only',
+      origin: 'https://inventory.example.invalid',
+      protectedOrigins: ['https://inventory.example.invalid'],
+      credential: 'err-token-secret',
+    }
+    for (const refuseEcho of [false, true]) {
+      let sourceController!: ReadableStreamDefaultController<Uint8Array>
+      const source = new ReadableStream<Uint8Array>({
+        start(controller) {
+          sourceController = controller
+          controller.enqueue(new TextEncoder().encode('{"partial":'))
+        },
+      })
+      const transport = inventoryTransport(
+        profile,
+        async () =>
+          new Response(source, {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          }),
+        { refuseEcho },
+      )
+      const response = await transport.read(binding, { kind: 'get_part', pk: '1' })
+      assert.equal(manual.pendingTimers().length, 1)
+      const reader = response.body!.getReader()
+      const first = await reader.read()
+      assert.equal(first.done, false)
+      assert.equal(manual.pendingTimers().length, 1)
+
+      // Source fails while the consumer is paused between reads.
+      sourceController.error(new Error('upstream_reset'))
+      await new Promise((resolve) => setImmediate(resolve))
+      assert.deepEqual(manual.pendingTimers(), [])
+      await assert.rejects(reader.read(), /upstream_reset/)
     }
   })
 })

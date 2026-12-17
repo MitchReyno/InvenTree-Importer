@@ -54,12 +54,15 @@ async function readWithin(read: Promise<Response>, budgetMs: number): Promise<Re
   const expired = new Promise<null>((resolve) => {
     cancelTimer = clock.after(budgetMs, () => resolve(null))
   })
-  const settled = await Promise.race([read, expired])
-  cancelTimer?.()
-  if (settled === null) {
-    void read.then((late) => late.body?.cancel()).catch(() => undefined)
+  try {
+    const settled = await Promise.race([read, expired])
+    if (settled === null) {
+      void read.then((late) => late.body?.cancel()).catch(() => undefined)
+    }
+    return settled
+  } finally {
+    cancelTimer?.()
   }
-  return settled
 }
 
 async function readOne(
