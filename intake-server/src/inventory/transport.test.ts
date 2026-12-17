@@ -554,7 +554,10 @@ describe('transport', () => {
       const source = new ReadableStream<Uint8Array>({
         start(controller) {
           sourceController = controller
-          controller.enqueue(new TextEncoder().encode('{"partial":'))
+          // Queue multiple chunks to exercise backpressure while paused between reads.
+          for (let index = 0; index < 4; index += 1) {
+            controller.enqueue(new TextEncoder().encode(`{"chunk":${index}}`))
+          }
         },
       })
       const transport = inventoryTransport(
@@ -573,7 +576,7 @@ describe('transport', () => {
       assert.equal(first.done, false)
       assert.equal(manual.pendingTimers().length, 1)
 
-      // Source fails while the consumer is paused between reads.
+      // Source fails under backpressure while the consumer is paused between reads.
       sourceController.error(new Error('upstream_reset'))
       await new Promise((resolve) => setImmediate(resolve))
       assert.deepEqual(manual.pendingTimers(), [])

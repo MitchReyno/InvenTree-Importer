@@ -467,6 +467,24 @@ export class TokenEchoError extends IntakeError {
   }
 }
 
+/** Stateful chunk scanner that reports whether a stream echoes the request's token. */
+function tokenEchoScanner(token: string) {
+  const forms = [...new Set([token, JSON.stringify(token).slice(1, -1)])].map((form) =>
+    Buffer.from(form, 'utf8'),
+  )
+  const overlap = Math.max(...forms.map((form) => form.length)) - 1
+  let tail = Buffer.alloc(0)
+  return (chunk: Uint8Array): boolean => {
+    // The previous chunk's end is kept, so a token split across chunks is still found.
+    const joined = Buffer.concat([tail, chunk])
+    if (forms.some((form) => joined.includes(form))) {
+      return true
+    }
+    tail = joined.subarray(Math.max(0, joined.length - overlap))
+    return false
+  }
+}
+
 /**
  * Ends a response body with an error if it contains the token the request sent, raw or as a
  * JSON string, so nothing read from the target can carry the token on to a caller.
@@ -475,21 +493,14 @@ export function withoutEcho(response: Response, token: string): Response {
   if (!response.body || token === '') {
     return response
   }
-  const forms = [...new Set([token, JSON.stringify(token).slice(1, -1)])].map((form) =>
-    Buffer.from(form, 'utf8'),
-  )
-  const overlap = Math.max(...forms.map((form) => form.length)) - 1
-  let tail = Buffer.alloc(0)
+  const hasEcho = tokenEchoScanner(token)
   const scan = new TransformStream<Uint8Array, Uint8Array>({
     transform(chunk, controller) {
-      // The previous chunk's end is kept, so a token split across chunks is still found.
-      const joined = Buffer.concat([tail, chunk])
-      if (forms.some((form) => joined.includes(form))) {
+      if (hasEcho(chunk)) {
         controller.error(new TokenEchoError())
         return
       }
       controller.enqueue(chunk)
-      tail = joined.subarray(Math.max(0, joined.length - overlap))
     },
   })
   return new Response(response.body.pipeThrough(scan), {
@@ -498,12 +509,16 @@ export function withoutEcho(response: Response, token: string): Response {
   })
 }
 
-/** Ties a transport timeout cancellation to full body completion, error, or cancellation. */
-function cancelOnBodyEnd(response: Response, cancel: () => void): Response {
+/**
+ * Ties a transport timeout cancellation to full body completion, error, or cancellation on the
+ * original upstream reader, optionally scanning each chunk for an echoed request token.
+ */
+function cancelOnBodyEnd(response: Response, cancel: () => void, echoToken?: string): Response {
   if (!response.body) {
     cancel()
     return response
   }
+  const hasEcho = echoToken ? tokenEchoScanner(echoToken) : undefined
   const reader = response.body.getReader()
   let streamController: ReadableStreamDefaultController<Uint8Array> | undefined
   let finished = false
@@ -535,6 +550,13 @@ function cancelOnBodyEnd(response: Response, cancel: () => void): Response {
         if (done) {
           finish()
           controller.close()
+          return
+        }
+        if (hasEcho?.(value)) {
+          finish()
+          const error = new TokenEchoError()
+          controller.error(error)
+          void reader.cancel(error).catch(() => undefined)
           return
         }
         controller.enqueue(value)
@@ -615,8 +637,7 @@ export function inventoryTransport(
       throw new InventoryTransportError()
     }
     try {
-      const guarded = options.refuseEcho ? withoutEcho(response, token) : response
-      return cancelOnBodyEnd(guarded, timeout.cancel)
+      return cancelOnBodyEnd(response, timeout.cancel, options.refuseEcho ? token : undefined)
     } catch (error) {
       timeout.cancel()
       throw error
