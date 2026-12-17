@@ -21,10 +21,12 @@ import { settingsSection, settingsSubsection } from '#/navigation/app-route'
 import { useNavigationGuard } from '#/navigation/useNavigationGuard'
 import type { HeaderClient } from '#/header/types'
 import { Settings } from '../Settings'
+import { AgentReadinessStrip } from '#/components/agents/AgentReadinessStrip'
 import {
   fakeApplyCredentials,
   fakeCredentialCommands,
   fakeProviderStatus,
+  fakeReadiness,
 } from './fake-runner'
 import { fakeModelCatalog, fixtureListState, fixtureSettings } from './fake-model-catalog'
 
@@ -88,6 +90,7 @@ const agents = {
     await new Promise((resolve) => setTimeout(resolve, 150))
     return fakeProviderStatus(saved.revision)
   },
+  readiness: async () => fakeReadiness(saved),
   ...fakeCredentialCommands,
   ...models,
 } as unknown as ReturnType<typeof agentsClient>
@@ -246,6 +249,7 @@ export function SettingsProof() {
       <HeaderObservationsProvider client={header}>
         <ApiClientsProvider value={{ catalogue, batchDefaults }}>
           <Main>
+            <AgentReadinessStrip client={agents} />
             <PageContent $width="content">
               <Settings
                 section={settingsSection(route)}

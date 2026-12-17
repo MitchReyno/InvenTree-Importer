@@ -3210,6 +3210,43 @@ CI's Coverage job failed on the ready PR: unit tests ran 42 of the 60 lines the 
 
 Also noted: `pnpm openspec:overlap --change save-agent-settings-together` fails on "Relays start guests only on demand", which this change's `shared-vm-execution` delta and `catch-version-skew-early` both change. No PR-D2c2 file is involved. PR-Z settles it before the specs are synced. The impact acknowledgement recorded for the round 2 commit says the overlap check passed, which is wrong.
 
+## 2026-12-18 — PR-E: the readiness strip (task 10)
+
+**What was built.** `AgentReadinessStrip` (`frontend/src/components/agents/`) reads `GET /api/v1/agents/readiness` when it mounts and every 60 seconds, and `App` renders it as the first child of `<main>`. `readinessLine` (`frontend/src/agents/agent-readiness.ts`) words the answer. A confirmed Settings › Agents save invalidates the read (`AgentsSection.readAfterSave`), and a live `agent_settings` frame refreshes it with the scope's other reads, so another tab's save clears it too. No stored field is added: the strip is derived from the server's answer on each read.
+
+**Departures from the plan and the canvas.**
+
+- The strip sits above the page's alerts, not inside the alert block as decision 9 said: the spec and board S2 put it directly under the masthead. `design.md` now says so.
+- The wording follows the spec, not the canvas's two example lines: it names the provider and the reason. The canvas has "Codex is the default provider, but it's off", which the server never reports: a default provider that is off is not a `default_cannot_run` answer (`projectReadiness`).
+- The canvas says both lines can stack. The server answers one state at a time, so the strip is one line.
+- The strip says "credential", not "key" or "token": a readiness reason names no sign-in method. The spec's first scenario says the strip "names Claude's refused key". Filed as #1031 (Low), with `TODO(#1031)` at `cannotRun`.
+- A readiness read that fails shows no strip, and the next answer restores it. The spec's "Status unreadable" scenario covers the server's unknowns; this is the same rule for the read itself. An earlier answer is not kept on show, since nothing would mark it as out of date.
+- The canvas's "No working provider" banner on the Agents page is not in the tasks and is not built.
+- The Settings fixture page renders the strip, answered by `fakeReadiness` (`fixtures/fake-runner.ts`), so the demo can show it clear on a save. It opens with Claude's saved token marked as refused at its last turn.
+- Tasks 10.2 and 10.3 were not done strictly test-first: the strip and its tests were written together. Each test was then proved by a mutation, restored from a backup copy: no invalidation on save, data kept after a failed read, no `refetchInterval`, and the strip moved below the alerts each fail the test that names them.
+
+**Pre-review impact check.**
+
+- Readers: `agentReadinessKey` is read by the strip and invalidated by `AgentsSection.readAfterSave`. The search `rg -n "agentReadinessKey|agent-readiness" frontend/src` finds only those, their tests and two comments citing the server's service. `agentsClient.readiness` had no caller before.
+- Siblings: every fake that answers the app's reads needs the route, or the fake fails the test on an unrouted request. `rg -ln "fakeIntake\(" frontend/src` gave `app-feature.tsx` (route added, `ready`), `App.restore-boundary.feature.test.tsx` (route added), `request-targets-api.ts` (route added, following `readReadiness` on a profile with no agent VM), and `fake-intake.ts` with its own test, which mount no `App`. The whole frontend suite passes, so no other fake is missing it.
+- Order: the strip is the first child of `<main>`, before `RefreshSignal` and the alerts. It renders only once a server scope and the agents client exist, so setup and no-database pages show nothing and send no readiness read.
+- State: none is stored. The query's cache is under the server scope, so a new history drops it.
+- Docs: `frontend/ARCHITECTURE.md` gains the strip's paragraph; `design.md` decision 9's display lines are corrected.
+
+**Adversarial pass (mine).**
+
+- A read that fails after a good answer: TanStack keeps the data, so the strip checks `isError` first. Tested.
+- A background tab: `refetchInterval` does not run in the background by default, and the read runs again on focus through the client's defaults. Not changed.
+- The fixture against the server: `fakeReadiness` was compared line by line with `projectReadiness`. A sign-in never chosen counts for nothing in both, so the fixture's Codex ("Not signed in", never chosen) does not make the opening state "no provider can run". The fixture has no `signed_out` or `refused` reason; its comment says which three it has.
+- A default provider that is off: the server does not report it, and neither do the fixture and the request-targets fake.
+- Phone width: checked in a browser at 390 px. The line wraps beside the link, which stays on one line.
+- The end-to-end journey audits every API read. The readiness read is new on every page there; the real server answers it on its profile, and CI's End-to-end job is the check.
+- Nothing found that needed a change, beyond the two design tokens `pnpm lint:frontend` asked for.
+
+**Checks.** `pnpm typecheck`, `pnpm lint:frontend`, `pnpm lint:readability`, `pnpm lint:tests`, `pnpm lint:unused`, `pnpm test:obligations`, `pnpm build`, the frontend `check:request-targets` and `pnpm test:frontend` (3403 passed, 311 files) pass.
+
+**Process slip.** After a context compaction I edited two style lines and `frontend/ARCHITECTURE.md` before re-reading the guidelines. I then re-read the shared and frontend guidelines and both testing guides, and checked the change against them.
+
 ## Open items
 
 - \#1008 — a status stamped above the settings on screen is shown beside them (two tabs). Medium.
@@ -3227,3 +3264,4 @@ Also noted: `pnpm openspec:overlap --change save-agent-settings-together` fails 
 - \#1027 — the settings fixture's check and the check mocks leave out server rules. Low.
 - \#1028 — a check can be refused as busy while a status read looks at the same provider's key. Low.
 - \#1029 — a Check again in progress runs on after its server scope resets. Low.
+- \#1031 — the readiness strip says "credential", not which sign-in can't run. Low.

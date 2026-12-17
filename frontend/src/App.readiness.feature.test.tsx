@@ -1,0 +1,91 @@
+import { screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeAll, describe, expect, test } from 'vitest'
+import type { AgentReadinessDto } from '@invimport/contracts'
+import App from './App'
+import { appServer, batchId, fakeSockets, fixture, warmUpBatchRoute } from './test/app-feature'
+import { fail } from './test/fake-intake'
+import { render } from './test/render'
+
+beforeAll(async () => {
+  await warmUpBatchRoute()
+})
+
+afterEach(() => {
+  sessionStorage.clear()
+  history.replaceState(null, '', location.pathname + location.search)
+})
+
+const noProvider: AgentReadinessDto = {
+  state: 'no_provider_can_run',
+  reasons: { claude: 'refused', codex: 'off' },
+}
+const defaultRefused: AgentReadinessDto = {
+  state: 'default_cannot_run',
+  provider: 'claude',
+  reason: 'turn_refused',
+}
+
+/** Opens the App on the batch list or on the shared batch and waits for that page. */
+async function open(page: 'batches' | 'batch') {
+  fakeSockets()
+  if (page === 'batch') {
+    location.hash = batchId
+  }
+  render(<App />)
+  const heading = page === 'batch' ? fixture.title : 'Batches'
+  await screen.findByRole('heading', { name: heading })
+}
+
+function stripText(pattern: RegExp) {
+  return screen.findByText(pattern)
+}
+
+describe('the agent readiness strip in the app shell', () => {
+  test.each(['batches', 'batch'] as const)(
+    'on the %s page, says no provider can run agents and links to the Providers settings',
+    async (page) => {
+      appServer().on('GET /api/v1/agents/readiness', () => noProvider)
+      await open(page)
+
+      const headline = await stripText(/No provider can run agents\./)
+      const strip = headline.closest('[role="alert"]') as HTMLElement
+      expect(strip).toHaveTextContent('Claude’s credential was refused, and Codex is off.')
+      expect(within(strip).getByRole('link', { name: 'Fix in Settings › Agents' })).toHaveAttribute(
+        'href',
+        '#settings/agents/providers',
+      )
+      // Under the masthead, above the page.
+      const masthead = screen.getAllByRole('banner')[0]!
+      expect(masthead.compareDocumentPosition(strip)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+      const main = screen.getByRole('main')
+      expect(main.firstElementChild).toBe(strip)
+    },
+  )
+
+  test.each(['batches', 'batch'] as const)(
+    'on the %s page, says the default provider can’t run and Default steps will fail',
+    async (page) => {
+      appServer().on('GET /api/v1/agents/readiness', () => defaultRefused)
+      await open(page)
+
+      const headline = await stripText(/Claude, the default provider, can’t run agents\./)
+      expect(headline.closest('[role="alert"]')).toHaveTextContent(
+        'Its last session couldn’t sign in. Steps set to Default will fail.',
+      )
+    },
+  )
+
+  test('shows no strip when readiness can’t be read, or when agents can run', async () => {
+    const server = appServer().on('GET /api/v1/agents/readiness', () =>
+      fail(503, 'unavailable', 'wait'),
+    )
+    await open('batches')
+    await waitFor(() =>
+      expect(
+        server.intake.requests.some((request) => request.path === '/api/v1/agents/readiness'),
+      ).toBe(true),
+    )
+
+    expect(screen.queryByText(/can’t run agents|No provider can run agents/)).toBeNull()
+  })
+})

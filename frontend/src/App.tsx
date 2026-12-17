@@ -66,6 +66,7 @@ import { Main, PageContent } from './components/AppLayout'
 import { pageWidthFor } from './navigation/batch-route'
 import { appPage, routeBatchId, settingsSection, settingsSubsection } from './navigation/app-route'
 import { HeaderStatus } from './components/masthead/HeaderStatus'
+import { AgentReadinessStrip } from './components/agents/AgentReadinessStrip'
 import { AppMasthead } from './components/masthead/AppMasthead'
 import { MastheadBackdrop } from './components/masthead/MastheadBackdrop'
 import { useNavigationGuard } from './navigation/useNavigationGuard'
@@ -691,6 +692,7 @@ export default function App() {
                         }
                       >
                         <Main>
+                          {agents && scope && <AgentReadinessStrip client={agents} />}
                           <RefreshSignal>
                             {((bootstrapUnavailable && bootstrap) ||
                               navigationBlocked ||

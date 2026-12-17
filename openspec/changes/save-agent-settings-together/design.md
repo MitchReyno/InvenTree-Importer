@@ -439,7 +439,8 @@ It answers:
 
 **Display**
 
-- It renders a strip in the existing alert block, which sits directly under the masthead.
+- It renders a strip directly under the masthead, as the first thing in the page's main region, above the page's own alerts.
+- The server answers one state at a time, so the strip is one line. A read that fails shows no strip: an earlier answer is not kept on show.
 - The strip links to `#settings/agents/providers`.
 
 **Rejected alternative:** *compute readiness in the browser from three reads on every page.* That triples the polling and duplicates the rules the server already uses for validation.

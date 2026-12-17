@@ -1,0 +1,80 @@
+import { useQuery } from '@tanstack/react-query'
+import styled from 'styled-components'
+import type { agentsClient } from '@invimport/contracts/client'
+import {
+  AGENT_READINESS_REFRESH_MS,
+  agentReadinessKey,
+  readinessLine,
+} from '#/agents/agent-readiness'
+import { linkTouchArea, media } from '#/components/ui'
+import { useServerScope } from '#/context'
+import { color, radius, space, typeVar } from '#/theme/generated/tokens'
+
+type ReadinessClient = Pick<ReturnType<typeof agentsClient>, 'readiness'>
+
+/**
+ * Under the masthead on every page: no provider can run agents, or the default provider can't.
+ * It can't be dismissed, and goes when a later read says its cause is fixed.
+ */
+export function AgentReadinessStrip({ client }: { client: ReadinessClient }) {
+  const scope = useServerScope()
+  const readiness = useQuery({
+    queryKey: agentReadinessKey(scope),
+    queryFn: ({ signal }) => client.readiness(signal),
+    refetchInterval: AGENT_READINESS_REFRESH_MS,
+  })
+  // A failed read says nothing about the providers, so an earlier answer is not kept on show.
+  if (readiness.isError || !readiness.data) {
+    return null
+  }
+  const line = readinessLine(readiness.data)
+  if (!line) {
+    return null
+  }
+  return (
+    <Strip role="alert">
+      <Mark aria-hidden="true">!</Mark>
+      <span>
+        <Headline>{line.headline}</Headline> {line.detail}
+      </span>
+      <FixLink href="#settings/agents/providers">Fix in Settings › Agents</FixLink>
+    </Strip>
+  )
+}
+
+const Strip = styled.div`
+  display: flex;
+  align-items: center;
+  gap: ${space[5]};
+  padding: ${space[4]} ${space[8]};
+  background: ${color.badWeak};
+  border-bottom: 1px solid ${color.bad};
+  font-size: ${typeVar.small.size};
+  line-height: ${typeVar.small.lineHeight};
+  ${media.compact} {
+    padding: ${space[4]};
+  }
+`
+
+const Mark = styled.span`
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: ${radius.round};
+  background: ${color.bad};
+  color: ${color.bg};
+  font-weight: ${typeVar.brand.weight};
+`
+
+const Headline = styled.b`
+  color: ${color.bad};
+`
+
+const FixLink = styled.a`
+  margin-left: auto;
+  font-weight: ${typeVar.bodyStrong.weight};
+  white-space: nowrap;
+  ${linkTouchArea}
+`
