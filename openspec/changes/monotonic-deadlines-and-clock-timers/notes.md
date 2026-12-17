@@ -522,3 +522,42 @@ Codex confirmed the round 3 fix: the fake guest makes its close promise before e
   - **#1002** (Bug, Effort S): a credential command cancelled by shutdown before any guest write answers `timeout`, which reads as an unknown outcome. The order of these checks predates PR-E. `TODO(#1002)` marks the site.
   - **#1003** (Testing, Effort S): two of PR-E's tests would miss the defect they cover. The fractional reap test would pass with a floored deadline, and the exhausted-budget test covers only the status sender, not a late catalogue frame. Neither gap hides a present defect, so under the weak-test rule they do not block.
 - **Task 6.6:** I asked Mitch on 2026-12-17 whether to run the real-VM smoke test through bench-agent-m1-local's turn keeper. There was no answer before merge, so it was not run. The PR body records this.
+
+## PR-G implementation notes
+
+### Departures from the plan
+
+- **The timer audits kept a CI step.** `timer-legacy-shrinks.cjs` also ran the `realTimeTimers` and `socketTimeouts` audits in the lint workflow, which runs on comment-only changes that skip the tooling tests. Its `timerDisableFailures` and `socketTimeoutFailures` moved unchanged into `tooling/clock/timer-audits.cjs`, which the lint workflow now runs with no base commit. The test file is renamed `clock-timer-audits.test.cjs`, and its checked-in-tree test also asserts that `clock-rule.json` has no `legacyTimers` key.
+- **The `legacyTimers` fixture stays in `clock-eslint.test.mjs`.** It now shows that a leftover `legacyTimers` key exempts nothing: every timer line in `agents/legacy-timer.ts` is refused. Putting the old ignore back into a backup copy of `clock.mjs` made the test fail. The file was restored from the backup.
+
+### Task 8.2 whole-tree audit
+
+Searched non-test files under `intake-server/src`, outside `src/time/clock.ts`, for `setTimeout`, `setInterval`, `AbortSignal.timeout`, `timers/promises`, `globalThis.setTimeout` and `globalThis.setInterval`. There were 14 matches:
+
+- **`realTimeTimers`:** the `pg` pool idle timer in `src/db/database.ts` (`setTimeout` on line 155, and a type reference on line 146).
+- **`socketTimeouts` (9 calls):** `keeper-retire.ts` 1, `coordinator.ts` 5, `credential-routes.ts` 2 (and a `typeof` guard on line 43, which is not a call) and `decoder-dispatcher.ts` 1 (`server.setTimeout`).
+- **Not timers:** `provider-status-channel.ts:295` is a comment that names `AbortSignal.timeout`, and `raw-output.ts:3` imports `setImmediate` from `node:timers/promises`, which is not a deadline timer.
+
+`node tooling/clock/timer-audits.cjs` and the checked-in-tree test agree.
+
+### Task 8.3 open items
+
+Each open item about merged behaviour has an open known issue: #993, #996, #998, #999, #1000, #1001, #1002 and #1003. #481 was closed by PR-E.
+
+### 2026-12-17 — PR-G Review Round 1 (Codex `gpt-6.2-sol`, reviewed `7c9ec22c8`)
+
+- **Blocking (fixed) — the plan still named the deleted test as current.** `design.md` (D3's PR-G line and the verification strategy) and Task 8's outcome, scope and 8.1 named `clock-timer-legacy.test.cjs`. They now name `clock-timer-audits.test.cjs` and `timer-audits.cjs`. Mentions that describe PR-A and earlier stay, because they describe what those PRs did.
+- **Minor (fixed) — "CI runs it on every change" was too broad.** A Markdown-only change skips the TypeScript lint job. `intake-server/CODE_GUIDELINES.md` and the script's header now say that job runs it, comment-only source changes included.
+- **Minor (fixed) — Task 8.2's command was not in the PR body.** The body now gives the command and its 14 lines.
+- **Impact check:** search `git grep -n "timer-legacy\|clock-timer-legacy\|every change"` over non-archived files. The remaining matches are proposal, design and task text describing PR-A, and this file's history. Each describes an earlier PR, so no further fix applies.
+
+### 2026-12-17 — PR-G Review Round 2 (Codex `gpt-6.2-sol`, reviewed `be3d5c2f0`)
+
+- **Blocking (fixed) — `design.md` D2 still named the deleted test for the socket inventory.** This is the same kind of finding as round 1. The rule they share: a sentence that describes how a check works now names the surviving file, while history of an earlier PR keeps the old name, qualified as before PR-G. Every mention of `timer-legacy`, `clock-timer-legacy` and `legacyTimers` in `design.md` was checked against it. Lines 63 and 120 described the current state and now name `timer-audits.cjs` and `clock-timer-audits.test.cjs`. Lines 66–84 describe PR-A's steps and PR-G's removal, and lines 132–133 are already qualified "before PR-G". `proposal.md` and Tasks 2 and 8's history describe PR-A.
+- **Minor (fixed) — the guidelines did not say which checks a comment-only change gets.** `intake-server/CODE_GUIDELINES.md` now says the tests run under `pnpm test:tooling`, and in its own sentence that the TypeScript lint job runs `timer-audits.cjs` directly.
+
+### 2026-12-17 — PR-G Review Round 3 (Codex `gpt-6.2-sol`, reviewed `2045eb08b`)
+
+- **Blocking (fixed) — `proposal.md` and the D2 row still read as current.** Rounds 1–3 each found plan text that described the removed list or script as current, so fixing one line at a time was not converging. To end it, `proposal.md` and D3 in `design.md` now open with a status note: the list and the shrink script carried the transition from PR-A to PR-E, PR-G removed them, and the rule and `timer-audits.cjs` are what remain. The D2 row names `agents/credentials/credential-routes.ts` and qualifies the `legacyTimers` reason as past.
+- **Minor (fixed) — "a comment-only source change skips the tooling tests" was too broad.** `comment_changes.py` does not count an edit to an ESLint pragma as comment-only. The guidelines, the workflow comment and the script header now say "a change CI classifies as comment-only".
+- **Loop decision:** these findings are about wording only. Under the doc-drift rule, the batch fix ships after CI passes with no further review round. The PR body names this commit as not re-reviewed.

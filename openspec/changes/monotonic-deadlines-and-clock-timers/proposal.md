@@ -1,5 +1,7 @@
 # Change proposal
 
+> **Status after PR-G:** the `legacyTimers` list and `tooling/clock/timer-legacy-shrinks.cjs` described below carried the transition from PR-A to PR-E. PR-G removed both. `clock/no-direct-timers` now covers every non-test file under `intake-server/src` except `src/time/clock.ts`, and `tooling/clock/timer-audits.cjs` audits the `realTimeTimers` and `socketTimeouts` exceptions.
+
 ## Problem and intended outcome
 
 [BI-055](../../../docs/PLANNED_FUNCTIONALITY.md) (`inject-the-clock`) puts intake-server time reads behind the process-wide `clock` in `intake-server/src/time/clock.ts`, but deliberately leaves three problems untouched:
