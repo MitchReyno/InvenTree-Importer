@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
+import { assert, test, describe } from 'vitest'
 import { testCleanup, type TestHooks } from '@invimport/test-kit'
-import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { createServer } from 'node:net'
@@ -69,13 +68,13 @@ describe('web-process-logging', () => {
           INTAKE_ORIGIN: 'http://127.0.0.1:4399',
         })
         const [code] = await once(child, 'close', { signal: AbortSignal.timeout(30000) })
-        assert.equal(code, 1, JSON.stringify(level))
-        assert.equal(output.stdout, '')
+        assert.strictEqual(code, 1, JSON.stringify(level))
+        assert.strictEqual(output.stdout, '')
         const written = records(output.stderr)
-        assert.equal(written.length, 1)
-        assert.equal(written[0]!.event, 'web_startup_refused')
-        assert.equal(written[0]!.code, 'invalid_log_level')
-        assert.equal(written[0]!.role, 'web')
+        assert.strictEqual(written.length, 1)
+        assert.strictEqual(written[0]!.event, 'web_startup_refused')
+        assert.strictEqual(written[0]!.code, 'invalid_log_level')
+        assert.strictEqual(written[0]!.role, 'web')
       }
     },
   )
@@ -91,18 +90,18 @@ describe('web-process-logging', () => {
     })
     const deadline = Date.now() + 30000
     while (!output.stdout.includes('"web_ready"')) {
-      assert.equal(child.exitCode, null, `web exited before readiness: ${output.stderr}`)
+      assert.strictEqual(child.exitCode, null, `web exited before readiness: ${output.stderr}`)
       assert(Date.now() < deadline, 'web readiness timeout')
       await new Promise((resolve) => setTimeout(resolve, 25))
     }
     // The ready line is fixed text, unchanged even when a credential collides with it.
-    assert.equal(
+    assert.strictEqual(
       output.stdout,
       '{"event":"web_ready","mode":"restricted_local","web":"unavailable"}\n',
     )
     child.kill('SIGTERM')
     const [code] = await once(child, 'close', { signal: AbortSignal.timeout(30000) })
-    assert.equal(code, 0)
+    assert.strictEqual(code, 0)
     return records(output.stderr).map((record) => record.event)
   }
 
@@ -111,7 +110,7 @@ describe('web-process-logging', () => {
     { timeout: 60000 },
     async (t) => {
       const events = await drained(t, undefined)
-      assert.equal(events.filter((event) => event === 'web_draining').length, 1)
+      assert.strictEqual(events.filter((event) => event === 'web_draining').length, 1)
     },
   )
 
@@ -134,17 +133,17 @@ describe('web-process-logging', () => {
         INTAKE_DATABASE_URL: databaseUrl,
       })
       const [code] = await once(child, 'close', { signal: AbortSignal.timeout(45000) })
-      assert.equal(code, 1)
+      assert.strictEqual(code, 1)
       const refused = records(output.stderr).filter(
         (record) => record.event === 'web_startup_refused',
       )
-      assert.equal(refused.length, 1, output.stderr)
+      assert.strictEqual(refused.length, 1, output.stderr)
       const error = refused[0]!.error as ErrorRecord
-      assert.equal(error.type, 'WebStartupRefused')
-      assert.equal(error.code, refused[0]!.code)
+      assert.strictEqual(error.type, 'WebStartupRefused')
+      assert.strictEqual(error.code, refused[0]!.code)
       assert.match(JSON.stringify(error.cause), /ECONNREFUSED/)
       for (const text of [output.stdout, output.stderr]) {
-        assert.equal(text.includes(DATABASE_PASSWORD), false)
+        assert.strictEqual(text.includes(DATABASE_PASSWORD), false)
       }
     },
   )
@@ -160,7 +159,7 @@ describe('web-process-logging', () => {
     })
     captured.stop()
     const line = captured.lines.join('\n')
-    assert.equal(line.includes(DATABASE_PASSWORD), false)
+    assert.strictEqual(line.includes(DATABASE_PASSWORD), false)
     assert.match(line, /db\.internal/)
     assert.match(line, /\[redacted: /)
   })

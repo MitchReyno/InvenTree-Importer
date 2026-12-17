@@ -1,7 +1,6 @@
 import { systemClock } from '#/time/clock.ts'
 import { useClock, useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import {
   MAX_EXISTING_RECORDS,
   UPDATE_REQUIRED_HEADER,
@@ -63,8 +62,8 @@ describe('records-existing', () => {
       { key: 'tag:SMD' } as BatchRecordDto,
     ])
     validate('RecordExistingValues', result)
-    assert.equal(result.target_context_id, context)
-    assert.equal(result.truncated, false)
+    assert.strictEqual(result.target_context_id, context)
+    assert.strictEqual(result.truncated, false)
     assert.deepEqual(result.records, [
       {
         key: 'part:a',
@@ -104,7 +103,7 @@ describe('records-existing', () => {
       { key: 'category:10', status: 'unavailable' },
       { key: 'category:404', status: 'not_found' },
     ])
-    assert.equal(reads.length, 7)
+    assert.strictEqual(reads.length, 7)
   })
 
   test('reads at most the request limit and says the rest were left', async () => {
@@ -113,9 +112,9 @@ describe('records-existing', () => {
       mappedRecord(`category:${n + 1}`, 'category', String(n + 1)),
     )
     const result = await existingValuesReader({ ...fake })(records)
-    assert.equal(result.records.length, MAX_EXISTING_RECORDS)
-    assert.equal(result.truncated, true)
-    assert.equal(reads.length, MAX_EXISTING_RECORDS)
+    assert.strictEqual(result.records.length, MAX_EXISTING_RECORDS)
+    assert.strictEqual(result.truncated, true)
+    assert.strictEqual(reads.length, MAX_EXISTING_RECORDS)
   })
 
   test('records not reached within the request’s budget read as unavailable', async (t) => {
@@ -133,7 +132,7 @@ describe('records-existing', () => {
       Array.from({ length: 6 }, (_, n) => mappedRecord(`category:${n}`, 'category', String(n))),
     )
     // The first read spends the whole budget, so no other read starts.
-    assert.equal(reads.length, 1)
+    assert.strictEqual(reads.length, 1)
     assert.ok(result.records.slice(1).every((item) => item.status === 'unavailable'))
   })
 
@@ -252,10 +251,10 @@ describe('records-existing', () => {
     })
     try {
       const single = await postLookup({ revision: '7', keys: ['company:supplier:60'] })
-      assert.equal(single.statusCode, 200, single.body)
+      assert.strictEqual(single.statusCode, 200, single.body)
       const singleBody = single.json()
       validate('RecordExistingValues', singleBody)
-      assert.equal(singleBody.truncated, false)
+      assert.strictEqual(singleBody.truncated, false)
       assert.deepEqual(singleBody.records, [
         {
           key: 'company:supplier:60',
@@ -266,23 +265,23 @@ describe('records-existing', () => {
           ],
         },
       ])
-      assert.equal(reads.length, 1)
+      assert.strictEqual(reads.length, 1)
       assert.deepEqual(reads[0], { kind: 'get_company', pk: '60' })
 
       const foreign = await postLookup({
         revision: '7',
         keys: ['company:supplier:999', 'tag:SMD'],
       })
-      assert.equal(foreign.statusCode, 200, foreign.body)
+      assert.strictEqual(foreign.statusCode, 200, foreign.body)
       assert.deepEqual(foreign.json().records, [])
-      assert.equal(foreign.json().truncated, false)
-      assert.equal(reads.length, 1)
+      assert.strictEqual(foreign.json().truncated, false)
+      assert.strictEqual(reads.length, 1)
 
       const mixed = await postLookup({
         revision: '7',
         keys: ['company:supplier:3', 'company:supplier:60', 'company:supplier:2', 'tag:SMD'],
       })
-      assert.equal(mixed.statusCode, 200, mixed.body)
+      assert.strictEqual(mixed.statusCode, 200, mixed.body)
       assert.deepEqual(
         mixed
           .json()
@@ -293,12 +292,12 @@ describe('records-existing', () => {
           ['company:supplier:2', 'not_found'],
         ],
       )
-      assert.equal(reads.length, 4)
+      assert.strictEqual(reads.length, 4)
 
       const legacy = await getLegacy()
-      assert.equal(legacy.statusCode, 200)
-      assert.equal(legacy.json().records.length, MAX_EXISTING_RECORDS)
-      assert.equal(legacy.json().truncated, true)
+      assert.strictEqual(legacy.statusCode, 200)
+      assert.strictEqual(legacy.json().records.length, MAX_EXISTING_RECORDS)
+      assert.strictEqual(legacy.json().truncated, true)
     } finally {
       await app.close()
     }
@@ -312,10 +311,10 @@ describe('records-existing', () => {
     try {
       for (const level of outdatedLevels) {
         const response = await postLookup({ revision: '7', keys: ['company:supplier:60'] }, level)
-        assert.equal(response.statusCode, 200, response.body)
-        assert.equal(response.headers[UPDATE_REQUIRED_HEADER], undefined)
+        assert.strictEqual(response.statusCode, 200, response.body)
+        assert.strictEqual(response.headers[UPDATE_REQUIRED_HEADER], undefined)
       }
-      assert.equal(reads.length, 3)
+      assert.strictEqual(reads.length, 3)
     } finally {
       await app.close()
     }
@@ -331,13 +330,13 @@ describe('records-existing', () => {
     })
     try {
       const emptyKeys = await postLookup({ revision: '7', keys: [] })
-      assert.equal(emptyKeys.statusCode, 400)
+      assert.strictEqual(emptyKeys.statusCode, 400)
 
       const duplicateKeys = await postLookup({
         revision: '7',
         keys: ['company:supplier:1', 'company:supplier:1'],
       })
-      assert.equal(duplicateKeys.statusCode, 400)
+      assert.strictEqual(duplicateKeys.statusCode, 400)
 
       const tooManyKeys = await postLookup({
         revision: '7',
@@ -346,32 +345,32 @@ describe('records-existing', () => {
           (_, i) => `company:supplier:${i + 1}`,
         ),
       })
-      assert.equal(tooManyKeys.statusCode, 400)
+      assert.strictEqual(tooManyKeys.statusCode, 400)
 
       const emptyKey = await postLookup({ revision: '7', keys: [''] })
-      assert.equal(emptyKey.statusCode, 400)
+      assert.strictEqual(emptyKey.statusCode, 400)
 
       const longKey = await postLookup({ revision: '7', keys: ['x'.repeat(257)] })
-      assert.equal(longKey.statusCode, 400)
+      assert.strictEqual(longKey.statusCode, 400)
 
       const staleBeforeRead = await postLookup({ revision: '6', keys: ['company:supplier:1'] })
-      assert.equal(staleBeforeRead.statusCode, 409)
-      assert.equal(staleBeforeRead.json().code, 'revision_conflict')
-      assert.equal(reads.length, 0)
+      assert.strictEqual(staleBeforeRead.statusCode, 409)
+      assert.strictEqual(staleBeforeRead.json().code, 'revision_conflict')
+      assert.strictEqual(reads.length, 0)
 
       // Same-key remapping between chunks advances revision, refusing the second chunk before target reads.
       const firstChunk = await postLookup({ revision: '7', keys: ['company:supplier:1'] })
-      assert.equal(firstChunk.statusCode, 200)
-      assert.equal(reads.length, 1)
+      assert.strictEqual(firstChunk.statusCode, 200)
+      assert.strictEqual(reads.length, 1)
 
       current = {
         ...sixtyRecordProjection('8'),
         records: [mappedRecord('company:supplier:1', 'company', '999')],
       }
       const secondChunk = await postLookup({ revision: '7', keys: ['company:supplier:1'] })
-      assert.equal(secondChunk.statusCode, 409)
-      assert.equal(secondChunk.json().code, 'revision_conflict')
-      assert.equal(reads.length, 1)
+      assert.strictEqual(secondChunk.statusCode, 409)
+      assert.strictEqual(secondChunk.json().code, 'revision_conflict')
+      assert.strictEqual(reads.length, 1)
     } finally {
       await app.close()
     }
@@ -393,9 +392,9 @@ describe('records-existing', () => {
     })
     try {
       const response = await postLookup({ revision: '7', keys: ['company:supplier:1'] })
-      assert.equal(response.statusCode, 409)
-      assert.equal(response.json().code, 'target_context_changed')
-      assert.equal(reads.length, 1)
+      assert.strictEqual(response.statusCode, 409)
+      assert.strictEqual(response.json().code, 'target_context_changed')
+      assert.strictEqual(reads.length, 1)
     } finally {
       await app.close()
     }

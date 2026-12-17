@@ -1,5 +1,4 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { once } from 'node:events'
@@ -10,7 +9,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { Writable } from 'node:stream'
 import { fileURLToPath } from 'node:url'
-import { afterAll, beforeAll, describe, test } from 'vitest'
+import { assert, expect, afterAll, beforeAll, describe, test } from 'vitest'
 import { setTimeout as delay } from 'node:timers/promises'
 import { decodeIsolated } from '#/media/decoder-runner.ts'
 import { withDecoderAdmission } from '#/media/decoder-admission.ts'
@@ -208,12 +207,11 @@ describe('host-decoder', () => {
     return async (send) => {
       const outcome = await withDecoderAdmission(HOST_TEST_DECODER_IMAGE, kind, null, async () => {
         const socket = process.env.INTAKE_MEDIA_DISPATCH_SOCKET ?? ''
-        await assert.rejects(
+        await expect(
           requestDecode(socket, HOST_TEST_DECODER_IMAGE, Buffer.from('{}\n'), 0),
-          {
-            message: 'decoder_dispatch_busy',
-          },
-        )
+        ).rejects.toMatchObject({
+          message: 'decoder_dispatch_busy',
+        })
         return { result: await send() }
       })
       assert.ok(outcome, `the ${kind} reservation was admitted`)
@@ -324,9 +322,11 @@ describe('host-decoder', () => {
   describe('process group helpers', () => {
     test('refuse group IDs that would signal the test runner or every process', () => {
       for (const group of [undefined, 0, 1, -5, 1.5, Number.NaN]) {
-        assert.throws(() => checkedProcessGroup(group), { message: 'process_group_required' })
+        expect(() => checkedProcessGroup(group)).toThrow(
+          expect.objectContaining({ message: 'process_group_required' }),
+        )
       }
-      assert.equal(checkedProcessGroup(4242), 4242)
+      assert.strictEqual(checkedProcessGroup(4242), 4242)
     })
   })
 
@@ -359,12 +359,16 @@ describe('host-decoder', () => {
       const { bootstrap, control, exited } = startBootstrap(marker)
       try {
         await delay(UNHELD_START_MS)
-        assert.equal(bootstrap.exitCode, null, 'the bootstrap waits for its supervisor')
-        assert.equal(await pathExists(marker), false, 'the decoder ran before it was reported')
+        assert.strictEqual(bootstrap.exitCode, null, 'the bootstrap waits for its supervisor')
+        assert.strictEqual(
+          await pathExists(marker),
+          false,
+          'the decoder ran before it was reported',
+        )
         // The supervisor stopping before its report and then being killed closes this pipe.
         control.destroy()
-        assert.notEqual(await exitWithin(exited), 0)
-        assert.equal(
+        assert.notStrictEqual(await exitWithin(exited), 0)
+        assert.strictEqual(
           await pathExists(marker),
           false,
           'the decoder ran after its supervisor was lost',
@@ -384,10 +388,10 @@ describe('host-decoder', () => {
       try {
         control.write('1')
         const decoder = await runningPid(marker)
-        assert.equal(decoder, bootstrap.pid, 'the decoder runs in a process of its own')
+        assert.strictEqual(decoder, bootstrap.pid, 'the decoder runs in a process of its own')
         process.kill(decoder, 'SIGKILL')
-        assert.equal(await exitWithin(exited), null, 'the decoder was not this process')
-        assert.equal(await processGone(decoder), true, 'the decoder was not reaped')
+        assert.strictEqual(await exitWithin(exited), null, 'the decoder was not this process')
+        assert.strictEqual(await processGone(decoder), true, 'the decoder was not reaped')
       } finally {
         if (bootstrap.pid !== undefined) {
           killProcessGroup(bootstrap.pid)
@@ -425,10 +429,10 @@ describe('host-decoder', () => {
             throw new Error('supervisor_did_not_exit')
           }),
         ])
-        assert.equal(code, 1, 'the supervisor reports the failure itself')
+        assert.strictEqual(code, 1, 'the supervisor reports the failure itself')
         // Long enough for a surviving decoder to have started and recorded itself.
         await delay(deadlineMs + 1_000)
-        assert.equal(
+        assert.strictEqual(
           await pathExists(marker),
           false,
           'a decoder its supervisor could not report was started',
@@ -472,10 +476,14 @@ describe('host-decoder', () => {
           ),
           overrun,
         ])
-        assert.equal(error, 'decoder_interrupted')
+        assert.strictEqual(error, 'decoder_interrupted')
         assert.ok(groups !== undefined, 'the child started')
-        assert.equal(processGroupGone(groups.supervisor), true, 'the supervisor was reaped first')
-        assert.equal(await groupsGone(groups), true)
+        assert.strictEqual(
+          processGroupGone(groups.supervisor),
+          true,
+          'the supervisor was reaped first',
+        )
+        assert.strictEqual(await groupsGone(groups), true)
       } finally {
         clearTimeout(watchdog)
         if (groups !== undefined) {
@@ -490,7 +498,9 @@ describe('host-decoder', () => {
     test('refuses an image other than the host test image', async () => {
       const samples = await decoderSamples()
       const unused = new AbortController().signal
-      await assert.rejects(hostLaunch(`sha256:${'a'.repeat(64)}`, samples.photo, unused), {
+      await expect(
+        hostLaunch(`sha256:${'a'.repeat(64)}`, samples.photo, unused),
+      ).rejects.toMatchObject({
         message: 'host_decoder_image_refused',
       })
     })
@@ -662,7 +672,7 @@ describe('host-decoder', () => {
     const savedTmp = process.env.TMPDIR
     process.env.TMPDIR = longTmp
     try {
-      await assert.rejects(installHostDecoder())
+      await expect(installHostDecoder()).rejects.toThrow()
       assert.deepEqual(await readdir(longTmp), [])
     } finally {
       restoreEnvironment('TMPDIR', savedTmp)
@@ -681,8 +691,8 @@ describe('host-decoder', () => {
         restoreEnvironment('TMPDIR', starting)
         try {
           await listenFailureLeavesNoDirectory()
-          assert.equal(process.env.TMPDIR, starting, 'TMPDIR is back as it was')
-          assert.equal('TMPDIR' in process.env, starting !== undefined)
+          assert.strictEqual(process.env.TMPDIR, starting, 'TMPDIR is back as it was')
+          assert.strictEqual('TMPDIR' in process.env, starting !== undefined)
         } finally {
           restoreEnvironment('TMPDIR', original)
         }
@@ -694,12 +704,12 @@ describe('host-decoder', () => {
       await restoreInFlight(seen, runningPid, async (installed, decoder, launchSettled) => {
         await exitWithin(installed.restore())
         // Checked before cleanup, which would end the decoder and settle the launch itself.
-        assert.equal(launchSettled(), true, 'restore waited for the launch')
-        assert.equal(await processGone(decoder), true, 'restore ended the decoder')
-        assert.equal(process.env.INTAKE_MEDIA_DISPATCH_SOCKET, PREVIOUS_SOCKET)
+        assert.strictEqual(launchSettled(), true, 'restore waited for the launch')
+        assert.strictEqual(await processGone(decoder), true, 'restore ended the decoder')
+        assert.strictEqual(process.env.INTAKE_MEDIA_DISPATCH_SOCKET, PREVIOUS_SOCKET)
       })
       assert.ok(seen.socket)
-      assert.equal(await pathExists(dirname(seen.socket)), false)
+      assert.strictEqual(await pathExists(dirname(seen.socket)), false)
     })
 
     test('restores only once', async () => {
@@ -716,7 +726,7 @@ describe('host-decoder', () => {
           await within(installed.restore(), CHILD_WATCHDOG_MS),
           'the second restore finished',
         )
-        assert.equal(
+        assert.strictEqual(
           process.env.INTAKE_MEDIA_DISPATCH_SOCKET,
           later,
           'a second restore changed the environment',
@@ -731,15 +741,19 @@ describe('host-decoder', () => {
       const waitFails = async () => {
         throw new Error('decoder_wait_failed')
       }
-      await assert.rejects(
-        restoreInFlight(seen, waitFails, async () => undefined),
-        {
-          message: 'decoder_wait_failed',
-        },
-      )
+      await expect(restoreInFlight(seen, waitFails, async () => undefined)).rejects.toMatchObject({
+        message: 'decoder_wait_failed',
+      })
       assert.ok(seen.socket, 'the dispatcher was installed')
-      assert.equal(await pathExists(dirname(seen.socket)), false, 'the socket directory was left')
-      await assert.rejects(connectTo(seen.socket), 'the dispatcher still accepts connections')
+      assert.strictEqual(
+        await pathExists(dirname(seen.socket)),
+        false,
+        'the socket directory was left',
+      )
+      await expect(
+        connectTo(seen.socket),
+        'the dispatcher still accepts connections',
+      ).rejects.toThrow()
     })
   })
 
@@ -756,11 +770,18 @@ describe('host-decoder', () => {
         output += String(chunk)
       })
       try {
-        assert.equal(await exitWithin(exited), 0, 'the test process exited by itself')
+        assert.strictEqual(await exitWithin(exited), 0, 'the test process exited by itself')
         const socket = output.trim()
         assert.ok(socket.endsWith('decoder.sock'), 'the stand-in reported its socket')
-        assert.equal(await pathExists(dirname(socket)), false, 'the socket directory was left')
-        await assert.rejects(connectTo(socket), 'the dispatcher still accepts connections')
+        assert.strictEqual(
+          await pathExists(dirname(socket)),
+          false,
+          'the socket directory was left',
+        )
+        await expect(
+          connectTo(socket),
+          'the dispatcher still accepts connections',
+        ).rejects.toThrow()
       } finally {
         if (child.pid !== undefined) {
           killProcessGroup(child.pid)
@@ -769,7 +790,9 @@ describe('host-decoder', () => {
     })
 
     test('a bounded wait passes on a rejection', async () => {
-      await assert.rejects(within(Promise.reject(new Error('restore_failed')), CHILD_WATCHDOG_MS), {
+      await expect(
+        within(Promise.reject(new Error('restore_failed')), CHILD_WATCHDOG_MS),
+      ).rejects.toMatchObject({
         message: 'restore_failed',
       })
     })
@@ -777,18 +800,21 @@ describe('host-decoder', () => {
 
   describe('a decode summary', () => {
     test('is complete for a ready decode, renditions and view, including no renditions', () => {
-      assert.equal(completeSummary(EXPECTED.photo), true)
-      assert.equal(completeSummary(EXPECTED.pdf), true)
+      assert.strictEqual(completeSummary(EXPECTED.photo), true)
+      assert.strictEqual(completeSummary(EXPECTED.pdf), true)
     })
 
     test('is incomplete when the decode, its renditions or its view did not succeed', () => {
-      assert.equal(
+      assert.strictEqual(
         completeSummary({ state: 'failed', pages: [], renditions: null, view: null }),
         false,
       )
-      assert.equal(completeSummary({ ...EXPECTED.photo, pages: [] }), false)
-      assert.equal(completeSummary({ ...EXPECTED.photo, renditions: { state: 'failed' } }), false)
-      assert.equal(completeSummary({ ...EXPECTED.photo, view: { state: 'failed' } }), false)
+      assert.strictEqual(completeSummary({ ...EXPECTED.photo, pages: [] }), false)
+      assert.strictEqual(
+        completeSummary({ ...EXPECTED.photo, renditions: { state: 'failed' } }),
+        false,
+      )
+      assert.strictEqual(completeSummary({ ...EXPECTED.photo, view: { state: 'failed' } }), false)
     })
   })
 
@@ -809,15 +835,14 @@ describe('host-decoder', () => {
           })
           const samples = await decoderSamples()
           const digest = createHash('sha256').update(samples.photo).digest('hex')
-          await assert.rejects(
+          await expect(
             decodeIsolated(installed.image, {
               version: 'media-decode/1',
               digest,
               bytes: samples.photo,
             }),
-            { message: 'decoder_dispatch_refused' },
-          )
-          assert.equal(launched, false, 'a request alone at the rendezvous is not decoded')
+          ).rejects.toMatchObject({ message: 'decoder_dispatch_refused' })
+          assert.strictEqual(launched, false, 'a request alone at the rendezvous is not decoded')
           assert.deepEqual(await readdir(directory), [`${process.pid}.arrived`])
         } finally {
           try {
@@ -845,20 +870,22 @@ describe('host-decoder', () => {
     })
 
     test('is a 502 at the socket', async () => {
-      assert.equal(await postDecode(installed.socket, installed.image, Buffer.from('{}\n')), 502)
+      assert.strictEqual(
+        await postDecode(installed.socket, installed.image, Buffer.from('{}\n')),
+        502,
+      )
     })
 
     test('is decoder_dispatch_refused at the client', async () => {
       const samples = await decoderSamples()
       const digest = createHash('sha256').update(samples.photo).digest('hex')
-      await assert.rejects(
+      await expect(
         decodeIsolated(installed.image, {
           version: 'media-decode/1',
           digest,
           bytes: samples.photo,
         }),
-        { message: 'decoder_dispatch_refused' },
-      )
+      ).rejects.toMatchObject({ message: 'decoder_dispatch_refused' })
     })
   })
 })

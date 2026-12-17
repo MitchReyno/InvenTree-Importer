@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { validate, type MediaSnapshotDto } from '@invimport/contracts'
 import { materialize } from '#/review/model.ts'
@@ -30,13 +29,13 @@ describe('processing-model', () => {
     assert.ok('quantity' in manifest.subject)
     assert.deepEqual(manifest.dependencies, [predecessor])
     assert.deepEqual(manifest.subject.quantity, { mode: 'set', value: '17.000001' })
-    assert.equal(manifest.instruction_version, 'restricted-synthetic/1')
+    assert.strictEqual(manifest.instruction_version, 'restricted-synthetic/1')
     assert.deepEqual(manifest.media, [])
     assert.deepEqual(unseal(retained.bytes, retained.digest), manifest)
 
     const changed = structuredClone(capture)
     changed.lots[0].quantity = { mode: 'set', value: '19' }
-    assert.equal(
+    assert.strictEqual(
       processingInputIsCurrent(
         manifest,
         changed,
@@ -59,7 +58,7 @@ describe('processing-model', () => {
     changed.revision = '13'
     changed.updated_at = '2026-11-02T00:00:00Z'
     changed.lots.push({ ...capture.lots[0], id: randomUUID(), label: 'Packet B' })
-    assert.equal(
+    assert.strictEqual(
       processingInputIsCurrent(
         manifest,
         changed,
@@ -69,7 +68,7 @@ describe('processing-model', () => {
     )
 
     changed.notes[0].text = 'Human correction: Packet A contains 31.'
-    assert.equal(
+    assert.strictEqual(
       processingInputIsCurrent(
         manifest,
         changed,
@@ -211,7 +210,7 @@ describe('processing-model', () => {
       manifest.observations.map((observation) => observation.model),
       ['part'],
     )
-    assert.equal('mapping' in manifest.observations[0], false)
+    assert.strictEqual('mapping' in manifest.observations[0], false)
 
     capture.lots[0].part_subject_id = partId
     assert.throws(
@@ -251,13 +250,16 @@ describe('processing-model', () => {
       (JSON.parse(inputs.bytes.toString('utf8')) as { version: string }).version
     for (const mode of ['declined', 'unset'] as const) {
       const inputs = scopeMediaInputs(snapshot(mode), [partId, lotId])
-      assert.equal(version(inputs), 'media-inputs/1')
+      assert.strictEqual(version(inputs), 'media-inputs/1')
       assert.deepEqual(
         inputs.attachments.map((selection) => selection.destination),
         ['lot_attachment'],
       )
     }
-    assert.equal(version(scopeMediaInputs(snapshot('selected'), [partId, lotId])), 'media-inputs/2')
+    assert.strictEqual(
+      version(scopeMediaInputs(snapshot('selected'), [partId, lotId])),
+      'media-inputs/2',
+    )
   })
 
   test('media-inputs/2 is not a current processing input', () => {
@@ -282,7 +284,7 @@ describe('processing-model', () => {
         }),
       /unsupported_processing_input/,
     )
-    assert.equal(
+    assert.strictEqual(
       processingInputIsCurrent(
         retained,
         capture,
@@ -290,7 +292,7 @@ describe('processing-model', () => {
       ),
       false,
     )
-    assert.equal(
+    assert.strictEqual(
       processingInputIsCurrent(
         retained,
         capture,
@@ -324,15 +326,15 @@ describe('processing-model', () => {
     assert.notDeepEqual(reviewAfter.digest, reviewBefore.digest)
     assert.deepEqual(reviewAfter.effects, reviewBefore.effects)
     validate('ProcessingInputV1', after)
-    assert.equal(after.schema_version, before.schema_version)
+    assert.strictEqual(after.schema_version, before.schema_version)
     assert.deepEqual(after.subject, before.subject)
-    assert.equal(after.notes.at(-1)?.id, capture.context[0].id)
+    assert.strictEqual(after.notes.at(-1)?.id, capture.context[0].id)
     assert.match(after.notes.at(-1)!.text, /not approved inventory effects/)
-    assert.equal(
+    assert.strictEqual(
       processingInputIsCurrent(before, capture, emptyProcessingMedia(capture, subjectId)),
       false,
     )
-    assert.equal(
+    assert.strictEqual(
       processingInputIsCurrent(after, capture, emptyProcessingMedia(capture, subjectId)),
       true,
     )
@@ -373,15 +375,15 @@ describe('processing-model', () => {
       sha256: scoped.digest.toString('hex'),
     })
     validate('ProcessingInputV2', manifest)
-    assert.equal(JSON.parse(scoped.bytes.toString()).version, 'media-inputs/3')
+    assert.strictEqual(JSON.parse(scoped.bytes.toString()).version, 'media-inputs/3')
     assert.ok(
       manifest.notes.some((value) => value.id === note.id && value.text.includes('Front and back')),
     )
-    assert.equal(processingInputIsCurrent(manifest, capture, scoped), true)
+    assert.strictEqual(processingInputIsCurrent(manifest, capture, scoped), true)
     const changed = structuredClone(snapshot)
     changed.evidence[0].note = { ...note, id: randomUUID(), version: '3', text: 'Different count' }
     const newer = scopeMediaInputs(changed, processingSubjectScope(capture, subjectId))
-    assert.equal(processingInputIsCurrent(manifest, capture, newer), false)
+    assert.strictEqual(processingInputIsCurrent(manifest, capture, newer), false)
     assert.deepEqual(newer.versions, scoped.versions)
     const forbidden = JSON.parse(scoped.bytes.toString())
     forbidden.attachments.push({
@@ -460,8 +462,8 @@ describe('processing-model', () => {
         sha256: scoped.digest.toString('hex'),
       })
       validate('ProcessingInputV2', manifest)
-      assert.equal(manifest.notes.at(-1)!.text, text)
-      assert.equal(manifest.notes.at(-2)!.text, text)
+      assert.strictEqual(manifest.notes.at(-1)!.text, text)
+      assert.strictEqual(manifest.notes.at(-2)!.text, text)
     }
   })
 
@@ -493,7 +495,7 @@ describe('processing-model', () => {
       () => inputManifest(capture, subjectId, 'reading', [], null),
       /processing_input_capacity/,
     )
-    assert.equal(
+    assert.strictEqual(
       processingInputIsCurrent(manifest, capture, emptyProcessingMedia(capture, subjectId)),
       false,
     )
@@ -522,7 +524,7 @@ describe('processing-model', () => {
       parts: input.parts.map((part) => ({ ...part, revision: '2' })),
     }
     const manifest = inputManifest(assigned, subject, 'reading', [], null)
-    assert.equal(manifest.linked_part && 'location' in manifest.linked_part, false)
+    assert.strictEqual(manifest.linked_part && 'location' in manifest.linked_part, false)
     assert.deepEqual(manifest, inputManifest(revised, subject, 'reading', [], null))
     assert.notDeepEqual(manifest, inputManifest(input, subject, 'reading', [], null))
   })
@@ -552,7 +554,7 @@ describe('processing-model', () => {
       null,
     )
     assert.deepEqual(without, inputManifest(base, subject, 'reading', [], null))
-    assert.equal(
+    assert.strictEqual(
       without.notes.some((note) => note.text.includes('Auto requested')),
       false,
     )
@@ -566,9 +568,9 @@ describe('processing-model', () => {
     const requested = withAuto.notes.filter((note) =>
       note.text.includes('Shared part tags: Auto requested'),
     )
-    assert.equal(requested.length, 1)
-    assert.equal(requested[0].subject_id, null)
-    assert.equal(
+    assert.strictEqual(requested.length, 1)
+    assert.strictEqual(requested[0].subject_id, null)
+    assert.strictEqual(
       withAuto.notes.some(
         (note) => /20\d\d-\d\d-\d\d/.test(note.text) && !note.text.includes('2026-11-05T'),
       ),
@@ -621,8 +623,8 @@ describe('processing-model', () => {
     const manifest = mediaInputManifest(input as never, subject, 'reading', [], null, media, {
       allowCreate: true,
     })
-    assert.equal(manifest.schema_version, 'bench-intake-input/5')
-    assert.equal(manifest.profile_id, 'synthetic-research/2')
+    assert.strictEqual(manifest.schema_version, 'bench-intake-input/5')
+    assert.strictEqual(manifest.profile_id, 'synthetic-research/2')
     validate('ProcessingInput', manifest)
     assert.throws(
       () => mediaInputManifest(input as never, subject, 'reading', [], null, media),
@@ -631,7 +633,7 @@ describe('processing-model', () => {
     const withoutCreate = mediaInputManifest(base, subject, 'reading', [], null, descriptor(base), {
       allowCreate: true,
     })
-    assert.equal(withoutCreate.schema_version, 'bench-intake-input/2')
+    assert.strictEqual(withoutCreate.schema_version, 'bench-intake-input/2')
   })
 
   test('documents sealed before integers were allowed still seal to and verify as the same bytes', () => {
@@ -663,7 +665,7 @@ describe('processing-model', () => {
   test('a sealed document keeps safe integers and refuses fractions and unsafe integers', () => {
     const figure = { region: { x: 1840, y: 0, width: 300, height: 160 }, at: [10000, -5] }
     const retained = sealed(figure)
-    assert.equal(
+    assert.strictEqual(
       retained.bytes.toString('utf8'),
       '{"at":[10000,-5],"region":{"height":160,"width":300,"x":1840,"y":0}}',
     )

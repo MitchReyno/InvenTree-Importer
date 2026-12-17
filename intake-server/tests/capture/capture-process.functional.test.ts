@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import { createServer } from 'node:net'
 import { once } from 'node:events'
 import { randomUUID } from 'node:crypto'
@@ -75,11 +74,11 @@ describe('capture-process', () => {
       await h.stop()
       bootstrap = await h.start()
       token = bootstrap.csrf_token
-      assert.notEqual(token, oldToken)
+      assert.notStrictEqual(token, oldToken)
       const saved = await (await fetch(h.origin + '/api/v1/batches/' + batchId)).json()
       assert.deepEqual(saved, before)
-      assert.equal(saved.lots.length, 2)
-      assert.notEqual(saved.lots[0].contribution_key, saved.lots[1].contribution_key)
+      assert.strictEqual(saved.lots.length, 2)
+      assert.notStrictEqual(saved.lots[0].contribution_key, saved.lots[1].contribution_key)
       const captureReads = h.requests.filter(
         ({ method, path }) => method !== 'GET' || !['/api/', '/api/part/?limit=1'].includes(path),
       )
@@ -99,7 +98,7 @@ describe('capture-process', () => {
           change: { kind: 'batch', title: 'stale token' },
         }),
       })
-      assert.equal(denied.status, 403)
+      assert.strictEqual(denied.status, 403)
     } finally {
       await h.dispose()
     }
@@ -126,8 +125,8 @@ describe('capture-process', () => {
       )
       await h.start()
       await h.stop()
-      await assert.rejects(h.start('before-drain'), /vm_agent_drain_fence_unsupported/)
-      assert.doesNotMatch(h.logs(), /permission denied for table agent_vm_drain_fence/)
+      await expect(h.start('before-drain')).rejects.toThrow(/vm_agent_drain_fence_unsupported/)
+      assert.notMatch(h.logs(), /permission denied for table agent_vm_drain_fence/)
     } finally {
       await h.dispose()
     }

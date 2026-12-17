@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { afterAll, beforeAll, test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, afterAll, beforeAll, test, describe } from 'vitest'
 import { createHash, randomUUID } from 'node:crypto'
 import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
 import { inventoryFake } from '#test/fixtures/inventory-fake.ts'
@@ -112,7 +111,7 @@ describe('inventree-1.5.0-fake', () => {
 
   async function createItem(body: Json = ITEM_BODY): Promise<number> {
     const created = await send('POST', '/api/stock/', body)
-    assert.equal(created.status, 201)
+    assert.strictEqual(created.status, 201)
     return Number((created.body as Json[])[0]!.pk)
   }
 
@@ -170,13 +169,13 @@ describe('inventree-1.5.0-fake', () => {
     const before = (await fake.items()).length
     const refused = await send('POST', '/api/stock/', ITEM_BODY, 'unknown-token')
     assert.deepEqual(refused, recordedSteps('sequence_invalid_token')[0]!.response)
-    assert.equal((await fake.items()).length, before)
+    assert.strictEqual((await fake.items()).length, before)
     // DRF answers 401, not 403, only with the first authenticator's `Token` challenge.
     const challenged = await fetch(`${fake.origin}/api/user/me/`, {
       headers: { authorization: 'Token unknown-token' },
     })
     await challenged.body?.cancel()
-    assert.equal(challenged.headers.get('www-authenticate'), 'Token')
+    assert.strictEqual(challenged.headers.get('www-authenticate'), 'Token')
   })
 
   test('a stock create replies with a one-row list matching each recorded create', async () => {
@@ -189,10 +188,10 @@ describe('inventree-1.5.0-fake', () => {
     ]) {
       const recorded = recordedCase(name)
       const reply = await send('POST', recorded.request.path, recorded.request.body)
-      assert.equal(reply.status, recorded.response.status, name)
+      assert.strictEqual(reply.status, recorded.response.status, name)
       const rows = reply.body as Json[]
       const recordedRows = recorded.response.body as Json[]
-      assert.equal(rows.length, 1, name)
+      assert.strictEqual(rows.length, 1, name)
       assert.deepEqual(
         without(rows[0], ['pk']),
         without(recordedRows[0], ['pk', ...OMITTED_STOCK_KEYS]),
@@ -219,7 +218,7 @@ describe('inventree-1.5.0-fake', () => {
     }
     const keyed = await createItem(recordedCase('stock_create_with_barcode').request.body as Json)
     const keyedRead = await send('GET', `/api/stock/${keyed}/`)
-    assert.equal((keyedRead.body as Json).barcode_hash, '')
+    assert.strictEqual((keyedRead.body as Json).barcode_hash, '')
   })
 
   test('a stock read has the recorded shape, with tags only on request', async () => {
@@ -230,14 +229,14 @@ describe('inventree-1.5.0-fake', () => {
     ] as const) {
       const recorded = recordedCase(name)
       const read = await send('GET', path)
-      assert.equal(read.status, 200)
+      assert.strictEqual(read.status, 200)
       // The recorded item carried a key; this one is fresh.
       assert.deepEqual(
         without(read.body, ['pk', 'barcode_hash']),
         without(recorded.response.body, ['pk', 'barcode_hash', 'part_detail']),
         name,
       )
-      assert.equal((read.body as Json).barcode_hash, '')
+      assert.strictEqual((read.body as Json).barcode_hash, '')
     }
   })
 
@@ -279,7 +278,7 @@ describe('inventree-1.5.0-fake', () => {
     await replay('barcode_scan_after_unlink', 5, item)
     await replay('barcode_link_relink', 5, item)
     const keyed = await send('GET', `/api/stock/${item}/`)
-    assert.equal((keyed.body as Json).barcode_hash, barcodeHash(key))
+    assert.strictEqual((keyed.body as Json).barcode_hash, barcodeHash(key))
   })
 
   test('a link to a keyed item replaces its key, as recorded', async () => {
@@ -316,20 +315,20 @@ describe('inventree-1.5.0-fake', () => {
       },
       file,
     )
-    assert.equal(uploaded.status, 201)
+    assert.strictEqual(uploaded.status, 201)
     const filename = String(uploaded.body.filename)
     const variable = ['pk', 'attachment', 'filename', 'file_size', 'model_id', 'upload_date']
     assert.deepEqual(
       without(uploaded.body, variable),
       without(recordedUpload.response.body, variable),
     )
-    assert.equal(uploaded.body.attachment, `/media/attachments/stockitem/${item}/${filename}`)
-    assert.equal(uploaded.body.model_id, item)
-    assert.equal(uploaded.body.file_size, file.length)
+    assert.strictEqual(uploaded.body.attachment, `/media/attachments/stockitem/${item}/${filename}`)
+    assert.strictEqual(uploaded.body.model_id, item)
+    assert.strictEqual(uploaded.body.file_size, file.length)
     assert.match(String(uploaded.body.upload_date), /^\d{4}-\d{2}-\d{2}$/)
 
     const read = await send('GET', `/api/attachment/${uploaded.body.pk}/`)
-    assert.equal(read.status, 200)
+    assert.strictEqual(read.status, 200)
     assert.deepEqual(
       without(read.body, variable),
       without(recordedCase('stock_attachment_read').response.body, variable),
@@ -357,12 +356,12 @@ describe('inventree-1.5.0-fake', () => {
       { model_type: 'part', model_id: '13', comment: 'Import provenance' },
       file,
     )
-    assert.equal(partUpload.status, 201)
+    assert.strictEqual(partUpload.status, 201)
     assert.deepEqual(
       without(partUpload.body, variable),
       without(recordedPart.response.body, variable),
     )
-    assert.equal(
+    assert.strictEqual(
       partUpload.body.attachment,
       `/media/attachments/part/13/${String(partUpload.body.filename)}`,
     )
@@ -377,7 +376,7 @@ describe('inventree-1.5.0-fake', () => {
       headers: { authorization: `Token ${FAKE_WRITER_TOKEN}`, 'content-type': contentType },
       body,
     })
-    assert.equal(response.status, legacy.response.status)
+    assert.strictEqual(response.status, legacy.response.status)
     assert.deepEqual(
       await response.json(),
       JSON.parse(
@@ -389,7 +388,7 @@ describe('inventree-1.5.0-fake', () => {
   test('a parameter create replies with the dotted model label', async () => {
     const recorded = recordedCase('parameter_create')
     const reply = await send('POST', '/api/parameter/', recorded.request.body)
-    assert.equal(reply.status, 201)
+    assert.strictEqual(reply.status, 201)
     const expected = recorded.response.body as Json
     for (const name of ['template', 'model_type', 'model_id', 'data']) {
       assert.deepEqual((reply.body as Json)[name], expected[name], name)
@@ -418,7 +417,7 @@ describe('inventree-1.5.0-fake', () => {
       ],
     ] as const) {
       const reply = await send(method, path, body, token)
-      assert.equal(reply.status, 501, `${method} ${path}`)
+      assert.strictEqual(reply.status, 501, `${method} ${path}`)
       assert.ok((reply.body as Json).fake_unmodelled, `${method} ${path}`)
     }
   })
@@ -511,47 +510,49 @@ describe('inventree-1.5.0-fake', () => {
     const key = `bi1:${randomUUID()}:lost-link`
     const item = await createItem()
     await fake.fault('link_lost')
-    await assert.rejects(send('POST', '/api/barcode/link/', { barcode: key, stockitem: item }))
+    await expect(
+      send('POST', '/api/barcode/link/', { barcode: key, stockitem: item }),
+    ).rejects.toThrow()
     await fake.fault('none')
-    assert.equal(
+    assert.strictEqual(
       ((await send('GET', `/api/stock/${item}/`)).body as Json).barcode_hash,
       barcodeHash(key),
     )
 
     await fake.fault('scan_unreadable')
-    assert.equal((await send('POST', '/api/barcode/', { barcode: key })).status, 503)
+    assert.strictEqual((await send('POST', '/api/barcode/', { barcode: key })).status, 503)
     await fake.fault('none')
 
     const taken = `bi1:${randomUUID()}:taken`
     await fake.fault('key_taken')
     const scan = await send('POST', '/api/barcode/', { barcode: taken })
     await fake.fault('none')
-    assert.equal(scan.status, 200)
+    assert.strictEqual(scan.status, 200)
     const owner = Number(((scan.body as Json).stockitem as Json).pk)
-    assert.notEqual(owner, item)
+    assert.notStrictEqual(owner, item)
     const fresh = await createItem()
     const link = await send('POST', '/api/barcode/link/', { barcode: taken, stockitem: fresh })
-    assert.equal(link.status, 400)
-    assert.equal(((link.body as Json).stockitem as Json).pk, String(owner))
+    assert.strictEqual(link.status, 400)
+    assert.strictEqual(((link.body as Json).stockitem as Json).pk, String(owner))
 
     const stored = await fake.items()
     await fake.fault('stock_two_rows')
     const twoRows = await send('POST', '/api/stock/', ITEM_BODY)
     await fake.fault('none')
-    assert.equal(twoRows.status, 201)
+    assert.strictEqual(twoRows.status, 201)
     const listed = (twoRows.body as Json[]).map((row) => String(row.pk))
     const added = (await fake.items()).slice(stored.length).map((row) => String(row.pk))
-    assert.equal(listed.length, 2)
+    assert.strictEqual(listed.length, 2)
     assert.deepEqual(listed, added)
   })
 
   test('faults: a lost create and a lost upload are stored, and reads can be unavailable', async () => {
     const before = await fake.items()
     await fake.fault('drop_response')
-    await assert.rejects(send('POST', '/api/stock/', ITEM_BODY))
+    await expect(send('POST', '/api/stock/', ITEM_BODY)).rejects.toThrow()
     await fake.fault('none')
     const after = await fake.items()
-    assert.equal(after.length, before.length + 1)
+    assert.strictEqual(after.length, before.length + 1)
     const lost = after.at(-1)!
 
     const attachments = async () =>
@@ -559,22 +560,22 @@ describe('inventree-1.5.0-fake', () => {
         .n as number
     const uploads = await attachments()
     await fake.fault('attachment_drop')
-    await assert.rejects(
+    await expect(
       upload({ model_type: 'stockitem', model_id: lost.pk, comment: 'lost' }, Buffer.from('x')),
-    )
+    ).rejects.toThrow()
     await fake.fault('none')
-    assert.equal(await attachments(), uploads + 1)
+    assert.strictEqual(await attachments(), uploads + 1)
 
     await fake.fault('read_unavailable')
     const unavailable = await send('GET', `/api/stock/${lost.pk}/`)
     await fake.fault('none')
-    assert.equal(unavailable.status, 503)
+    assert.strictEqual(unavailable.status, 503)
   })
 
   test('a Part create stores its tags without the tags query, as recorded', async () => {
     const [create, read] = recordedSteps('sequence_part_tag_writes')
     const created = await send('POST', create!.request.path, create!.request.body)
-    assert.equal(created.status, 201)
+    assert.strictEqual(created.status, 201)
     const createdBody = created.body as Json
     assert.deepEqual(createdBody.tags, (create!.response.body as Json).tags)
     const readBack = (await send('GET', `/api/part/${createdBody.pk}/?tags=true`)).body as Json
@@ -598,8 +599,8 @@ describe('inventree-1.5.0-fake', () => {
         headers: { authorization: 'Token any' },
         body: JSON.stringify({ part: '29', quantity: '17', location: '43', barcode: 'bi1:a:b' }),
       })
-      assert.equal(created.status, 201)
-      assert.equal(Array.isArray(await created.json()), false)
+      assert.strictEqual(created.status, 201)
+      assert.strictEqual(Array.isArray(await created.json()), false)
     } finally {
       await earlier.close()
       await other.dispose()
@@ -621,8 +622,7 @@ describe('inventree-1.5.0-fake', () => {
           build,
           'owned-fake-effects/4',
         ])
-      await assert.rejects(
-        insert('bench-effects/3', 'http://127.0.0.1:4398'),
+      await expect(insert('bench-effects/3', 'http://127.0.0.1:4398')).rejects.toThrow(
         /executor_deployment_owned_fourth_build/,
       )
       await insert('bench-effects/4', 'http://127.0.0.1:4399')
@@ -645,16 +645,16 @@ describe('inventree-1.5.0-fake', () => {
           origin: fixture.fake.origin,
         },
       ])
-      assert.equal(fixture.runnerConfig.profile.effectsCapability, 'owned-fake-effects/4')
-      assert.equal(fixture.runnerConfig.profile.credential, FAKE_WRITER_TOKEN)
-      assert.equal(fixture.config.apiKey, FAKE_READER_TOKEN)
+      assert.strictEqual(fixture.runnerConfig.profile.effectsCapability, 'owned-fake-effects/4')
+      assert.strictEqual(fixture.runnerConfig.profile.credential, FAKE_WRITER_TOKEN)
+      assert.strictEqual(fixture.config.apiKey, FAKE_READER_TOKEN)
       const root = await fetch(`${fixture.fake.origin}/api/`, {
         headers: { authorization: `Token ${FAKE_READER_TOKEN}` },
       })
       assert.deepEqual(await root.json(), recordedCase('api_root').response.body)
       // Capture's observations read the fake through the web's reader token.
       const seeded = await fixture.seedCapture()
-      assert.equal(seeded.batch.lots.length, 2)
+      assert.strictEqual(seeded.batch.lots.length, 2)
     } finally {
       await fixture.dispose()
     }

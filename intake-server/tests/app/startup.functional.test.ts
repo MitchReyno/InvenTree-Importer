@@ -1,5 +1,4 @@
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import { createServer } from 'node:net'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
@@ -51,23 +50,23 @@ describe('startup', () => {
               }
             })
           while (!ready()) {
-            assert.equal(child.exitCode, null, 'web process exited before readiness')
+            assert.strictEqual(child.exitCode, null, 'web process exited before readiness')
             assert(Date.now() < deadline, 'web process readiness timeout')
             await new Promise((resolve) => setTimeout(resolve, 25))
           }
           const response = await fetch(`${origin}/api/v1/bootstrap`, {
             signal: AbortSignal.timeout(2000),
           })
-          assert.equal(response.status, 200)
+          assert.strictEqual(response.status, 200)
           // Without a database the header says nothing can be saved; the body keeps its old shape.
-          assert.equal(response.headers.get('x-intake-history'), 'none')
+          assert.strictEqual(response.headers.get('x-intake-history'), 'none')
           const body = await response.json()
-          assert.equal('history_id' in body, false)
-          assert.equal(body.actor_id, '00000000-0000-4000-8000-000000000009')
-          assert.equal(body.target_id, '00000000-0000-4000-8000-000000000002')
-          assert.equal(body.target_context_id, '00000000-0000-4000-8000-000000000003')
-          assert.equal(body.status, 'configured')
-          assert.equal(body.mutation_enabled, false)
+          assert.strictEqual('history_id' in body, false)
+          assert.strictEqual(body.actor_id, '00000000-0000-4000-8000-000000000009')
+          assert.strictEqual(body.target_id, '00000000-0000-4000-8000-000000000002')
+          assert.strictEqual(body.target_context_id, '00000000-0000-4000-8000-000000000003')
+          assert.strictEqual(body.status, 'configured')
+          assert.strictEqual(body.mutation_enabled, false)
           assert.match(body.csrf_token, /^[0-9a-f]{64}$/)
           assert(!JSON.stringify(body).includes('fake-process-only'))
           return body
@@ -81,7 +80,7 @@ describe('startup', () => {
       }
       const first = await boot(),
         second = await boot()
-      assert.notEqual(first.csrf_token, second.csrf_token)
+      assert.notStrictEqual(first.csrf_token, second.csrf_token)
     },
   )
 })

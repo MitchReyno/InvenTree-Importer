@@ -1,5 +1,4 @@
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import { createHash } from 'node:crypto'
 import {
   caseNamed,
@@ -43,11 +42,11 @@ describe('inventree-1.5.0-recordings', () => {
 
   function assertMiss(step: RecordedStep): void {
     const body = objectBody(step)
-    assert.equal(step.response.status, 400)
+    assert.strictEqual(step.response.status, 400)
     assert.deepEqual(Object.keys(body).sort(), ['barcode_data', 'barcode_hash', 'error', 'plugin'])
-    assert.equal(body.error, 'No match found for barcode data')
-    assert.equal(body.plugin, 'None')
-    assert.equal(body.barcode_hash, barcodeHash(String(body.barcode_data)))
+    assert.strictEqual(body.error, 'No match found for barcode data')
+    assert.strictEqual(body.plugin, 'None')
+    assert.strictEqual(body.barcode_hash, barcodeHash(String(body.barcode_data)))
   }
 
   test('every fixture names its source and keeps tokens and local origins out', () => {
@@ -55,7 +54,7 @@ describe('inventree-1.5.0-recordings', () => {
     assert.ok(sequences.length >= 5)
     for (const entry of [...cases, ...sequences]) {
       assert.match(entry.source, /InvenTree 1\.5\.0 \(API 530/)
-      assert.doesNotMatch(JSON.stringify(entry), LEAK, entry.name)
+      assert.notMatch(JSON.stringify(entry), LEAK, entry.name)
     }
   })
 
@@ -82,8 +81,8 @@ describe('inventree-1.5.0-recordings', () => {
     for (const entry of cases) {
       const declared = declaredStatuses(schemaPath(entry.request.path), entry.request.method)
       if (ABSENT_ROUTES.has(entry.name)) {
-        assert.equal(declared, undefined, `${entry.name} should be absent from the schema`)
-        assert.equal(entry.response.status, 404)
+        assert.strictEqual(declared, undefined, `${entry.name} should be absent from the schema`)
+        assert.strictEqual(entry.response.status, 404)
         continue
       }
       assert.ok(
@@ -114,9 +113,9 @@ describe('inventree-1.5.0-recordings', () => {
   })
 
   test('stock create replies with a one-row list, a numeric quantity, and ignores a barcode in the body', () => {
-    assert.equal(firstRow(caseNamed('stock_create_plain')).quantity, 7)
-    assert.equal(firstRow(caseNamed('stock_create_decimal_quantity')).quantity, 2.5)
-    assert.equal(firstRow(caseNamed('stock_create_with_barcode')).barcode_hash, '')
+    assert.strictEqual(firstRow(caseNamed('stock_create_plain')).quantity, 7)
+    assert.strictEqual(firstRow(caseNamed('stock_create_decimal_quantity')).quantity, 2.5)
+    assert.strictEqual(firstRow(caseNamed('stock_create_with_barcode')).barcode_hash, '')
   })
 
   test('a stock create echoes tags it does not store; a PATCH stores them; a read shows them only with the tags query', () => {
@@ -138,9 +137,9 @@ describe('inventree-1.5.0-recordings', () => {
     assert.deepEqual(firstRow(queryCreate).tags, tags)
     assert.deepEqual(objectBody(queryRead).tags, [])
     assert.deepEqual(objectBody(patchRead).tags, tags)
-    assert.notEqual(objectBody(queryPatch).pk, objectBody(patch).pk)
+    assert.notStrictEqual(objectBody(queryPatch).pk, objectBody(patch).pk)
     assert.deepEqual(objectBody(queryPatchRead).tags, tags)
-    assert.equal('tags' in objectBody(caseNamed('stock_read')), false)
+    assert.strictEqual('tags' in objectBody(caseNamed('stock_read')), false)
   })
 
   test('a Part create stores its tags', () => {
@@ -167,10 +166,10 @@ describe('inventree-1.5.0-recordings', () => {
       ...sequenceNamed('sequence_native_barcode_scan').steps,
     ]) {
       const body = objectBody(entry)
-      assert.equal(entry.response.status, 200)
-      assert.equal(body.plugin, 'InvenTreeBarcode')
+      assert.strictEqual(entry.response.status, 200)
+      assert.strictEqual(body.plugin, 'InvenTreeBarcode')
       const owner = body.stockitem as { pk: unknown }
-      assert.equal(typeof owner.pk, 'number')
+      assert.strictEqual(typeof owner.pk, 'number')
     }
   })
 
@@ -178,9 +177,9 @@ describe('inventree-1.5.0-recordings', () => {
     for (const name of ['barcode_link_same_item_again', 'barcode_link_taken']) {
       const entry = caseNamed(name)
       const body = objectBody(entry)
-      assert.equal(entry.response.status, 400)
-      assert.equal(body.error, 'Barcode matches existing item')
-      assert.equal((body.stockitem as { pk: unknown }).pk, '5')
+      assert.strictEqual(entry.response.status, 400)
+      assert.strictEqual(body.error, 'Barcode matches existing item')
+      assert.strictEqual((body.stockitem as { pk: unknown }).pk, '5')
     }
   })
 
@@ -191,10 +190,10 @@ describe('inventree-1.5.0-recordings', () => {
     assert.ok(before && linkA && afterA && linkB && afterB && scanA)
     const keyA = String((linkA.request.body as { barcode: string }).barcode)
     const keyB = String((linkB.request.body as { barcode: string }).barcode)
-    assert.equal(objectBody(before).barcode_hash, '')
-    assert.equal(objectBody(afterA).barcode_hash, barcodeHash(keyA))
-    assert.equal(linkB.response.status, 200)
-    assert.equal(objectBody(afterB).barcode_hash, barcodeHash(keyB))
+    assert.strictEqual(objectBody(before).barcode_hash, '')
+    assert.strictEqual(objectBody(afterA).barcode_hash, barcodeHash(keyA))
+    assert.strictEqual(linkB.response.status, 200)
+    assert.strictEqual(objectBody(afterB).barcode_hash, barcodeHash(keyB))
     assertMiss(scanA)
   })
 
@@ -202,14 +201,14 @@ describe('inventree-1.5.0-recordings', () => {
     const [setting, before, scan, after] = sequenceNamed('sequence_barcode_history').steps
     assert.ok(setting && before && scan && after)
     assert.deepEqual(objectBody(setting), { key: 'BARCODE_STORE_RESULTS', value: false })
-    assert.equal(scan.response.status, 400)
-    assert.equal(objectBody(before).count, objectBody(after).count)
+    assert.strictEqual(scan.response.status, 400)
+    assert.strictEqual(objectBody(before).count, objectBody(after).count)
   })
 
   test('stock attachments use model_type stockitem, refuse dotted names, and cap uploads at 10 MiB', () => {
     const upload = caseNamed('stock_attachment_upload')
-    assert.equal(upload.response.status, 201)
-    assert.equal(objectBody(upload).model_type, 'stockitem')
+    assert.strictEqual(upload.response.status, 201)
+    assert.strictEqual(objectBody(upload).model_type, 'stockitem')
     assert.deepEqual(objectBody(caseNamed('dotted_model_type_attachment')), {
       model_type: ['"stock.stockitem" is not a valid choice.'],
     })
@@ -220,13 +219,13 @@ describe('inventree-1.5.0-recordings', () => {
 
   test('an unknown token is refused with 401 on every identity read', () => {
     for (const step of sequenceNamed('sequence_invalid_token').steps) {
-      assert.equal(step.response.status, 401)
+      assert.strictEqual(step.response.status, 401)
       assert.deepEqual(step.response.body, { detail: 'Invalid token.' })
     }
   })
 
   test('a parameter reply names its model with the dotted label', () => {
-    assert.equal(objectBody(caseNamed('parameter_create')).model_type, 'part.part')
+    assert.strictEqual(objectBody(caseNamed('parameter_create')).model_type, 'part.part')
   })
 
   test('the media proxy serves an uploaded file to any valid token and refuses no token or an unknown one', () => {
@@ -237,22 +236,22 @@ describe('inventree-1.5.0-recordings', () => {
     const path = objectBody(upload).attachment
     assert.match(String(path), /^\/media\/attachments\/stockitem\/\d+\/[^/]+\.png$/)
     for (const step of [writer, reader]) {
-      assert.equal(step.request.path, path)
-      assert.equal(step.request.through, 'media_proxy')
-      assert.equal(step.response.status, 200)
-      assert.equal(step.response.headers?.['content-type'], 'image/png')
-      assert.equal(step.response.headers?.['content-disposition'], 'attachment')
-      assert.equal(replyBytes(step).length, objectBody(upload).file_size)
+      assert.strictEqual(step.request.path, path)
+      assert.strictEqual(step.request.through, 'media_proxy')
+      assert.strictEqual(step.response.status, 200)
+      assert.strictEqual(step.response.headers?.['content-type'], 'image/png')
+      assert.strictEqual(step.response.headers?.['content-disposition'], 'attachment')
+      assert.strictEqual(replyBytes(step).length, objectBody(upload).file_size)
     }
     assert.deepEqual(replyBytes(reader), replyBytes(writer))
     for (const step of [none, unknown]) {
-      assert.equal(step.response.status, 401)
-      assert.equal(replyBytes(step).toString('utf8'), 'Unauthorized')
+      assert.strictEqual(step.response.status, 401)
+      assert.strictEqual(replyBytes(step).toString('utf8'), 'Unauthorized')
     }
     // gunicorn alone doesn't serve media: it sends the browser to the app.
-    assert.equal(direct.request.through, 'server')
-    assert.equal(direct.response.status, 302)
-    assert.equal(direct.response.headers?.location, '/web')
+    assert.strictEqual(direct.request.through, 'server')
+    assert.strictEqual(direct.response.status, 302)
+    assert.strictEqual(direct.response.headers?.location, '/web')
   })
 
   test('the media proxy serves a Part image the same way, at the path the Part names', () => {
@@ -261,12 +260,12 @@ describe('inventree-1.5.0-recordings', () => {
     const image = String(objectBody(patch).image)
     assert.match(image, /^\/media\/part_images\/[^/]+\.png$/)
     for (const step of [writer, reader]) {
-      assert.equal(step.request.path, image)
-      assert.equal(step.response.status, 200)
-      assert.equal(step.response.headers?.['content-type'], 'image/png')
+      assert.strictEqual(step.request.path, image)
+      assert.strictEqual(step.response.status, 200)
+      assert.strictEqual(step.response.headers?.['content-type'], 'image/png')
     }
     assert.deepEqual(replyBytes(reader), replyBytes(writer))
-    assert.equal(none.response.status, 401)
+    assert.strictEqual(none.response.status, 401)
   })
 
   test('a deleted record reads as 404 naming its model, whichever token reads it', () => {
@@ -277,13 +276,13 @@ describe('inventree-1.5.0-recordings', () => {
       ['attachment_read_deleted', 'Attachment'],
     ] as const) {
       const read = caseNamed(name)
-      assert.equal(read.response.status, 404, name)
+      assert.strictEqual(read.response.status, 404, name)
       assert.deepEqual(read.response.body, { detail: `No ${model} matches the given query.` }, name)
     }
     const [deleted, download] = sequenceNamed('sequence_deleted_attachment_file').steps
     assert.ok(deleted && download)
-    assert.equal(deleted.response.status, 204)
-    assert.equal(download.response.status, 404)
-    assert.equal(replyBytes(download).length, 0)
+    assert.strictEqual(deleted.response.status, 204)
+    assert.strictEqual(download.response.status, 404)
+    assert.strictEqual(replyBytes(download).length, 0)
   })
 })

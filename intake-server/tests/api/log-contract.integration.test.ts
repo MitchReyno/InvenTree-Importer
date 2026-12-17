@@ -1,5 +1,4 @@
-import { describe, test } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, describe, test } from 'vitest'
 import { once } from 'node:events'
 import type { FastifyBaseLogger, FastifyRequest } from 'fastify'
 import type { Logger } from 'pino'
@@ -42,7 +41,7 @@ describe('log contract through the web API', () => {
 
     const send = async () => {
       const response = await app.inject({ url: ROUTE, headers: { host } })
-      assert.equal(response.statusCode, 200)
+      assert.strictEqual(response.statusCode, 200)
       return (response.json() as { correlation_id: string }).correlation_id
     }
 
@@ -176,7 +175,7 @@ describe('log contract through the web API', () => {
         [0, entered[0]],
       ],
     )
-    assert.notEqual(entered[0], entered[1])
+    assert.notStrictEqual(entered[0], entered[1])
   })
 
   test('a timer started before any request records no request ID while a request is in flight', async (t) => {
@@ -199,8 +198,8 @@ describe('log contract through the web API', () => {
     const sweeps = captured.records.slice(before).filter((record) => record.event === 'sweep_pass')
     assert.ok(sweeps.length > 0)
     for (const record of sweeps) {
-      assert.equal('request_id' in record, false)
-      assert.equal(record.batch_id, 'named-by-the-sweep')
+      assert.strictEqual('request_id' in record, false)
+      assert.strictEqual(record.batch_id, 'named-by-the-sweep')
     }
   })
 
@@ -229,7 +228,7 @@ describe('log contract through the web API', () => {
     await lost
     const record = captured.records.find((entry) => entry.event === 'pool_client_lost')
     assert.ok(record)
-    assert.equal('request_id' in record, false)
+    assert.strictEqual('request_id' in record, false)
   })
 
   test('a request logged through request.log leaks no header or query string', async (t) => {
@@ -248,14 +247,14 @@ describe('log contract through the web API', () => {
       url: `${ROUTE}?search=hidden-query`,
       headers: { host: new URL(config.origin).host, authorization: 'Bearer hidden-header' },
     })
-    assert.equal(response.statusCode, 200)
+    assert.strictEqual(response.statusCode, 200)
     const record = captured.records.find((entry) => entry.message === 'handled')
     assert.ok(record)
     assert.deepEqual(record.req, { method: 'GET' })
     assert.deepEqual(record.res, { status: 200 })
     const everything = captured.lines.join('')
-    assert.equal(everything.includes('hidden-query'), false)
-    assert.equal(everything.includes('hidden-header'), false)
+    assert.strictEqual(everything.includes('hidden-query'), false)
+    assert.strictEqual(everything.includes('hidden-header'), false)
   })
   test('a request\u2019s headers logged as a field never carry the command token', async (t) => {
     const captured = captureLogs(t)
@@ -268,14 +267,14 @@ describe('log contract through the web API', () => {
       .host
     const bootstrap = await app.inject({ url: '/api/v1/bootstrap', headers: { host } })
     const token = (bootstrap.json() as { csrf_token: string }).csrf_token
-    assert.equal(token.length, 64)
+    assert.strictEqual(token.length, 64)
     const response = await app.inject({
       url: '/api/v1/test/headers',
       headers: { host, 'x-intake-csrf': token },
     })
-    assert.equal(response.statusCode, 200)
+    assert.strictEqual(response.statusCode, 200)
     const record = captured.records.find((entry) => entry.event === 'headers_seen')
     assert.ok(record)
-    assert.equal(captured.lines.join('').includes(token), false)
+    assert.strictEqual(captured.lines.join('').includes(token), false)
   })
 })

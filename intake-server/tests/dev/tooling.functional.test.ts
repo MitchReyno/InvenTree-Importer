@@ -1,6 +1,5 @@
-import { test, describe } from 'vitest'
+import { assert, test, describe } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
-import assert from 'node:assert/strict'
 import {
   mkdtempSync,
   mkdirSync,
@@ -111,7 +110,7 @@ describe('tooling', () => {
     try {
       const result = h.invoke({ containers: [legacy], volumes: [] })
       const compose = h.recorded().filter((call) => call[0] === 'compose' && call.includes('up'))
-      assert.equal(compose.length, 1, result.stderr)
+      assert.strictEqual(compose.length, 1, result.stderr)
       const up = compose[0]
       assert.deepEqual(up.slice(up.indexOf('-p')), [
         '-p',
@@ -131,12 +130,12 @@ describe('tooling', () => {
       )
       const json = resolve(h.directory, 'inventree-db.json')
       const env = resolve(h.directory, 'inventree-db.env')
-      assert.equal(statSync(json).mode & 0o777, 0o600)
-      assert.equal(statSync(env).mode & 0o777, 0o600)
+      assert.strictEqual(statSync(json).mode & 0o777, 0o600)
+      assert.strictEqual(statSync(env).mode & 0o777, 0o600)
       const created = JSON.parse(readFileSync(json, 'utf8'))
       assert.match(created.server_id, /^[a-f0-9]{32}$/)
-      assert.equal(readFileSync(env, 'utf8'), `POSTGRES_PASSWORD=${created.admin}\n`)
-      assert.equal(readFileSync(resolve(h.directory, 'postgres.json'), 'utf8'), h.legacyState)
+      assert.strictEqual(readFileSync(env, 'utf8'), `POSTGRES_PASSWORD=${created.admin}\n`)
+      assert.strictEqual(readFileSync(resolve(h.directory, 'postgres.json'), 'utf8'), h.legacyState)
       for (const secret of [created.admin, created.migrator, created.app]) {
         assert(!JSON.stringify(h.recorded()).includes(secret), 'no secret in docker argv')
         assert(!(result.stdout + result.stderr).includes(secret), 'no secret in output')
@@ -166,15 +165,19 @@ describe('tooling', () => {
         inspect: { 'bench-inventree-dev-db': ownedInspect() },
       })
       const up = h.recorded().filter((call) => call[0] === 'compose' && call.includes('up'))
-      assert.equal(up.length, 1)
+      assert.strictEqual(up.length, 1)
       assert(up[0].includes('--no-recreate'))
       assert(!h.recorded().some((call) => call.includes('--force-recreate') || call.includes('rm')))
-      assert.equal(
+      assert.strictEqual(
         readFileSync(resolve(h.directory, 'inventree-db.env'), 'utf8'),
         `POSTGRES_PASSWORD=${serverState.admin}\n`,
       )
       const kept = JSON.parse(readFileSync(resolve(h.directory, 'inventree-db.json'), 'utf8'))
-      assert.equal(kept.server_id, serverState.server_id, 'an existing server keeps its identity')
+      assert.strictEqual(
+        kept.server_id,
+        serverState.server_id,
+        'an existing server keeps its identity',
+      )
     } finally {
       rmSync(h.root, { recursive: true })
     }
@@ -184,13 +187,13 @@ describe('tooling', () => {
     const h = harness()
     try {
       const result = h.invoke({ daemonDown: true })
-      assert.equal(result.status, DOCKER_NOT_RUNNING_STATUS)
-      assert.equal(result.stderr.trim(), 'Docker is not running. Start Docker and try again.')
+      assert.strictEqual(result.status, DOCKER_NOT_RUNNING_STATUS)
+      assert.strictEqual(result.stderr.trim(), 'Docker is not running. Start Docker and try again.')
       assert.deepEqual(
         h.recorded().map((call) => call[0]),
         ['info'],
       )
-      assert.equal(existsSync(resolve(h.directory, 'inventree-db.json')), false)
+      assert.strictEqual(existsSync(resolve(h.directory, 'inventree-db.json')), false)
     } finally {
       rmSync(h.root, { recursive: true })
     }
@@ -249,19 +252,19 @@ describe('tooling', () => {
         rmSync(json, { force: true })
         if (withState) writeFileSync(json, JSON.stringify(serverState), { mode: 0o600 })
         const result = h.invoke(scenario)
-        assert.equal(result.status, 1)
+        assert.strictEqual(result.status, 1)
         assert.match(result.stderr, refusal)
         assert(h.readOnly(), `${refusal} must not mutate Docker`)
-        assert.equal(existsSync(json), withState, `${refusal} must not create state`)
+        assert.strictEqual(existsSync(json), withState, `${refusal} must not create state`)
       }
       const json = resolve(h.directory, 'inventree-db.json')
       chmodSync(json, 0o644)
       const unsafe = h.invoke({})
-      assert.equal(unsafe.status, 1)
+      assert.strictEqual(unsafe.status, 1)
       assert.match(unsafe.stderr, /invalid_owned_service_state/)
       assert(h.readOnly())
-      assert.equal(readFileSync(json, 'utf8'), JSON.stringify(serverState))
-      assert.equal(readFileSync(resolve(h.directory, 'postgres.json'), 'utf8'), h.legacyState)
+      assert.strictEqual(readFileSync(json, 'utf8'), JSON.stringify(serverState))
+      assert.strictEqual(readFileSync(resolve(h.directory, 'postgres.json'), 'utf8'), h.legacyState)
     } finally {
       rmSync(h.root, { recursive: true })
     }
@@ -283,16 +286,16 @@ describe('tooling', () => {
     const h = harness()
     try {
       const missing = h.invoke({}, { action: 'identity' })
-      assert.equal(missing.status, 1)
+      assert.strictEqual(missing.status, 1)
       assert.match(missing.stderr, /inventree_db_state_missing_run_dev_services/)
-      assert.equal(existsSync(resolve(h.directory, 'inventree-db.json')), false)
+      assert.strictEqual(existsSync(resolve(h.directory, 'inventree-db.json')), false)
       writeFileSync(resolve(h.directory, 'inventree-db.json'), JSON.stringify(serverState), {
         mode: 0o600,
       })
       const found = h.invoke({}, { action: 'identity' })
-      assert.equal(found.status, 0, found.stderr)
-      assert.equal(found.stdout.trim(), serverState.server_id)
-      assert.equal(h.recorded().length, 0)
+      assert.strictEqual(found.status, 0, found.stderr)
+      assert.strictEqual(found.stdout.trim(), serverState.server_id)
+      assert.strictEqual(h.recorded().length, 0)
     } finally {
       rmSync(h.root, { recursive: true })
     }
@@ -307,9 +310,9 @@ describe('tooling', () => {
       h.invoke({ containers: [legacy], volumes: [] })
       const renewed = JSON.parse(readFileSync(resolve(h.directory, 'inventree-db.json'), 'utf8'))
       assert.match(renewed.server_id, /^[a-f0-9]{32}$/)
-      assert.notEqual(renewed.server_id, serverState.server_id)
+      assert.notStrictEqual(renewed.server_id, serverState.server_id)
       assert.deepEqual({ ...renewed, server_id: serverState.server_id }, serverState)
-      assert.equal(statSync(resolve(h.directory, 'inventree-db.json')).mode & 0o777, 0o600)
+      assert.strictEqual(statSync(resolve(h.directory, 'inventree-db.json')).mode & 0o777, 0o600)
     } finally {
       rmSync(h.root, { recursive: true })
     }
@@ -418,10 +421,10 @@ appendFileSync(${JSON.stringify(record)}, JSON.stringify({
             env: { INTAKE_DEV_STATE: h.directory, PATH: pnpm.path, INTAKE_ENV_FILE: h.root },
           },
         )
-        assert.equal(result.status, 0, result.stderr)
+        assert.strictEqual(result.status, 0, result.stderr)
 
         const ups = h.recorded().filter((call) => call[0] === 'compose' && call.includes('up'))
-        assert.equal(ups.length, 1)
+        assert.strictEqual(ups.length, 1)
         const up = ups[0]
         assert.deepEqual(up.slice(up.indexOf('-p')), [
           '-p',
@@ -493,7 +496,7 @@ appendFileSync(${JSON.stringify(record)}, JSON.stringify({
           {},
           { action: 'test:files', rest, env: { INTAKE_DEV_STATE: h.directory, PATH: pnpm.path } },
         )
-        assert.equal(result.status, 1, rest.join(' '))
+        assert.strictEqual(result.status, 1, rest.join(' '))
         assert.match(result.stderr, /^test_files_must_be_integration_or_functional_files$/m)
         assert.deepEqual(h.recorded(), [])
         assert.deepEqual(pnpm.calls(), [])
@@ -515,10 +518,10 @@ appendFileSync(${JSON.stringify(record)}, JSON.stringify({
         },
         { action: 'test', env: { INTAKE_DEV_STATE: h.directory, PATH: pnpm.path } },
       )
-      assert.equal(result.status, 0, result.stderr)
+      assert.strictEqual(result.status, 0, result.stderr)
       const ups = h.recorded().filter((call) => call[0] === 'compose' && call.includes('up'))
-      assert.equal(ups.length, 2)
-      assert.equal(pnpm.calls()[0].adminPassword, testSecret)
+      assert.strictEqual(ups.length, 2)
+      assert.strictEqual(pnpm.calls()[0].adminPassword, testSecret)
     } finally {
       rmSync(h.root, { recursive: true })
     }
@@ -556,7 +559,7 @@ appendFileSync(${JSON.stringify(record)}, JSON.stringify({
       ]
       for (const [scenario, refusal, readOnly] of cases) {
         const result = h.invoke(scenario, { action: 'test', env })
-        assert.notEqual(result.status, 0)
+        assert.notStrictEqual(result.status, 0)
         assert.match(result.stderr, refusal)
         if (readOnly) {
           assert(h.readOnly(), 'a refusal before starting starts nothing')

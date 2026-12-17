@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { describe, test } from 'vitest'
+import { assert, expect, describe, test } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
-import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import pg from 'pg'
@@ -36,19 +35,18 @@ describe('Match sweep wake-ups', () => {
       await appendEvent(client, streamId, 'processing_changed', { batch_id: streamId })
       await appendEvent(client, streamId, 'processing_changed', { batch_id: streamId })
     })
-    await assert.rejects(
+    await expect(
       transaction(fixture.api.pool, async (client) => {
         await appendEvent(client, streamId, 'processing_changed', { batch_id: streamId })
         throw new Error('rolled_back')
       }),
-      /rolled_back/,
-    )
+    ).rejects.toThrow(/rolled_back/)
     await delay(300)
     assert.deepEqual(received, [UI_EVENT_CHANNEL])
     const head = await fixture.db.pool.query<{ head: string }>(
       'SELECT head::text AS head FROM ui_stream WHERE id=$1',
       [streamId],
     )
-    assert.equal(head.rows[0].head, '2')
+    assert.strictEqual(head.rows[0].head, '2')
   })
 })

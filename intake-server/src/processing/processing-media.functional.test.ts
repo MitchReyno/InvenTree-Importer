@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { afterAll, beforeAll, test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, afterAll, beforeAll, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import type { ProcessingEnvelopeV2Dto } from '@invimport/contracts'
 import { strictJson } from '@invimport/contracts/json'
@@ -41,7 +40,7 @@ describe('processing-media', () => {
       'processing/2',
     )
     assert.ok(command)
-    assert.equal(command.manifest.schema_version, 'bench-intake-input/2')
+    assert.strictEqual(command.manifest.schema_version, 'bench-intake-input/2')
     if (command.manifest.schema_version !== 'bench-intake-input/2')
       throw new Error('fixture_v2_required')
     return { ...command, manifest: command.manifest }
@@ -79,14 +78,14 @@ describe('processing-media', () => {
           title: 'Media-only synthetic metadata',
           note: '',
         })
-        assert.equal(created.status, 201)
+        assert.strictEqual(created.status, 201)
         let batch = created.value
         async function edit(change: unknown) {
           const result = await fixture.http(`/batches/${batch.id}/edits`, {
             expected_revision: batch.revision,
             change,
           })
-          assert.equal(result.status, 200)
+          assert.strictEqual(result.status, 200)
           batch = result.value
         }
         await edit({ kind: 'add_part', label: 'Shared Part' })
@@ -99,9 +98,9 @@ describe('processing-media', () => {
         media = await processingMediaFixture(fixture, batch.id)
         const ready = await media.upload(partId, 'Synthetic retained Part evidence')
         await media.decodeNext(hostDecoder.image)
-        assert.equal((await media.snapshot()).evidence[0].versions[0].state, 'ready')
+        assert.strictEqual((await media.snapshot()).evidence[0].versions[0].state, 'ready')
         const bootstrap = await fetch(`${fixture.config.origin}/api/v1/bootstrap`)
-        assert.equal((await bootstrap.json()).media_enabled, false)
+        assert.strictEqual((await bootstrap.json()).media_enabled, false)
         const input = {
           schema_version: 'bench-intake-processing/1',
           expected_capture_revision: batch.revision,
@@ -109,7 +108,7 @@ describe('processing-media', () => {
           stages: ['reading', 'research'],
         }
         const started = await fixture.http(`/batches/${batch.id}/processing`, input)
-        assert.equal(started.status, 202)
+        assert.strictEqual(started.status, 202)
         const reading = await claim(fixture, started.value.attempt_ids[0])
         assert.ok(reading.manifest.notes.every((note) => note.text.trim() === ''))
         const staged = decodeMediaInputs(
@@ -128,8 +127,8 @@ describe('processing-media', () => {
             batch.id,
             reading.payload.command_id,
           )
-          assert.equal(retained.bytes.toString(), reading.manifest.media.manifest)
-          assert.equal(retained.digest.toString('hex'), reading.manifest.media.sha256)
+          assert.strictEqual(retained.bytes.toString(), reading.manifest.media.manifest)
+          assert.strictEqual(retained.digest.toString('hex'), reading.manifest.media.sha256)
         })
         const proposal = envelope(reading, '1', {
           kind: 'proposal',
@@ -148,29 +147,27 @@ describe('processing-media', () => {
           },
         })
         if (proposal.kind !== 'proposal') throw new Error('fixture_proposal_required')
-        await assert.rejects(
-          () =>
-            acceptEnvelope(fixture.runner.pool, fixture.config, reading.channelToken, {
-              ...proposal,
-              payload: {
-                ...proposal.payload,
-                sources: [
-                  {
-                    kind: 'media_version',
-                    evidence_id: ready.evidence_id,
-                    version_id: randomUUID(),
-                    sha256: ready.version.digest,
-                  },
-                ],
-              },
-            }),
-          /runner_source_mismatch/,
-        )
-        assert.equal(
+        await expect(() =>
+          acceptEnvelope(fixture.runner.pool, fixture.config, reading.channelToken, {
+            ...proposal,
+            payload: {
+              ...proposal.payload,
+              sources: [
+                {
+                  kind: 'media_version',
+                  evidence_id: ready.evidence_id,
+                  version_id: randomUUID(),
+                  sha256: ready.version.digest,
+                },
+              ],
+            },
+          }),
+        ).rejects.toThrow(/runner_source_mismatch/)
+        assert.strictEqual(
           await acceptEnvelope(fixture.runner.pool, fixture.config, reading.channelToken, proposal),
           'accepted',
         )
-        assert.equal(
+        assert.strictEqual(
           await acceptEnvelope(fixture.runner.pool, fixture.config, reading.channelToken, proposal),
           'duplicate',
         )
@@ -184,8 +181,8 @@ describe('processing-media', () => {
 
         await media.upload(lotB.id, 'Unrelated pending evidence')
         let activity = await fixture.http('/processing-activity')
-        assert.equal(activity.status, 200)
-        assert.equal(
+        assert.strictEqual(activity.status, 200)
+        assert.strictEqual(
           activity.value.jobs.find(
             (job: { attempt_id: string }) => job.attempt_id === research.payload.attempt_id,
           ).input_current,
@@ -193,8 +190,8 @@ describe('processing-media', () => {
         )
         await media.upload(partId, 'Relevant pending evidence')
         activity = await fixture.http('/processing-activity')
-        assert.equal(activity.status, 200)
-        assert.equal(activity.value.lane_occupied, true)
+        assert.strictEqual(activity.status, 200)
+        assert.strictEqual(activity.value.lane_occupied, true)
         assert.deepEqual(activity.value.jobs[0], {
           batch_id: batch.id,
           job_id: research.payload.job_id,
@@ -205,8 +202,8 @@ describe('processing-media', () => {
           blocked_code: 'media_not_ready',
         })
         const snapshot = await fixture.http(`/batches/${batch.id}/processing`)
-        assert.equal(snapshot.status, 200)
-        assert.equal(
+        assert.strictEqual(snapshot.status, 200)
+        assert.strictEqual(
           snapshot.value.jobs.find((job: { stage: string }) => job.stage === 'reading').proposals
             .length,
           1,
@@ -215,7 +212,7 @@ describe('processing-media', () => {
           kind: 'proposal',
           payload: proposal.payload,
         })
-        assert.equal(
+        assert.strictEqual(
           await acceptEnvelope(
             fixture.runner.pool,
             fixture.config,
@@ -224,7 +221,7 @@ describe('processing-media', () => {
           ),
           'stale',
         )
-        assert.equal((await fixture.http('/processing-activity')).value.lane_occupied, true)
+        assert.strictEqual((await fixture.http('/processing-activity')).value.lane_occupied, true)
         const authorityCounts = async () =>
           (
             await fixture.db.pool.query(
@@ -233,10 +230,10 @@ describe('processing-media', () => {
           ).rows[0]
         const beforeRefusal = await authorityCounts()
         const refused = await fixture.http(`/batches/${batch.id}/processing`, input)
-        assert.equal(refused.status, 409)
-        assert.equal(refused.value.code, 'media_not_ready')
+        assert.strictEqual(refused.status, 409)
+        assert.strictEqual(refused.value.code, 'media_not_ready')
         assert.deepEqual(await authorityCounts(), beforeRefusal)
-        assert.equal(
+        assert.strictEqual(
           await acceptEnvelope(
             fixture.runner.pool,
             fixture.config,
@@ -253,8 +250,8 @@ describe('processing-media', () => {
           ),
           'stale',
         )
-        assert.equal((await fixture.http('/processing-activity')).value.lane_occupied, false)
-        assert.equal(
+        assert.strictEqual((await fixture.http('/processing-activity')).value.lane_occupied, false)
+        assert.strictEqual(
           (await fixture.db.pool.query('SELECT count(*) FROM processing_question')).rows[0].count,
           '0',
         )
@@ -271,7 +268,7 @@ describe('processing-media', () => {
           linked: true,
         })
         const relinked = await fixture.http(`/batches/${batch.id}/processing`)
-        assert.equal(relinked.status, 200)
+        assert.strictEqual(relinked.status, 200)
         assert.ok(
           relinked.value.jobs.every(
             (job: { blocked_code?: string }) => job.blocked_code === undefined,
@@ -282,7 +279,7 @@ describe('processing-media', () => {
           expected_capture_revision: batch.revision,
           stages: ['reading'],
         })
-        assert.equal(fresh.status, 202)
+        assert.strictEqual(fresh.status, 202)
         const freshReading = await claim(fixture, fresh.value.attempt_ids[0])
         const freshScope = decodeMediaInputs(
           Buffer.from(freshReading.manifest.media.manifest),
@@ -325,8 +322,8 @@ describe('processing-media', () => {
           destination: 'lot_attachment',
         })
         const changedSelection = await fixture.http(`/batches/${batch.id}/processing`)
-        assert.equal(changedSelection.status, 200)
-        assert.equal(
+        assert.strictEqual(changedSelection.status, 200)
+        assert.strictEqual(
           changedSelection.value.jobs
             .find((job: { stage: string }) => job.stage === 'reading')
             .questions.find((value: { id: string }) => value.id === question.id).state,
@@ -343,9 +340,9 @@ describe('processing-media', () => {
             value: { kind: 'quantity', value: '999', basis: 'counted' },
           },
         )
-        assert.equal(staleAnswer.status, 412)
-        assert.equal(staleAnswer.value.code, 'stale_question')
-        assert.equal(
+        assert.strictEqual(staleAnswer.status, 412)
+        assert.strictEqual(staleAnswer.value.code, 'stale_question')
+        assert.strictEqual(
           (await fixture.db.pool.query('SELECT count(*) FROM processing_answer')).rows[0].count,
           '0',
         )

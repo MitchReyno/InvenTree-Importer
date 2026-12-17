@@ -1,6 +1,5 @@
 import { failOnWarnings } from '#test/support/logs.ts'
-import { describe, test } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, describe, test } from 'vitest'
 import type { Pool, PoolClient } from 'pg'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { appendEvent } from '#/db/authority.ts'
@@ -30,7 +29,7 @@ describe('match drift scan', () => {
   async function settledLots(t: Parameters<typeof formedBatch>[0], items: string[]) {
     const batch = await formedBatch(t, { stageInputs: true, note: items.join('; ') })
     const lots = (await batch.read()).lots.filter((lot) => !lot.label.startsWith('Packet'))
-    assert.equal(lots.length, items.length)
+    assert.strictEqual(lots.length, items.length)
     return { batch, lotIds: lots.map((lot) => lot.id).sort() }
   }
 
@@ -40,7 +39,7 @@ describe('match drift scan', () => {
       expected_revision: current.revision,
       change,
     })
-    assert.equal(response.status, 200, JSON.stringify(response.value))
+    assert.strictEqual(response.status, 200, JSON.stringify(response.value))
     return response.value as CaptureSnapshotDto
   }
 
@@ -95,7 +94,7 @@ describe('match drift scan', () => {
     await withClients(async (open) => {
       const lead = await open(batch.deps.toolUrl, await running(batch.fixture, batch.leadAttempt))
       const published = await call(lead, 'propose', { proposal: value.rows[0].value })
-      assert.equal(published.ok, true, JSON.stringify(published))
+      assert.strictEqual(published.ok, true, JSON.stringify(published))
     })
   }
 
@@ -186,8 +185,8 @@ describe('match drift scan', () => {
     const second = await requestDriftedSearches(counting.pool, batch.fixture.config, memory)
 
     assert.deepEqual([first.searched, second.searched], [[], []])
-    assert.equal(counting.transactions(), 1)
-    assert.equal(await updatedAt(batch, crystal), before)
+    assert.strictEqual(counting.transactions(), 1)
+    assert.strictEqual(await updatedAt(batch, crystal), before)
   })
 
   test('an event on the batch has the lot looked at again, and an event elsewhere does not', async (t) => {
@@ -202,12 +201,12 @@ describe('match drift scan', () => {
 
     await quietEvent(batch.fixture, other.batch.id)
     await requestDriftedSearches(counting.pool, batch.fixture.config, memory)
-    assert.equal(counting.transactions(), 1)
+    assert.strictEqual(counting.transactions(), 1)
 
     // A Capture edit to the lot's own batch, such as moving it again.
     await edit(batch, { kind: 'add_part', label: 'Elsewhere' })
     await requestDriftedSearches(counting.pool, batch.fixture.config, memory)
-    assert.equal(counting.transactions(), 2)
+    assert.strictEqual(counting.transactions(), 2)
   })
 
   test('a skipped lot Examine identifies again has its search requested by the identity itself', async (t) => {
@@ -227,7 +226,7 @@ describe('match drift scan', () => {
       'SELECT search_generation > settled_generation AS pending FROM processing_match WHERE lot_id=$1',
       [crystal],
     )
-    assert.equal(pending.rows[0].pending, true)
+    assert.strictEqual(pending.rows[0].pending, true)
     // The drift scan has nothing left to do for it.
     assert.deepEqual(
       (await requestDriftedSearches(pool, batch.fixture.config, memory)).searched,
@@ -276,7 +275,7 @@ describe('match drift scan', () => {
     await requestDriftedSearches(counting.pool, batch.fixture.config, memory)
     await requestDriftedSearches(counting.pool, batch.fixture.config, memory)
     // The second call looks again, for the injected commit; the third finds the head unchanged.
-    assert.equal(counting.transactions(), 2)
+    assert.strictEqual(counting.transactions(), 2)
   })
 
   test('a skip expires, and the lot is looked at again', async (t) => {
@@ -290,10 +289,10 @@ describe('match drift scan', () => {
     await requestDriftedSearches(counting.pool, batch.fixture.config, memory)
     time.advance(DRIFT_SKIP_MS - 1)
     await requestDriftedSearches(counting.pool, batch.fixture.config, memory)
-    assert.equal(counting.transactions(), 1)
+    assert.strictEqual(counting.transactions(), 1)
     time.advance(1)
     await requestDriftedSearches(counting.pool, batch.fixture.config, memory)
-    assert.equal(counting.transactions(), 2)
+    assert.strictEqual(counting.transactions(), 2)
   })
 
   test('unsearchable lots re-qualified by every pass’s event still let the lot behind them through', async (t) => {
@@ -321,7 +320,7 @@ describe('match drift scan', () => {
     await requestDriftedSearches(counting.pool, batch.fixture.config, memory, page)
     const locked = counting.transactions()
     await requestDriftedSearches(counting.pool, batch.fixture.config, memory, page)
-    assert.equal(counting.transactions(), locked)
+    assert.strictEqual(counting.transactions(), locked)
   })
 
   test('unsearchable lots whose skip expires before the next scan still let the lot behind them through', async (t) => {
@@ -435,7 +434,7 @@ describe('match drift scan', () => {
     const checked = await batch.fixture.http(`/batches/${batch.batchId}/match/checks`, {
       lot_ids: [crystal],
     })
-    assert.equal(checked.status, 202, JSON.stringify(checked.value))
+    assert.strictEqual(checked.status, 202, JSON.stringify(checked.value))
     await settleSearches(batch.fixture)
     const counting = countingTransactions(batch.fixture.api.pool)
     const scan = await requestDriftedSearches(
@@ -499,8 +498,8 @@ describe('match drift scan', () => {
     await moveQuietly(batch, [newer, newest], 'Bulk')
     await requestDriftedSearches(pool, config, memory, 2)
     const looks = lookedAt()
-    assert.notEqual(looks.get(looked), first)
-    assert.equal([newer, newest].filter((lotId) => looks.has(lotId)).length, 1)
+    assert.notStrictEqual(looks.get(looked), first)
+    assert.strictEqual([newer, newest].filter((lotId) => looks.has(lotId)).length, 1)
   })
   test('a seeded sequence of moves, commits and expiries keeps the page to the skip and order rules', async (t) => {
     const { batch, lotIds } = await settledLots(t, [

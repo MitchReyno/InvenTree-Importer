@@ -1,5 +1,4 @@
-import { afterAll, beforeAll, test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, afterAll, beforeAll, test, describe } from 'vitest'
 import { isolatedDatabase } from '#test/support/database.ts'
 import { inventoryFake } from '#test/fixtures/inventory-fake.ts'
 import { inventoryTransport } from '#/inventory/transport.ts'
@@ -137,7 +136,7 @@ describe('inventory-match-fake', () => {
 
   test('stock is found by its NSN tag alone', async () => {
     const result = await reader.list({ kind: 'list_stock', nsn_tag: NSN, limit: 20, offset: 0 })
-    assert.equal(result.kind, 'found')
+    assert.strictEqual(result.kind, 'found')
     assert.deepEqual(
       result.kind === 'found' ? result.rows.map((row) => [row.pk, row.batch, row.quantity]) : [],
       [['9003', null, '0.5']],
@@ -195,7 +194,7 @@ describe('inventory-match-fake', () => {
       `${fake.origin}/api/part/category/parameters/?category=999&limit=200&offset=0`,
     )
     const all = (await unknown.json()) as { count: number }
-    assert.equal(all.count, 104)
+    assert.strictEqual(all.count, 104)
     assert.deepEqual(await reader.list({ kind: 'list_category_parameters', category: '999' }), {
       kind: 'unavailable',
       reason: 'over_bound',
@@ -326,6 +325,6 @@ describe('inventory-match-fake', () => {
       },
     )
     const created = await db.pool.query("SELECT to_regclass('fake_match_stock') AS present")
-    assert.equal(created.rows[0].present, null, 'an uninitialized fake creates no tables')
+    assert.strictEqual(created.rows[0].present, null, 'an uninitialized fake creates no tables')
   })
 })

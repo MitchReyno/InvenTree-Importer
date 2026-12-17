@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
@@ -183,7 +182,7 @@ describe('designation', () => {
     try {
       const result = await designate(fixture.db.pool, fixture.input(), server.send)
 
-      assert.equal(result.outcome, 'designated')
+      assert.strictEqual(result.outcome, 'designated')
       assert.deepEqual(server.calls, [
         'GET http://127.0.0.1:4320/api/ as intake-writer',
         'GET http://127.0.0.1:4320/api/user/me/ as intake-writer',
@@ -195,7 +194,7 @@ describe('designation', () => {
           fixture.identity.target,
         ])
       ).rows
-      assert.equal(deployment.length, 1)
+      assert.strictEqual(deployment.length, 1)
       assert.deepEqual(
         {
           id: deployment[0].id,
@@ -236,8 +235,8 @@ describe('designation', () => {
         ],
       )
       const state = await fixture.created()
-      assert.equal(state.profile, 'designated-inventree')
-      assert.equal(
+      assert.strictEqual(state.profile, 'designated-inventree')
+      assert.strictEqual(
         state.activation,
         canonical({
           enabled: true,
@@ -253,9 +252,12 @@ describe('designation', () => {
         }),
       )
       for (const directory of [fixture.gateRoot, join(fixture.gateRoot, 'witnesses')]) {
-        assert.equal((await stat(directory)).mode & 0o777, 0o700)
+        assert.strictEqual((await stat(directory)).mode & 0o777, 0o700)
       }
-      assert.equal((await stat(join(fixture.gateRoot, 'activation.json'))).mode & 0o777, 0o600)
+      assert.strictEqual(
+        (await stat(join(fixture.gateRoot, 'activation.json'))).mode & 0o777,
+        0o600,
+      )
 
       const claim = await fixture.db.pool.query(
         'SELECT claim_root FROM executor_target_claim WHERE target_id=$1',
@@ -301,7 +303,7 @@ describe('designation', () => {
             server.send,
           ),
         )
-        assert.equal(error.code, 'designation_not_confirmed')
+        assert.strictEqual(error.code, 'designation_not_confirmed')
       }
       assert.deepEqual(server.calls, [], 'no request before the origin is confirmed')
       assert.deepEqual(await fixture.created(), NOTHING)
@@ -311,7 +313,7 @@ describe('designation', () => {
         fixture.input({ origin: EXTERNAL, confirmOrigin: EXTERNAL }),
         server.send,
       )
-      assert.equal(result.origin, EXTERNAL)
+      assert.strictEqual(result.origin, EXTERNAL)
       const kind = await fixture.db.pool.query('SELECT kind FROM deployment_designation')
       assert.deepEqual(kind.rows, [{ kind: 'external' }])
     } finally {
@@ -336,7 +338,7 @@ describe('designation', () => {
         const error = await refusal(
           designate(fixture.db.pool, fixture.input({ origin, confirmOrigin: origin }), server.send),
         )
-        assert.equal(error.code, 'designation_origin_refused', origin)
+        assert.strictEqual(error.code, 'designation_origin_refused', origin)
       }
       assert.deepEqual(server.calls, [])
       assert.deepEqual(await fixture.created(), NOTHING)
@@ -351,7 +353,7 @@ describe('designation', () => {
     try {
       const error = await refusal(designate(fixture.db.pool, fixture.input(), server.send))
 
-      assert.equal(error.code, 'designation_version_unsupported')
+      assert.strictEqual(error.code, 'designation_version_unsupported')
       assert.deepEqual(server.calls, ['GET http://127.0.0.1:4320/api/ as intake-writer'])
       assert.deepEqual(await fixture.created(), NOTHING)
     } finally {
@@ -369,7 +371,7 @@ describe('designation', () => {
           identityServer().send,
         ),
       )
-      assert.equal(sameUser.code, 'designation_writer_not_separate')
+      assert.strictEqual(sameUser.code, 'designation_writer_not_separate')
 
       const withoutStockAdd = identityServer({
         roles: { ...WRITER_ROLES, stock: ['view', 'change'], purchase_order: null },
@@ -377,13 +379,13 @@ describe('designation', () => {
       const missing = await refusal(
         designate(fixture.db.pool, fixture.input(), withoutStockAdd.send),
       )
-      assert.equal(missing.code, 'designation_permission_missing')
+      assert.strictEqual(missing.code, 'designation_permission_missing')
       assert.deepEqual(missing.missing, [
         'stock.add',
         'purchase_order.add',
         'purchase_order.change',
       ])
-      assert.equal(
+      assert.strictEqual(
         designationRefusalLine(missing),
         '{"event":"designation_refused","code":"designation_permission_missing","missing":["stock.add","purchase_order.add","purchase_order.change"]}',
       )
@@ -391,7 +393,7 @@ describe('designation', () => {
       const unreadable = await refusal(
         designate(fixture.db.pool, fixture.input(), identityServer({ unreadableUser: true }).send),
       )
-      assert.equal(unreadable.code, 'designation_server_unreadable')
+      assert.strictEqual(unreadable.code, 'designation_server_unreadable')
       assert.deepEqual(await fixture.created(), NOTHING)
     } finally {
       await fixture.close()
@@ -402,13 +404,13 @@ describe('designation', () => {
     const owned = await designationFixture('owned-disposable')
     try {
       const error = await refusal(designate(owned.db.pool, owned.input(), identityServer().send))
-      assert.equal(error.code, 'designation_target_refused')
+      assert.strictEqual(error.code, 'designation_target_refused')
       assert.deepEqual(await owned.created(), { ...NOTHING, profile: 'owned-disposable' })
 
       const unknown = await refusal(
         designate(owned.db.pool, owned.input({ targetId: randomUUID() }), identityServer().send),
       )
-      assert.equal(unknown.code, 'designation_target_unknown')
+      assert.strictEqual(unknown.code, 'designation_target_unknown')
     } finally {
       await owned.close()
     }
@@ -428,7 +430,7 @@ describe('designation', () => {
         fixture.input({ gateRoot: join(fixture.root, 'other-gate') }),
       ]) {
         const error = await refusal(designate(fixture.db.pool, again, identityServer().send))
-        assert.equal(error.code, 'designation_exists')
+        assert.strictEqual(error.code, 'designation_exists')
       }
 
       assert.deepEqual(await fixture.created(), before)
@@ -452,7 +454,7 @@ describe('designation', () => {
         const stopped = await refusal(
           designate(fixture.db.pool, fixture.input(), identityServer().send),
         )
-        assert.equal(stopped.code, 'designation_gate_refused')
+        assert.strictEqual(stopped.code, 'designation_gate_refused')
         const half = await fixture.created()
         assert.deepEqual(
           { ...half },
@@ -464,7 +466,9 @@ describe('designation', () => {
             gate: true,
           },
         )
-        await assert.rejects(new ExternalGate(fixture.gateRoot).activation(), /ENOENT|private/)
+        await expect(new ExternalGate(fixture.gateRoot).activation()).rejects.toThrow(
+          /ENOENT|private/,
+        )
 
         await chmod(fixture.gateRoot, 0o700)
         // A crash while writing the activation leaves at most an unlinked temporary file.
@@ -478,14 +482,18 @@ describe('designation', () => {
             identityServer().send,
           ),
         )
-        assert.equal(otherWriter.code, 'designation_exists', 'only the same writer finishes it')
+        assert.strictEqual(
+          otherWriter.code,
+          'designation_exists',
+          'only the same writer finishes it',
+        )
 
         const finished = await designate(fixture.db.pool, fixture.input(), identityServer().send)
-        assert.equal(finished.outcome, 'activation_completed')
+        assert.strictEqual(finished.outcome, 'activation_completed')
         const done = await fixture.created()
-        assert.equal(done.deployments, 1)
-        assert.equal(JSON.parse(done.activation).deploymentId, finished.deploymentId)
-        assert.equal((await new ExternalGate(fixture.gateRoot).activation()).enabled, true)
+        assert.strictEqual(done.deployments, 1)
+        assert.strictEqual(JSON.parse(done.activation).deploymentId, finished.deploymentId)
+        assert.strictEqual((await new ExternalGate(fixture.gateRoot).activation()).enabled, true)
       } finally {
         await fixture.close()
       }
@@ -497,11 +505,11 @@ describe('designation', () => {
     try {
       const path = join(root, 'activation.json')
       await publishExclusive(path, '{"enabled":true}')
-      assert.equal(await readFile(path, 'utf8'), '{"enabled":true}')
-      assert.equal((await stat(path)).mode & 0o777, 0o600)
+      assert.strictEqual(await readFile(path, 'utf8'), '{"enabled":true}')
+      assert.strictEqual((await stat(path)).mode & 0o777, 0o600)
 
-      await assert.rejects(publishExclusive(path, '{"enabled":false}'), /EEXIST/)
-      assert.equal(await readFile(path, 'utf8'), '{"enabled":true}')
+      await expect(publishExclusive(path, '{"enabled":false}')).rejects.toThrow(/EEXIST/)
+      assert.strictEqual(await readFile(path, 'utf8'), '{"enabled":true}')
       assert.deepEqual(await readdir(root), ['activation.json'], 'no temporary file is left')
     } finally {
       await rm(root, { recursive: true, force: true })
@@ -517,19 +525,19 @@ describe('designation', () => {
       await mkdir(join(fixture.gateRoot, 'witnesses'), { recursive: true, mode: 0o700 })
       await writeFile(join(fixture.gateRoot, 'activation.json'), foreign, { mode: 0o600 })
       const withActivation = await refusal(designate(fixture.db.pool, fixture.input(), server.send))
-      assert.equal(withActivation.code, 'designation_gate_refused')
-      assert.equal(await readFile(join(fixture.gateRoot, 'activation.json'), 'utf8'), foreign)
+      assert.strictEqual(withActivation.code, 'designation_gate_refused')
+      assert.strictEqual(await readFile(join(fixture.gateRoot, 'activation.json'), 'utf8'), foreign)
 
       await rm(join(fixture.gateRoot, 'activation.json'))
       await writeFile(join(fixture.gateRoot, 'witnesses', 'w.json'), '{}', { mode: 0o600 })
       const withWitness = await refusal(designate(fixture.db.pool, fixture.input(), server.send))
-      assert.equal(withWitness.code, 'designation_gate_refused')
+      assert.strictEqual(withWitness.code, 'designation_gate_refused')
 
       await rm(fixture.gateRoot, { recursive: true })
       await mkdir(fixture.gateRoot, { mode: 0o755 })
       await chmod(fixture.gateRoot, 0o755)
       const shared = await refusal(designate(fixture.db.pool, fixture.input(), server.send))
-      assert.equal(shared.code, 'designation_gate_refused')
+      assert.strictEqual(shared.code, 'designation_gate_refused')
 
       await rm(fixture.gateRoot, { recursive: true })
       const missingParent = await refusal(
@@ -539,14 +547,14 @@ describe('designation', () => {
           server.send,
         ),
       )
-      assert.equal(missingParent.code, 'designation_gate_refused')
+      assert.strictEqual(missingParent.code, 'designation_gate_refused')
 
       await fixture.db.pool.query(
         'INSERT INTO executor_target_claim(target_id, claim_root) VALUES ($1, $2)',
         [other.target, fixture.gateRoot],
       )
       const claimed = await refusal(designate(fixture.db.pool, fixture.input(), server.send))
-      assert.equal(claimed.code, 'designation_gate_in_use')
+      assert.strictEqual(claimed.code, 'designation_gate_in_use')
       assert.deepEqual(await fixture.created(), NOTHING)
     } finally {
       await fixture.close()
@@ -563,7 +571,9 @@ describe('designation', () => {
           [target, '/var/lib/intake/apply'],
         )
       await claim(other.target)
-      await assert.rejects(claim(fixture.identity.target), /claim_root_bound_to_another_target/)
+      await expect(claim(fixture.identity.target)).rejects.toThrow(
+        /claim_root_bound_to_another_target/,
+      )
     } finally {
       await fixture.close()
     }
@@ -619,7 +629,7 @@ describe('designation', () => {
           identityServer().send,
         ),
       )
-      assert.equal(inUse.code, 'designation_origin_in_use')
+      assert.strictEqual(inUse.code, 'designation_origin_in_use')
       assert.deepEqual(await fixture.created(), NOTHING)
 
       const contextless = randomUUID()
@@ -630,7 +640,7 @@ describe('designation', () => {
       const noContext = await refusal(
         designate(fixture.db.pool, fixture.input({ targetId: contextless }), identityServer().send),
       )
-      assert.equal(noContext.code, 'designation_target_refused')
+      assert.strictEqual(noContext.code, 'designation_target_refused')
       assert.deepEqual(await fixture.created(), NOTHING)
     } finally {
       await fixture.close()
@@ -643,7 +653,7 @@ describe('designation', () => {
       const echoed = await refusal(
         designate(fixture.db.pool, fixture.input(), identityServer({ echoToken: true }).send),
       )
-      assert.equal(echoed.code, 'designation_token_echoed')
+      assert.strictEqual(echoed.code, 'designation_token_echoed')
       assert.deepEqual(await fixture.created(), NOTHING)
     } finally {
       await fixture.close()
@@ -681,11 +691,11 @@ describe('designation', () => {
       await chmod(writerFile, 0o644)
       const shared = await command(LOCAL)
 
-      assert.equal(
+      assert.strictEqual(
         unconfirmed.trim(),
         '{"event":"designation_refused","code":"designation_not_confirmed"}',
       )
-      assert.equal(
+      assert.strictEqual(
         shared.trim(),
         '{"event":"designation_refused","code":"designation_token_file_refused"}',
       )
@@ -715,17 +725,15 @@ describe('designation', () => {
           build,
           capability,
         ])
-      await assert.rejects(
-        insert(EXTERNAL, 'inventree-effects/1'),
+      await expect(insert(EXTERNAL, 'inventree-effects/1')).rejects.toThrow(
         /deployment_target_profile_mismatch/,
       )
       await fixture.db.pool.query(`UPDATE target SET profile='designated-inventree' WHERE id=$1`, [
         target,
       ])
-      await assert.rejects(
+      await expect(
         insert('http://127.0.0.1:4399', 'owned-fake-effects/3', 'bench-effects/3'),
-        /deployment_target_profile_mismatch/,
-      )
+      ).rejects.toThrow(/deployment_target_profile_mismatch/)
       for (const origin of [
         'https://Inventory.example',
         'https://inventory.example/',
@@ -734,44 +742,36 @@ describe('designation', () => {
         'http://inventory.example',
         'http://127.0.0.1:4321',
       ]) {
-        await assert.rejects(
-          insert(origin, 'inventree-effects/1'),
+        await expect(insert(origin, 'inventree-effects/1'), origin).rejects.toThrow(
           /deployment_origin_not_canonical/,
-          origin,
         )
       }
-      await assert.rejects(
-        insert(EXTERNAL, 'inventree-effects/1', 'bench-effects/3'),
+      await expect(insert(EXTERNAL, 'inventree-effects/1', 'bench-effects/3')).rejects.toThrow(
         /executor_deployment_designated_build/,
       )
-      await assert.rejects(
-        insert(EXTERNAL, 'inventree-effects/1'),
+      await expect(insert(EXTERNAL, 'inventree-effects/1')).rejects.toThrow(
         /designated_deployment_without_designation/,
       )
       // Before any deployment the profile may change; once one exists it may not.
       await designate(fixture.db.pool, fixture.input(), identityServer().send)
-      await assert.rejects(
+      await expect(
         fixture.db.pool.query(`UPDATE target SET profile='protected-read-only' WHERE id=$1`, [
           target,
         ]),
-        /target_profile_bound_to_deployment/,
-      )
-      await assert.rejects(
+      ).rejects.toThrow(/target_profile_bound_to_deployment/)
+      await expect(
         fixture.db.pool.query(`UPDATE deployment_designation SET label='Other'`),
+      ).rejects.toThrow(/immutable_authority/)
+      await expect(fixture.db.pool.query('DELETE FROM deployment_designation')).rejects.toThrow(
         /immutable_authority/,
       )
-      await assert.rejects(
-        fixture.db.pool.query('DELETE FROM deployment_designation'),
-        /immutable_authority/,
-      )
-      await assert.rejects(
+      await expect(
         fixture.db.pool.query(
           `INSERT INTO deployment_designation(deployment_id,target_id,context_id,kind,label,writer_username,writer_user_id,api_version)
          SELECT deployment_id,target_id,context_id,'external',label,writer_username,writer_user_id,api_version
          FROM deployment_designation`,
         ),
-        /designation_deployment_mismatch|duplicate key/,
-      )
+      ).rejects.toThrow(/designation_deployment_mismatch|duplicate key/)
     } finally {
       await fixture.close()
     }
@@ -807,50 +807,45 @@ describe('designation', () => {
       }
 
       const bound = await bindDesignatedProfile(runner.pool, deploymentId, profile)
-      assert.equal(bound.designatedOrigin, EXTERNAL)
+      assert.strictEqual(bound.designatedOrigin, EXTERNAL)
       for (const mismatch of [
         { origin: 'https://other.example' },
         { targetId: randomUUID() },
         { contextId: randomUUID() },
         { effectsCapability: 'owned-fake-effects/3' as const },
       ]) {
-        await assert.rejects(
+        await expect(
           bindDesignatedProfile(runner.pool, deploymentId, { ...profile, ...mismatch }),
-          /apply_runner_profile_refused/,
-        )
+        ).rejects.toThrow(/apply_runner_profile_refused/)
       }
-      await assert.rejects(
-        bindDesignatedProfile(runner.pool, randomUUID(), profile),
+      await expect(bindDesignatedProfile(runner.pool, randomUUID(), profile)).rejects.toThrow(
         /apply_runner_profile_refused/,
       )
 
       const server = identityServer()
       await requireDesignatedWriter(runner.pool, deploymentId, bound, server.send)
-      await assert.rejects(
+      await expect(
         requireDesignatedWriter(
           runner.pool,
           deploymentId,
           { ...bound, credential: ADMIN_TOKEN },
           server.send,
         ),
-        /writer_identity_changed/,
-      )
+      ).rejects.toThrow(/writer_identity_changed/)
       const renamed = identityServer({
         users: { [WRITER_TOKEN]: { pk: 41, username: 'someone-else' } },
       })
-      await assert.rejects(
+      await expect(
         requireDesignatedWriter(runner.pool, deploymentId, bound, renamed.send),
-        /writer_identity_changed/,
-      )
-      await assert.rejects(
+      ).rejects.toThrow(/writer_identity_changed/)
+      await expect(
         requireDesignatedWriter(
           runner.pool,
           deploymentId,
           bound,
           identityServer({ unreadableUser: true }).send,
         ),
-        /writer_identity_unreadable/,
-      )
+      ).rejects.toThrow(/writer_identity_unreadable/)
       const echoed = await requireDesignatedWriter(
         runner.pool,
         deploymentId,
@@ -860,7 +855,11 @@ describe('designation', () => {
         () => assert.fail('an echoed token was accepted'),
         (error: unknown) => error as Error,
       )
-      assert.equal(echoed.message, 'writer_identity_unreadable', 'an echo is refused as unreadable')
+      assert.strictEqual(
+        echoed.message,
+        'writer_identity_unreadable',
+        'an echo is refused as unreadable',
+      )
       assert.ok(!`${echoed.message}${echoed.stack}`.includes(WRITER_TOKEN))
       assert.ok(
         server.calls.every((call) => call.startsWith('GET https://inventory.example/api/user/me/')),
@@ -876,11 +875,10 @@ describe('designation', () => {
         deploymentId,
         profile: { ...bound, credential: ADMIN_TOKEN },
       }
-      await assert.rejects(
+      await expect(
         executeManualDispatch(runner.pool, config, 'manual-no-dispatch', {}, server.send),
-        /writer_identity_changed/,
-      )
-      await assert.rejects(
+      ).rejects.toThrow(/writer_identity_changed/)
+      await expect(
         executeManualDispatch(
           runner.pool,
           { ...config, profile: bound },
@@ -888,8 +886,7 @@ describe('designation', () => {
           {},
           server.send,
         ),
-        /manual_dispatch_authority_missing/,
-      )
+      ).rejects.toThrow(/manual_dispatch_authority_missing/)
     } finally {
       await runner?.close()
       await fixture.db.pool.query(`DROP OWNED BY ${runnerRole}`).catch(() => undefined)
@@ -952,14 +949,13 @@ describe('designation', () => {
             digest: built.digest,
           }),
         )
-      await assert.rejects(reserve(buildStageEffectsPlan(input)), /unsupported_capability/)
+      await expect(reserve(buildStageEffectsPlan(input))).rejects.toThrow(/unsupported_capability/)
       // A `/4` plan passes the capability check and stops only at the missing source.
-      await assert.rejects(
-        reserve(buildFourthEffectsPlan(input, 'inventree-effects/1')),
+      await expect(reserve(buildFourthEffectsPlan(input, 'inventree-effects/1'))).rejects.toThrow(
         /original_source_authority_missing/,
       )
       const runs = await fixture.db.pool.query('SELECT count(*)::int AS count FROM executor_run')
-      assert.equal(runs.rows[0].count, 0)
+      assert.strictEqual(runs.rows[0].count, 0)
     } finally {
       await fixture.close()
     }
@@ -977,8 +973,8 @@ describe('designation', () => {
         external.input({ origin: EXTERNAL, confirmOrigin: EXTERNAL, label: 'Workshop InvenTree' }),
         server.send,
       )
-      assert.equal(localResult.outcome, 'designated')
-      assert.equal(externalResult.outcome, 'designated')
+      assert.strictEqual(localResult.outcome, 'designated')
+      assert.strictEqual(externalResult.outcome, 'designated')
       assert.deepEqual(
         await applyTarget(local.db.pool, localResult.deploymentId, local.identity.target),
         { writes: 'local_inventree', label: 'Bench stock', writer: 'intake-writer' },

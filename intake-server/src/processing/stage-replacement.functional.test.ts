@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import assert from 'node:assert/strict'
-import { test, describe } from 'vitest'
+import { assert, test, describe } from 'vitest'
 import { ownedResources } from '@invimport/test-kit/owned'
 import { triggerExamine } from '#/processing/examine-trigger.service.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
@@ -30,7 +29,7 @@ describe('stage-replacement', () => {
       const triggered = await triggerExamine(fixture.db.pool, config, {
         quietMs: 0,
       })
-      assert.equal(triggered.created.length, 1)
+      assert.strictEqual(triggered.created.length, 1)
       const jobs = await fixture.db.pool.query<{
         id: string
         revision: string
@@ -52,7 +51,7 @@ describe('stage-replacement', () => {
         expected_capture_revision: batch.revision,
         attempt_id: job.current_attempt_id,
       })
-      assert.equal(response.status, 202, JSON.stringify(response.value))
+      assert.strictEqual(response.status, 202, JSON.stringify(response.value))
       const attempts = await fixture.db.pool.query<{
         id: string
         manifest_bytes: Buffer
@@ -61,16 +60,16 @@ describe('stage-replacement', () => {
         'SELECT a.id,i.manifest_bytes,i.manifest_digest FROM processing_attempt a JOIN processing_input i ON i.id=a.input_id WHERE a.job_id=$1 ORDER BY a.number',
         [job.id],
       )
-      assert.equal(attempts.rowCount, 2)
+      assert.strictEqual(attempts.rowCount, 2)
       for (const row of attempts.rows) {
         const input = decodeSessionInput(row.manifest_bytes, row.manifest_digest)
-        assert.equal(input.profile_id, 'synthetic-session/1')
-        assert.equal(
+        assert.strictEqual(input.profile_id, 'synthetic-session/1')
+        assert.strictEqual(
           input.schema_version,
           route === 'local' ? 'bench-intake-input/7' : 'bench-intake-input/6',
         )
         if (input.schema_version === 'bench-intake-input/7')
-          assert.equal(input.session_route, 'local')
+          assert.strictEqual(input.session_route, 'local')
       }
     })
   }

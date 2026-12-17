@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import { createHash, randomUUID } from 'node:crypto'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import type {
@@ -154,7 +153,7 @@ describe('session-questions', () => {
 
   async function snapshot(fixture: Fixture, batchId: string) {
     const read = await fixture.http(`/batches/${batchId}/processing`)
-    assert.equal(read.status, 200, JSON.stringify(read.value))
+    assert.strictEqual(read.status, 200, JSON.stringify(read.value))
     return read.value as ProcessingSnapshotDto
   }
 
@@ -204,7 +203,7 @@ describe('session-questions', () => {
   ) {
     const { fixture, capture, url, a } = context
     const asked = await call(url, a.token, 'ask', stepped(capture.packetA.id, steps))
-    assert.equal(asked.ok, true, JSON.stringify(asked))
+    assert.strictEqual(asked.ok, true, JSON.stringify(asked))
     const revision = await captureRevision(fixture, capture.batch.id)
     return {
       questionId: asked.id!,
@@ -228,16 +227,16 @@ describe('session-questions', () => {
   test('ask stores a valid stepped question, and the snapshot reads it once in its version', async () => {
     await withSessions(async ({ fixture, capture, url, a }) => {
       const asked = await call(url, a.token, 'ask', stepped(capture.packetA.id))
-      assert.equal(asked.ok, true, JSON.stringify(asked))
+      assert.strictEqual(asked.ok, true, JSON.stringify(asked))
       const job = (await snapshot(fixture, capture.batch.id)).jobs.find(
         (item) => item.id === a.job,
       )!
-      assert.equal(job.state, 'running')
+      assert.strictEqual(job.state, 'running')
       const question = job.questions[0]
       assert.ok('steps' in question)
-      assert.equal(question.schema_version, 'bench-intake-question/2')
-      assert.equal(question.subject_id, capture.packetA.id)
-      assert.equal(question.title, 'Same Part, how many left and where it goes')
+      assert.strictEqual(question.schema_version, 'bench-intake-question/2')
+      assert.strictEqual(question.subject_id, capture.packetA.id)
+      assert.strictEqual(question.title, 'Same Part, how many left and where it goes')
       assert.deepEqual(
         question.steps.map((step) => [step.id, step.answer.kind, step.assumption]),
         [
@@ -246,7 +245,7 @@ describe('session-questions', () => {
           ['place', 'choice', 'Drawer R4.'],
         ],
       )
-      assert.equal('spec' in question, false)
+      assert.strictEqual('spec' in question, false)
       const message = await fixture.db.pool.query<{ envelope_bytes: Buffer }>(
         'SELECT envelope_bytes FROM processing_message WHERE attempt_id=$1',
         [a.attempt],
@@ -301,7 +300,7 @@ describe('session-questions', () => {
       ]
       for (const [label, ask, message, path] of refusals) {
         const result = await call(url, a.token, 'ask', ask as Record<string, unknown>)
-        assert.equal(result.error, 'validation_failed', label)
+        assert.strictEqual(result.error, 'validation_failed', label)
         assert.match(result.message ?? '', message as RegExp, label)
         assert.ok(
           result.issues?.some((issue) => issue.path === path),
@@ -318,7 +317,7 @@ describe('session-questions', () => {
           [1, 2, 3, 4, 5].map((n) => ({ ...placeStep, id: `s${n}` })),
         ),
       )
-      assert.equal(five.error, 'validation_failed')
+      assert.strictEqual(five.error, 'validation_failed')
       assert.ok(five.issues?.some((issue) => issue.path === '/steps'))
       const oneOption = await call(
         url,
@@ -328,7 +327,7 @@ describe('session-questions', () => {
           { ...placeStep, answer: { ...placeStep.answer, options: [placeStep.answer.options[0]] } },
         ]),
       )
-      assert.equal(oneOption.error, 'validation_failed')
+      assert.strictEqual(oneOption.error, 'validation_failed')
       assert.ok(oneOption.issues?.some((issue) => issue.path === '/steps/0/answer/options'))
       // A missing assumption, missing affected fields or an over-long option label is correctable.
       const { assumption: _assumption, ...noAssumption } = placeStep
@@ -347,7 +346,7 @@ describe('session-questions', () => {
       ]
       for (const [label, ask, path] of schemaRefusals) {
         const result = await call(url, a.token, 'ask', ask)
-        assert.equal(result.error, 'validation_failed', label)
+        assert.strictEqual(result.error, 'validation_failed', label)
         assert.ok(
           result.issues?.some((issue) => issue.path === path),
           `${label}: ${JSON.stringify(result.issues)}`,
@@ -360,7 +359,7 @@ describe('session-questions', () => {
         'ask',
         stepped(lot, [{ ...placeStep, assumption: ' ' }]),
       )
-      assert.equal(blank.error, 'validation_failed')
+      assert.strictEqual(blank.error, 'validation_failed')
       assert.ok(blank.issues?.some((issue) => issue.path === '/steps/0/assumption'))
       // Within every field limit, but escaped control characters outgrow the stored envelope.
       const escaped = `A${'\u0001'.repeat(2047)}`
@@ -373,7 +372,7 @@ describe('session-questions', () => {
           [1, 2, 3, 4].map((n) => ({ ...placeStep, id: `s${n}`, assumption: escaped })),
         ),
       )
-      assert.equal(oversized.error, 'validation_failed')
+      assert.strictEqual(oversized.error, 'validation_failed')
       assert.match(oversized.message ?? '', /32768-byte limit/)
       assert.deepEqual(await questionCount(fixture, a.job), { questions: '0', messages: '0' })
     })
@@ -393,10 +392,10 @@ describe('session-questions', () => {
         issueSessionCapability(client, lead.attempt),
       )
       const result = await call(server.url, token, 'ask', stepped(null, [choiceStep, numberStep]))
-      assert.equal(result.error, 'validation_failed')
+      assert.strictEqual(result.error, 'validation_failed')
       assert.match(result.message ?? '', /Step 2 \(left\).*not about one live lot/)
       assert.ok(result.issues?.some((issue) => issue.path === '/steps/1/answer/kind'))
-      assert.equal(
+      assert.strictEqual(
         (await call(server.url, token, 'ask', stepped(null, [choiceStep]))).ok,
         true,
         'a choice about the whole batch is fine',
@@ -432,20 +431,20 @@ describe('session-questions', () => {
           ),
         )
         if (!result.ok) {
-          assert.equal(result.error, 'capacity_reached')
+          assert.strictEqual(result.error, 'capacity_reached')
           break
         }
         accepted += 1
       }
       assert.ok(accepted > 5, `accepted ${accepted}`)
       const read = await fixture.http(`/batches/${capture.batch.id}/processing`)
-      assert.equal(read.status, 200)
+      assert.strictEqual(read.status, 200)
       assert.ok(JSON.stringify(read.value).length < MAX_PROCESSING_SNAPSHOT_BYTES)
       const questions = (read.value as ProcessingSnapshotDto).jobs.flatMap((job) => job.questions)
-      assert.equal(questions.length, accepted + 3)
+      assert.strictEqual(questions.length, accepted + 3)
       for (const question of questions) {
         // One shape or the other, never both.
-        assert.notEqual('spec' in question, 'steps' in question)
+        assert.notStrictEqual('spec' in question, 'steps' in question)
       }
     })
   })
@@ -468,14 +467,17 @@ describe('session-questions', () => {
           relies_on: { fields: ['quantity'], sources: [noteSource] },
         },
       })
-      assert.equal(proposed.ok, true)
+      assert.strictEqual(proposed.ok, true)
       const { path, base, questionId } = await askedQuestion({ fixture, capture, url, a })
       const publishedBefore = await captureChanges(fixture, capture.batch.id)
       const answered = await fixture.http(path, { ...base, steps: fullAnswer })
-      assert.equal(answered.status, 200, JSON.stringify(answered.value))
+      assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
       const receipt = answered.value as { capture_revision: string; answer_id: string }
       // A quantity edit and a note edit: two capture revisions.
-      assert.equal(BigInt(receipt.capture_revision), BigInt(base.expected_capture_revision) + 2n)
+      assert.strictEqual(
+        BigInt(receipt.capture_revision),
+        BigInt(base.expected_capture_revision) + 2n,
+      )
       // Published once, at the final revision, never at the one between the two edits.
       assert.deepEqual(
         (await captureChanges(fixture, capture.batch.id)).slice(publishedBefore.length),
@@ -493,7 +495,7 @@ describe('session-questions', () => {
       const question = (await snapshot(fixture, capture.batch.id)).jobs
         .find((job) => job.id === a.job)!
         .questions.find((item) => item.id === questionId)!
-      assert.equal(question.state, 'answered')
+      assert.strictEqual(question.state, 'answered')
       // The proposal that relied on the lot's quantity is stale.
       const stale = await fixture.db.pool.query<{ reason: string }>(
         'SELECT s.reason FROM processing_proposal_stale s JOIN processing_proposal p ON p.id=s.proposal_id WHERE p.attempt_id=$1',
@@ -506,7 +508,7 @@ describe('session-questions', () => {
       // One inbox item with each step's value, the option's ID and label and the number's basis.
       const read = await call(url, a.token, 'read_inbox', { after_seq: '0' })
       const answers = read.items!.filter((item) => item.kind === 'answer')
-      assert.equal(answers.length, 1)
+      assert.strictEqual(answers.length, 1)
       assert.deepEqual(answers[0].payload, {
         question_id: questionId,
         answer_id: receipt.answer_id,
@@ -534,9 +536,9 @@ describe('session-questions', () => {
         return {
           ...locked,
           applyInOrder: (edits: readonly CaptureEditDto[]) => {
-            assert.equal(edits.length, 2)
+            assert.strictEqual(edits.length, 2)
             const [quantity, note] = edits
-            assert.equal(note.change.kind, 'note')
+            assert.strictEqual(note.change.kind, 'note')
             return locked.applyInOrder([
               quantity,
               { ...note, change: { ...note.change, subject_id: randomUUID() } } as CaptureEditDto,
@@ -544,7 +546,7 @@ describe('session-questions', () => {
           },
         }
       }
-      await assert.rejects(
+      await expect(
         answerQuestion(
           fixture.api.pool,
           fixture.config,
@@ -554,9 +556,14 @@ describe('session-questions', () => {
           randomUUID(),
           { ...base, steps: fullAnswer } satisfies ProcessingAnswerV2Dto,
         ),
-        (error: { code?: string }) => error.code === 'subject_not_found',
+      ).rejects.toSatisfy(
+        (value) =>
+          ((error: { code?: string }) => error.code === 'subject_not_found')(value) === true,
       )
-      assert.equal(await captureRevision(fixture, capture.batch.id), base.expected_capture_revision)
+      assert.strictEqual(
+        await captureRevision(fixture, capture.batch.id),
+        base.expected_capture_revision,
+      )
       assert.deepEqual(await lotQuantity(fixture, capture.batch.id, capture.packetA.id), {
         mode: 'inherit',
       })
@@ -564,7 +571,7 @@ describe('session-questions', () => {
       const question = (await snapshot(fixture, capture.batch.id)).jobs
         .find((job) => job.id === a.job)!
         .questions.find((item) => item.id === questionId)!
-      assert.equal(question.state, 'open')
+      assert.strictEqual(question.state, 'open')
     })
   })
 
@@ -587,7 +594,7 @@ describe('session-questions', () => {
           value: { kind: 'text', text: words },
         })),
       })
-      assert.equal(overNote.status, 422)
+      assert.strictEqual(overNote.status, 422)
       // Three lines fit in 8192 characters; the number step's line in words crosses the limit.
       assert.deepEqual(
         [
@@ -599,7 +606,7 @@ describe('session-questions', () => {
       const stillOpen = (await snapshot(fixture, capture.batch.id)).jobs
         .find((job) => job.id === a.job)!
         .questions.find((item) => item.id === long.questionId)!
-      assert.equal(stillOpen.state, 'open')
+      assert.strictEqual(stillOpen.state, 'open')
       assert.deepEqual(await lotQuantity(fixture, capture.batch.id, capture.packetA.id), {
         mode: 'inherit',
       })
@@ -647,9 +654,9 @@ describe('session-questions', () => {
           value: { kind: 'text', text: texts[index] },
         })),
       })
-      assert.equal(overPayload.status, 422, JSON.stringify(overPayload.value))
-      assert.equal((overPayload.value as { code: string }).code, 'invalid_answer')
-      assert.equal(
+      assert.strictEqual(overPayload.status, 422, JSON.stringify(overPayload.value))
+      assert.strictEqual((overPayload.value as { code: string }).code, 'invalid_answer')
+      assert.strictEqual(
         await captureRevision(fixture, capture.batch.id),
         long.base.expected_capture_revision,
       )
@@ -703,11 +710,14 @@ describe('session-questions', () => {
               value: { kind: 'clarification', text: 'Same.' },
             }
         const result = await fixture.http(path, body)
-        assert.equal(result.status, 422, `${label}: ${JSON.stringify(result.value)}`)
+        assert.strictEqual(result.status, 422, `${label}: ${JSON.stringify(result.value)}`)
         const error = result.value as { code: string; step_id?: string }
         assert.deepEqual([error.code, error.step_id], ['invalid_answer', stepId], label)
       }
-      assert.equal(await captureRevision(fixture, capture.batch.id), base.expected_capture_revision)
+      assert.strictEqual(
+        await captureRevision(fixture, capture.batch.id),
+        base.expected_capture_revision,
+      )
       assert.deepEqual(await answerRows(fixture, a.job), { answers: '0', inbox: '0' })
     })
   })
@@ -723,7 +733,7 @@ describe('session-questions', () => {
           { step_id: 'left', value: { kind: 'text', text: 'Still sealed\r\n  in\u0085the\vreel' } },
         ],
       })
-      assert.equal(answered.status, 200, JSON.stringify(answered.value))
+      assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
       assert.deepEqual(await lotQuantity(fixture, capture.batch.id, capture.packetA.id), {
         mode: 'inherit',
       })
@@ -738,7 +748,7 @@ describe('session-questions', () => {
       assert.deepEqual(answer.payload.steps, [
         { step_id: 'left', value: { kind: 'text', text: 'Still sealed\r\n  in\u0085the\vreel' } },
       ])
-      assert.equal(answer.payload.question_id, questionId)
+      assert.strictEqual(answer.payload.question_id, questionId)
     })
   })
 
@@ -756,16 +766,16 @@ describe('session-questions', () => {
       }
       const key = randomUUID()
       const first = await fixture.http(path, answer, key)
-      assert.equal(first.status, 200, JSON.stringify(first.value))
+      assert.strictEqual(first.status, 200, JSON.stringify(first.value))
       assert.deepEqual(await fixture.http(path, answer, key), first)
       const otherPayloadSameKey = await fixture.http(path, changed, key)
-      assert.equal(otherPayloadSameKey.status, 409)
-      assert.equal((otherPayloadSameKey.value as { code: string }).code, 'payload_conflict')
+      assert.strictEqual(otherPayloadSameKey.status, 409)
+      assert.strictEqual((otherPayloadSameKey.value as { code: string }).code, 'payload_conflict')
       const adopted = await fixture.http(path, answer, randomUUID())
       assert.deepEqual(adopted.value, first.value)
       const conflicting = await fixture.http(path, changed, randomUUID())
-      assert.equal(conflicting.status, 409)
-      assert.equal((conflicting.value as { code: string }).code, 'payload_conflict')
+      assert.strictEqual(conflicting.status, 409)
+      assert.strictEqual((conflicting.value as { code: string }).code, 'payload_conflict')
       assert.deepEqual(await answerRows(fixture, a.job), { answers: '1', inbox: '1' })
     })
   })
@@ -777,7 +787,7 @@ describe('session-questions', () => {
       subject_ids: [capture.packetA.id],
       stages: ['reading'],
     })
-    assert.equal(started.status, 202, JSON.stringify(started.value))
+    assert.strictEqual(started.status, 202, JSON.stringify(started.value))
     const job = (await snapshot(fixture, capture.batch.id)).jobs.find(
       (item) => item.stage === 'reading',
     )!
@@ -816,7 +826,7 @@ describe('session-questions', () => {
         },
       },
     )
-    assert.equal(accepted, 'accepted')
+    assert.strictEqual(accepted, 'accepted')
     return (await snapshot(fixture, capture.batch.id)).jobs.find((item) => item.id === job.id)!
   }
 
@@ -827,7 +837,7 @@ describe('session-questions', () => {
       const job = await runnerQuestion(fixture, capture)
       const question = job.questions[0]
       assert.ok('spec' in question)
-      assert.equal(question.assumption, undefined)
+      assert.strictEqual(question.assumption, undefined)
       const path = `/batches/${capture.batch.id}/questions/${question.id}/answers`
       const base = {
         expected_question_revision: question.revision,
@@ -840,14 +850,14 @@ describe('session-questions', () => {
         schema_version: 'bench-intake-answer/2',
         steps: [{ step_id: 'answer', value: { kind: 'number', value: '20', basis: 'counted' } }],
       })
-      assert.equal(stepped.status, 422, JSON.stringify(stepped.value))
-      assert.equal((stepped.value as { code: string }).code, 'invalid_answer')
+      assert.strictEqual(stepped.status, 422, JSON.stringify(stepped.value))
+      assert.strictEqual((stepped.value as { code: string }).code, 'invalid_answer')
       const single = await fixture.http(path, {
         ...base,
         schema_version: 'bench-intake-answer/1',
         value: { kind: 'quantity', value: '20', basis: 'counted' },
       })
-      assert.equal(single.status, 200, JSON.stringify(single.value))
+      assert.strictEqual(single.status, 200, JSON.stringify(single.value))
     } finally {
       await fixture.dispose()
     }
@@ -863,7 +873,7 @@ describe('session-questions', () => {
         assert.match(tool.description ?? '', /Offer 2–6 options/)
         const properties = (tool.inputSchema as { properties: Record<string, unknown> }).properties
         assert.ok('steps' in properties && 'schema_version' in properties)
-        assert.equal('prompt' in properties, false)
+        assert.strictEqual('prompt' in properties, false)
       } finally {
         await client.close()
       }
@@ -885,7 +895,7 @@ describe('session-questions', () => {
         'ask',
         stepped(capture.packetA.id, [choiceStep, { ...numberStep, assumption: 'About\u0000380' }]),
       )
-      assert.equal(nul.error, 'validation_failed')
+      assert.strictEqual(nul.error, 'validation_failed')
       assert.ok(nul.issues?.some((issue) => issue.path === '/steps/1/assumption'))
       const surrogate = await call(url, a.token, 'ask', {
         ...stepped(capture.packetA.id, [choiceStep]),
@@ -894,7 +904,7 @@ describe('session-questions', () => {
       assert.ok(surrogate.issues?.some((issue) => issue.path === '/reason'))
       // A number about another lot: refused at the subject, naming the number step.
       const elsewhere = await call(url, a.token, 'ask', stepped(randomUUID(), [numberStep]))
-      assert.equal(elsewhere.error, 'validation_failed')
+      assert.strictEqual(elsewhere.error, 'validation_failed')
       assert.match(elsewhere.message ?? '', /Step 1 \(left\) asks for a number/)
       assert.ok(elsewhere.issues?.some((issue) => issue.path === '/subject_id'))
       assert.deepEqual(await questionCount(fixture, a.job), { questions: '0', messages: '0' })
@@ -905,15 +915,15 @@ describe('session-questions', () => {
     await withSessions(async ({ fixture, capture, url, a }) => {
       const one = await askedQuestion({ fixture, capture, url, a }, [placeStep])
       const empty = await fixture.http(one.path, { ...one.base, steps: [] })
-      assert.equal(empty.status, 422, JSON.stringify(empty.value))
-      assert.equal((empty.value as { step_id?: string }).step_id, 'place')
+      assert.strictEqual(empty.status, 422, JSON.stringify(empty.value))
+      assert.strictEqual((empty.value as { step_id?: string }).step_id, 'place')
       const nul = await fixture.http(one.path, {
         ...one.base,
         steps: [{ step_id: 'place', value: { kind: 'choice', other: 'Bin\u000012' } }],
       })
-      assert.equal(nul.status, 422, JSON.stringify(nul.value))
-      assert.equal((nul.value as { step_id?: string }).step_id, 'place')
-      assert.equal(
+      assert.strictEqual(nul.status, 422, JSON.stringify(nul.value))
+      assert.strictEqual((nul.value as { step_id?: string }).step_id, 'place')
+      assert.strictEqual(
         await captureRevision(fixture, capture.batch.id),
         one.base.expected_capture_revision,
       )
@@ -945,11 +955,11 @@ describe('session-questions', () => {
         quantity: { value: '10', status: 'estimated' },
         relies_on: { fields: ['quantity'], sources: [noteSource] },
       })
-      assert.equal(estimate.ok, true, JSON.stringify(estimate))
+      assert.strictEqual(estimate.ok, true, JSON.stringify(estimate))
       const identity = await propose(leadToken, 'Identity from the label.', {
         relies_on: { fields: ['identity'], sources: [noteSource] },
       })
-      assert.equal(identity.ok, true, JSON.stringify(identity))
+      assert.strictEqual(identity.ok, true, JSON.stringify(identity))
 
       const asked = await call(url, leadToken, 'ask', {
         schema_version: 'bench-intake-question/2',
@@ -965,7 +975,7 @@ describe('session-questions', () => {
           },
         ],
       })
-      assert.equal(asked.ok, true, JSON.stringify(asked))
+      assert.strictEqual(asked.ok, true, JSON.stringify(asked))
 
       // The estimate is provisional on the open question; the identity stays current.
       const leadJob = (await snapshot(fixture, capture.batch.id)).jobs.find(
@@ -973,13 +983,13 @@ describe('session-questions', () => {
       )!
       const currentness = (summary: string) =>
         leadJob.proposals.find((proposal) => proposal.value.summary === summary)?.currentness?.state
-      assert.equal(currentness('Estimated 10 parts.'), 'provisional')
-      assert.equal(currentness('Identity from the label.'), 'current')
+      assert.strictEqual(currentness('Estimated 10 parts.'), 'provisional')
+      assert.strictEqual(currentness('Identity from the label.'), 'current')
       // Research is not held by the lead's question.
       const research = await propose(a.token, 'Research goes on.', {
         relies_on: { fields: ['identity'], sources: [noteSource] },
       })
-      assert.equal(research.ok, true, JSON.stringify(research))
+      assert.strictEqual(research.ok, true, JSON.stringify(research))
       // The attention read's number row for this question is checked in attention.integration.test.ts.
     })
   })
@@ -992,18 +1002,18 @@ describe('session-questions', () => {
       const asked = (await snapshot(fixture, capture.batch.id)).jobs
         .find((job) => job.id === a.job)!
         .questions.find((item) => item.id === questionId)!
-      assert.equal(asked.state, 'open')
+      assert.strictEqual(asked.state, 'open')
       const attempt = await fixture.db.pool.query<{ state: string }>(
         'SELECT state FROM processing_attempt WHERE id=$1',
         [a.attempt],
       )
-      assert.equal(attempt.rows[0].state, 'running')
+      assert.strictEqual(attempt.rows[0].state, 'running')
 
       const answered = await fixture.http(path, {
         ...base,
         steps: [{ step_id: 'place', value: { kind: 'choice', option_id: 'drawer_r4' } }],
       })
-      assert.equal(answered.status, 200, JSON.stringify(answered.value))
+      assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
       assert.ok(
         (await notes(fixture, capture.batch.id, capture.packetA.id)).includes(
           'Where does it go? — Drawer R4',
@@ -1025,7 +1035,7 @@ describe('session-questions', () => {
         { expected_revision: revision, change: { kind: 'batch', archived: true } },
         { expected_revision: revision, change: { kind: 'note', subject_id: null, text: 'Late.' } },
       ]
-      await assert.rejects(
+      await expect(
         transaction(fixture.api.pool, async (client) => {
           const locked = await lockCaptureForEdit(
             client,
@@ -1035,9 +1045,13 @@ describe('session-questions', () => {
           )
           return locked.applyInOrder(archiveThenNote)
         }),
-        (error: { code?: string }) => error.code === 'capture_edit_sequence_unsupported',
+      ).rejects.toSatisfy(
+        (value) =>
+          ((error: { code?: string }) => error.code === 'capture_edit_sequence_unsupported')(
+            value,
+          ) === true,
       )
-      assert.equal(await captureRevision(fixture, capture.batch.id), revision)
+      assert.strictEqual(await captureRevision(fixture, capture.batch.id), revision)
     })
   })
 
@@ -1051,7 +1065,7 @@ describe('session-questions', () => {
         ...base,
         steps: [{ step_id: 'place', value: { kind: 'choice', other: words } }],
       })
-      assert.equal(answered.status, 200, JSON.stringify(answered.value))
+      assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
       assert.ok(
         (await notes(fixture, capture.batch.id, capture.packetA.id)).includes(
           `Where does it go? — ${words}`,
@@ -1060,10 +1074,10 @@ describe('session-questions', () => {
       const question = (await snapshot(fixture, capture.batch.id)).jobs
         .find((job) => job.id === a.job)!
         .questions.find((item) => item.id === questionId)!
-      assert.equal(question.state, 'answered')
+      assert.strictEqual(question.state, 'answered')
       const read = await call(url, a.token, 'read_inbox', { after_seq: '0' })
       const answers = read.items!.filter((item) => item.kind === 'answer')
-      assert.equal(answers.length, 1)
+      assert.strictEqual(answers.length, 1)
       assert.deepEqual(answers[0].payload.steps, [
         { step_id: 'place', value: { kind: 'choice', other: words } },
       ])

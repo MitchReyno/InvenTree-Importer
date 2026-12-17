@@ -1,5 +1,4 @@
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -68,7 +67,11 @@ describe('runner-config', () => {
         contextId: CONTEXT,
         credential: 'synthetic-writer',
       })
-      assert.equal(read.profile.designatedOrigin, undefined, 'only the database binds the origin')
+      assert.strictEqual(
+        read.profile.designatedOrigin,
+        undefined,
+        'only the database binds the origin',
+      )
     }
   })
 
@@ -127,10 +130,8 @@ describe('runner-config', () => {
       ],
     ]
     for (const [name, value] of refused) {
-      await assert.rejects(
-        withConfig(value, readRunnerConfig),
+      await expect(withConfig(value, readRunnerConfig), name).rejects.toThrow(
         /apply_runner_profile_refused|unsupported_effects_capability/,
-        name,
       )
     }
   })
@@ -138,14 +139,14 @@ describe('runner-config', () => {
   test('an owned runner holding owned-fake-effects/4 is accepted, with or without owned media', async () => {
     const fourth = { ...OWNED, effectsCapability: 'owned-fake-effects/4' }
     const read = await withConfig(config(fourth), readRunnerConfig)
-    assert.equal(read.profile.effectsCapability, 'owned-fake-effects/4')
+    assert.strictEqual(read.profile.effectsCapability, 'owned-fake-effects/4')
     // `/4` uploads through `/api/attachment/`, so its approved bytes need no owned media endpoint.
     const blobs = await withConfig(
       config(fourth, { mediaBlobRoot: '/private/blobs' }),
       readRunnerConfig,
     )
-    assert.equal(blobs.mediaBlobRoot, '/private/blobs')
-    assert.equal(blobs.profile.attachmentCapability, undefined)
+    assert.strictEqual(blobs.mediaBlobRoot, '/private/blobs')
+    assert.strictEqual(blobs.profile.attachmentCapability, undefined)
   })
 
   test('a designated runner may read approved bytes from a blob root, never an owned media endpoint', async () => {
@@ -153,20 +154,19 @@ describe('runner-config', () => {
       config(DESIGNATED, { mediaBlobRoot: '/private/blobs' }),
       readRunnerConfig,
     )
-    assert.equal(read.mediaBlobRoot, '/private/blobs')
-    assert.equal(read.profile.attachmentCapability, undefined)
-    await assert.rejects(
+    assert.strictEqual(read.mediaBlobRoot, '/private/blobs')
+    assert.strictEqual(read.profile.attachmentCapability, undefined)
+    await expect(
       withConfig(config(OWNED, { mediaBlobRoot: '/private/blobs' }), readRunnerConfig),
-      /media_capability_required/,
-    )
+    ).rejects.toThrow(/media_capability_required/)
   })
 
   test('the ready line names the runner’s profile kind', () => {
-    assert.equal(
+    assert.strictEqual(
       runnerReadyLine({ kind: 'designated-inventree' }),
       'Bench Intake manual runner ready (designated-inventree).',
     )
-    assert.equal(
+    assert.strictEqual(
       runnerReadyLine({ kind: 'owned-disposable' }),
       'Bench Intake manual runner ready (owned-disposable).',
     )

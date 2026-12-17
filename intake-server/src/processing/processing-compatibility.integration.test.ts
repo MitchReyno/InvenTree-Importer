@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import { Pool } from 'pg'
 import { randomUUID } from 'node:crypto'
 import { processingFixture } from '#test/support/processing.ts'
@@ -71,28 +70,26 @@ describe('processing-compatibility', () => {
         await client.query('INSERT INTO outbox(command_id) VALUES($1)', [commandId])
       })
       const read = await fixture.http(`/batches/${capture.batch.id}/processing`)
-      assert.equal(read.status, 200)
-      assert.equal(read.value.jobs[0].state, 'queued')
-      assert.equal(read.value.jobs[0].blocked_code, 'worker_version_conflict')
-      await assert.rejects(
-        () =>
-          claimProcessingCommand(
-            fixture.runner.pool,
-            fixture.config,
-            `processing:${attemptId}`,
-            strictJson(payload.bytes.toString()),
-            'processing/2',
-          ),
-        /worker_version_conflict/,
-      )
+      assert.strictEqual(read.status, 200)
+      assert.strictEqual(read.value.jobs[0].state, 'queued')
+      assert.strictEqual(read.value.jobs[0].blocked_code, 'worker_version_conflict')
+      await expect(() =>
+        claimProcessingCommand(
+          fixture.runner.pool,
+          fixture.config,
+          `processing:${attemptId}`,
+          strictJson(payload.bytes.toString()),
+          'processing/2',
+        ),
+      ).rejects.toThrow(/worker_version_conflict/)
       const replacement = await fixture.http(`/batches/${capture.batch.id}/processing`, {
         schema_version: 'bench-intake-processing/1',
         expected_capture_revision: capture.batch.revision,
         subject_ids: [capture.packetB.id],
         stages: ['reading'],
       })
-      assert.equal(replacement.status, 202)
-      assert.notEqual(replacement.value.attempt_ids[0], attemptId)
+      assert.strictEqual(replacement.status, 202)
+      assert.notStrictEqual(replacement.value.attempt_ids[0], attemptId)
       const fresh = await fixture.db.pool.query(
         'SELECT command_id FROM processing_attempt WHERE id=$1',
         [replacement.value.attempt_ids[0]],
@@ -116,8 +113,8 @@ describe('processing-compatibility', () => {
         manifest_digest: manifest.digest,
       })
       const current = await fixture.http(`/batches/${capture.batch.id}/processing`)
-      assert.equal(current.value.jobs[0].attempt_number, '2')
-      assert.equal(current.value.jobs[0].blocked_code, undefined)
+      assert.strictEqual(current.value.jobs[0].attempt_number, '2')
+      assert.strictEqual(current.value.jobs[0].blocked_code, undefined)
     } finally {
       await fixture.dispose()
     }
@@ -133,7 +130,7 @@ describe('processing-compatibility', () => {
         subject_ids: [capture.packetB.id],
         stages: ['reading'],
       })
-      assert.equal(started.status, 202)
+      assert.strictEqual(started.status, 202)
       const originals = await fixture.db.pool.query(
         'SELECT * FROM processing_attempt WHERE id=$1',
         [started.value.attempt_ids[0]],
@@ -182,25 +179,23 @@ describe('processing-compatibility', () => {
           ],
         )
       })
-      await assert.rejects(
-        () =>
-          claimProcessingCommand(
-            fixture.runner.pool,
-            fixture.config,
-            `processing:${attemptId}`,
-            strictJson(payload.bytes.toString()),
-            'processing/2',
-          ),
-        /media_command_binding_missing/,
-      )
+      await expect(() =>
+        claimProcessingCommand(
+          fixture.runner.pool,
+          fixture.config,
+          `processing:${attemptId}`,
+          strictJson(payload.bytes.toString()),
+          'processing/2',
+        ),
+      ).rejects.toThrow(/media_command_binding_missing/)
       const lane = await fixture.db.pool.query(
         'SELECT attempt_id FROM processing_lane WHERE actor_id=$1',
         [fixture.identity.actor],
       )
       assert.ok(lane.rows.every((row) => row.attempt_id === null))
       const input = await fixture.http(`/batches/${capture.batch.id}/processing`)
-      assert.equal(input.status, 200)
-      assert.equal(input.value.jobs[0].attempt_id, original.id)
+      assert.strictEqual(input.status, 200)
+      assert.strictEqual(input.value.jobs[0].attempt_id, original.id)
     } finally {
       await fixture.dispose()
     }
@@ -217,7 +212,7 @@ describe('processing-compatibility', () => {
         subject_ids: [capture.packetB.id],
         stages: ['reading'],
       })
-      assert.equal(started.status, 202)
+      assert.strictEqual(started.status, 202)
       const retained = await fixture.db.pool.query(
         `SELECT command.workflow_id, command.payload_bytes FROM command
        JOIN processing_attempt attempt ON attempt.command_id = command.id WHERE attempt.id = $1`,
@@ -244,8 +239,8 @@ describe('processing-compatibility', () => {
         'processing/2',
       )
       assert.ok(claimed)
-      assert.equal(claimed.payload.attempt_id, started.value.attempt_ids[0])
-      assert.notEqual(claimed.payload.command_id, forgedId)
+      assert.strictEqual(claimed.payload.attempt_id, started.value.attempt_ids[0])
+      assert.notStrictEqual(claimed.payload.command_id, forgedId)
     } finally {
       await runner.end()
       await fixture.dispose()
