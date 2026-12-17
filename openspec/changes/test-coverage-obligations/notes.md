@@ -504,6 +504,14 @@ None yet.
   - Tried: a stale comparison gap for a proved side, then emptied (refused); a `..` path; a comparison register with an unknown list and a removed flow (reported). Each is a test.
   - Checks on the working tree: `pnpm test:tooling` 57 of 57 files, 0 failed; the two checker test files 119 pass, 0 fail; `pnpm test:obligations` exit 0; `pnpm lint:tooling`, `pnpm lint:unused`, `pnpm lint:markdown` and `pnpm format:check` passed.
 
+- **2026-12-18T01:27+11:00, PR-D review round 3 (GPT-6.2 Sol, `407438310`), the last full round.** The round 2 fixes were confirmed. One finding marked blocking, a leftover of round 2's path finding: a test path through a linked directory still counted, although the journeys' runner skips a linked directory. By this change's bar it is a rare shape, but the fix is one comparison, so it is fixed with a test: a flow test is a regular file reached through real directories. One Low finding, fixed: the comparison ignored unknown lists by matching the message's text, and now the register reader returns its real faults apart from the lists it does not know.
+
+- **2026-12-18T01:31+11:00, impact check and adversarial pass on the round 3 fixes (by the author).**
+  - Readers: `parseRegister` and `readRegister` return a new `faults` list beside `errors`, which is unchanged; its one reader is the comparison in `survey`. `isFile` takes the root and the path, and its one caller is `testProblems`.
+  - Tried: a file under a linked directory (refused, a test); a checkout whose own root is reached through a link, which the comparison allows for by resolving the root too (the test fixtures live under a linked temporary directory on macOS, and pass).
+  - Checks on the working tree: `pnpm test:tooling` 57 of 57 files, 0 failed; the two checker test files 120 pass, 0 fail; `pnpm test:obligations` exit 0; `pnpm lint:tooling`, `pnpm lint:unused` and `pnpm format:check` passed.
+  - The loop is capped at three rounds. Rounds 1 to 3 each found one more case of what the comparison is trusted for or of what counts as a test file, and each rule is now stated once in the code. A narrow confirmation pass on this fix follows; no further full round.
+
 ## Open items
 
 - The drafted core-flow list in the design is for the owner to edit before task 5.

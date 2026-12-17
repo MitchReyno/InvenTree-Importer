@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -194,6 +194,14 @@ test('a flow test is named by a plain path from the root', (t) => {
   assert.deepEqual(found(registered(t, { ...HELD, flows })), [
     `flow-test capture-create-batch: ${around} is not a plain path from the repository's root`,
   ])
+})
+
+test('a file under a linked directory is no flow test', (t) => {
+  const linked = 'e2e/journeys/linked/capture.spec.ts'
+  const directory = registered(t, { ...HELD, flows: [{ ...CREATE, ui: [linked] }, PIPELINE] })
+  write(directory, { 'e2e/elsewhere/capture.spec.ts': '' })
+  symlinkSync(join(directory, 'e2e/elsewhere'), join(directory, 'e2e/journeys/linked'))
+  assert.deepEqual(found(directory), [`flow-test capture-create-batch: ${linked} does not exist`])
 })
 
 test('a flow that comes to cross a process names a functional test, gap or no gap', (t) => {

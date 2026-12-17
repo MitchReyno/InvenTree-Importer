@@ -3,7 +3,7 @@
 // The core flows: each one's tests, its specs, and what a change may not take away. See
 // TESTING.md, "Core flows".
 
-const { existsSync, lstatSync, readdirSync } = require('node:fs')
+const { existsSync, lstatSync, readdirSync, realpathSync } = require('node:fs')
 const { join, posix } = require('node:path')
 
 const { packageOf } = require('./inventory.cjs')
@@ -61,7 +61,7 @@ function testProblems(root, flow) {
       const kind = flowTestKind(path)
       if (posix.normalize(path) !== path || path.startsWith('/')) {
         problems.push(`${path} is not a plain path from the repository's root`)
-      } else if (!isFile(join(root, path))) {
+      } else if (!isFile(root, path)) {
         problems.push(`${path} does not exist`)
       } else if (!PROVES[side].includes(kind)) {
         problems.push(`${path} cannot prove the ${side} side. It takes ${TAKES[side]}`)
@@ -77,8 +77,15 @@ function testProblems(root, flow) {
   return problems
 }
 
-// A link is no test: a runner may skip it, and it can point anywhere.
-const isFile = (path) => existsSync(path) && lstatSync(path).isFile()
+// A link is no test, nor is a file under a linked directory: a runner may skip it.
+function isFile(root, path) {
+  const file = join(root, path)
+  return (
+    existsSync(file) &&
+    lstatSync(file).isFile() &&
+    realpathSync(file) === join(realpathSync(root), path)
+  )
+}
 
 /**
  * The flows that came to cross a process since the comparison with no functional test to show

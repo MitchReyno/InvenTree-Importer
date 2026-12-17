@@ -10,8 +10,6 @@ const { join } = require('node:path')
 
 const REGISTER = 'tooling/test-obligations/register.json'
 
-const UNKNOWN_LIST = 'is not a list the checker knows'
-
 const FLOW_SIDES = ['server', 'ui']
 const RETIRED_SIDES = [...FLOW_SIDES, 'process']
 const FLOW_ID = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
@@ -128,29 +126,35 @@ function parseRegister(text) {
   try {
     parsed = JSON.parse(text)
   } catch (error) {
-    return { ...EMPTY, errors: [`not JSON: ${error.message}`] }
+    return unreadable(`not JSON: ${error.message}`)
   }
   if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-    return { ...EMPTY, errors: ['not an object'] }
+    return unreadable('not an object')
   }
-  const errors = Object.keys(parsed)
+  const unknown = Object.keys(parsed)
     .filter((name) => !Object.hasOwn(LISTS, name))
-    .map((name) => `${name} ${UNKNOWN_LIST}`)
+    .map((name) => `${name} is not a list the checker knows`)
+  const faults = []
   const register = {}
   for (const [name, shape] of Object.entries(LISTS)) {
     const items = Object.hasOwn(parsed, name) ? parsed[name] : []
     const found = listErrors(name, shape, items)
-    errors.push(...found)
+    faults.push(...found)
     // A list with a fault is read as empty, so one bad item cannot hide behind a good one.
     register[name] = found.length === 0 ? items : []
   }
-  return { ...register, errors }
+  // `faults` leaves out the lists this checker does not know: the known ones still read.
+  return { ...register, errors: [...unknown, ...faults], faults }
 }
+
+const unreadable = (fault) => ({ ...EMPTY, errors: [fault], faults: [fault] })
 
 /** The tree's register. A tree without the file has an empty one. */
 function readRegister(root) {
   const path = join(root, REGISTER)
-  return existsSync(path) ? parseRegister(readFileSync(path, 'utf8')) : { ...EMPTY, errors: [] }
+  return existsSync(path)
+    ? parseRegister(readFileSync(path, 'utf8'))
+    : { ...EMPTY, errors: [], faults: [] }
 }
 
-module.exports = { FLOW_SIDES, REGISTER, UNKNOWN_LIST, parseRegister, readRegister }
+module.exports = { FLOW_SIDES, REGISTER, parseRegister, readRegister }

@@ -27,7 +27,7 @@ const { formatGapList, keyOf, parseGapList } = require('./gap-list.cjs')
 const { PACKAGES, isInventoryFile, packageOf } = require('./inventory.cjs')
 const { carriedFiles } = require('./moved.cjs')
 const { KINDS: FILE_KINDS, NOUNS, packageObligations, testName } = require('./obligations.cjs')
-const { REGISTER, UNKNOWN_LIST, parseRegister, readRegister } = require('./register.cjs')
+const { REGISTER, parseRegister, readRegister } = require('./register.cjs')
 const { codeView, writtenLines } = require('./written.cjs')
 
 const ROOT = join(__dirname, '../..')
@@ -160,7 +160,7 @@ function survey({ root = ROOT, comparison: mode = 'merge-base' }) {
     : null
   // A comparison register with a fault is not an empty one: nothing can be held against it.
   // A list this checker does not know says nothing about the comparison's flows.
-  const baseFaults = (baseRegister?.errors ?? []).filter((error) => !error.endsWith(UNKNOWN_LIST))
+  const baseFaults = baseRegister?.faults ?? []
   const isBaseSound = baseRegister !== null && baseFaults.length === 0
   if (baseRegister !== null && !isBaseSound) {
     problems.push({
