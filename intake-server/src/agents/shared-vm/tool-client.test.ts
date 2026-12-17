@@ -1,5 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { assert, expect, test, describe } from 'vitest'
+import { assert } from '@invimport/test-kit/assert'
+import { expect, test, describe } from 'vitest'
 import { once } from 'node:events'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { createServer, type Socket } from 'node:net'

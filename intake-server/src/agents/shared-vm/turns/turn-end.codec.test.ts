@@ -4,7 +4,8 @@ import { useSystemClock } from '#test/support/clocks.ts'
 // what is kept on receipt. The hops' wire behaviour is characterized in shared-vm-turn-end.functional.test.ts.
 // Rows marked `produced` cite the code that sends that error or frame today; `injected` rows are
 // input no current sender produces (a newer or forged peer, or a mutated error).
-import { assert, test, describe } from 'vitest'
+import { assert } from '@invimport/test-kit/assert'
+import { test, describe } from 'vitest'
 import { NativeSessionError } from '#/agents/failures/failure-model.ts'
 import { SessionResumeUnavailable } from '#/agents/session/session-adapters.ts'
 import {

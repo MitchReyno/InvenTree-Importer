@@ -1,6 +1,7 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { receiptAttempts } from '#test/support/stage-sessions.ts'
-import { assert, test, describe } from 'vitest'
+import { assert } from '@invimport/test-kit/assert'
+import { test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import type {
   BriefEntryDto,

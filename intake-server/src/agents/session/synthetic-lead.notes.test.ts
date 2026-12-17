@@ -1,6 +1,7 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 // The synthetic lead's sealed and fallback notes, and which readings they let it cite.
-import { assert, expect, test, describe } from 'vitest'
+import { assert } from '@invimport/test-kit/assert'
+import { expect, test, describe } from 'vitest'
 import { createHash, randomUUID } from 'node:crypto'
 import { sha256Hex } from '@invimport/test-kit'
 import { syntheticLeadTurn } from '#/agents/session/synthetic-lead.ts'

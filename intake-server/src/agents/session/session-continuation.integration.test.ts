@@ -1,5 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { assert, test, describe } from 'vitest'
+import { assert } from '@invimport/test-kit/assert'
+import { test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { READ_LEVEL_HEADER, type SessionContinuationDto } from '@invimport/contracts'
 import { processingFixture } from '#test/support/processing.ts'

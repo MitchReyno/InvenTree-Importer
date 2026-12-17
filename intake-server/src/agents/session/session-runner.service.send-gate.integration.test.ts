@@ -1,5 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { assert, test, type TestContext, describe } from 'vitest'
+import { assert } from '@invimport/test-kit/assert'
+import { test, type TestContext, describe } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
 import { randomUUID } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'

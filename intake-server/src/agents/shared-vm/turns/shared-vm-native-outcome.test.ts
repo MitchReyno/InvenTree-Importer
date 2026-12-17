@@ -1,5 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { assert, expect, test, describe } from 'vitest'
+import { assert } from '@invimport/test-kit/assert'
+import { expect, test, describe } from 'vitest'
 import { nativeTurnOutcome } from './native-outcome.ts'
 import { finalFrame } from './turn-end.ts'
 import { NativeSessionError } from '#/agents/failures/failure-model.ts'

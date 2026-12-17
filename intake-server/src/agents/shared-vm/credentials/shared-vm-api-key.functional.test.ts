@@ -1,6 +1,7 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
-import { assert, expect, describe, test, vi } from 'vitest'
+import { assert } from '@invimport/test-kit/assert'
+import { expect, describe, test, vi } from 'vitest'
 import fs from 'node:fs/promises'
 import { syncBuiltinESMExports } from 'node:module'
 import { once } from 'node:events'

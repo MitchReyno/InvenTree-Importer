@@ -1,4 +1,5 @@
-import { assert, describe, test } from 'vitest'
+import { assert } from '@invimport/test-kit/assert'
+import { describe, test } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'

@@ -1,5 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { assert, test, describe } from 'vitest'
+import { assert } from '@invimport/test-kit/assert'
+import { test, describe } from 'vitest'
 import { sessionsSupported } from '#/agents/session/sessions.service.ts'
 import { mediaProfileId } from '#/processing/model.ts'
 import { isSessionProfile } from '#/processing/sessions/session-policy.ts'

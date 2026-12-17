@@ -1,6 +1,7 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 // The synthetic lead's counts and /6 estimates when the operator edits a reading or note.
-import { assert, expect, test, describe } from 'vitest'
+import { assert } from '@invimport/test-kit/assert'
+import { expect, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { syntheticLeadTurn } from '#/agents/session/synthetic-lead.ts'
 import {

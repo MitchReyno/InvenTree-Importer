@@ -5,7 +5,8 @@ import { useSystemClock } from '#test/support/clocks.ts'
 // and the probe answer. Expected values are written out; none is computed by the code under test.
 // Each fixture row names its source: `produced` cites the code that sends it today, and
 // `injected` marks input no current sender produces (a newer or forged peer, or a mutated error).
-import { assert, expect, test, describe } from 'vitest'
+import { assert } from '@invimport/test-kit/assert'
+import { expect, test, describe } from 'vitest'
 import { once } from 'node:events'
 import { randomUUID } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
