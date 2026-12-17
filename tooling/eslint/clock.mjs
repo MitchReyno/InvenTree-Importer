@@ -458,7 +458,6 @@ export function readRuleFile(root) {
     entryPoints: rule.entryPoints ?? [],
     testEntryPoints: rule.testEntryPoints ?? [],
     realTime: rule.realTime ?? [],
-    legacyTimers: rule.legacyTimers ?? [],
     realTimeTimers: rule.realTimeTimers ?? [],
     socketTimeouts: rule.socketTimeouts ?? [],
   }
@@ -557,11 +556,10 @@ export default function clockConfig(root, { imports, syntax, withoutThem }) {
   blocks.push(testBlock([ALL_TESTS], [inPackage(CLOCK_TEST), timeTests], false))
   blocks.push(testBlock([timeTests], [inPackage(CLOCK_TEST)], true))
   // Direct timer calls are refused by a dedicated rule ID so disables and flat-config blocks never
-  // overlap with BI-055's time-read or install rules.
-  const legacyTimers = rule.legacyTimers.map(inPackage)
+  // overlap with the time-read or install rules.
   blocks.push({
     files: [SOURCES],
-    ignores: [...unchecked, ...legacyTimers],
+    ignores: unchecked,
     plugins: { clock: { rules: { 'no-direct-timers': noDirectTimersRule } } },
     rules: { 'clock/no-direct-timers': 'error' },
   })

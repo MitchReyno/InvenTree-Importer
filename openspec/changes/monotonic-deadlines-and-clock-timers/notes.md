@@ -522,3 +522,24 @@ Codex confirmed the round 3 fix: the fake guest makes its close promise before e
   - **#1002** (Bug, Effort S): a credential command cancelled by shutdown before any guest write answers `timeout`, which reads as an unknown outcome. The order of these checks predates PR-E. `TODO(#1002)` marks the site.
   - **#1003** (Testing, Effort S): two of PR-E's tests would miss the defect they cover. The fractional reap test would pass with a floored deadline, and the exhausted-budget test covers only the status sender, not a late catalogue frame. Neither gap hides a present defect, so under the weak-test rule they do not block.
 - **Task 6.6:** I asked Mitch on 2026-12-17 whether to run the real-VM smoke test through bench-agent-m1-local's turn keeper. There was no answer before merge, so it was not run. The PR body records this.
+
+## PR-G implementation notes
+
+### Departures from the plan
+
+- **The timer audits kept a CI step.** `timer-legacy-shrinks.cjs` also ran the `realTimeTimers` and `socketTimeouts` audits in the lint workflow, which runs on comment-only changes that skip the tooling tests. Its `timerDisableFailures` and `socketTimeoutFailures` moved unchanged into `tooling/clock/timer-audits.cjs`, which the lint workflow now runs with no base commit. The test file is renamed `clock-timer-audits.test.cjs`, and its checked-in-tree test also asserts that `clock-rule.json` has no `legacyTimers` key.
+- **The `legacyTimers` fixture stays in `clock-eslint.test.mjs`.** It now shows that a leftover `legacyTimers` key exempts nothing: every timer line in `agents/legacy-timer.ts` is refused. Putting the old ignore back into a backup copy of `clock.mjs` made the test fail. The file was restored from the backup.
+
+### Task 8.2 whole-tree audit
+
+Searched non-test files under `intake-server/src`, outside `src/time/clock.ts`, for `setTimeout`, `setInterval`, `AbortSignal.timeout`, `timers/promises`, `globalThis.setTimeout` and `globalThis.setInterval`. There were 14 matches:
+
+- **`realTimeTimers`:** the `pg` pool idle timer in `src/db/database.ts` (`setTimeout` on line 155, and a type reference on line 146).
+- **`socketTimeouts` (9 calls):** `keeper-retire.ts` 1, `coordinator.ts` 5, `credential-routes.ts` 2 (and a `typeof` guard on line 43, which is not a call) and `decoder-dispatcher.ts` 1 (`server.setTimeout`).
+- **Not timers:** `provider-status-channel.ts:295` is a comment that names `AbortSignal.timeout`, and `raw-output.ts:3` imports `setImmediate` from `node:timers/promises`, which is not a deadline timer.
+
+`node tooling/clock/timer-audits.cjs` and the checked-in-tree test agree.
+
+### Task 8.3 open items
+
+Each open item about merged behaviour has an open known issue: #993, #996, #998, #999, #1000, #1001, #1002 and #1003. #481 was closed by PR-E.

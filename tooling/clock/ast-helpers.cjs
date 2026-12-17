@@ -2,7 +2,7 @@
 
 // Shared ESTree/TSESTree receiver-classification helpers used by both the ESLint rule
 // (`tooling/eslint/clock.mjs`) and the standalone timer/socket audit
-// (`tooling/clock/timer-legacy-shrinks.cjs`). Both resolve identifier bindings through the
+// (`tooling/clock/timer-audits.cjs`). Both resolve identifier bindings through the
 // parser's own `scopeManager` references so module bindings, named function expressions, and
 // default parameter initializers are classified identically.
 

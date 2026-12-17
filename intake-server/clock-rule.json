@@ -55,7 +55,6 @@
       "reason": "the slicer yields after 1 ms of real work"
     }
   ],
-  "legacyTimers": [],
   "realTimeTimers": [
     {
       "file": "src/db/database.ts",

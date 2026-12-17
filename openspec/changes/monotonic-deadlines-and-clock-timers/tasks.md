@@ -257,11 +257,11 @@ Every implementation bundle requires exact-head independent review, selected gre
 
 - Risks and decisions: Convert any straggler file added or moved while earlier bundles were in flight. Do not mark BI-062 Done here — Done is recorded in PR-Z after PR-G merges.
 
-- [ ] 8.1 Confirm `legacyTimers` is empty (convert any straggler under the conversion steps), remove `legacyTimers` handling, `tooling/clock/timer-legacy-shrinks.cjs` and its lint-workflow step, and update `tooling/tests/clock-eslint.test.mjs` and `tooling/tests/clock-timer-legacy.test.cjs` so the `realTimeTimers` disable-comment and `socketTimeouts` count checks remain self-contained and enforced without `timer-legacy-shrinks.cjs`.
+- [x] 8.1 Confirm `legacyTimers` is empty (convert any straggler under the conversion steps), remove `legacyTimers` handling, `tooling/clock/timer-legacy-shrinks.cjs` and its lint-workflow step, and update `tooling/tests/clock-eslint.test.mjs` and `tooling/tests/clock-timer-legacy.test.cjs` so the `realTimeTimers` disable-comment and `socketTimeouts` count checks remain self-contained and enforced without `timer-legacy-shrinks.cjs`.
 
-- [ ] 8.2 Run a whole-tree search of non-test `intake-server/src` for `setTimeout`, `setInterval`, `AbortSignal.timeout`, `timers/promises`, and `globalThis.setTimeout`/`setInterval` (confirming only `src/time/clock.ts`, `setImmediate`, and documented `realTimeTimers` / socket `.setTimeout` exceptions match) and record the command and output in the PR body.
+- [x] 8.2 Run a whole-tree search of non-test `intake-server/src` for `setTimeout`, `setInterval`, `AbortSignal.timeout`, `timers/promises`, and `globalThis.setTimeout`/`setInterval` (confirming only `src/time/clock.ts`, `setImmediate`, and documented `realTimeTimers` / socket `.setTimeout` exceptions match) and record the command and output in the PR body.
 
-- [ ] 8.3 Update `intake-server/CODE_GUIDELINES.md` and `intake-server/TESTING.md` to drop legacy-timer wording, and verify every open item in `notes.md` about merged behaviour has a known issue.
+- [x] 8.3 Update `intake-server/CODE_GUIDELINES.md` and `intake-server/TESTING.md` to drop legacy-timer wording, and verify every open item in `notes.md` about merged behaviour has a known issue.
 
 ## 9. Sync specs, mark BI-062 Done and archive
 

@@ -1,12 +1,11 @@
 'use strict'
 
-// `node tooling/clock/timer-legacy-shrinks.cjs <base-sha>`: the list of files that still schedule
-// timers directly (`legacyTimers` in intake-server/clock-rule.json) may only shrink against the
-// pull request's base. Also holds the timer list's other checks, which the tooling test runs on
-// the tree: stale entries, counted `clock/no-direct-timers` disables (`realTimeTimers`), and the
-// audited member `.setTimeout()` inventory (`socketTimeouts`). See intake-server/CODE_GUIDELINES.md.
+// `node tooling/clock/timer-audits.cjs`: the checks on intake-server/clock-rule.json's timer
+// exceptions that lint cannot make. Every `clock/no-direct-timers` disable is a counted
+// `realTimeTimers` entry with a reason, and every member `.setTimeout()` call is counted under
+// `socketTimeouts`. CI runs it on every change, comment-only ones included. See
+// intake-server/CODE_GUIDELINES.md.
 
-const { spawnSync } = require('node:child_process')
 const fs = require('node:fs')
 const path = require('node:path')
 const { parser: tsParser } = require('typescript-eslint')
@@ -23,88 +22,6 @@ const SOURCE = 'intake-server/src'
 const CLOCK_MODULE = `${SOURCE}/time/clock.ts`
 const TIMER_RULE = 'clock/no-direct-timers'
 
-/**
- * Every listed path the base does not allow. `baseLegacyTimers` is null when the base has no
- * `legacyTimers` key; then a path must already be a file at the base commit. A path git reports as
- * renamed from a listed file takes that file's place, once.
- */
-function compare({ baseLegacyTimers, headLegacyTimers, renamedFrom, existsAtBase }) {
-  const failures = []
-  if (baseLegacyTimers === null) {
-    for (const file of headLegacyTimers) {
-      if (!existsAtBase(file)) failures.push(`legacyTimers ${file}: not a file at the base commit`)
-    }
-    return failures
-  }
-  const allowed = new Set(baseLegacyTimers)
-  const used = new Set()
-  for (const file of headLegacyTimers) {
-    if (allowed.has(file)) continue
-    const was = renamedFrom.get(file)
-    if (
-      was !== undefined &&
-      allowed.has(was) &&
-      !used.has(was) &&
-      !headLegacyTimers.includes(was)
-    ) {
-      used.add(was)
-      continue
-    }
-    failures.push(`legacyTimers ${file}: not listed at the base commit`)
-  }
-  return failures
-}
-
-function git(cwd, args) {
-  return spawnSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
-}
-
-function requireCommit(cwd, base) {
-  if (!/^[0-9a-f]{7,64}$/i.test(base ?? '')) throw new Error(`not a commit SHA: ${base}`)
-  if (git(cwd, ['cat-file', '-e', `${base}^{commit}`]).status === 0) return
-  const fetched = git(cwd, ['fetch', '--quiet', '--no-tags', '--depth=1', 'origin', base])
-  if (fetched.status !== 0) throw new Error(`cannot fetch ${base}: ${fetched.stderr.trim()}`)
-  if (git(cwd, ['cat-file', '-e', `${base}^{commit}`]).status !== 0)
-    throw new Error(`cannot read ${base}`)
-}
-
-/** The base's `legacyTimers` list, or null when that commit has no rule file or no `legacyTimers` key. */
-function baseLegacyTimers(cwd, base) {
-  if (git(cwd, ['cat-file', '-e', `${base}:${RULE_FILE}`]).status !== 0) return null
-  const shown = git(cwd, ['show', `${base}:${RULE_FILE}`])
-  if (shown.status !== 0)
-    throw new Error(`cannot read ${RULE_FILE} at ${base}: ${shown.stderr.trim()}`)
-  const parsed = JSON.parse(shown.stdout)
-  return Array.isArray(parsed.legacyTimers) ? parsed.legacyTimers : null
-}
-
-/**
- * New path to old path, both relative to the package, for files git reports as renamed between the
- * base and the working tree. Git sees only files it tracks, so a moved file must be staged.
- */
-function renames(cwd, base) {
-  const diff = git(cwd, [
-    'diff',
-    '--name-status',
-    '-M',
-    '--diff-filter=R',
-    '-z',
-    base,
-    '--',
-    SOURCE,
-  ])
-  if (diff.status !== 0) throw new Error(`cannot diff against ${base}: ${diff.stderr.trim()}`)
-  const fields = diff.stdout.split('\0')
-  const found = new Map()
-  for (let index = 0; index + 2 < fields.length; index += 3) {
-    found.set(
-      path.posix.relative(PACKAGE, fields[index + 2]),
-      path.posix.relative(PACKAGE, fields[index + 1]),
-    )
-  }
-  return found
-}
-
 function sourceFiles(root, dir = SOURCE) {
   const full = path.join(root, dir)
   if (!fs.existsSync(full)) return []
@@ -115,26 +32,6 @@ function sourceFiles(root, dir = SOURCE) {
     else if (entry.name.endsWith('.ts') && !entry.name.endsWith('.test.ts')) found.push(file)
   }
   return found
-}
-
-/**
- * Every listed file that should leave `legacyTimers`: one that does not exist, or one
- * `clock/no-direct-timers` no longer reports. `lint` takes repository paths and returns each
- * path's report count.
- */
-async function staleFailures(root, legacyTimers, lint) {
-  const failures = []
-  const present = []
-  for (const file of legacyTimers) {
-    if (fs.existsSync(path.join(root, PACKAGE, file))) present.push(file)
-    else failures.push(`legacyTimers ${file}: no such file`)
-  }
-  const counts = await lint(present.map((file) => `${PACKAGE}/${file}`))
-  for (const file of present) {
-    if ((counts.get(`${PACKAGE}/${file}`) ?? 0) === 0)
-      failures.push(`legacyTimers ${file}: schedules no timer directly; remove it from the list`)
-  }
-  return failures
 }
 
 function parseForAudit(file, text) {
@@ -275,41 +172,26 @@ function socketTimeoutFailures(root, socketTimeouts) {
   return failures
 }
 
-function main(argv, cwd = process.cwd()) {
-  const base = argv[0]
-  requireCommit(cwd, base)
+function main(cwd = process.cwd()) {
   const rule = JSON.parse(fs.readFileSync(path.join(cwd, RULE_FILE), 'utf8'))
   const failures = [
-    ...compare({
-      baseLegacyTimers: baseLegacyTimers(cwd, base),
-      headLegacyTimers: rule.legacyTimers ?? [],
-      renamedFrom: renames(cwd, base),
-      existsAtBase: (file) =>
-        git(cwd, ['cat-file', '-e', `${base}:${PACKAGE}/${file}`]).status === 0,
-    }),
     ...timerDisableFailures(cwd, rule.realTimeTimers ?? []),
     ...socketTimeoutFailures(cwd, rule.socketTimeouts ?? []),
   ]
   failures.forEach((failure) => console.log(failure))
   console.log(
     failures.length === 0
-      ? 'The direct timer list and audits are clean.'
-      : `${failures.length} direct timer check failure(s)`,
+      ? 'The timer audits are clean.'
+      : `${failures.length} timer audit failure(s)`,
   )
   return failures.length === 0 ? 0 : 1
 }
 
-module.exports = {
-  compare,
-  main,
-  socketTimeoutFailures,
-  staleFailures,
-  timerDisableFailures,
-}
+module.exports = { main, socketTimeoutFailures, timerDisableFailures }
 
 if (require.main === module) {
   try {
-    process.exitCode = main(process.argv.slice(2))
+    process.exitCode = main()
   } catch (error) {
     console.error(error.message)
     process.exitCode = 1
