@@ -1,4 +1,5 @@
-import { assert, expect, test, describe, vi } from 'vitest'
+import { assert } from '@invimport/test-kit/assert'
+import { expect, test, describe, vi } from 'vitest'
 import { ShutdownStarted, startupOwner } from '#test/support/startup-owner.ts'
 
 describe('startup-owner', () => {

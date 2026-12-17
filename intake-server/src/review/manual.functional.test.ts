@@ -1,5 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { assert, expect, test, describe } from 'vitest'
+import { assert } from '@invimport/test-kit/assert'
+import { expect, test, describe } from 'vitest'
 import type { ErrorRecord } from '#/events/error-record.ts'
 import { captureLogs } from '#test/support/logs.ts'
 import { randomUUID } from 'node:crypto'

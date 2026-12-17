@@ -1,4 +1,5 @@
-import { assert, describe, test } from 'vitest'
+import { assert } from '@invimport/test-kit/assert'
+import { describe, test } from 'vitest'
 import { fileURLToPath } from 'node:url'
 import ownership from '../../../tooling/data-layer/ownership.cjs'
 

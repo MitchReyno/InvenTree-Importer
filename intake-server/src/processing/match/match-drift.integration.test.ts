@@ -1,5 +1,6 @@
 import { failOnWarnings } from '#test/support/logs.ts'
-import { assert, describe, test } from 'vitest'
+import { assert } from '@invimport/test-kit/assert'
+import { describe, test } from 'vitest'
 import type { Pool, PoolClient } from 'pg'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { appendEvent } from '#/db/authority.ts'

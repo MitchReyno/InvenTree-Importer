@@ -1,4 +1,5 @@
-import { assert, describe, test } from 'vitest'
+import { assert } from '@invimport/test-kit/assert'
+import { describe, test } from 'vitest'
 import { once } from 'node:events'
 import type { FastifyBaseLogger, FastifyRequest } from 'fastify'
 import type { Logger } from 'pino'

@@ -1,5 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { assert, expect, afterAll, beforeAll, test, describe } from 'vitest'
+import { assert } from '@invimport/test-kit/assert'
+import { expect, afterAll, beforeAll, test, describe } from 'vitest'
 import { createHash, randomUUID } from 'node:crypto'
 import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
 import { inventoryFake } from '#test/fixtures/inventory-fake.ts'

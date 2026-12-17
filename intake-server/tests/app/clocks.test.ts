@@ -1,5 +1,6 @@
 import { cleanupScope, testCleanup, type TestHooks } from '@invimport/test-kit'
-import { assert, expect, beforeAll, describe, it, vi } from 'vitest'
+import { assert } from '@invimport/test-kit/assert'
+import { expect, beforeAll, describe, it, vi } from 'vitest'
 
 import {
   MANUAL_WALL_START,

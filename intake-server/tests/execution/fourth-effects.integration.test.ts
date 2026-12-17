@@ -1,6 +1,7 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { randomUUID } from 'node:crypto'
-import { assert, expect, test, describe } from 'vitest'
+import { assert } from '@invimport/test-kit/assert'
+import { expect, test, describe } from 'vitest'
 import { partTransferKey, type PartTransfer } from '#/execution/attachments/part-attachment-plan.ts'
 import { linkEffectKey, stockAttachmentKey } from '#/execution/effects/fourth-effects-scope.ts'
 import type { SupportedState } from '#/execution/effects/effects-state.service.ts'

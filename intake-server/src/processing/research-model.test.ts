@@ -1,5 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { assert, test, describe } from 'vitest'
+import { assert } from '@invimport/test-kit/assert'
+import { test, describe } from 'vitest'
 import { validate } from '@invimport/contracts'
 import { mediaInputManifest, researchInputManifest, sealed } from '#/processing/model.ts'
 import { processingInputIsCurrent } from '#/processing/authority.service.ts'

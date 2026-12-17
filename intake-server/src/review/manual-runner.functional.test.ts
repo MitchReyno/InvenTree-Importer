@@ -1,5 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { assert, expect, afterAll, beforeAll, test, describe } from 'vitest'
+import { assert } from '@invimport/test-kit/assert'
+import { expect, afterAll, beforeAll, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { DBOSClient } from '@dbos-inc/dbos-sdk'
 import { fork } from 'node:child_process'

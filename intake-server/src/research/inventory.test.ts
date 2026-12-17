@@ -1,4 +1,5 @@
-import { assert, test, describe } from 'vitest'
+import { assert } from '@invimport/test-kit/assert'
+import { test, describe } from 'vitest'
 import { researchInventoryReadAdapter } from '#/research/inventory.ts'
 import type { ReadOperation } from '#/inventory/transport.ts'
 

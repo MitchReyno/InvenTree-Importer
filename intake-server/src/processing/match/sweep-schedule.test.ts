@@ -1,4 +1,5 @@
-import { assert, describe, test } from 'vitest'
+import { assert } from '@invimport/test-kit/assert'
+import { describe, test } from 'vitest'
 import { deferred, runs } from '@invimport/test-kit'
 import { captureLogs } from '#test/support/logs.ts'
 import type { TestHooks } from '@invimport/test-kit'

@@ -1,5 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { assert, expect, test, describe } from 'vitest'
+import { assert } from '@invimport/test-kit/assert'
+import { expect, test, describe } from 'vitest'
 import { controlledResearchSession } from '#/research/child-transport.ts'
 import { restrictedResearchRunner } from '#/research/adapter.ts'
 import type { ProcessingEnvelopeDto } from '@invimport/contracts'

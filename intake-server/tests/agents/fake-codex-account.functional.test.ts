@@ -1,6 +1,7 @@
 // The fake CLI's ChatGPT sign-in, which the VM smoke's Codex turn relies on: signed in only when
 // `CODEX_HOME/auth.json` holds ChatGPT tokens, as the real CLI requires.
-import { assert, test, describe } from 'vitest'
+import { assert } from '@invimport/test-kit/assert'
+import { test, describe } from 'vitest'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'

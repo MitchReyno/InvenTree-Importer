@@ -1,4 +1,5 @@
-import { assert, expect, test, describe } from 'vitest'
+import { assert } from '@invimport/test-kit/assert'
+import { expect, test, describe } from 'vitest'
 import type { Pool } from 'pg'
 import { grantProcessing } from '#/processing/grants.ts'
 

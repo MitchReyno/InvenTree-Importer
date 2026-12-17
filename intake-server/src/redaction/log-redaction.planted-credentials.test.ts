@@ -1,5 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { assert, test, describe } from 'vitest'
+import { assert } from '@invimport/test-kit/assert'
+import { test, describe } from 'vitest'
 import { IntakeError } from '#/errors/intake-error.ts'
 import { log, withLogContext, type LogRecord } from '#/events/log.ts'
 import { startLogCapture } from '#test/support/logs.ts'
