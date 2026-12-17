@@ -176777,6 +176777,9 @@
               }
             ]
           },
+          "read_underway": {
+            "type": "boolean"
+          },
           "authentication": {
             "anyOf": [
               {
@@ -177013,6 +177016,9 @@
                   }
                 ]
               },
+              "read_underway": {
+                "type": "boolean"
+              },
               "authentication": {
                 "anyOf": [
                   {
@@ -177240,6 +177246,9 @@
                     "type": "string"
                   }
                 ]
+              },
+              "read_underway": {
+                "type": "boolean"
               },
               "authentication": {
                 "anyOf": [

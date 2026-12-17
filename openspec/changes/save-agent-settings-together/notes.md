@@ -2941,8 +2941,140 @@ PR-D2b2 is marked ready on the commit after f681d1cd1, which changes only this n
 
 The file passes at the deep profile (8 tests) and at the ci profile. Lesson recorded for the remaining PRs of this change: run the changed sequence tests at `TEST_PROFILE=deep` before marking ready.
 
+## 2026-12-18 — PR-D2b5 (task 19): Read the model list again, and the pass before review 1
+
+**19.1, what Try again calls.** `catalog.refresh(provider)` in `useModelCatalog`: `POST /api/v1/agents/models/refresh` with the provider, then the catalogue query is invalidated. The server (`refreshModelCatalog` in `model-catalog/api.service.ts`) takes that request at any time, with or without a failed read, and reads the list for the saved sign-in method unless the request names one. A read in progress is the catalogue's own `reading` state, which the one shared query gives the card and every open list. So no server change was needed.
+
+**What was built.** One rule, `listRead` in `agents/model-catalog.ts`, read by the card's list help and by an open list: Try again after a failed read or over a built-in list no read has replaced, otherwise Read again; Reading… with nothing to press while the server reads or this browser's own request is out. `useModelCatalog` keeps that request per provider (`asked`, with a ref so a second press in the same turn sends nothing) and says when a first read has run 10 s, when the help offers to start it over. None of this is stored: it lasts as long as the page.
+
+**Scope.** The action in the card's list help, on the built-in list's note and as a footer in a current list; its name, its busy state, and that it changes no choice and no draft. **Non-goals:** the server's reads, the words of a list waiting for an unsaved sign-in method (#1013), the Processing page's use of the catalogue. **Bar for a blocking finding:** a defect an operator reaches on Settings › Agents in normal use. Weak-test, speed and wording findings do not block.
+
+**Departures from board S9.**
+
+- The help's failure text is plain, not part bold: `HelpButton`'s explanation is also the button's tooltip, which is a string.
+- In an open list Try again stays a row of its own under the note, as it was, not a link inside the note.
+- The footer shows only while nothing is searched, so a search lists only what it matches and "No models match" still shows.
+- While a read runs the card's button stays focusable (`aria-disabled`), as Check again does, so the open help keeps keyboard focus.
+- "Taking longer than usual" follows the catalogue's settling clock, which covers both providers.
+
+**Found on the way, fixed here.** #975 gave the provider card `overflow: hidden`, to clip the darker header strip to the card's corners. That also clipped the open model list to the card, so most of the list could not be seen. The card no longer clips, and the strip rounds its own top corners. A test holds it.
+
+**The pass before review 1.** I did not write the tests before the code for this task, so each rule was proved by a mutant instead; all twelve were caught and the files restored from copies: the second-press guard removed; `asked` ignored by the action; the list's Reading… row left pressable; the card's button not busy; the footer shown during a search; the card clipping again; the amber tone dropped; a reread treated as overdue; Try again never named; `asked` never cleared; no Try again on the built-in note; a setup token's list treated as failed. Also tried by reading the code: a refused request (the action frees and the list is read anyway); a save that cancels the catalogue read while a request is out (the request's own read still settles, so `asked` clears); a provider that is off (its list can still be read); the keyboard (Enter on the list's action keeps the list open).
+
+**Readers of what changed.** `catalogLine` is read only by the card's help, whose tests moved with its words. `ProviderCatalogView` gained three fields, set in the two places that build one. The picker's `onRetry` became `onReadAgain` in its four callers; `SaveBar`'s own `onRetry` is another thing and is unchanged. `HelpButton` gained an optional `tone`; its other callers pass none. The Settings fixture page stamps a landed list with its read time, as the server does.
+
+**Checks.** Typecheck, `lint:frontend`, `lint:unused`, `lint:tests`, `lint:readability`, `format:check`, build and `test:obligations` (the gap entry for `model-catalog.ts` is gone: it has a unit test now) pass. The whole frontend suite at the ci profile: 3,347 passed and 6 failed in two files under a machine load of 12 (`AgentsStepInstructions.test.tsx`, `Settings.test.tsx`), which then passed alone, 42 tests. Looked at in a headless browser on the fixture page in each state. This change touches no seeded sequence test.
+
+## 2026-12-18 — PR-D2b5: review round 1 (GPT-6.2 Sol, 85ea28c4e) and the pass before round 2
+
+Two blocking findings and three that do not block.
+
+1. **Blocking, fixed. Enter pressed twice could change the drafted model.** Choosing Read again from the keyboard rebuilt the options, the picker lost its place and put it on the first option, and a second Enter picked that. The older-models toggle had the same fault before this PR. **Shared rule:** an option that acts inside the menu keeps its identity across the rebuild it causes. Read again and the toggle now hold only what names them and say what they do when drawn (`MenuLive`), and `modelMenu` gives one object per distinct option, so a model row keeps the place too when a list lands. Tests press Enter twice on each.
+2. **Blocking, fixed. A list from an earlier sign-in offered a read while its own ran.** The server answers `stale_sign_in` through the reread, so the state could not say a read ran. The answer now carries `reading` (contract, `providerCatalog` in `model-catalog/api.service.ts`), read by the one rule. A reread that failed over such a list reads Try again. This is the server change task 19.1 allowed for (task 19.5). No stored field: it is derived from the row's `refresh_requested_at` and `reading_since` at each answer.
+3. Not blocking, fixed. A first read started over was offered again at once, and the shared settling clock could call a new read overdue. Each provider now has its own clock, from when its read was first seen running or last asked for.
+4. Not blocking, recorded as #1015 (Low): a refused request to start the read is not said. The catch predates this PR.
+5. Not blocking, fixed: task 19.2 now says the tests were written with the code and proved by mutants.
+
+**Pass before round 2.**
+
+- Readers of the new contract field: the server's one builder; the frontend's `providerView`, the test helper `providerCatalog` (derives `reading` from the state unless given, citing the server), the settings fixture (now keeps `stale_sign_in` through a plain refresh, as the server does, and its `stale` state has its read asked for), `markedStale` after a save. Search `builtin: (true|false)` and `cli_version` found every literal answer; the typecheck finds any other.
+- Siblings: the other in-menu action, the older-models toggle, follows the same identity rule and has its own test. `catalogBusy` already treats `stale_sign_in` as settling and is unchanged.
+- State: `askedAt` is page state, set in `refresh`; `readingSince` lives with the catalogue read and is cleared when a provider's answer stops saying `reading`.
+- Mutants, each caught and restored from copies: options not kept as one object; the rule reading the state in place of `reading`; `askedAt` never set; a failed reread not tried again; the per-provider clock replaced by the shared one; the mark after a save without `reading` (this one survived at first, and a test was added).
+- Server files run: `vm-catalog.integration.test.ts` (14) and `model-catalog.functional.test.ts` (34) pass on the test database; one equality in the second needed the new field.
+
+## 2026-12-18 — PR-D2b5: review round 2 (GPT-6.2 Sol, 8c81ba414) and the pass before round 3
+
+Two blocking findings and three that do not block.
+
+1. **Blocking, fixed. The same class as round 1's first finding.** Enter on Try again over a built-in list starts a first read, whose group shows no list and, until now, no action; the picker's place fell to Default and a second Enter cleared the step's model. A search over a failed list did the same (that case predates this PR). Round 1 kept the row's identity; it did not keep the row. **Design change, since the class came twice:** a read row that was acted on stays in the open menu, whatever the list does next, until the menu closes (`readKept` in `ModelPicker`, passed to `modelMenu`). The rule is now written at the option type: a row that acts in the menu stays in it, as the same object, while the menu is open. Tests deliver the server's answer between the two presses, for the built-in list and for a search.
+2. **Blocking, fixed. A tab left open across the deploy refused the catalogue.** Its schemas refuse unknown fields. The field is renamed `read_underway` (unique among the reads `forReadLevel` filters), added at read level 3 (`READ_LEVEL`, `FIELD_LEVEL`), optional in the contract, and the catalogue route answers through `forReadLevel`. The page reads an answer without it by its state, so a rollback also works. The route test reads at level 2 and at the current level.
+3. Not blocking, fixed. A start-over the server refused re-armed the 10 s; the clock now starts over only once the request is taken. Left as it is: leaving the page and coming back forgets when this browser last asked, so the first read may be offered again a little early. Starting it over is harmless.
+4. Not blocking, fixed. The map of kept options starts over at 500 entries.
+5. Not blocking, fixed. The test helper's built-in list with a failure now carries the attempt's time, as the server only answers a failure with one.
+
+**Pass before round 3.**
+
+- Readers of the renamed field and the new level: `providerCatalog` (server), `forReadLevel` and its four route users (the name `read_underway` appears in no other response; searched the contracts), `readUnderway` in the frontend with its two users, the test helper, the fixture, `markedStale`. The clients send `READ_LEVEL` from one place (`client-policy.ts`); the tests that pin the header read the constant.
+- Siblings: the older-models toggle cannot leave the list by its own action, so it needs no keeping. A model row can still lose the place when a list lands under it; that is react-select's own behaviour for any picker and no action of this menu causes it.
+- State: `readKept` is set in `pick` and cleared in `onMenuClose`; a test holds that it does not outlive the menu.
+- Mutants, each caught and restored from copies: the row not kept in a first read; not kept in a search; not cleared on close; an answer without the field read as not reading; the clock re-armed before the request is taken; the field ignored.
+- Server files run on the test database: `vm-catalog.integration` (14), `model-catalog.functional` (34), `header-match-work.integration` (5), `session-continuation.integration` (16).
+
+## 2026-12-18 — PR-D2b5: review round 3 (GPT-6.2 Sol, 9eab3159c) and the pass before round 4
+
+One blocking finding and two that do not block, all three of the class rounds 1 and 2 found: an action's row in the menu losing its place or outliving its menu. The read-level work passed the reviewer's probes at levels 0, 2, 3 and 4.
+
+1. **Blocking.** Picking a model closed the menu without clearing the kept read row, so the next search showed a stray Read again ahead of the typed-ID rows.
+2. Not blocking. A list landing with a different count of older models replaced the toggle's object (its count was part of it), and the place fell to Default.
+3. Not blocking. The option map starting over at 500 could replace a focused row's object.
+
+**The loop was not converging on this class, so the mechanism was replaced, not patched a third time.** The shared rule: a row that acts in the menu stays in it, as the same object, while the menu is open. What now holds it:
+
+- Each action row is one fixed object per provider (`ACTIONS` in `model-options.ts`). Nothing about a row that can change is part of it: the toggle's count is worked out when it is drawn. The map of kept options is gone, so there is nothing to evict and nothing that grows; model rows are plain objects again, as before this PR.
+- Both actions, once used, stay listed (`acted` in `ModelPicker`): the read row through a first read and a search, the toggle through a list with no older models.
+- One clearing rule in one place: `acted` starts over whenever the search is set. The shared picker clears the search on every close (a pick, Escape, a blur), so every close path is covered by the path typing already uses, and there is no separate close handler to miss. A new search by the operator also starts over; that is their own change to the list, not the action's.
+
+**Pass before round 4.**
+
+- Readers: `modelMenu` has one caller (`ModelPicker`); `MenuLive` gained `query` for the toggle's count, read by `modelOptionText` (label, accessible name) through `ModelOptionLabel`. `SearchablePicker` is unchanged in this commit.
+- Siblings: the two action kinds are the only options `keepsMenuOpen` names; both follow the rule through the same `acted` record and `keep`.
+- Set and cleared: `acted` is set in `pick` for either action and cleared in the picker's `onInputChange`. Tried each close path: a model picked, Escape, and a retyped search.
+- Mutants, each caught and restored from copies: not cleared when the search is set; the toggle not kept (two forms); action rows built fresh instead of fixed; the read row not kept; not kept in a search; not kept in a first read.
+- Accepted, not fixed: after a rollback, an older server's answer for a list from an earlier sign-in does not say whether its reread runs, so the action is offered as it was before this PR. A second request is harmless.
+
+## 2026-12-18 — PR-D2b5: review round 4 (GPT-6.2 Sol, 8401005f4) and the pass before round 5
+
+One blocking finding and three that do not block.
+
+1. **Blocking, fixed. The class again, with the lifetime reversed.** With the toggle a fixed object for the whole page, typing a search after opening the older group left the picker's place on the toggle where a match was still listed, and Enter folded the group instead of picking the first match. The rule gains its other half: the row is the same object **for as long as the search stands**, and a new object once the operator sets the search. `menuRows()` makes a picker's action rows and its acted-on record together, `ModelPicker` holds them in one state, and the one place that sets the search replaces both. Two pickers no longer share objects.
+2. Not blocking, fixed. A list read sent before the request to read was taken could answer after it and say nothing was being read. After the request is taken, the read in flight is dropped and the list is read again.
+3. Not blocking, fixed. A kept toggle with no older models left offered "Older models (0)". It now reads "No older models" and does nothing while folded.
+4. Not blocking, fixed. The test helper answers `failed` with a failure and its attempt's time, as the server does (`catalogState`).
+
+**Pass before round 5.**
+
+- Readers: `menuRows` and `olderCount` are used by `ModelPicker` only; `stateNotes` takes the read row from its group. `modelMenu` still has one caller.
+- Set and cleared: the rows are made on mount and replaced in the picker's `onInputChange`, which `SearchablePicker` calls on each key, on a pick that closes, on Escape and on blur. An in-menu action does not set the search (`set-value` is skipped for a picker that owns its menu), so the rows stand through it.
+- Order: after a taken request, the cancel runs before the invalidation and before `asked` clears.
+- Mutants, each caught and restored from copies: acted-on record cleared but objects kept; objects replaced but record kept; the in-flight read not dropped; the empty toggle enabled; the empty toggle's wording; toggle not kept with none left; read row not kept in a search.
+
+## 2026-12-18 — PR-D2b5: review round 5 (GPT-6.2 Sol, 0b98538e7) and the pass before round 6
+
+One blocking finding, one pre-existing, one about a fixture.
+
+1. **Blocking, fixed. The class once more, by pointer.** With the pointer at rest on Read again and the arrow keys moved to another row, a click acted on the row but react-select's place stayed where the keys left it (it ignores hover until the pointer moves), and the next Enter could choose that row. The shared picker now makes an in-menu action the keyboard's place when it acts, whatever acted on it (`placeOn` in `SearchablePicker`, through react-select's own hover handler). This is the last part of the rule: same object while the search stands, listed once used, and the keyboard's place when it acts.
+2. **Pre-existing, recorded as #1018 (Medium).** With the older models open, a search that matches only older models puts the place on Hide older models, ahead of the matches. It is the same on `main`. The spec scenario added in round 4 claimed more than that ("the first match is chosen") and is reworded.
+3. Not blocking, fixed. The fixture's refresh receipt now says the stale mark its list keeps, as the server's does.
+
+**Pass before round 6.** `SearchablePicker` has five callers; only `ModelPicker` passes `keepsMenuOpen`, and `placeOn` runs only for such a pick, so the others are untouched (their tests in `src/forms` and the capture and settings pickers pass). The mutant without `placeOn` fails the new test; restored from a copy. If a later round finds another case of this class that needs an unusual input sequence, it is recorded as a known issue and not fixed in this loop.
+
+## 2026-12-18 — PR-D2b5: review round 6 (GPT-6.2 Sol, 114c62d74): no blocking findings
+
+The reviewer found no ordinary keyboard or pointer sequence that chooses a model the operator did not choose. Three minor findings, none blocking, each recorded as a known issue and left for follow-up:
+
+- \#1019 (Low): Try again acted on under a failed list's note moves to the foot of the list while it is read; in a list long enough to scroll it is out of view until the next arrow key, though the place is still on it.
+- \#1020 (Low): react-select's live region announces a read started from the list as a disabled option.
+- \#1021 (Low, pre-existing): the settings fixture's fake catalogue keeps the first attempt time after a reread of a not-listed list.
+
+The commit after the reviewed one adds only these notes and the `TODO(#n)` comments; `git diff 114c62d74 HEAD` shows no code change.
+
+## 2026-12-18 — PR-D2b5: CI's frontend job and the time zone
+
+The first full CI run (on `1ed930481`) failed four `ModelPicker` tests. Their expected footer text lowered only "Today", and the fixture's read time carries its own offset, so in CI's UTC it falls on yesterday. The test now uses the code's `inSentence`. Run locally under UTC, Australia/Sydney and America/Los_Angeles: 406 tests pass in each. Test file only; the code the reviewer read in round 6 is unchanged.
+
+## 2026-12-18 — PR-D2b5: the frontend speed report, and main merged in
+
+With every test passing, CI's Test / Frontend job still failed on its speed report: `AgentsPageSave.test.tsx`, which this PR does not touch, ran at 22.8 s and 26.5 s on runners 1.42 and 1.64 times slower than the reference, just over the scaled 15.9 s budget. Main's own run on `18905cb42` fails the same step on the same file (34.7 s at 1.82). It is recorded on #671, which tracks the frontend files at their budgets, and listed in `tooling/test-budgets/allow.json` under that issue, as TESTING.md says for a known slow file. `origin/main` (`18905cb42`) is merged into the branch; no conflict. One integration test, `provider-status.service.integration.test.ts`, failed once and passed on the re-run with the same code: the flake in #659.
+
 ## Open items
 
 - \#1008 — a status stamped above the settings on screen is shown beside them (two tabs). Medium.
 - \#1010 — the leave dialog's "couldn't be read back" also shows while the read is still running. Low.
 - \#1011 — weak tests: two sequence-test mutants, the integration test's read order, the missing route test for a replaced sign-in, one fixture. Low.
+- \#1013 — after an unsaved switch of sign-in method a card's model row says Reading…, though nothing is read until Save; Read again inherits it. Medium.
+- \#1015 — a refused request to read the model list again is not said. Low.
+- \#1018 — a search matching only older models puts Enter on the open older-models toggle; as on `main`. Medium.
+- \#1019 — Try again moves to the foot of a scrolling list, out of view, while it keeps the keyboard's place. Low.
+- \#1020 — a read started from the list is announced as a disabled option. Low.
+- \#1021 — the settings fixture's fake catalogue keeps the first attempt time after a reread. Low.

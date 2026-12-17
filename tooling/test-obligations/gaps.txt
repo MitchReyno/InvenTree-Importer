@@ -63,7 +63,6 @@ flows/settings-inventory ui-flow-test
 flows/vm-setup server-flow-test
 flows/workflow-status server-flow-test
 frontend/src/App.tsx unit-test
-frontend/src/agents/model-catalog.ts unit-test
 frontend/src/agents/raw-output.ts unit-test
 frontend/src/agents/useSessionList.ts unit-test
 frontend/src/attention/useBatchAttention.ts unit-test

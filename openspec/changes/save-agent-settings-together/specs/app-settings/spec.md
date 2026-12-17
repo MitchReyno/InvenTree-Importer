@@ -309,7 +309,7 @@ Every page SHALL show a strip under the masthead when no provider can run agents
 
 ### Requirement: Model list read again by hand
 
-The operator SHALL be able to start a read of a provider's model list from the info popover on its card's model row and from an open model list, whether or not the last read failed. The action SHALL read "Try again" after a failed read and "Read again" otherwise, SHALL be disabled while that provider's read runs, and SHALL NOT change a chosen model, add an unsaved change or change the card's rows.
+The operator SHALL be able to start a read of a provider's model list from the info popover on its card's model row and from an open model list, whether or not the last read failed. The action SHALL read "Try again" after a failed read, and over a built-in list that no read has replaced, and "Read again" otherwise. It SHALL be disabled while that provider's read runs, and SHALL NOT change a chosen model, add an unsaved change or change the card's rows.
 
 #### Scenario: Refreshing a current list
 
@@ -322,6 +322,61 @@ The operator SHALL be able to start a read of a provider's model list from the i
 - **GIVEN** Codex's list was never read and its read failed, so the built-in list shows
 - **WHEN** the operator chooses Try again in the popover or in the open list's note
 - **THEN** the read is started again, and a second press while it runs starts no second read
+
+#### Scenario: A first read that takes long
+
+- **GIVEN** a provider's first read has run longer than usual
+- **WHEN** the operator opens the model row's info popover
+- **THEN** it says the read is taking longer than usual and the action may start it over, after which it is disabled again for as long
+
+#### Scenario: A list from an earlier sign-in
+
+- **GIVEN** Claude's credential was replaced and saved, and the list under the new sign-in is still being read
+- **WHEN** the operator opens the model row's info popover or the open list
+- **THEN** the catalogue says a read runs apart from the state of the list shown, the action says Reading… and starts no read, and once that read fails it says Try again
+
+#### Scenario: A tab left open across the update
+
+- **GIVEN** a tab loaded before the catalogue said whether a read runs
+- **WHEN** it reads the catalogue from the updated server
+- **THEN** the answer leaves that out, as the tab's read level asks, and the tab reads it as before
+
+#### Scenario: Enter pressed twice
+
+- **GIVEN** a step's open model list with a model chosen, and the keyboard's place on Read again
+- **WHEN** the operator presses Enter twice
+- **THEN** one read starts, the place stays on the action, and the chosen model and the Save bar are unchanged
+
+#### Scenario: The action's row would leave the list
+
+- **GIVEN** the keyboard's place on Try again in a built-in list, or in a search of a list whose read failed
+- **WHEN** the operator presses Enter, the read starts, and Enter is pressed again
+- **THEN** the action's row is still in the list saying Reading…, the place is on it, and nothing is chosen
+
+#### Scenario: A list lands under the older-models toggle
+
+- **GIVEN** the keyboard's place on the older-models toggle the operator has just opened
+- **WHEN** a list with fewer older models, or none, lands and Enter is pressed again
+- **THEN** the place is still on the toggle, it folds the group, and nothing is chosen
+- **AND** with none left the folded toggle says there are no older models and does nothing
+
+#### Scenario: The operator types after using an action
+
+- **GIVEN** the keyboard's place on an action's row the operator has just used
+- **WHEN** the operator types a search
+- **THEN** the keyboard's place is where any search of that list puts it, not held on the action
+
+#### Scenario: An action clicked after the arrow keys moved on
+
+- **GIVEN** the pointer at rest on an action's row and the keyboard's place moved to another row
+- **WHEN** the operator clicks the action and then presses Enter
+- **THEN** the place is on the action, and nothing is chosen
+
+#### Scenario: The list is opened again
+
+- **GIVEN** an action's row kept in a search after it was used
+- **WHEN** the operator picks a model or closes the list, then opens it and searches again
+- **THEN** the list is as any search shows it, without the kept row
 
 ## MODIFIED Requirements
 

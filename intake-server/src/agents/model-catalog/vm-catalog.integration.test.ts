@@ -288,6 +288,7 @@ describe('vm-catalog', () => {
     await worker.idle()
     const read = async () => (await readModelCatalog(fixture.api.pool, fixture.config)).claude
     assert.strictEqual((await read()).state, 'current')
+    assert.strictEqual((await read()).read_underway, false)
 
     // The guest replaced the sign-in and its answer was lost: only the dialog's invalidation says so.
     unreadable = true
@@ -299,6 +300,8 @@ describe('vm-catalog', () => {
     assert.strictEqual(receipt.stale_sign_in, true)
     // Marked at once, and while the guest is too busy to say what its default is now.
     assert.strictEqual((await read()).state, 'stale_sign_in')
+    // The state names the list shown; the read asked for with it is said apart.
+    assert.strictEqual((await read()).read_underway, true)
     await worker.pass()
     await worker.idle()
     assert.strictEqual((await read()).state, 'stale_sign_in')

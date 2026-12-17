@@ -23,6 +23,7 @@ const opus: AgentCatalogModelDto = {
 const catalog: AgentModelCatalogDto = {
   claude: {
     state: 'current',
+    read_underway: false,
     authentication: 'subscription',
     source: 'cli',
     read_in: 'vm',
@@ -35,6 +36,7 @@ const catalog: AgentModelCatalogDto = {
   },
   codex: {
     state: 'never_read',
+    read_underway: false,
     authentication: 'api_key',
     source: null,
     read_in: null,
@@ -52,6 +54,14 @@ test('a catalogue with each state and failure code validates', () => {
   for (const state of ['reading', 'failed', 'stale_sign_in']) {
     validate('AgentModelCatalog', { ...catalog, claude: { ...catalog.claude, state } })
   }
+  // A list from an earlier sign-in keeps its state while it is read again.
+  const rereading = { ...catalog.claude, state: 'stale_sign_in', read_underway: true }
+  validate('AgentModelCatalog', { ...catalog, claude: rereading })
+  // A server from before read level 3 leaves the field out.
+  const { read_underway: _unsaid, ...older } = catalog.claude
+  validate('AgentModelCatalog', { ...catalog, claude: older })
+  const wrong = { ...catalog.claude, read_underway: 'yes' }
+  assert.ok(validationIssues('AgentModelCatalog', { ...catalog, claude: wrong }).length > 0)
   for (const failure of CATALOG_FAILURES) {
     validate('AgentModelCatalog', { ...catalog, codex: { ...catalog.codex, failure } })
   }

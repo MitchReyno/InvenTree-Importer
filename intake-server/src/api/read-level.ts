@@ -4,7 +4,8 @@ import { READ_LEVEL_HEADER } from '@invimport/contracts'
 /**
  * The read level that added each field. Level 1 added session continuations to the session and
  * Processing reads; level 2 added Match work and parked jobs to the header, attention, Processing
- * and activity reads. Each name is unique to its field across those reads.
+ * and activity reads; level 3 added whether a model list is being read to the catalogue read.
+ * Each name is unique to its field across those reads.
  */
 const FIELD_LEVEL: Readonly<Record<string, number>> = {
   continuation: 1,
@@ -13,6 +14,7 @@ const FIELD_LEVEL: Readonly<Record<string, number>> = {
   parked: 2,
   resume_unavailable: 2,
   archived_batch: 2,
+  read_underway: 3,
 }
 
 /** The read level a request declares; 0 for a build from before read levels. */

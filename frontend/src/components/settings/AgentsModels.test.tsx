@@ -478,3 +478,148 @@ test('a list from an earlier sign-in never resets the effort of a model picked f
     effort: 'max',
   })
 })
+
+/** Opens a card's list help and returns its panel. */
+async function listHelp(provider: 'Claude' | 'Codex') {
+  const card = within(screen.getByRole('group', { name: provider }))
+  fireEvent.click(card.getByRole('button', { name: `About ${provider}’s model list` }))
+
+  return within(await screen.findByRole('dialog', { name: `About ${provider}’s model list` }))
+}
+
+const infoTone = (provider: 'Claude' | 'Codex') =>
+  within(screen.getByRole('group', { name: provider }))
+    .getByRole('button', { name: `About ${provider}’s model list` })
+    .getAttribute('data-tone')
+
+test('the card’s list help offers Read again, which reads only that provider’s list and is no change to save', async () => {
+  const api = client()
+  const asked = deferred<AgentModelCatalogRefreshReceiptDto>()
+  api.refreshModelCatalog.mockReturnValue(asked.promise)
+  await renderAgents(api)
+  expect(infoTone('Claude')).toBeNull()
+  const help = await listHelp('Claude')
+  fireEvent.click(help.getByRole('button', { name: 'Read again' }))
+
+  // One read at a time: the action says it is reading and a second press starts no other.
+  const reading = await help.findByRole('button', { name: 'Reading…' })
+  expect(reading).toHaveAttribute('aria-disabled', 'true')
+  fireEvent.click(reading)
+  expect(api.refreshModelCatalog).toHaveBeenCalledExactlyOnceWith({ provider: 'claude' })
+  expect(screen.queryByRole('region', { name: 'Unsaved changes' })).not.toBeInTheDocument()
+
+  asked.resolve(receipt)
+  expect(await help.findByRole('button', { name: 'Read again' })).not.toHaveAttribute(
+    'aria-disabled',
+  )
+  expect(api.saveSettings).not.toHaveBeenCalled()
+})
+
+test('Read again works with unsaved changes and leaves the drafted model as it is', async () => {
+  const api = client()
+  await renderAgents(api)
+  const model = within(screen.getByRole('group', { name: 'Claude' })).getByRole('combobox', {
+    name: 'Default model',
+  })
+  pick(model, 'Sonnet 5.5 claude-sonnet-5-5', 'sonnet 5.5')
+  const bar = within(await screen.findByRole('region', { name: 'Unsaved changes' }))
+  expect(bar.getByText('1 unsaved change')).toBeVisible()
+
+  // The new list no longer holds the drafted model.
+  api.modelCatalog.mockResolvedValue(
+    modelCatalog({
+      claude: providerCatalog(
+        CLAUDE_MODELS.filter((listed) => listed.id !== 'claude-sonnet-5-5'),
+        { read_at: READ_0912 },
+      ),
+    }),
+  )
+  const help = await listHelp('Claude')
+  fireEvent.click(help.getByRole('button', { name: 'Read again' }))
+  await waitFor(() => expect(api.refreshModelCatalog).toHaveBeenCalledTimes(1))
+  const card = within(screen.getByRole('group', { name: 'Claude' }))
+  expect(await card.findByText('Not offered')).toBeVisible()
+  expect(card.getByText('Sonnet 5.5')).toBeVisible()
+  expect(bar.getByText('1 unsaved change')).toBeVisible()
+  expect(api.saveSettings).not.toHaveBeenCalled()
+})
+
+test('after a failed read the list help is amber, says what is shown and offers Try again', async () => {
+  const api = client(
+    settings(),
+    modelCatalog({
+      claude: providerCatalog(CLAUDE_MODELS, {
+        state: 'failed',
+        failure: 'timeout',
+        read_at: READ_0912,
+      }),
+    }),
+  )
+  await renderAgents(api)
+  const time = eventTimeText(READ_0912, Date.now())!.replace('Today', 'today')
+  expect(listLine('Claude')).toBe(
+    `Couldn’t read Claude’s models just now. Showing the list from ${time}.`,
+  )
+  expect(infoTone('Claude')).toBe('warn')
+  expect(infoTone('Codex')).toBeNull()
+  const help = await listHelp('Claude')
+  fireEvent.click(help.getByRole('button', { name: 'Try again' }))
+  await waitFor(() =>
+    expect(api.refreshModelCatalog).toHaveBeenCalledExactlyOnceWith({ provider: 'claude' }),
+  )
+})
+
+test('a built-in list whose read failed offers Try again from the list help', async () => {
+  const api = client(
+    settings(),
+    modelCatalog({
+      codex: builtinCatalog([...BUILT_IN_MODEL_CATALOG.codex], { failure: 'timeout' }),
+    }),
+  )
+  await renderAgents(api)
+  expect(listLine('Codex')).toBe(
+    'Couldn’t read Codex’s models. Showing the built-in list, which may be out of date. Effort offers Default only.',
+  )
+  expect(infoTone('Codex')).toBe('warn')
+  const help = await listHelp('Codex')
+  fireEvent.click(help.getByRole('button', { name: 'Try again' }))
+  await waitFor(() =>
+    expect(api.refreshModelCatalog).toHaveBeenCalledExactlyOnceWith({ provider: 'codex' }),
+  )
+})
+
+test('while the server reads a list the card’s action says Reading… and can’t be pressed', async () => {
+  const api = client(
+    settings(),
+    modelCatalog({ claude: providerCatalog(CLAUDE_MODELS, { state: 'reading' }) }),
+  )
+  await renderAgents(api)
+  const help = await listHelp('Claude')
+  const reading = help.getByRole('button', { name: 'Reading…' })
+  expect(reading).toHaveAttribute('aria-disabled', 'true')
+  fireEvent.click(reading)
+  expect(api.refreshModelCatalog).not.toHaveBeenCalled()
+})
+
+test('a step’s open list reads its provider’s list again without going to the card', async () => {
+  const api = client()
+  await renderAgents(api)
+  const research = screen.getByRole('combobox', { name: 'Research' })
+  fireEvent.focus(research)
+  fireEvent.keyDown(research, { key: 'ArrowDown' })
+  const footers = await screen.findAllByRole('option', { name: /Read again$/ })
+  fireEvent.click(footers[1]!)
+  await waitFor(() =>
+    expect(api.refreshModelCatalog).toHaveBeenCalledExactlyOnceWith({ provider: 'codex' }),
+  )
+  expect(screen.queryByRole('region', { name: 'Unsaved changes' })).not.toBeInTheDocument()
+})
+
+test('a card does not clip what reaches past it, so an open model list shows whole', async () => {
+  await renderAgents(client())
+  for (const provider of ['Claude', 'Codex']) {
+    expect(getComputedStyle(screen.getByRole('group', { name: provider })).overflow).not.toBe(
+      'hidden',
+    )
+  }
+})

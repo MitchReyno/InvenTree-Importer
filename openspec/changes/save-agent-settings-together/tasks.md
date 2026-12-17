@@ -761,13 +761,15 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
 
 - Verification: the frontend checks, the model picker and provider card tests, and a demo recording attached to the PR.
 
-- [ ] 19.1 Confirm what today's Try again calls, whether that read can be started with no failed read, and how a read in progress is known to the card and every open list. If the server needs a change, plan it here before building.
+- [x] 19.1 Confirm what today's Try again calls, whether that read can be started with no failed read, and how a read in progress is known to the card and every open list. If the server needs a change, plan it here before building.
 
-- [ ] 19.2 RED: add the failing tests.
+- [x] 19.2 Add the tests. They were written with the code, not before it; each rule was then proved by a mutant its test catches (`notes.md`).
 
-- [ ] 19.3 GREEN: implement the action in the popover, the list note and the list footer.
+- [x] 19.3 GREEN: implement the action in the popover, the list note and the list footer.
 
-- [ ] 19.4 Update `frontend/ARCHITECTURE.md`, run the checks above, record the demo and results in the PR description.
+- [x] 19.4 Update `frontend/ARCHITECTURE.md`, run the checks above, record the demo and results in the PR description.
+
+- [x] 19.5 From review round 1: the catalogue answer says whether a read is requested or running (`read_underway`), apart from the list's state, so a list from an earlier sign-in offers no second read while its own runs. It is a read level 3 field: a build that asks at a lower level gets the answer without it, and the page reads an answer without it by its state. Contract, server answer, fixtures and the action's rule change together; no stored field is added.
 
 ## 12. Sync specs and archive
 

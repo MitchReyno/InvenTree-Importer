@@ -53,8 +53,13 @@ function notListed(row: CatalogRow | undefined) {
   return row !== undefined && lastAttemptFailed(row) && row.failure === 'not_listed'
 }
 
+/** Whether a read of this list is requested or running, whatever the stored list's state. */
+function readUnderway(row: CatalogRow | undefined) {
+  return row?.refreshRequestedAt != null || row?.readingSince != null
+}
+
 function catalogState(row: CatalogRow | undefined): AgentProviderCatalogDto['state'] {
-  const reading = row?.refreshRequestedAt != null || row?.readingSince != null
+  const reading = readUnderway(row)
   // The provider's own answer under the current sign-in, so it stands over any stored list, and a
   // reread shows the built-in list until it lands.
   if (notListed(row)) {
@@ -86,6 +91,7 @@ export function providerCatalog(
   const stored = notListed(row) ? null : (row?.models ?? null)
   return {
     state: catalogState(row),
+    read_underway: readUnderway(row),
     authentication,
     source: stored ? row!.source : null,
     read_in: stored ? row!.readIn : null,
