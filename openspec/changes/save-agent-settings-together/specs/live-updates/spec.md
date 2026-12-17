@@ -6,9 +6,15 @@ A subscribed socket SHALL receive an `agent_settings` frame carrying only the ag
 
 #### Scenario: A committed save
 
-- **GIVEN** two subscribed sockets
+- **GIVEN** two subscribed sockets whose next pass sends no `ready`
 - **WHEN** an agent settings save commits
 - **THEN** each socket receives one `agent_settings` frame with the new revision, and no second frame while the revision stays the same
+
+#### Scenario: A save in the pass that replaces ready
+
+- **GIVEN** a subscribed socket
+- **WHEN** an agent settings save and a new batch both commit before its next pass
+- **THEN** the pass sends the replacement `ready`, on which the browser refreshes its reads, and no `agent_settings` frame for that save, then or on a later pass
 
 #### Scenario: An uncommitted save
 

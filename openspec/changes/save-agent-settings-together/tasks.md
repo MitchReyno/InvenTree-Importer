@@ -430,7 +430,7 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
 
 - Acceptance: shared-vm-execution "Credential changes go through the paired worker". No caller of the removed routes remains.
 
-- TDD approach: RED tests asserting the removed routes answer 404, the guest refuses the old actions, no dialog marks a list itself, and the Codex dialog's close-and-reopen regression (final poll, then `cancel_sign_in_hold`) passes without them. GREEN removes them. Docs get a link and consistency check.
+- TDD approach: RED tests asserting the removed routes answer 404, the guest refuses the old actions, no dialog marks a list itself, and the Codex dialog's close-and-reopen regression (one `cancel_sign_in_hold`, then the new dialog's start, as task 18 leaves it) passes without them. GREEN removes them. Docs get a link and consistency check.
 
 - Verification: intake tests, `pnpm contracts:check`, frontend checks, `rg` for the removed route names and actions, and a docs link check.
 
@@ -590,12 +590,12 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
 
 - PR delivery: PR-D2b4.
 
-- Outcome: No pending device login can block this database's next sign-in (design decision 13).
+- Outcome: No pending device login of this database's own held sign-in flow can block its next sign-in (design decision 13). A pending login another database started, or one today's dialog started, still refuses the start and is unchanged.
 
 - Prerequisites: Task 2.
 
 - TDD approach, guest tests beside `shared-vm/credentials/codex-login.ts`:
-  - `start_sign_in_hold` with this owner's hold login pending cancels it at the provider, removes its staging home and answers a new device code; a poll for the old login then answers expired;
+  - `start_sign_in_hold` with this owner's hold login pending cancels it at the provider, removes its staging home and answers a new device code; a poll or cancel for the old login then answers expired and leaves the new one pending;
   - the same with the old login already approved but not yet polled: it is abandoned, and no version is made from it;
   - a pending login of another owner, and one of today's dialog, still refuse the start and are unchanged;
   - a cancel at the provider that fails still abandons the old login and starts the new one;
@@ -642,8 +642,8 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
 - TDD approach:
   - unit tests of `credentialView` over its inputs, one table per answer;
   - the seeded sequence test of decision 12, with its four rules, a hand-written regression for each of rounds 5, 8, 10 and 13's findings, and the seed and sequence printed on failure;
-  - dialog tests: closing sends one cancel and no poll; a lost start is offered again under a new key; reopening starts at once, with no request for the old login;
-  - the ChatGPT dialog's sequence test, with its rule now "nothing is sent for a login after its dialog closes, apart from one cancel".
+  - dialog tests: closing sends one cancel and no poll; a lost start is offered again under a new key; reopening starts at once, with no request for the old login; a hold the dialog already has when it closes is released; a poll in flight at the close that answers with a hold has that hold released once, when its answer arrives; the same poll's answer never arriving sends nothing;
+  - the ChatGPT dialog's sequence test, with its rule now "after its dialog closes, a login gets one cancel, and one release for each hold an answer hands the browser; nothing else, and nothing is retried".
 
 - Verification: the frontend checks, the three sequence tests at `ci` and `deep` with a seed search, each rule mutated once, and the demo re-recorded and attached to PR-D2b2.
 

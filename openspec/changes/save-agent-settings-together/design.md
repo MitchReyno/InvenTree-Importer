@@ -519,12 +519,13 @@ The guest allows one pending device login and refused a start while one was pend
 
 - **`start_sign_in_hold` while this database's own hold login is pending** cancels that login at the provider, abandons its staging home and starts the new one. The guest is the one place that always knows the pending login.
 - **A pending login of another database, or of today's dialog,** still refuses the start, so one database never ends another's sign-in.
-- **A login already completed into a version** is not pending. Its hold is released by the dialog, or expires after an hour, as before.
-- **The replaced dialog,** if it is still open in another tab, reads its next poll as expired and offers to start again.
+- **A login already completed into a version** is not pending. Its hold is released by the browser, or expires after an hour, as before.
+- **The replaced login's dialog,** if it is still open in another tab, reads its next poll as expired and offers to start again. A poll or cancel that names a login this database no longer has pending answers expired and leaves the pending one alone, so a cancel that arrives late never ends the new sign-in.
 
 The browser then carries no clean-up duty:
 
 - Closing the dialog sends one cancel and waits for nothing. It makes no final poll: a login approved but never added to the draft is abandoned by the cancel, or by the next start, or by its own deadline.
+- **Holds have one owner each.** A hold the dialog has when it closes is released at the close. A poll already in flight at the close can still complete the login into a hold; when its answer reaches the browser, the browser releases that hold, once. If that answer never arrives, the browser does not know the hold exists and sends nothing: the hold expires after an hour and clean-up deletes its version (decision 3). No release is retried after the dialog closes.
 - A start whose answer was lost is offered again in the open dialog, as a new start under a new key.
 - The dialog keeps no record of unanswered starts or unended logins after it closes, and resends nothing.
 

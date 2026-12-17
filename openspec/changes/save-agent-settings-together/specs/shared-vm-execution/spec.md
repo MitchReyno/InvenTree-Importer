@@ -216,7 +216,7 @@ Only an authorized Settings save choosing a checked version SHALL be able to set
 
 ### Requirement: ChatGPT sign-in for the runner
 
-Agent Settings SHALL support a runner-owned Codex device-code sign-in through the intake API. The operator SHALL see the verification URL and temporary user code, polling or receiving status until completion, expiry, cancellation or the sign-in dialog closing. A completed sign-in SHALL be held, not put in use, until a page save chooses it. A sign-in MAY be held while another account is signed in. Closing the dialog SHALL ask the guest once, through the intake API, to cancel a login still pending. Starting a sign-in while a login this database started is still pending SHALL end that login at the provider and start the new one, so a cancel that never arrived leaves nothing that blocks the next sign-in or that the read-only status reports as signing in indefinitely. A start SHALL NOT end a login another database started. Sign out SHALL be a held change made by a page save. Browser and application storage SHALL receive no provider access or refresh token.
+Agent Settings SHALL support a runner-owned Codex device-code sign-in through the intake API. The operator SHALL see the verification URL and temporary user code, polling or receiving status until completion, expiry, cancellation or the sign-in dialog closing. A completed sign-in SHALL be held, not put in use, until a page save chooses it. A sign-in MAY be held while another account is signed in. Closing the dialog SHALL ask the guest once, through the intake API, to cancel a login still pending. Starting a held sign-in while a held sign-in's login that this database started is still pending SHALL end that login at the provider and start the new one, so a cancel that never arrived leaves nothing that blocks the next sign-in or that the read-only status reports as signing in indefinitely. A start SHALL NOT end a login another database started, nor one today's dialog started; it is refused, and that login is unchanged. Sign out SHALL be a held change made by a page save. Browser and application storage SHALL receive no provider access or refresh token.
 
 #### Scenario: Approve from a different device
 
@@ -238,13 +238,19 @@ Agent Settings SHALL support a runner-owned Codex device-code sign-in through th
 
 - **GIVEN** a device login this database started is still pending, because its dialog's cancel never reached the guest
 - **WHEN** the operator starts a sign-in
-- **THEN** the guest cancels the pending login at the provider, abandons its staging home and answers with a new code, and a later poll for the old login reads as expired
+- **THEN** the guest cancels the pending login at the provider, abandons its staging home and answers with a new code, and a later poll or cancel for the old login reads as expired and leaves the new login pending
 
 #### Scenario: Another database's pending login
 
 - **GIVEN** a device login another database started on the same agent VM is pending
 - **WHEN** this database starts a sign-in
 - **THEN** the start is refused and the other database's login is unchanged
+
+#### Scenario: A login today's dialog started
+
+- **GIVEN** a device login that today's sign-in dialog started is pending
+- **WHEN** the same database starts a held sign-in
+- **THEN** the start is refused and that login is unchanged
 
 #### Scenario: Sign out on save
 

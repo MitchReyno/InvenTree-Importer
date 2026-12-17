@@ -2224,3 +2224,11 @@ Each behaviour was broken once and its test failed: the frame sent on every pass
 
 **Siblings, by search** (`grep -rn "LiveFrame" --include=*.ts --include=*.tsx`, generated files apart): `contracts/src/live.ts` and `testing/live.ts` (changed), `intake-server/src/live/routes.ts` (changed), `frames.ts` (validates any frame; no change), `frontend/.../LiveUpdates.tsx` (changed), `frontend/src/test/app-feature.tsx` (relays frames a test sends; no change), `intake-server/tests/operations/operations-recovery.functional.test.ts` (reads frames by type and ignores others; no change).
 
+**PR-D2b3 review round 1 (GPT-6.2-Sol, read-only, on `35255d196`): changes requested.** No blocking finding in task 15's code. Two blocking findings in the plan, one minor.
+
+1. The plan gave two answers for a poll that completes a sign-in as its dialog closes: the spec released the unused hold, and task 18 sent nothing after the close but a cancel. Fixed in the plan: each hold has one owner. A hold the dialog has at the close is released then; one a poll in flight hands the browser afterwards is released once, when the answer arrives; one whose answer never arrives expires after an hour. Decision 13, the app-settings requirement with a scenario, task 18's tests and task 9's close-and-reopen test now say the same.
+2. The shared-vm-execution requirement said any pending login this database started is replaced, while decision 13 and task 16 kept a login today's dialog started. Fixed: the requirement is limited to a held sign-in's login, both refusals are in the spec with a scenario each, and task 16's outcome names them.
+3. (Minor) The live spec's committed-save scenario promised a frame even when the pass replaces `ready`. The scenario is qualified and one is added for that pass. No socket test covers it: both commits must land between two passes a second apart, which a test cannot place without reaching into the pass. Listed in the PR's "Not covered".
+
+Impact check, before round 2: the fixes are plan text. Searched the change for "final poll" (three places, all now agree) and for "expired" in the sign-in requirements. The guest behaviour the reworded text describes for a late poll or cancel of a replaced login (answers expired, leaves the pending login) is what task 16's code and tests do in its own branch.
+
