@@ -755,6 +755,25 @@ test('seeded: every renamed file is carried, and no removal is carried twice', (
   }
 })
 
+test('code that was only inside a comment of a listed file is new code when it is written out', (t) => {
+  const example = [
+    'export function sample(value: number) {',
+    '  const doubled = value * 2',
+    '  return doubled',
+    '}',
+  ]
+  const directory = repository(t, {
+    ...SPLIT_LISTED,
+    'intake-server/src/big.ts': `${BIG}\n/*\n${example.join('\n')}\n*/\n`,
+  })
+  write(directory, {
+    'intake-server/src/big.ts': BIG,
+    'intake-server/src/sample.ts': `${example.join('\n')}\n`,
+  })
+  update({ root: directory })
+  assert.deepEqual(rules(check({ root: directory })), ['no-unit-test intake-server/src/sample.ts'])
+})
+
 test('a new file beside an untouched listed one cannot claim its kind', (t) => {
   const directory = repository(t, SPLIT_LISTED)
   write(directory, {

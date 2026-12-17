@@ -87,12 +87,6 @@ function movedLines(added, removedRuns) {
   return moveMatcher(removedRuns).moved(added).lines
 }
 
-/** Whether a removed line holds no code, judged from its text: a blank or a comment line. */
-function isCommentOrBlank(line) {
-  const text = normal(line)
-  return text === '' || text.startsWith('//') || text.startsWith('/*') || text.startsWith('*')
-}
-
 const sameCode = (left, right) =>
   left.length === right.length && left.every((line, index) => normal(line) === normal(right[index]))
 
@@ -136,4 +130,4 @@ function carriedFiles(candidates, removals) {
   return carried
 }
 
-module.exports = { MOVE_MIN_LINES, carriedFiles, isCommentOrBlank, moveMatcher, movedLines }
+module.exports = { MOVE_MIN_LINES, carriedFiles, moveMatcher, movedLines }

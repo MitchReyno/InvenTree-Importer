@@ -62,22 +62,26 @@ function removedRuns(root, commit, paths) {
   let runs = []
   let run = null
   let inHunk = false
+  let oldLine = 0
   for (const line of diff.stdout.split('\n')) {
+    const hunk = /^@@ -(\d+)/.exec(line)
     if (line.startsWith('diff --git ')) {
       inHunk = false
       run = null
     } else if (!inHunk && line.startsWith('--- a/')) {
       runs = []
       byFile.set(line.slice('--- a/'.length), runs)
-    } else if (line.startsWith('@@')) {
+    } else if (hunk) {
       inHunk = true
       run = null
+      oldLine = Number(hunk[1]) - 1
     } else if (inHunk && line.startsWith('-')) {
       if (run === null) {
         run = []
         runs.push(run)
       }
-      run.push(line.slice(1))
+      run.push({ line: oldLine, text: line.slice(1) })
+      oldLine += 1
     } else {
       run = null
     }

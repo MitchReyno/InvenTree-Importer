@@ -16,7 +16,7 @@ const { MODES, comparisonCommit, existedAt, fileAt, removedRuns } = require('./c
 const { coverageReport } = require('./coverage-report.cjs')
 const { formatGapList, keyOf, parseGapList } = require('./gap-list.cjs')
 const { PACKAGES } = require('./inventory.cjs')
-const { carriedFiles, isCommentOrBlank } = require('./moved.cjs')
+const { carriedFiles } = require('./moved.cjs')
 const { stemOf, unitObligations } = require('./obligations.cjs')
 
 const ROOT = join(__dirname, '../..')
@@ -85,15 +85,21 @@ function codeOf(text, fileName) {
     .map((line) => lines[line])
 }
 
-/** What a change removed from one listed file, as `carriedFiles` reads it. */
+/**
+ * What a change removed from one listed file, as `carriedFiles` reads it. The file's text at the
+ * comparison says which removed lines were code, so a line inside a comment never counts.
+ */
 function removalOf(root, commit, file, runs) {
-  const old = existsSync(join(root, file)) ? null : fileAt(root, commit, file)
-  if (old !== null) {
+  const old = fileAt(root, commit, file) ?? ''
+  if (!existsSync(join(root, file))) {
     const whole = codeOf(old, file)
     return { runs: [whole], whole }
   }
-  // Only the removed lines are at hand, not a text that parses, so comments are told by eye.
-  return { runs: runs.map((run) => run.filter((line) => !isCommentOrBlank(line))), whole: null }
+  const code = writtenCodeLines(old, file)
+  return {
+    runs: runs.map((run) => run.filter(({ line }) => code.has(line)).map(({ text }) => text)),
+    whole: null,
+  }
 }
 
 /**
