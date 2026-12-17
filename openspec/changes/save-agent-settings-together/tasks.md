@@ -722,7 +722,7 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
 
 - [x] 18.3 GREEN: implement `credentialView`, move every reader onto it, and remove the dialog's clean-up after closing (`unansweredStart`, `unended`, `startsQueued`, the cancel retries and the final poll).
 
-- [ ] 18.4 Update `frontend/ARCHITECTURE.md`, run the checks above, record the demo and results in the PR description.
+- [x] 18.4 Update `frontend/ARCHITECTURE.md`, run the checks above, record the demo and results in the PR description.
 
 - [x] 18.5 Card styling against the Screens board (canvas v353, asked for by Mitch on 2026-12-17), by role and computed style where a test can see it, and in the demo: a light border between a card's top strip and its body; the top strip darker and the provider name muted while the switch is off; field labels in the design system's grey uppercase label style above their controls; Default provider as a plain row under the cards, not a card of its own, with no separator line above it; the help buttons' icon as the design's info icon.
 
@@ -734,11 +734,11 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
 
 - [x] 18.9 Review round 15, findings 1 and 4: Undo over an unsettled save restores the change that save carries; the start gate waits for the earlier start with no bound of its own.
 
-- [ ] 18.10 Review round 15, findings 2 and 3, by design (Mitch, 2026-12-17; decision 12):
+- [x] 18.10 Review round 15, findings 2 and 3, by design (Mitch, 2026-12-17; decision 12):
   - [x] 18.10.1 Contract and server: `credentials.settings_revision` on the provider status, read with the credentials in use in one transaction, revision first. Unit or integration test that a save's credentials never appear under an older revision.
   - [x] 18.10.2 Browser: gate the status on the revision the page needs; unknown presence waits and is never treated as absent, on the card and in open dialogs; one fresh read per revision. Remove `ownCredentials`, `ownRevisions`, `confirmed` and `unread`.
   - [x] 18.10.3 Tests: the view table, the page sequence test (its status model stamps a revision and may answer late or fail), page tests for the open-time race and the failed read after returning; fixtures stamp what their settings server holds.
-  - [ ] 18.10.4 Docs, checks, PR body, then review round 16.
+  - [x] 18.10.4 Docs, checks, PR body, then review round 16.
   - [x] 18.10.5 Review round 16: the freshness decision moves into `useProviderStatus` (pill, key status and presence all follow it); the revision needed is kept per scope across mounts and raised by save answers and revision refusals; a removal on record outranks the worker's answer in the pill.
   - [x] 18.10.6 Review round 17: a replay's answer reports its revision and starts the reads at once; Save's changed-elsewhere check reads the revision needed, and a refusal after leaving has the settings read again; a plain status read already out is waited for, not replaced.
   - [x] 18.10.7 Review round 18, option A: the cards show a credential's state only when the settings read and the status read are both at least as new as the revision needed; a plain status read counts for a revision only when its own answer is adopted.

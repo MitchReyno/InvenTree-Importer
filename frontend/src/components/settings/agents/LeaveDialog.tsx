@@ -33,6 +33,7 @@ const TITLE = {
 const SENT = {
   unknown:
     'The save you sent may still be applied. Open Agent settings again to see what is saved.',
+  // TODO(#1010): also shown while that read is still running, after a retry's receipt.
   applied: 'Your save was applied, but the settings couldn’t be read back.',
 } as const
 

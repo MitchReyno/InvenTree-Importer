@@ -2930,6 +2930,12 @@ One blocking finding, and two that are not.
 
 Mutants, each failed a test and restored from a copy: a retry treated as a first send; the receipt not marking the save applied.
 
+- On f681d1cd1: **no blocking findings.** Two Low ones, recorded: the leave dialog says the settings "couldn't be read back" while that read is still running after a retry's receipt (#1010, `TODO(#1010)` in `LeaveDialog.tsx`); and the lost-reply regression's receipt makes the file's catalogue mock throw (in #1011, with the other weak tests of this PR and #977).
+
+PR-D2b2 is marked ready on the commit after f681d1cd1, which changes only this note, the task ticks and the `TODO(#1010)` comment.
+
 ## Open items
 
 - \#1008 — a status stamped above the settings on screen is shown beside them (two tabs). Medium.
+- \#1010 — the leave dialog's "couldn't be read back" also shows while the read is still running. Low.
+- \#1011 — weak tests: two sequence-test mutants, the integration test's read order, the missing route test for a replaced sign-in, one fixture. Low.
