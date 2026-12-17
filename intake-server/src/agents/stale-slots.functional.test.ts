@@ -30,7 +30,7 @@ describe('stale-slots', () => {
   )
   /** Monotonic speedup for slow expiry/recheck worker cases (`scaleWall: false`). */
   const FAST_CLOCK_SPEED = 10
-  /** Slower, so the 30 s shutdown bound and the probe's 45 s budget stay 5 s apart in real time. */
+  /** Slower, so the late-proof window leaves 5 s of real time above the 15 s it takes at 2x. */
   const LATE_PROOF_SPEED = 2
 
   /** What a tool-worker relay's paired supervisor says when it connects. */
@@ -603,15 +603,13 @@ describe('stale-slots', () => {
       assert.strictEqual((await session(fixture, attemptId)).session_state, 'running')
       assert.strictEqual(await capabilityHeld(fixture, attemptId), true)
       assert.strictEqual(first.worker.exitCode, null)
-      // Close the recheck lanes, then answer the probe the stop asks for.
+      // Close the recheck lanes and stop. The 10x shutdown bound is too short to answer its probe
+      // reliably; `a stopping worker waits for its VM turn’s removal proof` covers that answer.
       for (const peer of peers) {
         peer.lane.destroy()
       }
       await Promise.all(observers)
       first.worker.kill('SIGTERM')
-      const prober = await guestPeer(t, root, port)
-      assertSameCommand(await prober.frames.read(), command)
-      await prober.frames.send({ terminalOutcome: 'worker_removed' })
       assert.strictEqual((await first.exited)[0], 0, first.output())
     },
   )

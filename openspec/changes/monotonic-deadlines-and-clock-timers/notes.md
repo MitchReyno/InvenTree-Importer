@@ -410,3 +410,11 @@ Codex confirmed both round 2 fixes: the start-together case now observes the gat
 - **Important (pre-existing, filed) — the no-receipt case reads the slot before the recheck's release could commit.** The check is unchanged from main, and the recheck does not treat a timed-out probe as confirmation. Filed in [#996](https://github.com/MitchReyno/InvenTree-Importer/issues/996), with `TODO(#996)` at the site.
 - **Minor (fixed) — the fake guest could wait for a `close` event it had already seen.** It now makes one close promise for the whole run and awaits that at shutdown.
 - **Loop decision:** this is the third round in a row to find assertions that do not mark their boundary. Under Mitch's bar for weak tests, such a finding blocks only when it names a defect the code has now, and neither does. Both are filed in one Testing issue with a checklist. One confirming round follows; then PR-F merges on green CI.
+
+### 2026-12-17 — PR-F Review Round 4 (Codex `gpt-6.2-sol`, reviewed `7ca0f4766`)
+
+Codex confirmed the round 3 fix: the fake guest makes its close promise before either barrier and awaits the same promise at shutdown.
+
+- **Important (fixed) — the driving-turn case answered its shutdown probe at 10×.** The 30 s shutdown bound left the parent 3 real seconds to offer a lane, complete TLS, read the probe and reply, which a loaded CI runner could miss. The case now stops the worker and checks only a clean exit. The system-clock case `a stopping worker waits for its VM turn’s removal proof and releases the slot` covers the answer. Search for siblings: of the cases started with `FAST_CLOCK_SPEED`, only this one ran a probe exchange after `SIGTERM`. The dropped-probe, missed-reap and no-receipt cases send `SIGTERM` and assert only the exit code.
+- **Nitpick (fixed) — the `LATE_PROOF_SPEED` comment described the wrong interval.** It now names the 5 s of real headroom above the 15 s that the bound takes at 2×.
+- **Verification:** `stale-slots` passed twice, 8 of 8 each run.
