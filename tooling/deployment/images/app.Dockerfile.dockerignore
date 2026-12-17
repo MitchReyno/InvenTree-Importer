@@ -13,6 +13,7 @@
 !contracts/package.json
 !contracts/src/
 !contracts/src/**
+contracts/src/**/*.test.ts
 !contracts/generated/
 !contracts/generated/**
 !intake-server/
@@ -26,6 +27,7 @@ intake-server/src/**/*.test.ts
 !media-decoder/package.json
 !media-decoder/src/
 !media-decoder/src/**
+media-decoder/src/**/*.test.ts
 !frontend/
 !frontend/package.json
 !frontend/index.html
@@ -39,6 +41,7 @@ intake-server/src/**/*.test.ts
 !test-kit/package.json
 !test-kit/src/
 !test-kit/src/**
+test-kit/src/**/*.test.ts
 !tooling/
 !tooling/openapi-generator/
 !tooling/openapi-generator/package.json

@@ -78,12 +78,11 @@ function runInStandIn(packageName, files, configuration, args = [], env = {}) {
 
 /** Runs a probe file through one of a package's own projects, as the ownership list defines it. */
 function runProbe(packageName, project, source) {
-  const directory = PROJECTS[packageName]
-    .find(({ name }) => name === project)
-    .include[0].replace('/**/*.test.ts', '')
+  // A file names its kind in its suffix, and a unit file names none.
+  const suffix = project === 'unit' ? '' : `.${project}`
   return runInStandIn(
     packageName,
-    { [`${directory}/probe.test.ts`]: source },
+    { [`src/probe${suffix}.test.ts`]: source },
     `export default { test: { projects: projects.vitestProjects(${JSON.stringify(packageName)}) } }`,
     ['--project', project],
   )
@@ -117,11 +116,27 @@ test('swallows a blocked write', () => {
 `
 
 test('every listed file has one runner, and a kept file is not a project file', () => {
-  assert.equal(runnerOf('test-kit', 'tests/unit/local/profile.test.ts'), 'vitest')
-  assert.equal(projectOf('test-kit', 'tests/integration/local/io.test.ts'), 'integration')
-  assert.equal(runnerOf('media-decoder', 'tests/policy/local/logo-match.test.ts'), 'vitest')
-  assert.equal(projectOf('contracts', 'tests/contract/local/schema.test.ts'), 'contract')
-  assert.equal(projectOf('contracts', 'tests/contract/local/area/all.deep.test.ts'), 'deep')
+  assert.equal(runnerOf('test-kit', 'src/profile.test.ts'), 'vitest')
+  assert.equal(projectOf('test-kit', 'src/profile.test.ts'), 'unit')
+  assert.equal(projectOf('test-kit', 'src/io.integration.test.ts'), 'integration')
+  assert.equal(runnerOf('test-kit', 'src/owned.test.ts'), 'node:test')
+  assert.equal(projectOf('test-kit', 'src/owned.test.ts'), null)
+  assert.equal(projectOf('test-kit', 'src/owned.integration.test.ts'), 'integration')
+  assert.equal(projectOf('media-decoder', 'src/logo-match.policy.test.ts'), 'policy')
+  assert.equal(projectOf('media-decoder', 'src/logo-match.test.ts'), 'unit')
+  assert.equal(projectOf('media-decoder', 'src/decoder-main.functional.test.ts'), 'functional')
+  assert.equal(projectOf('contracts', 'src/schema.contract.test.ts'), 'contract')
+  assert.equal(projectOf('contracts', 'src/area/all.deep.test.ts'), 'deep')
+  assert.equal(projectOf('contracts', 'src/testing/builders.test.ts'), 'unit')
+  assert.equal(projectOf('contracts', 'src/client.integration.test.ts'), 'integration')
+  assert.equal(projectOf('contracts', 'tests/generate/policies.contract.test.ts'), 'contract')
+  // A suffix the package has no kind for is in no project, so it cannot run as a unit test.
+  assert.equal(projectOf('contracts', 'src/x.functional.serial.test.ts'), null)
+  // `serial` alone names nothing, so the file is a unit test to the projects and to the check.
+  assert.equal(projectOf('test-kit', 'src/x.serial.test.ts'), 'unit')
+  assert.equal(projectOf('contracts', 'src/x.functional.test.ts'), null)
+  assert.equal(projectOf('test-kit', 'src/x.policy.test.ts'), null)
+  assert.equal(projectOf('media-decoder', 'src/x.deep.test.ts'), null)
   assert.equal(projectOf('intake-server', 'src/batches/batches.test.ts'), 'unit')
   assert.equal(projectOf('intake-server', 'tests/db/table-ownership.policy.test.ts'), 'policy')
   assert.equal(projectOf('intake-server', 'src/header/routes.integration.test.ts'), 'integration')

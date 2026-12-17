@@ -62,7 +62,14 @@ test('node:test files are timed as the sum of their leaf cases', () => {
 })
 
 test('budget classification keeps package kinds separate from retired intake directories', () => {
-  assert.equal(nodeTestKind('contracts/tests/contract/local/schemas.test.ts'), 'contract')
+  assert.equal(nodeTestKind('contracts/src/schemas.contract.test.ts'), 'contract')
+  assert.equal(nodeTestKind('contracts/src/equivalence.deep.test.ts'), 'contract')
+  assert.equal(nodeTestKind('contracts/src/testing/builders.test.ts'), 'unit')
+  assert.equal(nodeTestKind('contracts/tests/generate/policy.contract.test.ts'), 'contract')
+  assert.equal(nodeTestKind('media-decoder/src/logo-match.policy.test.ts'), 'policy')
+  assert.equal(nodeTestKind('test-kit/src/io.integration.test.ts'), 'integration')
+  assert.equal(nodeTestKind('contracts/tests/contract/local/schemas.test.ts'), 'unclassified')
+  assert.equal(nodeTestKind('intake-server/src/schemas.contract.test.ts'), 'unit')
   assert.equal(nodeTestKind('intake-server/tests/pg/capture.test.ts'), 'unclassified')
   assert.equal(nodeTestKind('intake-server/tests/unit/local/capture.test.ts'), 'unclassified')
   assert.equal(nodeTestKind('intake-server/tests/area/example.integration.test.ts'), 'integration')
@@ -514,8 +521,8 @@ function writeInputs(t, inputs) {
   return paths
 }
 
-const KEPT_FILE = 'tests/unit/local/owned.test.ts'
-const VITEST_FILE = 'tests/unit/local/profile.test.ts'
+const KEPT_FILE = 'src/owned.test.ts'
+const VITEST_FILE = 'src/profile.test.ts'
 
 // As `node tooling/test-placement/node-collection.cjs --write` lists two packages.
 const COLLECTION = [
@@ -523,7 +530,7 @@ const COLLECTION = [
   { package: 'test-kit', file: KEPT_FILE, runner: 'node:test', project: null },
   {
     package: 'media-decoder',
-    file: 'tests/unit/local/decode.test.ts',
+    file: 'src/decode.test.ts',
     runner: 'vitest',
     project: 'unit',
   },
@@ -531,19 +538,19 @@ const COLLECTION = [
 
 const TEST_KIT_VITEST = vitestReport([[`test-kit/${VITEST_FILE}`, 0.1]])
 const TEST_KIT_JUNIT = junitReport([[`test-kit/${KEPT_FILE}`, 0.1]])
-const MEDIA_VITEST = vitestReport([['media-decoder/tests/unit/local/decode.test.ts', 0.1]])
+const MEDIA_VITEST = vitestReport([['media-decoder/src/decode.test.ts', 0.1]])
 
-test("a Node package's Vitest file takes its kind from its directory, as its JUnit rows do", () => {
+test("a Node package's Vitest file takes its kind from its name, as its JUnit rows do", () => {
   const report = vitestReport([
-    ['test-kit/tests/unit/local/owned.test.ts', 0.1],
-    ['test-kit/tests/integration/local/io.test.ts', 0.2],
+    ['test-kit/src/owned.test.ts', 0.1],
+    ['test-kit/src/io.integration.test.ts', 0.2],
     ['intake-server/src/agents/child.integration.test.ts', 0.3],
   ])
   assert.deepEqual(
     readVitest(report, 'test-kit').map((file) => [file.file, file.package, file.kind]),
     [
-      ['test-kit/tests/unit/local/owned.test.ts', 'test-kit', 'unit'],
-      ['test-kit/tests/integration/local/io.test.ts', 'test-kit', 'integration'],
+      ['test-kit/src/owned.test.ts', 'test-kit', 'unit'],
+      ['test-kit/src/io.integration.test.ts', 'test-kit', 'integration'],
       ['intake-server/src/agents/child.integration.test.ts', 'test-kit', 'integration'],
     ],
   )
@@ -551,8 +558,8 @@ test("a Node package's Vitest file takes its kind from its directory, as its JUn
 
 test("with several Vitest reports, a file over budget fails under its own package's gate only", (t) => {
   const paths = writeInputs(t, {
-    'test-kit.json': vitestReport([['test-kit/tests/unit/local/slow.test.ts', 3]]),
-    'media-decoder.json': vitestReport([['media-decoder/tests/unit/local/slow.test.ts', 3]]),
+    'test-kit.json': vitestReport([['test-kit/src/slow.test.ts', 3]]),
+    'media-decoder.json': vitestReport([['media-decoder/src/slow.test.ts', 3]]),
     'budgets.json': {
       ...NO_BUDGETS,
       perFileSeconds: { unit: 1 },
@@ -572,11 +579,11 @@ test("with several Vitest reports, a file over budget fails under its own packag
   assert.equal(result.failed, true)
   assert.match(
     result.text,
-    /Over budget \(fails\):\n\n- test-kit\/tests\/unit\/local\/slow\.test\.ts: 3\.00 s over the unit budget of 1 s\n/,
+    /Over budget \(fails\):\n\n- test-kit\/src\/slow\.test\.ts: 3\.00 s over the unit budget of 1 s\n/,
   )
   assert.match(
     result.text,
-    /Over budget \(not failing\):\n\n- media-decoder\/tests\/unit\/local\/slow\.test\.ts: .* \(report only\)/,
+    /Over budget \(not failing\):\n\n- media-decoder\/src\/slow\.test\.ts: .* \(report only\)/,
   )
   assert.deepEqual(
     result.data.files.map((file) => [file.package, file.runner]),
@@ -652,7 +659,7 @@ test('a kept node:test file with no row fails by name, though the package’s Vi
     t,
     {
       ...ALL_REPORTS,
-      'test-kit.xml': junitReport([['test-kit/tests/unit/local/helpers.test.ts', 0.1]]),
+      'test-kit.xml': junitReport([['test-kit/src/helpers.test.ts', 0.1]]),
     },
     [
       ['--vitest', 'test-kit', 'test-kit.json'],
@@ -663,10 +670,10 @@ test('a kept node:test file with no row fails by name, though the package’s Vi
   assert.equal(otherRowsOnly.failed, true)
   assert.match(
     otherRowsOnly.text,
-    /Not in the reports \(fails\):\n\n- test-kit\/tests\/unit\/local\/owned\.test\.ts: no row in test-kit’s node:test JUnit report\n/,
+    /Not in the reports \(fails\):\n\n- test-kit\/src\/owned\.test\.ts: no row in test-kit’s node:test JUnit report\n/,
   )
   assert.deepEqual(otherRowsOnly.data.unreported, [
-    'test-kit/tests/unit/local/owned.test.ts: no row in test-kit’s node:test JUnit report',
+    'test-kit/src/owned.test.ts: no row in test-kit’s node:test JUnit report',
   ])
 })
 
@@ -686,8 +693,8 @@ test('a row in the other runner’s report, or under another package’s label, 
     ],
   )
   assert.deepEqual(wrongRunner.data.unreported, [
-    'test-kit/tests/unit/local/profile.test.ts: no row in test-kit’s Vitest report',
-    'test-kit/tests/unit/local/owned.test.ts: no row in test-kit’s node:test JUnit report',
+    'test-kit/src/profile.test.ts: no row in test-kit’s Vitest report',
+    'test-kit/src/owned.test.ts: no row in test-kit’s node:test JUnit report',
   ])
 
   const wrongLabel = reconcile(t, ALL_REPORTS, [
@@ -733,17 +740,11 @@ test('the frontend still takes its kinds from its projects and scales, and a Nod
   assert.match(result.text, /App\.feature\.test\.tsx > renders the app: 9\.00 s over the feature/)
 
   const budgets = JSON.parse(readFileSync(join(ROOT, 'tooling/test-budgets/budgets.json'), 'utf8'))
-  const slowRun = Array.from({ length: 25 }, (_, index) => [
-    `test-kit/tests/unit/local/f${index}.test.ts`,
-    2,
-  ])
-  const files = readVitest(
-    vitestReport([...slowRun, ['test-kit/tests/unit/local/slow.test.ts', 3]]),
-    'test-kit',
-  )
+  const slowRun = Array.from({ length: 25 }, (_, index) => [`test-kit/src/f${index}.test.ts`, 2])
+  const files = readVitest(vitestReport([...slowRun, ['test-kit/src/slow.test.ts', 3]]), 'test-kit')
   const evaluated = evaluate(files, {}, budgets, [])
   assert.deepEqual(evaluated.runSpeed, {})
   assert.deepEqual(evaluated.violations, [
-    'test-kit/tests/unit/local/slow.test.ts: 3.00 s over the unit budget of 2.6 s',
+    'test-kit/src/slow.test.ts: 3.00 s over the unit budget of 2.6 s',
   ])
 })

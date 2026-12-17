@@ -24,6 +24,7 @@ const {
   CI_TEST_SCRIPTS,
   INTAKE_CI_SCRIPTS,
   checkPackages,
+  isSupportModule,
   scriptRunnerArguments,
 } = require('../test-placement/check.cjs')
 
@@ -42,7 +43,7 @@ function fixture(files) {
 
 // The guard controls, cut from the real seams the design names.
 const GUARD_CONTROLS = {
-  'tests/unit/local/blob-store.test.ts': `
+  'src/blob-store.test.ts': `
 import test from 'node:test'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -52,7 +53,7 @@ test('opens a blob store', async () => {
   await BlobStore.initialize(join(tmpdir(), 'placement-blob-root'), 'store')
 })
 `,
-  'tests/unit/local/probe-default-transport.test.ts': `
+  'src/probe-default-transport.test.ts': `
 import ${intakeSource('time/install.ts')}
 import test from 'node:test'
 import { configureReadTarget } from ${intakeSource('inventory/read-target.ts')}
@@ -72,7 +73,7 @@ test('probes a candidate token', async () => {
   await target?.probeWith('candidate')
 })
 `,
-  'tests/unit/local/caught-probe.test.ts': `
+  'src/caught-probe.test.ts': `
 import ${intakeSource('time/install.ts')}
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -83,7 +84,7 @@ test('an unreachable server reads as unavailable', async () => {
   assert.equal(result.state, 'unavailable')
 })
 `,
-  'tests/unit/local/checkpoint-write.test.ts': `
+  'src/checkpoint-write.test.ts': `
 import test from 'node:test'
 import { mkdtemp, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -94,7 +95,7 @@ test('writes and rereads a checkpoint', async () => {
   await writeFile(join(cwd, 'checkpoint.json'), '{}')
 })
 `,
-  'tests/unit/local/real-child.test.ts': `
+  'src/real-child.test.ts': `
 import test from 'node:test'
 import { spawn } from 'node:child_process'
 
@@ -103,7 +104,7 @@ test('releases a real child', async () => {
   await new Promise((resolve) => child.once('exit', resolve))
 })
 `,
-  'tests/unit/local/injected-transport.test.ts': `
+  'src/injected-transport.test.ts': `
 import ${intakeSource('time/install.ts')}
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -129,7 +130,7 @@ test('a fake transport answers the probe', async () => {
   assert.equal(result.state, 'reachable')
 })
 `,
-  'tests/unit/local/fake-pool.test.ts': `
+  'src/fake-pool.test.ts': `
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import type { Pool } from 'pg'
@@ -140,7 +141,7 @@ test('a fake pool stands in for PostgreSQL', async () => {
   assert.equal(result.rows[0].ok, true)
 })
 `,
-  'tests/policy/local/reads-source.test.ts': `
+  'src/reads-source.policy.test.ts': `
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -149,7 +150,7 @@ test('reads source as data', () => {
   assert.match(readFileSync(${intakeSource('header/connection.ts')}, 'utf8'), /probeResult/)
 })
 `,
-  'tests/unit/local/allowed-write.test.ts': `// test-placement-allow: fs-write writes one scratch file to show the exception path
+  'src/allowed-write.test.ts': `// test-placement-allow: fs-write writes one scratch file to show the exception path
 import test from 'node:test'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -159,7 +160,7 @@ test('an allowed write runs', () => {
   rmSync(mkdtempSync(join(tmpdir(), 'allowed-')), { recursive: true })
 })
 `,
-  'tests/integration/local/writes.test.ts': `
+  'src/writes.integration.test.ts': `
 import test from 'node:test'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -178,7 +179,7 @@ const EXEC_MARKER = join(tmpdir(), `placement-exec-marker-${process.pid}`)
 rmSync(EXEC_MARKER, { force: true })
 
 Object.assign(GUARD_CONTROLS, {
-  'tests/unit/local/promisified-exec.test.ts': `
+  'src/promisified-exec.test.ts': `
 import test from 'node:test'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
@@ -188,7 +189,7 @@ test('runs a child through the promisified form', async () => {
   await promisify(execFile)(process.execPath, ['-e', script]).catch(() => undefined)
 })
 `,
-  'tests/unit/local/disposable-temp.test.ts': `
+  'src/disposable-temp.test.ts': `
 import test from 'node:test'
 import { mkdtempDisposableSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -202,7 +203,7 @@ test('makes a disposable temporary directory', () => {
   }
 })
 `,
-  'tests/unit/local/quoted-allow.test.ts': `
+  'src/quoted-allow.test.ts': `
 import test from 'node:test'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -218,7 +219,7 @@ test('a quoted directive grants nothing', () => {
   }
 })
 `,
-  'tests/unit/local/split-allow.test.ts': `// test-placement-allow: fs-write
+  'src/split-allow.test.ts': `// test-placement-allow: fs-write
 // with its reason on the next line
 import test from 'node:test'
 
@@ -232,7 +233,7 @@ writeFileSync(WRITE_TARGET, 'original')
 const TARGET = JSON.stringify(WRITE_TARGET)
 
 Object.assign(GUARD_CONTROLS, {
-  'tests/unit/local/read-with-write-flag.test.ts': `
+  'src/read-with-write-flag.test.ts': `
 import test from 'node:test'
 import { readFile } from 'node:fs'
 import { readFile as readFilePromise } from 'node:fs/promises'
@@ -248,7 +249,7 @@ test('reads with a truncating flag', async () => {
   })
 })
 `,
-  'tests/unit/local/descriptor-write.test.ts': `
+  'src/descriptor-write.test.ts': `
 import test from 'node:test'
 import { ftruncateSync, writeSync } from 'node:fs'
 
@@ -262,7 +263,7 @@ test('writes and truncates through a descriptor', () => {
   }
 })
 `,
-  'tests/unit/local/write-stream-class.test.ts': `
+  'src/write-stream-class.test.ts': `
 import test from 'node:test'
 import { WriteStream } from 'node:fs'
 
@@ -274,7 +275,7 @@ test('constructs a write stream directly', () => {
   }
 })
 `,
-  'tests/unit/local/reads-and-logs.test.ts': `
+  'src/reads-and-logs.test.ts': `
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createReadStream, readFileSync, ReadStream, writeSync } from 'node:fs'
@@ -292,7 +293,7 @@ test('reads files and writes to standard output', async () => {
 })
 
 Object.assign(GUARD_CONTROLS, {
-  'tests/unit/local/handle-metadata.test.ts': `
+  'src/handle-metadata.test.ts': `
 import test from 'node:test'
 import { open } from 'node:fs/promises'
 
@@ -305,7 +306,7 @@ test('changes metadata through a read-only handle', async () => {
   }
 })
 `,
-  'tests/unit/local/truncating-open.test.ts': `
+  'src/truncating-open.test.ts': `
 import test from 'node:test'
 import { constants, openSync } from 'node:fs'
 
@@ -323,7 +324,7 @@ const DATABASE_TARGET = join(tmpdir(), `placement-database-${process.pid}.sqlite
 rmSync(DATABASE_TARGET, { force: true })
 
 Object.assign(GUARD_CONTROLS, {
-  'tests/unit/local/file-database.test.ts': `
+  'src/file-database.test.ts': `
 import test from 'node:test'
 import { DatabaseSync } from 'node:sqlite'
 
@@ -337,7 +338,7 @@ test('opens a database file and writes to it', () => {
   }
 })
 `,
-  'tests/unit/local/deferred-database.test.ts': `
+  'src/deferred-database.test.ts': `
 import test from 'node:test'
 import { DatabaseSync } from 'node:sqlite'
 
@@ -352,7 +353,7 @@ test('opens a database file later', () => {
   }
 })
 `,
-  'tests/unit/local/memory-database.test.ts': `
+  'src/memory-database.test.ts': `
 import test from 'node:test'
 import { DatabaseSync } from 'node:sqlite'
 
@@ -365,7 +366,7 @@ test('uses an in-memory database', () => {
 })
 
 Object.assign(GUARD_CONTROLS, {
-  'tests/unit/local/dns-query.test.ts': `
+  'src/dns-query.test.ts': `
 import test from 'node:test'
 import { resolve4 } from 'node:dns/promises'
 import dns from 'node:dns'
@@ -384,7 +385,7 @@ test('looks up a host name', async () => {
 })
 
 Object.assign(GUARD_CONTROLS, {
-  'tests/unit/local/exit-cleanup.test.ts': `
+  'src/exit-cleanup.test.ts': `
 import test from 'node:test'
 import { execFileSync } from 'node:child_process'
 
@@ -401,7 +402,7 @@ test('passes, then cleans up at exit', () => {})
 })
 
 Object.assign(GUARD_CONTROLS, {
-  'tests/unit/local/callable-read-stream.test.ts': `
+  'src/callable-read-stream.test.ts': `
 import test from 'node:test'
 import fs from 'node:fs'
 
@@ -412,7 +413,7 @@ test('reads through the stream class called without new', async () => {
   }
 })
 `,
-  'tests/unit/local/callable-write-stream.test.ts': `
+  'src/callable-write-stream.test.ts': `
 import test from 'node:test'
 import fs from 'node:fs'
 
@@ -427,7 +428,7 @@ test('writes through the stream class called without new', () => {
 })
 
 Object.assign(GUARD_CONTROLS, {
-  'tests/unit/local/sharp-to-file.test.ts': `
+  'src/sharp-to-file.test.ts': `
 import test from 'node:test'
 import sharp from 'sharp'
 
@@ -436,7 +437,7 @@ test('writes an image file', async () => {
   await image.png().toFile(${JSON.stringify(join(tmpdir(), `placement-sharp-${process.pid}.png`))}).catch(() => undefined)
 })
 `,
-  'tests/unit/local/sharp-to-buffer.test.ts': `
+  'src/sharp-to-buffer.test.ts': `
 import test from 'node:test'
 import sharp from 'sharp'
 
@@ -449,7 +450,7 @@ test('renders an image in memory', async () => {
 
 Object.assign(GUARD_CONTROLS, {
   // tsx loads this file through esbuild, which must still work; the test's own call must not.
-  'tests/unit/local/esbuild-transform.test.ts': `
+  'src/esbuild-transform.test.ts': `
 import test from 'node:test'
 import { transform } from 'esbuild'
 
@@ -461,7 +462,7 @@ test('transforms a string with esbuild', async () => {
 
 Object.assign(GUARD_CONTROLS, {
   // Node reads \`flag\` for files and \`flags\` for streams; the other spelling is ignored.
-  'tests/unit/local/ignored-flag-option.test.ts': `
+  'src/ignored-flag-option.test.ts': `
 import test from 'node:test'
 import { createReadStream, openSync, readFileSync } from 'node:fs'
 
@@ -477,7 +478,7 @@ test('reads with an option Node ignores', async () => {
   }
 })
 `,
-  'tests/unit/local/structured-stack.test.ts': `
+  'src/structured-stack.test.ts': `
 import test from 'node:test'
 import { execFileSync } from 'node:child_process'
 
@@ -497,7 +498,7 @@ test('starts a process under a structured stack formatter', () => {
 
 Object.assign(GUARD_CONTROLS, {
   // \`readFile\` with a path ignores \`fd\` and still truncates with \`flag: 'w'\`.
-  'tests/unit/local/read-file-with-fd-option.test.ts': `
+  'src/read-file-with-fd-option.test.ts': `
 import test from 'node:test'
 import { readFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
@@ -514,32 +515,32 @@ test('reads a path with a write flag beside an fd option', async () => {
 })
 
 const MUST_FAIL = {
-  'tests/unit/local/read-file-with-fd-option.test.ts': 'fs-write',
-  'tests/unit/local/structured-stack.test.ts': 'process',
-  'tests/unit/local/esbuild-transform.test.ts': 'process',
-  'tests/unit/local/sharp-to-file.test.ts': 'fs-write',
-  'tests/unit/local/callable-write-stream.test.ts': 'fs-write',
-  'tests/unit/local/exit-cleanup.test.ts': 'process',
-  'tests/unit/local/dns-query.test.ts': 'network',
-  'tests/unit/local/file-database.test.ts': 'fs-write',
-  'tests/unit/local/deferred-database.test.ts': 'fs-write',
-  'tests/unit/local/handle-metadata.test.ts': 'fs-write',
-  'tests/unit/local/truncating-open.test.ts': 'fs-write',
-  'tests/unit/local/read-with-write-flag.test.ts': 'fs-write',
-  'tests/unit/local/descriptor-write.test.ts': 'fs-write',
-  'tests/unit/local/write-stream-class.test.ts': 'fs-write',
-  'tests/unit/local/promisified-exec.test.ts': 'process',
-  'tests/unit/local/disposable-temp.test.ts': 'fs-write',
-  'tests/unit/local/quoted-allow.test.ts': 'fs-write',
-  'tests/unit/local/blob-store.test.ts': 'fs-write',
-  'tests/unit/local/probe-default-transport.test.ts': 'network',
-  'tests/unit/local/caught-probe.test.ts': 'network',
-  'tests/unit/local/checkpoint-write.test.ts': 'fs-write',
-  'tests/unit/local/real-child.test.ts': 'process',
+  'src/read-file-with-fd-option.test.ts': 'fs-write',
+  'src/structured-stack.test.ts': 'process',
+  'src/esbuild-transform.test.ts': 'process',
+  'src/sharp-to-file.test.ts': 'fs-write',
+  'src/callable-write-stream.test.ts': 'fs-write',
+  'src/exit-cleanup.test.ts': 'process',
+  'src/dns-query.test.ts': 'network',
+  'src/file-database.test.ts': 'fs-write',
+  'src/deferred-database.test.ts': 'fs-write',
+  'src/handle-metadata.test.ts': 'fs-write',
+  'src/truncating-open.test.ts': 'fs-write',
+  'src/read-with-write-flag.test.ts': 'fs-write',
+  'src/descriptor-write.test.ts': 'fs-write',
+  'src/write-stream-class.test.ts': 'fs-write',
+  'src/promisified-exec.test.ts': 'process',
+  'src/disposable-temp.test.ts': 'fs-write',
+  'src/quoted-allow.test.ts': 'fs-write',
+  'src/blob-store.test.ts': 'fs-write',
+  'src/probe-default-transport.test.ts': 'network',
+  'src/caught-probe.test.ts': 'network',
+  'src/checkpoint-write.test.ts': 'fs-write',
+  'src/real-child.test.ts': 'process',
 }
 
 Object.assign(GUARD_CONTROLS, {
-  'tests/unit/local/open-to-read.test.ts': `
+  'src/open-to-read.test.ts': `
 import test from 'node:test'
 import { close, open } from 'node:fs'
 import { promisify } from 'node:util'
@@ -555,17 +556,17 @@ test('opens a file to read with the callback overload', async () => {
 })
 
 const MUST_PASS = [
-  'tests/unit/local/ignored-flag-option.test.ts',
-  'tests/unit/local/sharp-to-buffer.test.ts',
-  'tests/unit/local/callable-read-stream.test.ts',
-  'tests/unit/local/memory-database.test.ts',
-  'tests/unit/local/open-to-read.test.ts',
-  'tests/unit/local/reads-and-logs.test.ts',
-  'tests/unit/local/injected-transport.test.ts',
-  'tests/unit/local/fake-pool.test.ts',
-  'tests/policy/local/reads-source.test.ts',
-  'tests/unit/local/allowed-write.test.ts',
-  'tests/integration/local/writes.test.ts',
+  'src/ignored-flag-option.test.ts',
+  'src/sharp-to-buffer.test.ts',
+  'src/callable-read-stream.test.ts',
+  'src/memory-database.test.ts',
+  'src/open-to-read.test.ts',
+  'src/reads-and-logs.test.ts',
+  'src/injected-transport.test.ts',
+  'src/fake-pool.test.ts',
+  'src/reads-source.policy.test.ts',
+  'src/allowed-write.test.ts',
+  'src/writes.integration.test.ts',
 ]
 
 const guardRuns = new Map()
@@ -591,7 +592,7 @@ function runControl(file) {
   symlinkSync(join(intake, 'node_modules'), join(directory, 'node_modules'), 'dir')
   const args = scriptRunnerArguments(builtInUnitScript(), pkg, [
     '--test-reporter=tap',
-    'tests/**/*.test.ts',
+    'src/**/*.test.ts',
   ])
   const env = { ...process.env }
   // A nested node:test run skips its files while it sees the parent's context.
@@ -633,15 +634,12 @@ for (const file of MUST_PASS) {
 }
 
 test('a refused Sharp write created no file', () => {
-  runControl('tests/unit/local/sharp-to-file.test.ts')
+  runControl('src/sharp-to-file.test.ts')
   assert.equal(existsSync(join(tmpdir(), `placement-sharp-${process.pid}.png`)), false)
 })
 
 test('a refused database open created no file', () => {
-  for (const file of [
-    'tests/unit/local/file-database.test.ts',
-    'tests/unit/local/deferred-database.test.ts',
-  ]) {
+  for (const file of ['src/file-database.test.ts', 'src/deferred-database.test.ts']) {
     runControl(file)
     assert.equal(existsSync(DATABASE_TARGET), false, file)
   }
@@ -650,12 +648,12 @@ test('a refused database open created no file', () => {
 test('blocked writes left their target unchanged', () => {
   const mode = statSync(WRITE_TARGET).mode
   for (const file of [
-    'tests/unit/local/read-with-write-flag.test.ts',
-    'tests/unit/local/write-stream-class.test.ts',
-    'tests/unit/local/handle-metadata.test.ts',
-    'tests/unit/local/truncating-open.test.ts',
-    'tests/unit/local/callable-write-stream.test.ts',
-    'tests/unit/local/read-file-with-fd-option.test.ts',
+    'src/read-with-write-flag.test.ts',
+    'src/write-stream-class.test.ts',
+    'src/handle-metadata.test.ts',
+    'src/truncating-open.test.ts',
+    'src/callable-write-stream.test.ts',
+    'src/read-file-with-fd-option.test.ts',
   ]) {
     runControl(file)
     assert.equal(readFileSync(WRITE_TARGET, 'utf8'), 'original', file)
@@ -664,12 +662,12 @@ test('blocked writes left their target unchanged', () => {
 })
 
 test('the promisified child never ran', () => {
-  runControl('tests/unit/local/promisified-exec.test.ts')
+  runControl('src/promisified-exec.test.ts')
   assert.equal(existsSync(EXEC_MARKER), false)
 })
 
 test('a directive with its reason on the next line fails the file', () => {
-  const { output, status } = runControl('tests/unit/local/split-allow.test.ts')
+  const { output, status } = runControl('src/split-allow.test.ts')
   assert.notEqual(status, 0, output)
   assert.match(output, /needs a capability and a reason on the same line/)
 })
@@ -707,24 +705,29 @@ test('allow comments name only guard capabilities', () => {
   )
 })
 
-// The static check: tiers, names and support capabilities.
+// The static check: kinds, tiers, locations and support capabilities.
 
 const DATABASE_SUPPORT = {
+  'pkg/src/index.ts': 'export {}\n',
   'pkg/tests/support/database.ts': `import { Pool } from 'pg'\nexport function isolatedDatabase() { return new Pool() }\n`,
   'pkg/tests/support/lot-pipeline.ts': `import { isolatedDatabase } from './database.ts'\nexport function formedBatch() { return isolatedDatabase() }\n`,
   'pkg/tests/support/capture-process.ts': `import { spawn } from 'node:child_process'\nimport { isolatedDatabase } from './database.ts'\nexport function start() { isolatedDatabase(); return spawn('node') }\n`,
   'pkg/tests/support/pure.ts': `import type { Pool } from 'pg'\nexport function rows(pool: Pool) { return pool }\n`,
 }
 
+// A server's tiers: its integration tests need PostgreSQL and its functional ones real processes.
+const SERVER_TIERS = { integration: 'pg', functional: 'process', serial: 'serial' }
+
+/** Checks a fixture package. Its kinds all run in the local tier unless `tierOf` says otherwise. */
 function checkFixture(files, options = {}) {
   const directory = fixture({ ...DATABASE_SUPPORT, ...files })
   const packages = [
     {
       name: 'pkg',
       directory: join(directory, 'pkg'),
-      kinds: ['unit', 'integration', 'functional', 'system', 'policy'],
-      tiers: ['local', 'pg', 'process', 'serial'],
-      legacyLayout: options.legacyLayout ?? false,
+      kinds: options.kinds ?? ['unit', 'policy', 'contract', 'integration', 'functional', 'serial'],
+      tierOf: options.tierOf ?? {},
+      subjectPlacement: options.subjectPlacement ?? false,
     },
   ]
   const result = checkPackages(packages)
@@ -737,11 +740,12 @@ function rules(result) {
 }
 
 const DEEP_FILES = {
-  'pkg/tests/unit/local/quick.test.ts': 'export {}\n',
-  'pkg/tests/unit/local/area/slow.deep.test.ts': 'export {}\n',
+  'pkg/src/quick.test.ts': 'export {}\n',
+  'pkg/src/area/schemas.ts': 'export {}\n',
+  'pkg/src/area/slow.deep.test.ts': 'export {}\n',
 }
-const LOCAL_WITHOUT_DEEP = "tsx --test 'tests/*/local/**/!(*.deep).test.ts'"
-const DEEP_ONLY = "tsx --test 'tests/*/local/**/*.deep.test.ts'"
+const LOCAL_WITHOUT_DEEP = "tsx --test 'src/**/!(*.deep).test.ts'"
+const DEEP_ONLY = "tsx --test 'src/**/*.deep.test.ts'"
 
 test('a deep test collected only by the deep command passes, and test leaves it out', () => {
   const result = checkFixture({
@@ -757,10 +761,10 @@ test('a deep test that test also collects is reported', () => {
   const result = checkFixture({
     ...DEEP_FILES,
     'pkg/package.json': JSON.stringify({
-      scripts: { test: "tsx --test 'tests/*/local/**/*.test.ts'", 'test:deep': DEEP_ONLY },
+      scripts: { test: "tsx --test 'src/**/*.test.ts'", 'test:deep': DEEP_ONLY },
     }),
   })
-  assert.deepEqual(rules(result), ['wrong-tier-script tests/unit/local/area/slow.deep.test.ts'])
+  assert.deepEqual(rules(result), ['wrong-tier-script src/area/slow.deep.test.ts'])
 })
 
 test('a deep test no CI command collects is reported', () => {
@@ -768,59 +772,76 @@ test('a deep test no CI command collects is reported', () => {
     ...DEEP_FILES,
     'pkg/package.json': JSON.stringify({ scripts: { test: LOCAL_WITHOUT_DEEP } }),
   })
-  assert.deepEqual(rules(result), ['uncollected-test tests/unit/local/area/slow.deep.test.ts'])
+  assert.deepEqual(rules(result), ['uncollected-test src/area/slow.deep.test.ts'])
 })
 
 test('a local file reaching database support fails', () => {
   const result = checkFixture({
-    'pkg/tests/integration/local/capture/lots.test.ts': `import { formedBatch } from '../../../support/lot-pipeline.ts'\nformedBatch()\n`,
+    'pkg/src/lots.integration.test.ts': `import { formedBatch } from '../tests/support/lot-pipeline.ts'\nformedBatch()\n`,
   })
-  assert.deepEqual(rules(result), ['local-reaches-db tests/integration/local/capture/lots.test.ts'])
+  assert.deepEqual(rules(result), ['local-reaches-db src/lots.integration.test.ts'])
 })
 
 test('a local file may import the driver itself to stub it; reaching database support fails', () => {
   const result = checkFixture({
-    'pkg/tests/integration/local/db/stub.test.ts': `import pg from 'pg'\npg.Client.prototype.connect = () => {}\n`,
-    'pkg/tests/integration/local/db/reach.test.ts': `import { formedBatch } from '../../../support/lot-pipeline.ts'\nimport pg from 'pg'\nformedBatch(pg)\n`,
+    'pkg/src/stub.integration.test.ts': `import pg from 'pg'\npg.Client.prototype.connect = () => {}\n`,
+    'pkg/src/reach.integration.test.ts': `import { formedBatch } from '../tests/support/lot-pipeline.ts'\nimport pg from 'pg'\nformedBatch(pg)\n`,
   })
-  assert.deepEqual(rules(result), ['local-reaches-db tests/integration/local/db/reach.test.ts'])
+  assert.deepEqual(rules(result), ['local-reaches-db src/reach.integration.test.ts'])
 })
 
 test('a pg file without database support fails', () => {
-  const result = checkFixture({
-    'pkg/tests/functional/pg/capture/routes.test.ts': `import { rows } from '../../../support/pure.ts'\nrows\n`,
-  })
-  assert.deepEqual(rules(result), ['pg-without-db tests/functional/pg/capture/routes.test.ts'])
+  const result = checkFixture(
+    {
+      'pkg/src/routes.integration.test.ts': `import { rows } from '../tests/support/pure.ts'\nrows\n`,
+      'pkg/src/stored.integration.test.ts': `import { formedBatch } from '../tests/support/lot-pipeline.ts'\nformedBatch\n`,
+    },
+    { tierOf: SERVER_TIERS },
+  )
+  assert.deepEqual(rules(result), ['pg-without-db src/routes.integration.test.ts'])
 })
 
 test('a unit file importing process support fails before it runs', () => {
   const result = checkFixture({
-    'pkg/tests/unit/local/capture/start.test.ts': `import { start } from '../../../support/capture-process.ts'\nstart\n`,
+    'pkg/src/start.test.ts': `import { start } from '../tests/support/capture-process.ts'\nstart\n`,
   })
   assert.deepEqual(rules(result).sort(), [
-    'local-reaches-db tests/unit/local/capture/start.test.ts',
-    'unit-imports-effectful-support tests/unit/local/capture/start.test.ts',
+    'local-reaches-db src/start.test.ts',
+    'unit-imports-effectful-support src/start.test.ts',
   ])
 })
 
 test('a unit file may import the test kit and its fake pool, but not its I/O export', () => {
   const result = checkFixture({
-    'pkg/tests/unit/local/pure.test.ts': `import { sha256Hex, runs } from '@invimport/test-kit'\nimport { fakePool } from '@invimport/test-kit/fake-pool'\nimport { ownedResources } from '@invimport/test-kit/owned'\nsha256Hex; runs; fakePool; ownedResources\n`,
-    'pkg/tests/unit/local/io.test.ts': `import { freePort } from '@invimport/test-kit/io'\nfreePort\n`,
+    'pkg/src/pure.test.ts': `import { sha256Hex, runs } from '@invimport/test-kit'\nimport { fakePool } from '@invimport/test-kit/fake-pool'\nimport { ownedResources } from '@invimport/test-kit/owned'\nsha256Hex; runs; fakePool; ownedResources\n`,
+    'pkg/src/io.test.ts': `import { freePort } from '@invimport/test-kit/io'\nfreePort\n`,
+    'pkg/src/io.policy.test.ts': `import { freePort } from '@invimport/test-kit/io'\nfreePort\n`,
+    'pkg/src/io.integration.test.ts': `import { freePort } from '@invimport/test-kit/io'\nfreePort\n`,
   })
-  assert.deepEqual(rules(result), ['unit-imports-effectful-support tests/unit/local/io.test.ts'])
+  assert.deepEqual(rules(result).sort(), [
+    'unit-imports-effectful-support src/io.policy.test.ts',
+    'unit-imports-effectful-support src/io.test.ts',
+  ])
+})
+
+test("a test beside the test kit's source is a test, and the helpers beside it are support", () => {
+  assert.equal(isSupportModule(join(root, 'test-kit/src/io.ts')), true)
+  assert.equal(isSupportModule(join(root, 'test-kit/src/io.integration.test.ts')), false)
+  assert.equal(isSupportModule(join(root, 'test-kit/src/profile.test.ts')), false)
+  assert.equal(isSupportModule(join(root, 'contracts/src/json.ts')), false)
+  assert.equal(isSupportModule(join(root, 'contracts/tests/support/schema-corpus.ts')), true)
 })
 
 test('a type-only re-export carries no capability; a value re-export does', () => {
   const result = checkFixture({
     'pkg/tests/support/fake-pool.ts': `export { type Pool } from 'pg'\nexport function fakePool() { return {} }\n`,
     'pkg/tests/support/real-pool.ts': `export { type Pool, Client } from 'pg'\n`,
-    'pkg/tests/unit/local/fake.test.ts': `import { fakePool } from '../../support/fake-pool.ts'\nfakePool\n`,
-    'pkg/tests/unit/local/real.test.ts': `import { Client } from '../../support/real-pool.ts'\nClient\n`,
+    'pkg/src/fake.test.ts': `import { fakePool } from '../tests/support/fake-pool.ts'\nfakePool\n`,
+    'pkg/src/real.test.ts': `import { Client } from '../tests/support/real-pool.ts'\nClient\n`,
   })
   assert.deepEqual(rules(result), [
-    'local-reaches-db tests/unit/local/real.test.ts',
-    'unit-imports-effectful-support tests/unit/local/real.test.ts',
+    'local-reaches-db src/real.test.ts',
+    'unit-imports-effectful-support src/real.test.ts',
   ])
 })
 
@@ -836,26 +857,23 @@ test('a support module that re-exports a file write passes it on', () => {
       "import fs from 'node:fs'\nexport const save = (path: string) => fs.promises.writeFile(path, '')\n",
     'pkg/tests/support/binding.ts':
       "import { promises as files } from 'node:fs'\nexport const save = (path: string) => files.writeFile(path, '')\n",
-    'pkg/tests/unit/local/mode.test.ts':
-      "import { setMode } from '../../support/mode.ts'\nsetMode\n",
-    'pkg/tests/unit/local/chain.test.ts': "import { save } from '../../support/chain.ts'\nsave\n",
-    'pkg/tests/unit/local/binding.test.ts':
-      "import { save } from '../../support/binding.ts'\nsave\n",
-    'pkg/tests/unit/local/save.test.ts': "import { save } from '../../support/save.ts'\nsave\n",
-    'pkg/tests/unit/local/all.test.ts':
-      "import { writeFile } from '../../support/all-fs.ts'\nwriteFile\n",
-    'pkg/tests/unit/local/load.test.ts': "import { load } from '../../support/read.ts'\nload\n",
-    'pkg/tests/unit/local/promises.test.ts': "import { io } from '../../support/promises.ts'\nio\n",
-    'pkg/tests/unit/local/default.test.ts': "import { io } from '../../support/default.ts'\nio\n",
+    'pkg/src/mode.test.ts': "import { setMode } from '../tests/support/mode.ts'\nsetMode\n",
+    'pkg/src/chain.test.ts': "import { save } from '../tests/support/chain.ts'\nsave\n",
+    'pkg/src/binding.test.ts': "import { save } from '../tests/support/binding.ts'\nsave\n",
+    'pkg/src/save.test.ts': "import { save } from '../tests/support/save.ts'\nsave\n",
+    'pkg/src/all.test.ts': "import { writeFile } from '../tests/support/all-fs.ts'\nwriteFile\n",
+    'pkg/src/load.test.ts': "import { load } from '../tests/support/read.ts'\nload\n",
+    'pkg/src/promises.test.ts': "import { io } from '../tests/support/promises.ts'\nio\n",
+    'pkg/src/default.test.ts': "import { io } from '../tests/support/default.ts'\nio\n",
   })
   assert.deepEqual(rules(result).sort(), [
-    'unit-imports-effectful-support tests/unit/local/all.test.ts',
-    'unit-imports-effectful-support tests/unit/local/binding.test.ts',
-    'unit-imports-effectful-support tests/unit/local/chain.test.ts',
-    'unit-imports-effectful-support tests/unit/local/default.test.ts',
-    'unit-imports-effectful-support tests/unit/local/mode.test.ts',
-    'unit-imports-effectful-support tests/unit/local/promises.test.ts',
-    'unit-imports-effectful-support tests/unit/local/save.test.ts',
+    'unit-imports-effectful-support src/all.test.ts',
+    'unit-imports-effectful-support src/binding.test.ts',
+    'unit-imports-effectful-support src/chain.test.ts',
+    'unit-imports-effectful-support src/default.test.ts',
+    'unit-imports-effectful-support src/mode.test.ts',
+    'unit-imports-effectful-support src/promises.test.ts',
+    'unit-imports-effectful-support src/save.test.ts',
   ])
 })
 
@@ -865,64 +883,60 @@ test('destructured file writes and CommonJS requires carry their capabilities', 
       "import fs from 'node:fs'\nconst { writeFile } = fs.promises\nexport const save = writeFile\n",
     'pkg/tests/support/destructured-late.ts':
       "const { writeFile } = fs.promises\nexport const save = writeFile\nimport fs from 'node:fs'\n",
-    'pkg/tests/unit/local/destructured-late.test.ts':
-      "import { save } from '../../support/destructured-late.ts'\nsave\n",
+    'pkg/src/destructured-late.test.ts':
+      "import { save } from '../tests/support/destructured-late.ts'\nsave\n",
     'pkg/tests/support/named-late.ts':
       "const { writeFile } = io\nexport const save = writeFile\nimport { promises as io } from 'node:fs'\n",
-    'pkg/tests/unit/local/named-late.test.ts':
-      "import { save } from '../../support/named-late.ts'\nsave\n",
+    'pkg/src/named-late.test.ts': "import { save } from '../tests/support/named-late.ts'\nsave\n",
     'pkg/tests/support/destructured-read.ts':
       "import fs from 'node:fs'\nconst { readFile } = fs.promises\nexport const load = readFile\n",
     'pkg/tests/support/database.cjs': "const pg = require('pg')\nmodule.exports = { pg }\n",
     'pkg/tests/support/remove.cjs': "const { rm } = require('node:fs')\nmodule.exports = { rm }\n",
     'pkg/tests/support/paths.cjs': "const path = require('node:path')\nmodule.exports = { path }\n",
-    'pkg/tests/unit/local/destructured.test.ts':
-      "import { save } from '../../support/destructured.ts'\nsave\n",
+    'pkg/src/destructured.test.ts':
+      "import { save } from '../tests/support/destructured.ts'\nsave\n",
     'pkg/tests/support/required-promises.cjs':
       "const { promises } = require('node:fs')\nconst { writeFile } = promises\nmodule.exports = { writeFile }\n",
     'pkg/tests/support/quoted-promises.cjs':
       "const { 'promises': io } = require('node:fs')\nconst { writeFile } = io\nmodule.exports = { writeFile }\n",
     'pkg/tests/support/quoted-promises-read.cjs':
       "const { 'promises': io } = require('node:fs')\nconst { readFile } = io\nmodule.exports = { readFile }\n",
-    'pkg/tests/unit/local/quoted-promises.test.ts':
-      "import support from '../../support/quoted-promises.cjs'\nsupport\n",
-    'pkg/tests/unit/local/quoted-promises-read.test.ts':
-      "import support from '../../support/quoted-promises-read.cjs'\nsupport\n",
+    'pkg/src/quoted-promises.test.ts':
+      "import support from '../tests/support/quoted-promises.cjs'\nsupport\n",
+    'pkg/src/quoted-promises-read.test.ts':
+      "import support from '../tests/support/quoted-promises-read.cjs'\nsupport\n",
     'pkg/tests/support/both-bindings.ts':
       "import fs, * as files from 'node:fs'\nvoid fs\nexport const save = (path: string) => files.writeFileSync(path, '')\n",
-    'pkg/tests/unit/local/required-promises.test.ts':
-      "import support from '../../support/required-promises.cjs'\nsupport\n",
-    'pkg/tests/unit/local/both-bindings.test.ts':
-      "import { save } from '../../support/both-bindings.ts'\nsave\n",
-    'pkg/tests/unit/local/destructured-read.test.ts':
-      "import { load } from '../../support/destructured-read.ts'\nload\n",
-    'pkg/tests/unit/local/database.test.ts':
-      "import support from '../../support/database.cjs'\nsupport\n",
-    'pkg/tests/unit/local/remove.test.ts':
-      "import support from '../../support/remove.cjs'\nsupport\n",
-    'pkg/tests/unit/local/paths.test.ts':
-      "import support from '../../support/paths.cjs'\nsupport\n",
+    'pkg/src/required-promises.test.ts':
+      "import support from '../tests/support/required-promises.cjs'\nsupport\n",
+    'pkg/src/both-bindings.test.ts':
+      "import { save } from '../tests/support/both-bindings.ts'\nsave\n",
+    'pkg/src/destructured-read.test.ts':
+      "import { load } from '../tests/support/destructured-read.ts'\nload\n",
+    'pkg/src/database.test.ts': "import support from '../tests/support/database.cjs'\nsupport\n",
+    'pkg/src/remove.test.ts': "import support from '../tests/support/remove.cjs'\nsupport\n",
+    'pkg/src/paths.test.ts': "import support from '../tests/support/paths.cjs'\nsupport\n",
   })
   assert.deepEqual(rules(result).sort(), [
-    'local-reaches-db tests/unit/local/database.test.ts',
-    'unit-imports-effectful-support tests/unit/local/both-bindings.test.ts',
-    'unit-imports-effectful-support tests/unit/local/database.test.ts',
-    'unit-imports-effectful-support tests/unit/local/destructured-late.test.ts',
-    'unit-imports-effectful-support tests/unit/local/destructured.test.ts',
-    'unit-imports-effectful-support tests/unit/local/named-late.test.ts',
-    'unit-imports-effectful-support tests/unit/local/quoted-promises.test.ts',
-    'unit-imports-effectful-support tests/unit/local/remove.test.ts',
-    'unit-imports-effectful-support tests/unit/local/required-promises.test.ts',
+    'local-reaches-db src/database.test.ts',
+    'unit-imports-effectful-support src/both-bindings.test.ts',
+    'unit-imports-effectful-support src/database.test.ts',
+    'unit-imports-effectful-support src/destructured-late.test.ts',
+    'unit-imports-effectful-support src/destructured.test.ts',
+    'unit-imports-effectful-support src/named-late.test.ts',
+    'unit-imports-effectful-support src/quoted-promises.test.ts',
+    'unit-imports-effectful-support src/remove.test.ts',
+    'unit-imports-effectful-support src/required-promises.test.ts',
   ])
 })
 
 test('a .js specifier reaches the TypeScript support module it names', () => {
   const result = checkFixture({
     'pkg/tests/support/database.ts': "import pg from 'pg'\nexport const database = pg\n",
-    'pkg/tests/integration/local/compiled.test.ts':
-      "import { database } from '../../support/database.js'\nexport default database\n",
+    'pkg/src/compiled.integration.test.ts':
+      "import { database } from '../tests/support/database.js'\nexport default database\n",
   })
-  assert.deepEqual(rules(result), ['local-reaches-db tests/integration/local/compiled.test.ts'])
+  assert.deepEqual(rules(result), ['local-reaches-db src/compiled.integration.test.ts'])
 })
 
 test('a support import cycle cannot hide database support, in either scan order', () => {
@@ -932,70 +946,120 @@ test('a support import cycle cannot hide database support, in either scan order'
     'pkg/tests/support/helper.ts':
       "import { pg } from './barrel.ts'\nexport const helper = () => pg\n",
   }
-  // Files are checked in path order, and `functional` sorts before `integration`.
+  const throughBarrel = "import { pg } from '../tests/support/barrel.ts'\nexport default pg\n"
+  const throughHelper =
+    "import { helper } from '../tests/support/helper.ts'\nexport default helper\n"
+  // Files are checked in path order. Only the functional kind needs a database here.
   for (const [first, second] of [
-    ['pkg/tests/functional/pg/a.test.ts', 'pkg/tests/integration/local/b.test.ts'],
-    ['pkg/tests/functional/local/a.test.ts', 'pkg/tests/integration/pg/b.test.ts'],
+    ['src/a.functional.test.ts', 'src/b.integration.test.ts'],
+    ['src/a.integration.test.ts', 'src/b.functional.test.ts'],
   ]) {
-    const result = checkFixture({
-      ...support,
-      [first]: first.includes('/pg/')
-        ? "import { pg } from '../../support/barrel.ts'\nexport default pg\n"
-        : "import { helper } from '../../support/helper.ts'\nexport default helper\n",
-      [second]: second.includes('/pg/')
-        ? "import { pg } from '../../support/barrel.ts'\nexport default pg\n"
-        : "import { helper } from '../../support/helper.ts'\nexport default helper\n",
-    })
-    const local = [first, second].find((file) => file.includes('/local/')).replace('pkg/', '')
+    const needsDatabase = (file) => file.includes('.functional.')
+    const result = checkFixture(
+      {
+        ...support,
+        [`pkg/${first}`]: needsDatabase(first) ? throughBarrel : throughHelper,
+        [`pkg/${second}`]: needsDatabase(second) ? throughBarrel : throughHelper,
+      },
+      { tierOf: { functional: 'pg' } },
+    )
+    const local = [first, second].find((file) => !needsDatabase(file))
     assert.deepEqual(rules(result), [`local-reaches-db ${local}`], first)
   }
 })
 
 test('a type-only pg import keeps a unit file clean', () => {
   const result = checkFixture({
-    'pkg/tests/unit/local/db/projection-gate.test.ts': `import type { Pool } from 'pg'\nimport { rows } from '../../../support/pure.ts'\nexport type P = Pool\nrows\n`,
+    'pkg/src/projection-gate.test.ts': `import type { Pool } from 'pg'\nimport { rows } from '../tests/support/pure.ts'\nexport type P = Pool\nrows\n`,
   })
   assert.deepEqual(rules(result), [])
 })
 
-test('valid controls pass for each location', () => {
-  const result = checkFixture({
-    'pkg/tests/unit/local/agents/session/continuation.test.ts': `export {}\n`,
-    'pkg/tests/policy/local/event-kinds.test.ts': `export {}\n`,
-    'pkg/tests/integration/local/agents/child.test.ts': `import { spawn } from 'node:child_process'\nspawn\n`,
-    'pkg/tests/functional/pg/capture/routes.test.ts': `import { formedBatch } from '../../../support/lot-pipeline.ts'\nformedBatch\n`,
-    'pkg/tests/system/process/workers/recovery.test.ts': `import { start } from '../../../support/capture-process.ts'\nstart\n`,
-    'pkg/tests/system/serial/vm/smoke.test.ts': `export {}\n`,
+test('valid controls pass for each kind and location', () => {
+  const local = checkFixture({
+    'pkg/src/agents/continuation.ts': 'export {}\n',
+    'pkg/src/agents/continuation.test.ts': 'export {}\n',
+    'pkg/src/agents/continuation.resumed.test.ts': 'export {}\n',
+    'pkg/src/event-kinds.policy.test.ts': 'export {}\n',
+    'pkg/src/schemas.contract.test.ts': 'export {}\n',
+    'pkg/src/agents/child.integration.test.ts': `import { spawn } from 'node:child_process'\nspawn\n`,
+    'pkg/src/main.functional.test.ts': `import { spawn } from 'node:child_process'\nspawn\n`,
+    'pkg/tests/app/generated.contract.test.ts': 'export {}\n',
   })
-  assert.deepEqual(rules(result), [])
+  assert.deepEqual(rules(local), [])
+  const server = checkFixture(
+    {
+      'pkg/src/routes.integration.test.ts': `import { formedBatch } from '../tests/support/lot-pipeline.ts'\nformedBatch\n`,
+      'pkg/src/recovery.functional.test.ts': `import { start } from '../tests/support/capture-process.ts'\nstart\n`,
+      'pkg/src/smoke.functional.serial.test.ts': 'export {}\n',
+    },
+    { tierOf: SERVER_TIERS },
+  )
+  assert.deepEqual(rules(server), [])
 })
 
-test('unknown kinds and tiers, and unit files outside local, fail', () => {
-  const result = checkFixture({
-    'pkg/tests/acceptance/local/a.test.ts': `export {}\n`,
-    'pkg/tests/integration/remote/b.test.ts': `export {}\n`,
-    'pkg/tests/unit/pg/c.test.ts': `export {}\n`,
-  })
+test('a kind the package does not have, a retired location and a test with no source fail', () => {
+  const result = checkFixture(
+    {
+      'pkg/src/schemas.contract.test.ts': 'export {}\n',
+      'pkg/src/timed.functional.serial.test.ts': 'export {}\n',
+      'pkg/tests/unit/local/c.test.ts': 'export {}\n',
+      'pkg/tests/pg/capture-process.test.ts': 'export {}\n',
+      'pkg/tests/top.test.ts': 'export {}\n',
+      'pkg/tests/app/nested/deep.test.ts': 'export {}\n',
+      'pkg/tests/app/placed.test.ts': 'export {}\n',
+      'pkg/scripts/tool.test.ts': 'export {}\n',
+      'pkg/src/empty/only.test.ts': 'export {}\n',
+    },
+    { kinds: ['unit', 'integration'] },
+  )
   assert.deepEqual(rules(result).sort(), [
-    'unit-outside-local tests/unit/pg/c.test.ts',
-    'unknown-kind tests/acceptance/local/a.test.ts',
-    'unknown-tier tests/integration/remote/b.test.ts',
+    'legacy-location tests/app/nested/deep.test.ts',
+    'legacy-location tests/pg/capture-process.test.ts',
+    'legacy-location tests/top.test.ts',
+    'legacy-location tests/unit/local/c.test.ts',
+    'missing-source scripts/tool.test.ts',
+    'missing-source src/empty/only.test.ts',
+    'unknown-kind src/schemas.contract.test.ts',
+    'unknown-kind src/timed.functional.serial.test.ts',
   ])
 })
 
-test('the legacy layout passes only while the package allows it', () => {
-  const files = { 'pkg/tests/pg/capture-process.test.ts': `export {}\n` }
-  assert.deepEqual(rules(checkFixture(files, { legacyLayout: true })), [])
-  assert.deepEqual(rules(checkFixture(files)), ['legacy-location tests/pg/capture-process.test.ts'])
+test('a package that keeps a register lists every test under tests/, whatever the package', () => {
+  const files = {
+    'pkg/scripts/generate.cjs': '',
+    'pkg/tests/generate/output.contract.test.ts': 'export {}\n',
+    'pkg/tests/generate/unlisted.test.ts': 'export {}\n',
+    'pkg/tests/placement.json': JSON.stringify([
+      {
+        file: 'tests/generate/output.contract.test.ts',
+        reason: 'outside-src',
+        subject: 'pkg/scripts/generate.cjs',
+        why: 'runs the generator and reads what it writes',
+      },
+      {
+        file: 'tests/generate/gone.test.ts',
+        reason: 'outside-src',
+        subject: 'pkg/scripts/generate.cjs',
+        why: 'left behind',
+      },
+    ]),
+  }
+  assert.deepEqual(rules(checkFixture(files, { subjectPlacement: true })).sort(), [
+    'stale-placement-entry tests/generate/gone.test.ts',
+    'unlisted-tests-file tests/generate/unlisted.test.ts',
+  ])
+  assert.deepEqual(rules(checkFixture(files)), [])
 })
 
 test('allow comments are listed for review', () => {
   const result = checkFixture({
-    'pkg/tests/unit/local/http/port.test.ts': `// test-placement-allow: network binds one loopback port\nexport {}\n`,
+    'pkg/src/http/port.ts': 'export {}\n',
+    'pkg/src/http/port.test.ts': `// test-placement-allow: network binds one loopback port\nexport {}\n`,
   })
   assert.deepEqual(result.allowances, [
     {
-      file: 'tests/unit/local/http/port.test.ts',
+      file: 'src/http/port.test.ts',
       capability: 'network',
       reason: 'binds one loopback port',
     },
@@ -1029,39 +1093,42 @@ test('frontend unit files: aliased support and JSX are checked', () => {
 })
 
 test('a package test file no test script collects is reported', () => {
-  const result = checkFixture({
-    'pkg/package.json': JSON.stringify({
-      scripts: {
-        test: 'tsx --test tests/unit/local/*.test.ts',
-        'test:pg': "tsx --test 'tests/integration/pg/**/*.test.ts'",
-        'test:policy': "tsx --test 'tests/policy/**/*.test.ts'",
-      },
-    }),
-    'pkg/tests/policy/local/only-local.test.ts': 'export {}\n',
-    'pkg/src/colocated.test.ts': 'export {}\n',
-    'pkg/tests/support/database.test.ts': 'export {}\n',
-    'pkg/dist/built.test.js': 'export {}\n',
-    'pkg/.tests/moved.test.ts': 'export {}\n',
-    'pkg/tests/unit/local/coverage/moved.test.ts': 'export {}\n',
-    'pkg/tests/integration/pg/.draft/hidden.test.ts':
-      "import { isolatedDatabase } from '../../../support/database.ts'\nexport default isolatedDatabase\n",
-    'pkg/tests/unit/local/kept.test.ts': 'export {}\n',
-    'pkg/tests/unit/local/renamed.spec.ts': 'export {}\n',
-    'pkg/tests/unit/local/renamed.test.mts': 'export {}\n',
-    'pkg/tests/unit/local/nested/deeper.test.ts': 'export {}\n',
-    'pkg/tests/integration/pg/nested/kept.test.ts':
-      "import { isolatedDatabase } from '../../../support/database.ts'\nexport default isolatedDatabase\n",
-  })
+  const result = checkFixture(
+    {
+      'pkg/package.json': JSON.stringify({
+        scripts: {
+          test: 'tsx --test src/*.test.ts',
+          'test:pg': "tsx --test 'src/**/*.integration.test.ts'",
+          'test:policy': "tsx --test 'tests/**/*.policy.test.ts'",
+        },
+      }),
+      'pkg/tests/audit/only-policy.policy.test.ts': 'export {}\n',
+      'pkg/tests/support/database.test.ts': 'export {}\n',
+      'pkg/dist/built.test.js': 'export {}\n',
+      'pkg/.tests/moved.test.ts': 'export {}\n',
+      'pkg/src/coverage/meter.ts': 'export {}\n',
+      'pkg/src/coverage/moved.test.ts': 'export {}\n',
+      'pkg/src/db/.draft/draft.ts': 'export {}\n',
+      'pkg/src/db/.draft/hidden.integration.test.ts':
+        "import { isolatedDatabase } from '../../../tests/support/database.ts'\nexport default isolatedDatabase\n",
+      'pkg/src/kept.test.ts': 'export {}\n',
+      'pkg/src/renamed.spec.ts': 'export {}\n',
+      'pkg/src/renamed.test.mts': 'export {}\n',
+      'pkg/src/db/store.ts': 'export {}\n',
+      'pkg/src/db/kept.integration.test.ts':
+        "import { isolatedDatabase } from '../../tests/support/database.ts'\nexport default isolatedDatabase\n",
+    },
+    { tierOf: SERVER_TIERS },
+  )
   assert.deepEqual(rules(result).sort(), [
+    'missing-source .tests/moved.test.ts',
     'uncollected-test .tests/moved.test.ts',
-    'uncollected-test src/colocated.test.ts',
-    'uncollected-test tests/integration/pg/.draft/hidden.test.ts',
-    'uncollected-test tests/policy/local/only-local.test.ts',
+    'uncollected-test src/coverage/moved.test.ts',
+    'uncollected-test src/db/.draft/hidden.integration.test.ts',
+    'uncollected-test src/renamed.spec.ts',
+    'uncollected-test src/renamed.test.mts',
+    'uncollected-test tests/audit/only-policy.policy.test.ts',
     'uncollected-test tests/support/database.test.ts',
-    'uncollected-test tests/unit/local/coverage/moved.test.ts',
-    'uncollected-test tests/unit/local/nested/deeper.test.ts',
-    'uncollected-test tests/unit/local/renamed.spec.ts',
-    'uncollected-test tests/unit/local/renamed.test.mts',
   ])
 })
 
@@ -1113,30 +1180,35 @@ test('concurrent cases in a frontend file are reported, directly or through supp
 test('an unquoted recursive glob collects one level, as the shell expands it', () => {
   const result = checkFixture({
     'pkg/package.json': JSON.stringify({
-      scripts: { test: 'tsx --test tests/unit/**/*.test.ts' },
+      scripts: { test: 'tsx --test src/**/*.test.ts' },
     }),
-    'pkg/tests/unit/local/shallow.test.ts': 'export {}\n',
-    'pkg/tests/unit/local/nested/deep.test.ts': 'export {}\n',
+    'pkg/src/area/thing.ts': 'export {}\n',
+    'pkg/src/area/shallow.test.ts': 'export {}\n',
+    'pkg/src/area/nested/thing.ts': 'export {}\n',
+    'pkg/src/area/nested/deep.test.ts': 'export {}\n',
   })
-  assert.deepEqual(rules(result), ['uncollected-test tests/unit/local/nested/deep.test.ts'])
+  assert.deepEqual(rules(result), ['uncollected-test src/area/nested/deep.test.ts'])
 })
 
 test("a placed test must be collected by its tier's script and no other", () => {
-  const result = checkFixture({
-    'pkg/package.json': JSON.stringify({
-      scripts: {
-        test: "tsx --test 'tests/**/*.test.ts' 'tests/**/*.spec.ts'",
-        'test:pg': "tsx --test 'tests/integration/pg/**/*.test.ts'",
-      },
-    }),
-    'pkg/tests/unit/local/fast.test.ts': 'export {}\n',
-    'pkg/tests/integration/pg/renamed.spec.ts': 'export {}\n',
-    'pkg/tests/integration/pg/db.test.ts':
-      "import { isolatedDatabase } from '../../support/database.ts'\nexport default isolatedDatabase\n",
-  })
+  const result = checkFixture(
+    {
+      'pkg/package.json': JSON.stringify({
+        scripts: {
+          test: "tsx --test 'src/**/*.test.ts' 'src/**/*.spec.ts'",
+          'test:pg': "tsx --test 'src/**/*.integration.test.ts'",
+        },
+      }),
+      'pkg/src/fast.test.ts': 'export {}\n',
+      'pkg/src/renamed.integration.spec.ts': 'export {}\n',
+      'pkg/src/db.integration.test.ts':
+        "import { isolatedDatabase } from '../tests/support/database.ts'\nexport default isolatedDatabase\n",
+    },
+    { tierOf: SERVER_TIERS },
+  )
   assert.deepEqual(rules(result).sort(), [
-    'unknown-test-name tests/integration/pg/renamed.spec.ts',
-    'wrong-tier-script tests/integration/pg/db.test.ts',
+    'unknown-test-name src/renamed.integration.spec.ts',
+    'wrong-tier-script src/db.integration.test.ts',
   ])
 })
 
@@ -1199,10 +1271,10 @@ test('the collection inventory counts .spec files, so an uncollected one fails',
 
 test('the static check reports a malformed allow comment', () => {
   const result = checkFixture({
-    'pkg/tests/unit/local/split.test.ts': '// test-placement-allow: network\nexport {}\n',
+    'pkg/src/split.test.ts': '// test-placement-allow: network\nexport {}\n',
   })
   assert.deepEqual(rules(result), [
-    'malformed-allow tests/unit/local/split.test.ts line 1: test-placement-allow needs a capability and a reason on the same line',
+    'malformed-allow src/split.test.ts line 1: test-placement-allow needs a capability and a reason on the same line',
   ])
   assert.deepEqual(result.allowances, [])
 })

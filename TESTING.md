@@ -6,20 +6,22 @@ Status: the taxonomy, the placement checks, the speed report, the shared test ki
 
 ## Kinds of test
 
-**Intake server.** Use [the intake naming and placement rules](intake-server/TESTING.md#layout-and-scripts) instead of the general directory taxonomy below. A unit or policy test may use temporary files and SQLite, look up localhost and talk to its own loopback servers and temporary Unix sockets. PostgreSQL makes a test integration, and so does assembling the app: importing the server or a route module's `register` function. A test sits beside its subject, and one that stays under `tests/` is listed in `intake-server/tests/placement.json` with its reason. Starting a worker or child makes it functional, including when setup starts it. The suffix selects the runner in both `src/` and `tests/`. Intake rejects placement allowances.
+**Node packages.** The intake server, contracts, the media decoder and the test kit name a test's kind in its file name and put the test beside its subject. `x.test.ts` is a unit test; `x.policy.test.ts`, `x.integration.test.ts` and `x.functional.test.ts` name the other kinds, and contracts also has `x.contract.test.ts`, with `x.deep.test.ts` for a slow contract test. [The intake placement rules](intake-server/TESTING.md#layout-and-scripts) say where the file goes, and all four packages follow them: beside its one subject and named for it, in the closest directory that holds its several subjects, or directly in `tests/<area>/` when its subjects span several areas or sit outside `src`. A test under `tests/` is listed in that package's `tests/placement.json` with its reason. Fixtures, support modules and compile-only cases stay under `tests/`.
+
+**Intake server.** A unit or policy test may use temporary files and SQLite, look up localhost and talk to its own loopback servers and temporary Unix sockets. PostgreSQL makes a test integration, and so does assembling the app: importing the server or a route module's `register` function. Starting a worker or child makes it functional, including when setup starts it. The suffix selects the runner in both `src/` and `tests/`. Intake rejects placement allowances.
 
 A test's **kind** says how much of the system it makes real. Its **tier** says what it needs to run (a database, real processes, a serial slot). The two are separate.
 
-| Kind | What is real | What may be faked | Typical size |
-| --- | --- | --- | --- |
-| Unit | One module or function, in memory; it may read fixture files and the package's own shipped data, such as fonts or a reference index | Everything it calls that does I/O | Milliseconds |
-| Component (frontend) | One component or a small tree, rendered in jsdom | API clients, through injection | Tens of milliseconds |
-| Integration | One real seam: PostgreSQL, the filesystem, a loopback socket, a child process, Docker | The other side of the seam, if it is external | Up to seconds |
-| Functional (server), feature (frontend) | A public entry point: the HTTP app, a worker's `main`, a page with its providers | Only external edges: inventory, providers, VM | Seconds |
-| System | Several real processes: workers, supervisors, DBOS recovery, VM smoke | Only what qualification forbids | Seconds to minutes |
-| End-to-end | The built UI in a real browser against a running intake server and PostgreSQL | Inventory (an owned fake); agent work is seeded | Seconds per journey |
-| Policy | Source, configuration or generated files read as data | – | Milliseconds |
-| Contract | A contract schema, its generated files and its validators | – | Milliseconds to seconds |
+| Kind                                    | What is real                                                                                                                        | What may be faked                               | Typical size            |
+| --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- | ----------------------- |
+| Unit                                    | One module or function, in memory; it may read fixture files and the package's own shipped data, such as fonts or a reference index | Everything it calls that does I/O               | Milliseconds            |
+| Component (frontend)                    | One component or a small tree, rendered in jsdom                                                                                    | API clients, through injection                  | Tens of milliseconds    |
+| Integration                             | One real seam: PostgreSQL, the filesystem, a loopback socket, a child process, Docker                                               | The other side of the seam, if it is external   | Up to seconds           |
+| Functional (server), feature (frontend) | A public entry point: the HTTP app, a worker's `main`, a page with its providers                                                    | Only external edges: inventory, providers, VM   | Seconds                 |
+| System                                  | Several real processes: workers, supervisors, DBOS recovery, VM smoke                                                               | Only what qualification forbids                 | Seconds to minutes      |
+| End-to-end                              | The built UI in a real browser against a running intake server and PostgreSQL                                                       | Inventory (an owned fake); agent work is seeded | Seconds per journey     |
+| Policy                                  | Source, configuration or generated files read as data                                                                               | –                                               | Milliseconds            |
+| Contract                                | A contract schema, its generated files and its validators                                                                           | –                                               | Milliseconds to seconds |
 
 ## Where does my test go
 
@@ -35,7 +37,7 @@ Each package file says how the kind shows in a path or a file name.
 
 ## Which runner a package uses
 
-The frontend, the test kit, the media decoder, contracts and the intake server run their tests on Vitest. A few files stay on Node's built-in runner (`node:test`): the nine intake functional tests that the VM smoke scripts also run inside an app image, which carries no Vitest, and the test kit's `tests/unit/local/owned.test.ts`, which tests `ownedResources` against that runner's own context. `tooling/test-placement/node-projects.cjs` is the one list of who owns what: each Node package's Vitest projects with their file globs, and each file kept on the built-in runner.
+The frontend, the test kit, the media decoder, contracts and the intake server run their tests on Vitest. A few files stay on Node's built-in runner (`node:test`): the nine intake functional tests that the VM smoke scripts also run inside an app image, which carries no Vitest, and the test kit's `src/owned.test.ts`, which tests `ownedResources` against that runner's own context. `tooling/test-placement/node-projects.cjs` is the one list of who owns what: each Node package's Vitest projects with their file globs, and each file kept on the built-in runner.
 
 - A Vitest package's `vitest.config.ts` takes its projects and reporters from that list. Every project, the frontend's included, uses one runner, `tooling/test-placement/vitest-runner.mjs`. It gives the guard's verdict for the file, restores spies, stubbed globals and stubbed environment variables after each test's own teardown, and fails a file with a case Vitest would run concurrently. In a Node package it also puts real timers back with that restoration.
 - `node tooling/test-placement/node-collection.cjs` follows every `test` script of each package and every root script that calls one, checks that `test`, `test:all` and `test:intake` reach every package, and reads the workflows for a call to a missing script, an argument after a script's name and an incomplete shard list. It fails when a file is run twice, by no script or by the runner that does not own it, when a workflow leaves out a shard, and when Vitest collects a different set from the list. A script argument it does not know could narrow a run, so it fails on that too: add the argument to the check's list once it is shown to leave the file selection alone. The one argument it reads in a workflow is a case deadline (`--testTimeout`) after a script that is a single Vitest run. The check proves the scripts, not the workflows. That CI ran every file is shown by the runs: the packages job hands the check's list to the speed report, which fails a file missing from its runner's report.
@@ -47,17 +49,17 @@ The frontend, the test kit, the media decoder, contracts and the intake server r
 
 ## Placement is checked
 
-**A runtime guard** decides what a unit or policy test may do. `tooling/test-placement/guard.mjs` acts on files under `tests/unit/` and `tests/policy/`, and on the intake server's files by their suffix. For a file kept on the built-in runner, the script that runs the file loads it. Under Vitest it runs in the guarded projects: the frontend's `unit`, `unit-dom` and `policy`, so it covers every `*.test.ts` file there, and the Node packages' `unit` and `policy`. There its patches are preloaded into each worker (`install.mjs`, through `execArgv`), before jsdom saves references to the functions it watches. In a guarded file it blocks every call that starts a process or a worker, opens a socket, or writes to the filesystem, whichever module makes the call. Reads stay allowed, so a test can read its fixtures and a policy test can read source.
+**A runtime guard** decides what a unit or policy test may do. `tooling/test-placement/guard.mjs` acts on a Node package's unit and policy files, which it knows by their suffix. For a file kept on the built-in runner, the script that runs the file loads it. Under Vitest it runs in the guarded projects: the frontend's `unit`, `unit-dom` and `policy`, so it covers every `*.test.ts` file there, and the Node packages' `unit` and `policy`. There its patches are preloaded into each worker (`install.mjs`, through `execArgv`), before jsdom saves references to the functions it watches. In a guarded file it blocks every call that starts a process or a worker, opens a socket, or writes to the filesystem, whichever module makes the call. Reads stay allowed, so a test can read its fixtures and a policy test can read source.
 
 - What it covers is a table in `guard.mjs`: every function that `child_process`, `cluster`, `worker_threads`, `net`, `dgram`, `dns`, `dns/promises`, `fs`, `fs/promises` and `sqlite` export, and the methods of a file handle, each marked as blocked, blocked when its flags would write, or reviewed as read-only. A SQLite database is allowed only in memory or read-only, and Sharp's `toFile` is blocked where the package under test has Sharp. The table lives in `tooling/test-placement/coverage.cjs`, and the static check takes its list of filesystem writes from it. A test fails when Node gains an export the table does not list. The guard places ordinary tests; it is not a sandbox, and Node's internal bindings are out of its reach.
 - A blocked call is recorded before it throws. The file fails at the end of its run even when the code under test catches the error: in Vitest the verdict comes from a runner hook after all of the file's teardown.
-- The message names the capability, the file and the call: `test_placement_guard: fs-write in tests/unit/local/x.test.ts (fs.writeFileSync)`.
+- The message names the capability, the file and the call: `test_placement_guard: fs-write in src/x.test.ts (fs.writeFileSync)`.
 - The fix is to fake the seam, or to move the test to an integration tier.
 - Outside the intake server, a real exception is written in the file's leading comments as `// test-placement-allow: <process|network|fs-write> <reason>`, with the reason on the same line. The directive anywhere else grants nothing, and a malformed one fails the file. The static check lists every exception, so review sees each one.
 
 **A static check** decides tiers, before a file runs. `pnpm lint:tests` runs `tooling/test-placement/check.cjs` and an ESLint rule:
 
-- A test sits in a known kind and tier for its package. Directory-based packages keep unit, policy and contract tests in `local`. The intake server uses suffixes in both roots.
+- A test's suffix names a kind its package has, and the file sits under `src` beside source, or directly in an area of `tests`. The kind gives the tier: every kind is `local` in contracts, the media decoder and the test kit, and the intake server's integration and functional kinds need PostgreSQL and real processes. A test under a retired directory such as `tests/unit/local/` is reported as `legacy-location`.
 - Each test file has one owning CI script. For the intake server, plain unit files belong to `test:unit`, policy files to `test:policy`, integration files to `test:pg` and functional files to `test:process:parallel` or `test:process:serial` according to suffix. The files kept on the built-in runner belong to `test:process:serial`, which runs them through `test:process:mounted` after its own files. The aggregate `test` remains a convenience for unit and policy. Other Node packages use `test` for local files including policy, with `test:deep` the sole owner of contracts' `*.deep.test.ts` files. The check reads a `vitest run` script's files from its projects in `node-projects.cjs`. CI times `test:unit` for each package. The intake server has independent unit and policy jobs and times the unit job’s single test invocation.
 - A `local` file reaches no database support. A `pg` file does. An intake integration file reaches database support or assembles the app.
 - Unit and policy files cannot import database or process support. Outside intake, they also cannot import support that writes files or uses the network. The guard decides; this only catches a misplaced file early. It sees imports, re-exports, literal `require` calls and the names destructured from `fs`, `fs.promises` or a `promises` binding; other forms are left to the guard.
@@ -84,11 +86,11 @@ The frontend, the test kit, the media decoder, contracts and the intake server r
 
 The seeded harnesses registered in `CI_COUNTS` (`test-kit/src/profile.ts`) read their counts from a run profile, which `TEST_PROFILE` selects. Other seeded tests, such as those added after the profiles' plan, keep fixed counts until they are registered. Unset, it is `ci` when `CI` is set and `quick` otherwise; any other value fails the run.
 
-| Profile | When | Counts |
-| --- | --- | --- |
-| `quick` | Local default | A tenth of `ci`, at least 5 and never more than `ci` |
-| `ci` | `test.yml`'s Frontend and Packages and tooling jobs, and `intake-tests.yml`; `deep.yml` uses `deep` | The pinned table in `test-kit/src/profile.ts`: each harness's count before profiles existed |
-| `deep` | `deep.yml`: nightly, on demand, and on a ready pull request that changes the kit or the workflow. A draft skips it until the pull request is marked ready | Ten times `ci` |
+| Profile | When                                                                                                                                                      | Counts                                                                                      |
+| ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `quick` | Local default                                                                                                                                             | A tenth of `ci`, at least 5 and never more than `ci`                                        |
+| `ci`    | `test.yml`'s Frontend and Packages and tooling jobs, and `intake-tests.yml`; `deep.yml` uses `deep`                                                       | The pinned table in `test-kit/src/profile.ts`: each harness's count before profiles existed |
+| `deep`  | `deep.yml`: nightly, on demand, and on a ready pull request that changes the kit or the workflow. A draft skips it until the pull request is marked ready | Ten times `ci`                                                                              |
 
 - Only the count a harness scales (seeds, steps or cases) changes; step bounds, variants and pinned seeds stay fixed, and a `deep` run extends a pinned seed list with derived seeds.
 - A seeded case does ten times its `ci` work in a `deep` run, so `deep.yml` gives the frontend and the intake unit run a longer case deadline than their projects set.
@@ -124,11 +126,15 @@ A rule the frontend copies from the server, such as how a session continues, is 
 **In CI**, `coverage.yml` runs the same command in jobs of its own, `Coverage / Frontend` and `Coverage / Intake packages`. The test jobs do not measure coverage, so their results, gates and budgets are unaffected.
 
 - On a ready pull request, `ci.yml` runs each job only when the changed paths select its tests, as the test jobs do, so a change to the root `README.md` alone runs neither.
+
 - On a push to `main`, `coverage-main.yml` runs both jobs whatever changed, so that Coveralls can have a build on `main` to compare a pull request with. Each push has its own run, and no later push cancels it.
 
 - The coverage jobs are not required checks. They pass when a test fails only under coverage, and name it in the job summary. A job fails when a suite wrote no report or an empty one.
+
 - Each job puts the table on its summary and keeps `coverage/` as a `coverage-…` artifact for 14 days.
+
 - Each suite is uploaded to [Coveralls](https://coveralls.io/github/MitchReyno/InvenTree-Importer) under its own flag, and the `Report` job closes the build whenever a coverage job was selected. Coveralls then holds the project's coverage for that commit. It reports on the pull request, with the change against the base, only once an admin has signed in to Coveralls and claimed the repository, and only when it has a build for the pull request's base commit. The job summaries and artifacts do not depend on Coveralls. A suite the run skipped, because its paths did not change, or that uploaded nothing, keeps its figures from an earlier build. A Coveralls step that fails, because Coveralls refuses the upload or the action cannot install its reporter, does not fail the job. A green coverage run therefore does not prove that Coveralls has the build: before relying on a comparison, check that Coveralls shows a finished build for the base commit.
+
 - A test in `tooling/tests/coverage.test.cjs` keeps the uploaded flags, the carried-forward list and the command's suites the same set.
 
 What the figures leave out:
@@ -141,21 +147,21 @@ What the figures leave out:
 
 Run from the repository root.
 
-| Command | Runs |
-| --- | --- |
-| `pnpm test` | The frontend, the local intake checks and the backend's normal suite |
-| `pnpm test:frontend` | Every frontend Vitest project |
-| `pnpm test:intake` | Contracts, the test kit, media decoder and the intake server's unit and policy tests |
-| `pnpm test:intake:unit` | Intake server unit files only |
-| `pnpm test:intake:policy` | Intake server source and configuration audits |
-| `pnpm test:intake:integration` | Intake tests of PostgreSQL or the assembled app (full run in CI only) |
-| `pnpm test:intake:functional` | Intake process tests, parallel then serial (full run in CI only) |
-| `pnpm test:policy` | Every package's policy tests, including the intake server's source audits |
-| `pnpm coverage` | The frontend and the local intake checks with coverage on ([Coverage](#coverage)) |
-| `pnpm test:tooling` | Every tooling test except those CI runs in a step of its own. A file still running after five minutes is killed and named, and the run fails |
-| `pnpm lint:tests` | The static placement check and its ESLint rule |
-| `pnpm test:formatting` | The formatting and pre-commit hook tests; needs the backend environment (`uv sync --project backend --locked`) |
-| `pnpm test:deployment:smoke` | Syntax of the manual VM smoke scripts |
-| `pnpm db:intake e2e` | Builds the UI and runs the end-to-end journeys and their fixture's teardown test against `bench-intake-test-pg`; not part of `pnpm test` ([e2e](e2e/README.md)) |
+| Command                        | Runs                                                                                                                                                            |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm test`                    | The frontend, the local intake checks and the backend's normal suite                                                                                            |
+| `pnpm test:frontend`           | Every frontend Vitest project                                                                                                                                   |
+| `pnpm test:intake`             | Contracts, the test kit, media decoder and the intake server's unit and policy tests                                                                            |
+| `pnpm test:intake:unit`        | Intake server unit files only                                                                                                                                   |
+| `pnpm test:intake:policy`      | Intake server source and configuration audits                                                                                                                   |
+| `pnpm test:intake:integration` | Intake tests of PostgreSQL or the assembled app (full run in CI only)                                                                                           |
+| `pnpm test:intake:functional`  | Intake process tests, parallel then serial (full run in CI only)                                                                                                |
+| `pnpm test:policy`             | Every package's policy tests, including the intake server's source audits                                                                                       |
+| `pnpm coverage`                | The frontend and the local intake checks with coverage on ([Coverage](#coverage))                                                                               |
+| `pnpm test:tooling`            | Every tooling test except those CI runs in a step of its own. A file still running after five minutes is killed and named, and the run fails                    |
+| `pnpm lint:tests`              | The static placement check and its ESLint rule                                                                                                                  |
+| `pnpm test:formatting`         | The formatting and pre-commit hook tests; needs the backend environment (`uv sync --project backend --locked`)                                                  |
+| `pnpm test:deployment:smoke`   | Syntax of the manual VM smoke scripts                                                                                                                           |
+| `pnpm db:intake e2e`           | Builds the UI and runs the end-to-end journeys and their fixture's teardown test against `bench-intake-test-pg`; not part of `pnpm test` ([e2e](e2e/README.md)) |
 
 The full intake PostgreSQL and process tiers run in CI, not locally ([AGENTS.md](AGENTS.md#testing)); locally, run only the individual files a change touches. A change that must show the tiers run the same tests before and after compares each shard's case list at two commits. `pnpm tier:reports <sha>` fetches those reports into `.temp/tier-reports/`. It reuses a CI run of the commit when one has every shard's report, including a run that failed a case, and waits for one still running. Only when there is none does it start `tier-baseline.yml`, which runs both tiers at that commit. A push to `main` tests the pushed commit, so a base on `main` is usually reused. A pull request's own run tests its merge with `main`, so a head commit is measured by a baseline run. `--workflow-ref <branch>` makes a run the command starts use that branch's `tier-baseline.yml`. It has no effect when reports are reused, so try a change to the workflow with a commit that has none.
