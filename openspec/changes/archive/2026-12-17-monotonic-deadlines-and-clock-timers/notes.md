@@ -561,3 +561,20 @@ Each open item about merged behaviour has an open known issue: #993, #996, #998,
 - **Blocking (fixed) — `proposal.md` and the D2 row still read as current.** Rounds 1–3 each found plan text that described the removed list or script as current, so fixing one line at a time was not converging. To end it, `proposal.md` and D3 in `design.md` now open with a status note: the list and the shrink script carried the transition from PR-A to PR-E, PR-G removed them, and the rule and `timer-audits.cjs` are what remain. The D2 row names `agents/credentials/credential-routes.ts` and qualifies the `legacyTimers` reason as past.
 - **Minor (fixed) — "a comment-only source change skips the tooling tests" was too broad.** `comment_changes.py` does not count an edit to an ESLint pragma as comment-only. The guidelines, the workflow comment and the script header now say "a change CI classifies as comment-only".
 - **Loop decision:** these findings are about wording only. Under the doc-drift rule, the batch fix ships after CI passes with no further review round. The PR body names this commit as not re-reviewed.
+
+## Final open items (PR-Z)
+
+Every PR bundle merged: the plan (#942), PR-A (#943), PR-B (#981), PR-C (#980), PR-D (#990), PR-F (#992), PR-E (#997) and PR-G (#1004). PR-E fixed and closed #481. `pnpm openspec:overlap --change monotonic-deadlines-and-clock-timers` reports no sync conflicts, and strict validation passes (`skip_specs: true`, so there are no deltas to sync).
+
+Each open item about merged behaviour has an open known issue:
+
+- \#993 (Low): the stale-slots witness command copies the driving turn's lineage and manifest.
+- \#996 (Low): the stale-slots cutoff and no-receipt cases miss a slipped bound and a late release.
+- \#998 (Low): a credential request with no work budget left gets no reply and reads as an unknown outcome.
+- \#999 (Low): coordinator database waits can outlive a credential command's or status read's deadline.
+- \#1000 (Low): VM turn acquisition and the guest's removal proof use a result found after their deadline.
+- \#1001 (Low): stale-slots still takes about two minutes after the fast-clock speedup.
+- \#1002 (Low): a credential command cancelled by shutdown before any guest write reads as an unknown outcome.
+- \#1003 (Low): the fractional reap and exhausted-budget deadline tests miss a floored deadline and a late catalogue frame.
+
+Not run: the real-VM smoke test of Task 6.6 (no answer before PR-E merged). #1006, a frontend test flake that PR-G's CI hit, predates this change and is outside it.
