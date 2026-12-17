@@ -16,7 +16,7 @@ const { classOf } = tool('classify.cjs')
 const { parseGapList, formatGapList } = tool('gap-list.cjs')
 const { inventory, isInventoryFile } = tool('inventory.cjs')
 const { isUnitLevelTest, projectOfTest } = tool('levels.cjs')
-const { movedLines } = tool('moved.cjs')
+const { carriedFiles, movedLines } = tool('moved.cjs')
 const { unitObligations } = tool('obligations.cjs')
 const { runtimeImports } = tool('imports.cjs')
 
@@ -620,6 +620,123 @@ test('code added after a regular expression that holds comment characters is sti
   })
   update({ root: directory })
   assert.deepEqual(rules(check({ root: directory })), ['no-unit-test intake-server/src/second.ts'])
+})
+
+test('a comment added to a moved function, JSDoc included, does not stop the move', (t) => {
+  for (const comment of ['/** Triples what the helper gives. */', '// Triples it.']) {
+    const directory = repository(t, SPLIT_LISTED)
+    write(directory, {
+      'intake-server/src/big.ts': BIG_WITHOUT_SECOND,
+      'intake-server/src/second.ts': SECOND.replace(
+        'export function second',
+        `${comment}\nexport function second`,
+      ),
+    })
+    update({ root: directory })
+    assert.deepEqual(check({ root: directory }).violations, [], comment)
+  }
+})
+
+const SHARED_HELPER = [
+  'function clamp(value: number) {',
+  '  const low = Math.max(value, 0)',
+  '  return Math.min(low, 10)',
+  '}',
+].join('\n')
+
+test('two listed files that share code are both renamed, whichever sorts first', (t) => {
+  const plain = `${SHARED_HELPER}\n`
+  const withConstant = `${SHARED_HELPER}\nexport const LIMIT = clamp(20)\n`
+  for (const [short, long] of [
+    ['a-new.ts', 'b-new.ts'],
+    ['b-new.ts', 'a-new.ts'],
+  ]) {
+    for (const [first, second] of [
+      [plain, withConstant],
+      [withConstant, plain],
+    ]) {
+      const directory = repository(t, {
+        'intake-server/src/one.ts': first,
+        'intake-server/src/two.ts': second,
+        [GAP_LIST]: listOf('intake-server/src/one.ts', 'intake-server/src/two.ts'),
+      })
+      rmSync(join(directory, 'intake-server/src/one.ts'))
+      rmSync(join(directory, 'intake-server/src/two.ts'))
+      write(directory, {
+        [`intake-server/src/${short}`]: plain,
+        [`intake-server/src/${long}`]: withConstant,
+      })
+      update({ root: directory })
+      assert.deepEqual(check({ root: directory }).violations, [], `${short} ${long}`)
+    }
+  }
+})
+
+/** A small seeded generator, so a failure replays from its seed. */
+function seeded(seed) {
+  let state = seed
+  return () => {
+    state = (state + 0x6d2b79f5) | 0
+    let mixed = Math.imul(state ^ (state >>> 15), 1 | state)
+    mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed
+    return ((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296
+  }
+}
+
+const HELPERS = ['clamp', 'round', 'scale'].map((name) => [
+  `function ${name}(value: number) {`,
+  `  const next = value + ${name.length}`,
+  '  return next',
+  '}',
+])
+
+/** Files that share helpers, each with a function of its own and sometimes a short constant. */
+function generatedFiles(random) {
+  const count = 2 + Math.floor(random() * 5)
+  return Array.from({ length: count }, (_, index) => [
+    ...HELPERS.filter(() => random() < 0.5).flat(),
+    `export function own${index}(value: number) {`,
+    `  const mine = value * ${index + 2}`,
+    '  return mine',
+    '}',
+    ...(random() < 0.5 ? [`export const LIMIT_${index} = ${index}`] : []),
+  ])
+}
+
+const everyLine = (lines) => new Set(lines.map((_, index) => index))
+
+test('seeded: every renamed file is carried, and no removal is carried twice', () => {
+  for (let seed = 1; seed <= 300; seed += 1) {
+    const random = seeded(seed)
+    const files = generatedFiles(random)
+    const removals = files.map((lines) => ({ runs: [lines], deleted: true }))
+    const candidates = files
+      .map((lines, index) => ({ key: `file-${index}`, lines, codeLines: everyLine(lines) }))
+      .sort(() => random() - 0.5)
+    const copied = candidates[Math.floor(random() * candidates.length)]
+    const withCopy = [...candidates, { ...copied, key: 'copy' }].sort(() => random() - 0.5)
+    const context = `seed ${seed}: ${JSON.stringify(withCopy.map(({ key }) => key))}`
+
+    assert.equal(carriedFiles(candidates, removals).size, files.length, context)
+    // One more file than there are removals: exactly one of the two same files is left out.
+    const carried = carriedFiles(withCopy, removals)
+    assert.equal(carried.size, files.length, context)
+    assert.equal(carried.has('copy') && carried.has(copied.key), false, context)
+
+    // A split: the file stays, and its own function is the one run the change removed.
+    const own = files[0].slice(files[0].findIndex((line) => line.startsWith('export function')))
+    const block = own.slice(0, 4)
+    const copies = Array.from({ length: 1 + Math.floor(random() * 3) }, (_, index) => ({
+      key: `split-${index}`,
+      lines: block,
+      codeLines: everyLine(block),
+    }))
+    assert.equal(
+      carriedFiles(copies, [{ runs: [block], deleted: false }]).size,
+      1,
+      `seed ${seed}: ${copies.length} copies of one removed run`,
+    )
+  }
 })
 
 test('a new file beside an untouched listed one cannot claim its kind', (t) => {

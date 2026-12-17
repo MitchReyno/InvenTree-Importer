@@ -41,7 +41,7 @@ function existedAt(root, commit, path) {
  */
 function removedRuns(root, commit, paths) {
   if (paths.length === 0) {
-    return []
+    return new Map()
   }
   const diff = git(root, [
     'diff',
@@ -55,13 +55,17 @@ function removedRuns(root, commit, paths) {
   if (diff.status !== 0) {
     throw new Error(`git diff against ${commit} failed: ${diff.stderr.trim()}`)
   }
-  const runs = []
+  const byFile = new Map()
+  let runs = []
   let run = null
   let inHunk = false
   for (const line of diff.stdout.split('\n')) {
     if (line.startsWith('diff --git ')) {
       inHunk = false
       run = null
+    } else if (!inHunk && line.startsWith('--- a/')) {
+      runs = []
+      byFile.set(line.slice('--- a/'.length), runs)
     } else if (line.startsWith('@@')) {
       inHunk = true
       run = null
@@ -75,7 +79,7 @@ function removedRuns(root, commit, paths) {
       run = null
     }
   }
-  return runs
+  return byFile
 }
 
 module.exports = { MODES, comparisonCommit, existedAt, fileAt, removedRuns }

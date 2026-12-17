@@ -16,7 +16,7 @@ const { MODES, comparisonCommit, existedAt, fileAt, removedRuns } = require('./c
 const { coverageReport } = require('./coverage-report.cjs')
 const { formatGapList, keyOf, parseGapList } = require('./gap-list.cjs')
 const { PACKAGES } = require('./inventory.cjs')
-const { moveMatcher } = require('./moved.cjs')
+const { carriedFiles } = require('./moved.cjs')
 const { stemOf, unitObligations } = require('./obligations.cjs')
 
 const ROOT = join(__dirname, '../..')
@@ -54,6 +54,9 @@ function writtenCodeLines(text, fileName) {
   // Tokens come from the parsed tree, so text inside a regular expression or a template is never
   // read as a comment.
   function visit(node) {
+    if (ts.isJSDoc(node)) {
+      return
+    }
     if (node.getChildCount(source) > 0) {
       node.getChildren(source).forEach(visit)
       return
@@ -81,22 +84,27 @@ function writtenCodeLines(text, fileName) {
  */
 function movedEntries(root, commit, base, candidates) {
   const allowed = new Set()
-  const matchers = new Map()
-  const ordered = [...candidates].sort((left, right) => (keyOf(left) < keyOf(right) ? -1 : 1))
-  for (const entry of ordered) {
-    if (existedAt(root, commit, entry.file)) {
-      continue
-    }
-    if (!matchers.has(entry.kind)) {
-      const listed = base.entries.filter(({ kind }) => kind === entry.kind).map(({ file }) => file)
-      matchers.set(entry.kind, moveMatcher(removedRuns(root, commit, listed)))
-    }
-    const text = readFileSync(join(root, entry.file), 'utf8')
-    const match = matchers.get(entry.kind).moved(text.split('\n'))
-    if ([...writtenCodeLines(text, entry.file)].every((line) => match.lines[line])) {
-      allowed.add(keyOf(entry))
-    } else {
-      match.release()
+  const ordered = [...candidates]
+    .filter((entry) => !existedAt(root, commit, entry.file))
+    .sort((left, right) => (keyOf(left) < keyOf(right) ? -1 : 1))
+  for (const kind of new Set(ordered.map((entry) => entry.kind))) {
+    const listed = base.entries.filter((entry) => entry.kind === kind).map(({ file }) => file)
+    const removals = [...removedRuns(root, commit, listed)].map(([file, runs]) => ({
+      runs,
+      deleted: !existsSync(join(root, file)),
+    }))
+    const files = ordered
+      .filter((entry) => entry.kind === kind)
+      .map((entry) => {
+        const text = readFileSync(join(root, entry.file), 'utf8')
+        return {
+          key: keyOf(entry),
+          lines: text.split('\n'),
+          codeLines: writtenCodeLines(text, entry.file),
+        }
+      })
+    for (const key of carriedFiles(files, removals)) {
+      allowed.add(key)
     }
   }
   return allowed
