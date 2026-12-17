@@ -360,7 +360,7 @@
 ### Departures from the plan
 
 - **PR-F lands before PR-E.** Mitch asked on 2026-12-17 for the functional speedups to start before the other PRs. Task 7 lists Task 6 as a prerequisite, so PR-F ships what works on the PR-D timers alone: the `fake-vm-guest.ts` barriers, `fast-clock-preload.ts`, the `stale-slots` witness and cutoff synchronisation, and `fastClock` on the in-process cases.
-- **The combined target (under 1 minute) moves to PR-E.** Three cases still wait on `agents/shared-vm/coordinator.ts` budgets that use native `AbortSignal.timeout` and `delay`, which a fast clock cannot shorten: the busy-connection relay case (45 s connection wait), and the two `stale-slots` reap cases (`STARTED_TEARDOWN_MS` 30 s, `JOURNAL_PROBE_MS` 45 s). Locally the files went from 288.8 s and 280.5 s (CI baseline) to 61 s and 175 s. PR-E converts those timers; it reruns both files and records the before/after timings in its PR body.
+- **The combined target (under 1 minute) moves to PR-E.** Three cases still wait on `agents/shared-vm/coordinator.ts` budgets that use native `AbortSignal.timeout` and `delay`, which a fast clock cannot shorten: the busy-connection relay case (45 s connection wait), and the two `stale-slots` reap cases (`STARTED_TEARDOWN_MS` 30 s, `JOURNAL_PROBE_MS` 45 s). Locally the files went from 288.8 s and 280.5 s (CI baseline) to 71 s and 201 s at the final 3× speed (61 s and 175 s at the first 10× draft). PR-E converts those timers; it reruns both files and records the before/after timings in its PR body.
 - **Mixed clocks until PR-E.** Until PR-E, a `stale-slots` worker started with the preload scales the PR-D timers (`session-worker-main.ts`, `held-capacity.service.ts`, `driving-turns.ts`) and not the `shared-vm` ones. Every case passes with that mix; PR-E's conversion makes both sides scale together.
 
 ### PR-F adversarial pass
@@ -373,7 +373,7 @@
 ### PR-F verification
 
 - **Five consecutive runs:** `pnpm db:intake test:files src/agents/concurrent-relay-turns.functional.test.ts src/agents/stale-slots.functional.test.ts` passed five times in a row (65 of 65 cases, no timeout), each run taking 178–220 s with the two files running side by side.
-- **Single-file timings (local):** `concurrent-relay-turns` 61 s (CI baseline 288.8 s), `stale-slots` 175 s (CI baseline 280.5 s). The CI `test-speed-intake-process` comparison is in the PR body.
+- **Single-file timings (local):** at the first 10× draft, `concurrent-relay-turns` took 61 s (CI baseline 288.8 s) and `stale-slots` 175 s (CI baseline 280.5 s). At the final 3× they take 71 s and 201 s (round 5). The CI `test-speed-intake-process` comparison is in the PR body.
 
 ### 2026-12-17 — PR-F Review Round 1 (Codex `gpt-6.2-sol`, reviewed `0492f262d`)
 
@@ -418,3 +418,13 @@ Codex confirmed the round 3 fix: the fake guest makes its close promise before e
 - **Important (fixed) — the driving-turn case answered its shutdown probe at 10×.** The 30 s shutdown bound left the parent 3 real seconds to offer a lane, complete TLS, read the probe and reply, which a loaded CI runner could miss. The case now stops the worker and checks only a clean exit. The system-clock case `a stopping worker waits for its VM turn’s removal proof and releases the slot` covers the answer. Search for siblings: of the cases started with `FAST_CLOCK_SPEED`, only this one ran a probe exchange after `SIGTERM`. The dropped-probe, missed-reap and no-receipt cases send `SIGTERM` and assert only the exit code.
 - **Nitpick (fixed) — the `LATE_PROOF_SPEED` comment described the wrong interval.** It now names the 5 s of real headroom above the 15 s that the bound takes at 2×.
 - **Verification:** `stale-slots` passed twice, 8 of 8 each run.
+
+### 2026-12-17 — PR-F Review Round 5 (Codex `gpt-6.2-sol`, reviewed `dc2420f0a`)
+
+- **Important (fixed) — two more cases needed a guest exchange within a 10× budget.** The missed-reap and driving-turn rechecks answer a probe within the 45 s proof budget, which is 4.5 real seconds at 10×. This is the same class as round 4. Rule: a scaled deadline that a fixture exchange must beat keeps enough real time for that exchange. One fix for every case, made once per file: `FAST_CLOCK_SPEED` is now 3 in both files. Every 45 s budget then has 15 s of real time:
+
+  - `stale-slots`: the removal proof (`held-capacity.service.ts`, `STARTUP_REAP_CHECK_MS`).
+  - `concurrent-relay-turns`: the in-process connection wait, which the first turn's guest start must also beat. In PR-F that wait is still a native timer, so here the speed scales only the slot wait. The limit matters once PR-E converts the connection wait.
+
+  The 15 s recheck interval still drops to 5 s. The driving-turn case keeps its round 4 change: it does not answer its shutdown probe.
+- **Timings at 3×:** `concurrent-relay-turns` 71 s (CI baseline 288.8 s), `stale-slots` 201 s (CI baseline 280.5 s). The combined under-a-minute target stays with PR-E.

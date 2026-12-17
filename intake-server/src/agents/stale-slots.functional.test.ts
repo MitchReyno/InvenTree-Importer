@@ -28,8 +28,11 @@ describe('stale-slots', () => {
     import.meta.dirname,
     '../../tests/support/workers/fast-clock-preload.ts',
   )
-  /** Monotonic speedup for slow expiry/recheck worker cases (`scaleWall: false`). */
-  const FAST_CLOCK_SPEED = 10
+  /**
+   * Monotonic speedup (`scaleWall: false`). At most 3, so each 45 s budget that a guest exchange
+   * must beat (connection wait, removal proof) still leaves 15 s of real time.
+   */
+  const FAST_CLOCK_SPEED = 3
   /** Slower, so the late-proof window leaves 5 s of real time above the 15 s it takes at 2x. */
   const LATE_PROOF_SPEED = 2
 
@@ -603,8 +606,8 @@ describe('stale-slots', () => {
       assert.strictEqual((await session(fixture, attemptId)).session_state, 'running')
       assert.strictEqual(await capabilityHeld(fixture, attemptId), true)
       assert.strictEqual(first.worker.exitCode, null)
-      // Close the recheck lanes and stop. The 10x shutdown bound is too short to answer its probe
-      // reliably; `a stopping worker waits for its VM turn’s removal proof` covers that answer.
+      // Close the recheck lanes and stop. The shutdown probe's answer is covered on the system clock
+      // by `a stopping worker waits for its VM turn’s removal proof`.
       for (const peer of peers) {
         peer.lane.destroy()
       }

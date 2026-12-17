@@ -38,8 +38,11 @@ exit 2
   /** The coordinator timing records the start-gate case reads. */
   const TIMING_EVENTS = new Set(['vm_turn_acquiring', 'vm_guest_go', 'vm_turn_admitted'])
 
-  /** Monotonic speedup for the in-process connection and slot wait timeouts. */
-  const FAST_CLOCK_SPEED = 10
+  /**
+   * Monotonic speedup (`scaleWall: false`). At most 3, so each 45 s budget that a guest exchange
+   * must beat (connection wait, removal proof) still leaves 15 s of real time.
+   */
+  const FAST_CLOCK_SPEED = 3
 
   /** How each fake guest behaves, and the relay's capacity. */
   interface GuestOptions {
