@@ -2,6 +2,7 @@ import { modelCatalogWorker } from './worker.service.ts'
 import { assert, describe, test } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
 import { processingFixture } from '#test/support/processing.ts'
+import { markListStale } from '#test/support/catalog-mark.ts'
 import { observeDefault } from '../credentials/credential-default.service.ts'
 import { readModelCatalog, refreshModelCatalog } from './api.service.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
@@ -63,13 +64,14 @@ async function run(fixture: Fixture, seed: number, trace: string[]) {
   let quiet = false
   const fact = () => ({ epoch, generation: guest.generation, version_id: guest.version })
   const refresh = async (invalidate: boolean) => {
-    // The dialog names the method with an invalidation (frontend/src/agents/useModelCatalog.ts).
-    const request = invalidate ? { ...kind, invalidate } : { provider: kind.provider }
-    await refreshModelCatalog(fixture.api.pool, fixture.config, request)
-    if (invalidate) {
-      unconfirmed = true
-      invalidations++
+    // No route marks a list; the stored function still can, and the worker acts on the mark.
+    if (!invalidate) {
+      await refreshModelCatalog(fixture.api.pool, fixture.config, { provider: kind.provider })
+      return
     }
+    await markListStale(fixture, kind)
+    unconfirmed = true
+    invalidations++
   }
   const worker = modelCatalogWorker({
     versioned: true,

@@ -3210,6 +3210,43 @@ CI's Coverage job failed on the ready PR: unit tests ran 42 of the 60 lines the 
 
 Also noted: `pnpm openspec:overlap --change save-agent-settings-together` fails on "Relays start guests only on demand", which this change's `shared-vm-execution` delta and `catch-version-skew-early` both change. No PR-D2c2 file is involved. PR-Z settles it before the specs are synced. The impact acknowledgement recorded for the round 2 commit says the overlap check passed, which is wrong.
 
+## 2026-12-18 — PR-D2c3: the catalogue refresh request names only its provider (task 8.7)
+
+`AgentModelCatalogRefresh` loses `authentication` and `invalidate`. `refreshModelCatalog` reads the saved sign-in method and asks for a read; `requestCatalogRefresh` passes the stored function `false` for its mark. The settings fixture's fake refresh loses the same two inputs, and its `refused` list state, which only refused an invalidating request, is removed.
+
+Departures from the task as written:
+
+- **The tests do not move to a save.** The task said the tests that reached an invalidation through the request move to the save that marks a list. A save marks lists by version (`vm-catalog.service.ts`) and never sets the scope row's `stale_sign_in` or `invalidation_seq`, so no save reaches what those tests check. They now set the mark through the stored function, as the API role, with `tests/support/catalog-mark.ts`: four cases in `model-catalog.functional.test.ts`, three in `vm-catalog.integration.test.ts`, and the sequence test's invalidation event.
+- **One test is removed:** "a sign-in dialog's invalidation marks the sign-in method it changed, not the one saved". It tested the `authentication` field.
+- **The code that acts on a mark stays**, unreached by any route: the stored function's `p_invalidate`, the `invalidation_seq` fence and the worker's discovery for a marked scope list. Recorded in `design.md` under "Risks and open decisions" and in `remove-unused-legacy-code`'s README, with the two limits PR-D2c1 left for BI-011.
+
+Tests: the route test sends `{provider}` and refuses `invalidate`, `authentication` and an unknown key, each with 400; the contract test does the same against the schema. Both would fail on the schema from before, which accepted the two fields.
+
+Pre-review impact check:
+
+- **Readers of the request type:** `rg -n "AgentModelCatalogRefreshDto|refreshModelCatalog" contracts/src frontend/src intake-server/src` — the client (`client-agents.ts`), the route (`routes.ts`), `useModelCatalog.refresh` (sends `{provider}`), Processing's pass-through (`ProcessingWorkspace.tsx`, `processing/types.ts`), the fixture's fake and the service. None sends either field.
+- **Readers of `requestCatalogRefresh`:** `refreshModelCatalog`, twice. Both passed `request.invalidate === true`, which was false for every request a client could send.
+- **Siblings:** the other refresh shapes. `POST /agents/providers/{provider}/check` asks for a version's read through `requestVersionRead` and is untouched. The status read lost `refresh` in PR-D2c2.
+- **Order and state:** nothing moved, and nothing new is stored. The answer for `{provider}` is computed as before.
+- **A tab from before this change:** none sends the fields since PR-D2b2, so the write level stays.
+
+Adversarial pass: sent the old shapes at the route (400, with `{provider}` as the control); checked the grants case still shows the runner role cannot call the function and the API role can only call it; checked `?models=refused` on the fixture page now opens as `current`, which shows the same lists; read both branches of `refreshModelCatalog` for a changed receipt (none: `stale_sign_in` is computed from the same rows); ran the sequence test's 24 fixed seeds (it is not registered with the run profiles, so `TEST_PROFILE=deep` changes nothing for it). Found nothing to fix.
+
+## 2026-12-18 — PR-D2c3: review round 1 (GPT-6.2 Sol, cc5bcee68)
+
+No blocking finding; six not blocking. The loop stops here. The fixes are tests, comments and wording, and were not reviewed again.
+
+1. Fixed: my pass said the sequence test ran at `TEST_PROFILE=deep`. That test is not registered with the run profiles, so it ran its fixed 24 seeds. It has since also run seeds 25 to 144 (`VM_CATALOG_SEQUENCE_FIRST=25 VM_CATALOG_SEQUENCE_SEEDS=120`).
+2. Fixed: "a marked list has the worker observe the changed default" could pass with no discovery. It now asserts the new version's list is asked for only after the guest stops being busy. Not proved by a mutation run.
+3. Fixed: the API-key refresh test asserts the receipt names `api_key`, so a handler that always chose the subscription fails it.
+4. Out of scope, added to #1027: the fixture's fake refresh takes the method from the list it holds, not the saved one.
+5. Fixed: `useModelCatalog.ts`'s comment, the architecture's sentence about dialogs naming a method, and `design.md`'s line about task 9 removing the scope row's write.
+6. Out of scope and from before this change, added to #726: the VM catalogue tests dispose of the fixture before closing the worker.
+
+## 2026-12-18 — PR-D2c3: the Coverage job's written-lines rule
+
+CI's Coverage job failed on `5c184db4d`: unit tests ran none of the six lines the change writes (five in `model-catalog/api.service.ts`, one in the fixture's `fake-model-catalog.ts`), and only the database tier ran them. Both files were on the gap list for a unit test. Added `api.service.test.ts`, which runs the refresh on a host profile over a fake pool and checks the stored function is called with the saved method and `false` for the mark, and `fake-model-catalog.test.ts` for the fixture's refresh. `pnpm test:obligations --update` removed the two gap entries. The VM branch's two lines stay run only by the database tier, which the rule's allowance of two covers.
+
 ## 2026-12-18 — PR-E: the readiness strip (task 10)
 
 **What was built.** `AgentReadinessStrip` (`frontend/src/components/agents/`) reads `GET /api/v1/agents/readiness` when it mounts and every 60 seconds, and `App` renders it as the first child of `<main>`. `readinessLine` (`frontend/src/agents/agent-readiness.ts`) words the answer. A confirmed Settings › Agents save invalidates the read (`AgentsSection.readAfterSave`), and a live `agent_settings` frame refreshes it with the scope's other reads, so another tab's save clears it too. No stored field is added: the strip is derived from the server's answer on each read.

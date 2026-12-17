@@ -112,11 +112,14 @@ test('the catalogue limits refuse oversized and malformed entries', () => {
   )
 })
 
-test('a refresh names its provider and may invalidate', () => {
+test('a refresh names its provider and nothing else', () => {
   validate('AgentModelCatalogRefresh', { provider: 'claude' })
-  validate('AgentModelCatalogRefresh', { provider: 'codex', invalidate: true })
+  validate('AgentModelCatalogRefresh', { provider: 'codex' })
   assert.ok(validationIssues('AgentModelCatalogRefresh', { provider: 'other' }).length)
-  assert.ok(validationIssues('AgentModelCatalogRefresh', { provider: 'claude', key: 'x' }).length)
+  for (const extra of [{ key: 'x' }, { invalidate: true }, { authentication: 'api_key' }]) {
+    const issues = validationIssues('AgentModelCatalogRefresh', { provider: 'claude', ...extra })
+    assert.ok(issues.length, JSON.stringify(extra))
+  }
 })
 
 test('the client reads the catalogue and requests a refresh', async () => {
@@ -136,13 +139,13 @@ test('the client reads the catalogue and requests a refresh', async () => {
     })
   })
   assert.deepEqual(await client.modelCatalog(), catalog)
-  assert.deepEqual(await client.refreshModelCatalog({ provider: 'claude', invalidate: true }), {
+  assert.deepEqual(await client.refreshModelCatalog({ provider: 'claude' }), {
     provider: 'claude',
     authentication: 'subscription',
     stale_sign_in: true,
   })
   assert.deepEqual(calls, [
     'GET http://127.0.0.1:1/api/v1/agents/models ',
-    'POST http://127.0.0.1:1/api/v1/agents/models/refresh {"provider":"claude","invalidate":true}',
+    'POST http://127.0.0.1:1/api/v1/agents/models/refresh {"provider":"claude"}',
   ])
 })
