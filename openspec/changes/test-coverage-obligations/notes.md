@@ -449,6 +449,13 @@ None yet.
   - Tried: a comment between tokens and a comment-only JSX child, added and removed; the seeded test with an inline comment among its edits; a test file and a `tests/support` file each renamed into `src`; a renamed source file with edits.
   - Checks on the working tree: `pnpm test:tooling` 56 of 56 files, 0 failed; the checker's tests 92 pass, 0 fail; `pnpm test:obligations` exit 0; `pnpm lint:tooling`, `pnpm lint:unused`, `pnpm lint:markdown` and `pnpm format:check` passed.
 
+- **2026-12-17T23:52+11:00, confirmation pass on the round 3 fixes (GPT-6.2 Sol, `c3acb3658`), fix diff only.** The inventory rule, the non-regular file rule and the headline were confirmed. Two findings on the code view:
+  1. Trimming each token, added in the round 3 fix, hid a rendered space taken out between JSX children on one line.
+  2. Rule 3 still took its removed lines from the text diff, so a comment edit on three kept lines made them removed, and a copy of them could carry the gap. This predates the change; it is fixed here because rule 3 now shares the view.
+  - Minor, left as accepted limits in the design: a comment that splits one JSX text in two; a link at the comparison replaced by a regular file.
+
+- **2026-12-17T23:56+11:00, fixes to the confirmation pass (by the author).** A token keeps its own spaces, and space between JSX children on one line is a token. Rule 3 finds a listed file's removed code by comparing its code view at the comparison with its code view now, as the written lines are found. Readers: `removalOf` has one caller; `removedRuns` now only says which listed files changed. The comment regression was run against the previous `check.cjs` and failed there. Checks on the working tree: `pnpm test:tooling` 56 of 56 files, 0 failed; the checker's tests 94 pass, 0 fail; `pnpm test:obligations` exit 0 with the gap list unchanged; `pnpm lint:tooling`, `pnpm lint:unused` and `pnpm format:check` passed.
+
 ## Open items
 
 - The drafted core-flow list in the design is for the owner to edit before task 5.

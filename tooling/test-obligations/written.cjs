@@ -56,7 +56,10 @@ function codeView(text, fileName) {
     }
     const start = node.getStart(source)
     const end = node.getEnd()
-    if (text.slice(start, end).trim() === '') {
+    // Space between JSX children on one line is rendered, so it is code.
+    const token = text.slice(start, end)
+    const isRenderedSpace = node.kind === ts.SyntaxKind.JsxText && !token.includes('\n')
+    if (token === '' || (token.trim() === '' && !isRenderedSpace)) {
       return
     }
     for (let line = lineOf(start); line <= lineOf(end - 1); line += 1) {
@@ -75,9 +78,13 @@ function codeView(text, fileName) {
     if (pieces[index].length === 0) {
       return ''
     }
+    // A token's own spaces are kept: they are JSX text or part of a template.
     const tokens = pieces[index]
       .sort((left, right) => left.from - right.from)
-      .map(({ from, to }) => text.slice(from, to).trim())
+      .map(({ from, to }, position) => {
+        const piece = text.slice(from, to)
+        return position === 0 ? piece.trimStart() : piece
+      })
       .filter((token) => token !== '')
     // A blank row inside a template is part of its value.
     return tokens.length === 0 ? ' ' : `${/^\s*/.exec(line)[0]}${tokens.join(' ')}`

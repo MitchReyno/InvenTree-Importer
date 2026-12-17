@@ -643,6 +643,19 @@ test('a comment added to a moved function, JSDoc included, does not stop the mov
   }
 })
 
+test('code whose comments alone changed is not removed, so a copy of it carries no gap', (t) => {
+  const directory = repository(t, SPLIT_LISTED)
+  const lines = BIG.trimEnd().split('\n')
+  const start = lines.indexOf('export function second(value: number) {')
+  const commented = `${lines.map((line, index) => (index >= start ? `${line} // kept` : line)).join('\n')}\n`
+  write(directory, {
+    'intake-server/src/big.ts': commented,
+    'intake-server/src/second.ts': SECOND,
+  })
+  update({ root: directory })
+  assert.deepEqual(rules(check({ root: directory })), ['no-unit-test intake-server/src/second.ts'])
+})
+
 test('a comment added inside a moved function does not split the move', (t) => {
   const directory = repository(t, SPLIT_LISTED)
   write(directory, {
@@ -1529,6 +1542,15 @@ test('a renamed source file keeps its identity, and code from a test or support 
   const whole = Array.from({ length: 10 }, (_, index) => index + 1)
   assert.deepEqual(written.get('frontend/src/case.ts'), { lines: whole, isNew: true })
   assert.deepEqual(written.get('test-kit/src/owned.ts'), { lines: whole, isNew: true })
+})
+
+test('a space taken out between JSX children on one line is a written line', (t) => {
+  const view = (space) =>
+    `export function View() {\n  return (\n    <p>Hello${space}<b>world</b></p>\n  )\n}\n`
+  const directory = repository(t, { 'frontend/src/a.tsx': view(' ') })
+  write(directory, { 'frontend/src/a.tsx': view('') })
+  const written = writtenLines(directory, 'HEAD', ['frontend'])
+  assert.deepEqual(written.get('frontend/src/a.tsx'), { lines: [3], isNew: false })
 })
 
 test('a comment between tokens, or alone among JSX children, writes nothing', (t) => {

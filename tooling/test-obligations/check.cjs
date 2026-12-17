@@ -13,7 +13,14 @@ const { dirname, join } = require('node:path')
 const ts = require('typescript')
 
 const { parse } = require('./classify.cjs')
-const { MODES, comparisonCommit, existedAt, fileAt, removedRuns } = require('./comparison.cjs')
+const {
+  MODES,
+  comparisonCommit,
+  existedAt,
+  fileAt,
+  removedRuns,
+  textRuns,
+} = require('./comparison.cjs')
 const { coverageReport } = require('./coverage-report.cjs')
 const { formatGapList, keyOf, parseGapList } = require('./gap-list.cjs')
 const { PACKAGES, isInventoryFile, packageOf } = require('./inventory.cjs')
@@ -92,18 +99,19 @@ function codeOf(text, fileName) {
 }
 
 /**
- * What a change removed from one listed file, as `carriedFiles` reads it. The file's text at the
- * comparison says which removed lines were code, so a line inside a comment never counts.
+ * What a change removed from one listed file, as `carriedFiles` reads it: the runs of code the
+ * file held at the comparison and holds no longer. The code is compared, so a line whose comment
+ * alone changed is not removed.
  */
-function removalOf(root, commit, file, runs) {
-  const old = fileAt(root, commit, file) ?? ''
+function removalOf(root, commit, file) {
+  const old = codeOf(fileAt(root, commit, file) ?? '', file)
   if (!existsSync(join(root, file))) {
-    const whole = codeOf(old, file)
-    return { runs: [whole], whole }
+    return { runs: [old], whole: old }
   }
-  const code = codeView(old, file)
-  const codeOfRun = (run) => run.map(({ line }) => code[line]).filter((line) => line !== '')
-  return { runs: runs.map(codeOfRun), whole: null }
+  const now = codeOf(readFileSync(join(root, file), 'utf8'), file)
+  const asText = (lines) => lines.map((line) => `${line}\n`).join('')
+  const { removed } = textRuns(asText(old), asText(now))
+  return { runs: removed.map((run) => run.map(({ text }) => text)), whole: null }
 }
 
 /**
@@ -118,9 +126,8 @@ function movedEntries(root, commit, base, candidates) {
     .sort((left, right) => (keyOf(left) < keyOf(right) ? -1 : 1))
   for (const kind of new Set(ordered.map((entry) => entry.kind))) {
     const listed = base.entries.filter((entry) => entry.kind === kind).map(({ file }) => file)
-    const removals = [...removedRuns(root, commit, listed)].map(([file, runs]) =>
-      removalOf(root, commit, file, runs),
-    )
+    const changed = [...removedRuns(root, commit, listed).keys()]
+    const removals = changed.map((file) => removalOf(root, commit, file))
     const files = ordered
       .filter((entry) => entry.kind === kind)
       .map((entry) => ({
