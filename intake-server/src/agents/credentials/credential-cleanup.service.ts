@@ -4,7 +4,7 @@ import { vmAgentProfile } from '#/processing/sessions/session-policy.ts'
 import type { Pool } from 'pg'
 import { CREDENTIAL_COMMAND_BUDGET_MS } from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
-import { clock } from '#/time/clock.ts'
+import { clock, every } from '#/time/clock.ts'
 import type { CommandRunner } from './credential-command-channel.ts'
 import {
   credentialOwnerId,
@@ -140,22 +140,25 @@ const PERIOD_MS = 10 * MIN_PASS_MS
 /** No overlap between passes. A reconnect inside the rate limit still gets its pass. */
 export function scheduleCleanup(run: () => Promise<void>, failed: (error: unknown) => void) {
   let active: Promise<void> | undefined
-  let retry: ReturnType<typeof setTimeout> | undefined
+  let cancelRetry: (() => void) | undefined
   let last = -Infinity
   let closed = false
   let queued = false
 
   function request() {
-    if (closed || retry) {
+    if (closed || cancelRetry) {
       return
     }
     const wait = last + MIN_PASS_MS - clock.now()
     if (wait > 0) {
-      retry = setTimeout(() => {
-        retry = undefined
-        request()
-      }, wait)
-      retry.unref()
+      cancelRetry = clock.after(
+        wait,
+        () => {
+          cancelRetry = undefined
+          request()
+        },
+        { unref: true },
+      )
       return
     }
     if (active) {
@@ -174,15 +177,15 @@ export function scheduleCleanup(run: () => Promise<void>, failed: (error: unknow
       })
   }
 
-  const timer = setInterval(request, PERIOD_MS)
-  timer.unref()
+  const stopPeriodic = every(PERIOD_MS, request, { unref: true })
   request()
   return {
     request,
     async close() {
       closed = true
-      clearInterval(timer)
-      clearTimeout(retry)
+      stopPeriodic()
+      cancelRetry?.()
+      cancelRetry = undefined
       await active
     },
   }
@@ -202,6 +205,6 @@ export async function cleanCredentials(pool: Pool, send: CommandRunner, signal: 
 /** Best-effort wakeup. The worker also runs on its own schedule. */
 export function requestCleanup(pool: Pool, profile: string | undefined) {
   if (vmAgentProfile(profile)) {
-    void notifyBefore(pool, CLEANUP_CHANNEL, '', clock.epochMs() + 1000).catch(() => {})
+    void notifyBefore(pool, CLEANUP_CHANNEL, '', clock.now() + 1000).catch(() => {})
   }
 }

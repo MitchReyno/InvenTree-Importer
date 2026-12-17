@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import { setTimeout as delay } from 'node:timers/promises'
+import { sleep } from '#/time/clock.ts'
 import { Quantity, type SessionInputDto } from '@invimport/contracts'
 import { decodeMediaInputs } from '#/media/input-manifest.ts'
 import { sha256 } from '#/digest.ts'
@@ -134,7 +134,7 @@ async function readBatch(call: Call, args: Record<string, unknown>) {
     if (!transient || tries >= BATCH_READ_TRIES) {
       return read
     }
-    await delay(BATCH_READ_RETRY_MS)
+    await sleep(BATCH_READ_RETRY_MS)
   }
 }
 

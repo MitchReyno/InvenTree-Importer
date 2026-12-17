@@ -894,11 +894,11 @@ export class RawOutputSink {
       .then(() => recorder.finalize(this.stop.signal, this.cutoff))
       .catch(() => undefined)
     const until = clock.now() + limit
-    let timer: ReturnType<typeof setTimeout> | undefined
+    let cancelTimer: (() => void) | undefined
     let onDiscard: (() => void) | undefined
     // Ends the wait at the limit, or at once when the capture is discarded.
     const given = new Promise<undefined>((resolve) => {
-      timer = setTimeout(() => resolve(undefined), limit)
+      cancelTimer = clock.after(limit, () => resolve(undefined))
       onDiscard = () => resolve(undefined)
       this.stop.signal.addEventListener('abort', onDiscard, { once: true })
     })
@@ -913,7 +913,7 @@ export class RawOutputSink {
       }
       return record
     } finally {
-      clearTimeout(timer)
+      cancelTimer?.()
       this.stop.signal.removeEventListener('abort', onDiscard!)
     }
   }

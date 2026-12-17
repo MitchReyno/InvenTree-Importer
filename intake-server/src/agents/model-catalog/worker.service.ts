@@ -2,10 +2,9 @@ import { vmCatalogRows, readVersion } from './vm-catalog.service.ts'
 import { clearStaleVersionReads, requestVersionRead } from './vm-catalog.repository.ts'
 // The session worker's model catalogue schedule: when each provider's list is read, and how a
 // read is published under the sign-in it belongs to.
-import { clock } from '#/time/clock.ts'
+import { clock, sleep, timeoutSignal } from '#/time/clock.ts'
 import type { Pool } from 'pg'
 import { VERSION_ID_PATTERN } from '#/agents/shared-vm/credentials/credential-versions.ts'
-import { setTimeout as delay } from 'node:timers/promises'
 import type { CaptureBinding } from '#/capture/model.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
 import { CatalogReadError, isProviderAnswer } from './normalise.ts'
@@ -93,12 +92,20 @@ export function modelCatalogWorker(options: CatalogWorkerOptions) {
   async function readKey(key: CatalogKey, reader: CatalogReader) {
     for (let discarded = 0; ; discarded++) {
       const started = await beginCatalogRead(pool, scope, key, reader.readIn, clock.wallNow())
-      const signal = AbortSignal.any([stopping.signal, AbortSignal.timeout(HOST_READ_MS)])
+      const readTimeout = timeoutSignal(HOST_READ_MS, { signal: stopping.signal })
       try {
-        const read = await reader.read(signal)
+        const read = await reader.read(readTimeout.signal)
         // Taken from the source just before storing: a change committed before this never lets
         // the reply become current.
-        const current = reader.fenced ? await reader.generation(generationSignal()) : null
+        let current: string | null = null
+        if (reader.fenced) {
+          const genTimeout = generationTimeout()
+          try {
+            current = await reader.generation(genTimeout.signal)
+          } finally {
+            genTimeout.cancel()
+          }
+        }
         const outcome = await publishCatalogRead(
           pool,
           scope,
@@ -127,7 +134,7 @@ export function modelCatalogWorker(options: CatalogWorkerOptions) {
           readRuns.failed(keyName(key), { ...key, error })
         }
         const code = error instanceof ResearchReapPendingError ? 'unavailable' : failureCode(error)
-        const timedOut = signal.aborted && !(error instanceof CatalogReadError)
+        const timedOut = readTimeout.signal.aborted && !(error instanceof CatalogReadError)
         await recordCatalogFailure(
           pool,
           scope,
@@ -137,12 +144,14 @@ export function modelCatalogWorker(options: CatalogWorkerOptions) {
           clock.wallNow(),
         )
         return
+      } finally {
+        readTimeout.cancel()
       }
     }
   }
 
-  function generationSignal() {
-    return AbortSignal.any([stopping.signal, AbortSignal.timeout(GENERATION_READ_MS)])
+  function generationTimeout() {
+    return timeoutSignal(GENERATION_READ_MS, { signal: stopping.signal })
   }
 
   /**
@@ -151,14 +160,15 @@ export function modelCatalogWorker(options: CatalogWorkerOptions) {
    */
   async function poll(key: CatalogKey, reader: CatalogReader) {
     const name = keyName(key)
-    const time = clock.wallNow().getTime()
+    const now = clock.now()
     const last = lastPoll.get(name)
-    if (!reader.fenced || (last !== undefined && time - last < pollMs)) {
+    if (!reader.fenced || (last !== undefined && now - last < pollMs)) {
       return false
     }
-    lastPoll.set(name, time)
+    lastPoll.set(name, now)
+    const genTimeout = generationTimeout()
     try {
-      const generation = await reader.generation(generationSignal())
+      const generation = await reader.generation(genTimeout.signal)
       if (generation === null) {
         return false
       }
@@ -166,6 +176,8 @@ export function modelCatalogWorker(options: CatalogWorkerOptions) {
     } catch {
       // An unreachable guest is seen by the next read; the poll changes nothing.
       return false
+    } finally {
+      genTimeout.cancel()
     }
   }
 
@@ -233,9 +245,9 @@ export function modelCatalogWorker(options: CatalogWorkerOptions) {
         await deferCatalogDiscovery(pool, scope, key)
         return
       }
-      const signal = generationSignal()
+      const genTimeout = generationTimeout()
       try {
-        const found = await reader.generation(signal)
+        const found = await reader.generation(genTimeout.signal)
         // The list of the version the guest named is read in this round.
         if (found && VERSION_ID_PATTERN.test(found)) {
           await requestVersionRead(pool, { ...key, version_id: found })
@@ -254,9 +266,11 @@ export function modelCatalogWorker(options: CatalogWorkerOptions) {
           await deferCatalogDiscovery(pool, scope, key)
           continue
         }
-        const timedOut = signal.aborted && !(error instanceof CatalogReadError)
+        const timedOut = genTimeout.signal.aborted && !(error instanceof CatalogReadError)
         const code = timedOut ? 'timeout' : failureCode(error)
         await recordCatalogFailure(pool, scope, key, code, started, clock.wallNow())
+      } finally {
+        genTimeout.cancel()
       }
     }
   }
@@ -315,12 +329,19 @@ export function modelCatalogWorker(options: CatalogWorkerOptions) {
           if (!reader || !row.latestGeneration) {
             continue
           }
-          const signal = AbortSignal.any([stopping.signal, AbortSignal.timeout(HOST_READ_MS)])
+          const readTimeout = timeoutSignal(HOST_READ_MS, { signal: stopping.signal })
           try {
-            await readVersion(pool, { ...key, version_id: row.latestGeneration }, reader, signal)
+            await readVersion(
+              pool,
+              { ...key, version_id: row.latestGeneration },
+              reader,
+              readTimeout.signal,
+            )
             readRuns.succeeded(keyName(key), { ...key })
           } catch (error) {
             readRuns.failed(keyName(key), { ...key, error })
+          } finally {
+            readTimeout.cancel()
           }
         }
       }
@@ -461,7 +482,7 @@ export function modelCatalogWorker(options: CatalogWorkerOptions) {
       const bound = new AbortController()
       await Promise.race([
         Promise.allSettled([...running.values(), ...polling.values(), discovering]),
-        delay(HOST_READ_MS, undefined, { signal: bound.signal }).catch(() => undefined),
+        sleep(HOST_READ_MS, { signal: bound.signal }).catch(() => undefined),
       ])
       bound.abort()
     },
