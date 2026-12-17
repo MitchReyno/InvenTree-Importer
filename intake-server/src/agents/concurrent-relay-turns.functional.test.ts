@@ -36,7 +36,7 @@ exit 2
 `
 
   /** The coordinator timing records the start-gate case reads. */
-  const TIMING_EVENTS = new Set(['vm_guest_go', 'vm_turn_admitted'])
+  const TIMING_EVENTS = new Set(['vm_turn_acquiring', 'vm_guest_go', 'vm_turn_admitted'])
 
   /** Monotonic speedup for the in-process connection and slot wait timeouts. */
   const FAST_CLOCK_SPEED = 10
@@ -370,7 +370,8 @@ exit 2
     'turns started together start one at a time, then run at once',
     { timeout: 120_000 },
     async (t) => {
-      // The coordinator's own records of each guest start and admission, in the order it wrote them.
+      // The coordinator's own records, in the order it wrote them. A turn records `vm_turn_acquiring`
+      // as it passes the startup gate, so the gate is observed without waiting on relay offers.
       const logs = captureLogs(t, { keep: (record) => TIMING_EVENTS.has(String(record.event)) })
       const timing = (event: string) => logs.records.filter((record) => record.event === event)
       const { root, sessions, run, releaseHold, releaseAdmit, entered } = await twoSessions(t, {
@@ -385,8 +386,9 @@ exit 2
         await new Promise((settle) => setTimeout(settle, 50))
       }
       await startedCount(root, 1)
-      // The coordinator writes the start line itself, so a second start is recorded however slowly its guest boots.
+      // Both turns are in the driver and the first is held before admission: only it passed the gate.
       await new Promise((settle) => setTimeout(settle, 500))
+      assert.strictEqual(timing('vm_turn_acquiring').length, 1, JSON.stringify(logs.records))
       assert.strictEqual(timing('vm_guest_go').length, 1, JSON.stringify(logs.records))
       await releaseAdmit()
       // Both turns start while the first is still holding.
@@ -408,11 +410,13 @@ exit 2
       assert.strictEqual(launched.length, 2)
       assert.ok(launched[1] >= a.admitted!, JSON.stringify({ a, b, launched }))
       assert.ok(b.start! >= a.admitted!, JSON.stringify({ a, b }))
-      // ...as the coordinator saw it: the second start line follows the first admission.
+      // ...as the coordinator saw it: the second turn passed the gate after the first was admitted.
       const order = logs.records.map((record) => String(record.event))
-      const secondGo = order.lastIndexOf('vm_guest_go')
-      assert.strictEqual(timing('vm_guest_go').length, 2, JSON.stringify(order))
-      assert.ok(order.indexOf('vm_turn_admitted') < secondGo, JSON.stringify(order))
+      assert.strictEqual(timing('vm_turn_acquiring').length, 2, JSON.stringify(order))
+      const firstAdmitted = order.indexOf('vm_turn_admitted')
+      assert.ok(firstAdmitted >= 0, JSON.stringify(order))
+      assert.ok(firstAdmitted < order.lastIndexOf('vm_turn_acquiring'), JSON.stringify(order))
+      assert.ok(firstAdmitted < order.lastIndexOf('vm_guest_go'), JSON.stringify(order))
     },
   )
 })
