@@ -540,6 +540,16 @@ Raw output records keep the provider's readable reasoning, since it is often wha
 - Prerequisites: BI-029 (`capture-agent-raw-output`, merged with retention on in #704, satisfied).
 - OpenSpec: [keep-agent-reasoning-in-raw-output](../openspec/changes/archive/2026-12-12-keep-agent-reasoning-in-raw-output/)
 
+#### BI-068 — Join ready lots to an existing session
+
+A batch of fewer than ten lots runs many Research and Images sessions, because a session's lots are fixed when it is created and Examine publishes lots one at a time. A ready lot joins an existing session of its batch and stage instead, whether that session is queued, running, waiting or finished, when its mode and step text match and the session has room under its cap. The session is told with a `lot_joined` notice and reads the lot's brief itself. A lot does not rejoin a session it has left.
+
+- Change: `join-running-lot-group-sessions`
+- Status: Planned
+- Size: L — a media pin table for joined lots, one notice kind with its delivery and wake rule, the join in the claim with a seeded sequence test, and a UI check, in four delivery PRs and a final sync-and-archive PR.
+- Prerequisites: [BI-022](#bi-022--agent-stage-inputs-and-outputs) (`agent-stage-inputs-outputs`), which built lot groups, is Done (satisfied).
+- OpenSpec: [join-running-lot-group-sessions](../openspec/changes/join-running-lot-group-sessions/)
+
 ## Maintenance
 
 ### High
