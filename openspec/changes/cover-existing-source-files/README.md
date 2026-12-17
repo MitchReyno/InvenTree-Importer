@@ -12,4 +12,5 @@ Not planned yet. Plan it once the debt list exists, since the list is its scope.
 
 ## Limits it inherits
 
-- If `add-test-coverage` task 4 has not merged when `test-coverage-obligations` is ready to archive, that change's task 7 (a floor for SQL, route and workflow files on unit and integration coverage together) moves here.
+- If `add-test-coverage` task 4 has not merged when `test-coverage-obligations` is ready to archive, that change's task 8 (a floor for SQL, route and workflow files, and measured proof that integration tests reach them) moves here.
+- If the coverage rollup never proves steady enough to require, that change's step 7.7 (making it a required check) moves here with the known issues that explain why.

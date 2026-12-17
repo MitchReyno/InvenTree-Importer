@@ -679,11 +679,11 @@ The intake server, contracts, media decoder and test kit ran their tests on Node
 
 #### BI-066 — Test and coverage obligations
 
-The testing guides say where a test goes, but nothing says which tests a change must ship, and the measured coverage decides nothing. Each source file with logic gets a unit test beside it and a coverage floor, files that run SQL, serve routes or start processes also owe an integration or functional test, and a register lists each core flow with the tests that prove it. A checker holds the rules for the five TypeScript packages, with today's gaps on a debt list that can only shrink, and plans name the core flows they touch. `contracts`, `test-kit` and `media-decoder` move their tests beside the source. Writing the missing tests for existing files is BI-067.
+The testing guides say where a test goes, but nothing says which tests a change must ship, and the measured coverage decides nothing. Each source file with logic gets a unit test beside it and a coverage floor, files that run SQL, serve routes or start processes also owe an integration or functional test, and a register lists each core flow with the tests that prove it. A checker holds the rules for the five TypeScript packages, with today's gaps on a debt list that a pull request may move but not add to, and plans name the core flows they touch. `contracts`, `test-kit` and `media-decoder` move their tests beside the source. Writing the missing tests for existing files is BI-067.
 
 - Change: `test-coverage-obligations`
 - Status: Planned
-- Size: L — a checker about the size of the placement check, about 67 test files moved, a flow register mapped to the existing tests, planning-guide changes, and a staged move to a required check, in six PRs after the plan.
+- Size: L — a checker about the size of the placement check, about 67 test files moved, a flow register mapped to the existing tests, planning-guide changes, and a staged move to a required check, in seven PRs after the plan.
 - Prerequisites: None to start. Its last delivery task needs task 4 of [add-test-coverage](../openspec/changes/add-test-coverage/), which is not done.
 - OpenSpec: [test-coverage-obligations](../openspec/changes/test-coverage-obligations/)
 
