@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto'
-import { dropAbandonedFormedTemplates } from './database.ts'
+import { dropAbandonedFormedTemplates, dropOwnedFormedTemplates } from './database.ts'
 import type { FormedBatchSource } from './processing.ts'
 
 /** One sealed batch a later `formedBatch` with the same options clones. */
@@ -23,14 +23,15 @@ interface VitestWorkerStop {
 }
 
 function dropThisProcessTemplates() {
-  return dropAbandonedFormedTemplates(process.pid, new Set())
+  return dropOwnedFormedTemplates(process.pid)
 }
 
 /**
  * Drops this process's sealed databases once, when the process is actually stopping.
  * `beforeExit` covers a process that drains its event loop. A Vitest fork is stopped
  * with SIGTERM and never gets there, so the same drop is registered on the worker's
- * stop hook, which runs while the process is still alive.
+ * stop hook, which runs while the process is still alive. That drop does not take the
+ * sweep lock, so two workers stopping together each drop their own.
  */
 function registerTemplateCleanup() {
   const host = globalThis as Record<symbol, boolean | undefined> & {

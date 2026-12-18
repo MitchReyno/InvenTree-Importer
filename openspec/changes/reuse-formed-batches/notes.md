@@ -19,3 +19,23 @@ A seal that fails after the lead returns closes the tool server and removes the 
 The `DROP ROLE` comment no longer says the role goes when the copy does. The reuse test checks that the two copies use different api and runner roles.
 
 A short `toolWorkerPeerWaitMs` left the malformed protected-host case at 46s. The guest already has the connection; aborting the turn starts the 45s removal proof, which ignores the turn signal. The case now calls `endProofWaits()`, the same end a bridge close uses, and that case took 1.1s. The 45s bound stays. The no-receipt worker sets `INTAKE_TEST_REAP_CHECK_MS` to 6000 and that case took 27s, down from 39s. Unset, `STARTUP_REAP_CHECK_MS` stays 45s. The 12s shutdown delay, the late-proof case and `FAST_CLOCK_SPEED` stay as they are.
+
+## 2026-12-18T18:56+11:00
+
+Adversarial pass before review of `54167b3cc` ([#1040](https://github.com/MitchReyno/InvenTree-Importer/pull/1040)). Scope is task 2 plus the four items left below the bar on `8851ebaea`. A blocking finding is one a caller can reach in normal use, sized to test support: a production wait that moved, or a case that no longer checks what it claims. File splits, duration shards, the 12s shutdown, the late-proof bound, `FAST_CLOCK_SPEED`, and the bulky preparation, preview and order cases are out of scope.
+
+A short peer wait left the protected-host case at 46s. `endProofWaits()` brought it to 1.1s, and the guest-write checks still passed. The same stale-slots file kept the 12s shutdown and the late-proof case. After the reuse test, no `intake_formed_*` database remained. `DROP OWNED` before the rename stays rejected. Two `formedBatch` keys started in the same turn can wait on each other in `namesToKeep`; no caller does that. A failed `COMMENT` after the rename can leave the renamed database until a later drop. It does not leave a session on the template.
+
+## Review round 1, commit 54167b3cc
+
+Read-only review of [#1040](https://github.com/MitchReyno/InvenTree-Importer/pull/1040). Verdict: request changes. Not posted.
+
+Blocking. Parallel Vitest workers can skip sealed-database cleanup. The stop hook uses the same try-lock as the sweep. When two workers stop together, the loser returns without dropping its templates, and the winner can skip them because the loser's pid is still alive. Global teardown runs before those stops finish. `TESTING.md` "Good tests anywhere": tests release their owned resources. Fix: an owner-only cleanup that does not bail on the sweep lock, and a test of overlapping stops.
+
+Below the bar. An `rm()` failure during a failed seal skips fixture disposal, and a rejected server close during clone cleanup skips disposal and directory removal. `CODE_GUIDELINES.md` "Contracts, effects and failures". A failed guest-write assertion never reaches `endProofWaits()`, so teardown can sit on the 30s join. `TESTING.md` "Good tests anywhere". Put the socket destroy, abort and `endProofWaits()` in a `finally`.
+
+The guest-write checks still run before the proof ends. Only the no-receipt case sets the 6000 ms override, and only the session worker reads it. Production defaults, the late-proof bound and the shutdown delay are unchanged. The reuse test checks distinct roles. `DROP OWNED` stays out.
+
+## 2026-12-18T19:05+11:00
+
+Round 1 fixes, not yet reviewed. A stopping worker drops only its own sealed databases and does not take the sweep lock. The sweep still bails when that lock is busy, and the new test holds the lock, checks both databases stay, then drops them together. Putting that bail back into the owner drop left both databases, and the test failed on that. Restored, the file passed, and no `intake_formed_*` database remained. A failed seal, clone or fresh-batch cleanup runs every release and reports each failure. The protected-host case ends the removal proof in a `finally`, so a failed assertion does too. That case still passed.

@@ -242,16 +242,33 @@ async function sealFormedBatch(templateName: string, options: FormedBatchOptions
   }
 }
 
+function throwCleanupFailures(failures: unknown[]) {
+  if (failures.length === 1) {
+    throw failures[0]
+  }
+  if (failures.length > 1) {
+    throw new AggregateError(failures, 'formed_batch_cleanup_failed')
+  }
+}
+
 /** Closes a seal that failed after the lead returned, then disposes the database it was building. */
 async function releaseSealAttempt(
   formed: Awaited<ReturnType<typeof runLead>> | undefined,
   fixture: Fixture,
 ) {
-  await formed?.server.close().catch(() => undefined)
+  const failures: unknown[] = []
   if (formed) {
-    await rm(formed.stateRoot, { recursive: true, force: true })
+    await formed.server.close().catch((error: unknown) => {
+      failures.push(error)
+    })
+    await rm(formed.stateRoot, { recursive: true, force: true }).catch((error: unknown) => {
+      failures.push(error)
+    })
   }
-  await fixture.dispose()
+  await fixture.dispose().catch((error: unknown) => {
+    failures.push(error)
+  })
+  throwCleanupFailures(failures)
 }
 
 async function openSealedBatch(
@@ -269,12 +286,21 @@ async function openSealedBatch(
   let stateRoot: string | undefined
   let server: Awaited<ReturnType<typeof startSessionToolServer>> | undefined
   // Registered before the checkpoint or the server, so a failure still drops this attempt.
+  // One release failing still runs the others; the test hears every failure.
   testCleanup(t).after(async () => {
-    await server?.close()
-    await fixture.dispose()
+    const failures: unknown[] = []
+    await server?.close().catch((error: unknown) => {
+      failures.push(error)
+    })
+    await fixture.dispose().catch((error: unknown) => {
+      failures.push(error)
+    })
     if (stateRoot) {
-      await rm(stateRoot, { recursive: true, force: true })
+      await rm(stateRoot, { recursive: true, force: true }).catch((error: unknown) => {
+        failures.push(error)
+      })
     }
+    throwCleanupFailures(failures)
   })
   stateRoot = await realpath(await mkdtemp(join(tmpdir(), 'stable-identity-')))
   // The lead's checkpoint is not in the database. A resumed turn continues from it, so a clone
@@ -318,9 +344,17 @@ async function formFreshBatch(t: TestHooks, options: FormedBatchOptions) {
     throw error
   }
   testCleanup(t).after(async () => {
-    await formed.server.close()
-    await fixture.dispose()
-    await rm(formed.stateRoot, { recursive: true, force: true })
+    const failures: unknown[] = []
+    await formed.server.close().catch((error: unknown) => {
+      failures.push(error)
+    })
+    await fixture.dispose().catch((error: unknown) => {
+      failures.push(error)
+    })
+    await rm(formed.stateRoot, { recursive: true, force: true }).catch((error: unknown) => {
+      failures.push(error)
+    })
+    throwCleanupFailures(failures)
   })
   return {
     fixture,

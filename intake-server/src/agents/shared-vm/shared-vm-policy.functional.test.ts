@@ -519,31 +519,34 @@ describe('shared-vm-policy', () => {
         socket.destroy()
       })
       let starts = 0
-      await expect(
-        serveGuestTurn(socket, {
-          lane,
-          provider: 'claude',
-          isolated: true,
-          reapProof: true,
-          sessionsRoot,
-          reapPath: join(root, 'reap', 'turn'),
-          policyPath: join(root, 'policy', 'policy.json'),
-          runNative: async () => {
-            starts++
-          },
-        }),
-      ).rejects.toThrow(/invalid_turn/)
-      assert.strictEqual(starts, 0)
-      assert.deepEqual(await readdir(join(root, 'policy')), [])
-      assert.deepEqual(await readdir(join(root, 'reap')), [])
-      assert.strictEqual(await readdir(sessionsRoot).catch(() => 'absent'), 'absent')
-      // The guest side is what this test checks. Aborting the turn starts the coordinator's
-      // removal proof, which waits out 45s and does not follow the turn signal. Ending those
-      // waits is what closing the bridge does.
-      socket.destroy()
-      stop.abort()
-      bridge.endProofWaits()
-      await session.catch(() => undefined)
+      try {
+        await expect(
+          serveGuestTurn(socket, {
+            lane,
+            provider: 'claude',
+            isolated: true,
+            reapProof: true,
+            sessionsRoot,
+            reapPath: join(root, 'reap', 'turn'),
+            policyPath: join(root, 'policy', 'policy.json'),
+            runNative: async () => {
+              starts++
+            },
+          }),
+        ).rejects.toThrow(/invalid_turn/)
+        assert.strictEqual(starts, 0)
+        assert.deepEqual(await readdir(join(root, 'policy')), [])
+        assert.deepEqual(await readdir(join(root, 'reap')), [])
+        assert.strictEqual(await readdir(sessionsRoot).catch(() => 'absent'), 'absent')
+      } finally {
+        // Aborting the turn starts the coordinator's removal proof, which waits out 45s and
+        // does not follow the turn signal. Ending those waits is what closing the bridge does.
+        // A failed assertion still has to end them, or teardown sits on that proof.
+        socket.destroy()
+        stop.abort()
+        bridge.endProofWaits()
+        await session.catch(() => undefined)
+      }
     },
   )
 
