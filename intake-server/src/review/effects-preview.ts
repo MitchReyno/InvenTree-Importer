@@ -4,7 +4,7 @@ import type {
   SupportedEffectPreviewDto,
 } from '@invimport/contracts'
 import type { EffectsPlan, EffectKind } from '#/execution/effects/effects-plan.ts'
-import { evidencePreview } from './media-preview.ts'
+import { evidencePreview } from './media/media-preview.ts'
 
 const labels: Record<EffectKind, string> = {
   create_part: 'Create one shared Part',

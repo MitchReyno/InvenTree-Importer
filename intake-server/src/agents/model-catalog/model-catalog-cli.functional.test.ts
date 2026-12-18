@@ -4,7 +4,7 @@ import { testCleanup } from '@invimport/test-kit'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { AgentChild } from '#/agents/child.ts'
+import { AgentChild } from '#/agents/child/child.ts'
 import {
   CLAUDE_CATALOG_ARGS,
   readClaudeCliModels,

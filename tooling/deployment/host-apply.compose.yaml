@@ -4,7 +4,7 @@ services:
     image: ${INTAKE_APP_IMAGE:?select the verified app image}
     platform: linux/arm64
     pull_policy: never
-    command: [node, --import, tsx, src/review/runner-main.ts]
+    command: [node, --import, tsx, src/review/runner/runner-main.ts]
     network_mode: service:database
     depends_on:
       provision: {condition: service_completed_successfully}
@@ -30,7 +30,7 @@ services:
     platform: linux/arm64
     pull_policy: never
     profiles: [effects-verify]
-    command: [node, --import, tsx, src/review/runner-main.ts]
+    command: [node, --import, tsx, src/review/runner/runner-main.ts]
     network_mode: service:database
     user: "1000:1000"
     read_only: true

@@ -3,7 +3,7 @@ import { assert, expect, test, describe } from 'vitest'
 import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { AgentChild } from '#/agents/child.ts'
+import { AgentChild } from '#/agents/child/child.ts'
 import {
   admitClaudeSession,
   ClaudeEndedBeforeAdmission,

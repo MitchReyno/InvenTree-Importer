@@ -11,7 +11,7 @@ import {
 import { manualFixture } from '#test/support/manual.ts'
 import { mediaService } from '#/media/media.service.ts'
 import { editMedia } from '#/media/edit.service.ts'
-import { executeManualDispatch } from '#/review/runner.service.ts'
+import { executeManualDispatch } from '#/review/runner/runner.service.ts'
 import { decodeQueuedMedia } from '#test/support/media-decode.ts'
 import { installHostDecoder } from '#test/support/host-decoder.ts'
 

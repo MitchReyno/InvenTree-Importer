@@ -127,7 +127,7 @@ jobs:
             kind: integration
           - file: src/agents/raw-output/storage.service.functional.test.ts
             kind: functional
-          - file: src/agents/child-differential.functional.test.ts
+          - file: src/agents/child/child-differential.functional.test.ts
             timeout: 60000
             kind: functional
     env:

@@ -32,7 +32,7 @@ import {
   lockGroupJobs,
   memberWork,
   type MemberWork,
-} from './group-turn.service.ts'
+} from './group/group-turn.service.ts'
 import {
   acknowledgeGroupLane,
   deliveryLineages,
@@ -43,7 +43,7 @@ import {
   nextGroupDelivery,
   turnOwed,
 } from './lot-delivery.service.ts'
-import { groupBrief, type LotOpeningInput } from './group-opening.ts'
+import { groupBrief, type LotOpeningInput } from './group/group-opening.ts'
 import { join } from 'node:path'
 import type { Pool, PoolClient } from 'pg'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
@@ -88,7 +88,7 @@ import {
 import { ASK_GUIDANCE } from '#/agents/tools/ask-guidance.ts'
 import { recordPhotoRelease } from '#/agents/tools/photo-release.service.ts'
 import { syntheticTurn } from './synthetic-turn.ts'
-import { nativeDriver } from './turn-runtime.ts'
+import { nativeDriver } from './turn/turn-runtime.ts'
 import {
   claimSessionSlot,
   recordSlotTurn,

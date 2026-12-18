@@ -13,7 +13,7 @@ import {
 import { bindManualClaimLocation, switchManualEffectsDeployment } from '#/review/cutover.service.ts'
 import { durableExclusive } from '#/execution/ownership.service.ts'
 import { STAGE_EFFECTS_BUILD, STAGE_EFFECTS_CAPABILITY } from '#/execution/effects/effects-plan.ts'
-import { executeManualDispatch } from '#/review/runner.service.ts'
+import { executeManualDispatch } from '#/review/runner/runner.service.ts'
 import { editMedia } from '#/media/edit.service.ts'
 import { mediaService } from '#/media/media.service.ts'
 import { manualFixture } from './manual.ts'

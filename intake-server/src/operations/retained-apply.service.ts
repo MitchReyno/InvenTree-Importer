@@ -2,8 +2,8 @@ import type { Pool } from 'pg'
 import { selectRetainedConfigDeployment } from '#/execution/deployments.service.ts'
 import { bindManualClaimLocation } from '#/review/cutover.service.ts'
 import { grantManual } from '#/review/grants.ts'
-import type { ManualRunnerConfig } from '#/review/runner.service.ts'
-import { readRunnerConfig } from '#/review/runner-config.ts'
+import type { ManualRunnerConfig } from '#/review/runner/runner.service.ts'
+import { readRunnerConfig } from '#/review/runner/runner-config.ts'
 
 /**
  * Reapplies a manual runner's grants, as provisioning gave them, so tables a later migration adds

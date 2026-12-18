@@ -22,10 +22,13 @@ import { matchSearch } from '#/processing/match/search.service.ts'
 import { settlePendingSearches } from '#/processing/match/settle.service.ts'
 import { transaction } from '#/db/database.ts'
 import { idempotent } from '#/db/authority.ts'
-import { blockedPreparation, readPreparationIssues } from '#/review/preparation-issues.service.ts'
+import {
+  blockedPreparation,
+  readPreparationIssues,
+} from '#/review/preparation/preparation-issues.service.ts'
 import { commandScope } from '#/review/selection.service.ts'
 import type { PreparationIssuePageDto } from '@invimport/contracts'
-import { executeManualDispatch } from '#/review/runner.service.ts'
+import { executeManualDispatch } from '#/review/runner/runner.service.ts'
 import type { MatchReader } from '#/inventory/match-reads.ts'
 import type { MatchFakeRecords } from '#test/fixtures/inventory-fake.ts'
 import { manualFixture } from '#test/support/manual.ts'

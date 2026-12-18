@@ -4,7 +4,7 @@
 
 ### `AgentChild` today
 
-`AgentChild` (`intake-server/src/agents/child.ts`) wraps one provider CLI process group. Its lifecycle is six fields (`failure`, `ended`, `exitSeen`, `killSent`, `exitedForMemory`, `memoryDrainDeadline`), the out-of-memory count at start, and the escalation and drain wake timers, changed from these places:
+`AgentChild` (`intake-server/src/agents/child/child.ts`) wraps one provider CLI process group. Its lifecycle is six fields (`failure`, `ended`, `exitSeen`, `killSent`, `exitedForMemory`, `memoryDrainDeadline`), the out-of-memory count at start, and the escalation and drain wake timers, changed from these places:
 
 | Input                                               | What it changes today                                                                                                                                                                                                        |
 | --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -98,7 +98,7 @@ Nine plan review rounds kept finding cases of the same five classes. Each is one
 
 ### `AgentChild`: sub-states, one pure transition function, a thin interpreter
 
-A new module, `agents/child-lifecycle.ts`, holds the lifecycle as a record of small discriminated unions:
+A new module, `agents/child/child-lifecycle.ts`, holds the lifecycle as a record of small discriminated unions:
 
 ```ts
 interface ChildLifecycle {
@@ -265,7 +265,7 @@ No authority, identity or revision rule changes. The session runner's lock order
 
 ## Verification strategy
 
-- **`AgentChild` characterization (task 3):** a new `src/agents/child.lifecycle.functional.test.ts` with scripted fake CLIs covering each ordering the transition handles: exit before or after the last output; close before or after a memory exit's deadline; output and error output after the deadline but before the timer; an early drain timer; a failure followed by a memory exit; a write refused by a dying CLI; cancellation; reap of a group that ignores `SIGTERM`; each limit refusal; `json` framing with a trailing body; the last queued frame read after the drain deadline has passed but before its timer runs, then the memory exit on the next read; repeated reap kills. They pass on today's code. With the existing `child.functional.test.ts` and the tests of the eight call sites, they must pass unchanged after task 4.
+- **`AgentChild` characterization (task 3):** a new `src/agents/child/child.lifecycle.functional.test.ts` with scripted fake CLIs covering each ordering the transition handles: exit before or after the last output; close before or after a memory exit's deadline; output and error output after the deadline but before the timer; an early drain timer; a failure followed by a memory exit; a write refused by a dying CLI; cancellation; reap of a group that ignores `SIGTERM`; each limit refusal; `json` framing with a trailing body; the last queued frame read after the drain deadline has passed but before its timer runs, then the memory exit on the next read; repeated reap kills. They pass on today's code. With the existing `child.functional.test.ts` and the tests of the eight call sites, they must pass unchanged after task 4.
 - **Transition tests (task 4):** table-driven tests of `transition`, `readStep` and `nextLine` with an injected clock and no process: every event in every reachable state, every rule in the [invariants](#invariants-and-where-they-live) table, and an assertion that no `killGroup` effect is produced without `killSent` in the same result. As `AGENTS.md` requires for event-order code, a seeded randomised sequence test drives `transition` and `readStep` through random orders of exit, close, output, refused-write, abort and timer events with a random clock, checking the invariants after each step; from task 5 it includes both refusal notifications.
 - **Linux timing runs:** the timing tests need Linux with `docker run --init`, because without it zombie descendants fail the reap check (#332). Tasks 3, 4 and 5 each run the child tests 30 times in `node:24.22.2-bookworm` with `--init` and put a pass, fail and hang table on the PR.
 - **Refused write (task 5):** transition tests for the two refusal paths in both orders, an earlier failure, a cancellation and the exit/deadline race. Adapter-level tests with a deterministic fixture that shows the delivery write was attempted and refused before the final frame was read (the archived memory-exhaustion notes record a fixture that seemed to cover this race but never refused the write), asserting that `failDelivery` and `onDelivered` aren't called, for each row of the outcome table. Runner tests assert the stored state and cause per route, and a PG test that the pending item queues the session again after a successful turn. A guest-side check runs on a rebuilt runner image.

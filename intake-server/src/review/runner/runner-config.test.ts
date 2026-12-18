@@ -2,7 +2,7 @@ import { assert, expect, test, describe } from 'vitest'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { readRunnerConfig, runnerReadyLine } from '#/review/runner-config.ts'
+import { readRunnerConfig, runnerReadyLine } from './runner-config.ts'
 
 describe('runner-config', () => {
   const TARGET = '00000000-0000-4000-8000-000000000011'

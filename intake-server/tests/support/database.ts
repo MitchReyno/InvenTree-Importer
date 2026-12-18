@@ -26,7 +26,8 @@ const TEMPLATE_UNUSABLE_CODES = ['3D000', '55000']
 const DATABASE_IN_USE = '55006'
 const FORMED_TEMPLATE_NAME = /^intake_formed_[0-9]+_[0-9a-f]{16}$/
 const FORMED_ROLE_NAME = /^intake_[a-z0-9_]{1,55}$/
-const FORMED_TEMPLATE_LOCK = "hashtextextended('bench-intake-formed-batch', 0)"
+/** Held while one process drops sealed batches another process left. A stopping worker does not take it. */
+export const FORMED_TEMPLATE_LOCK = "hashtextextended('bench-intake-formed-batch', 0)"
 const MIGRATIONS = new URL('../../migrations/', import.meta.url)
 // Read alongside the `migrate` import above, so the digest names the runner this process executes.
 const MIGRATION_RUNNER_BYTES = Buffer.concat(
@@ -432,12 +433,9 @@ export async function cloneFormedTemplate(templateName: string) {
   const db = database(url.toString())
 
   async function dispose() {
-    try {
-      await db.close()
-      await statementWithoutOtherSessions(admin, name, `DROP DATABASE ${escapeIdentifier(name)}`)
-    } finally {
-      await admin.end()
-    }
+    await disposeClosedDatabase(db, admin, () =>
+      statementWithoutOtherSessions(admin, name, `DROP DATABASE ${escapeIdentifier(name)}`),
+    )
   }
 
   logDatabase(name)
@@ -449,10 +447,114 @@ export async function cloneFormedTemplate(templateName: string) {
   return { ...db, url: url.toString(), name, dispose, retainAsTemplate }
 }
 
+function throwReleaseFailures(failures: unknown[], message: string) {
+  if (failures.length === 1) {
+    throw failures[0]
+  }
+  if (failures.length > 1) {
+    throw new AggregateError(failures, message)
+  }
+}
+
+/** Closes the pool, drops the database even if that close failed, then ends the admin pool. */
+async function disposeClosedDatabase(
+  db: { close: () => Promise<void> },
+  admin: Pool,
+  drop: () => Promise<void>,
+) {
+  const failures: unknown[] = []
+  await db.close().catch((error: unknown) => {
+    failures.push(error)
+  })
+  try {
+    await drop()
+  } catch (error) {
+    failures.push(error)
+  }
+  await admin.end().catch((error: unknown) => {
+    failures.push(error)
+  })
+  throwReleaseFailures(failures, 'test_database_dispose_failed')
+}
+
+/**
+ * Drops one sealed database that no session has open, then the roles its comment names.
+ * Roles are dropped only once the database is gone. `3D000` means another pass already dropped it.
+ * One failure is returned so a later database is still dropped.
+ */
+async function dropClosedFormedTemplate(
+  session: PoolClient,
+  row: { datname: string; comment: string | null },
+): Promise<unknown[]> {
+  const failures: unknown[] = []
+  const open = await session.query('SELECT 1 FROM pg_stat_activity WHERE datname = $1 LIMIT 1', [
+    row.datname,
+  ])
+  if (open.rowCount) {
+    return failures
+  }
+  let gone = false
+  try {
+    await session.query(`DROP DATABASE ${escapeIdentifier(row.datname)}`)
+    gone = true
+  } catch (error) {
+    if (error instanceof DatabaseError && error.code === '3D000') {
+      gone = true
+    } else {
+      failures.push(error)
+    }
+  }
+  if (!gone) {
+    return failures
+  }
+  for (const role of rolesFromComment(row.comment)) {
+    try {
+      await session.query(`DROP ROLE ${role}`)
+    } catch (error) {
+      // A copy still grants this role. Dropping that copy does not drop the role.
+      if (!(error instanceof DatabaseError) || error.code !== '2BP01') {
+        failures.push(error)
+      }
+    }
+  }
+  return failures
+}
+
+/**
+ * Drops sealed databases this process created. It does not take the sweep lock: two workers
+ * stop together, and the one that loses that lock must still drop its own before the runner
+ * kills it. A database another session has open is left.
+ */
+export async function dropOwnedFormedTemplates(pid: number) {
+  if (!Number.isSafeInteger(pid) || pid < 1) {
+    throw new Error('invalid_formed_template_pid')
+  }
+  const admin = adminPool(testAdminUrl())
+  const session = await admin.connect()
+  session.on('error', () => {})
+  try {
+    const found = await session.query<{ datname: string; comment: string | null }>(
+      `SELECT datname, shobj_description(oid, 'pg_database') AS comment
+       FROM pg_database
+       WHERE datname ~ $1`,
+      [`^intake_formed_${pid}_[0-9a-f]{16}$`],
+    )
+    const failures: unknown[] = []
+    for (const row of found.rows) {
+      failures.push(...(await dropClosedFormedTemplate(session, row)))
+    }
+    throwReleaseFailures(failures, 'formed_template_drop_failed')
+  } finally {
+    session.release()
+    await admin.end()
+  }
+}
+
 /**
  * Drops sealed `formedBatch` databases this process no longer has in `keep`, and ones whose
  * process id is gone. A database another session still has open is left. The lock is not waited
- * on: another process is already doing this pass.
+ * on: another process is already doing this pass. A stopping worker uses `dropOwnedFormedTemplates`
+ * instead, so losing this lock does not leave its databases behind.
  */
 export async function dropAbandonedFormedTemplates(pid: number, keep: ReadonlySet<string>) {
   const admin = adminPool(testAdminUrl())
@@ -471,6 +573,7 @@ export async function dropAbandonedFormedTemplates(pid: number, keep: ReadonlySe
          FROM pg_database
          WHERE datname ~ '^intake_formed_[0-9]+_[0-9a-f]{16}$'`,
       )
+      const failures: unknown[] = []
       for (const row of found.rows) {
         if (keep.has(row.datname)) {
           continue
@@ -480,25 +583,9 @@ export async function dropAbandonedFormedTemplates(pid: number, keep: ReadonlySe
         if (!ours && pidAlive(owner)) {
           continue
         }
-        const open = await session.query(
-          'SELECT 1 FROM pg_stat_activity WHERE datname = $1 LIMIT 1',
-          [row.datname],
-        )
-        if (open.rowCount) {
-          continue
-        }
-        await session.query(`DROP DATABASE ${escapeIdentifier(row.datname)}`)
-        for (const role of rolesFromComment(row.comment)) {
-          try {
-            await session.query(`DROP ROLE ${role}`)
-          } catch (error) {
-            // A copy still grants this role. The role goes when that database does.
-            if (!(error instanceof DatabaseError) || error.code !== '2BP01') {
-              throw error
-            }
-          }
-        }
+        failures.push(...(await dropClosedFormedTemplate(session, row)))
       }
+      throwReleaseFailures(failures, 'formed_template_drop_failed')
     } finally {
       await session.query(`SELECT pg_advisory_unlock(${FORMED_TEMPLATE_LOCK})`)
     }
@@ -560,12 +647,9 @@ export async function isolatedDatabase(
   const db = database(url.toString())
 
   async function dispose() {
-    try {
-      await db.close()
+    await disposeClosedDatabase(db, admin, async () => {
       await admin.query(`DROP DATABASE ${name}`)
-    } finally {
-      await admin.end()
-    }
+    })
   }
 
   /**

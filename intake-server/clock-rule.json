@@ -24,7 +24,7 @@
     "src/operations/main.ts",
     "src/operations/migrate-main.ts",
     "src/operations/retained-apply-main.ts",
-    "src/review/runner-main.ts"
+    "src/review/runner/runner-main.ts"
   ],
   "testEntryPoints": [
     "tests/fixtures/capture-browser.ts",

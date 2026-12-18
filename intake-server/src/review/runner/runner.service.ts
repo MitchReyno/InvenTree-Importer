@@ -1,6 +1,6 @@
 import type { Pool } from 'pg'
-import { DISPATCH_QUEUE, RECOVERY_KIND, recoveryWorkflowId } from './recovery-command.ts'
-import { publishManualRun } from './events.service.ts'
+import { DISPATCH_QUEUE, RECOVERY_KIND, recoveryWorkflowId } from '#/review/recovery-command.ts'
+import { publishManualRun } from '#/review/events.service.ts'
 import type { DBOSClient } from '@dbos-inc/dbos-sdk'
 import { canonical, strictJson } from '@invimport/contracts/json'
 import { database, transaction } from '#/db/database.ts'
@@ -10,7 +10,7 @@ import {
   selectUndeliveredDispatches,
   settleDispatch,
   settleRunningDispatch,
-} from './dispatches.repository.ts'
+} from '#/review/dispatches.repository.ts'
 import { verifyBytes } from '#/db/authority.ts'
 import { loadRun, snapshot } from '#/execution/authority.service.ts'
 import { startApply } from '#/execution/supervisor.ts'

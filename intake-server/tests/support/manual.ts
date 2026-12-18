@@ -57,7 +57,7 @@ import type { TargetProfile } from '#/inventory/transport.ts'
 import { inventoryTransport } from '#/inventory/transport.ts'
 import { matchReader, type MatchReader } from '#/inventory/match-reads.ts'
 import { matchCaptureHooks } from '#/processing/match/match.service.ts'
-import type { ManualRunnerConfig } from '#/review/runner.service.ts'
+import type { ManualRunnerConfig } from '#/review/runner/runner.service.ts'
 import { clientLevel } from './client-level.ts'
 import type { Own } from '@invimport/test-kit/owned'
 

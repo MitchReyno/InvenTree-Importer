@@ -1,5 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { AgentChild } from '#/agents/child.ts'
+import { AgentChild } from './child/child.ts'
 import { assert, expect, test, describe } from 'vitest'
 import { mkdtemp, readFile, writeFile, mkdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'

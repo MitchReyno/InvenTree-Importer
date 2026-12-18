@@ -1,6 +1,6 @@
 import { strictJson } from '@invimport/contracts/json'
-import { NativeSessionError } from './failures/failure-model.ts'
-import type { StdoutRefusal } from './raw-output/raw-output.ts'
+import { NativeSessionError } from '#/agents/failures/failure-model.ts'
+import type { StdoutRefusal } from '#/agents/raw-output/raw-output.ts'
 
 /**
  * The lifecycle of one provider CLI process group as `AgentChild` sees it: one pure transition

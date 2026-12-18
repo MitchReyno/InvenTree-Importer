@@ -11,8 +11,8 @@ import {
   type MediaPlanEvidence,
   type AttachmentOperation,
 } from '#/execution/media-plan.ts'
-import type { ManualMaterial } from './model.ts'
-import { stockPlan, type DeploymentBinding } from './authority.service.ts'
+import type { ManualMaterial } from '#/review/model.ts'
+import { stockPlan, type DeploymentBinding } from '#/review/authority.service.ts'
 
 export function evidenceVersion(
   version: MediaInputVersion,

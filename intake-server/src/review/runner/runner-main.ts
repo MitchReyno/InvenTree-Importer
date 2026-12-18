@@ -1,6 +1,6 @@
 import '#/time/install.ts'
 import { sleep } from '#/time/clock.ts'
-import { DISPATCH_QUEUE } from './recovery-command.ts'
+import { DISPATCH_QUEUE } from '#/review/recovery-command.ts'
 import { DESIGNATED_EFFECTS_BUILD, effectsBuildFor } from '#/execution/effects/effects-plan.ts'
 import { bindDesignatedProfile } from '#/execution/designation.service.ts'
 import { DBOS, DBOSClient } from '@dbos-inc/dbos-sdk'
@@ -14,7 +14,7 @@ import {
   type ManualRunnerConfig,
 } from './runner.service.ts'
 import { readRunnerConfig, runnerReadyLine } from './runner-config.ts'
-import { requireVerifyOnlySwitched } from './cutover.service.ts'
+import { requireVerifyOnlySwitched } from '#/review/cutover.service.ts'
 import { runEntrypoint } from '#/events/entrypoint.ts'
 import { writeMarker } from '#/events/interface-lines.ts'
 

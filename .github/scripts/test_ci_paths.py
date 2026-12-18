@@ -1142,7 +1142,7 @@ class WorkflowRouteTests(unittest.TestCase):
             )
 
     def test_comment_only_intake_runs_typecheck_lint_audits_and_formatting(self):
-        path = "intake-server/src/agents/child.ts"
+        path = "intake-server/src/agents/child/child.ts"
         self.assert_runs(
             ci_commands([path], [path]),
             [
@@ -1171,7 +1171,7 @@ class WorkflowRouteTests(unittest.TestCase):
         )
 
     def test_mixed_and_code_changes_typecheck_once_in_their_test_jobs(self):
-        comment = "intake-server/src/agents/child.ts"
+        comment = "intake-server/src/agents/child/child.ts"
         code = "intake-server/src/config.ts"
         for paths, comment_only in (([comment, code], [comment]), ([code], [])):
             with self.subTest(paths=paths):

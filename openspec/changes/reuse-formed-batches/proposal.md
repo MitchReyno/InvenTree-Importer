@@ -27,7 +27,7 @@ In scope:
 - Seal a cacheable `formedBatch` and clone it for the next call with the same options.
 - One integration test that an edit on the first copy is absent from the second, and that the second still serves the batch.
 - The description of that database in `intake-server/TESTING.md`.
-- The malformed protected-host case passes a short `toolWorkerPeerWaitMs`. The guest already refuses; the case currently sits out the 45s default.
+- The malformed protected-host case ends the coordinator's removal-proof wait once the guest has refused. The 45s bound stays.
 - The stale-slot case whose receipt never arrives passes a short `reapCheckMs`. Unset, the worker keeps the 45s budget.
 - Split `lot-groups.functional.test.ts` and `stage-briefs.integration.test.ts` into two or three files. One file holds a worker for the whole run. A functional shard runs two files at a time.
 - Assign shards by duration once those files are split. Vitest splits the sorted file list by count, so one long file still sets the shard.

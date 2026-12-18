@@ -27,7 +27,7 @@ Paths are under `intake-server/src` unless noted. This change also relies on wha
   - Decisions set the stage modes (`decisionModes`, `processing/match/outcome.ts`). Add stock skips Research.
   - Change is `reopenMatch` (`processing/match/commands.ts`): it opens a fresh question and bumps the outcome revision. Old answer rows stay, keyed by their question.
 - **Approval.**
-  - Pass 3 re-runs the search at preparation (`review/prepare-selection.service.ts`). `pinnedValidationRefusal` runs both when a preparation is published and at approval, inside `requireMatchValidations`, which fails at the first refusing lot (`review/match-gate.service.ts`). Approval takes the Capture lock first (`review/approve-preparation.service.ts`). Preparations are immutable.
+  - Pass 3 re-runs the search at preparation (`review/prepare-selection.service.ts`). `pinnedValidationRefusal` runs both when a preparation is published and at approval, inside `requireMatchValidations`, which fails at the first refusing lot (`review/match/match-gate.service.ts`). Approval takes the Capture lock first (`review/approve-preparation.service.ts`). Preparations are immutable.
   - Nothing distinguishes a decision the operator made from one made for them.
 - **Candidates.** `matched_by` records positive matches only, and the candidate list is capped (`contracts/src/match.ts`, `processing/match/search.ts`).
 

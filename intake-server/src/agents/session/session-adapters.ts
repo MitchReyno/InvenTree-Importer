@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { AgentEffortDto, AgentSelectionDto } from '@invimport/contracts'
-import { AgentChild, DEFAULT_LIMITS, record, TOOL_SESSION_LIMITS } from '#/agents/child.ts'
+import { AgentChild, DEFAULT_LIMITS, record, TOOL_SESSION_LIMITS } from '#/agents/child/child.ts'
 import type { NativeAgentHost } from '#/agents/environment.ts'
 import type { RawOutputSink } from '#/agents/raw-output/raw-output.ts'
 import type { RawOutputCutoff } from '#/agents/raw-output/raw-output.ts'
@@ -15,7 +15,7 @@ import {
   SessionResumeUnavailable,
   TurnEnding,
   turnError,
-} from './turn-error.ts'
+} from './turn/turn-error.ts'
 import { CODEX_CONFIG, rejectHostCustomizations } from '#/agents/providers/codex.ts'
 import {
   hasAdmission,
@@ -57,7 +57,7 @@ export interface SessionTurn {
 }
 
 // Defined with the turn's error mapping; their importers keep this path.
-export { cliEndedBeforeInit, SessionResumeUnavailable } from './turn-error.ts'
+export { cliEndedBeforeInit, SessionResumeUnavailable } from './turn/turn-error.ts'
 
 /**
  * The turn found no free runner connection although its route has one: it sent nothing, so the
