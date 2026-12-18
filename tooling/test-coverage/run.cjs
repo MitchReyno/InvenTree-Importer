@@ -12,7 +12,13 @@ const { join } = require('node:path')
 
 const { collect, exitCode, renderSummary } = require('./collect.cjs')
 const { COVERAGE_DIRECTORY } = require('./config.cjs')
-const { FRONTEND_DEADLINES, MEASURED, SUITES, partDirectory } = require('./runs.cjs')
+const {
+  FRONTEND_DEADLINES,
+  MEASURED,
+  SUITES,
+  measuredLevels,
+  partDirectory,
+} = require('./runs.cjs')
 
 const ROOT = join(__dirname, '../..')
 const COVERAGE = join(ROOT, 'coverage')
@@ -86,12 +92,12 @@ function main(argv) {
   for (const suite of options.suites) {
     // Reports left by an earlier run are not this run's.
     rmSync(join(COVERAGE, suite), { recursive: true, force: true })
-    for (const level of Object.keys(MEASURED[suite])) {
+    for (const { level } of measuredLevels([suite], { ci: false })) {
       outcomes.set(`${suite} ${level}`, runLevel(suite, level) ? 'passed' : 'failed')
     }
   }
   const outcomeOf = (suite, level) => outcomes.get(`${suite} ${level}`)
-  const { results, suiteTotals } = collect(COVERAGE, options.suites, outcomeOf)
+  const { results, suiteTotals } = collect(COVERAGE, options.suites, outcomeOf, { ci: false })
   const summary = renderSummary(results, suiteTotals)
   process.stdout.write(`\n${summary}\nReports: coverage/<suite>/<level>/lcov.info\n`)
   if (options.summaryFile) {

@@ -3,19 +3,21 @@
 // CI's frontend test run: each project on its own, so its elapsed time (import and setup
 // included) can be gated and its coverage belongs to one level. Writes one merged JSON report and
 // the elapsed times, and fails when any run fails. Given a coverage directory, each run also
-// measures coverage into its part of it. See TESTING.md, "Speed budgets" and "Coverage".
+// measures coverage into its part of it; given the kinds that are switched on as well, only the
+// runs of those levels do. See TESTING.md, "Speed budgets" and "Coverage".
 //
 // It plans from the collection list (`vitest-collection.cjs --write`), so a project that should
 // have files and has none fails before anything is timed, and a declared-empty one is skipped.
 //
 // Usage: node tooling/test-budgets/vitest-projects.cjs <output directory> <collection list>
-//   [<coverage directory>]
+//   [<coverage directory> [<kinds, a JSON list>]]
 
 const { spawnSync } = require('node:child_process')
 const { mkdirSync, readFileSync, writeFileSync } = require('node:fs')
 const { join, resolve } = require('node:path')
 
 const { COVERAGE_DIRECTORY } = require('../test-coverage/config.cjs')
+const { readKindList } = require('../test-coverage/kinds.cjs')
 const { FRONTEND_DEADLINES, MEASURED, partDirectory } = require('../test-coverage/runs.cjs')
 const { DECLARED_EMPTY, PROJECTS } = require('../test-placement/vitest-collection.cjs')
 
@@ -37,15 +39,27 @@ function projectArguments(projects, reportFile, { measured = false } = {}) {
   return args
 }
 
-/** Where a run's coverage report goes: a run is one part of one level, or it is not measured. */
-function coveragePart(coverage, projects) {
+/** The level and part a run belongs to: a run is one part of one level, or it is not measured. */
+function measuredRun(projects) {
   for (const [level, { runs }] of Object.entries(MEASURED.frontend)) {
     const run = runs.find(({ project }) => project === projects[0])
     if (run && projects.length === 1) {
-      return partDirectory(coverage, 'frontend', level, run.part)
+      return { level, part: run.part }
     }
   }
   throw new Error(`frontend ${projects.join(' and ')} is not one measured run`)
+}
+
+/** Where a run's coverage report goes. */
+function coveragePart(coverage, projects) {
+  const { level, part } = measuredRun(projects)
+
+  return partDirectory(coverage, 'frontend', level, part)
+}
+
+/** Whether a run measures: it has a directory to report to and its level's kind is switched on. */
+function isMeasured(coverage, kinds, projects) {
+  return Boolean(coverage) && (kinds === null || kinds.includes(measuredRun(projects).level))
 }
 
 /**
@@ -88,7 +102,7 @@ function mergeReports(reports) {
   }
 }
 
-function main(outputDirectory, collectionList, coverage) {
+function main(outputDirectory, collectionList, coverage, kinds = null) {
   const { planned, notes, problems } = planRuns(JSON.parse(readFileSync(collectionList, 'utf8')))
   for (const note of notes) {
     console.log(note)
@@ -109,7 +123,7 @@ function main(outputDirectory, collectionList, coverage) {
     const name = projects.join(' and ')
     const reportFile = join(outputDirectory, `vitest-${projects.join('-')}.json`)
     const started = process.hrtime.bigint()
-    const measured = Boolean(coverage)
+    const measured = isMeasured(coverage, kinds, projects)
     const env = measured
       ? { ...process.env, [COVERAGE_DIRECTORY]: coveragePart(coverage, projects) }
       : process.env
@@ -137,16 +151,21 @@ function main(outputDirectory, collectionList, coverage) {
   }
 }
 
-module.exports = { RUNS, coveragePart, mergeReports, planRuns, projectArguments }
+module.exports = { RUNS, coveragePart, isMeasured, mergeReports, planRuns, projectArguments }
 
 if (require.main === module) {
-  const [outputDirectory, collectionList, coverage] = process.argv.slice(2)
+  const [outputDirectory, collectionList, coverage, kinds] = process.argv.slice(2)
   if (!outputDirectory || !collectionList) {
     console.error(
-      'usage: node tooling/test-budgets/vitest-projects.cjs <output directory> <collection list> [<coverage directory>]',
+      'usage: node tooling/test-budgets/vitest-projects.cjs <output directory> <collection list> [<coverage directory> [<kinds>]]',
     )
     process.exitCode = 2
   } else {
-    main(resolve(outputDirectory), resolve(collectionList), coverage && resolve(coverage))
+    main(
+      resolve(outputDirectory),
+      resolve(collectionList),
+      coverage && resolve(coverage),
+      kinds === undefined ? null : readKindList(kinds, 'kinds'),
+    )
   }
 }

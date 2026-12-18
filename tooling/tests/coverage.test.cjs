@@ -13,9 +13,20 @@ const { tmpdir } = require('node:os')
 const { join } = require('node:path')
 const test = require('node:test')
 
-const { RUNS, coveragePart } = require('../test-budgets/vitest-projects.cjs')
+const { spawnSync } = require('node:child_process')
+
+const { RUNS, coveragePart, isMeasured } = require('../test-budgets/vitest-projects.cjs')
 const collector = require('../test-coverage/collect.cjs')
 const { COVERAGE_DIRECTORY, coverageConfig } = require('../test-coverage/config.cjs')
+const {
+  DEFAULT_KINDS,
+  KINDS,
+  VARIABLE,
+  describeKinds,
+  kindOutputs,
+  parseKinds,
+  readKindList,
+} = require('../test-coverage/kinds.cjs')
 const {
   endsMidRecord,
   lcovTotals,
@@ -259,12 +270,11 @@ test('collecting gives each level its outcome and each suite its totals over its
 
 test('every project of a suite is measured at one level, or named as not measured', () => {
   const { PROJECTS } = require('../test-placement/node-projects.cjs')
-  const NOT_MEASURED = {
-    contracts: ['deep'],
-    'intake-server': ['integration', 'functional', 'functional-serial'],
-  }
+  const NOT_MEASURED = { contracts: ['deep'] }
   for (const [suite, levels] of Object.entries(LEVELS)) {
-    const measured = [...levels.unit, ...levels.other]
+    // A tier that only CI runs names its projects in the table of runs.
+    const tiers = Object.values(MEASURED[suite]).flatMap((level) => level.projects ?? [])
+    const measured = [...levels.unit, ...levels.other, ...tiers]
     assert.equal(new Set(measured).size, measured.length, `${suite}: a project in two levels`)
     if (suite !== 'frontend') {
       const projects = PROJECTS[suite].map((project) => project.name)
@@ -283,8 +293,28 @@ test('every script that measures a level runs exactly that level’s projects', 
     const manifest = JSON.parse(
       readFileSync(join(ROOT, SUITES[suite].directory, 'package.json'), 'utf8'),
     )
-    for (const [level, { job, runs }] of Object.entries(levels)) {
+    for (const [level, { job, runs, ciOnly, projects: tierProjects }] of Object.entries(levels)) {
       assert.ok(Object.hasOwn(JOBS, job), `${suite} ${level}: ${job}`)
+      if (ciOnly) {
+        // A tier's runs are its shards: each runs one of the tier's projects, and only a run
+        // with a shard hands Vitest one.
+        const seen = new Set()
+        for (const run of runs) {
+          const [vitest] = manifest.scripts[run.script].split(' && ')
+          const projects = [...vitest.matchAll(/--project (\S+)/g)].map((match) => match[1])
+          assert.equal(projects.length, 1, `${suite} ${run.script}`)
+          seen.add(projects[0])
+          assert.equal(
+            vitest.includes('${INTAKE_TEST_SHARD:+--shard=$INTAKE_TEST_SHARD}'),
+            Boolean(run.shard),
+            `${suite} ${run.script}: its shard`,
+          )
+        }
+        assert.deepEqual([...seen].sort(), [...tierProjects].sort(), `${suite} ${level}`)
+        assert.equal(new Set(runs.map((run) => run.part)).size, runs.length, `${suite} ${level}`)
+        continue
+      }
+      assert.equal(tierProjects, undefined, `${suite} ${level}: its projects are the table's`)
       for (const run of runs.filter((candidate) => candidate.script)) {
         // The Vitest run comes first; the test kit's file on the built-in runner follows it.
         const [vitest] = manifest.scripts[run.script].split(' && ')
@@ -367,7 +397,14 @@ test('a measured run is its package’s script, or one frontend project with lon
 })
 
 test('the Coverage job is given every measuring job’s result and each group’s selection', () => {
-  const jobs = ['frontend=success', 'packages=failure', 'intake-unit=cancelled', 'intake-policy=']
+  const jobs = [
+    'frontend=success',
+    'packages=failure',
+    'intake-unit=cancelled',
+    'intake-policy=',
+    'intake-integration=success',
+    'intake-functional=skipped',
+  ]
   const given = [
     ...jobs.flatMap((job) => ['--job', job]),
     ...['frontend=true', 'intake=false'].flatMap((group) => ['--selected', group]),
@@ -380,11 +417,34 @@ test('the Coverage job is given every measuring job’s result and each group’
       packages: 'failed',
       'intake-unit': 'cancelled',
       'intake-policy': 'skipped',
+      'intake-integration': 'passed',
+      'intake-functional': 'skipped',
     },
     summaryFile: 'out.md',
     githubOutput: 'out.txt',
     downloaded: true,
+    // Not told which kinds are on, the collector takes every kind as on.
+    kinds: null,
+    unknownKinds: [],
   })
+  const switched = collector.parseArguments([
+    ...given,
+    ...['--kinds', '["unit","integration"]', '--unknown-kinds', '["untegration"]'],
+  ])
+  assert.deepEqual(switched.kinds, ['unit', 'integration'])
+  assert.deepEqual(switched.unknownKinds, ['untegration'])
+  assert.deepEqual(collector.parseArguments([...given, '--kinds', '[]']).kinds, [])
+  assert.throws(
+    () => collector.parseArguments([...given, '--kinds', '["unit","smoke"]']),
+    /--kinds names no such kind: smoke/,
+  )
+  for (const bad of ['', 'unit', '{"unit":true}', '[1]']) {
+    assert.throws(() => collector.parseArguments([...given, '--kinds', bad]), /--kinds needs/)
+    assert.throws(
+      () => collector.parseArguments([...given, '--unknown-kinds', bad]),
+      /--unknown-kinds needs/,
+    )
+  }
   for (const outcome of ['failure', 'cancelled', 'skipped']) {
     assert.equal(collector.parseArguments([...given, '--download', outcome]).downloaded, false)
   }
@@ -414,9 +474,13 @@ test('a selected job with no result is unknown, not skipped', () => {
       packages: 'skipped',
       'intake-unit': 'skipped',
       'intake-policy': 'skipped',
+      'intake-integration': 'skipped',
+      'intake-functional': 'skipped',
     })
     assert.deepEqual(Object.values(outcomes(false, true, result)), [
       'skipped',
+      'unknown',
+      'unknown',
       'unknown',
       'unknown',
       'unknown',
@@ -735,7 +799,7 @@ test('every suite’s level uploads under its own flag, and the closing step car
 
   const levels = measuredLevels()
   const flags = levels.map(({ suite, level }) => flagOf(suite, level))
-  assert.equal(levels.length, 10)
+  assert.equal(levels.length, 12)
   assert.deepEqual(uploads.map((step) => step['flag-name']).sort(), [...flags].sort())
   assert.equal(new Set(flags).size, flags.length)
 
@@ -779,7 +843,31 @@ const MEASURING_JOBS = {
     called: 'intake-tests',
     output: 'policy',
   },
+  // A tier's shards are one matrix job; the functional job takes the integration job's steps.
+  'intake-integration': {
+    file: 'intake-tests.yml',
+    id: 'integration',
+    called: 'intake-tests',
+    output: 'integration',
+    group: 'pg',
+  },
+  'intake-functional': {
+    file: 'intake-tests.yml',
+    id: 'functional',
+    called: 'intake-tests',
+    output: 'functional',
+    group: 'process',
+  },
 }
+
+/** The directory a step names for a run's report when the run's kind is switched on. */
+function whenOn(level, path) {
+  return `\${{ contains(fromJSON(inputs.coverage-kinds), '${level}') && format('{0}/${path}', github.workspace) || '' }}`
+}
+
+// The one step both tiers' shards share: it names the shard's own part of its tier's level.
+const SHARD_DIRECTORY =
+  "TEST_COVERAGE_DIR: ${{ !inputs.baseline && contains(fromJSON(inputs.coverage-kinds), matrix.tier.level) && format('{0}/coverage/intake-server/{1}/{2}', github.workspace, matrix.tier.level, matrix.tier.part) || '' }}\n"
 
 function escaped(text) {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -790,20 +878,34 @@ test('each test job makes its measured runs once, each into its own part of cove
   const measuredInWorkflows = { 'test.yml': 0, 'intake-tests.yml': 0 }
 
   for (const [suite, levels] of Object.entries(MEASURED)) {
-    for (const [level, { job: jobName, runs }] of Object.entries(levels)) {
-      const { file, id } = MEASURING_JOBS[jobName]
+    for (const [level, { job: jobName, runs, ciOnly }] of Object.entries(levels)) {
+      const { file, id, group } = MEASURING_JOBS[jobName]
       const job = jobOf(workflow(file), id)
+      if (ciOnly) {
+        // Each shard is a row of its job's matrix, which names the shard's level and part.
+        for (const run of runs) {
+          const label = run.shard ?? run.part
+          const row = `{ label: '${label}', script: '${run.script}', shard: '${run.shard ?? ''}', group: '${group}', level: '${level}', part: '${run.part}' }\n`
+          assert.equal(job.split(row).length - 1, 1, row)
+        }
+        assert.equal(job.split(`level: '${level}'`).length - 1, runs.length, `${suite} ${level}`)
+        assert.equal(job.split("level: '").length - 1, runs.length, `${suite} ${level}`)
+        continue
+      }
       for (const run of runs.filter((candidate) => candidate.script)) {
         const call = `pnpm --filter ${SUITES[suite].package} ${run.script}`
         const part = `coverage/${suite}/${level}/${run.part}`
         // Named beside the call on one line, or in the env of a step that makes only that call.
+        // Either way the name is empty, and the run unmeasured, when the level's kind is off.
         const inline = new RegExp(
-          `TEST_COVERAGE_DIR=\\$GITHUB_WORKSPACE/${escaped(part)} ${escaped(call)}"`,
+          `TEST_COVERAGE_DIR=${escaped(`\${UNIT_COVERAGE:+$UNIT_COVERAGE/${suite}/${level}/${run.part}}`)} ${escaped(call)}"`,
         )
         const steps = stepsOf(job).filter(
           (step) =>
-            inline.test(step) ||
-            (`${step}\n`.includes(`TEST_COVERAGE_DIR: \${{ github.workspace }}/${part}\n`) &&
+            (level === 'unit' &&
+              inline.test(step) &&
+              step.includes(`UNIT_COVERAGE: ${whenOn('unit', 'coverage')}\n`)) ||
+            (`${step}\n`.includes(`TEST_COVERAGE_DIR: ${whenOn(level, part)}\n`) &&
               step.split('pnpm --filter').length === 2 &&
               new RegExp(`${escaped(call)}(?:"|\\n)`).test(step)),
         )
@@ -812,6 +914,17 @@ test('each test job makes its measured runs once, each into its own part of cove
       }
     }
   }
+  // The tiers' shards share one step, which the functional job takes from the integration job.
+  const shardSteps = stepsOf(jobOf(workflow('intake-tests.yml'), 'integration')).filter((step) =>
+    step.includes(SHARD_DIRECTORY),
+  )
+  assert.equal(shardSteps.length, 1)
+  assert.match(shardSteps[0], /run: pnpm --filter @invimport\/intake-server run "\$TIER_SCRIPT"\n/)
+  assert.match(
+    jobOf(workflow('intake-tests.yml'), 'functional'),
+    /\n {4}steps: \*intake-shard-steps\n/,
+  )
+  measuredInWorkflows['intake-tests.yml'] += 1
   // No run measures that the table does not list, in these or any other workflow.
   for (const [file, expected] of Object.entries(measuredInWorkflows)) {
     assert.equal(workflow(file).split('TEST_COVERAGE_DIR').length - 1, expected, file)
@@ -826,7 +939,7 @@ test('each test job makes its measured runs once, each into its own part of cove
   // The frontend's runner is handed the directory and names each project's part itself.
   assert.match(
     jobOf(workflow('test.yml'), 'frontend'),
-    /run: node tooling\/test-budgets\/vitest-projects\.cjs "\$RUNNER_TEMP\/test-reports" "\$RUNNER_TEMP\/test-reports\/vitest-projects\.json" coverage\n/,
+    /env:\n {10}COVERAGE_KINDS: \$\{\{ inputs\.coverage-kinds \}\}\n {8}run: node tooling\/test-budgets\/vitest-projects\.cjs "\$RUNNER_TEMP\/test-reports" "\$RUNNER_TEMP\/test-reports\/vitest-projects\.json" coverage "\$COVERAGE_KINDS"\n/,
   )
 })
 
@@ -851,7 +964,7 @@ test('one Coverage job gathers every measuring job’s reports and result, and r
   )
   // The install is for the written-lines checker, which parses source.
   assert.doesNotMatch(coverage, /vitest|--test\b|pnpm (?!install --frozen-lockfile\n)/)
-  assert.equal(ci.split('uses: coverallsapp/github-action@').length - 1, 11)
+  assert.equal(ci.split('uses: coverallsapp/github-action@').length - 1, 13)
 
   for (const [name, { file, id, called, output }] of Object.entries(MEASURING_JOBS)) {
     const variable = name.toUpperCase().replace('-', '_')
@@ -886,11 +999,14 @@ test('one Coverage job gathers every measuring job’s reports and result, and r
       `${name}: ${file} hands on its result`,
     )
     // Each job keeps its parts under a name the Coverage job's pattern matches, and a rerun
-    // replaces them. A failed upload does not fail the test job.
+    // replaces them. A failed upload does not fail the test job. A shard names its artifact for
+    // its own part, and keeps one only when it measured.
+    const tier = Object.hasOwn(MEASURING_JOBS[name], 'group')
+    const artifact = tier ? 'intake-${{ matrix.tier.level }}-${{ matrix.tier.part }}' : name
     assert.match(
-      jobOf(text, id),
+      jobOf(text, tier ? 'integration' : id),
       new RegExp(
-        `continue-on-error: true\\n {8}uses: actions/upload-artifact@v6\\n {8}with:\\n {10}name: coverage-part-${name}\\n {10}path: coverage/\\n {10}if-no-files-found: warn\\n {10}overwrite: true\\n`,
+        `${tier ? escaped("if: ${{ !cancelled() && hashFiles('coverage/**') != '' }}\n        ") : ''}continue-on-error: true\\n {8}uses: actions/upload-artifact@v6\\n {8}with:\\n {10}name: coverage-part-${escaped(artifact)}\\n {10}path: coverage/\\n {10}if-no-files-found: warn\\n {10}overwrite: true\\n`,
       ),
       `${name}: its artifact`,
     )
@@ -903,6 +1019,41 @@ test('one Coverage job gathers every measuring job’s reports and result, and r
       `${group}: its selection`,
     )
   }
+  // One step reads the repository variable, and every caller and the collector get its answer.
+  assert.match(
+    jobOf(ci, 'changes'),
+    /id: kinds\n {8}env:\n {10}TEST_COVERAGE_KINDS: \$\{\{ vars\.TEST_COVERAGE_KINDS \}\}\n {8}run: node tooling\/test-coverage\/kinds\.cjs --github-output "\$GITHUB_OUTPUT"\n/,
+  )
+  assert.equal(ci.split('vars.').length - 1, 1)
+  for (const output of ['coverage-kinds', 'coverage-kinds-unknown']) {
+    assert.ok(
+      jobOf(ci, 'changes').includes(`      ${output}: \${{ steps.kinds.outputs.${output} }}\n`),
+      output,
+    )
+  }
+  for (const [called, file] of [
+    ['test', 'test.yml'],
+    ['intake-tests', 'intake-tests.yml'],
+  ]) {
+    assert.ok(
+      jobOf(ci, called).includes(
+        '      coverage-kinds: ${{ needs.changes.outputs.coverage-kinds }}\n',
+      ),
+      called,
+    )
+    // A caller that hands on no list, as the tier baseline does, measures nothing.
+    assert.match(
+      workflow(file),
+      /\n {6}coverage-kinds:\n {8}type: string\n {8}required: false\n {8}default: '\[\]'\n/,
+      file,
+    )
+  }
+  assert.doesNotMatch(workflow('tier-baseline.yml'), /coverage-kinds/)
+  assert.ok(coverage.includes('KINDS: ${{ needs.changes.outputs.coverage-kinds }}\n'))
+  assert.ok(
+    coverage.includes('UNKNOWN_KINDS: ${{ needs.changes.outputs.coverage-kinds-unknown }}\n'),
+  )
+  assert.ok(coverage.includes('--kinds "$KINDS" --unknown-kinds "$UNKNOWN_KINDS"'))
   // The upload steps read the collector's verdicts, which it writes before it exits.
   assert.match(coverage, /name: Gather the reports\n {8}id: gather\n/)
   assert.ok(coverage.includes('--github-output "$GITHUB_OUTPUT"'))
@@ -913,5 +1064,234 @@ test('one Coverage job gathers every measuring job’s reports and result, and r
   assert.match(
     coverage,
     /continue-on-error: true\n {8}uses: actions\/upload-artifact@v6\n {8}with:\n {10}name: coverage-report\n {10}path: coverage\/\n/,
+  )
+})
+
+test('the variable names the kinds that measure, and no value gives the default', () => {
+  for (const unset of [undefined, '', '  ', ' , ']) {
+    assert.deepEqual(parseKinds(unset), {
+      kinds: ['unit', 'other', 'integration'],
+      unknown: [],
+      fromVariable: false,
+    })
+  }
+  assert.deepEqual(DEFAULT_KINDS, ['unit', 'other', 'integration'])
+  assert.equal(VARIABLE, 'TEST_COVERAGE_KINDS')
+
+  // Commas or spaces, any case, any order; the answer is in table order.
+  assert.deepEqual(parseKinds('Functional, UNIT').kinds, ['unit', 'functional'])
+  assert.deepEqual(parseKinds('integration\nunit integration').kinds, ['unit', 'integration'])
+  assert.deepEqual(parseKinds('unit,other,integration,functional').kinds, KINDS)
+  // A variable cannot be empty, so a word switches everything off.
+  assert.deepEqual(parseKinds('none'), { kinds: [], unknown: [], fromVariable: true })
+  assert.deepEqual(parseKinds('none, unit').kinds, ['unit'])
+  // A word that names no kind switches nothing on, and is handed on to be reported.
+  assert.deepEqual(parseKinds('unit, untegration, e2e, e2e'), {
+    kinds: ['unit'],
+    unknown: ['untegration', 'e2e'],
+    fromVariable: true,
+  })
+  assert.deepEqual(parseKinds('untegration').kinds, [])
+})
+
+test('a kind is a level of the table of runs', () => {
+  const levels = new Set(measuredLevels().map(({ level }) => level))
+  assert.deepEqual([...levels].sort(), [...KINDS].sort())
+  for (const kind of DEFAULT_KINDS) {
+    assert.ok(KINDS.includes(kind), kind)
+  }
+  // `pnpm coverage` leaves out the tiers only CI runs whole.
+  const local = measuredLevels(undefined, { ci: false })
+  assert.equal(local.length, 10)
+  assert.deepEqual([...new Set(local.map(({ level }) => level))], ['unit', 'other'])
+  assert.deepEqual(
+    measuredLevels(['intake-server']).map(({ level }) => level),
+    ['unit', 'other', 'integration', 'functional'],
+  )
+})
+
+test('the kinds are handed on as JSON lists, and a list that is not one is refused', (t) => {
+  assert.equal(
+    kindOutputs(parseKinds('unit, smoke')),
+    'coverage-kinds=["unit"]\ncoverage-kinds-unknown=["smoke"]\n',
+  )
+  assert.equal(kindOutputs(parseKinds('none')), 'coverage-kinds=[]\ncoverage-kinds-unknown=[]\n')
+  assert.deepEqual(readKindList('["unit","other"]', '--kinds'), ['unit', 'other'])
+  assert.deepEqual(readKindList('[]', '--kinds'), [])
+  for (const bad of ['', 'unit', 'null', '{}', '["unit", 1]']) {
+    assert.throws(() => readKindList(bad, '--kinds'), /--kinds needs a JSON list of words/)
+  }
+
+  assert.equal(
+    describeKinds(parseKinds(undefined)),
+    'Coverage is measured for: unit, other, integration (the default, TEST_COVERAGE_KINDS is not set).',
+  )
+  assert.equal(
+    describeKinds(parseKinds('none, smoke')),
+    'Coverage is measured for: none (TEST_COVERAGE_KINDS). Unknown kinds: smoke.',
+  )
+
+  // The command reads the variable from its environment and writes what the workflow reads.
+  const directory = mkdtempSync(join(tmpdir(), 'coverage-kinds-'))
+  t.after(() => rmSync(directory, { recursive: true, force: true }))
+  const output = join(directory, 'output.txt')
+  const command = join(ROOT, 'tooling/test-coverage/kinds.cjs')
+  const run = (args, value) =>
+    spawnSync(process.execPath, [command, ...args], {
+      env: { ...process.env, TEST_COVERAGE_KINDS: value },
+      encoding: 'utf8',
+    })
+  const made = run(['--github-output', output], 'integration, unit')
+  assert.equal(made.status, 0, made.stderr)
+  assert.equal(made.stdout, 'Coverage is measured for: unit, integration (TEST_COVERAGE_KINDS).\n')
+  assert.equal(
+    readFileSync(output, 'utf8'),
+    'coverage-kinds=["unit","integration"]\ncoverage-kinds-unknown=[]\n',
+  )
+  assert.equal(run(['--nope'], '').status, 2)
+  assert.equal(run(['--github-output'], '').status, 2)
+})
+
+test('a frontend run measures only with a directory and its level’s kind switched on', () => {
+  assert.equal(isMeasured('/c', null, ['unit']), true)
+  assert.equal(isMeasured(undefined, null, ['unit']), false)
+  assert.equal(isMeasured(undefined, ['unit'], ['unit']), false)
+  assert.equal(isMeasured('/c', ['other'], ['unit']), false)
+  assert.equal(isMeasured('/c', ['other'], ['component']), false)
+  assert.equal(isMeasured('/c', ['other'], ['feature']), true)
+  assert.equal(isMeasured('/c', ['unit', 'integration'], ['unit-dom']), true)
+  assert.equal(isMeasured('/c', [], ['policy']), false)
+  assert.throws(() => isMeasured('/c', ['unit'], ['nope']), /is not one measured run/)
+})
+
+test('a level whose kind is switched off is named, has no row and is not uploaded', () => {
+  const results = [
+    result('contracts', 'unit', 'off', null),
+    result('contracts', 'other', 'passed', TOTALS),
+    result('intake-server', 'unit', 'off', null),
+    result('intake-server', 'functional', 'off', null, [
+      'shard-1',
+      'shard-2',
+      'shard-3',
+      'shard-4',
+      'serial',
+    ]),
+  ]
+  const summary = renderSummary(results, { contracts: TOTALS }, { kinds: ['other', 'integration'] })
+
+  assert.ok(
+    summary.startsWith(
+      [
+        '### Coverage',
+        '',
+        'Measured kinds: other, integration (TEST_COVERAGE_KINDS).',
+        '',
+        'Unit level not measured, so the written-lines rule leaves it out: contracts (its measurement is switched off), intake-server (its measurement is switched off).',
+        '',
+        '| Suite | Level | Tests | Files | Lines | Functions | Branches |',
+      ].join('\n'),
+    ),
+    summary,
+  )
+  assert.doesNotMatch(summary, /\| contracts \| unit \|/)
+  assert.doesNotMatch(summary, /\| intake-server \|/)
+  assert.match(summary, /\| contracts \| other \| passed \| 2 \|/)
+  assert.match(
+    summary,
+    /\nSwitched off: contracts \(unit\), intake-server \(unit\), intake-server \(functional\)\.\n/,
+  )
+  assert.doesNotMatch(summary, /No report|Not run here|Reports found|No result|no such kind/)
+  assert.equal(exitCode(results, { failOnTests: false }), 0)
+  assert.equal(
+    uploadOutputs(results),
+    'contracts-unit=false\ncontracts-other=true\nintake-server-unit=false\nintake-server-functional=false\n',
+  )
+
+  // Every kind off, and a caller that was not told the kinds.
+  assert.match(renderSummary(results, {}, { kinds: [] }), /\nMeasured kinds: none \(TEST_/)
+  assert.doesNotMatch(renderSummary(results, {}), /Measured kinds/)
+})
+
+test('a report from a switched-off kind, and a word that names no kind, fail the job', () => {
+  // A whole report, and one shard's part of a tier.
+  const stray = result('contracts', 'unit', 'off', TOTALS)
+  const part = result('intake-server', 'functional', 'off', null, [
+    'shard-2',
+    'shard-3',
+    'shard-4',
+    'serial',
+  ])
+  const summary = renderSummary([stray, part], {})
+
+  assert.match(
+    summary,
+    /\nReports found for contracts \(unit\), intake-server \(functional: shard-2, shard-3, shard-4, serial\), whose measurement is switched off\.\n/,
+  )
+  assert.doesNotMatch(summary, /whose job is reported as not run/)
+  for (const failOnTests of [false, true]) {
+    assert.equal(exitCode([stray], { failOnTests }), 1)
+    assert.equal(exitCode([part], { failOnTests }), 1)
+  }
+  assert.equal(uploadOutputs([stray]), 'contracts-unit=false\n')
+
+  const passed = result('contracts', 'unit', 'passed', TOTALS)
+  const named = renderSummary([passed], {}, { kinds: ['unit'], unknownKinds: ['untegration'] })
+  assert.match(
+    named,
+    /\nTEST_COVERAGE_KINDS names no such kind: untegration\. The kinds are unit, other, integration, functional\.\n/,
+  )
+  assert.equal(exitCode([passed], { failOnTests: false, unknownKinds: ['untegration'] }), 1)
+  assert.equal(exitCode([passed], { failOnTests: false, unknownKinds: [] }), 0)
+})
+
+test('the collector takes a switched-off kind’s level as off whatever its job’s result', (t) => {
+  const outcomes = Object.fromEntries(Object.keys(JOBS).map((job) => [job, 'passed']))
+  outcomes['intake-functional'] = 'failed'
+  const given = { outcomes, kinds: ['unit', 'integration'] }
+  assert.equal(collector.levelOutcome(given, 'intake-server', 'unit'), 'passed')
+  assert.equal(collector.levelOutcome(given, 'intake-server', 'other'), 'off')
+  assert.equal(collector.levelOutcome(given, 'intake-server', 'integration'), 'passed')
+  assert.equal(collector.levelOutcome(given, 'intake-server', 'functional'), 'off')
+  assert.equal(collector.levelOutcome(given, 'frontend', 'other'), 'off')
+  // Told no kinds, every level takes its job's outcome.
+  const untold = { outcomes, kinds: null }
+  assert.equal(collector.levelOutcome(untold, 'intake-server', 'functional'), 'failed')
+  assert.equal(collector.levelOutcome({ outcomes, kinds: [] }, 'contracts', 'unit'), 'off')
+
+  const directory = coverageDirectory(t, {
+    'intake-server/unit/tests': UNIT_LEVEL,
+    'intake-server/integration/shard-1': UNIT_LEVEL,
+    'intake-server/integration/shard-2': OTHER_LEVEL,
+    'intake-server/integration/shard-3': UNIT_LEVEL,
+    'intake-server/integration/shard-4': UNIT_LEVEL,
+  })
+  const kinds = ['unit', 'integration']
+  const outcomeOf = (_suite, level) => (kinds.includes(level) ? 'passed' : 'off')
+  const { results, suiteTotals } = collect(directory, ['intake-server'], outcomeOf)
+
+  assert.deepEqual(
+    results.map(({ level, outcome, totals, found }) => [level, outcome, totals !== null, found]),
+    [
+      ['unit', 'passed', true, 1],
+      ['other', 'off', false, 0],
+      ['integration', 'passed', true, 4],
+      ['functional', 'off', false, 0],
+    ],
+  )
+  // A tier's shards merge into one report for its level, and the suite's totals count it.
+  const merged = readFileSync(join(directory, 'intake-server/integration/lcov.info'), 'utf8')
+  assert.equal(merged, mergedReport([UNIT_LEVEL, OTHER_LEVEL, UNIT_LEVEL, UNIT_LEVEL]))
+  assert.deepEqual(suiteTotals['intake-server'], mergedTotals([UNIT_LEVEL, merged]))
+  assert.equal(exitCode(results, { failOnTests: false }), 0)
+  assert.equal(
+    uploadOutputs(results),
+    'intake-server-unit=true\nintake-server-other=false\nintake-server-integration=true\nintake-server-functional=false\n',
+  )
+
+  // `pnpm coverage` runs neither tier, so it collects neither.
+  const local = collect(directory, ['intake-server'], () => 'passed', { ci: false })
+  assert.deepEqual(
+    local.results.map(({ level }) => level),
+    ['unit', 'other'],
   )
 })

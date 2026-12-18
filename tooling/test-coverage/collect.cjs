@@ -6,11 +6,13 @@
 // the same functions after its own runs. See TESTING.md, "Coverage".
 //
 // Usage: node tooling/test-coverage/collect.cjs [--summary-file <path>] [--github-output <path>]
-//   [--download <outcome>] --selected <group>=<true|false>... --job <name>=<result>...
+//   [--download <outcome>] [--kinds <list>] [--unknown-kinds <list>]
+//   --selected <group>=<true|false>... --job <name>=<result>...
 
 const { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } = require('node:fs')
 const { join } = require('node:path')
 
+const { KINDS, VARIABLE, readKindList } = require('./kinds.cjs')
 const { endsMidRecord, lcovTotals, mergedReport, mergedTotals } = require('./lcov.cjs')
 const { GROUPS, JOBS, MEASURED, flagOf, measuredLevels, partDirectory } = require('./runs.cjs')
 
@@ -83,7 +85,7 @@ function collect(coverage, suites, outcomeOf, options = {}) {
   const suiteTotals = {}
   for (const suite of suites) {
     const texts = []
-    for (const { level } of measuredLevels([suite])) {
+    for (const { level } of measuredLevels([suite], options)) {
       const { text, totals, missing, found } = collectLevel(coverage, suite, level, options)
       results.push({ suite, level, outcome: outcomeOf(suite, level), totals, missing, found })
       if (text !== null) {
@@ -124,9 +126,14 @@ function measured({ outcome, totals }) {
   return outcome === 'passed' && totals !== null
 }
 
-/** A level whose job is reported as not run, and which has a report all the same. */
-function unexplained({ outcome, found }) {
-  return outcome === 'skipped' && found > 0
+/** A level that did not run here, or whose kind is switched off: it has no row in the table. */
+function notMeasuredHere({ outcome }) {
+  return outcome === 'skipped' || outcome === 'off'
+}
+
+/** A level that should have left nothing, and which has a report all the same. */
+function unexplained(result) {
+  return notMeasuredHere(result) && result.found > 0
 }
 
 // Why a level whose job did not pass has no measurement.
@@ -135,6 +142,7 @@ const UNMEASURED_BECAUSE = {
   cancelled: 'its job was cancelled',
   skipped: 'the changed paths did not select it',
   unknown: 'its job has no result',
+  off: 'its measurement is switched off',
 }
 
 /** Why a level has no measurement. One whose job passed is missing a report, or all of them. */
@@ -164,17 +172,37 @@ function unmeasuredNote(results, downloaded) {
   ]
 }
 
+/** The lines that say which kinds are switched on, when the caller was told. */
+function kindsNote(kinds, unknownKinds) {
+  if (kinds === null) {
+    return []
+  }
+  const lines = [`Measured kinds: ${kinds.length > 0 ? kinds.join(', ') : 'none'} (${VARIABLE}).`]
+  if (unknownKinds.length > 0) {
+    lines.push(
+      '',
+      `${VARIABLE} names no such kind: ${unknownKinds.join(', ')}. The kinds are ${KINDS.join(', ')}.`,
+    )
+  }
+
+  return [...lines, '']
+}
+
 /**
  * The Markdown table: a row for each level that ran, a row for each suite over its levels, and
- * the total over the suites. Unmeasured unit levels are named above it, and failed, missing,
- * unknown and skipped levels below it.
+ * the total over the suites. The kinds switched on and the unmeasured unit levels are named above
+ * it, and failed, missing, unknown, skipped and switched-off levels below it.
  */
-function renderSummary(results, suiteTotals = {}, { downloaded = true } = {}) {
+function renderSummary(
+  results,
+  suiteTotals = {},
+  { downloaded = true, kinds = null, unknownKinds = [] } = {},
+) {
   const total = lcovTotals('')
   const row = (suite, level, tests, totals) =>
     `| ${suite} | ${level} | ${tests} | ${totals.files} | ${share(totals.lines)} | ${share(totals.functions)} | ${share(totals.branches)} |`
   const rows = []
-  const ran = results.filter((result) => result.outcome !== 'skipped')
+  const ran = results.filter((result) => !notMeasuredHere(result))
   // After a failed download a level whose parts all arrived is withheld, not missing.
   const isWithheld = ({ totals, missing }) => totals === null && !downloaded && missing.length === 0
   for (const suite of new Set(ran.map((result) => result.suite))) {
@@ -199,6 +227,7 @@ function renderSummary(results, suiteTotals = {}, { downloaded = true } = {}) {
   const lines = [
     '### Coverage',
     '',
+    ...kindsNote(kinds, unknownKinds),
     ...unmeasuredNote(results, downloaded),
     '| Suite | Level | Tests | Files | Lines | Functions | Branches |',
     '| --- | --- | --- | --- | --- | --- | --- |',
@@ -224,10 +253,17 @@ function renderSummary(results, suiteTotals = {}, { downloaded = true } = {}) {
       '',
     )
   }
-  const strays = results.filter(unexplained)
+  const strays = results.filter((result) => unexplained(result) && result.outcome === 'skipped')
   if (strays.length > 0) {
     lines.push(
       `Reports found for ${strays.map(named).join(', ')}, whose job is reported as not run.`,
+      '',
+    )
+  }
+  const measuredOff = results.filter((result) => unexplained(result) && result.outcome === 'off')
+  if (measuredOff.length > 0) {
+    lines.push(
+      `Reports found for ${measuredOff.map(named).join(', ')}, whose measurement is switched off.`,
       '',
     )
   }
@@ -235,25 +271,31 @@ function renderSummary(results, suiteTotals = {}, { downloaded = true } = {}) {
   if (skipped.length > 0) {
     lines.push(`Not run here: ${skipped.map(named).join(', ')}.`, '')
   }
+  const off = results.filter((result) => result.outcome === 'off')
+  if (off.length > 0) {
+    lines.push(`Switched off: ${off.map(named).join(', ')}.`, '')
+  }
 
   return lines.join('\n')
 }
 
 /**
  * What the reports and the results disagree on always fails: a level whose tests passed and that
- * left no report, a selected job with no result, and a report from a job said not to have run.
- * So does a download that failed, since no report is then known to be whole. A level whose tests
- * did not pass fails only where the caller ran the tests itself: in CI the test job reports that.
+ * left no report, a selected job with no result, and a report from a job said not to have run or
+ * from a kind that is switched off. So does a download that failed, since no report is then known
+ * to be whole, and so does a switch that names no such kind. A level whose tests did not pass
+ * fails only where the caller ran the tests itself: in CI the test job reports that.
  */
-function exitCode(results, { failOnTests, downloaded = true }) {
+function exitCode(results, { failOnTests, downloaded = true, unknownKinds = [] }) {
   const lost = ({ outcome, totals }) => outcome === 'passed' && totals === null
   if (
     !downloaded ||
+    unknownKinds.length > 0 ||
     results.some((result) => lost(result) || result.outcome === 'unknown' || unexplained(result))
   ) {
     return 1
   }
-  const ran = results.filter((result) => result.outcome !== 'skipped')
+  const ran = results.filter((result) => !notMeasuredHere(result))
   if (failOnTests && ran.some((result) => result.outcome !== 'passed' || result.totals === null)) {
     return 1
   }
@@ -263,10 +305,12 @@ function exitCode(results, { failOnTests, downloaded = true }) {
 
 const USAGE =
   'usage: node tooling/test-coverage/collect.cjs [--summary-file <path>] [--github-output <path>]\n' +
-  '  [--download <outcome>] --selected <group>=<true|false>... --job <name>=<result>...\n' +
+  '  [--download <outcome>] [--kinds <list>] [--unknown-kinds <list>]\n' +
+  '  --selected <group>=<true|false>... --job <name>=<result>...\n' +
   `groups: ${GROUPS.join(', ')}\n` +
   `jobs: ${Object.keys(JOBS).join(', ')}\n` +
-  'results: success, failure, cancelled, skipped\n'
+  'results: success, failure, cancelled, skipped\n' +
+  `kinds: a JSON list of ${KINDS.join(', ')}; every kind when --kinds is not given\n`
 
 /** `<name>=<value>` split at its first `=`, or null when it has no name. */
 function pair(value) {
@@ -276,14 +320,17 @@ function pair(value) {
 }
 
 /**
- * The output files and each measuring job's outcome. Every group's selection and every job's
- * result must be given, so a result the workflow failed to hand on is not taken for a skip.
+ * The output files, each measuring job's outcome and the kinds switched on. Every group's
+ * selection and every job's result must be given, so a result the workflow failed to hand on is
+ * not taken for a skip.
  */
 function parseArguments(argv) {
   const results = {}
   const selected = {}
   const files = { '--summary-file': null, '--github-output': null }
   let download = 'success'
+  let kinds = null
+  let unknownKinds = []
   for (let index = 0; index < argv.length; index += 2) {
     const option = argv[index]
     const value = argv[index + 1]
@@ -294,6 +341,14 @@ function parseArguments(argv) {
       ['success', 'failure', 'cancelled', 'skipped'].includes(value)
     ) {
       download = value
+    } else if (option === '--kinds' && value !== undefined) {
+      kinds = readKindList(value, option)
+      const strangers = kinds.filter((kind) => !KINDS.includes(kind))
+      if (strangers.length > 0) {
+        throw new Error(`--kinds names no such kind: ${strangers.join(', ')}`)
+      }
+    } else if (option === '--unknown-kinds' && value !== undefined) {
+      unknownKinds = readKindList(value, option)
     } else if (option === '--job' && value !== undefined) {
       const [job, result] = pair(value) ?? []
       if (!Object.hasOwn(JOBS, job ?? '') || !Object.hasOwn(OUTCOMES, result)) {
@@ -327,6 +382,8 @@ function parseArguments(argv) {
     summaryFile: files['--summary-file'],
     githubOutput: files['--github-output'],
     downloaded: download === 'success',
+    kinds,
+    unknownKinds,
   }
 }
 
@@ -340,6 +397,13 @@ function uploadOutputs(results, { downloaded = true } = {}) {
     .join('')
 }
 
+/** How one level went: its job's outcome, or `off` when its kind is switched off. */
+function levelOutcome({ outcomes, kinds }, suite, level) {
+  const isOn = kinds === null || kinds.includes(level)
+
+  return isOn ? outcomes[MEASURED[suite][level].job] : 'off'
+}
+
 const NOT_DOWNLOADED =
   'The test jobs’ reports were not all downloaded, so no level is uploaded and this job fails.\n'
 
@@ -351,7 +415,7 @@ function main(argv) {
     process.stderr.write(`coverage: ${error.message}\n${USAGE}`)
     return 2
   }
-  const outcomeOf = (suite, level) => options.outcomes[MEASURED[suite][level].job]
+  const outcomeOf = (suite, level) => levelOutcome(options, suite, level)
   const { results, suiteTotals } = collect(COVERAGE, Object.keys(MEASURED), outcomeOf, options)
   const table = renderSummary(results, suiteTotals, options)
   const summary = options.downloaded ? table : `${table}\n${NOT_DOWNLOADED}`
@@ -363,13 +427,14 @@ function main(argv) {
     appendFileSync(options.githubOutput, uploadOutputs(results, options))
   }
 
-  return exitCode(results, { failOnTests: false, downloaded: options.downloaded })
+  return exitCode(results, { ...options, failOnTests: false })
 }
 
 module.exports = {
   collect,
   collectLevel,
   exitCode,
+  levelOutcome,
   parseArguments,
   renderSummary,
   uploadOutputs,
