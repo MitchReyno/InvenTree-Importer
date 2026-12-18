@@ -69,3 +69,5 @@ Each test body matched the file on main before the preview move, and both previe
 Read-only review of [#1046](https://github.com/MitchReyno/InvenTree-Importer/pull/1046). Verdict: approve. Not posted. All 45 lot-groups cases and all 41 stage-briefs cases are present once, with the same titles. Each functional half starts the decoder child. Neither integration half gained a process start. `run-media-pg` keeps both functional halves on all-pg.
 
 Left below the bar. The lot-groups placement lines name `headerWork` as processing and leave out `header`. The stage-briefs lines say `currentBrief` and `startFreshEligibility` seal a brief, and they do not. The cross-area classification still holds. The reviewed note called a `#test/support/` import relative. Support modules import each other with `./`, and the sentence above now says that.
+
+Opening the pull request, marking it ready, and reopening it produced no Actions run. The next commit is this note, so a `synchronize` event can start CI. The code is unchanged from `651df844a`.
