@@ -10,7 +10,7 @@ import { once } from 'node:events'
 import { connect as connectNet } from 'node:net'
 import { connect as connectTls, createServer as createTlsServer, type TLSSocket } from 'node:tls'
 import { setTimeout as delay } from 'node:timers/promises'
-import { CLAUDE_TOKEN_PATTERN as CONTRACT_TOKEN_PATTERN, Id } from '@invimport/contracts'
+import { CLAUDE_TOKEN_PATTERN as CONTRACT_TOKEN_PATTERN } from '@invimport/contracts'
 import { freePort } from '@invimport/test-kit/io'
 import { pairedCertificates } from '#test/support/vm-pairing.ts'
 import { pairing } from '#/agents/shared-vm/pair.ts'
@@ -24,7 +24,6 @@ import {
   COMMAND_PROTOCOL,
   claudeVersionRunner,
   codexCommandRunner,
-  legacyRevision,
   serveCredentialCommands,
   type CommandRunner,
 } from './credentials/credential-command.ts'
@@ -702,18 +701,5 @@ describe('shared-vm-credential-command', () => {
     const answer = await bridge.credentialCommand(checkCommand, 5000)
     await received
     assert.deepEqual(answer, { provider: 'claude', outcome: 'lost' })
-  })
-
-  test("every legacy revision passes the app's Id contract, and each store state has its own", () => {
-    const id = new RegExp(Id.pattern ?? assert.fail('Id has no pattern'))
-    const seen = new Set<string>()
-    for (let generation = 0; generation < 4096; generation += 1) {
-      const revision = legacyRevision({ epoch: 'e'.repeat(32), generation, default: null })
-      assert.match(revision, id, `generation ${generation}`)
-      seen.add(revision)
-    }
-    assert.strictEqual(seen.size, 4096)
-    const state = { epoch: 'a'.repeat(32), generation: 7, default: null }
-    assert.strictEqual(legacyRevision(state), legacyRevision({ ...state }))
   })
 })

@@ -33,11 +33,6 @@ async function chosen(store: VersionStore, explicit: string | null | undefined) 
   if (explicit !== undefined) {
     return explicit
   }
-  // A sign-out under way was asked for: the older release gets none, and the next start of this
-  // release finishes it.
-  if ((await store.intent()).pending?.op === 'sign_out') {
-    return null
-  }
   return (await store.list()).default
 }
 
@@ -87,8 +82,7 @@ export async function convertForRollback(
   paths: RollbackPaths,
   resolution: RollbackResolution = {},
 ) {
-  // Without the keeper, which is closed: a recorded removal waits for the next start, and a
-  // sign-out recorded is converted as signed out.
+  // Without the keeper, which is closed.
   await prepareClaude(paths, paths.tokens)
   await prepareCodex({ codexState: paths.codexState, codexThreads: paths.threads }, paths.signins)
   await restoreClaude(paths, await chosen(paths.tokens, resolution.claude))

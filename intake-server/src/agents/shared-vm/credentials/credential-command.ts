@@ -2,7 +2,6 @@ import { clock } from '#/time/clock.ts'
 import { registerSecret } from '#/redaction/secrets.ts'
 // The paired command endpoint manages token, sign-in and API-key versions. Like the status endpoint, only the paired coordinator can connect, and it
 // needs no management key. It is a socket of its own, so the status socket keeps no action.
-import { createHash } from 'node:crypto'
 import { mkdir, rm } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { once } from 'node:events'
@@ -21,11 +20,9 @@ import {
   VersionLimitError,
   type CheckedBy,
   type DefaultFact,
-  type StoreState,
   type VersionStore,
 } from './credential-versions.ts'
 import type { TokenCheck } from './claude-token-check.ts'
-import { finishRecordedChange } from './credential-intent.ts'
 import { log } from '#/events/log.ts'
 
 export const COMMAND_PROTOCOL = 'bench-credential-command/3'
@@ -682,23 +679,6 @@ export interface ClaudeVersionRunnerOptions {
 }
 
 /**
- * The revision Claude's status answer carries, worked out from the store's epoch and generation,
- * so any change of default changes it. It is a name-based (version 5 style) UUID, the shape the
- * status protocol checks.
- */
-export function legacyRevision(state: StoreState) {
-  const hex = createHash('sha256').update(`${state.epoch}:${state.generation}`).digest('hex')
-  const variant = ((parseInt(hex[16], 16) & 0x3) | 0x8).toString(16)
-  return [
-    hex.slice(0, 8),
-    hex.slice(8, 12),
-    `5${hex.slice(13, 16)}`,
-    `${variant}${hex.slice(17, 20)}`,
-    hex.slice(20, 32),
-  ].join('-')
-}
-
-/**
  * Deletes a version: verifies default and ownership before retiring in the keeper, then removes
  * and releases. A version a run's journal names is refused (`in_use`), the shared default is
  * refused (`is_default`), and a foreign or unowned version is refused (`not_owned`). When
@@ -726,14 +706,6 @@ export async function deleteVersion(
   }
   await options.keeper.release(versionId)
   return 'deleted'
-}
-
-/**
- * Finishes a removal a stopped process or an earlier command recorded, before a change. One the
- * keeper can't answer fails the command, still recorded.
- */
-async function resumeChange(options: ClaudeVersionRunnerOptions) {
-  await finishRecordedChange(options.store, { keeper: options.keeper })
 }
 
 async function checkToken(
@@ -803,7 +775,6 @@ export function claudeVersionRunner(options: ClaudeVersionRunnerOptions): Comman
       case 'list':
         return listVersions(options)
       case 'delete': {
-        await resumeChange(options)
         const outcome = await deleteVersion(options, command.version_id, command.owner_id)
         if (outcome === 'deleted') {
           return { provider: 'claude', outcome, version_id: command.version_id }

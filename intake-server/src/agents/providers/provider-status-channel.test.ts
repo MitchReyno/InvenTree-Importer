@@ -147,7 +147,6 @@ describe('provider-status-channel', () => {
     const worker = serveProviderStatusRequests(pool, binding, async () => ({
       claude: {
         state: 'not_saved',
-        revision: '9f7a2b3c-1d4e-4f5a-8b6c-7d8e9f0a1b2c',
         checked_at: checkedAt,
       },
       codex: { state: 'signed_in', checked_at: checkedAt, refreshing: false },
@@ -350,7 +349,6 @@ describe('provider-status-channel', () => {
   const bridgeStatus = {
     claude: {
       state: 'not_saved' as const,
-      revision: '9f7a2b3c-1d4e-4f5a-8b6c-7d8e9f0a1b2c',
       checked_at: checkedAt,
     },
     codex: { state: 'signed_in' as const, checked_at: checkedAt, refreshing: false },

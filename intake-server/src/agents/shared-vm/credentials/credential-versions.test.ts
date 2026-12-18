@@ -20,6 +20,7 @@ import {
   MAX_VERSIONS_PER_KIND,
   VersionLimitError,
   VersionStore,
+  VersionStoreUnfinishedChangeError,
   contentHash,
 } from './credential-versions.ts'
 
@@ -220,5 +221,48 @@ describe('credential-versions', () => {
     const listed = await store.list()
     assert.strictEqual(listed.versions.length, 8)
     assert.strictEqual(listed.generation, 8)
+  })
+
+  /** `store.json` as an earlier build wrote it, with `pending` as its recorded change. */
+  async function storeFileWith(directory: string, pending: unknown) {
+    await mkdir(directory, { recursive: true })
+    const state = { epoch: 'e'.repeat(32), generation: 3, default: null, pending }
+    await writeFile(join(directory, 'store.json'), JSON.stringify(state))
+    return new VersionStore(directory)
+  }
+
+  for (const op of ['sign_out', 'remove_replaced']) {
+    test(`a store that holds a recorded ${op} fails to open with a typed error`, async (t) => {
+      const store = await storeFileWith(await kindDirectory(t), { op, version_id: 'a'.repeat(32) })
+      const opened = await store.intent().then(
+        () => undefined,
+        (error: unknown) => error,
+      )
+      assert.instanceOf(opened, VersionStoreUnfinishedChangeError)
+      assert.strictEqual(opened.code, 'version_store_unfinished_change')
+      await expect(store.list()).rejects.toThrow(VersionStoreUnfinishedChangeError)
+    })
+  }
+
+  test('a store with no recorded change, or a recorded import, opens', async (t) => {
+    const idle = await storeFileWith(await kindDirectory(t), null)
+    assert.deepEqual(await idle.intent(), { pending: null, rolledBack: false })
+    const version_id = 'a'.repeat(32)
+    const importing = await storeFileWith(await kindDirectory(t), { op: 'import', version_id })
+    assert.deepEqual((await importing.intent()).pending, { op: 'import', version_id })
+  })
+
+  test('a store whose recorded change names no known step is corrupt, not unfinished', async (t) => {
+    const store = await storeFileWith(await kindDirectory(t), {
+      op: 'sign_in',
+      version_id: 'a'.repeat(32),
+    })
+    const opened = await store.intent().then(
+      () => undefined,
+      (error: unknown) => error,
+    )
+    assert.instanceOf(opened, Error)
+    assert.strictEqual(opened.message, 'version_store_corrupt')
+    assert.notInstanceOf(opened, VersionStoreUnfinishedChangeError)
   })
 })

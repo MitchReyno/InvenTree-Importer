@@ -84,7 +84,6 @@ const SUBSCRIPTION_IN_PLACE: Partial<Record<ProviderState, boolean>> = {
   signed_in: true,
   not_saved: false,
   signed_out: false,
-  signing_in: false,
 }
 
 /**

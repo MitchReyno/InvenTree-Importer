@@ -131,26 +131,24 @@ describe('provider-status', () => {
     })
   })
 
-  const revision = '9f7a2b3c-1d4e-4f5a-8b6c-7d8e9f0a1b2c'
   const checkedAt = '2026-11-24T00:10:58.000Z'
   const statuses: BridgeProviderStatuses = {
     claude: {
       state: 'saved',
-      revision,
       saved_at: '2026-11-23T22:00:00.000Z',
       checked_at: checkedAt,
     },
-    codex: { state: 'signing_in', checked_at: checkedAt, refreshing: false },
+    codex: { state: 'signed_in', checked_at: checkedAt, refreshing: false },
   }
 
   type Fixture = Awaited<ReturnType<typeof processingFixture>>
   type Capture = Awaited<ReturnType<Fixture['seedCapture']>>
   type Selection = { provider: 'claude' | 'codex'; authentication: 'subscription' | 'api_key' }
 
-  /** What the worker sends the API: the same statuses without Claude's revision. */
+  /** What the worker sends the API. */
   const display: DisplayProviderStatuses = {
     claude: { state: 'saved', saved_at: '2026-11-23T22:00:00.000Z', checked_at: checkedAt },
-    codex: { state: 'signing_in', checked_at: checkedAt, refreshing: false },
+    codex: { state: 'signed_in', checked_at: checkedAt, refreshing: false },
   }
 
   /** Listens on `channel` as another database role would, keeping every payload seen. */
@@ -177,7 +175,7 @@ describe('provider-status', () => {
     assert.ok(check(), 'timed out waiting for ' + what)
   }
 
-  test('the signed status channel preserves version IDs and host presence but drops revisions', async (t) => {
+  test('the signed status channel preserves version IDs and host presence, and adds nothing', async (t) => {
     const own = ownedResources(t)
     const fixture = await processingFixture({ profileId: 'native-agent/2', autoStart: false })
     own(() => fixture.dispose())
@@ -194,7 +192,6 @@ describe('provider-status', () => {
         : {
             claude: {
               state: 'not_saved',
-              revision: 'private',
               checked_at: new Date().toISOString(),
               version_id: version,
             },
@@ -216,7 +213,8 @@ describe('provider-status', () => {
     assert.ok(next && next.claude.state === 'not_saved' && next.codex.state === 'signed_out')
     assert.strictEqual(next.claude.version_id, version)
     assert.strictEqual(next.codex.version_id, null)
-    assert.ok(!('revision' in next.claude))
+    assert.deepEqual(Object.keys(next.claude).sort(), ['checked_at', 'state', 'version_id'])
+    assert.deepEqual(Object.keys(next).sort(), ['claude', 'codex'])
   })
 
   test(
@@ -287,11 +285,6 @@ describe('provider-status', () => {
         answer = await requestProviderStatus(fixture.api.pool, fixture.config, 300)
       }
       assert.deepEqual(answer, display)
-      // Nothing on the shared channels carries the credential revision.
-      assert.ok(replies.payloads.length > 0)
-      for (const payload of [...requests.payloads, ...replies.payloads]) {
-        assert.ok(!payload.includes(revision))
-      }
 
       // A replayed request is answered once.
       requests.payloads.length = 0
@@ -401,7 +394,6 @@ describe('provider-status', () => {
         reason: 'checking',
         last_sign_in_failure: null,
       })
-      assert.ok(!JSON.stringify(body).includes(revision))
       assert.ok(alones.every((alone) => !alone))
 
       // An answer whose Codex check hasn't finished is never reused, so a client waiting for the
@@ -447,7 +439,6 @@ describe('provider-status', () => {
 
       // A status read takes no request for a check: that is the check route's.
       assert.strictEqual((await fixture.http('/agents/provider-status?refresh=true')).status, 400)
-      assert.ok(!JSON.stringify(body).includes(revision))
     },
   )
 

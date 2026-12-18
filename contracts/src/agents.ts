@@ -355,11 +355,7 @@ export const ClaudeProviderStatus = Type.Union([
 ])
 export const CodexProviderStatus = Type.Union([
   object({
-    state: Type.Union([
-      Type.Literal('signed_in'),
-      Type.Literal('signing_in'),
-      Type.Literal('signed_out'),
-    ]),
+    state: Type.Union([Type.Literal('signed_in'), Type.Literal('signed_out')]),
     ...checkedAt,
     /** A newer check is running; read again for its result. Never set for Claude. */
     refreshing: Type.Boolean(),

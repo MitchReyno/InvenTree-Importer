@@ -227,11 +227,11 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [x] 7.1 Confirm all three are still unused.
 
-- [ ] 7.2 RED: the migration and store tests.
+- [x] 7.2 RED: the migration and store tests.
 
-- [ ] 7.3 GREEN: delete the three paths and add the migration.
+- [x] 7.3 GREEN: delete the three paths and add the migration.
 
-- [ ] 7.4 Run the verification commands.
+- [x] 7.4 Run the verification commands.
 
 ## 8. Delete the pre-0065 retained-deployment readers
 

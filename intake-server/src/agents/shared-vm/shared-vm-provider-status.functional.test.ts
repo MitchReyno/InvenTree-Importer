@@ -27,9 +27,8 @@ import {
   readClaudeToken,
 } from './credentials/claude-credential.ts'
 import { claudeStatusReader, codexStatusReader } from './credentials/credential-status.ts'
-import { legacyRevision } from './credentials/credential-command.ts'
 import {
-  LEGACY_STATUS_PROTOCOL,
+  LEGACY_STATUS_PROTOCOLS,
   STATUS_PROTOCOL,
   serveProviderStatus,
   type StatusReader,
@@ -201,8 +200,14 @@ describe('shared-vm-provider-status', () => {
     return { socket, closed }
   }
 
-  /** A status connection from an older image, which greets with version 1. */
-  async function legacyStatusPeer(t: TestHooks, root: string, port: number, provider: string) {
+  /** A status connection from an older image, which greets with an earlier version. */
+  async function legacyStatusPeer(
+    t: TestHooks,
+    root: string,
+    port: number,
+    provider: string,
+    protocol: string = LEGACY_STATUS_PROTOCOLS[0],
+  ) {
     const socket = connectTls({
       ...(await pairing(join(root, 'bench-guest'))),
       port,
@@ -212,7 +217,7 @@ describe('shared-vm-provider-status', () => {
     testCleanup(t).after(() => socket.destroy())
     socket.on('error', () => socket.destroy())
     await once(socket, 'secureConnect')
-    await new Frames(socket).send({ ready: LEGACY_STATUS_PROTOCOL, provider })
+    await new Frames(socket).send({ ready: protocol, provider })
     return socket
   }
 
@@ -962,7 +967,6 @@ process.stdin.on('data', (chunk) => {
     assert.deepEqual(await client.ask({ status: true, within_ms: 1500 }), {
       provider: 'claude',
       state: 'not_saved',
-      revision: legacyRevision(empty),
       version_id: null,
       default: { version_id: null, epoch: empty.epoch, generation: 0 },
     })
@@ -978,11 +982,10 @@ process.stdin.on('data', (chunk) => {
     const listed = await tokens.list()
     const fact = { version_id: first, epoch: listed.epoch, generation: 1 }
 
-    // The default, saved when it was created; the revision is today's app's.
+    // The default, saved when it was created.
     assert.deepEqual(await client.ask({ status: true, within_ms: 1500 }), {
       provider: 'claude',
       state: 'saved',
-      revision: legacyRevision(listed),
       saved_at: '2026-12-01T01:00:00.000Z',
       version_id: first,
       default: fact,
@@ -991,7 +994,6 @@ process.stdin.on('data', (chunk) => {
     assert.deepEqual(await client.ask({ status: true, within_ms: 1500, version_id: second }), {
       provider: 'claude',
       state: 'saved',
-      revision: legacyRevision(listed),
       saved_at: '2026-12-02T02:00:00.000Z',
       version_id: second,
       default: fact,
@@ -1001,7 +1003,6 @@ process.stdin.on('data', (chunk) => {
     assert.deepEqual(await client.ask({ status: true, within_ms: 1500, version_id: missing }), {
       provider: 'claude',
       state: 'not_saved',
-      revision: legacyRevision(listed),
       version_id: null,
       default: fact,
     })
@@ -1099,7 +1100,6 @@ process.stdin.on('data', (chunk) => {
     assert.ok(status.claude.state === 'saved')
     assert.deepEqual(status.claude, {
       state: 'saved',
-      revision: legacyRevision(await tokens.list()),
       saved_at: '2026-11-23T22:00:00.000Z',
       checked_at: status.claude.checked_at,
     })
@@ -1140,7 +1140,6 @@ process.stdin.on('data', (chunk) => {
     const claudeSocket = await statusService(t, root, 'claude', async () => ({
       provider: 'claude',
       state: 'not_saved',
-      revision: randomUUID(),
       ...noVersion,
     }))
     await relayStatus(t, claudeSocket, port)
@@ -1263,10 +1262,9 @@ process.stdin.on('data', (chunk) => {
       refreshing: false,
       ...noVersion,
     }
-    const revision = randomUUID()
     await fakeStatusPeer(t, root, port, 'claude', async (request) => {
       requests.claude.push(request)
-      return { provider_status: { provider: 'claude', state: 'not_saved', revision, ...noVersion } }
+      return { provider_status: { provider: 'claude', state: 'not_saved', ...noVersion } }
     })
     const codex = await fakeStatusPeer(t, root, port, 'codex', async (request) => {
       requests.codex.push(request)
@@ -1293,7 +1291,7 @@ process.stdin.on('data', (chunk) => {
       assert.ok(checkedAt >= before && checkedAt <= after)
     }
     assert.ok(forced.codex.state === 'signed_in' && forced.codex.refreshing === false)
-    assert.strictEqual(forced.claude.state === 'not_saved' && forced.claude.revision, revision)
+    assert.strictEqual(forced.claude.state, 'not_saved')
 
     // An answer from a check 90 s ago, with a new one running, is dated then.
     codexAnswer = {
@@ -1421,7 +1419,6 @@ process.stdin.on('data', (chunk) => {
       provider_status: {
         provider: 'claude',
         state: 'saved',
-        revision: randomUUID(),
         saved_at: null,
         ...noVersion,
         token,
@@ -1436,6 +1433,50 @@ process.stdin.on('data', (chunk) => {
     assert.strictEqual(status.claude.state, 'unknown')
     await leaking.closed
   })
+
+  for (const protocol of ['bench-provider-status/1', 'bench-provider-status/2']) {
+    test(`a status service that greets with ${protocol} reads as outdated until a current one connects`, async (t) => {
+      const root = await scratch(t, 'status-outdated-')
+      const { bridge, port } = await coordinator(t, root, { deadlineMs: 500, peerWaitMs: 50 })
+      for (const provider of ['claude', 'codex'] as const) {
+        const older = await legacyStatusPeer(t, root, port, provider, protocol)
+        await once(older, 'close')
+      }
+      assert.deepEqual(await bridge.providerStatus(), {
+        claude: { state: 'unknown', reason: 'guest_outdated' },
+        codex: { state: 'unknown', reason: 'guest_outdated' },
+      })
+
+      // Current services answering as the earlier protocol did: refused, never passed on.
+      const revision = randomUUID()
+      const claude = await fakeStatusPeer(t, root, port, 'claude', async () => ({
+        provider_status: { provider: 'claude', state: 'not_saved', revision, ...noVersion },
+      }))
+      const signingIn = { state: 'signing_in', age_ms: 0, refreshing: false }
+      const codex = await fakeStatusPeer(t, root, port, 'codex', async () => ({
+        provider_status: { provider: 'codex', ...signingIn, ...noVersion },
+      }))
+      await waitFor(async () => {
+        const status = await bridge.providerStatus()
+        return [status.claude, status.codex].every(
+          (read) => read.state === 'unknown' && read.reason === 'service_unavailable',
+        )
+      }, 'both refused answers')
+      await Promise.all([claude.closed, codex.closed])
+
+      // The same greeting with this protocol's answers is read.
+      await fakeStatusPeer(t, root, port, 'claude', async () => ({
+        provider_status: { provider: 'claude', state: 'not_saved', ...noVersion },
+      }))
+      await fakeStatusPeer(t, root, port, 'codex', async () => ({
+        provider_status: { provider: 'codex', ...signingIn, state: 'signed_out', ...noVersion },
+      }))
+      await waitFor(async () => {
+        const status = await bridge.providerStatus()
+        return status.claude.state === 'not_saved' && status.codex.state === 'signed_out'
+      }, 'both current answers')
+    })
+  }
 
   test('a status read overlaps an active turn on the same provider', async (t) => {
     const root = await scratch(t, 'status-turn-')
@@ -1479,7 +1520,7 @@ process.stdin.on('data', (chunk) => {
     for (const provider of ['claude', 'codex'] as const) {
       const socketPath = await statusService(t, root, provider, async () =>
         provider === 'claude'
-          ? { provider, state: 'not_saved', revision: randomUUID(), ...noVersion }
+          ? { provider, state: 'not_saved', ...noVersion }
           : { provider, state: 'signed_out', age_ms: 0, refreshing: false, ...noVersion },
       )
       await relayStatus(t, socketPath, port)
@@ -1506,7 +1547,7 @@ process.stdin.on('data', (chunk) => {
         if (fails) {
           throw new Error('store_read_failed')
         }
-        return { provider: 'claude', state: 'not_saved', revision: randomUUID(), ...noVersion }
+        return { provider: 'claude', state: 'not_saved', ...noVersion }
       },
       undefined,
     )
@@ -1536,7 +1577,6 @@ process.stdin.on('data', (chunk) => {
     const claudeSocket = await statusService(t, root, 'claude', async () => ({
       provider: 'claude',
       state: 'not_saved',
-      revision: randomUUID(),
       ...noVersion,
     }))
     const extra: Promise<unknown>[] = []

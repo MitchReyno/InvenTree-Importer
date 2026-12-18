@@ -205,7 +205,6 @@ describe('shared-vm-credential-process', () => {
       () => startManagementProxy(env, root),
       idleKeeper,
       startedAt,
-      undefined,
     )
     testCleanup(t).after(() => {
       for (const server of servers) server.close()
@@ -365,39 +364,5 @@ describe('shared-vm-credential-process', () => {
     assert.strictEqual(versions.versions.length, 1)
     assert.strictEqual(versions.default, versions.versions[0]!.version_id)
     assert.strictEqual(readClaudeToken(join(root, 'store')), undefined)
-  })
-
-  test("a Codex credential process whose keeper can't finish a recorded sign-out never reports ready", async (t) => {
-    const root = await scratch(t)
-    await pairedCertificates(root)
-    await mkdir(join(root, 'store'))
-    const where = paths(root)
-    const signins = new VersionStore(join(where.codexVersions, 'signin'))
-    const signedIn = await signins.create(
-      async (home) => writeFile(join(home, 'auth.json'), '{"signed":"in"}'),
-      { checked: 'provider', modelCount: null, contentHash: 'signed-in' },
-    )
-    await signins.setDefault(signedIn)
-    await signins.beginChange({ op: 'sign_out', version_id: signedIn })
-    let attempts = 0
-    const unreachable: RetireClient = {
-      retire: async () => {
-        attempts += 1
-        throw new Error('keeper_retire_closed')
-      },
-      release: async () => {
-        throw new Error('keeper_retire_closed')
-      },
-    }
-    const retry = { delaysMs: [0, 0], sleep: async () => {} }
-
-    await expect(
-      startCredentialProcess('codex', where, async () => undefined, unreachable, startedAt, retry),
-    ).rejects.toThrow(/keeper_retire_closed/)
-    // Tried once and after each delay, then the start failed without serving or reporting ready.
-    assert.strictEqual(attempts, 3)
-    await expect(stat(where.readyFile)).rejects.toThrow()
-    assert.strictEqual((await signins.intent()).pending?.op, 'sign_out')
-    assert.strictEqual((await signins.list()).default, signedIn)
   })
 })

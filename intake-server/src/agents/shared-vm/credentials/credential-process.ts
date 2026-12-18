@@ -13,7 +13,6 @@ import {
 } from './credential-command.ts'
 import { VersionStore } from './credential-versions.ts'
 import { checkClaudeToken } from './claude-token-check.ts'
-import type { KeeperRetry } from './credential-intent.ts'
 import { prepareClaude, prepareCodex } from './credential-start.ts'
 import { CREDENTIAL_COMMAND_BUDGET_MS } from '@invimport/contracts'
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises'
@@ -67,7 +66,6 @@ export async function startCredentialProcess(
   keeper: RetireClient,
   /** When this process started; the ready marker records it. */
   startedAt: () => Date,
-  retry?: KeeperRetry,
 ): Promise<Server[]> {
   const servers: Server[] = []
   // An earlier process's file never says this one is ready.
@@ -76,17 +74,17 @@ export async function startCredentialProcess(
   const account =
     provider === 'codex' ? new CodexAccount(signins, undefined, { keeper }) : undefined
   // Both providers reach their provider only through their egress socket: Codex for sign-ins and
-  // a recorded sign-out's logout, Claude for token checks.
+  // a deleted version's logout, Claude for token checks.
   const proxy = await startProxy()
   if (proxy) {
     servers.push(proxy)
   }
   const tokens = new VersionStore(join(paths.claudeVersions, 'token'))
-  // A start that can't finish a recorded change throws here, so it never reports ready.
+  // A start whose store can't be opened or prepared throws here, so it never reports ready.
   if (account) {
-    await prepareCodex(paths, signins, { account, keeper, retry })
+    await prepareCodex(paths, signins, { keeper })
   } else {
-    await prepareClaude(paths, tokens, { keeper, retry })
+    await prepareClaude(paths, tokens, { keeper })
   }
 
   const status = await startStatusService(

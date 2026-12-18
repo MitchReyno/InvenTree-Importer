@@ -18,7 +18,6 @@ const STATE_PILL: Record<Exclude<ProviderState, 'unknown'>, ProviderPill> = {
   saved: { word: 'Token saved', tone: 'ok', glyph: '✓' },
   not_saved: { word: 'No token', tone: 'outline', glyph: '–' },
   signed_in: { word: 'Signed in', tone: 'ok', glyph: '✓' },
-  signing_in: { word: 'Signing in', tone: 'acc', glyph: '⟳' },
   signed_out: { word: 'Not signed in', tone: 'outline', glyph: '–' },
 }
 

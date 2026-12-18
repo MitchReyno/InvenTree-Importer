@@ -35,7 +35,6 @@ async function main() {
     () => providerProxy(provider),
     keeperRetireClient(),
     processStartedAt,
-    undefined,
   )
 }
 

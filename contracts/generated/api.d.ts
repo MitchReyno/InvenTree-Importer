@@ -32151,7 +32151,7 @@ export interface components {
                 } | null;
             };
             codex: {
-                state: "signed_in" | "signing_in" | "signed_out";
+                state: "signed_in" | "signed_out";
                 checked_at: string;
                 refreshing: boolean;
                 last_sign_in_failure: {
