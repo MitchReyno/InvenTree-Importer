@@ -112,21 +112,27 @@ exit 1
   assert.doesNotMatch(args, /compose/)
 })
 
-test('pnpm agents:reap ignores a drain setting the selected agents would refuse and goes on to setup', async () => {
-  const { directory } = await fakeDocker(STOPPED)
-  const vm1Drain = {
-    INTAKE_USE_MOCK_AI_AGENTS: 'false',
-    INTAKE_RUN_AGENTS_IN_VM: 'true',
-    INTAKE_VM_AGENT_TOOLS: 'false',
-    INTAKE_VM_AGENT_DRAIN: 'true',
+test('pnpm dev and pnpm agents:reap refuse the retired drain setting before anything starts', async () => {
+  for (const value of ['true', 'false']) {
+    for (const args of [['tooling/dev.cjs'], ['tooling/dev.cjs', '--reap-agents']]) {
+      const { directory, log } = await fakeDocker(STOPPED)
+      const result = await launch(args, directory, {
+        INTAKE_USE_MOCK_AI_AGENTS: 'false',
+        INTAKE_RUN_AGENTS_IN_VM: 'true',
+        INTAKE_VM_AGENT_DRAIN: value,
+      })
+      assert.equal(result.code, 1)
+      assert.match(result.stderr, /retired_development_setting/)
+      assert.match(result.stderr, /INTAKE_VM_AGENT_DRAIN: unused; remove it/)
+      // Docker was never asked, so no service was started.
+      await assert.rejects(readFile(log, 'utf8'), { code: 'ENOENT' })
+    }
   }
-  const reap = await launch(['tooling/dev.cjs', '--reap-agents'], directory, vm1Drain)
-  assert.doesNotMatch(reap.stdout + reap.stderr, /vm_agent_drain_requires_vm_agents/)
-  assert.equal(reap.stderr.trim(), SENTENCE)
-  // Control: a normal launch with the same settings is refused before setup.
-  const normal = await launch(['tooling/dev.cjs'], directory, vm1Drain)
-  assert.equal(normal.code, 1)
-  assert.match(normal.stderr, /vm_agent_drain_requires_vm_agents/)
+  // Control: without the setting the launch goes on to ask Docker.
+  const { directory, log } = await fakeDocker(STOPPED)
+  const control = await launch(['tooling/dev.cjs'], directory)
+  assert.equal(control.stderr.trim(), SENTENCE)
+  assert.equal(await readFile(log, 'utf8'), 'info --format {{.ServerVersion}}\n')
 })
 
 test('a docker permission failure is not reported as a stopped engine', async () => {

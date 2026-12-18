@@ -1,11 +1,9 @@
 import { recordCredentialTurn } from '../agent-readiness.repository.ts'
 import type { CredentialKind } from '../credentials/credential-holds.repository.ts'
 import { clock } from '#/time/clock.ts'
-import { drainFenced } from '#/agents/vm-drain.service.ts'
 import { randomUUID } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
 import { transaction } from '#/db/database.ts'
-import { workerRunsProfiles } from './worker-profiles.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { DEFAULT_SESSION_CONCURRENCY } from '#/agents/settings.service.ts'
 import { requireSupervisorFence, type SupervisorFence } from '#/agents/supervisor-fence.service.ts'
@@ -15,8 +13,6 @@ import {
   attemptStateForShare,
   groupedCurrentMember,
   jobCurrentAttemptForShare,
-  attemptsNotSealedFor,
-  attemptsSealedFor,
 } from '#/processing/reads.service.ts'
 import { selectSessionLimit } from '#/agents/settings.repository.ts'
 import {
@@ -122,23 +118,15 @@ export async function claimSessionSlot(
  * The queued sessions without a slot that a claim of `attemptId` lets go first: those before it
  * in `claimOrder` that could take a slot now.
  */
-// TODO(#753): without the fence other profiles' queued work still holds a place ahead.
+// TODO(#753): other profiles' queued work still holds a place ahead.
 export async function queuedAhead(client: PoolClient, config: ProcessingConfig, attemptId: string) {
   const mine = await selectQueuedSession(client, attemptId)
-  // During the drain, work this worker can't claim holds no place ahead of work it can.
-  const runs = workerRunsProfiles(config.profileId)
-  const drainOnly = (await drainFenced(client, config.actorId, config.profileId))
-    ? 'only' in runs
-      ? attemptsSealedFor(runs.only)
-      : attemptsNotSealedFor(runs.except)
-    : undefined
   const lot = mine[0] === undefined || mine[0].subjectId !== null
   const ahead = await selectQueuedAhead(
     client,
     config.actorId,
     config.targetId,
     config.targetContextId,
-    drainOnly,
     lot,
     mine[0]?.queuedAt ?? null,
     attemptId,

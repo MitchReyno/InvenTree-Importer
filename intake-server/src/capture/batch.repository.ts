@@ -277,11 +277,6 @@ export function shareBatchArchived(client: PoolClient, batchId: string) {
   )
 }
 
-/** Takes the batch row's no-key-update lock. */
-export function lockBatchNoKeyUpdate(client: PoolClient, batchId: string) {
-  return client.query('SELECT 1 FROM public.capture_batch WHERE id=$1 FOR NO KEY UPDATE', [batchId])
-}
-
 /** Takes the scoped batch's share lock and returns its stream and whether it is archived. */
 export function shareScopedBatch(client: PoolClient, scope: BatchScope, batchId: string) {
   return executeDatabaseQuery(

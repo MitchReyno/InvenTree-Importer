@@ -45,8 +45,6 @@ describe('effects-activation', () => {
           env: {
             PATH: process.env.PATH,
             INTAKE_OP_DATABASE_URL: fixture.db.url,
-            INTAKE_PROCESSING_PROFILE: 'shared-vm-agent/4',
-            INTAKE_VM_AGENT_DRAIN: 'false',
           },
         },
       )

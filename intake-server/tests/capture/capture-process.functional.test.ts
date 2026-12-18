@@ -1,5 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { assert, expect, test, describe } from 'vitest'
+import { assert, test, describe } from 'vitest'
 import { createServer } from 'node:net'
 import { once } from 'node:events'
 import { randomUUID } from 'node:crypto'
@@ -99,34 +99,6 @@ describe('capture-process', () => {
         }),
       })
       assert.strictEqual(denied.status, 403)
-    } finally {
-      await h.dispose()
-    }
-  })
-
-  test('a capture-only web process reads the drain fence and only the earlier build refuses a fenced actor', async () => {
-    const reservation = createServer()
-    reservation.listen(0, '127.0.0.1')
-    await once(reservation, 'listening')
-    const address = reservation.address()
-    assert.ok(address && typeof address !== 'string')
-    const port = address.port
-    reservation.close()
-    await once(reservation, 'close')
-    // The role has only the foundation and Capture grants (`captureProcess`).
-    const h = await captureProcess(port)
-    try {
-      await h.start()
-      await h.stop()
-      // As a drain start's API or worker sets it (`enterDrain`); nothing clears it.
-      await h.db.pool.query(
-        "INSERT INTO agent_vm_drain_fence(actor_id,set_by) VALUES($1,'worker')",
-        [h.identity.actor],
-      )
-      await h.start()
-      await h.stop()
-      await expect(h.start('before-drain')).rejects.toThrow(/vm_agent_drain_fence_unsupported/)
-      assert.notMatch(h.logs(), /permission denied for table agent_vm_drain_fence/)
     } finally {
       await h.dispose()
     }

@@ -146,20 +146,14 @@ describe('event-log', () => {
     )
   })
 
-  test('drain progress is written at the default minimum and hidden above it', () => {
-    const counts = { running: 0, queued: 0, held_slots: 0, held_lanes: 0 }
+  test('progress records are written at the default minimum and hidden above it', () => {
     const written = ['info', 'warn'].map((level) => {
       const captured = recording({ level: level as 'info' | 'warn' })
-      log.info({
-        event: 'vm_agent_drain_waiting',
-        ...counts,
-        running: 1,
-        setting: 'INTAKE_VM_AGENT_DRAIN',
-      })
-      log.info({ event: 'vm_agent_drain_complete', ...counts, setting: 'INTAKE_VM_AGENT_DRAIN' })
+      log.info({ event: 'vm_turn_capacity', memory_mib: 4096, turns: 2 })
+      log.info({ event: 'examine_trigger_recovered', batch_id: 'batch-1' })
       return captured.records.map((record) => record.event)
     })
-    assert.deepEqual(written, [['vm_agent_drain_waiting', 'vm_agent_drain_complete'], []])
+    assert.deepEqual(written, [['vm_turn_capacity', 'examine_trigger_recovered'], []])
   })
 
   test('INTAKE_LOG_LEVEL names one of the four levels, defaulting to info only when unset', () => {

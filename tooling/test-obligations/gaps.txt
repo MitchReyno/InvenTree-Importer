@@ -542,10 +542,6 @@ intake-server/src/agents/tools/refusal.ts unit-test
 intake-server/src/agents/tools/session-spans.repository.ts integration-test
 intake-server/src/agents/tools/session-spans.repository.ts unit-test
 intake-server/src/agents/tools/stage-reads.service.ts unit-test
-intake-server/src/agents/vm-drain.repository.ts integration-test
-intake-server/src/agents/vm-drain.repository.ts unit-test
-intake-server/src/agents/vm-drain.service.ts integration-test
-intake-server/src/agents/vm-drain.service.ts unit-test
 intake-server/src/agents/worker.service.ts unit-test
 intake-server/src/agents/writes.service.ts unit-test
 intake-server/src/api/client-level.ts unit-test

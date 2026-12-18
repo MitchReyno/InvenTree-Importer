@@ -273,7 +273,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: after this task, VM web tools exist only on the `/7` pipeline. A ported test whose guarantee holds only for `/6` with web tools is deleted with that reason in the PR body. `handlers.service.ts:427-433` defers citations for `/3` only; confirm `/4` never took that path. The PR body names the rows that stop loading (`/2` and `/3` sessions).
 
-- [ ] 9.1 Confirm the fence checks and profile references by search, and list the callers of `requireDrainComplete`.
+- [x] 9.1 Confirm the fence checks and profile references by search, and list the callers of `requireDrainComplete`.
 
 - [ ] 9.2 RED: the config and launcher tests.
 

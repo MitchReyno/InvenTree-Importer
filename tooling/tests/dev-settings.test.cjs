@@ -818,38 +818,30 @@ test('catalogue creation is admitted for a local run only with owned_test and th
   )
 })
 
-test('the drain setting serves shared-vm-agent/3 with the fence, and only for real VM agents with tools', () => {
-  const drain = { ...REAL_VM_AGENTS, INTAKE_VM_AGENT_DRAIN: 'true' }
-  const resolved = resolveDevelopmentSettings(drain, STATE)
-  assert.equal(resolved.profile, 'shared-vm-agent/3')
-  assert.equal(resolved.drain, true)
-  assert.match(startupSummary('fake', resolved), /Cutover: draining shared-vm-agent\/3/)
-  // Off, unset or empty, nothing changes.
-  for (const value of ['false', '0', '', undefined]) {
-    const off = resolveDevelopmentSettings(
+test('the drain switch is refused as unused, whatever it is set to and whichever agents are selected', () => {
+  for (const value of ['true', 'false', '0', 'drain']) {
+    for (const agents of [{}, REAL_VM_AGENTS]) {
+      assert.throws(
+        () => resolveDevelopmentSettings({ ...agents, INTAKE_VM_AGENT_DRAIN: value }, STATE),
+        (error) => {
+          assert.ok(error instanceof DevelopmentSettingsError)
+          assert.equal(error.message, 'retired_development_setting')
+          assert.deepEqual(error.names, [
+            { name: 'INTAKE_VM_AGENT_DRAIN', hint: 'unused; remove it' },
+          ])
+          return true
+        },
+      )
+    }
+  }
+  // Control: unset or empty, real VM agents with tools serve the stage profile.
+  for (const value of ['', undefined]) {
+    const resolved = resolveDevelopmentSettings(
       { ...REAL_VM_AGENTS, INTAKE_VM_AGENT_DRAIN: value },
       STATE,
     )
-    assert.equal(off.drain, false)
-    assert.doesNotMatch(startupSummary('fake', off), /Cutover/)
+    assert.equal(resolved.profile, 'shared-vm-agent/4')
+    assert.equal('drain' in resolved, false)
+    assert.doesNotMatch(startupSummary('fake', resolved), /Cutover/)
   }
-  for (const settings of [
-    { INTAKE_VM_AGENT_DRAIN: 'true' },
-    { ...REAL_VM_AGENTS, INTAKE_VM_AGENT_TOOLS: 'false', INTAKE_VM_AGENT_DRAIN: 'true' },
-    { INTAKE_USE_MOCK_AI_AGENTS: 'false', INTAKE_VM_AGENT_DRAIN: 'true' },
-  ]) {
-    assert.deepEqual(refusedNames(settings, 'vm_agent_drain_requires_vm_agents'), [
-      'INTAKE_VM_AGENT_DRAIN',
-      'INTAKE_RUN_AGENTS_IN_VM',
-      'INTAKE_USE_MOCK_AI_AGENTS',
-      'INTAKE_VM_AGENT_TOOLS',
-    ])
-  }
-  assert.deepEqual(
-    refusedNames(
-      { ...REAL_VM_AGENTS, INTAKE_VM_AGENT_DRAIN: 'drain' },
-      'invalid_development_setting',
-    ),
-    ['INTAKE_VM_AGENT_DRAIN'],
-  )
 })

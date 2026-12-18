@@ -84,13 +84,13 @@ The processing switches select one of the existing profiles, which the startup o
 
 Every profile runs agent sessions.
 
-To drain an earlier tool-capable VM deployment, start the launcher with `INTAKE_VM_AGENT_DRAIN=true`. It serves `shared-vm-agent/3` and keeps the earlier effects configuration. The worker reports `vm_agent_drain_complete` at `info`, so leave `INTAKE_LOG_LEVEL` at its default (or `debug`) for the drain: at `warn` or `error` the record is not written. When the worker reports it, stop the launcher, set the drain setting to `false` and start again. The switch launch prepares the fake inventory's stage effects runner and its verify-only predecessor before starting the API and worker. Fresh batches use the stage profile. Start a new batch for new work after the switch.
+With the mock inventory, a launch prepares the stage effects runner and its verify-only predecessor before it starts the API and worker. `pnpm agents:reap` leaves the effects configuration as it is.
 
 The launcher passes the same `INTAKE_SYNTHETIC_ROUTE` to both children. It resolves `local` for scripted host sessions and `bridge` for scripted VM sessions. A direct API or worker defaults to the local synthetic session profile. Set `INTAKE_SYNTHETIC_ROUTE=bridge` on both children when using a paired synthetic guest.
 
 The app refuses to start, before any setup, when settings conflict. Examples are the local switch together with a URL; read-only `false` with a real server, because writes to a real InvenTree are not supported; and a switch set to anything other than true or false. Errors never include a value; invalid, retired and conflicting settings are also named.
 
-The earlier `INTAKE_TARGET_PROFILE`, `INTAKE_PROCESSING_PROFILE`, `INTAKE_READ_ORIGIN` and `INTAKE_DEV_API_KEY` settings are refused, and the message names each replacement. `INTAKE_PERSONAL_MANAGEMENT` and `INTAKE_USE_AGENT_SESSIONS` are refused too, as unused: remove them. The internal profile values are unchanged, so renaming the settings keeps your retained app data. For an external server, keep the `INTAKE_CREDENTIAL_REF` you used before, or the derived reference selects a new, empty namespace.
+The earlier `INTAKE_TARGET_PROFILE`, `INTAKE_PROCESSING_PROFILE`, `INTAKE_READ_ORIGIN` and `INTAKE_DEV_API_KEY` settings are refused, and the message names each replacement. `INTAKE_PERSONAL_MANAGEMENT`, `INTAKE_USE_AGENT_SESSIONS` and `INTAKE_VM_AGENT_DRAIN` are refused too, as unused: remove them. The internal profile values are unchanged, so renaming the settings keeps your retained app data. For an external server, keep the `INTAKE_CREDENTIAL_REF` you used before, or the derived reference selects a new, empty namespace.
 
 ### External InvenTree server
 
@@ -242,7 +242,7 @@ To run the same check without starting the app, stop `pnpm dev` and run:
 pnpm agents:reap
 ```
 
-It prepares the database and VM side as `pnpm dev` does, starts only the agent worker in its check mode (never a drain launch: it ignores `INTAKE_VM_AGENT_DRAIN`, whatever agents are selected), prints each released and kept slot, and stops what it started. It exits with status 0 when nothing stays held and 1 with `agent_reap_confirmation_required` otherwise. It never stops a process to free a slot. For a slot it can't confirm, inspect the attempt's session and, for a VM turn, the guest's journal and `.reaped` receipt for that attempt before releasing it by hand.
+It prepares the database and VM side as `pnpm dev` does, starts only the agent worker in its check mode, prints each released and kept slot, and stops what it started. It exits with status 0 when nothing stays held and 1 with `agent_reap_confirmation_required` otherwise. It never stops a process to free a slot. For a slot it can't confirm, inspect the attempt's session and, for a VM turn, the guest's journal and `.reaped` receipt for that attempt before releasing it by hand.
 
 A partial first setup without `app.json` fails closed; inspect its retained `initializing` marker and database before recovery. Do not delete retained data to bypass a failure.
 

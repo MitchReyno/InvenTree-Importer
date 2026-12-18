@@ -11,7 +11,6 @@ import { appendSessionInbox } from '#/agents/tools/inbox.service.ts'
 import type { ProcessingConfig } from './attempts/attempts.service.ts'
 import { ProcessingError } from './model.ts'
 import { createSessionAttempt } from './sessions/session-attempts.service.ts'
-import { DRAINED_PROFILE, drainFenceSet, drainFenced } from '#/agents/vm-drain.service.ts'
 import { configuredInputVersion } from './stage-policy.service.ts'
 import type { SessionProfileId } from './sessions/session-policy.ts'
 import { instructNewSession } from '#/agents/instructions.service.ts'
@@ -35,15 +34,13 @@ export const EXAMINE_QUIET_PERIOD_MS = 20_000
 /**
  * Batches in this worker's account whose ready, present originals are not yet covered by an
  * evidence observation or an evidence notice, once no evidence has become ready for the quiet
- * period. Removed evidence never wakes the lead. With `leadless` false, only batches that
- * already have a lead: a drained profile forms none, so those can't crowd out the notices.
+ * period. Removed evidence never wakes the lead.
  */
 async function candidates(
   pool: Pool,
   config: ProcessingConfig,
   quietMs: number,
   skipped: ReadonlyMap<string, string>,
-  leadless: boolean,
 ) {
   // Skipped batches are filtered before the limit, so they cannot crowd out the others.
   const keys = [...skipped].map(([batchId, signature]) => `${batchId}|${signature}`)
@@ -54,7 +51,6 @@ async function candidates(
     config.targetContextId,
     quietMs,
     keys,
-    leadless,
     CANDIDATES_PER_SWEEP,
   )
   return rows.rows
@@ -94,9 +90,7 @@ export async function triggerExamine(
   const created: string[] = []
   const notified: string[] = []
   const failed: string[] = []
-  // A filter only: each new lead still checks the fence under its lock below.
-  const drained = profileId === DRAINED_PROFILE && (await drainFenceSet(pool, config.actorId))
-  for (const candidate of await candidates(pool, config, quietMs, skipped, !drained)) {
+  for (const candidate of await candidates(pool, config, quietMs, skipped)) {
     // 'waiting' is a batch whose lead can't start yet: it is neither done nor failed.
     const swept = await transaction(pool, async (client): Promise<'done' | 'waiting'> => {
       const capture = await captureInTransaction(client, config, candidate.batch_id, true)
@@ -123,10 +117,6 @@ export async function triggerExamine(
           notified.push(version.version_id)
         }
       } else {
-        // A drained profile forms no new lead; the batch waits for the switched profile.
-        if (await drainFenced(client, config.actorId, profileId)) {
-          return 'waiting'
-        }
         // No provider resolves: the lead session waits until the operator turns one on. The
         // read that decided is the one the attempt seals.
         const settings =

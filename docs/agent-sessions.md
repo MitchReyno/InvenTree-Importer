@@ -260,7 +260,7 @@ Without a free slot, a claimed session stays `queued` (`session-runner.service.t
 
 | Profile                               | Tools                             | Status                            |
 | ------------------------------------- | --------------------------------- | --------------------------------- |
-| `shared-vm-agent/3`                   | Intake MCP + VM built-ins + web   | Drain phase                       |
+| `shared-vm-agent/3`                   | Intake MCP + VM built-ins + web   | Allowed, not extended             |
 | `shared-vm-agent/4`                   | Stage tools, VM built-ins and web | Current VM stage profile          |
 | `shared-vm-agent/1`, `native-agent/2` | Intake MCP only                   | Allowed, not extended             |
 | `shared-vm-agent/2`                   | —                                 | Retired (`agent_profile_retired`) |
@@ -635,7 +635,7 @@ The skills' deterministic scripts become intake MCP tools, run by the app on the
 ## 2.9 Legacy
 
 - **The new contracts apply only to** `shared-vm-agent/4` and `synthetic-session/1`. Earlier profiles stay readable for retained attempts, but are not extended. Retained Inventory attempts remain readable.
-- **Cutover.** Drain running work and confirm released capacity before switching the actor. Start fresh batches on the stage profile after the switch. The cutover preserves configuration, inventory witnesses and external-effect idempotency records.
+- **Cutover.** Start fresh batches on the stage profile after the switch. The cutover preserves configuration, inventory witnesses and external-effect idempotency records.
 - **Rollback.** Schema compatibility changes at the first migration (PR-A): an earlier worker refuses a database with migrations it doesn't know (`intake-server/src/operations/compatibility.service.ts:22-32`), so rolling back past a migration needs the backup taken before it and a restore. Retained formats change at the first `/7` input or typed proposal and at the first retained `bench-effects-plan/3`, both from PR-G2, which also activates the `/3` effects deployment that PR-F builds; after that, recovery is a fix forward, as BI-019 adopted. The new build reads every earlier format.
 - **The default profile.** The server's fallback when `INTAKE_PROCESSING_PROFILE` is unset is `synthetic-session/1`, which `pnpm dev` also selects, so for it the change is from `/6` to `/7` inputs.
 

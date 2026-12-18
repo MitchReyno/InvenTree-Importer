@@ -117,7 +117,6 @@ import {
   readSessionInbox,
   sessionInboxItem,
 } from './inbox.service.ts'
-import { turnInboxWithheld } from '#/agents/vm-drain.service.ts'
 import { memberWork } from '#/agents/session/group/group-turn.service.ts'
 import {
   deliveryLineages,
@@ -943,14 +942,8 @@ async function requireRunningSession(client: PoolClient, token: string, found: S
   }
 }
 
-/**
- * Pending items for a session: its lineage's, or for a lot group every lot it can work on. None
- * for a turn claimed under the drain fence, which is given none.
- */
+/** Pending items for a session: its lineage's, or for a lot group every lot it can work on. */
 async function principalPending(client: PoolClient, principal: SessionPrincipal) {
-  if (await turnInboxWithheld(client, principal.attemptId)) {
-    return 0
-  }
   return principal.group
     ? groupPendingInbox(client, principal.group, true)
     : pendingSessionInbox(client, principal.lineageId!)
@@ -3146,11 +3139,6 @@ export function sessionTools(context: SessionToolContext) {
               )
             }
             return ok(client, principal, { items: grouped.items, read_token: grouped.readToken })
-          }
-          // A turn claimed under the drain fence reads and acknowledges nothing: its items stay
-          // pending for the upgrade.
-          if (await turnInboxWithheld(client, principal.attemptId)) {
-            return ok(client, principal, { items: [] })
           }
           const read = await readSessionInbox(client, principal.lineageId!, BigInt(after_seq))
           // An open drawer or session page shows which inputs the session has read; an applied

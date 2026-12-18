@@ -1,21 +1,9 @@
-import {
-  and,
-  asc,
-  eq,
-  isNotNull,
-  isNull,
-  ne,
-  notExists,
-  notInArray,
-  sql,
-  type SQL,
-} from 'drizzle-orm'
+import { and, asc, eq, isNotNull, isNull, ne, notExists, notInArray, sql } from 'drizzle-orm'
 import type { PoolClient } from 'pg'
 import { agentBatchPauses, agentSessions, agentSlots } from '#/agents/schema.ts'
 import { captureBatches } from '#/capture/schema.ts'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { commands } from '#/db/schema.ts'
-import { notParked } from '#/agents/vm-drain.repository.ts'
 import { attemptNotHeld } from '#/processing/match/held.repository.ts'
 import { processingAttempts, processingJobs } from '#/processing/schema.ts'
 
@@ -112,7 +100,6 @@ export function selectQueuedAhead(
   actorId: string,
   targetId: string,
   targetContextId: string,
-  drainOnly: SQL | undefined,
   lot: boolean,
   queuedAt: Date | null,
   attemptId: string,
@@ -144,8 +131,6 @@ export function selectQueuedAhead(
           eq(agentSessions.sessionState, 'queued'),
           // A cancelled attempt never runs, so it holds no place in the queue.
           notInArray(processingAttempts.state, ['cancelled', 'superseded']),
-          notParked(agentSessions.attemptId),
-          drainOnly,
           isNull(agentSlots.slotIndex),
           sql`(${sql.join(claimOrder(), sql`, `)}) < (${lot}::boolean, ${queuedAt ? sql`${queuedAt.toISOString()}::timestamptz` : sql`now()`}, ${attemptId}::uuid)`,
           // A queued Inventory may be waiting at its gate without a slot, so no session queues

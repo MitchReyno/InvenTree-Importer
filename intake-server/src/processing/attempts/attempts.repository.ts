@@ -1,5 +1,5 @@
 import type { ProcessingQuestionDto } from '@invimport/contracts'
-import { and, eq, inArray, notInArray } from 'drizzle-orm'
+import { and, eq, inArray } from 'drizzle-orm'
 import type { Pool, PoolClient } from 'pg'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { commands } from '#/db/schema.ts'
@@ -393,14 +393,4 @@ export function selectJobsHoldingSlots(client: PoolClient, jobIds: readonly stri
         AND NOT EXISTS (SELECT 1 FROM public.processing_lot_group g WHERE g.attempt_id=a.id)`,
     [jobIds],
   )
-}
-
-/** Attempts sealed for one of `profiles`. */
-export function attemptProfileIn(profiles: string[]) {
-  return inArray(processingAttempts.profileId, profiles)
-}
-
-/** Attempts sealed for none of `profiles`. */
-export function attemptProfileNotIn(profiles: string[]) {
-  return notInArray(processingAttempts.profileId, profiles)
 }

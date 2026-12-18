@@ -17,7 +17,6 @@ import { lotGroupOf } from '#/processing/lot-groups.service.ts'
 import { endUnclaimedLot, leaveGroup } from '#/processing/lot-work.service.ts'
 import { successorsCurrent } from '#/processing/stable-identity.service.ts'
 import { startMatchedStages } from '#/processing/match/start.service.ts'
-import { refuseWhileDraining } from '#/processing/sessions/session-attempts.service.ts'
 import { fail, stageOrder } from '#/processing/model.ts'
 import { commandScope, lockLane } from '#/processing/scope.service.ts'
 import { canCancelProcessingAttempt, lockProcessingAttempt } from '#/processing/state.service.ts'
@@ -59,7 +58,6 @@ export async function startProcessing(
       commandScope(config, 'processing_start', batchId, key),
       input,
       async () => {
-        await refuseWhileDraining(client, config)
         const capture = await lockCaptureForInputs(
           client,
           config,

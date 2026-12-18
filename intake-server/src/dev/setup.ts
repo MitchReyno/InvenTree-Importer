@@ -1,6 +1,4 @@
 import '#/time/install.ts'
-import { cutoverPhase } from '#/config.ts'
-import { VM_AGENT_DRAIN_ENABLED } from '#/agents/drain-build.ts'
 import { EFFECTS_ACTIVATION_ENABLED } from '#/operations/effects-activation.service.ts'
 import { migrateDevEffects } from './effects-migration.ts'
 import { randomBytes, randomUUID } from 'node:crypto'
@@ -194,7 +192,6 @@ async function main() {
   ) {
     throw new Error('development_cutover_restart_required')
   }
-  const phase = cutoverPhase(process.env, VM_AGENT_DRAIN_ENABLED)
   const root = process.env.INTAKE_APP_STATE
   if (!root) {
     throw new Error('dev_state_required')
@@ -248,12 +245,7 @@ async function main() {
     await grantCaptureRead(db.pool, mediaRole)
     await db.pool.query(`GRANT UPDATE(revision) ON media_batch TO ${mediaRole}`)
     await ensureAgentWriter(db.pool, root, url.toString())
-    if (
-      state.version === 1 &&
-      launch !== 'reap' &&
-      phase !== 'drain' &&
-      EFFECTS_ACTIVATION_ENABLED
-    ) {
+    if (state.version === 1 && launch !== 'reap' && EFFECTS_ACTIVATION_ENABLED) {
       await migrateDevEffects(db.pool, root, { enabled: true })
       await provisionStageRunnerConnections(db.pool, state.runnerConfig)
     }

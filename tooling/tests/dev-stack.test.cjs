@@ -415,7 +415,7 @@ test('docker is skipped only for a reap check that uses an external database and
   )
 })
 
-test('a drain launch gives both children the drain setting, and no other launch does', () => {
+test('both children get the resolved profile and route, and no drain setting', () => {
   const state = { version: 3, processingUrl: 'p', schedulerUrl: 's' }
   const launch = (settings) => {
     const resolved = resolveDevelopmentSettings(settings, { stateDirectory: '/state' })
@@ -442,12 +442,7 @@ test('a drain launch gives both children the drain setting, and no other launch 
     }
   }
   const vm = { INTAKE_USE_MOCK_AI_AGENTS: 'false', INTAKE_RUN_AGENTS_IN_VM: 'true' }
-  const drain = launch({ ...vm, INTAKE_VM_AGENT_DRAIN: 'true' })
-  assert.equal(drain.api.INTAKE_VM_AGENT_DRAIN, 'true')
-  assert.equal(drain.worker.INTAKE_VM_AGENT_DRAIN, 'true')
-  assert.equal(drain.api.INTAKE_PROCESSING_PROFILE, 'shared-vm-agent/3')
-  assert.equal(drain.worker.INTAKE_PROCESSING_PROFILE, 'shared-vm-agent/3')
-  for (const settings of [vm, { ...vm, INTAKE_VM_AGENT_DRAIN: 'false' }, {}]) {
+  for (const settings of [vm, {}]) {
     const children = launch(settings)
     const expectedProfile = settings.INTAKE_RUN_AGENTS_IN_VM
       ? 'shared-vm-agent/4'
@@ -461,24 +456,22 @@ test('a drain launch gives both children the drain setting, and no other launch 
     assert.equal('INTAKE_VM_AGENT_DRAIN' in children.worker, false)
   }
   // The rest of the API child's settings, as dev.cjs started it before.
-  assert.deepEqual(drain.api, {
+  assert.deepEqual(launch(vm).api, {
     INTAKE_ORIGIN: 'http://127.0.0.1:4330',
     INTAKE_DEV_LISTEN_PORT: '4331',
     INTAKE_DATABASE_URL: 'postgres://127.0.0.1/api',
     INTAKE_READ_ORIGIN: 'https://inventory.example.com',
-    INTAKE_PROCESSING_PROFILE: 'shared-vm-agent/3',
+    INTAKE_PROCESSING_PROFILE: 'shared-vm-agent/4',
     INTAKE_SYNTHETIC_ROUTE: 'bridge',
     INTAKE_TARGET_PROFILE: 'fake',
     INTAKE_SECRETS_DIR: '/state/secrets',
-    INTAKE_VM_AGENT_DRAIN: 'true',
   })
 })
 
-test('the recover-only check never gets the drain setting, from the settings or the shared env', () => {
+test('the recover-only check gets the worker environment in its check mode', () => {
   const settings = {
     INTAKE_USE_MOCK_AI_AGENTS: 'false',
     INTAKE_RUN_AGENTS_IN_VM: 'true',
-    INTAKE_VM_AGENT_DRAIN: 'true',
   }
   const resolved = resolveDevelopmentSettings(settings, { stateDirectory: '/state' })
   const agentEnv = agentChildEnvironment({
@@ -490,12 +483,12 @@ test('the recover-only check never gets the drain setting, from the settings or 
     publicOrigin: 'http://127.0.0.1:4330',
     targetEnv: { INTAKE_READ_ORIGIN: 'https://inventory.example.com' },
   })
-  assert.equal(agentEnv.INTAKE_VM_AGENT_DRAIN, 'true')
-  const shared = { PATH: '/bin', INTAKE_VM_AGENT_DRAIN: 'true' }
+  assert.equal('INTAKE_AGENT_RECOVER_ONLY' in agentEnv, false)
+  const shared = { PATH: '/bin' }
   const env = recoverOnlyEnv(shared, { INTAKE_BLOB_ROOT: '/state/blobs' }, agentEnv)
 
-  assert.equal('INTAKE_VM_AGENT_DRAIN' in env, false)
   assert.equal(env.INTAKE_AGENT_RECOVER_ONLY, '1')
-  assert.equal(env.INTAKE_PROCESSING_PROFILE, 'shared-vm-agent/3')
+  assert.equal(env.INTAKE_PROCESSING_PROFILE, 'shared-vm-agent/4')
+  assert.equal(env.INTAKE_BLOB_ROOT, '/state/blobs')
   assert.equal(env.PATH, '/bin')
 })

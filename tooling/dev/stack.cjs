@@ -74,7 +74,6 @@ function agentChildEnvironment({
     ...agentWorkerSettings(resolved, settings, origins),
     INTAKE_PROCESSING_PROFILE: profile,
     INTAKE_SYNTHETIC_ROUTE: resolved.syntheticRoute,
-    ...drainSetting(resolved),
     INTAKE_AGENT_STATE_ROOT: join(root, 'agents'),
     INTAKE_AGENT_DATABASE_URL: state.processingUrl,
     INTAKE_AGENT_SCHEDULER_DATABASE_URL:
@@ -85,11 +84,6 @@ function agentChildEnvironment({
       ? { INTAKE_MEDIA_DECODER_IMAGE: decoderImage, INTAKE_MEDIA_LOCAL_DECODER_OWNER: 'shared' }
       : {}),
   }
-}
-
-/** Both children get the drain setting on a drain launch, and nothing otherwise. */
-function drainSetting(resolved) {
-  return resolved.drain ? { INTAKE_VM_AGENT_DRAIN: 'true' } : {}
 }
 
 /** The API child's settings, as `pnpm dev` starts it. */
@@ -113,7 +107,6 @@ function apiChildEnvironment({
     INTAKE_TARGET_PROFILE: targetKind,
     INTAKE_SECRETS_DIR: secretsDir,
     ...(resolved.catalogueCreation ? { INTAKE_TEST_CATALOGUE_CREATION: 'owned_test' } : {}),
-    ...drainSetting(resolved),
   }
 }
 
@@ -204,21 +197,14 @@ function supervisedEnv(shared, scope, extra) {
   return { ...rest, ...scope, ...extra }
 }
 
-/** The recover-only check (`pnpm agents:reap`) is never a drain launch, whatever the settings say. */
-function withoutDrain(settings) {
-  const { INTAKE_VM_AGENT_DRAIN: _drain, ...rest } = settings
-  return rest
-}
-
-/** The recover-only check's environment: the worker's, without the drain setting. */
+/** The recover-only check's environment (`pnpm agents:reap`): the worker's, in its check mode. */
 function recoverOnlyEnv(shared, scope, agentEnv) {
-  return { ...withoutDrain(supervisedEnv(shared, scope, agentEnv)), INTAKE_AGENT_RECOVER_ONLY: '1' }
+  return { ...supervisedEnv(shared, scope, agentEnv), INTAKE_AGENT_RECOVER_ONLY: '1' }
 }
 
 module.exports = {
   agentChildEnvironment,
   recoverOnlyEnv,
-  withoutDrain,
   apiChildEnvironment,
   supervisedEnv,
   prepareDevelopment,
