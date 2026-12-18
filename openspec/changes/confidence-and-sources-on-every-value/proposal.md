@@ -116,7 +116,7 @@ None.
 
 ## Impact and dependencies
 
-- **Contracts**: `value-evidence.ts`, `processing.ts` (new kinds, `ProcessingField`), `evidence-observations.ts`, `brief.ts` (a `facts` entry), `records.ts`, `records-proposed.ts`, `records-projection.ts`, `records-stock.ts`, generated OpenAPI.
+- **Contracts**: `value-evidence.ts`, `processing.ts` (new kinds), `evidence-observations.ts`, `brief.ts` (a `facts` entry), `records.ts`, `records-proposed.ts`, `records-projection.ts`, `records-stock.ts`, generated OpenAPI.
 - **Intake server**: `agents/tools/stage-outputs.ts` and `handlers.service.ts` (publish checks), `processing/stable-identity.service.ts`, `processing/attempts/attempt-currentness.repository.ts`, `processing/match/identity.service.ts` and `keys.ts`, `processing/brief/brief.service.ts`, `capture/evidence-observations.service.ts` (the lot estimate), `processing/stage-policy.service.ts` (pack digests), the synthetic lead and turn, and one migration for the packs and guides.
 - **Frontend**: `operator/value-evidence.ts`, `components/ui/SourceChip*`, Review's record components, `components/processing/ExamineView.tsx`, `ObservationReading.tsx`, `ProposalDetails.tsx`, and their fixtures.
 - **Other active changes**: `match-with-examine` and its three followers read Match questions, not these fields; no delta of theirs touches the requirements this change modifies. `pnpm openspec:overlap --change confidence-and-sources-on-every-value` reported no sync conflicts on 2026-12-18; seven other active changes touch the same capabilities on other requirements, and the check runs again before sync. `import-parity-with-cli` reads Examine's fields and per-value `source_kind` as provenance in its proposal and design; whichever lands second adapts.

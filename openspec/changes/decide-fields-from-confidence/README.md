@@ -102,3 +102,7 @@ Paths are under `intake-server/src` unless they start with another package. Chec
 - Whether BI-050 folds into this change.
 - How a field question relates to today's `ask` tool: a new argument naming the field, or question material carried on the fact itself.
 - Where the heads-up for a provisional value appears: on the value only, or also in Needs you.
+
+## Limit carried from BI-070
+
+`confidence-and-sources-on-every-value` publishes a lot's quantity, packaging, date code, condition and NOS signals as one `examine-facts/1` record that relies on the quantity field. An operator's quantity correction, or an answer to a quantity question, makes the whole record stale. When the lead's session has closed, Review then shows the other four fields as not given. This change decides what a stale field means field by field, so it either keeps the untouched four or opens a known issue for it.

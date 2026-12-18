@@ -38,6 +38,22 @@ An `examine-facts/1` SHALL NOT rely on a proposal, and an `examine-identity/2` S
 - **WHEN** the lead publishes the lot's facts with a quantity of 400, citing the observation set it read
 - **THEN** the publish is refused as stale, no record with 400 is stored, and the session is told to read its brief again.
 
+### Requirement: Quantity questions and corrections reach the facts
+
+An `examine-facts/1` SHALL rely on the quantity field and an `examine-identity/2` SHALL NOT. An open question about a lot's quantity SHALL make the lot's facts provisional, and its answer, or the operator's correction of the quantity, SHALL make them stale. None of these SHALL change the identity's currentness.
+
+#### Scenario: The operator corrects the quantity
+
+- **GIVEN** a lot with a current identity and current facts giving a quantity of 500
+- **WHEN** the operator sets the lot's quantity to 480
+- **THEN** the facts are stale, the identity stays current, and no Match search is requested.
+
+#### Scenario: A question about the quantity
+
+- **GIVEN** the same lot, and an open question from the lead about its quantity
+- **WHEN** the operator answers it
+- **THEN** the facts were provisional while it was open and are stale once it is answered, and the identity stayed current throughout.
+
 ### Requirement: Changed facts leave the identity alone
 
 Publishing an `examine-facts/1` SHALL NOT retire or replace the lot's identity, request a Match search, or stop, release or supersede the lot's Research or Images work. A Research session working on the lot SHALL see the lot's current facts in its brief's current view. An edit to one of the lot's observations SHALL still make the identity stale, as before.

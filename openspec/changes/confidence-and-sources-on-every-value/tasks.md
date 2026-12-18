@@ -42,7 +42,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Outcome: `contracts` exports the `Confidence` type, the `examine-identity/2` and `examine-facts/1` schemas as objects that no union or registry names yet, and a function that builds a value's sources summary.
 
-- Scope and approach: `contracts/src/value-evidence.ts` (`Confidence`, with agent-visible descriptions of each level, beside `SourceAgreement`, which stays), a new module for the two Examine schemas (values that name sources by reference, the required quantity basis, "could not determine"), a new module for the summary function (`count`, `kinds`, `conflict`, design D2 and D7), and builders in `contracts/testing`. Nothing existing changes shape, so no session, projection or consumer is affected. Design D1, D3, D4 and D11.
+- Scope and approach: `contracts/src/value-evidence.ts` (`Confidence`, with agent-visible descriptions of each level, beside `SourceAgreement`, which stays), a new module for the two Examine schemas (values that name sources by reference, the required quantity basis, "could not determine"), a new module for the summary function (`count`, `kinds`, `conflict`, design D2 and D7), and builders beside the contract tests under `contracts/tests`. Nothing existing changes shape, so no session, projection or consumer is affected. Design D1, D3, D4 and D11.
 
 - Prerequisites: None.
 
@@ -68,11 +68,11 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Outcome: the new kinds are in the active contract, `confidence` is required on every agent value, and the records projections read the identity and the lot's facts with a sources summary on each value.
 
-- Scope and approach: `contracts/src/processing.ts` (register the kinds, `ProcessingField` gains `facts`, `valueEvidence` requires `confidence`, `alternatives` on Research's sourced values, a listed web page as a Research value source, and confidence and sources on the MPN, manufacturer, aliases and cross-references of `research-identity/1`), `evidence-observations.ts` (readings with `confidence`, required in the `record_observation` arguments), `brief.ts` (a `facts` entry), `records.ts` (`confidence` and `sources` on proposed values and step origins), the schema registry in `index.ts`, and `records-proposed.ts`, `records-projection.ts` and `records-stock.ts`. A merged identity value takes its confidence and sources from the proposal `MatchLot.merged` names, in place of today's empty evidence, and keeps the other stage's value for the conflict display. `lotEstimate` looks for the lot's facts record. `examine-identity/1` and `agreement` are removed in task 4 of the same PR. Design D1, D2, D5 and D7.
+- Scope and approach: `contracts/src/processing.ts` (register the kinds, `valueEvidence` requires `confidence`, `alternatives` on Research's sourced values, a listed web page as a Research value source, evidence siblings for the MPN and manufacturer of `research-identity/1`, and confidence on its aliases and cross-references), `evidence-observations.ts` (readings with `confidence`, required in the `record_observation` arguments), `brief.ts` (a `facts` entry), `records.ts` (`confidence` and `sources` on proposed values and step origins), the schema registry in `index.ts`, and `records-proposed.ts`, `records-projection.ts` and `records-stock.ts`. `mpnCandidate` gives the winning MPN and manufacturer their confidence and sources from the proposal behind them, in place of today's empty evidence for a merged value, and keeps each differing losing value for the conflict display, whether the winner is Research's catalogue value or the merged identity. The generated files under `contracts/generated` are regenerated. `lotEstimate` looks for the lot's facts record. `examine-identity/1` and `agreement` are removed in task 4 of the same PR. Design D1, D2, D5 and D7.
 
 - Prerequisites: task 1.
 
-- Acceptance: the `processing-agent-sessions` scenario "A reading without a level"; the `review-records` scenarios "A value with no sources", "Two stages disagree", "A refinement is not a conflict" and "Sources counted by kind".
+- Acceptance: the `processing-agent-sessions` scenario "A reading without a level"; the `review-records` scenarios "A value with no sources", "Two stages disagree", "Research's catalogue disagrees with Examine", "A refinement is not a conflict" and "Sources counted by kind".
 
 - TDD approach: RED with projection vectors whose expected summaries are written out by hand.
 
@@ -92,11 +92,11 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Outcome: Examine publishes `examine-identity/2` and `examine-facts/1`, every agent value carries a level, and every server reader follows.
 
-- Scope and approach: `agents/tools/stage-outputs.ts` (`STAGE_KINDS`, `VALUE_FIELDS`), `agents/tools/handlers.service.ts` (the publish checks; a value's source references resolved against the proposal's reliance; the lot check on relied-on observations; the reliance rules between facts and identities; a facts publish that supersedes the lot's earlier record and does not call `onLeadIdentity`; the estimate from the quantity and its basis; a Research value's listed web page), `processing/provenance.ts`, `processing/attempts/attempt-currentness.repository.ts` and `proposals.repository.ts` (the lot's current facts record), `processing/match/identity.service.ts` and `keys.ts`, `processing/brief/brief.service.ts` and `brief-removal.service.ts` (the `facts` entry, Research only), `capture/evidence-observations.service.ts`, the synthetic lead and turn. The frontend takes every contract change in the same PR so it still builds, with no new display: `operator/value-evidence.ts`, `components/processing/ProposalDetails.tsx`, `records/parameter-matrix.ts`, `components/operator/LotObservations.tsx`, `processing/brief-view.ts` (lists a `facts` entry) and their fixtures. `intake-server/src/processing/ARCHITECTURE.md`, `intake-server/src/agents/ARCHITECTURE.md` and `docs/agent-sessions.md` are updated for the facts record and the reliance rules. Design D3, D4, D8, D10 and D11.
+- Scope and approach: `agents/tools/stage-outputs.ts` (`STAGE_KINDS`, `VALUE_FIELDS`), `agents/tools/handlers.service.ts` (the publish checks; a value's source references resolved against the proposal's reliance; the lot check on relied-on observations; the reliance rules between facts and identities; a facts publish that supersedes the lot's earlier record and does not call `onLeadIdentity`; the estimate from the quantity and its basis; a Research value's listed web page), `processing/provenance.ts` (`proposalCitations` with the Examine kinds' resolved value sources), `agents/tools/history-entries.service.ts` (an observation link), `processing/stable-identity.service.ts`, `processing/match/identity-work.service.ts`, `processing/attempts/attempt-currentness.repository.ts` and `proposals.repository.ts` (the lot's current facts record), `processing/match/identity.service.ts` and `keys.ts`, `processing/brief/brief.service.ts` and `brief-removal.service.ts` (the `facts` entry, Research only), `capture/evidence-observations.service.ts`, the synthetic lead and turn. The frontend takes every contract change in the same PR so it still builds, with no new display: `operator/value-evidence.ts`, `components/processing/ProposalDetails.tsx`, `records/parameter-matrix.ts`, `components/operator/LotObservations.tsx`, `processing/brief-view.ts` with `components/processing/brief/BriefContent.tsx` and `BriefIdentities.tsx` (a `facts` entry), `components/processing/ExamineView.tsx` (tells an identity from a facts record) and the fixtures the reader inventory lists. Every file in the inventory's "Readers that change" column for the server and frontend is in this task unless task 4 or 7 names it. `intake-server/ARCHITECTURE.md`, `intake-server/src/processing/ARCHITECTURE.md`, `intake-server/src/agents/ARCHITECTURE.md`, `frontend/ARCHITECTURE.md` and `docs/agent-sessions.md` are updated for the facts record and the reliance rules. Design D3, D4, D8, D10 and D11.
 
 - Prerequisites: task 2.
 
-- Acceptance: the `processing-stage-pipeline` scenarios "A corrected date code", "Quantity no longer determined", "The lot is regrouped", "An identity resting on the facts", "Facts published after a regroup", "Quantity corrected while Research runs" and "The identity is republished"; the `processing-lot-forming` scenario "Estimate from the typed output"; the `processing-agent-sessions` scenarios "A source the record does not rely on", "Another lot's observation", "A web page behind one value" and "Sure of a value whose sources conflict"; and the 33-lot measurement of design D10.
+- Acceptance: the `processing-stage-pipeline` scenarios "A corrected date code", "Quantity no longer determined", "The lot is regrouped", "An identity resting on the facts", "Facts published after a regroup", "The operator corrects the quantity", "A question about the quantity", "Quantity corrected while Research runs" and "The identity is republished"; the `processing-lot-forming` scenario "Estimate from the typed output"; the `processing-agent-sessions` scenarios "A source the record does not rely on", "Another lot's observation", "A web page behind one value" and "Sure of a value whose sources conflict"; a value's observation opening its crop from session history; and the 33-lot measurement of design D10.
 
 - TDD approach: RED with integration tests of publishing a lot's facts and reading them back, failing because the kind is refused.
 
@@ -106,7 +106,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 3.1 Measure the 33-lot case of design D10 with full-size fixture values before any other server work, and stop for a plan revision if it does not fit.
 
-- [ ] 3.2 Search for every reader of an Examine proposal, of `agreement` and of a lot's stored estimate, and record the list and each reader's change in `notes.md`.
+- [ ] 3.2 Repeat the search behind the [reader inventory](design.md#reader-inventory) and record any reader it does not list, with its change, in `notes.md`.
 
 - [ ] 3.3 RED: integration tests for the acceptance scenarios above.
 
@@ -122,7 +122,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Outcome: the Examine and Research packs and guide sections ask for the new outputs, `examine-identity/1` and `agreement` are gone, and the PR says which rows are removed.
 
-- Scope and approach: one migration that replaces the `shared-vm-agent/4` pack rows and affected guide sections (design D6), the digests in `processing/stage-policy.service.ts`, removal of the old schema and field, new wording for `LEAD_INSTRUCTIONS` and `CATALOGUE_GUIDANCE`, which earlier pipelines still send, fixtures and tests that named the old kinds.
+- Scope and approach: one migration that replaces the `shared-vm-agent/4` pack rows and affected guide sections (design D6), the digests in `processing/stage-policy.service.ts`, removal of the old schema and field, new wording for `LEAD_INSTRUCTIONS` and `CATALOGUE_GUIDANCE`, which earlier pipelines still send, and for the `propose_lot` and `propose` tool descriptions in `agents/tools/server.ts`, which name the old kind and say a web page cannot be a value source, fixtures and tests that named the old kinds.
 
 - Prerequisites: task 3.
 
@@ -228,7 +228,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Verification: screenshots and the proposals' values attached to the PR.
 
-- Risks and decisions: a pack wording fix is a new migration with new digests.
+- Risks and decisions: a pack wording fix is a new migration with new digests, and batches sealed under the earlier digests are removed again, as in task 4; the PR says so.
 
 - [ ] 8.1 Get Mitch's go-ahead and run the batch.
 

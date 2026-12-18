@@ -34,6 +34,12 @@ Values from `/7` typed outputs, Examine's identity and facts and Research's outp
 - **WHEN** the operator opens the Part in Review › Records
 - **THEN** the manufacturer shows a conflict warning and both values with their stages and sources.
 
+#### Scenario: Research's catalogue disagrees with Examine
+
+- **GIVEN** Examine's identity gives the MPN LM317T, and Research's output gives the manufacturer part number LM337T with no identity amendment
+- **WHEN** the operator opens the Part in Review › Records
+- **THEN** the MPN shows LM337T with a conflict warning, and Examine's LM317T with its sources.
+
 #### Scenario: A refinement is not a conflict
 
 - **GIVEN** Examine's identity gives the MPN 1N4148W, and Research's identity amendment gives 1N4148W-7-F
