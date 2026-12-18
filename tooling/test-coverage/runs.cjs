@@ -6,7 +6,7 @@
 
 const { join } = require('node:path')
 
-const { LEVELS, LEVEL_NAMES } = require('../test-obligations/levels.cjs')
+const { LEVELS } = require('../test-obligations/levels.cjs')
 
 // Coverage slows a run, so the frontend's time-sensitive cases get a longer deadline under it.
 const FRONTEND_DEADLINES = ['--testTimeout=120000', '--hookTimeout=120000']
@@ -26,6 +26,8 @@ const JOBS = {
   packages: { name: 'Test / Packages and tooling', group: 'intake' },
   'intake-unit': { name: 'Intake Tests / Unit', group: 'intake' },
   'intake-policy': { name: 'Intake Tests / Policy', group: 'intake' },
+  'intake-integration': { name: 'Intake Tests / Integration', group: 'intake' },
+  'intake-functional': { name: 'Intake Tests / Functional', group: 'intake' },
 }
 const GROUPS = [...new Set(Object.values(JOBS).map((job) => job.group))]
 
@@ -37,6 +39,15 @@ function script(name) {
 /** One run for each of the level's projects, as the frontend's test job times them. */
 function eachProject(suite, level) {
   return LEVELS[suite][level].map((project) => ({ part: project, project }))
+}
+
+/** One run for each shard of a tier's script, as its CI job's matrix runs them. */
+function shards(name, count) {
+  return Array.from({ length: count }, (_, index) => ({
+    part: `shard-${index + 1}`,
+    script: name,
+    shard: `${index + 1}/${count}`,
+  }))
 }
 
 const byScript = (job, other = 'test:other') => ({
@@ -55,6 +66,23 @@ const MEASURED = {
   'intake-server': {
     unit: { job: 'intake-unit', runs: script('test:unit') },
     other: { job: 'intake-policy', runs: script('test:policy') },
+    // The tiers that need PostgreSQL and real processes run whole only in CI, so `pnpm coverage`
+    // leaves them out. A level names its projects here, since the levels table has none for it.
+    integration: {
+      job: 'intake-integration',
+      ciOnly: true,
+      projects: ['integration'],
+      runs: shards('test:pg', 4),
+    },
+    functional: {
+      job: 'intake-functional',
+      ciOnly: true,
+      projects: ['functional', 'functional-serial'],
+      runs: [
+        ...shards('test:process:parallel', 4),
+        { part: 'serial', script: 'test:process:serial' },
+      ],
+    },
   },
 }
 
@@ -63,9 +91,13 @@ function flagOf(suite, level) {
   return `${suite}-${level}`
 }
 
-/** Every suite and level that is measured, in table order. */
-function measuredLevels(suites = Object.keys(SUITES)) {
-  return suites.flatMap((suite) => LEVEL_NAMES.map((level) => ({ suite, level })))
+/** Every suite and level that is measured, in table order; `ci: false` leaves out CI's own. */
+function measuredLevels(suites = Object.keys(SUITES), { ci = true } = {}) {
+  return suites.flatMap((suite) =>
+    Object.entries(MEASURED[suite])
+      .filter(([, level]) => ci || !level.ciOnly)
+      .map(([level]) => ({ suite, level })),
+  )
 }
 
 /** Where one run's report goes, under the coverage directory. */

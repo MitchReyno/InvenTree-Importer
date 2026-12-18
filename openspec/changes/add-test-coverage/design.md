@@ -105,6 +105,23 @@ The second step adds the same `COVERAGE_DIR` clause to `test:pg`, `test:process:
 
 The step decides with the first step's evidence and records the choice in `notes.md`. Either way the rule above holds: the required shards do not change.
 
+### A repository variable switches each kind on or off
+
+Added 2026-12-18, at the owner's request. Measuring a tier inside its required shards means a test that fails only when measured blocks every merge, and taking the measurement out again should not need a pull request.
+
+- **The switch.** The repository variable `TEST_COVERAGE_KINDS` lists the kinds of test that measure. A kind is a level of the table of runs: `unit`, `other`, `integration`, `functional`. Unset, the default is `unit`, `other` and `integration`. `none` by itself switches every kind off, since a variable cannot be empty; beside other words it adds nothing.
+- **One reader.** `tooling/test-coverage/kinds.cjs` reads it in the `Changed paths` job and hands on two JSON lists: the kinds that are on, and the words that name no kind. The test workflows take the first as an input, and each measuring step names its report directory only when its kind is in the list. An empty name measures nothing, which is the rule the Vitest configs already had. The frontend's run script is given the list and applies it to each project's run.
+- **The collector knows.** A level whose kind is off has the outcome `off`: it has no row, it is named under the table, it is never uploaded, and a report found for it fails the job as a report from a skipped job does. With `unit` off, the written-lines rule is told that no unit level was measured.
+- **A mistyped word** switches nothing on and fails the `Coverage` job, which names it. Rejected: failing `Changed paths`, a required check, which would block every merge on a typing mistake; and ignoring the word, which would let a mistake pass for "off".
+- **The tiers' parts.** `integration` has parts `shard-1` to `shard-4`, and `functional` has those and `serial`. The matrix rows of `intake-tests.yml` name each shard's level and part, and one shared step builds the directory from them. A tier baseline measures another commit and hands on no list, so it measures nothing.
+- **The tier's result** is its matrix job's: a level is measured only when every shard passed and every part is whole.
+
+Rejected:
+
+- A checked-in setting. It has review and history, and it needs a pull request, which is what the owner wanted to avoid when a required shard starts failing.
+- A switch read by the Vitest configs. Every config would need the kind of the run it is in, and the frontend's config cannot import the tooling.
+- One variable for each kind. Four settings to keep in step, for the same information.
+
 ## State, authority and failure behavior
 
 No persisted application state changes. The only new files are reports under the ignored `coverage/` directory, which the runner clears per suite before each run.
@@ -147,3 +164,7 @@ No migration. Rollout was the merge of the first pull request, after the owner e
 - **Experimental flag.** `--experimental-test-coverage` may change in a later Node major. The pinned `.node-version` controls when that is met.
 - **Coverage figures from a run with failed tests are incomplete.** The summary names the failed suites.
 - **Decided, 2026-12-17:** there are no coverage shards. The existing integration and functional shards measure, one part each, as task 4 now says.
+- **The switch has no review and no history.** Anyone who can change the repository's variables can turn a kind off, and with `unit` off the written-lines rule judges nothing. The `Coverage` job's summary names the kinds each run measured, and that is the only record.
+- **A switched-off level's Coveralls figures go stale.** The closing call carries its flag forward from the last build that measured it.
+- **A run that cannot read the variable gets the default.** That is the same as an unset variable, so such a run measures the integration tier.
+- **The functional tier is off by default**, and unproved while measured: nothing has run its shards with measurement on. Switching it on is the test.

@@ -945,6 +945,9 @@ def workflow_inputs(caller: str, selected: dict[str, bool]) -> dict[str, bool]:
             inputs[name] = False
         elif value in ("true", "false", "${{ true }}", "${{ false }}"):
             inputs[name] = "true" in value
+        elif value == "${{ needs.changes.outputs.coverage-kinds }}":
+            # No job's condition reads the kinds: they only say which runs measure coverage.
+            continue
         else:
             raise ValueError(f"unsupported input: {line!r}")
     return inputs
@@ -1070,7 +1073,7 @@ FRONTEND_TYPECHECK = "pnpm --filter @invimport/frontend typecheck"
 FRONTEND_TESTS = (
     "node tooling/test-budgets/vitest-projects.cjs"
     ' "$RUNNER_TEMP/test-reports" "$RUNNER_TEMP/test-reports/vitest-projects.json"'
-    " coverage"
+    ' coverage "$COVERAGE_KINDS"'
 )
 PLACEMENT_LINT = "pnpm lint:tests"
 INTAKE_UNIT = (

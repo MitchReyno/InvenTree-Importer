@@ -35,6 +35,8 @@ jobs:
       frontend-static: ${{ steps.paths.outputs.frontend_static }}
       intake-static: ${{ steps.paths.outputs.intake_static }}
       e2e: ${{ steps.paths.outputs.e2e }}
+      coverage-kinds: ${{ steps.kinds.outputs.coverage-kinds }}
+      coverage-kinds-unknown: ${{ steps.kinds.outputs.coverage-kinds-unknown }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -58,6 +60,13 @@ jobs:
       - name: Select checks
         id: paths
         run: python3 .github/scripts/ci_paths.py
+      # The repository variable names the kinds of test that measure coverage in this run. Unset,
+      # the default in kinds.cjs applies. A word that names no kind fails the Coverage job.
+      - name: Select the kinds of test that measure coverage
+        id: kinds
+        env:
+          TEST_COVERAGE_KINDS: ${{ vars.TEST_COVERAGE_KINDS }}
+        run: node tooling/test-coverage/kinds.cjs --github-output "$GITHUB_OUTPUT"
 
   test:
     name: Test
@@ -70,6 +79,7 @@ jobs:
       intake: ${{ needs.changes.outputs.intake == 'true' }}
       e2e: ${{ needs.changes.outputs.e2e == 'true' }}
       draft: ${{ github.event.pull_request.draft == true }}
+      coverage-kinds: ${{ needs.changes.outputs.coverage-kinds }}
 
   # The Actions list only collapses a workflow this file calls. Calling it from
   # inside Test leaves its jobs flat under Test. Always call it: the jobs skip
@@ -84,6 +94,7 @@ jobs:
     with:
       intake: ${{ needs.changes.outputs.intake == 'true' }}
       draft: ${{ github.event.pull_request.draft == true }}
+      coverage-kinds: ${{ needs.changes.outputs.coverage-kinds }}
 
   # The one coverage job. The test jobs measure coverage as they run; this gathers their reports,
   # prints the table and sends each suite's level to Coveralls. It runs no tests, and it is not a
@@ -92,8 +103,9 @@ jobs:
   # when that check could not run, and when the reports and the results disagree: a job that passed
   # left no report, a selected job has no result, or a job said not to have run left one. A level
   # is uploaded only when its tests passed and its report is whole; any other keeps its Coveralls
-  # figures from an earlier build. A Coveralls step that fails does not fail the job. See
-  # TESTING.md, "Coverage".
+  # figures from an earlier build. A Coveralls step that fails does not fail the job. A kind of
+  # test that the TEST_COVERAGE_KINDS variable switches off is not measured and is named; a word
+  # there that names no kind fails the job. See TESTING.md, "Coverage".
   coverage:
     name: Coverage
     needs: [changes, test, intake-tests]
@@ -133,12 +145,19 @@ jobs:
           PACKAGES: ${{ needs.test.outputs.packages }}
           INTAKE_UNIT: ${{ needs.intake-tests.outputs.unit }}
           INTAKE_POLICY: ${{ needs.intake-tests.outputs.policy }}
+          INTAKE_INTEGRATION: ${{ needs.intake-tests.outputs.integration }}
+          INTAKE_FUNCTIONAL: ${{ needs.intake-tests.outputs.functional }}
+          KINDS: ${{ needs.changes.outputs.coverage-kinds }}
+          UNKNOWN_KINDS: ${{ needs.changes.outputs.coverage-kinds-unknown }}
         run: >-
           node tooling/test-coverage/collect.cjs --summary-file "$GITHUB_STEP_SUMMARY"
           --github-output "$GITHUB_OUTPUT" --download "$DOWNLOAD"
+          --kinds "$KINDS" --unknown-kinds "$UNKNOWN_KINDS"
           --selected "frontend=$SELECTED_FRONTEND" --selected "intake=$SELECTED_INTAKE"
           --job "frontend=$FRONTEND" --job "packages=$PACKAGES"
           --job "intake-unit=$INTAKE_UNIT" --job "intake-policy=$INTAKE_POLICY"
+          --job "intake-integration=$INTAKE_INTEGRATION"
+          --job "intake-functional=$INTAKE_FUNCTIONAL"
       # The written-lines rule reads a pull request's diff, so a push to main has none to judge. It
       # reads source with the TypeScript parser, hence the install. A violation in a measured unit
       # level fails the job, and so does a checker that could not run; an unmeasured level is
@@ -272,13 +291,35 @@ jobs:
           flag-name: intake-server-other
           parallel: true
           fail-on-error: false
+      - name: Upload intake server integration-level coverage to Coveralls
+        if: ${{ !cancelled() && steps.gather.outputs.intake-server-integration == 'true' }}
+        continue-on-error: true
+        uses: coverallsapp/github-action@v2
+        with:
+          file: coverage/intake-server/integration/lcov.info
+          format: lcov
+          base-path: intake-server
+          flag-name: intake-server-integration
+          parallel: true
+          fail-on-error: false
+      - name: Upload intake server functional-level coverage to Coveralls
+        if: ${{ !cancelled() && steps.gather.outputs.intake-server-functional == 'true' }}
+        continue-on-error: true
+        uses: coverallsapp/github-action@v2
+        with:
+          file: coverage/intake-server/functional/lcov.info
+          format: lcov
+          base-path: intake-server
+          flag-name: intake-server-functional
+          parallel: true
+          fail-on-error: false
       - name: Close the Coveralls build
         if: ${{ !cancelled() }}
         continue-on-error: true
         uses: coverallsapp/github-action@v2
         with:
           parallel-finished: true
-          carryforward: "frontend-unit,frontend-other,contracts-unit,contracts-other,test-kit-unit,test-kit-other,media-decoder-unit,media-decoder-other,intake-server-unit,intake-server-other"
+          carryforward: "frontend-unit,frontend-other,contracts-unit,contracts-other,test-kit-unit,test-kit-other,media-decoder-unit,media-decoder-other,intake-server-unit,intake-server-other,intake-server-integration,intake-server-functional"
           fail-on-error: false
       - name: Keep the gathered reports
         if: ${{ !cancelled() }}
