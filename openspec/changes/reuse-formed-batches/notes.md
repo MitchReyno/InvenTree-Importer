@@ -62,4 +62,10 @@ The photo-preview loop was the only child start in lot-groups. A functional file
 
 Adversarial pass before review. Scope is task 3. A blocking finding is a case that ran twice or not at all, a file the placement or shard list misses, or a half that cannot run on its own worker. Duration shards, production waits, and shrinking one case are out of scope.
 
-Each test body matched the file on main before the preview move, and both preview titles still run once after it. The generated helper import `#test/tests/support/` does not resolve, so it is `#test/support/`. A support module's `#test/support/` import is a relative import. Leaving the new functional file off `formerPg` would move it to all-process and drop it from all-pg. Both lists include it, and the script test passed. Placement and the collection check passed. The stage-briefs halves reach no process capability the original file did not.
+Each test body matched the file on main before the preview move, and both preview titles still run once after it. The generated helper import `#test/tests/support/` does not resolve, so the test files use `#test/support/`. Support modules import each other with `./`. Leaving the new functional file off `formerPg` would move it to all-process and drop it from all-pg. Both lists include it, and the script test passed. Placement and the collection check passed. The stage-briefs halves reach no process capability the original file did not.
+
+## Review round 1, commit 651df844a
+
+Read-only review of [#1046](https://github.com/MitchReyno/InvenTree-Importer/pull/1046). Verdict: approve. Not posted. All 45 lot-groups cases and all 41 stage-briefs cases are present once, with the same titles. Each functional half starts the decoder child. Neither integration half gained a process start. `run-media-pg` keeps both functional halves on all-pg.
+
+Left below the bar. The lot-groups placement lines name `headerWork` as processing and leave out `header`. The stage-briefs lines say `currentBrief` and `startFreshEligibility` seal a brief, and they do not. The cross-area classification still holds. The reviewed note called a `#test/support/` import relative. Support modules import each other with `./`, and the sentence above now says that.
