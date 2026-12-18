@@ -216,6 +216,10 @@ Bar: a finding blocks when the plan, followed as written, would break the build 
 
 - **PR-E, the loop:** rounds 1 and 2 found the same class: a sentence that was already loose before this change, kept inside a paragraph the sweep edited. The shared rule is that the sweep changed only what the removal made false and did not re-verify the rest of each paragraph. Under the doc-drift rule the bar for round 3 is narrowed: blocking is a sentence this change wrote that is false, a broken link, or a removed name; a loose sentence the change only kept is non-blocking and is batch-fixed.
 
+- **PR-E, round 3 (`27e4791f6`), 1 blocking, accepted:** round 2's four fixes hold. One sentence the sweep wrote was false: `frontend/ARCHITECTURE.md` said a session that still holds a slot stays active in the session history after cancellation, but the list's Working filter needs a running attempt; only the header keeps such a session listed. The sentence described the lane holder and is deleted; the header's own paragraph already covers the slot. Two non-blocking notes fixed with it: the lane row is the start and cancellation lock, and the reads decode `/7` inputs as well as `/6`. Impact check: searched the changed docs for other "remains active" or "stays listed" claims about a slot: the header paragraphs in `frontend/ARCHITECTURE.md` and `intake-server/ARCHITECTURE.md` speak of the header read, which `active-sessions.repository.ts` supports.
+
+- **PR-D, CI after the update onto `main`:** the Frontend job failed its speed report, not a test: the unit p95 fell on `test/fake-intake.test.ts` at 3.6 s against the 2.6 s budget. The same tree passed the run before. Tracked in #671; rerun.
+
 ## Open items
 
 - [#1042](https://github.com/MitchReyno/InvenTree-Importer/issues/1042): Auto tags has no effect on session profiles (found in task 1; the setting and its requirement stay).
