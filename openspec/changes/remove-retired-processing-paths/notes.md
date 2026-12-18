@@ -125,6 +125,8 @@ Bar: a finding blocks when the plan, followed as written, would break the build 
 
 - **PR-B, round 1 (`394d2755b`), 1 blocking, accepted:** `docs/development.md` still said real agents without sessions start the single-result supervisor, and named `synthetic-research/2` as a qualification profile. Both sentences are corrected. Impact check: docs only; searched the guide again for `single-result`, `without sessions`, `native-agent/1` and `synthetic-research`. The one match left is `lane_child_unverifiable` in the held-capacity table, which describes server behaviour task 3 removes.
 
+- **PR-B, round 2 (`4d55125a3`), 1 blocking, accepted:** the guide's "an existing `.env` keeps working" no longer holds for a file that sets the retired switch; the sentence now says so. Two rounds have found only wording in `docs/development.md`, so further wording-only findings there are batched and do not block.
+
 ## Open items
 
 - [#1042](https://github.com/MitchReyno/InvenTree-Importer/issues/1042): Auto tags has no effect on session profiles (found in task 1; the setting and its requirement stay).
