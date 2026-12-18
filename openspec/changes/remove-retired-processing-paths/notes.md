@@ -169,6 +169,8 @@ Bar: a finding blocks when the plan, followed as written, would break the build 
 
 - **PR-C, written lines:** the Coverage job failed its written-lines rule on `d70152c3f`: unit tests ran 7 of the 32 lines the change writes outside SQL and route files. Added unit tests for the two places that are now pure, `inputCurrency` (`job-state.service.currency.test.ts`) and the lot input manifest (`session-input.lot-manifest.test.ts`), which also close two gap-list entries. That is 11 of 32. The other 21 are one-line call-site edits inside functions that read through a client (`read.service.ts`, the queue and identity services, two session readers); the integration tier runs them, and a unit test would have to fake a dozen statements of the Processing read.
 
+- **PR-C, round 4 (`f1b3e3db2`), 1 blocking, accepted:** the new currency test's unavailable-media case said "whatever else holds" but only ran on a current job with a matching profile. It now also runs with a profile that alone gives a version conflict. Impact check: one test file; read the other four cases' names against their assertions, and each already has the control its name implies.
+
 ## Open items
 
 - [#1042](https://github.com/MitchReyno/InvenTree-Importer/issues/1042): Auto tags has no effect on session profiles (found in task 1; the setting and its requirement stay).

@@ -86,14 +86,19 @@ describe('input currency', () => {
 
   test('unavailable media blocks the job with its own code, whatever else holds', () => {
     const capture = manualInputFixture()
-    const job = sealedJob(capture)
+    const unavailable = { available: false as const, blockedCode: 'media_not_ready' as const }
+    const expected = { current: false, blockedCode: 'media_not_ready' as const }
 
-    const currency = inputCurrency(config('synthetic-session/1'), job, capture, {
-      available: false,
-      blockedCode: 'media_not_ready',
-    })
-
-    assert.deepEqual(currency, { current: false, blockedCode: 'media_not_ready' })
+    // Alone, each of these gives another answer: a current job, and a version conflict.
+    const current = sealedJob(capture)
+    assert.deepEqual(
+      inputCurrency(config('synthetic-session/1'), current, capture, unavailable),
+      expected,
+    )
+    assert.deepEqual(
+      inputCurrency(config('native-agent/2'), current, capture, unavailable),
+      expected,
+    )
   })
 
   test('an input that is not a session input is refused', () => {
