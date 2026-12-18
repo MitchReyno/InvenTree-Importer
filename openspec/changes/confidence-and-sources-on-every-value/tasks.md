@@ -6,7 +6,7 @@
 - Linked items: [BI-070 — Confidence and sources on every value](../../../docs/PLANNED_FUNCTIONALITY.md#bi-070--confidence-and-sources-on-every-value).
 - Artifacts: [proposal.md](proposal.md), [design.md](design.md) and the deltas under [specs/](specs/) for `processing-agent-sessions`, `processing-stage-pipeline`, `processing-lot-forming`, `review-records`, `processing-workspace` and `ui-design-system`.
 - Reuse decision: no package. Facts are proposals of a new kind, an Examine value cites observations for its regions, and the display extends the existing source chip.
-- Open before delivery: CS-2, the display's look, before PR-C. CS-1 and CS-3 to CS-6 were decided on 2026-12-18 and are recorded in [design.md](design.md#risks-and-open-decisions).
+- Open before delivery: the rest of the display drawings (task 6.3), before PR-C. CS-2 was decided on 2026-12-19 and is recorded in [notes.md](notes.md). CS-1 and CS-3 to CS-6 were decided on 2026-12-18 and are recorded in [design.md](design.md#risks-and-open-decisions).
 
 ## Completion and commit ordering
 
@@ -186,9 +186,11 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: CS-2.
 
-- [ ] 6.1 Draw the options and put them to Mitch.
+- [x] 6.1 Draw the options and put them to Mitch.
 
-- [ ] 6.2 Record the approved option in `notes.md`.
+- [x] 6.2 Record the approved option in `notes.md`.
+
+- [ ] 6.3 Draw the chosen option's could-not-determine state, the Examine field list, observation readings and session history, in both themes, and put them to Mitch.
 
 ## 7. Show confidence and sources
 
@@ -200,7 +202,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Prerequisites: tasks 4 and 6.
 
-- Acceptance: the `ui-design-system` scenarios "Read why a value is trusted", "Attention survives without colour" and "No sources"; the `processing-workspace` scenario "A lot's fields"; the five `review-records` scenarios as rendered.
+- Acceptance: the `ui-design-system` scenarios "Read why a value is trusted", "Attention survives without colour", "No sources" and "A compact chip in a table"; the `processing-workspace` scenario "A lot's fields"; the five `review-records` scenarios as rendered.
 
 - TDD approach: RED with component tests of the chip's states and the Examine field list.
 

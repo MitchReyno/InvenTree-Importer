@@ -136,6 +136,6 @@ Also decided by Mitch on 2026-12-18, each as recommended in [design.md](design.m
 
 Open:
 
-- **CS-2 — The look of the confidence and sources display.** Mitch agreed on 2026-12-18 to choose from two or three mock options, which task 6 draws before the interface PR.
+- **CS-2 — The look of the confidence and sources display.** Mitch chose on 2026-12-19, from three options on the design canvas: one chip in two halves, confidence on the left and sources on the right, with a compact form for tables whose sources half is an icon and the number. [notes.md](notes.md) has the detail.
 
 Assumptions: `source_kind` stays as it is, as the agent's description of the medium; the synthetic profile's one-line packs need no new text.

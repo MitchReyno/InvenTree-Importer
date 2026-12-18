@@ -2,25 +2,31 @@
 
 ### Requirement: Short source chips with details on demand
 
-A source chip SHALL show the source and an info indicator, plus a leading glyph when the value needs attention: `?` for Medium or Low confidence or an Estimate, `×` for Sources disagree, `!` for No sources, `✎` for the operator's edit. For an agent's value it SHALL also show the confidence level and the number of sources. It SHALL be a button whose accessible name gives the source, the confidence level and the state of the sources. Activating it SHALL open a popover with the field and value, the confidence level, one sentence on why, each source with its kind and its crop where it has one, where else the value appears, and Open evidence and Edit value actions. The full "source · confidence · sources" text SHALL be available as its tooltip.
+An agent's value SHALL show one chip in two halves: its confidence (High, Medium or Low, each with a level mark that differs in shape) and its sources (their number, `!` No sources, or `×` Sources conflict). A warning SHALL mark only the sources half. Where space is tight the sources half SHALL shorten to an icon and the number, with the warning glyph in the icon's place. Any other value's chip SHALL show its source, with `✎` for the operator's edit. A chip SHALL be a button whose accessible name gives the confidence level and the state of the sources, with the same text as its tooltip. Activating it SHALL open a popover with the field and value, the confidence level, one sentence on why, each source with its kind and its crop where it has one, and Open evidence and Edit value actions.
 
 #### Scenario: Read why a value is trusted
 
-- **GIVEN** a Resistance value read from a packet label and the packing slip
-- **WHEN** the operator activates its "Packet label" chip
-- **THEN** the popover says "Label and slip agree", explains both sources, shows the label crop, and offers Open evidence
+- **GIVEN** a Resistance value read from a packet label and the packing slip, given with High confidence
+- **WHEN** the operator activates its chip, which reads "High" and "2 sources"
+- **THEN** the popover says High confidence with the reason, lists both sources by kind, shows the label crop, and offers Open evidence
 
 #### Scenario: Attention survives without colour
 
-- **GIVEN** a value whose sources disagree
+- **GIVEN** a value whose sources conflict
 - **WHEN** it renders in either theme
-- **THEN** its chip shows `×` before the source, so the warning doesn't rely on colour
+- **THEN** the sources half of its chip shows `×` and "Sources conflict", so the warning doesn't rely on colour
 
 #### Scenario: No sources
 
 - **GIVEN** an agent's value with no sources
 - **WHEN** it renders in either theme
-- **THEN** its chip shows `!` before the source, and its accessible name says the value has no sources
+- **THEN** the sources half of its chip shows `!` and "No sources", and its accessible name says the value has no sources
+
+#### Scenario: A compact chip in a table
+
+- **GIVEN** the parameter table, with a High value that has two sources and a Medium value with none
+- **WHEN** the table renders
+- **THEN** the first chip reads "High" with the sources icon and 2, the second reads "Medium" with `!` and 0, and each tooltip gives the words in full
 
 ### Requirement: Provenance on demand
 

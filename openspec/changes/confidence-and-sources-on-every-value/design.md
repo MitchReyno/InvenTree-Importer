@@ -97,7 +97,7 @@ Research's brief gains one `facts` entry for the lot's current facts record, in 
 
 ### D9. The display extends the source chip
 
-The chip defined by "Short source chips with details on demand" gains the confidence level, the source count and a no-sources glyph. Processing › Examine gains a list of each lot's fields, which it has never shown. The look is CS-2: two or three mock options go to Mitch, and the approved one is recorded in the change's notes before the interface PR starts.
+The chip defined by "Short source chips with details on demand" becomes, for an agent's value, one chip in two halves: the confidence level and the sources (a count, No sources or Sources conflict), with a compact form for tables. It no longer names the source on the chip itself; the popover lists the sources. Processing › Examine gains a list of each lot's fields, which it has never shown. The look is CS-2, decided on 2026-12-19 and recorded in [notes.md](notes.md).
 
 ### D10. Limits stay as they are
 
@@ -179,7 +179,7 @@ Core flows touched:
   - **CS-4 — Regions on Research's sources.** Deferred. No follow-up item is recorded until Mitch asks for one.
   - **CS-5 — A Research value citing a web page.** Allowed for a page the proposal lists (D4).
   - **CS-6 — Extension or conflict.** A later value that begins with the earlier one after normalisation is a refinement, not a conflict (D2). Task 1 pins the rule with vectors.
-- **Open: CS-2 — The look of the display.** Mitch chooses from mock options before PR-C (D9).
+- **Decided: CS-2 — The look of the display.** Mitch chose on 2026-12-19, from three options on the design canvas: one chip in two halves, confidence on the left and sources on the right, with a compact form for tables whose sources half is an icon and the number. [notes.md](notes.md) has the detail. The could-not-determine state, the Examine field list and the dark theme are still to draw before PR-C (task 6.3).
 - **Risk: agents mark everything High.** The level is a claim. This change shows it beside the sources so a High value with none stands out; the cap belongs to `decide-fields-from-confidence`.
 - **Risk: more Examine tool calls.** Measured in the live VM check; if a lot's facts cost too much, a later change can accept several facts in one call without changing how they are stored.
 - **Deferred limit: no notice for a changed fact** (D3), owned by `notify-sessions-of-overrides`.
