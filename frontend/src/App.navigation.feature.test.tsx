@@ -476,7 +476,7 @@ test('old approval, results, review and processing links redirect with their que
     [`approve/${preparation}?view=all`, `changes/ready/${preparation}?view=all`],
     ['results', 'changes/added'],
     [`review/${lotId}?source=S&version=V&page=2`, `review/lots/${lotId}?source=S&version=V&page=2`],
-    ['processing/identifying/q1', 'processing/examine/q1'],
+    ['processing', 'processing/overview'],
   ]) {
     history.replaceState(null, '', `#${batchId}/${legacy}`)
     const view = render(

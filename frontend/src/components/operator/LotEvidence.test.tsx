@@ -24,13 +24,18 @@ const batch = {
   observations: [],
   defaults: { quantity: { mode: 'unset' }, location: { mode: 'unset' } },
 } as unknown as CaptureSnapshotDto
+const source = {
+  kind: 'note',
+  note_id: '80000000-0000-4000-8000-000000000008',
+  text_sha256: 'a'.repeat(64),
+}
 const processing = {
   capture_revision: '6',
   jobs: [
     {
       id: '50000000-0000-4000-8000-000000000005',
       subject_id: lot.id,
-      stage: 'reading',
+      stage: 'research',
       state: 'ready',
       attempt_number: '1',
       proposals: [
@@ -38,11 +43,12 @@ const processing = {
           id: '60000000-0000-4000-8000-000000000006',
           message_id: '70000000-0000-4000-8000-000000000007',
           value: {
-            schema_version: 'bench-intake-proposal/4',
+            schema_version: 'bench-intake-proposal/5',
             subject_id: lot.id,
-            summary: 'Fixture estimate',
-            sources: [],
+            summary: 'Session estimate',
+            sources: [source],
             quantity: { value: '40', status: 'estimated' },
+            relies_on: { fields: ['quantity'], sources: [source] },
           },
         },
       ],
@@ -51,37 +57,36 @@ const processing = {
   ],
 } as unknown as ProcessingSnapshotDto
 
-test('a ready job from a cached or older Processing read is history, not acceptable', () => {
-  const view = render(
+function show(snapshot: ProcessingSnapshotDto) {
+  return render(
     <BatchCommandsProvider value={batchCommands({ edit: vi.fn() })}>
       <LotEvidence
         batch={batch}
         lot={lot}
         part={undefined}
-        processing={processing}
-        processingCurrent={false}
+        processing={snapshot}
         editDisabled={false}
       />
     </BatchCommandsProvider>,
   )
+}
+
+test('a session proposal is listed as a candidate, with no control that takes its estimate', () => {
+  show(processing)
+
+  const candidates = screen.getByRole('region', { name: 'Processing candidates' })
+  expect(candidates).toHaveTextContent('Session estimate')
+  expect(candidates).toHaveTextContent('research · attempt 1')
   expect(screen.queryByRole('button', { name: /Use estimated quantity/ })).not.toBeInTheDocument()
-  expect(screen.getByText(/superseded by newer input, history only/)).toBeVisible()
-  view.rerender(
-    <BatchCommandsProvider value={batchCommands({ edit: vi.fn() })}>
-      <LotEvidence
-        batch={batch}
-        lot={lot}
-        part={undefined}
-        processing={processing}
-        processingCurrent
-        editDisabled={false}
-      />
-    </BatchCommandsProvider>,
-  )
-  expect(screen.getByRole('button', { name: /Use estimated quantity 40/ })).toBeEnabled()
 })
 
-test('a stale candidate is shown as stale and can’t be taken', () => {
+test('no candidates section shows for a lot with no proposal', () => {
+  show({ ...processing, jobs: [] })
+
+  expect(screen.queryByRole('region', { name: 'Processing candidates' })).not.toBeInTheDocument()
+})
+
+test('a stale candidate is marked stale beside a current one', () => {
   const job = processing.jobs[0]
   const current = job.proposals[0]
   const stale = {
@@ -94,19 +99,10 @@ test('a stale candidate is shown as stale and can’t be taken', () => {
     ...processing,
     jobs: [{ ...job, proposals: [{ ...current, currentness: { state: 'current' } }, stale] }],
   } as unknown as ProcessingSnapshotDto
-  render(
-    <BatchCommandsProvider value={batchCommands({ edit: vi.fn() })}>
-      <LotEvidence
-        batch={batch}
-        lot={lot}
-        part={undefined}
-        processing={both}
-        processingCurrent
-        editDisabled={false}
-      />
-    </BatchCommandsProvider>,
-  )
+
+  show(both)
+
   expect(screen.getAllByText('Stale')).toHaveLength(1)
-  // Only the current candidate offers its estimate.
-  expect(screen.getAllByRole('button', { name: /Use estimated quantity 40/ })).toHaveLength(1)
+  expect(screen.getByText('Stale estimate')).toBeVisible()
+  expect(screen.getByText('Session estimate')).toBeVisible()
 })

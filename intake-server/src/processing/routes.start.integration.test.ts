@@ -252,10 +252,11 @@ describe('the Processing start command on a session profile', () => {
         for (const stages of [['reading'], ['identifying'], ['reading', 'research']]) {
           const refused = await start(fixture, batchId, [seeded.packetA.id], stages)
 
-          assert.strictEqual(refused.status, 422, JSON.stringify(refused.value))
+          // The start contract lists only the lot stages, so the request itself is refused.
+          assert.strictEqual(refused.status, 400, JSON.stringify(refused.value))
           assert.strictEqual(
             (refused.value as { code: string }).code,
-            'unsupported_processing_stage',
+            'invalid_request',
             stages.join(),
           )
           assert.deepEqual(await jobs(fixture, batchId, seeded.packetA.id), [], stages.join())

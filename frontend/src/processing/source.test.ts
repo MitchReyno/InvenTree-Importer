@@ -56,11 +56,11 @@ const subjects = new Map([[lot, 'Packet A']])
 const lots = new Set([lot])
 
 describe('retainedJobsSource', () => {
-  it('maps every job kind to its step, with Reading and Identifying on Examine', () => {
+  it('maps every job kind to its step', () => {
     const source = retainedJobsSource(
       snapshot([
-        job(1, 'reading', 'ready'),
-        job(2, 'identifying', 'running'),
+        job(1, 'examine', 'ready'),
+        job(2, 'examine', 'running'),
         job(3, 'examine', 'failed'),
         job(4, 'research', 'waiting_for_user'),
         job(5, 'images', 'queued'),
@@ -88,8 +88,8 @@ describe('retainedJobsSource', () => {
     })
   })
 
-  it('reports no sessions for the fixture profile', () => {
-    const source = retainedJobsSource(snapshot([job(1, 'reading', 'running')]), subjects, lots)
+  it('reports no sessions for jobs that have none', () => {
+    const source = retainedJobsSource(snapshot([job(1, 'examine', 'running')]), subjects, lots)
 
     expect(source.sessions).toEqual([])
   })
@@ -169,14 +169,14 @@ describe('retainedJobsSource', () => {
   })
 
   it('has no lead session when Examine runs without one', () => {
-    const source = retainedJobsSource(snapshot([job(1, 'reading', 'running')]), subjects, lots)
+    const source = retainedJobsSource(snapshot([job(1, 'examine', 'running')]), subjects, lots)
     expect(source.lead).toBeNull()
   })
 
   it('lists open questions with their step and assumption, and counts them per step', () => {
     const source = retainedJobsSource(
       snapshot([
-        job(1, 'identifying', 'waiting_for_user', {
+        job(1, 'examine', 'waiting_for_user', {
           questions: [question(1, 'open', 'Assuming 10 kΩ'), question(2, 'answered')],
         } as Partial<Job>),
         job(3, 'research', 'waiting_for_user', {
@@ -220,7 +220,7 @@ describe('retainedJobsSource', () => {
 
     const source = retainedJobsSource(
       snapshot([
-        job(1, 'identifying', 'waiting_for_user', {
+        job(1, 'examine', 'waiting_for_user', {
           questions: [timed(1, '2026-11-08T04:00:00.000Z'), timed(2)],
         } as Partial<Job>),
         job(3, 'research', 'waiting_for_user', {
@@ -274,7 +274,7 @@ describe('retainedJobsSource', () => {
   })
 
   it('says which steps have no retained work', () => {
-    const source = retainedJobsSource(snapshot([job(1, 'reading', 'ready')]), subjects, lots)
+    const source = retainedJobsSource(snapshot([job(1, 'examine', 'ready')]), subjects, lots)
 
     expect(source.steps.filter((step) => step.jobs === 0).map((step) => step.step)).toEqual([
       'research',

@@ -2,13 +2,7 @@ import { SessionFailureSummary } from './session-failures.ts'
 import { SessionContinuation } from './session-continuation.ts'
 import { Type, type Static, type TProperties } from '@sinclair/typebox'
 import { Id, IsoTime, Revision, CursorSequence } from './scalars.ts'
-import {
-  ProcessingState,
-  ProcessingStageV2,
-  ProcessingQuestionSpec,
-  ProcessingProposalV2,
-  StartFreshEligibility,
-} from './processing.ts'
+import { ProcessingState, ProcessingStageV2, StartFreshEligibility } from './processing.ts'
 
 const object = <T extends TProperties>(properties: T) =>
   Type.Object(properties, { additionalProperties: false })
@@ -20,7 +14,6 @@ import type { AgentSelectionDto } from './agent-selection.ts'
 export {
   AgentEffort,
   AgentSelection,
-  OneTurnAgentSelection,
   type AgentEffortDto,
   type AgentSelectionDto,
 } from './agent-selection.ts'
@@ -301,8 +294,6 @@ export const AgentSessionList = object({
   /** More batches are paused than the list holds; each session row still says its own. */
   paused_truncated: Type.Optional(Type.Literal(true)),
   next_before: Type.Union([AgentSessionCursor, Type.Null()]),
-  /** False when the configured profile runs no agent sessions, so an empty list means nothing. */
-  sessions_supported: Type.Boolean(),
 })
 /** A saved instruction sent to the batch's sessions; finished ones are woken to apply it. */
 export const InstructionDelivery = object({
@@ -553,13 +544,7 @@ export const CodexSignInCommandResult = Type.Union([
   }),
   object({ state: Type.Literal('disconnected'), login_id: Type.Optional(CodexLoginId) }),
 ])
-export const NativeAgentResult = object({
-  proposal: Type.Union([ProcessingProposalV2, Type.Null()]),
-  question: Type.Union([ProcessingQuestionSpec, Type.Null()]),
-})
-export type NativeAgentResultDto = Static<typeof NativeAgentResult>
 export const agentSchemas = {
-  NativeAgentResult,
   AgentEffort,
   AgentSelection,
   AgentSettings,

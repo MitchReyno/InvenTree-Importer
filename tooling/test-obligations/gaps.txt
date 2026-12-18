@@ -19,7 +19,6 @@ contracts/src/operator-review.ts unit-test
 contracts/src/preparation-tree.ts unit-test
 contracts/src/records-proposed.ts unit-test
 contracts/src/records-stock.ts unit-test
-contracts/src/research.ts unit-test
 contracts/src/scalars.ts unit-test
 contracts/src/session-continuation.ts unit-test
 contracts/src/session-failure-text.ts unit-test

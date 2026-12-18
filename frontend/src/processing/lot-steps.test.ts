@@ -140,12 +140,12 @@ describe('stepSummary', () => {
     })
   })
 
-  it('gives Examine its lead’s state, paused with the batch, over older Reading jobs', () => {
+  it('gives Examine its lead’s session state, paused with the batch, over another job’s', () => {
     // The lead's job reads ready while its session is still queued: the session's state counts.
     const lead = { ...job(1, null, 'examine', 'ready'), session_state: 'queued' } as Job
-    const reading = job(2, resistors, 'reading', 'failed')
+    const other = job(2, resistors, 'examine', 'failed')
 
-    expect(stepSummary('examine', lotSteps([], lots), [lead, reading], { paused: true })).toEqual({
+    expect(stepSummary('examine', lotSteps([], lots), [lead, other], { paused: true })).toEqual({
       text: '2 lots formed',
       state: 'paused',
     })

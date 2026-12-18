@@ -90,7 +90,7 @@ const snapshot: ProcessingSnapshotDto = {
     {
       id: jobId,
       subject_id: retired,
-      stage: 'reading',
+      stage: 'examine',
       revision: '2',
       state: 'waiting_for_user',
       attempt_id: attemptId,

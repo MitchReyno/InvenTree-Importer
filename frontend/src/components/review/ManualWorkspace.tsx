@@ -390,8 +390,6 @@ export function ManualWorkspace({
         mediaUnavailable={mediaFresh.phase === 'failed'}
         mediaLoading={media !== undefined && mediaQuery.isPending}
         processing={processingFresh.data}
-        processingCurrent={processingFresh.phase === 'current'}
-        processingCurrentNow={processingFresh.currentNow}
         displayOnly={displayOnly}
         waitReason={
           waitingForFirstRead && !displayOnly && !busy && !connectionLost ? 'Updating…' : undefined

@@ -2,8 +2,7 @@ import { Type, type Static, type TProperties } from '@sinclair/typebox'
 import { CursorSequence, Digest, Id, IsoTime, Quantity, Revision } from './scalars.ts'
 import { CaptureDefaults, CaptureSnapshot } from './capture.ts'
 import { captureTags } from './capture-primitives.ts'
-import { AgentSelection, OneTurnAgentSelection } from './agent-selection.ts'
-import { ResearchReceiptSource } from './research.ts'
+import { AgentSelection } from './agent-selection.ts'
 import { mappedReference } from './effects.ts'
 import { valueEvidence } from './value-evidence.ts'
 import { MediaLitViewRecipe, MediaViewGeometry, MediaViewMarks } from './media.ts'
@@ -15,13 +14,13 @@ const object = <T extends TProperties>(properties: T) =>
   Type.Object(properties, { additionalProperties: false })
 
 const text = Type.String({ minLength: 1, maxLength: 2048 })
-const stages = ['reading', 'identifying', 'research', 'images', 'inventory'] as const
-export const ProcessingStage = Type.Union(stages.map((stage) => Type.Literal(stage)))
-/** Stages of the session profiles. Earlier input versions keep `ProcessingStage` unchanged. */
-export const ProcessingStageV2 = Type.Union(
-  (['examine', ...stages] as const).map((stage) => Type.Literal(stage)),
-)
 const lotStages = ['research', 'images', 'inventory'] as const
+/** The stages a start command may name: a lot's own. */
+export const ProcessingStage = Type.Union(lotStages.map((stage) => Type.Literal(stage)))
+/** Every stage a job has: the batch's Examine lead and a lot's stages. */
+export const ProcessingStageV2 = Type.Union(
+  (['examine', ...lotStages] as const).map((stage) => Type.Literal(stage)),
+)
 export const ProcessingState = Type.Union(
   (
     [
@@ -62,67 +61,14 @@ export const ProcessingStart = object({
   schema_version: Type.Literal('bench-intake-processing/1'),
   expected_capture_revision: Revision,
   subject_ids: Type.Array(Id, { minItems: 1, maxItems: 20, uniqueItems: true }),
-  stages: Type.Array(ProcessingStage, { minItems: 1, maxItems: 5, uniqueItems: true }),
+  stages: Type.Array(ProcessingStage, { minItems: 1, maxItems: 3, uniqueItems: true }),
 })
-export const ProcessingInputV1 = object({
-  schema_version: Type.Literal('bench-intake-input/1'),
-  batch_id: Id,
-  source_id: Id,
-  capture_revision: Revision,
-  subject_id: Id,
-  stage: ProcessingStage,
-  dependencies: Type.Array(Id, { maxItems: 5, uniqueItems: true }),
-  answer_id: Type.Union([Id, Type.Null()]),
-  defaults: CaptureDefaults,
-  subject: Type.Union([
-    CaptureSnapshot.properties.lots.items,
-    CaptureSnapshot.properties.parts.items,
-  ]),
-  linked_part: Type.Union([CaptureSnapshot.properties.parts.items, Type.Null()]),
-  notes: Type.Array(CaptureSnapshot.properties.notes.items, { minItems: 1, maxItems: 1000 }),
-  observations: CaptureSnapshot.properties.observations,
-  profile_id: Type.Literal('synthetic-research/1'),
-  instruction_version: Type.Literal('restricted-synthetic/1'),
-  instruction_sha256: Digest,
-  tool_profile_version: Type.Literal('restricted-no-tools/1'),
-  media: Type.Array(Id, { maxItems: 0 }),
-})
-export const ProcessingInputV2 = object({
-  ...ProcessingInputV1.properties,
-  schema_version: Type.Literal('bench-intake-input/2'),
-  profile_id: Type.Literal('synthetic-research/2'),
-  instruction_version: Type.Literal('restricted-synthetic/2'),
-  notes: Type.Array(CaptureSnapshot.properties.notes.items, { maxItems: 1000 }),
-  media: object({ manifest: Type.String({ minLength: 1, maxLength: 245760 }), sha256: Digest }),
-})
-export const ProcessingInputV3 = object({
-  ...ProcessingInputV2.properties,
-  schema_version: Type.Literal('bench-intake-input/3'),
-  profile_id: Type.Literal('restricted-research-stub/1'),
-  instruction_version: Type.Literal('restricted-research-stub/1'),
-  tool_profile_version: Type.Literal('restricted-research-tools/1'),
-  source_urls: Type.Array(Type.String({ minLength: 1, maxLength: 2048 }), {
-    maxItems: 16,
-    uniqueItems: true,
-  }),
-})
-export const ProcessingInputV4 = object({
-  ...ProcessingInputV2.properties,
-  schema_version: Type.Literal('bench-intake-input/4'),
-  profile_id: Type.Literal('native-agent/1'),
-  instruction_version: Type.Literal('native-agent/1'),
-  tool_profile_version: Type.Literal('native-no-tools/1'),
-  agent: OneTurnAgentSelection,
-  settings_revision: Revision,
-})
-/**
- * The synthetic `/2` handler's input when the subject or its linked Part chooses to create a new
- * Part, so suggestions for that Part stay current. Older versions never carry a create choice.
- */
-export const ProcessingInputV5 = object({
-  ...ProcessingInputV2.properties,
-  schema_version: Type.Literal('bench-intake-input/5'),
-})
+/** The lot or shared Part an input is about, and the Part a lot is linked to. */
+const inputSubject = Type.Union([
+  CaptureSnapshot.properties.lots.items,
+  CaptureSnapshot.properties.parts.items,
+])
+const inputLinkedPart = Type.Union([CaptureSnapshot.properties.parts.items, Type.Null()])
 /** The fields every session input shares; `/7` adds to them (`stage-input.ts`). */
 export const inputV6Shared = {
   schema_version: Type.Literal('bench-intake-input/6'),
@@ -130,10 +76,10 @@ export const inputV6Shared = {
   source_id: Id,
   capture_revision: Revision,
   defaults: CaptureDefaults,
-  notes: ProcessingInputV2.properties.notes,
+  notes: Type.Array(CaptureSnapshot.properties.notes.items, { maxItems: 1000 }),
   observations: CaptureSnapshot.properties.observations,
   instruction_sha256: Digest,
-  media: ProcessingInputV2.properties.media,
+  media: object({ manifest: Type.String({ minLength: 1, maxLength: 245760 }), sha256: Digest }),
   /** Proposals a successor started from; later revisions arrive as inbox items. */
   pinned_proposal_ids: Type.Array(Id, { maxItems: 16, uniqueItems: true }),
   /** Web settings sealed at queue time; absent on earlier attempts, which run with both off. */
@@ -201,59 +147,22 @@ export const inputV6Scopes = [
   {
     stage: Type.Union(lotStages.map((stage) => Type.Literal(stage))),
     subject_id: Id,
-    subject: ProcessingInputV2.properties.subject,
-    linked_part: ProcessingInputV2.properties.linked_part,
+    subject: inputSubject,
+    linked_part: inputLinkedPart,
   },
 ]
-/**
- * A session's opening manifest: the batch-level Examine lead session, or one per-lot session.
- * Only the session handler decodes it, so it is not part of `ProcessingInput`.
- */
+/** A session's opening manifest: the batch-level Examine lead session, or one per-lot session. */
 export const ProcessingInputV6 = Type.Union(
   inputV6Profiles.flatMap((profile) =>
     inputV6Scopes.map((scope) => object({ ...inputV6Shared, ...profile, ...scope })),
   ),
 )
-export const ProcessingInput = Type.Union([
-  ProcessingInputV1,
-  ProcessingInputV2,
-  ProcessingInputV5,
-  ProcessingInputV3,
-  ProcessingInputV4,
-  ProcessingInputV5,
-])
-
-export const ProcessingCommandV1 = object({
-  schema_version: Type.Literal('bench-intake-processing-command/1'),
+export const ProcessingCommandV5 = object({
+  schema_version: Type.Literal('bench-intake-processing-command/5'),
   job_id: Id,
   attempt_id: Id,
   input_id: Id,
   input_sha256: Digest,
-  profile_id: Type.Literal('synthetic-research/1'),
-  handler_version: Type.Literal('processing/1'),
-  command_id: Id,
-})
-export const ProcessingCommandV2 = object({
-  ...ProcessingCommandV1.properties,
-  schema_version: Type.Literal('bench-intake-processing-command/2'),
-  profile_id: Type.Literal('synthetic-research/2'),
-  handler_version: Type.Literal('processing/2'),
-})
-export const ProcessingCommandV3 = object({
-  ...ProcessingCommandV2.properties,
-  schema_version: Type.Literal('bench-intake-processing-command/3'),
-  profile_id: Type.Literal('restricted-research-stub/1'),
-  handler_version: Type.Literal('processing/3'),
-})
-export const ProcessingCommandV4 = object({
-  ...ProcessingCommandV2.properties,
-  schema_version: Type.Literal('bench-intake-processing-command/4'),
-  profile_id: Type.Literal('native-agent/1'),
-  handler_version: Type.Literal('processing/4'),
-})
-export const ProcessingCommandV5 = object({
-  ...ProcessingCommandV2.properties,
-  schema_version: Type.Literal('bench-intake-processing-command/5'),
   profile_id: Type.Union([
     Type.Literal('native-agent/2'),
     Type.Literal('shared-vm-agent/1'),
@@ -263,15 +172,8 @@ export const ProcessingCommandV5 = object({
     Type.Literal('synthetic-session/1'),
   ]),
   handler_version: Type.Literal('processing/5'),
+  command_id: Id,
 })
-export const ProcessingCommand = Type.Union([
-  ProcessingCommandV5,
-  ProcessingCommandV4,
-  ProcessingCommandV1,
-  ProcessingCommandV2,
-  ProcessingCommandV3,
-])
-
 export const ProcessingCancellation = object({
   expected_revision: Revision,
   /** Absent only for an unclaimed lot job, which has no attempt yet. */
@@ -300,11 +202,6 @@ export const ProcessingQuestionSpec = object({
   prompt: text,
   reason: text,
 })
-export const ProcessingProposalV1 = object({
-  subject_id: Id,
-  summary: text,
-  source_note_ids: Type.Array(Id, { minItems: 1, maxItems: 100, uniqueItems: true }),
-})
 export const ProcessingMediaSource = object({
   kind: Type.Literal('media_version'),
   evidence_id: Id,
@@ -317,28 +214,6 @@ export const ProcessingSource = Type.Union([
   object({ kind: Type.Literal('note'), note_id: Id, text_sha256: Digest }),
   ProcessingMediaSource,
 ])
-export const ProcessingProposalV2 = object({
-  schema_version: Type.Literal('bench-intake-proposal/2'),
-  subject_id: Id,
-  summary: text,
-  sources: Type.Array(ProcessingSource, { minItems: 1, maxItems: 100, uniqueItems: true }),
-})
-export const ProcessingSourceV3 = Type.Union([ProcessingSource, ResearchReceiptSource])
-export const ProcessingProposalV3 = object({
-  ...ProcessingProposalV2.properties,
-  schema_version: Type.Literal('bench-intake-proposal/3'),
-  sources: Type.Array(ProcessingSourceV3, { minItems: 1, maxItems: 100, uniqueItems: true }),
-})
-/**
- * Reviewable suggestions bound to the same evidence as `/2`. A quantity is only ever an
- * estimate for a human to accept or correct; tags apply only when Auto tags were requested.
- */
-export const ProcessingProposalV4 = object({
-  ...ProcessingProposalV2.properties,
-  schema_version: Type.Literal('bench-intake-proposal/4'),
-  quantity: Type.Optional(object({ value: Quantity, status: Type.Literal('estimated') })),
-  tags: Type.Optional(captureTags),
-})
 export const ProcessingField = Type.Union(
   (['markings', 'identity', 'quantity', 'research', 'images'] as const).map((field) =>
     Type.Literal(field),
@@ -567,10 +442,17 @@ export const CatalogueProposal = object({
     Type.Null(),
   ]),
 })
-/** A session proposal: `/4` plus what it relies on and a structured catalogue block. */
+/**
+ * A session proposal: a summary bound to its evidence, what it relies on and a structured
+ * catalogue block. A quantity is only ever an estimate for a human to accept or correct.
+ */
 export const ProcessingProposalV5 = object({
-  ...ProcessingProposalV4.properties,
   schema_version: Type.Literal('bench-intake-proposal/5'),
+  subject_id: Id,
+  summary: text,
+  sources: Type.Array(ProcessingSource, { minItems: 1, maxItems: 100, uniqueItems: true }),
+  quantity: Type.Optional(object({ value: Quantity, status: Type.Literal('estimated') })),
+  tags: Type.Optional(captureTags),
   relies_on: ProcessingReliance,
   catalogue: Type.Optional(CatalogueProposal),
 })
@@ -886,94 +768,11 @@ export const RetainedSessionProposal = Type.Union([
 ])
 /** Every retained proposal version, as Processing shows it; each producer's envelope narrows it. */
 export const ProcessingProposal = Type.Union([
-  ProcessingProposalV1,
-  ProcessingProposalV2,
-  ProcessingProposalV3,
-  ProcessingProposalV4,
   ProcessingProposalV5,
   ProcessingProposalV6,
   ...StageProposal.anyOf,
 ])
 
-const runnerBinding = {
-  schema_version: Type.Literal('bench-intake-runner/1'),
-  job_id: Id,
-  attempt_id: Id,
-  command_id: Id,
-  input_sha256: Digest,
-  profile_id: Type.Literal('synthetic-research/1'),
-  handler_version: Type.Literal('processing/1'),
-  sequence: Revision,
-}
-const terminalPayload = object({
-  state: Type.Union([
-    Type.Literal('ready'),
-    Type.Literal('failed'),
-    Type.Literal('waiting_for_login'),
-    Type.Literal('waiting_for_capacity'),
-    Type.Literal('interrupted'),
-  ]),
-})
-
-export const ProcessingEnvelopeV1 = Type.Union(
-  [
-    object({ ...runnerBinding, kind: Type.Literal('proposal'), payload: ProcessingProposalV1 }),
-    object({ ...runnerBinding, kind: Type.Literal('question'), payload: ProcessingQuestionSpec }),
-    object({
-      ...runnerBinding,
-      kind: Type.Literal('terminal'),
-      payload: terminalPayload,
-    }),
-  ],
-  { $schema: 'https://json-schema.org/draft/2020-12/schema' },
-)
-const runnerBindingV2 = {
-  ...runnerBinding,
-  schema_version: Type.Literal('bench-intake-runner/2'),
-  profile_id: Type.Literal('synthetic-research/2'),
-  handler_version: Type.Literal('processing/2'),
-}
-export const ProcessingEnvelopeV2 = Type.Union([
-  object({
-    ...runnerBindingV2,
-    kind: Type.Literal('proposal'),
-    payload: Type.Union([ProcessingProposalV2, ProcessingProposalV4]),
-  }),
-  object({ ...runnerBindingV2, kind: Type.Literal('question'), payload: ProcessingQuestionSpec }),
-  object({
-    ...runnerBindingV2,
-    kind: Type.Literal('terminal'),
-    payload: terminalPayload,
-  }),
-])
-const runnerBindingV3 = {
-  ...runnerBindingV2,
-  schema_version: Type.Literal('bench-intake-runner/3'),
-  profile_id: Type.Literal('restricted-research-stub/1'),
-  handler_version: Type.Literal('processing/3'),
-}
-export const ProcessingEnvelopeV3 = Type.Union([
-  object({ ...runnerBindingV3, kind: Type.Literal('proposal'), payload: ProcessingProposalV3 }),
-  object({ ...runnerBindingV3, kind: Type.Literal('question'), payload: ProcessingQuestionSpec }),
-  object({ ...runnerBindingV3, kind: Type.Literal('terminal'), payload: terminalPayload }),
-])
-const runnerBindingV4 = {
-  ...runnerBindingV2,
-  schema_version: Type.Literal('bench-intake-runner/4'),
-  profile_id: Type.Literal('native-agent/1'),
-  handler_version: Type.Literal('processing/4'),
-}
-export const ProcessingEnvelopeV4 = Type.Union([
-  object({ ...runnerBindingV4, kind: Type.Literal('proposal'), payload: ProcessingProposalV2 }),
-  object({ ...runnerBindingV4, kind: Type.Literal('question'), payload: ProcessingQuestionSpec }),
-  object({ ...runnerBindingV4, kind: Type.Literal('terminal'), payload: terminalPayload }),
-])
-export const ProcessingEnvelope = Type.Union([
-  ProcessingEnvelopeV4,
-  ProcessingEnvelopeV1,
-  ProcessingEnvelopeV2,
-  ProcessingEnvelopeV3,
-])
 export const ProcessingBlocker = Type.Union([
   Type.Literal('media_not_ready'),
   Type.Literal('media_input_capacity'),
@@ -1297,26 +1096,8 @@ export const processingSchemas = {
   RetainedSessionProposal,
   MatchNote,
   WebPageSource,
-  ProcessingInputV4,
-  ProcessingCommandV4,
-  ProcessingEnvelopeV4,
-  ProcessingInputV1,
-  ProcessingInputV2,
-  ProcessingInputV3,
-  ProcessingCommandV1,
-  ProcessingCommandV2,
-  ProcessingCommandV3,
-  ProcessingProposalV1,
-  ProcessingProposalV2,
-  ProcessingProposalV3,
   ProcessingSource,
-  ProcessingSourceV3,
-  ProcessingEnvelopeV1,
-  ProcessingEnvelopeV2,
-  ProcessingEnvelopeV3,
   ProcessingBlocker,
-  ProcessingInput,
-  ProcessingCommand,
   ProcessingActivity,
   ProcessingStage,
   ProcessingState,
@@ -1330,8 +1111,6 @@ export const processingSchemas = {
   QuestionStep,
   ProcessingQuestionSpec,
   ProcessingProposal,
-  ProcessingProposalV4,
-  ProcessingEnvelope,
   ProcessingQuestion,
   ProcessingQuestionV1,
   ProcessingQuestionV2,
@@ -1355,7 +1134,6 @@ export type QuestionStepAnswerDto = Static<typeof QuestionStepAnswer>
 export type QuestionStepValueDto = Static<typeof QuestionStepValue>
 export type QuestionOptionDto = Static<typeof QuestionOption>
 export type ProcessingQuestionSpecDto = Static<typeof ProcessingQuestionSpec>
-export type ProcessingEnvelopeDto = Static<typeof ProcessingEnvelope>
 export type ProcessingSnapshotDto = Static<typeof ProcessingSnapshot>
 export type ProcessingReceiptDto = Static<typeof ProcessingReceipt>
 export type ProcessingReceiptV2Dto = Static<typeof ProcessingReceiptV2>
@@ -1364,8 +1142,6 @@ export type ProcessingAnswerReceiptDto = Static<typeof ProcessingAnswerReceipt>
 
 export type ProcessingActivityDto = Static<typeof ProcessingActivity>
 
-export type ProcessingInputDto = Static<typeof ProcessingInput>
-export type ProcessingCommandDto = Static<typeof ProcessingCommand>
 export type ProcessingProposalDto = Static<typeof ProcessingProposal>
 
 export type ProcessingStateDto = Static<typeof ProcessingState>
@@ -1379,31 +1155,8 @@ export type ProcessingAnswerSummaryDto = Static<typeof ProcessingAnswerSummary>
 export type AnswerDeliveryDto = Static<typeof AnswerDelivery>
 export type AnswerEffectDto = Static<typeof AnswerEffect>
 
-export type ProcessingInputV1Dto = Static<typeof ProcessingInputV1>
-export type ProcessingInputV2Dto = Static<typeof ProcessingInputV2>
-export type ProcessingInputV5Dto = Static<typeof ProcessingInputV5>
-export type ProcessingCommandV1Dto = Static<typeof ProcessingCommandV1>
-export type ProcessingCommandV2Dto = Static<typeof ProcessingCommandV2>
-export type ProcessingProposalV1Dto = Static<typeof ProcessingProposalV1>
-export type ProcessingProposalV2Dto = Static<typeof ProcessingProposalV2>
 export type ProcessingSourceDto = Static<typeof ProcessingSource>
-export type ProcessingEnvelopeV1Dto = Static<typeof ProcessingEnvelopeV1>
-export type ProcessingEnvelopeV2Dto = Static<typeof ProcessingEnvelopeV2>
 export type ProcessingBlockerDto = Static<typeof ProcessingBlocker>
-
-export type ProcessingInputV3Dto = Static<typeof ProcessingInputV3>
-
-export type ProcessingCommandV3Dto = Static<typeof ProcessingCommandV3>
-
-export type ProcessingProposalV3Dto = Static<typeof ProcessingProposalV3>
-
-export type ProcessingSourceV3Dto = Static<typeof ProcessingSourceV3>
-
-export type ProcessingEnvelopeV3Dto = Static<typeof ProcessingEnvelopeV3>
-
-export type ProcessingInputV4Dto = Static<typeof ProcessingInputV4>
-export type ProcessingCommandV4Dto = Static<typeof ProcessingCommandV4>
-export type ProcessingEnvelopeV4Dto = Static<typeof ProcessingEnvelopeV4>
 
 export type ProcessingStageV2Dto = Static<typeof ProcessingStageV2>
 export type ProcessingInputV6Dto = Static<typeof ProcessingInputV6>

@@ -34,9 +34,6 @@ const PROCESSING_STEPS: readonly ProcessingStep[] = [
   'match',
 ]
 
-/** Reading and Identifying became the Examine step. */
-const LEGACY_EXAMINE_STEPS = new Set(['reading', 'identifying'])
-
 const REVIEW_VIEWS = new Set(['lots', 'map', 'records'])
 
 function split(hash: string) {
@@ -72,9 +69,6 @@ function legacyRedirect(segments: string[], query: string): string | null {
   }
   if (tab === 'processing' && !first) {
     return join([batchId, 'processing', 'overview'], query)
-  }
-  if (tab === 'processing' && LEGACY_EXAMINE_STEPS.has(first)) {
-    return join([batchId, 'processing', 'examine', ...rest], query)
   }
 
   return null
@@ -262,10 +256,6 @@ const JOB_STEPS: readonly JobStep[] = ['overview', 'examine', 'research', 'image
 
 /** The Processing step that shows a job of the given stage. */
 export function processingStepFor(stage: string): JobStep {
-  if (LEGACY_EXAMINE_STEPS.has(stage)) {
-    return 'examine'
-  }
-
   return JOB_STEPS.includes(stage as JobStep) ? (stage as JobStep) : 'overview'
 }
 

@@ -132,7 +132,7 @@ describe('processingSegments', () => {
 
   it('fills nothing without counts, and reads uncounted stages from their retained jobs', () => {
     const steps = processingSegments(
-      [job('reading', 'running', 1), job('research', 'waiting_for_user', 2)],
+      [job('examine', 'running', 1), job('research', 'waiting_for_user', 2)],
       undefined,
       false,
     )

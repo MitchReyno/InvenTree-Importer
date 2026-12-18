@@ -98,7 +98,7 @@ export interface ProcessingClient {
   checkMatches?(batchId: string, input: MatchCheckDto, key: string): Promise<MatchCheckReceiptDto>
   reopenMatch?(batchId: string, lotId: string, key: string): Promise<MatchCheckReceiptDto>
 }
-/** The Processing steps; Examine shows the Reading and Identifying stages. */
+/** The Processing steps, with the overview and the app's Match step. */
 export type ProcessingView = 'overview' | 'examine' | 'research' | 'images' | 'inventory' | 'match'
 
 /** The agent-session read Processing shares with the Agents page, for start times and the slot limit. */

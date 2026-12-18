@@ -1,6 +1,6 @@
 import { effectiveSettingsIntent, type CaptureSnapshotDto } from '@invimport/contracts'
 import { Small, Button } from '#/components/ui'
-import { mergeTags } from './ProcessingSuggestions'
+import { mergeTags } from './merge-tags'
 import type { CaptureEdit } from '#/capture/types'
 
 type Part = CaptureSnapshotDto['parts'][number]

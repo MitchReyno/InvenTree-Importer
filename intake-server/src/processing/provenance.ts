@@ -1,5 +1,5 @@
 import type {
-  ProcessingInputDto,
+  ProcessingInputV6Dto,
   RetainedSessionProposalDto,
   ResearchV1Dto,
   SessionProposalDto,
@@ -12,7 +12,7 @@ import { evidenceNotes } from '#/capture/context-input.ts'
 import { decodeMediaInputs, type MediaInputVersion } from '#/media/inputs.service.ts'
 interface DeliveredEvidence {
   batchId: string
-  notes: ProcessingInputDto['notes']
+  notes: ProcessingInputV6Dto['notes']
   media: { manifest: string; sha256: string }
 }
 

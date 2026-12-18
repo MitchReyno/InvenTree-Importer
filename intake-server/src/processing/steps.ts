@@ -3,10 +3,8 @@ export const STEPS = ['examine', 'research', 'images', 'inventory'] as const
 
 export type Step = (typeof STEPS)[number]
 
-/** Reading and Identifying are the Examine step on the redesigned Processing tab. */
+/** The Processing step each job stage counts under. */
 export const STEP_BY_STAGE: Record<string, Step> = {
-  reading: 'examine',
-  identifying: 'examine',
   examine: 'examine',
   research: 'research',
   images: 'images',

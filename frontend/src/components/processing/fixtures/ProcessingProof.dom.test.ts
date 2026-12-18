@@ -20,9 +20,9 @@ afterEach(() => window.history.replaceState(null, '', '/'))
 describe.each(VARIANTS)('the proof fixture%s', (search) => {
   it('serves only reads the contracts accept, agreeing on host and continuation', async () => {
     const proof = await proofUnder(search)
-    const snapshot = proof.proofSnapshot(true)
+    const snapshot = proof.proofSnapshot()
     validate('ProcessingSnapshot', snapshot)
-    const list = proof.proofSessions(true)
+    const list = proof.proofSessions()
     validate('AgentSessionList', list)
     const history = proof.proofHistory()
     const compared: string[] = []
@@ -50,16 +50,16 @@ describe.each(VARIANTS)('the proof fixture%s', (search) => {
       compared.push(job.stage)
     }
     // The Images session (the crash variants' host attempt) and the Examine one are compared.
-    expect(compared).toEqual(expect.arrayContaining(['identifying', 'images']))
+    expect(compared).toEqual(expect.arrayContaining(['examine', 'images']))
   })
 
   it('serves every read while paused, then resumed, as Pause and Resume leave it', async () => {
     const proof = await proofUnder(search)
     for (const pause of [true, false]) {
       await proof.proofPause.pauseAll(pause)
-      const snapshot = proof.proofSnapshot(true)
+      const snapshot = proof.proofSnapshot()
       validate('ProcessingSnapshot', snapshot)
-      validate('AgentSessionList', proof.proofSessions(true))
+      validate('AgentSessionList', proof.proofSessions())
       const history = proof.proofHistory()
       for (const job of snapshot.jobs.filter((job) => job.session_state)) {
         validate('SessionHistory', await history(snapshot.batch_id, job.id))
@@ -81,10 +81,10 @@ const CRASH_RECOVERY = {
 describe.each(Object.entries(CRASH_RECOVERY))('the proof fixture%s', (search, recovery) => {
   it('gives the projected recovery on the summary reads and the details read', async () => {
     const proof = await proofUnder(search)
-    const list = proof.proofSessions(true)
+    const list = proof.proofSessions()
     const row = list.sessions.find((item) => item.stage === 'images' && item.failure)
     expect(row?.failure?.recovery).toBe(recovery)
-    const snapshot = proof.proofSnapshot(true)
+    const snapshot = proof.proofSnapshot()
     const images = snapshot.jobs.find((job) => job.id === row!.job_id)!
     const page = await proof.proofHistory()(snapshot.batch_id, images.id)
     const current = page.session.attempts.find(

@@ -27,7 +27,6 @@ export * from './preparation-tree.ts'
 import { mediaSchemas } from './media.ts'
 import { processingSchemas, QuestionStepId } from './processing.ts'
 import { operatorReviewSchemas } from './operator-review.ts'
-import { researchSchemas } from './research.ts'
 import { PAGE_PROBLEM_CODES } from './agent-settings-page.ts'
 export * from './agent-settings-page.ts'
 import { agentSchemas } from './agents.ts'
@@ -73,7 +72,6 @@ export * from './manual.ts'
 export * from './processing.ts'
 export * from './questions.ts'
 export * from './value-evidence.ts'
-export * from './research.ts'
 export * from './media.ts'
 export * from './operator-review.ts'
 
@@ -229,7 +227,6 @@ export const schemas = {
   ...preparationTreeSchemas,
   ...processingSchemas,
   ...operatorReviewSchemas,
-  ...researchSchemas,
   ...mediaSchemas,
   ...liveSchemas,
   ...agentSchemas,

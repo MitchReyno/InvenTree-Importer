@@ -15,7 +15,7 @@ export function SlotMeter({ list, failed, limit }: SlotMeterProps) {
   if (failed) {
     return <Small>Slot use unavailable.</Small>
   }
-  if (!list || list.sessions_supported === false) {
+  if (!list) {
     return null
   }
   // Counted by the server across every session, whatever page or filter a list shows.

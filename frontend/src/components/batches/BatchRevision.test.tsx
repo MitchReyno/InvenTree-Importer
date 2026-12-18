@@ -9,14 +9,14 @@ import {
   validate,
   type BatchAttentionDto,
   type CaptureSnapshotDto,
-  type ManualWorkspaceDto,
+  type ProcessingQuestionV2Dto,
   type ProcessingSnapshotDto,
 } from '@invimport/contracts'
+import { continuationFor, processingProblem } from '@invimport/contracts/testing'
 import type { Client } from '#/capture/client'
 import type { ManualClient } from '#/manual/types'
 import type { ProcessingClient } from '#/processing/types'
 import { createServerQueryClient } from '#/queries/client'
-import { serverQueryKey } from '#/queries/scope'
 import { snapshots } from '#/queries/snapshots'
 import {
   ApiClientsProvider,
@@ -45,11 +45,7 @@ const partId = '22000000-0000-4000-8000-000000000002'
 const observationId = '23000000-0000-4000-8000-000000000002'
 const jobId = '30000000-0000-4000-8000-000000000003'
 const attemptId = '40000000-0000-4000-8000-000000000004'
-const continuationAttemptId = '41000000-0000-4000-8000-000000000004'
 const questionId = '50000000-0000-4000-8000-000000000005'
-const noteText = 'Reel label says 40 pcs.'
-/** SHA-256 of the note's UTF-8 text, as the server checks it (`processing/provenance.ts:45`). */
-const noteDigest = 'c552c7b1a3a5f03a6694b43da4bec51b42adfdf12e74d374086024d12f0c675c'
 const streamId = 'b0000000-0000-4000-8000-000000000002'
 
 /** Every batch here, and when its history starts. */
@@ -63,10 +59,12 @@ const origin: CaptureOrigin = {
 }
 
 /**
- * Every batch here: created with its note, then the defaults set. The server runs with a
- * qualified owned-fake deployment: without its binding, review is refused
- * (`review/selection.service.ts:58-67`) and the workspace reports `unsupported_capability` with
- * `supported: false` (`review/manual.service.ts:206-214,284-285`).
+ * Every batch here: created with its note, then the defaults set. The server's stock target is an
+ * owned fake: without its binding, marking a lot reviewed is refused (`checkedSelection` in
+ * `review/selection.service.ts`). Its agent profile seals `/6` session inputs
+ * (`configuredInputVersion` in `processing/stage-policy.service.ts`), so no batch has a Match step,
+ * and no batch has a photo, so none gets an Examine lead (`selectExamineCandidates` in
+ * `processing/attempts/attempt-state.repository.ts`).
  */
 const created: CaptureStep[] = [
   { kind: 'create', title: 'Counted reels', note: 'Resistor reels from the bench drawer.' },
@@ -74,119 +72,50 @@ const created: CaptureStep[] = [
 ]
 
 /**
- * Each attempt's sealed input digest. The manifest seals the subject and its facts
- * (`processing/model.ts:181-193`, `createAttempt` in `processing/attempts/attempts.service.ts`), so every distinct input has its own.
+ * Each attempt's sealed input digest. A lot's session input seals the lot and its facts
+ * (`sessionLotInputManifest` in `processing/session-input.ts`, sealed by `prepareSessionAttempt` in
+ * `processing/sessions/session-attempts.service.ts`), so each lot's attempt has its own.
  */
 const INPUT = {
-  estimated: 'a'.repeat(64),
   asking: 'b'.repeat(64),
-  continuing: 'c'.repeat(64),
   researchedA: 'd'.repeat(64),
   researchedB: 'e'.repeat(64),
 }
 
-/** A job the deterministic runner holds: `fixture_only` (`jobManifestQualification` in `processing/read.service.ts`). */
+type Job = ProcessingSnapshotDto['jobs'][number]
+
+/**
+ * What the batch's read gives every job of a first Research session (`processingSnapshot` in
+ * `processing/read.service.ts`): a native agent's profile reads `native_unverified`
+ * (`jobManifestQualification`), no earlier session took the job (`earlierSessions`), and only a
+ * stopped session can start fresh (`startFreshEligibility` in
+ * `processing/start-fresh-eligibility.service.ts`).
+ */
 const jobBase = {
   id: jobId,
   subject_id: lotId,
+  stage: 'research',
   attempt_id: attemptId,
   attempt_number: '1',
-  qualification: 'fixture_only',
+  qualification: 'native_unverified',
+  earlier_sessions: 0,
+  start_fresh: { allowed: false, reason: 'session_not_replaceable' },
   proposals: [],
   questions: [],
-} satisfies Partial<ProcessingSnapshotDto['jobs'][number]>
+} satisfies Partial<Job>
 
-// Review acceptance: a Research job queued, run and finished with a candidate for Reel A.
-
-// Queue (`startProcessing` in `processing/jobs/jobs.service.ts`), claim (`claimProcessingCommand` in
-// `runner.service.ts`) and each runner message (`acceptEnvelope` in `messages.service.ts`) commit
-// one event each.
-const estimatedBatch = captureFrom(origin, [
-  ...created,
-  { kind: 'add_lot', id: lotId, label: 'Reel A', partId: null, note: noteText },
-  ...events('queue', 'claim', 'proposal', 'finish'),
-])
-/** The note the candidate cites: the one Reel A was added with. */
-const noteId = estimatedBatch.notes.find((note) => note.subject_id === lotId)!.id
-
-const estimated: ProcessingSnapshotDto = {
-  batch_id: batchId,
-  capture_revision: estimatedBatch.revision,
-  runner_status: 'fixture_only',
-  cursor: estimatedBatch.cursor,
-  jobs: [
-    {
-      ...jobBase,
-      stage: 'research',
-      input_sha256: INPUT.estimated,
-      // Inserted at 1 (0006:28), then +1 to running and +1 to ready (`transitionAttempt` in `processing/state.service.ts`).
-      revision: '3',
-      state: 'ready',
-      // Only a queued, running, waiting or interrupted job can be cancelled (`canCancelProcessingAttempt` in `processing/state.service.ts`).
-      can_cancel: false,
-      proposals: [
-        {
-          id: '60000000-0000-4000-8000-000000000006',
-          message_id: '70000000-0000-4000-8000-000000000007',
-          // A scripted `/4` proposal in the `bench-intake-runner/2` envelope
-          // (`contracts/src/processing.ts:930-945`); the server checks its sources and estimate
-          // against the sealed input (`validatePayloadReferences` and `validateSuggestions` in `processing/messages.service.ts`).
-          value: {
-            schema_version: 'bench-intake-proposal/4',
-            subject_id: lotId,
-            summary: 'Reel label reads 40 pieces',
-            sources: [{ kind: 'note', note_id: noteId, text_sha256: noteDigest }],
-            quantity: { value: '40', status: 'estimated' },
-          },
-        },
-      ],
-    },
-  ],
-}
-
-/**
- * No Part chosen and an unknown quantity, so the lot can't be reviewed yet (`review/model.ts:394-406`);
- * its note is evidence, so no warning (`review/model.ts:167-186`, `review/selection.service.ts:35-40`).
- */
-const workspace: ManualWorkspaceDto = {
-  batch_id: batchId,
-  revision: estimatedBatch.revision,
-  supported: true,
-  // The one qualified executor (`execution/plan.ts:6`).
-  capability: 'owned-fake-stock/1',
-  lots: [
-    {
-      lot_id: lotId,
-      reviewed: false,
-      issues: [
-        {
-          code: 'part_choice_required',
-          message: 'Explicitly choose a new Part or an observed existing Part for this lot.',
-          lot_id: lotId,
-          run_id: null,
-        },
-        {
-          code: 'quantity_required',
-          message: 'Choose an exact positive quantity for this lot.',
-          lot_id: lotId,
-          run_id: null,
-        },
-      ],
-    },
-  ],
-  runs: [],
-  preparations: [],
-  preparations_truncated: false,
-  cursor: estimatedBatch.cursor,
-}
-
-// The Overview: a reviewed lot with an existing Part and 40 pieces, then a Reading question
-// answered 37.
+// The Overview: a reviewed lot with an existing Part and 40 pieces, then a Research session's
+// question answered 37.
 
 /**
  * Reel A's note is the evidence review needs, or an unresolved warning would block marking it
- * reviewed (`review/model.ts:167-186,494-497`, `review/selection.service.ts:35-40,58-59`). Review commits one
- * event (`review/mark-reviewed.service.ts:31`).
+ * reviewed (`hasSupportingEvidence` in `review/model.ts`, `warningIssues` and `checkedSelection` in
+ * `review/selection.service.ts`). Review commits one event (`markReviewed` in
+ * `review/mark-reviewed.service.ts`). Then Research is queued (`startProcessing` in
+ * `processing/jobs/jobs.service.ts`) and its session's first turn runs: the claim, the provider
+ * starting (`runSessionTurn` in `agents/session/session-runner.service.ts`, `recordSessionProgress`
+ * in `agents/session/sessions.service.ts`), the question (the `ask` tool in `sessionTools`,
+ * `agents/tools/handlers.service.ts`) and the turn's settlement, one event each.
  */
 const reviewedHistory: CaptureStep[] = [
   ...created,
@@ -216,54 +145,83 @@ const reviewedHistory: CaptureStep[] = [
     },
   },
   { kind: 'lot', id: lotId, quantity: { mode: 'set', value: '40' } },
-  ...events('review', 'queue', 'claim', 'question'),
+  ...events('review', 'queue', 'claim', 'started', 'question', 'settle'),
 ]
 const reviewedBatch = captureFrom(origin, reviewedHistory)
 
 const PROMPT = 'How many are on Reel A?'
+const ASSUMPTION = '40, as its label says'
+const STEP = 'count'
 
-/** A runner question on a lot's Reading job; only the batch's Examine lead has no subject (0018:24). */
-const question: ProcessingSnapshotDto['jobs'][number]['questions'][number] = {
+/**
+ * The session's question about its own lot, in one number step (`askOf` in
+ * `agents/tools/handlers.service.ts`, `questionContent` in `processing/read.service.ts`). It is
+ * inserted open at revision 1, asked now (`processingQuestions` in `processing/schema.ts`), on the
+ * attempt's sealed input, and its job has a session history (`answeredQuestionFacts` in
+ * `processing/questions/answered-questions.service.ts`).
+ */
+const question: ProcessingQuestionV2Dto = {
   id: questionId,
   job_id: jobId,
   attempt_id: attemptId,
   input_sha256: INPUT.asking,
-  // Inserted at 1 (0006:88); `asked_at` defaults to now (`processing/schema.ts:148`).
   revision: '1',
   state: 'open',
   subject_id: lotId,
-  spec: { kind: 'quantity', prompt: PROMPT, reason: 'Label is torn.' },
+  schema_version: 'bench-intake-question/2',
+  fields: ['quantity'],
+  reason: 'Label is torn.',
+  steps: [{ id: STEP, prompt: PROMPT, assumption: ASSUMPTION, answer: { kind: 'number' } }],
   asked_at: timeOf(origin, reviewedHistory, 'question'),
-  // A runner job has no session history (`answeredQuestionFacts` in `processing/questions/answered-questions.service.ts`).
-  session_history: false,
+  session_history: true,
 }
 
 const asking: ProcessingSnapshotDto = {
   batch_id: batchId,
   capture_revision: reviewedBatch.revision,
-  runner_status: 'fixture_only',
+  // A native agent profile with its channel secret set (`configuredRunnerStatus` in
+  // `processing/read.service.ts`).
+  runner_status: 'native_unverified',
   cursor: reviewedBatch.cursor,
   jobs: [
     {
       ...jobBase,
-      stage: 'reading',
       input_sha256: INPUT.asking,
-      // 1 queued, 2 running, 3 waiting on the question (`acceptEnvelope` in `processing/messages.service.ts`).
+      // Inserted at 1 (`processingJobs` in `processing/schema.ts`), +1 running at the claim, +1 when the
+      // turn settled (`transitionAttempt` in `processing/state.service.ts`).
       revision: '3',
+      // A turn that ends with its question open leaves the session waiting for input
+      // (`runSessionTurn`, `attemptStateFor` in `agents/session/session-runner.service.ts`).
       state: 'waiting_for_user',
+      session_state: 'waiting_input',
+      // A waiting current attempt can be cancelled (`canCancelProcessingAttempt` in
+      // `processing/state.service.ts`).
       can_cancel: true,
+      continuation: continuationFor({
+        session_state: 'waiting_input',
+        attempt_state: 'waiting_for_user',
+        current: true,
+      }),
       questions: [question],
     },
   ],
 }
 
+/** The command that queued the asking attempt, which an answer's receipt names. */
+const commandId = 'd0000000-0000-4000-8000-000000000004'
+
 /**
- * The server after an answer, from what was sent: the answer edits the lot's quantity through
- * Capture (`answerEdit` in `processing/questions/answers.service.ts`), then publishes `processing_changed`
- * (`answerQuestion`); the question is answered at revision 2 and the job queued on a numbered-on
- * attempt at revision 4 (`answerQuestion`); the summary reads "value · basis"
- * (`answer-summary.ts:76-79,111-127`, `answeredQuestionFacts` in `answered-questions.service.ts`);
- * the receipt names the continuation (`answerQuestion`).
+ * The server after an answer, from what was sent (`answerSessionQuestion` in
+ * `processing/sessions/session-answers.service.ts`): a number sets the lot's quantity through
+ * Capture, which publishes once (`lockCaptureForEdit` in `capture/capture.service.ts`), then
+ * `processing_changed` is published. The question is answered at revision 2 (`updateQuestionState`
+ * in `processing/questions/questions.repository.ts`). The same session gets the answer as an inbox
+ * item it hasn't read (`answerDeliveries` in
+ * `processing/questions/answered-questions.service.ts`), so its job stays as it was until the wake
+ * sweep queues it (`resumeOwed` in `agents/session/lot-delivery.service.ts`, `decideContinuation`
+ * in `agents/session/continuation.service.ts`). The summary reads "value · basis" under the
+ * step's prompt (`answeredValues`, `answerValueText` and `answerEffects` in
+ * `processing/questions/answer-summary.ts`), and the receipt names the same attempt.
  */
 function answeredWith(value: string, basis: 'counted' | 'estimated') {
   const capture = captureFrom(origin, [
@@ -279,12 +237,7 @@ function answeredWith(value: string, basis: 'counted' | 'estimated') {
     jobs: [
       {
         ...asking.jobs[0],
-        revision: '4',
-        state: 'queued',
-        attempt_id: continuationAttemptId,
-        attempt_number: '2',
-        input_sha256: INPUT.continuing,
-        can_cancel: true,
+        continuation: { action: 'queued', needs: [] },
         questions: [
           {
             ...question,
@@ -295,13 +248,14 @@ function answeredWith(value: string, basis: 'counted' | 'estimated') {
               answered_at: capture.updated_at,
               values: [
                 {
-                  step_id: null,
+                  step_id: STEP,
                   prompt: PROMPT,
                   text: `${value} · ${basis}`,
                   truncated: false,
                 },
               ],
               effects: [{ kind: 'quantity', lot_id: lotId, value, basis }],
+              delivery: { state: 'waiting', read_at: null },
             },
           },
         ],
@@ -311,9 +265,9 @@ function answeredWith(value: string, basis: 'counted' | 'estimated') {
   const receipt = {
     answer_id: answerId,
     question_id: questionId,
-    attempt_id: continuationAttemptId,
+    attempt_id: attemptId,
     capture_revision: capture.revision,
-    command_id: 'd0000000-0000-4000-8000-000000000004',
+    command_id: commandId,
   }
   return { capture, processing, receipt }
 }
@@ -322,7 +276,7 @@ function answeredWith(value: string, basis: 'counted' | 'estimated') {
 const ANSWER = { value: '37', basis: 'counted' } as const
 const {
   capture: answeredBatch,
-  processing: continuing,
+  processing: answeredProcessing,
   receipt,
 } = answeredWith(ANSWER.value, ANSWER.basis)
 
@@ -337,8 +291,9 @@ const idleStep = {
   ready_lots: 0,
 }
 
-// Counted as `attention/projection.ts:185-235` and `processing/steps.ts:39-121` count them: the
-// question item is titled with its prompt (:38-58), a changed lot's with its label (:102-113).
+// Counted as `projectAttention` in `attention/projection.ts` and `countStageWork` in
+// `processing/steps.ts` count them: the question item carries its prompt and first assumption
+// (`questionItems`), a changed lot's its label (`changedLotItems`).
 /** Before the answer: the open question, on a lot reviewed and ready to add. */
 const attentionBefore: BatchAttentionDto = {
   batch_id: batchId,
@@ -350,8 +305,8 @@ const attentionBefore: BatchAttentionDto = {
     lots: 1,
     paused: false,
     steps: {
-      examine: { ...idleStep, jobs: 1, waiting: 1, questions: 1 },
-      research: idleStep,
+      examine: idleStep,
+      research: { ...idleStep, jobs: 1, waiting: 1, questions: 1 },
       images: idleStep,
       inventory: idleStep,
     },
@@ -363,23 +318,26 @@ const attentionBefore: BatchAttentionDto = {
       key: `question:${questionId}`,
       group: 'question',
       tab: 'processing',
-      title: 'How many are on Reel A?',
-      detail: null,
-      question: { steps: [{ kind: 'number', assumption: null }] },
-      route: `${batchId}/processing/examine/${questionId}`,
+      title: PROMPT,
+      detail: ASSUMPTION,
+      question: { steps: [{ kind: 'number', assumption: ASSUMPTION }] },
+      route: `${batchId}/processing/research/${questionId}`,
     },
   ],
   items_truncated: false,
 }
 
-/** After it: the new quantity left the lot's review behind (`operator-review/review-state.service.ts:62-84`). */
+/**
+ * After it: the new quantity left the lot's review behind (`lotReviewState` in
+ * `operator-review/review-state.service.ts`), and the job still waits for its session to wake.
+ */
 const attentionAfter: BatchAttentionDto = {
   ...attentionBefore,
   revision: answeredBatch.revision,
   processing: {
     ...attentionBefore.processing,
     questions: 0,
-    steps: { ...attentionBefore.processing.steps, examine: { ...idleStep, jobs: 1, queued: 1 } },
+    steps: { ...attentionBefore.processing.steps, research: { ...idleStep, jobs: 1, waiting: 1 } },
   },
   review: { to_check: 1, changed_after_review: 1, needs_answer: 0, to_decide: 0, records: 2 },
   changes: { ready: 0, failed: 0, uncertain: 0, runs: 0 },
@@ -395,62 +353,91 @@ const attentionAfter: BatchAttentionDto = {
   ],
 }
 
-// The `?lot=` focus: two reels, each with a finished Research job.
+// The `?lot=` focus: two reels, each with a finished Research session.
 
-/** One queue command for both, then each claim and finish in the one lane (`claimProcessingCommand` in `processing/runner.service.ts`). */
+/**
+ * One start queues both lots (`startProcessing`), then each session's one turn: the claim, the
+ * provider starting and the settlement (`runSessionTurn`).
+ */
 const twoReelsHistory: CaptureStep[] = [
   ...created,
   { kind: 'add_lot', id: lotId, label: 'Reel A', partId: null, note: 'Reel A: 10 kΩ 0603.' },
-  { kind: 'add_lot', id: reelBId, label: 'Reel B', partId: null, note: '' },
-  ...events('queue', 'claim', 'finish', 'claim', 'finish'),
+  { kind: 'add_lot', id: reelBId, label: 'Reel B', partId: null, note: 'Reel B: 10 kΩ 0603.' },
+  ...events('queue', 'claim', 'started', 'settle', 'claim', 'started', 'settle'),
 ]
 const twoReels = captureFrom(origin, twoReelsHistory)
+
+/**
+ * A turn that ends with nothing open or pending leaves its session finished and its attempt ready
+ * (`runSessionTurn`, `attemptStateFor`), at revision 3 as above; a ready attempt can't be cancelled
+ * (`canCancelProcessingAttempt`).
+ */
+const finished = {
+  revision: '3',
+  state: 'ready',
+  session_state: 'finished',
+  can_cancel: false,
+  continuation: continuationFor({
+    session_state: 'finished',
+    attempt_state: 'ready',
+    current: true,
+  }),
+} satisfies Partial<Job>
 
 const researched: ProcessingSnapshotDto = {
   batch_id: batchId,
   capture_revision: twoReels.revision,
-  runner_status: 'fixture_only',
+  runner_status: 'native_unverified',
   cursor: twoReels.cursor,
   jobs: [
+    { ...jobBase, ...finished, input_sha256: INPUT.researchedA },
     {
       ...jobBase,
-      stage: 'research',
-      input_sha256: INPUT.researchedA,
-      revision: '3',
-      state: 'ready',
-      can_cancel: false,
-    },
-    {
-      ...jobBase,
+      ...finished,
       id: '31000000-0000-4000-8000-000000000003',
       subject_id: reelBId,
       attempt_id: '42000000-0000-4000-8000-000000000004',
       input_sha256: INPUT.researchedB,
-      stage: 'research',
-      revision: '3',
-      state: 'ready',
-      can_cancel: false,
     },
   ],
 }
 
-/** Then Reel B renamed, one lot edit later. */
-const renamedReels = captureFrom(origin, [
+/**
+ * Then Reel B renamed, a chat message sent to its session (`appendSessionInbox` in
+ * `agents/tools/inbox.service.ts`) and the session woken for it (`queueSessionResume` in
+ * `agents/session/session-runner.service.ts`): one event each.
+ */
+const wokenReels = captureFrom(origin, [
   ...twoReelsHistory,
   { kind: 'lot', id: reelBId, label: 'Reel B (cut tape)' },
+  ...events('chat', 'wake'),
 ])
 
 /**
- * Processing after the rename: Reel B's sealed input holds its old lot, so its job now reads as
- * superseded and can't be cancelled (`inputCurrency` in `processing/jobs/job-state.service.ts`,
- * `canCancelProcessingAttempt` in `processing/state.service.ts`); Reel A's input is unchanged
- * (`processingInputIsCurrent` in `processing/authority.service.ts`).
+ * Processing after them. A rename leaves a session's job as it was: its input stays current while
+ * the job keeps the attempt (`inputCurrency` in `processing/jobs/job-state.service.ts`). The wake
+ * queued Reel B's session again on the same attempt, which moved its job on by one revision
+ * (`queueSessionResume`, `transitionAttempt`); a queued attempt can be cancelled.
  */
-const researchedAfterRename: ProcessingSnapshotDto = {
+const researchedAfterWake: ProcessingSnapshotDto = {
   ...researched,
-  capture_revision: renamedReels.revision,
-  cursor: renamedReels.cursor,
-  jobs: [researched.jobs[0], { ...researched.jobs[1], state: 'superseded' }],
+  capture_revision: wokenReels.revision,
+  cursor: wokenReels.cursor,
+  jobs: [
+    researched.jobs[0],
+    {
+      ...researched.jobs[1],
+      revision: '4',
+      state: 'queued',
+      session_state: 'queued',
+      can_cancel: true,
+      continuation: continuationFor({
+        session_state: 'queued',
+        attempt_state: 'queued',
+        current: true,
+      }),
+    },
+  ],
 }
 
 /** The `Id` pattern every command's idempotency key must match. */
@@ -491,12 +478,6 @@ function processingClient(
   } satisfies ProcessingClient
 }
 
-function manualClient(): ManualClient {
-  return {
-    workspace: vi.fn(async () => workspace),
-  } as unknown as ManualClient
-}
-
 /** For pages that must not read Review: any call fails the test at its end. */
 function unusedManual() {
   const calls: string[] = []
@@ -522,31 +503,25 @@ function stubScroll() {
   return scroll
 }
 
-/** Whether the estimate can be taken now: offered, and not disabled in either form. */
-function acceptanceAvailable() {
-  const button = screen.queryByRole('button', { name: 'Use estimated quantity 40 for Reel A' })
-  return button !== null && !button.matches(':disabled, [aria-disabled="true"]')
-}
-
-beforeAll(async () => {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(noteText))
-  expect(
-    Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join(''),
-  ).toBe(noteDigest)
-  for (const capture of [estimatedBatch, reviewedBatch, answeredBatch, twoReels, renamedReels]) {
+beforeAll(() => {
+  // Each Processing read with the Capture read of the same server state.
+  for (const [capture, processing] of [
+    [reviewedBatch, asking],
+    [answeredBatch, answeredProcessing],
+    [twoReels, researched],
+    [wokenReels, researchedAfterWake],
+  ] as const) {
     validate('CaptureSnapshot', capture)
-  }
-  for (const processing of [estimated, asking, continuing, researched, researchedAfterRename]) {
     validate('ProcessingSnapshot', processing)
+    expect(processingProblem(processing, capture)).toBeUndefined()
   }
-  validate('ManualWorkspace', workspace)
   validate('ProcessingAnswerReceipt', receipt)
   validate('BatchAttention', attentionBefore)
   validate('BatchAttention', attentionAfter)
   // The records count and decisions come from the same projection the server's attention reads.
   for (const [capture, processing, attention] of [
     [reviewedBatch, asking, attentionBefore],
-    [answeredBatch, continuing, attentionAfter],
+    [answeredBatch, answeredProcessing, attentionAfter],
   ] as const) {
     const { records } = projectRecords({ capture, processing, lotGroups: null })
     expect(records).toHaveLength(Number(attention.review.records))
@@ -567,46 +542,6 @@ afterEach(() => {
   sessionStorage.clear()
 })
 
-test('Review’s candidate can’t be accepted while Processing is read again, and can once the read lands', async () => {
-  const refresh = deferred<ProcessingSnapshotDto>()
-  // Once the test starts the refresh, reads are held until it lets one land.
-  let hold = false
-  let refreshStarted = false
-  const processing = processingClient(() => {
-    if (!hold) {
-      return Promise.resolve(estimated)
-    }
-    refreshStarted = true
-    return refresh.promise
-  })
-  // No polling, so the only refresh is the one the test starts.
-  render(
-    <RetainedPollIntervalContext.Provider value={false}>
-      <Batch
-        id={batchId}
-        client={{ read: vi.fn(async () => estimatedBatch) } as unknown as Client}
-        manual={manualClient()}
-        route={`${batchId}/review/lots/${lotId}`}
-        onDirtyChange={vi.fn()}
-      />
-    </RetainedPollIntervalContext.Provider>,
-    { cache, clients: { processing } },
-  )
-  await waitFor(() => expect(acceptanceAvailable()).toBe(true))
-
-  hold = true
-  await act(async () => {
-    void cache.invalidateQueries({ queryKey: serverQueryKey(fixtureScope, 'processing', batchId) })
-  })
-  await waitFor(() => {
-    expect(refreshStarted).toBe(true)
-    expect(acceptanceAvailable()).toBe(false)
-  })
-
-  await act(async () => refresh.resolve(estimated))
-  await waitFor(() => expect(acceptanceAvailable()).toBe(true))
-})
-
 test('the Overview doesn’t list the previous revision’s attention items while the next revision’s read lands', async () => {
   const user = userEvent.setup()
   // The server moves on when the answer is saved, to the state that answer makes, and every read
@@ -619,34 +554,51 @@ test('the Overview doesn’t list the previous revision’s attention items whil
   const processing = processingClient(
     async () => answered?.processing ?? asking,
     async (batch, id, body, key) => {
-      // The route refuses a command without an ID-shaped idempotency key (`api/request.ts:15-20`).
+      // The route refuses a command without an ID-shaped idempotency key (`commandKey` in `api/request.ts`).
       if (!COMMAND_KEY.test(key)) {
         throw new Error('idempotency_key_required')
       }
-      // The server checks the answer's shape (`answerQuestion` in `processing/questions/answers.service.ts`),
-      // then takes a runner answer only for this batch's open question of the waiting attempt, on
-      // its sealed input and Capture revision (`lockCurrentQuestion`, `answerEdit`, `answerQuestion`).
+      // The server checks the answer's shape (`answerQuestion` in
+      // `processing/questions/answers.service.ts`).
       validate('ProcessingAnswer', body)
-      // This test submits once; a replay would get the retained receipt (`adoptRetainedAnswer`, `answerQuestion`).
+      // This test submits once; a replay would get the retained receipt (`adoptRetainedAnswer`).
       if (answered) {
         throw new Error('a second answer is outside this single-submit test')
       }
-      // A runner answer is `/1`, of the kind its question asks.
-      if (body.schema_version !== 'bench-intake-answer/1' || body.value.kind !== 'quantity') {
-        throw new Error('invalid_answer')
+      // Capture is locked at the revision the answer names (`lockCaptureForEdit` in
+      // `capture/capture.service.ts`).
+      if (body.expected_capture_revision !== reviewedBatch.revision) {
+        throw new Error('revision_conflict')
       }
-      const accepted =
-        batch === batchId &&
-        id === questionId &&
-        question.spec.kind === 'quantity' &&
+      // The answer is taken only for this batch's open question, at its revision, on its job's
+      // current attempt and sealed input (`answerSessionQuestion` in
+      // `processing/sessions/session-answers.service.ts`).
+      if (batch !== batchId || id !== questionId) {
+        throw new Error('question_not_found')
+      }
+      const current =
         body.attempt_id === question.attempt_id &&
         body.expected_question_revision === question.revision &&
-        body.expected_capture_revision === reviewedBatch.revision &&
         body.input_sha256 === question.input_sha256
-      if (!accepted) {
+      if (!current) {
         throw new Error('stale_question')
       }
-      answered = answeredWith(body.value.value, body.value.basis)
+      // A stepped question takes a `/2` answer (`answerPlan` in
+      // `processing/sessions/session-answers.service.ts`) with one value for each of its steps
+      // (`steppedAnswerEffects` in `processing/questions/stepped-answers.ts`).
+      if (
+        body.schema_version !== 'bench-intake-answer/2' ||
+        body.steps.length !== 1 ||
+        body.steps[0].step_id !== STEP
+      ) {
+        throw new Error('invalid_answer')
+      }
+      const { value } = body.steps[0]
+      // The server also takes a number step answered in words; this test never sends one.
+      if (value.kind !== 'number') {
+        throw new Error('an answer that is not a number is outside this test')
+      }
+      answered = answeredWith(value.value, value.basis)
       return answered.receipt
     },
   )
@@ -678,11 +630,11 @@ test('the Overview doesn’t list the previous revision’s attention items whil
   const needsYou = await screen.findByRole('region', { name: 'Needs you' })
   // Only the first revision's attention read fills this section; Processing's fallback has no sections.
   const asked = await within(needsYou).findByRole('region', { name: 'Questions · Processing' })
-  expect(within(asked).getByText('How many are on Reel A?')).toBeInTheDocument()
+  expect(within(asked).getByText(PROMPT)).toBeInTheDocument()
 
-  view.rerender(ui(`${batchId}/processing/examine/${questionId}`))
+  view.rerender(ui(`${batchId}/processing/research/${questionId}`))
   await user.type(await screen.findByLabelText('Quantity'), ANSWER.value)
-  await user.click(screen.getByRole('button', { name: 'Save answer and queue continuation' }))
+  await user.click(screen.getByRole('button', { name: 'Send answer' }))
   // The fake takes the answer only as the server would, and moves to the state it makes.
   await waitFor(() => expect(heldAttentionRead).toBe(true))
 
@@ -690,7 +642,7 @@ test('the Overview doesn’t list the previous revision’s attention items whil
   view.rerender(ui(`${batchId}/processing/overview`))
   await waitFor(() => {
     const pending = screen.getByRole('region', { name: 'Needs you' })
-    expect(within(pending).queryByText('How many are on Reel A?')).not.toBeInTheDocument()
+    expect(within(pending).queryByText(PROMPT)).not.toBeInTheDocument()
     expect(within(pending).getByText('Updating…')).toBeInTheDocument()
   })
 
@@ -698,7 +650,7 @@ test('the Overview doesn’t list the previous revision’s attention items whil
   const landed = screen.getByRole('region', { name: 'Needs you' })
   const changed = await within(landed).findByRole('region', { name: 'Lots · Review' })
   expect(within(changed).getByText('Reel A')).toBeInTheDocument()
-  expect(within(landed).queryByText('How many are on Reel A?')).not.toBeInTheDocument()
+  expect(within(landed).queryByText(PROMPT)).not.toBeInTheDocument()
   expect(processing.answer).toHaveBeenCalledTimes(1)
 })
 
@@ -729,8 +681,8 @@ test('a step address naming a lot focuses it from the restored snapshot and keep
   expect(fence!.querySelectorAll('[data-highlighted]')).toHaveLength(1)
   await waitFor(() => expect(scroll.mock.contexts.at(-1)).toBe(restoredCard))
 
-  // The server moved on while the tab was closed: Reel B was renamed.
-  await act(async () => capture.resolve(renamedReels))
+  // The server moved on while the tab was closed: Reel B was renamed and its session woken.
+  await act(async () => capture.resolve(wokenReels))
   await waitFor(() => expect(document.querySelector('[data-display-only]')).toBeNull())
   const liveCard = document.querySelector('[data-highlighted]')
   expect(liveCard).toHaveTextContent('Reel B (cut tape) · research')
@@ -738,8 +690,9 @@ test('a step address naming a lot focuses it from the restored snapshot and keep
   await waitFor(() => expect(scroll.mock.contexts.at(-1)).toBe(liveCard))
 
   await waitFor(() => expect(processing.read).toHaveBeenCalled())
-  await act(async () => processingRead.resolve(researchedAfterRename))
-  // Reel B's job is superseded now, so the page brings its "no output yet" entry into view.
+  await act(async () => processingRead.resolve(researchedAfterWake))
+  // Reel B's session is queued again with nothing published, so the page brings its "no output
+  // yet" entry into view.
   const entry = (await screen.findByText('No Research output for this lot yet')).closest(
     '[data-focused-lot]',
   )

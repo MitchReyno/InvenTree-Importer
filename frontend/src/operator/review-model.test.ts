@@ -47,7 +47,7 @@ describe('the Needs answer filter', () => {
   const processing = {
     jobs: [
       {
-        stage: 'identifying',
+        stage: 'examine',
         questions: [
           { id: 'q-a', state: 'open', subject_id: 'a' },
           { id: 'q-b', state: 'answered', subject_id: 'b' },
@@ -92,7 +92,7 @@ describe('the Needs answer filter', () => {
           ],
         },
         {
-          stage: 'identifying',
+          stage: 'examine',
           questions: [
             {
               id: 'q-old',

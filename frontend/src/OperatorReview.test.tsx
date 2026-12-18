@@ -1602,7 +1602,7 @@ test('Needs answer lists only lots with an open question, in the Workspace and t
     jobs: [
       {
         id: 'job',
-        stage: 'identifying',
+        stage: 'examine',
         subject_id: a,
         proposals: [],
         questions: [{ id: 'q', state: 'open', subject_id: a }],
@@ -1636,7 +1636,7 @@ test('a lot with an open question links to it even when no problem asks for an a
     jobs: [
       {
         id: 'job',
-        stage: 'identifying',
+        stage: 'examine',
         subject_id: b,
         proposals: [],
         questions: [{ id: 'q-b', state: 'open', subject_id: b }],

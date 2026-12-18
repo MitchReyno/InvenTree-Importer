@@ -19,10 +19,8 @@ export type Stage = (typeof PLANNED)[number]
 /** A Match batch's stages: its Match work shows within Examine and Research, so no fourth row. */
 export const MATCH_PLANNED = ['examine', 'research', 'images'] as const
 
-/** Reading and Identifying are the Examine step on the redesigned Processing tab. */
+/** The Processing step each job stage counts under. */
 export const PLANNED_STEP: Record<string, Stage> = {
-  reading: 'examine',
-  identifying: 'examine',
   examine: 'examine',
   research: 'research',
   images: 'images',

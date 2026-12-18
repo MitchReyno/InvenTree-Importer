@@ -147,15 +147,15 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: `ProcessingSuggestions.tsx` and its test are deleted (decision 6 in the proposal). `mergeTags` moves to its own file first, because `SharedTagsChoice.tsx` imports it. A session's estimated quantity reaches Review by its own path (`handlers.service.ts:2920`); tag suggestions have no session producer, which task 1 records as a known issue. Remove the "Processing candidates" block in `LotEvidence.tsx:160-190` if nothing is left to show in it.
 
-- [ ] 4.1 Confirm the version dependencies and the frontend consumers.
+- [x] 4.1 Confirm the version dependencies and the frontend consumers.
 
-- [ ] 4.2 RED: add the schema-equality test.
+- [x] 4.2 RED: add the schema-equality test.
 
-- [ ] 4.3 Write the kept versions out in full, then delete the old ones and regenerate.
+- [x] 4.3 Write the kept versions out in full, then delete the old ones and regenerate.
 
-- [ ] 4.4 Remove `sessions_supported` and the frontend views, and update the fixtures.
+- [x] 4.4 Remove `sessions_supported` and the frontend views, and update the fixtures.
 
-- [ ] 4.5 Delete the equality test and run the verification commands.
+- [x] 4.5 Delete the equality test and run the verification commands.
 
 ## 5. Describe sessions as the only mode
 

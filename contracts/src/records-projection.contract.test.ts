@@ -508,7 +508,7 @@ test('a field shows the step of any proposal it still matches, whatever their or
     proposals: [
       processing.jobs[0].proposals[0],
       proposal(720, {
-        schema_version: 'bench-intake-proposal/4',
+        schema_version: 'bench-intake-proposal/5',
         subject_id: partA,
         summary: 'Earlier tags only.',
         sources: [{ kind: 'note', note_id: id(800), text_sha256: 'a'.repeat(64) }],
@@ -579,7 +579,7 @@ test('a Part’s field also shows the step when a proposal about one of its lots
     stage: 'identifying',
     proposals: [
       proposal(730, {
-        schema_version: 'bench-intake-proposal/4',
+        schema_version: 'bench-intake-proposal/5',
         subject_id: id(103),
         summary: 'Lot 3 looks like an SMD part in bin 4.',
         sources: [{ kind: 'note', note_id: id(800), text_sha256: 'a'.repeat(64) }],
@@ -996,7 +996,7 @@ test('a superseded catalogue no longer counts once a current job has proposed', 
               id: id(740),
               message_id: id(741),
               value: {
-                schema_version: 'bench-intake-proposal/4',
+                schema_version: 'bench-intake-proposal/5',
                 subject_id: partB,
                 summary: 'Identity only.',
               },
