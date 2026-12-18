@@ -92,11 +92,11 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Outcome: Examine publishes `examine-identity/2` and `examine-facts/1`, every agent value carries a level, and every server reader follows.
 
-- Scope and approach: `agents/tools/stage-outputs.ts` (`STAGE_KINDS`, `VALUE_FIELDS`), `agents/tools/handlers.service.ts` (the publish checks; a value's source references resolved against the proposal's reliance; the lot check on relied-on observations; the reliance rules between facts and identities; a facts publish that supersedes the lot's earlier record and does not call `onLeadIdentity`; the estimate from the quantity and its basis; a Research value's listed web page), `processing/provenance.ts` (`proposalCitations` with the Examine kinds' resolved value sources), `agents/tools/history-entries.service.ts` (an observation link), `processing/stable-identity.service.ts`, `processing/match/identity-work.service.ts`, `processing/attempts/attempt-currentness.repository.ts` and `proposals.repository.ts` (the lot's current facts record), `processing/match/identity.service.ts` and `keys.ts`, `processing/brief/brief.service.ts` and `brief-removal.service.ts` (the `facts` entry, Research only), `capture/evidence-observations.service.ts`, the synthetic lead and turn. The frontend takes every contract change in the same PR so it still builds, with no new display: `operator/value-evidence.ts`, `components/processing/ProposalDetails.tsx`, `records/parameter-matrix.ts`, `components/operator/LotObservations.tsx`, `processing/brief-view.ts` with `components/processing/brief/BriefContent.tsx` and `BriefIdentities.tsx` (a `facts` entry), `components/processing/ExamineView.tsx` (tells an identity from a facts record) and the fixtures the reader inventory lists. Every file in the inventory's "Readers that change" column for the server and frontend is in this task unless task 4 or 7 names it. `intake-server/ARCHITECTURE.md`, `intake-server/src/processing/ARCHITECTURE.md`, `intake-server/src/agents/ARCHITECTURE.md`, `frontend/ARCHITECTURE.md` and `docs/agent-sessions.md` are updated for the facts record and the reliance rules. Design D3, D4, D8, D10 and D11.
+- Scope and approach: `agents/tools/stage-outputs.ts` (`STAGE_KINDS`, `VALUE_FIELDS`), `agents/tools/handlers.service.ts` (the publish checks; a value's source references resolved against the proposal's reliance; the lot check on relied-on observations; the reliance rules between facts and identities; a facts publish that supersedes the lot's earlier record and does not call `onLeadIdentity`; the estimate from the quantity and its basis; a Research value's listed web page), `processing/provenance.ts` (a resolved-source function for history; `proposalCitations` unchanged for Examine, so the publish and retained-read citation checks are untouched), `agents/tools/history-entries.service.ts` (an observation link), `processing/stable-identity.service.ts`, `processing/match/identity-work.service.ts`, `processing/attempts/attempt-currentness.repository.ts` and `proposals.repository.ts` (the lot's current facts record), `processing/match/identity.service.ts` and `keys.ts`, `processing/brief/brief.service.ts` and `brief-removal.service.ts` (the `facts` entry, Research only), `capture/evidence-observations.service.ts`, the synthetic lead and turn. The frontend takes every contract change in the same PR so it still builds, with no new display: `operator/value-evidence.ts`, `components/processing/ProposalDetails.tsx`, `records/parameter-matrix.ts`, `components/operator/LotObservations.tsx`, `processing/brief-view.ts` with `components/processing/brief/BriefContent.tsx` and `BriefIdentities.tsx` (a `facts` entry), `components/processing/ExamineView.tsx` (tells an identity from a facts record) and the fixtures the reader inventory lists. Every file in the inventory's "Readers that change" column for the server and frontend is in this task unless task 4 or 7 names it. `intake-server/ARCHITECTURE.md`, `intake-server/src/processing/ARCHITECTURE.md`, `intake-server/src/agents/ARCHITECTURE.md`, `frontend/ARCHITECTURE.md` and `docs/agent-sessions.md` are updated for the facts record and the reliance rules. Design D3, D4, D8, D10 and D11.
 
 - Prerequisites: task 2.
 
-- Acceptance: the `processing-stage-pipeline` scenarios "A corrected date code", "Quantity no longer determined", "The lot is regrouped", "An identity resting on the facts", "Facts published after a regroup", "The operator corrects the quantity", "A question about the quantity", "Quantity corrected while Research runs" and "The identity is republished"; the `processing-lot-forming` scenario "Estimate from the typed output"; the `processing-agent-sessions` scenarios "A source the record does not rely on", "Another lot's observation", "A web page behind one value" and "Sure of a value whose sources conflict"; a value's observation opening its crop from session history; and the 33-lot measurement of design D10.
+- Acceptance: the `processing-stage-pipeline` scenarios "A corrected date code", "Quantity no longer determined", "The lot is regrouped", "An identity resting on the facts", "Facts published after a regroup", "The operator corrects the quantity", "A question about the quantity", "Quantity corrected while Research runs" and "The identity is republished"; the `processing-lot-forming` scenario "Estimate from the typed output"; the `processing-agent-sessions` scenarios "A source the record does not rely on", "Another lot's observation", "A web page behind one value" and "Sure of a value whose sources conflict"; a facts record whose quantity cites a label observation publishes, reads back through the retained read and opens its crop from session history; and the 33-lot measurement of design D10.
 
 - TDD approach: RED with integration tests of publishing a lot's facts and reading them back, failing because the kind is refused.
 
@@ -106,15 +106,17 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 3.1 Measure the 33-lot case of design D10 with full-size fixture values before any other server work, and stop for a plan revision if it does not fit.
 
-- [ ] 3.2 Repeat the search behind the [reader inventory](design.md#reader-inventory) and record any reader it does not list, with its change, in `notes.md`.
+- [ ] 3.2 List in `notes.md` each spec delta scenario no task names (scenarios carried over unchanged from the main specs), with the existing test that covers it, and add a test where a changed fixture or contract leaves one uncovered.
 
-- [ ] 3.3 RED: integration tests for the acceptance scenarios above.
+- [ ] 3.3 Repeat the search behind the [reader inventory](design.md#reader-inventory) and record any reader it does not list, with its change, in `notes.md`.
 
-- [ ] 3.4 GREEN: the publish path, supersession of the facts record, the estimate and the readers.
+- [ ] 3.4 RED: integration tests for the acceptance scenarios above.
 
-- [ ] 3.5 Update the synthetic lead and turn, the frontend's readers and the architecture documents.
+- [ ] 3.5 GREEN: the publish path, supersession of the facts record, the estimate and the readers.
 
-- [ ] 3.6 Run the checks above.
+- [ ] 3.6 Update the synthetic lead and turn, the frontend's readers and the architecture documents.
+
+- [ ] 3.7 Run the checks above.
 
 ## 4. Packs, old kinds and the cutover
 
@@ -198,7 +200,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Prerequisites: tasks 4 and 6.
 
-- Acceptance: the `ui-design-system` scenarios "Read why a value is trusted", "Attention survives without colour" and "No sources"; the `processing-workspace` scenario "A lot's fields"; the four `review-records` scenarios as rendered.
+- Acceptance: the `ui-design-system` scenarios "Read why a value is trusted", "Attention survives without colour" and "No sources"; the `processing-workspace` scenario "A lot's fields"; the five `review-records` scenarios as rendered.
 
 - TDD approach: RED with component tests of the chip's states and the Examine field list.
 
