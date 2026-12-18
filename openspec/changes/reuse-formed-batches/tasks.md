@@ -59,7 +59,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Outcome: The malformed protected-host case and the no-receipt stale-slot case finish when the refusal is known. Production waits stay 45s.
 
-- Scope and approach: Pass a short `toolWorkerPeerWaitMs` in `shared-vm-policy.functional.test.ts`. Read `reapCheckMs` from an env in `session-worker-main.ts`, set only by the no-receipt case in `stale-slots.functional.test.ts`.
+- Scope and approach: End the removal-proof wait in the malformed protected-host case in `shared-vm-policy.functional.test.ts`. Read `reapCheckMs` from an env in `session-worker-main.ts`, set only by the no-receipt case in `stale-slots.functional.test.ts`.
 
 - Prerequisites: None.
 
@@ -71,9 +71,9 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: An env that production can set would change a safety budget. Unset means 45s.
 
-- [ ] 2.1 Pass a short peer wait in the malformed protected-host case.
+- [x] 2.1 End the malformed protected-host case's removal-proof wait once the guest has refused.
 
-- [ ] 2.2 Pass a short reap budget only for the no-receipt stale-slot worker.
+- [x] 2.2 Pass a short reap budget only for the no-receipt stale-slot worker.
 
 ## 3. Split the two wide files
 

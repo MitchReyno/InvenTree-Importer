@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto'
-import { dropAbandonedFormedTemplates } from './database.ts'
+import { dropAbandonedFormedTemplates, dropOwnedFormedTemplates } from './database.ts'
 import type { FormedBatchSource } from './processing.ts'
 
 /** One sealed batch a later `formedBatch` with the same options clones. */
@@ -17,25 +17,53 @@ const CLEANUP = Symbol.for('bench-intake.formed-batch-template-cleanup')
 
 type Cache = Map<string, Promise<FormedBatchTemplate>>
 
+/** Vitest's worker state. The stop hook runs before the fork is killed with SIGTERM. */
+interface VitestWorkerStop {
+  onCleanup?: (listener: () => Promise<void>) => void
+}
+
+function dropThisProcessTemplates() {
+  return dropOwnedFormedTemplates(process.pid)
+}
+
+/**
+ * Drops this process's sealed databases once, when the process is actually stopping.
+ * `beforeExit` covers a process that drains its event loop. A Vitest fork is stopped
+ * with SIGTERM and never gets there, so the same drop is registered on the worker's
+ * stop hook, which runs while the process is still alive. That drop does not take the
+ * sweep lock, so two workers stopping together each drop their own.
+ */
+function registerTemplateCleanup() {
+  const host = globalThis as Record<symbol, boolean | undefined> & {
+    __vitest_worker__?: VitestWorkerStop
+  }
+  if (host[CLEANUP] === true) {
+    return
+  }
+  host[CLEANUP] = true
+  let dropped = false
+  const drop = () => {
+    if (dropped) {
+      return Promise.resolve()
+    }
+    dropped = true
+    return dropThisProcessTemplates()
+  }
+  process.on('beforeExit', () => {
+    void drop()
+  })
+  host.__vitest_worker__?.onCleanup?.(() => drop())
+}
+
 function cache(): Cache {
-  const host = globalThis as Record<symbol, Cache | boolean | undefined>
+  const host = globalThis as Record<symbol, Cache | undefined>
   const existing = host[TEMPLATES]
   if (existing instanceof Map) {
     return existing
   }
   const created: Cache = new Map()
   host[TEMPLATES] = created
-  if (host[CLEANUP] !== true) {
-    host[CLEANUP] = true
-    let dropped = false
-    process.on('beforeExit', () => {
-      if (dropped) {
-        return
-      }
-      dropped = true
-      void dropAbandonedFormedTemplates(process.pid, new Set())
-    })
-  }
+  registerTemplateCleanup()
   return created
 }
 

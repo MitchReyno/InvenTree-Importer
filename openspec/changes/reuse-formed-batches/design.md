@@ -28,7 +28,7 @@ Copies share the source's media store id. `isolatedDatabase` regenerates that id
 
 ### Two waits that outlive the refusal
 
-The malformed protected-host case passes a short `TurnTiming`, as `coordinator.turn-capacity.functional.test.ts` already does. The guest throws `invalid_turn` immediately, then the turn sits on the default 45s `toolWorkerPeerWaitMs`.
+The malformed protected-host case ends the coordinator's removal-proof wait. The guest throws `invalid_turn` as soon as it reads the command, and the test then aborts the turn. That abort starts the 45s proof, which does not follow the turn signal. `endProofWaits()` is the end a bridge close already uses, so the case returns once the refusal is known. The 45s bound stays. A short `toolWorkerPeerWaitMs` left the case at 46s: the connection is already open by then.
 
 The no-receipt stale-slot case sets `reapCheckMs` through an env the worker reads. Unset, `STARTUP_REAP_CHECK_MS` stays 45s. The 12s delay that outlasts DBOS shutdown, the late-proof case that asserts the 30s bound, and `FAST_CLOCK_SPEED` stay as they are.
 
@@ -42,9 +42,9 @@ Vitest assigns a shard by splitting the sorted file list by count. After the spl
 
 The sealed database is process-local. Its name includes the pid. The description (actor, channel secret, profile, route) stays in the process that built it. A clone's roles are new and are granted on that clone only.
 
-The process drops sealed databases it no longer has when it builds another, and drops its own when it exits. A later process drops a sealed database whose pid is gone, unless another session has it open. The 72-hour sweep does not touch `intake_formed_*`. A killed process can leave one until a later process notices the pid is gone.
+The process drops sealed databases it no longer has when it builds another. When the test runner stops the worker, that worker drops its own, without the sweep lock, so two workers stopping together each drop their own. Vitest stops a fork with SIGTERM after the worker's stop hook, and `beforeExit` does not run. The run's global teardown drops a sealed database whose pid is already gone, and so does a later process, unless another session has it open. The 72-hour sweep does not touch `intake_formed_*`. A killed process can leave one until a later process notices the pid is gone.
 
-A failed seal disposes the database it was building. A failed clone is that clone's own `dispose`. The sealed database is left for a later call.
+A failed seal closes the tool server, removes the state directory and disposes the database it was building. Opening a clone registers that cleanup before the checkpoint is written or the server starts, so a failure there drops the attempt when the test ends. The formed batches in one test share that cleanup, so one failure still releases the others. The sealed database is left for a later call.
 
 No production authority changes. The channel secret and actor id are the synthetic fixture's, copied so the sealed rows and the clone's config name the same actor.
 
