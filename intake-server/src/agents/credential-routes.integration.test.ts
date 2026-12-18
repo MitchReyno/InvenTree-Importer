@@ -653,14 +653,6 @@ describe('credential-routes', () => {
     }
   })
 
-  test('a profile without agent sessions refuses at once, asking no worker', async (t) => {
-    const { app, sent } = server(t, async () => pending, { ...processing, profileId: undefined })
-    const read = await app.inject({ url: '/api/v1/agents/credentials/holds', headers: host })
-    assert.strictEqual(read.statusCode, 503)
-    assert.strictEqual(read.json().code, 'credential_not_configured')
-    assert.strictEqual(sent.length, 0)
-  })
-
   test('a missing or short channel secret refuses at once, so nothing is sealed or sent', async (t) => {
     for (const channelSecret of ['', 'too-short']) {
       const { app, sent } = server(t, async () => pending, { ...processing, channelSecret })

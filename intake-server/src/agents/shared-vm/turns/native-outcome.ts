@@ -1,4 +1,4 @@
-import { ResearchReapPendingError } from '#/research/errors.ts'
+import { ResearchReapPendingError } from '#/agents/reap-pending.ts'
 import { turnEndOf, type TurnEnd } from './turn-end.ts'
 
 export interface NativeTurnSteps {

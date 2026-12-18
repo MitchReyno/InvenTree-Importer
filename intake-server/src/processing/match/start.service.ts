@@ -70,7 +70,6 @@ export async function startMatchedStages(
       snapshot,
       item.lotId,
       item.stage,
-      [],
       reservedMediaFor(media, item.lotId),
       item.pins,
       { inputVersion: 'bench-intake-input/7', match: item.match },

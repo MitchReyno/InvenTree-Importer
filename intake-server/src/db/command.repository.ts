@@ -19,15 +19,6 @@ export function insertCommand(client: PoolClient, row: typeof commands.$inferIns
   return executeDatabaseQuery(queryDatabase(client).insert(commands).values(row))
 }
 
-export function selectCommand(client: PoolClient, workflowId: string) {
-  return executeDatabaseQuery(
-    queryDatabase(client)
-      .select({ id: commands.id })
-      .from(commands)
-      .where(eq(commands.workflowId, workflowId)),
-  )
-}
-
 export function selectCommandById(pool: Pool, commandId: string) {
   return executeDatabaseQuery(
     queryDatabase(pool).select().from(commands).where(eq(commands.id, commandId)),

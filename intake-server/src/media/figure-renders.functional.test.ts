@@ -425,6 +425,7 @@ describe('figure-renders', () => {
             origin: 'http://127.0.0.1:1',
             ...binding,
             channelSecret: `synthetic-channel-${randomUUID()}`,
+            profileId: 'synthetic-session/1',
             credentialRef: 'figure_fixture',
             apiKey: 'synthetic-unused-no-target-transport',
           } as Parameters<typeof sessionTools>[0]['config'],

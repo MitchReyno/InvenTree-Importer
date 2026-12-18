@@ -1,5 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { ResearchReapPendingError } from '#/research/errors.ts'
+import { ResearchReapPendingError } from '#/agents/reap-pending.ts'
 import { assert, expect, describe, test, vi } from 'vitest'
 import fs from 'node:fs/promises'
 import { syncBuiltinESMExports } from 'node:module'

@@ -7,15 +7,12 @@ import type {
   CaptureSnapshotDto,
   ManualWorkspaceDto,
   OperatorReviewDto,
-  ProcessingSnapshotDto,
 } from '@invimport/contracts'
-import { strictJson } from '@invimport/contracts/json'
 import { manualFixture } from '#test/support/manual.ts'
 import { leadSession, legacySessionQuestion, lotSession } from '#test/support/sessions.ts'
 import { transaction } from '#/db/database.ts'
 import { issueSessionCapability } from '#/agents/tools/capability.service.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
-import { acceptEnvelope, claimProcessingCommand } from '#/processing/runner.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 
 useSystemClock()
@@ -92,7 +89,7 @@ describe('attention', () => {
   })
 
   test('question items carry their title, kind or step count and assumptions, for every question version', async () => {
-    const fixture = await manualFixture({ processing: true, oneShotProcessing: true })
+    const fixture = await manualFixture({ processing: true })
     const runnerPool = fixture.processingRunner!.pool
     const config = fixture.config as unknown as ProcessingConfig
     const server = await startSessionToolServer({
@@ -185,50 +182,6 @@ describe('attention', () => {
         fields: ['markings'],
         assumption: 'Reading the visible part only.',
       })
-      const started = await fixture.http(`/batches/${batchId}/processing`, {
-        schema_version: 'bench-intake-processing/1',
-        expected_capture_revision: seeded.batch.revision,
-        subject_ids: [seeded.b.id],
-        stages: ['reading'],
-      })
-      assert.strictEqual(started.status, 202, JSON.stringify(started.value))
-      const reading = (
-        await read<ProcessingSnapshotDto>(fixture, `/batches/${batchId}/processing`)
-      ).jobs.find((job) => job.stage === 'reading')!
-      const retained = await fixture.db.pool.query<{ workflow_id: string; payload_bytes: Buffer }>(
-        `SELECT command.workflow_id,command.payload_bytes FROM command
-       JOIN processing_attempt attempt ON attempt.command_id=command.id WHERE attempt.id=$1`,
-        [reading.attempt_id],
-      )
-      const claimed = await claimProcessingCommand(
-        runnerPool,
-        config,
-        retained.rows[0].workflow_id,
-        strictJson(retained.rows[0].payload_bytes.toString('utf8')),
-        'processing/2',
-      )
-      assert.ok(claimed)
-      assert.strictEqual(
-        await acceptEnvelope(runnerPool, config, claimed.channelToken, {
-          schema_version: 'bench-intake-runner/2',
-          job_id: claimed.payload.job_id,
-          attempt_id: claimed.payload.attempt_id,
-          command_id: claimed.payload.command_id,
-          input_sha256: claimed.payload.input_sha256,
-          profile_id: 'synthetic-research/2',
-          handler_version: 'processing/2',
-          sequence: '1',
-          kind: 'question',
-          payload: {
-            kind: 'quantity',
-            subject_id: seeded.b.id,
-            prompt: 'How many are in packet B?',
-            reason: 'The count is smudged.',
-          },
-        }),
-        'accepted',
-      )
-
       const attention = await read<BatchAttentionDto>(fixture, `/batches/${batchId}/attention`)
       const questions = attention.items.filter((item) => item.group === 'question')
       const byTitle = Object.fromEntries(questions.map((item) => [item.title, item.question]))
@@ -245,11 +198,7 @@ describe('attention', () => {
       assert.deepEqual(byTitle['Is the label torn?'], {
         steps: [{ kind: 'text', assumption: 'Reading the visible part only.' }],
       })
-      // An earlier runner question recorded no assumption.
-      assert.deepEqual(byTitle['How many are in packet B?'], {
-        steps: [{ kind: 'number', assumption: null }],
-      })
-      assert.strictEqual(attention.processing.questions, 4)
+      assert.strictEqual(attention.processing.questions, 3)
       assert.strictEqual(attention.review.needs_answer, 2)
     } finally {
       await server.close()

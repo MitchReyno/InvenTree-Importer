@@ -129,7 +129,7 @@ export function insertUnclaimedJob(
   jobId: string,
   batchId: string,
   jobSubjectId: string,
-  jobStage: 'reading' | 'identifying' | 'research' | 'images' | 'inventory',
+  jobStage: 'research' | 'images' | 'inventory',
   stepInstructions: string | null,
   state: 'unclaimed',
   queueGeneration: number,

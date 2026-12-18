@@ -179,7 +179,7 @@ export function lockLotStageJob(
   client: PoolClient,
   batchId: string,
   subjectId: string,
-  stage: 'reading' | 'identifying' | 'research' | 'images' | 'inventory',
+  stage: 'research' | 'images' | 'inventory',
 ) {
   return executeDatabaseQuery(
     queryDatabase(client)

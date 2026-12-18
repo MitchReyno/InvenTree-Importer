@@ -1,5 +1,5 @@
 import { clock, timeoutSignal } from '#/time/clock.ts'
-import { ResearchReapPendingError } from '#/research/errors.ts'
+import { ResearchReapPendingError } from '#/agents/reap-pending.ts'
 import { safeGuestOutput } from '#/agents/guest-credential-output.ts'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'

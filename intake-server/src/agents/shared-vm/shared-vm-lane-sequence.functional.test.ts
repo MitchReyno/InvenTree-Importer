@@ -14,7 +14,7 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { NativeSessionError } from '#/agents/failures/failure-model.ts'
 import type { nativeTurn } from './turns/native-turn.ts'
-import { ResearchReapPendingError } from '#/research/errors.ts'
+import { ResearchReapPendingError } from '#/agents/reap-pending.ts'
 import {
   laneContext,
   laneManifest,

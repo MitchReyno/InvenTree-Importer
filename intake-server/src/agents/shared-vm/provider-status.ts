@@ -9,7 +9,7 @@ import { connect, type ConnectionOptions } from 'node:tls'
 import { Frames } from './frames.ts'
 import { settled } from '#/events/settled.ts'
 import { failureRun, type FailureRun } from '#/events/failure-run.ts'
-import { ResearchReapPendingError } from '#/research/errors.ts'
+import { ResearchReapPendingError } from '#/agents/reap-pending.ts'
 import {
   decodeDefaultFact,
   VERSION_ID_PATTERN,

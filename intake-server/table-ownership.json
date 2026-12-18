@@ -203,7 +203,8 @@
         "processing_question_replacement",
         "processing_stage_guide",
         "processing_stage_instructions",
-        "processing_transition"
+        "processing_transition",
+        "research_receipt"
       ],
       "decisions": {
         "agent_session_lineage": "Moved from agents: processing's lot-group claim creates every group lineage; agents only read it.",
@@ -211,7 +212,8 @@
         "processing_proposal_match": "Kept: processing's proposal record; agents write it through processing's services.",
         "processing_question_basis": "Kept: processing's record of what a question rests on; agents write it through processing's services.",
         "processing_question_figure": "Kept: processing's question record; agents write it through processing's services.",
-        "processing_question_replacement": "Kept: processing's question record; agents write it through processing's services."
+        "processing_question_replacement": "Kept: processing's question record; agents write it through processing's services.",
+        "research_receipt": "Moved from research, removed with the research broker: nothing reads or writes the table, and it stays until a migration drops it."
       }
     },
     "processing/match": {
@@ -230,7 +232,6 @@
         "processing_match_own_part": "Moved from processing: Match's choice decides every row; no other module reads it."
       }
     },
-    "research": { "tables": ["research_receipt"], "decisions": {} },
     "review": {
       "tables": [
         "manual_approval",
@@ -1338,29 +1339,6 @@
     },
     {
       "producer": {
-        "owner": "research",
-        "file": "src/research/receipts.repository.ts",
-        "name": "scopeConditions",
-        "fingerprint": "e207e4c4d2828167"
-      },
-      "constants": [],
-      "consumers": [
-        {
-          "file": "src/research/receipts.repository.ts",
-          "function": "selectReceiptByRequest",
-          "fingerprint": "5e3defad13db1b6a",
-          "count": 1
-        },
-        {
-          "file": "src/research/receipts.repository.ts",
-          "function": "selectScopedReceipt",
-          "fingerprint": "e2e3a4b3ed06c799",
-          "count": 1
-        }
-      ]
-    },
-    {
-      "producer": {
         "owner": "review",
         "file": "src/review/dispatches.repository.ts",
         "name": "dispatchColumns",
@@ -2452,21 +2430,6 @@
       },
       "constants": ["commands", "outbox"],
       "reason": "Reads the account's queued current attempts whose commands wait unacknowledged in the outbox and whose dependencies are all ready and current, so dispatch sends only commands that can run."
-    },
-    {
-      "file": "src/processing/attempts/attempts.repository.ts",
-      "fingerprint": "221d5db3d791f543",
-      "count": 1,
-      "access": "read",
-      "tables": {
-        "command": "db",
-        "processing_attempt": "processing",
-        "processing_input": "processing",
-        "processing_job": "processing",
-        "processing_profile": "processing"
-      },
-      "constants": ["commands"],
-      "reason": "Reads an attempt with its input, command, profile and job in one snapshot, so the authority check compares the command's owner and sealed bytes with the attempt."
     },
     {
       "file": "src/processing/attempts/attempts.repository.ts",

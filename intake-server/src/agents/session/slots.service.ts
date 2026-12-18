@@ -15,7 +15,6 @@ import {
   attemptStateForShare,
   groupedCurrentMember,
   jobCurrentAttemptForShare,
-  heldLaneAttempts,
   attemptsNotSealedFor,
   attemptsSealedFor,
 } from '#/processing/reads.service.ts'
@@ -49,7 +48,7 @@ async function sessionLimit(client: PoolClient, config: ProcessingConfig) {
 
 /**
  * The slots no session holds now: the limit, lowered by the turns the agent VM holds when
- * `vmCapacity` is given, less the claimed slots and the `/1` lane holders.
+ * `vmCapacity` is given, less the claimed slots.
  */
 async function unclaimedSlots(
   client: PoolClient,
@@ -57,10 +56,9 @@ async function unclaimedSlots(
   vmCapacity?: () => number,
 ) {
   const occupied = await selectClaimedSlotCount(client, config.actorId)
-  const lane = await heldLaneAttempts(client, config.actorId)
   const settingLimit = await sessionLimit(client, config)
   const limit = vmCapacity === undefined ? settingLimit : Math.min(settingLimit, vmCapacity())
-  return limit - occupied[0].count - lane.length
+  return limit - occupied[0].count
 }
 
 /**

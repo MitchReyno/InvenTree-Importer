@@ -48,57 +48,6 @@ export const processingAttemptColumns = {
   last_sequence: sql<string>`${processingAttempts.lastSequence}::text`,
 }
 
-export function selectCurrentDependents(
-  client: PoolClient,
-  dependencyAttemptId: string,
-  batchId: string,
-) {
-  return executeDatabaseQuery(
-    queryDatabase(client)
-      .select({ id: processingAttempts.id, jobId: processingAttempts.jobId })
-      .from(processingDependencies)
-      .innerJoin(processingAttempts, eq(processingAttempts.id, processingDependencies.attemptId))
-      .innerJoin(processingJobs, eq(processingJobs.currentAttemptId, processingAttempts.id))
-      .where(
-        and(
-          eq(processingDependencies.dependencyAttemptId, dependencyAttemptId),
-          eq(processingJobs.batchId, batchId),
-        ),
-      )
-      .orderBy(processingJobs.id),
-  )
-}
-
-export function selectDependentSubjectIds(
-  client: PoolClient,
-  originalAttemptId: string,
-  batchId: string,
-) {
-  return client.query<{ subject_id: string }>(
-    `WITH RECURSIVE affected(id, subject_id) AS (
-       SELECT attempt.id, job.subject_id
-       FROM processing_attempt attempt
-       JOIN processing_job job ON job.id = attempt.job_id
-       WHERE attempt.id = $1 AND job.batch_id = $2
-       UNION
-       SELECT attempt.id, job.subject_id
-       FROM affected parent
-       JOIN processing_dependency dependency ON dependency.dependency_attempt_id = parent.id
-       JOIN processing_attempt attempt ON attempt.id = dependency.attempt_id
-       JOIN processing_job job ON job.current_attempt_id = attempt.id
-       WHERE job.batch_id = $2
-     )
-     SELECT DISTINCT subject_id FROM affected ORDER BY subject_id`,
-    [originalAttemptId, batchId],
-  )
-}
-
-export function selectAttemptState(pool: Pool, commandPayloadAttemptId: string) {
-  return pool.query<{ state: string }>('SELECT state FROM public.processing_attempt WHERE id=$1', [
-    commandPayloadAttemptId,
-  ])
-}
-
 export function selectExamineCandidates(
   pool: Pool,
   configActorId: string,

@@ -27,7 +27,6 @@ import {
   selectBatchJobAttempts,
   selectBatchSessionSummaries,
 } from './jobs/jobs.repository.ts'
-import { selectHeldLaneAttempts } from './lanes.repository.ts'
 import {
   lockGroupLineage,
   shareLineageNoWait,
@@ -61,14 +60,6 @@ import {
   selectRunningCurrentAttempt,
 } from './sessions/session-attempts.repository.ts'
 import { selectStageGuide, selectStageInstructions } from './stage-config.repository.ts'
-
-export function heldLaneAttempts(client: PoolClient, actorId: string) {
-  return selectHeldLaneAttempts(client, actorId)
-}
-
-export function nativeAttemptState(pool: Pool, id: string) {
-  return selectNativeAttemptState(pool, id)
-}
 
 export function attemptInput(client: PoolClient, id: string) {
   return selectAttemptInput(client, id)

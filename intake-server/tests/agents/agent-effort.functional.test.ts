@@ -6,7 +6,6 @@ import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
-  validate,
   type AgentSelectionDto,
   type AgentSettingsUpdateDto,
   type SessionHistoryDto,
@@ -21,9 +20,6 @@ import { transaction } from '#/db/database.ts'
 import { reserveProcessingMedia } from '#/processing/media.service.ts'
 import { createSessionAttempt } from '#/processing/sessions/session-attempts.service.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
-import { startProcessing } from '#/processing/jobs/jobs.service.ts'
-import { nativeProfileId } from '#/agents/policy.ts'
-
 useSystemClock()
 
 describe('agent-effort', () => {
@@ -203,54 +199,6 @@ describe('agent-effort', () => {
       // A later save leaves both sealed attempts as they were.
       await saveAgentSettings(fixture.api.pool, fixture.config, withoutEfforts('2'))
       assert.strictEqual((await sealedInput(fixture, research.inputId)).agent?.effort, 'max')
-    } finally {
-      await fixture.dispose()
-    }
-  })
-
-  test('a native-agent/1 attempt seals its model with no effort, and its input refuses one', async () => {
-    const fixture = await processingFixture({ profileId: nativeProfileId })
-    try {
-      await saveAgentSettings(fixture.api.pool, fixture.config, withEfforts('0'))
-      const capture = await fixture.seedCapture()
-      const queued = (await startProcessing(
-        fixture.api.pool,
-        fixture.config,
-        capture.batch.id,
-        randomUUID(),
-        {
-          schema_version: 'bench-intake-processing/1',
-          expected_capture_revision: capture.batch.revision,
-          subject_ids: [capture.packetA.id],
-          stages: ['reading', 'research'],
-        },
-      )) as { attempt_ids: string[] }
-      const rows = await fixture.db.pool.query<{ stage: string; manifest_bytes: Buffer }>(
-        `SELECT j.stage, i.manifest_bytes FROM processing_attempt a
-       JOIN processing_job j ON j.id=a.job_id JOIN processing_input i ON i.id=a.input_id
-       WHERE a.id = ANY($1::uuid[])`,
-        [queued.attempt_ids],
-      )
-      const sealed = Object.fromEntries(
-        rows.rows.map((row) => [row.stage, JSON.parse(row.manifest_bytes.toString('utf8'))]),
-      )
-      assert.strictEqual(sealed.reading.schema_version, 'bench-intake-input/4')
-      assert.deepEqual(sealed.reading.agent, {
-        provider: 'claude',
-        authentication: 'subscription',
-        model: 'claude-opus-5-5',
-      })
-      assert.deepEqual(sealed.research.agent, {
-        provider: 'codex',
-        authentication: 'api_key',
-        model: 'gpt-6-luna',
-      })
-      expect(() =>
-        validate('ProcessingInput', {
-          ...sealed.research,
-          agent: { ...sealed.research.agent, effort: 'max' },
-        }),
-      ).toThrow(expect.objectContaining({ message: 'invalid_contract' }))
     } finally {
       await fixture.dispose()
     }

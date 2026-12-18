@@ -119,15 +119,15 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: `agents.functional` (`decodeNativeResult`) and `supervisor-fence.service.integration.test.ts:257` may be part one-shot; decide per case and record it. Confirm no client shows text keyed on `agent_default_required`. Check what a `/7` group claim does when the channel secret is missing, and file a known issue if it is not a clean, visible refusal. The PR body names the rows that stop loading (one-shot batches).
 
-- [ ] 3.1 Confirm the deletion and edit lists; for each shared file, list its session callers.
+- [x] 3.1 Confirm the deletion and edit lists; for each shared file, list its session callers.
 
-- [ ] 3.2 Add the unknown-version test, and the RED config and start tests.
+- [x] 3.2 Add the unknown-version test, and the RED config and start tests.
 
-- [ ] 3.3 Delete the one-shot files, then simplify the shared files until typecheck passes.
+- [x] 3.3 Delete the one-shot files, then simplify the shared files until typecheck passes.
 
-- [ ] 3.4 Delete the one-shot tests and support, and update the registers, including the `processing-research` `retiredFlows` entry, the `research-broker` `specsWithoutFlow` entry and the new names of the `processing-start` and `capture-proposed-values` flows.
+- [x] 3.4 Delete the one-shot tests and support, and update the registers, including the `processing-research` `retiredFlows` entry, the `research-broker` `specsWithoutFlow` entry and the new names of the `processing-start` and `capture-proposed-values` flows.
 
-- [ ] 3.5 Run the verification commands and the search check.
+- [x] 3.5 Run the verification commands and the search check.
 
 ## 4. Delete superseded contracts and their UI
 

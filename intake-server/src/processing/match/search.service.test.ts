@@ -15,7 +15,7 @@ describe('match-search-budgets', () => {
     actorId: '00000000-0000-4000-8000-000000000001',
     targetId: '00000000-0000-4000-8000-000000000002',
     targetContextId: '00000000-0000-4000-8000-000000000003',
-    profileId: 'synthetic-research/2',
+    profileId: 'synthetic-session/1',
     channelSecret: 'test-secret',
   }
 

@@ -1,22 +1,10 @@
 import {
-  type AgentSelectionDto,
   type CaptureSnapshotDto,
-  type ProcessingCommandDto,
-  type ProcessingInputDto,
-  type ProcessingInputV1Dto,
-  type ProcessingInputV2Dto,
-  type ProcessingInputV3Dto,
-  type ProcessingInputV4Dto,
-  type ProcessingInputV5Dto,
   type ProcessingJobDto,
-  type ProcessingProposalDto,
-  type ProcessingQuestionSpecDto,
   type SealedMatchDto,
   type SessionStateDto,
-  validate,
 } from '@invimport/contracts'
 import { canonical, canonicalRecord, strictJson } from '@invimport/contracts/json'
-import { nativeInstructionDigest, nativeProfileId } from '#/agents/policy.ts'
 import {
   automationIntentNotes,
   captureContextNotes,
@@ -25,18 +13,6 @@ import {
 import { sha256, verifyBytes } from '#/db/authority.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
 import { decodeMediaInputs } from '#/media/inputs.service.ts'
-import { MAX_RESEARCH_SOURCE_URLS } from '#/research/limits.ts'
-import { canonicalSourceUrl } from '#/research/source-policy.ts'
-import {
-  instructionDigest,
-  instructionVersion,
-  mediaInstructionDigest,
-  mediaInstructionVersion,
-  researchInstructionDigest,
-  researchInstructionVersion,
-  researchToolProfileVersion,
-  toolProfileVersion,
-} from './policy.ts'
 
 /** A generous upper bound for the read-model fields around one proposal or question. */
 export const RESULT_PROJECTION_BYTES = 512
@@ -163,48 +139,9 @@ export interface CurrentJob {
   manifest_digest: Buffer | null
 }
 
-export const handlerVersion = 'processing/1'
-
-export const profileId = 'synthetic-research/1'
-
-export const mediaHandlerVersion = 'processing/2'
-
-export const mediaProfileId = 'synthetic-research/2'
-
-export const researchHandlerVersion = 'processing/3'
-
-export const researchProfileId = 'restricted-research-stub/1'
-
-export type SelectedProcessingProfile =
-  | typeof mediaProfileId
-  | typeof researchProfileId
-  | typeof nativeProfileId
-  | 'native-agent/2'
-  | 'shared-vm-agent/1'
-  | 'shared-vm-agent/2'
-  | 'shared-vm-agent/3'
-  | 'shared-vm-agent/4'
-  | 'synthetic-session/1'
-
-export const stageOrder = ['reading', 'identifying', 'research', 'images', 'inventory'] as const
+export const stageOrder = ['research', 'images', 'inventory'] as const
 
 export type Stage = (typeof stageOrder)[number]
-/**
- * Session profiles run one batch-level Examine lead stage, then Research and Images in parallel
- * per lot once its identity is stable, then Inventory.
- */
-export const sessionStageOrder = ['examine', 'research', 'images', 'inventory'] as const
-
-export function stageOrderFor(profileId: string | undefined) {
-  return profileId === 'native-agent/2' ||
-    profileId === 'shared-vm-agent/4' ||
-    profileId === 'shared-vm-agent/3' ||
-    profileId === 'shared-vm-agent/2' ||
-    profileId === 'shared-vm-agent/1' ||
-    profileId === 'synthetic-session/1'
-    ? sessionStageOrder
-    : stageOrder
-}
 
 export class ProcessingError extends IntakeError {
   constructor(
@@ -274,14 +211,7 @@ function withoutAssignedLocation<T extends object>(subject: T): T {
   return subject
 }
 
-function captureInputFields(
-  snapshot: CaptureSnapshotDto,
-  subjectId: string,
-  stage: Stage,
-  dependencies: string[],
-  answerId: string | null,
-  allowCreate = false,
-) {
+function captureInputFields(snapshot: CaptureSnapshotDto, subjectId: string) {
   const lot = snapshot.lots.find((item) => item.id === subjectId)
   const part = snapshot.parts.find((item) => item.id === subjectId)
   if (!lot && !part) {
@@ -299,27 +229,15 @@ function captureInputFields(
     ...automationIntentNotes(snapshot),
   ]
   requireNoteCapacity([...notes, ...contextNotes])
-  // /1–/3 stay frozen. A create choice is scoped to this subject; newer observation
-  // models and mapping fields stay out of the sealed document.
-  const creates = [lot ?? part, linkedPart].some(
-    (scoped) => scoped && 'choice' in scoped && scoped.choice.mode === 'create',
-  )
-  if (creates && !allowCreate) {
-    fail('unsupported_processing_input')
-  }
   return {
-    creates,
     batch_id: snapshot.id,
     source_id: snapshot.source_id,
     capture_revision: snapshot.revision,
-    subject_id: subjectId,
-    stage,
-    dependencies,
-    answer_id: answerId,
     defaults: snapshot.defaults,
     subject: withoutAssignedLocation((lot ?? part)!),
     linked_part: linkedPart ? withoutAssignedLocation(linkedPart) : null,
     notes: [...notes, ...contextNotes],
+    // Newer observation models and mapping fields stay out of the sealed document.
     observations: snapshot.observations.flatMap((observation) => {
       if (observation.model !== 'part' && observation.model !== 'location') {
         return []
@@ -327,36 +245,6 @@ function captureInputFields(
       const { mapping: _mapping, ...frozen } = observation
       return [frozen]
     }),
-  }
-}
-
-/** Legacy constructor preserves the original /1 fields and exact empty-media semantics. */
-export function inputManifest(
-  snapshot: CaptureSnapshotDto,
-  subjectId: string,
-  stage: Stage,
-  dependencies: string[],
-  answerId: string | null,
-): ProcessingInputV1Dto {
-  const { creates: _creates, ...fields } = captureInputFields(
-    snapshot,
-    subjectId,
-    stage,
-    dependencies,
-    answerId,
-  )
-  if (!fields.notes.some((note) => !isAutomationIntentNote(note, snapshot.id))) {
-    fail('retained_manual_evidence_required', 422)
-  }
-
-  return {
-    ...fields,
-    schema_version: 'bench-intake-input/1',
-    profile_id: profileId,
-    instruction_version: instructionVersion,
-    instruction_sha256: instructionDigest,
-    tool_profile_version: toolProfileVersion,
-    media: [],
   }
 }
 
@@ -381,25 +269,17 @@ export function processingSubjectScope(snapshot: CaptureSnapshotDto, subjectId: 
   return [...subjectIds].sort()
 }
 
-/** No clock, stream cursor or browser value contributes authority to an input. */
-export function mediaInputManifest(
+/**
+ * What a lot session's input seals from Capture and its retained media: the lot, its linked Part,
+ * the batch defaults, the notes and the Part and location observations. No clock, stream cursor
+ * or browser value contributes authority to an input.
+ */
+export function sessionCaptureFields(
   snapshot: CaptureSnapshotDto,
   subjectId: string,
-  stage: Stage,
-  dependencies: string[],
-  answerId: string | null,
   media: RetainedMediaDescriptor,
-  /** Only the synthetic media handler admits a create choice, and only as input `/5`. */
-  { allowCreate = false }: { allowCreate?: boolean } = {},
-): ProcessingInputV2Dto | ProcessingInputV5Dto {
-  const { creates, ...fields } = captureInputFields(
-    snapshot,
-    subjectId,
-    stage,
-    dependencies,
-    answerId,
-    allowCreate,
-  )
+) {
+  const fields = captureInputFields(snapshot, subjectId)
   const decodedMedia = decodeMediaInputs(
     Buffer.from(media.manifest, 'utf8'),
     Buffer.from(media.sha256, 'hex'),
@@ -439,105 +319,5 @@ export function mediaInputManifest(
     fail('retained_evidence_required', 422)
   }
 
-  return {
-    ...fields,
-    notes,
-    schema_version: creates ? 'bench-intake-input/5' : 'bench-intake-input/2',
-    profile_id: mediaProfileId,
-    instruction_version: mediaInstructionVersion,
-    instruction_sha256: mediaInstructionDigest,
-    tool_profile_version: toolProfileVersion,
-    media: { ...media },
-  }
-}
-
-export function approvedResearchSources(values: readonly string[]): string[] {
-  if (values.length > MAX_RESEARCH_SOURCE_URLS) {
-    fail('processing_source_policy_invalid', 503)
-  }
-  try {
-    return [...new Set(values.map((value) => canonicalSourceUrl(value).href))].sort()
-  } catch {
-    return fail('processing_source_policy_invalid', 503)
-  }
-}
-
-export function researchInputManifest(
-  snapshot: CaptureSnapshotDto,
-  subjectId: string,
-  stage: Stage,
-  dependencies: string[],
-  answerId: string | null,
-  media: RetainedMediaDescriptor,
-  sourceUrls: readonly string[],
-): ProcessingInputV3Dto {
-  const fields = mediaInputManifest(snapshot, subjectId, stage, dependencies, answerId, media)
-  return {
-    ...fields,
-    schema_version: 'bench-intake-input/3',
-    profile_id: researchProfileId,
-    instruction_version: researchInstructionVersion,
-    instruction_sha256: researchInstructionDigest,
-    tool_profile_version: researchToolProfileVersion,
-    source_urls: approvedResearchSources(sourceUrls),
-  }
-}
-
-/** Integrity and runtime shape checks are separate, both required at each retained-data boundary. */
-export function decodeProcessingInput(bytes: Buffer, digest: Buffer): ProcessingInputDto {
-  const value = unseal(bytes, digest)
-  validate('ProcessingInput', value)
-  return value as ProcessingInputDto
-}
-
-export function decodeProcessingCommand(bytes: Buffer, digest: Buffer): ProcessingCommandDto {
-  const value = unseal(bytes, digest)
-  validate('ProcessingCommand', value)
-  return value as ProcessingCommandDto
-}
-
-export function decodeQuestionSpec(bytes: Buffer, digest: Buffer): ProcessingQuestionSpecDto {
-  const value = unseal(bytes, digest)
-  validate('ProcessingQuestionSpec', value)
-  return value as ProcessingQuestionSpecDto
-}
-
-export function decodeProposal(bytes: Buffer, digest: Buffer): ProcessingProposalDto {
-  const value = unseal(bytes, digest)
-  validate('ProcessingProposal', value)
-  return value as ProcessingProposalDto
-}
-
-/** The one-turn runner sends no effort, so its `/4` input never seals one. */
-function oneTurnSelection({
-  effort: _effort,
-  ...selection
-}: AgentSelectionDto): ProcessingInputV4Dto['agent'] {
-  return selection
-}
-
-export function nativeInputManifest(
-  snapshot: CaptureSnapshotDto,
-  subjectId: string,
-  stage: Stage,
-  dependencies: string[],
-  answerId: string | null,
-  media: RetainedMediaDescriptor,
-  /** The selection resolved for this stage, or the one a retained input sealed. */
-  settings: { revision: string; selection: AgentSelectionDto | undefined },
-): ProcessingInputV4Dto {
-  if (!settings.selection || settings.revision === '0') {
-    fail('agent_default_required', 422)
-  }
-  const fields = mediaInputManifest(snapshot, subjectId, stage, dependencies, answerId, media)
-  return {
-    ...fields,
-    schema_version: 'bench-intake-input/4',
-    profile_id: nativeProfileId,
-    instruction_version: 'native-agent/1',
-    instruction_sha256: nativeInstructionDigest,
-    tool_profile_version: 'native-no-tools/1',
-    agent: oneTurnSelection(settings.selection),
-    settings_revision: settings.revision,
-  }
+  return { ...fields, notes }
 }

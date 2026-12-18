@@ -6,17 +6,11 @@ import type {
 } from '@invimport/contracts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import {
-  loadProcessingAuthority,
-  processingInputIsCurrent,
-} from '#/processing/authority.service.ts'
-import { processingDependencyStatus } from '#/processing/dependencies.service.ts'
-import {
   readProcessingMediaScopes,
   processingMediaFor,
   type ProcessingMediaAvailability,
 } from '#/processing/media.service.ts'
-import { fail, mediaProfileId } from '#/processing/model.ts'
-import { decodeJobInput, isSessionInput } from '#/processing/session-input.ts'
+import { decodeSessionInput } from '#/processing/session-input.ts'
 import { selectAttemptedJobs } from '#/processing/attempts/attempt-state.repository.ts'
 import { selectUnclaimedJobs } from './jobs.repository.ts'
 
@@ -59,43 +53,20 @@ export function jobMedia(
   return job.subjectId === null ? BATCH_SCOPED : processingMediaFor(scopes, job.subjectId)
 }
 
-export async function inputCurrency(
-  client: PoolClient,
+export function inputCurrency(
   config: ProcessingConfig,
   job: SelectedJob,
   capture: CaptureSnapshotDto,
   media: JobMedia,
-): Promise<InputCurrency> {
-  const input = decodeJobInput(job.inputBytes, job.inputDigest)
-  if (isSessionInput(input)) {
-    // Per-proposal currentness replaces whole-input sealing for sessions (design D5).
-    if (!media.available) {
-      return { current: false, blockedCode: media.blockedCode }
-    }
-    const current = job.currentAttemptId === job.attemptId && !capture.archived
-    const incompatibleQueued =
-      job.attemptState === 'queued' &&
-      input.profile_id !== String(config.profileId ?? mediaProfileId)
-    return incompatibleQueued ? { current, blockedCode: 'worker_version_conflict' } : { current }
-  }
-  if ('batchScoped' in media) {
-    fail('unsupported_processing_stage')
-  }
-  const authority = await loadProcessingAuthority(client, config, job.attemptId)
-  const manifest = authority.manifest
-  const dependencies = await processingDependencyStatus(client, config, authority)
+): InputCurrency {
+  const input = decodeSessionInput(job.inputBytes, job.inputDigest)
+  // Per-proposal currentness replaces whole-input sealing for sessions (design D5).
   if (!media.available) {
     return { current: false, blockedCode: media.blockedCode }
   }
-  const current =
-    job.currentAttemptId === job.attemptId &&
-    !capture.archived &&
-    dependencies.current &&
-    (job.attemptState === 'queued' || dependencies.ready) &&
-    processingInputIsCurrent(manifest, capture, media.inputs, config.approvedSourceUrls)
-  const selectedProfile = config.profileId ?? mediaProfileId
+  const current = job.currentAttemptId === job.attemptId && !capture.archived
   const incompatibleQueued =
-    job.attemptState === 'queued' && manifest.profile_id !== selectedProfile
+    job.attemptState === 'queued' && input.profile_id !== String(config.profileId)
   return incompatibleQueued ? { current, blockedCode: 'worker_version_conflict' } : { current }
 }
 
@@ -128,7 +99,7 @@ export async function effectiveJobStates(
   const media = await readProcessingMediaScopes(client, config, capture, lotSubjects(jobs))
   const states = new Map<string, { state: ProcessingStateDto; attemptId: string }>()
   for (const job of jobs) {
-    const currency = await inputCurrency(client, config, job, capture, jobMedia(media, job))
+    const currency = inputCurrency(config, job, capture, jobMedia(media, job))
     states.set(job.id, { state: currentJobState(job, currency), attemptId: job.attemptId })
   }
   return states

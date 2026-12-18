@@ -222,10 +222,6 @@ export function lockSessionRow(client: PoolClient, attemptId: string) {
   ])
 }
 
-export function insertSession(client: PoolClient, attemptId: string) {
-  return executeDatabaseQuery(queryDatabase(client).insert(agentSessions).values({ attemptId }))
-}
-
 export function insertLineageSession(
   client: PoolClient,
   attemptId: string,

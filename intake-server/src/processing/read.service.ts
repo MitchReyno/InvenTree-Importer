@@ -28,19 +28,16 @@ import {
 } from './limits.ts'
 import {
   isSessionMessage,
-  retainedQuestionSpec,
-  retainedProposalValue,
   retainedSessionProposal,
   retainedSessionQuestion,
   type BatchMediaVersion,
   type RetainedQuestionSeal,
 } from './retained.service.ts'
-import { decodeJobInput, isSessionInput } from './session-input.ts'
+import { decodeSessionInput } from './session-input.ts'
 import { batchVersionBlobs } from '#/media/reads.service.ts'
 import { readContinuations, viewKey } from '#/agents/session/continuation.service.ts'
 import { startFreshEligibility } from './start-fresh-eligibility.service.ts'
 import { latestStatuses } from '#/agents/tools/outbox.service.ts'
-import { verifyRetainedResearchSources } from './research-sources.service.ts'
 import { canCancelProcessingAttempt } from './state.service.ts'
 import { activeSubjectJobs, countSteps, retiredLotIds } from './steps.ts'
 import { pausedAmong } from '#/agents/pause.service.ts'
@@ -185,53 +182,28 @@ async function questionsByJob(
 }
 
 async function projectProposalsForJob(
-  client: PoolClient,
-  config: ProcessingConfig,
   job: SelectedJob,
   proposals: readonly RetainedProposalRow[],
   batchLots: ReadonlySet<string>,
   loadBatchVersions: (batchId: string) => Promise<readonly BatchMediaVersion[]>,
 ): Promise<ProcessingJobDto['proposals']> {
-  const manifest = decodeJobInput(job.inputBytes, job.inputDigest)
+  const manifest = decodeSessionInput(job.inputBytes, job.inputDigest)
   if (proposals.length > MAX_JOB_RESULTS) {
     fail('processing_capacity')
   }
   const projected: ProcessingJobDto['proposals'] = []
   for (const proposal of proposals) {
-    if (isSessionMessage(proposal)) {
-      if (!isSessionInput(manifest)) {
-        fail('retained_proposal_binding_invalid')
-      }
-      // The propose tool checked delivery; a citation still names a real version of this batch.
-      const batchVersions = await loadBatchVersions(manifest.batch_id)
-      const value = retainedSessionProposal(
-        proposal,
-        job.subjectId,
-        manifest,
-        batchLots,
-        batchVersions,
-      )
-      projected.push({ id: proposal.id, message_id: proposal.messageId, value })
-      continue
-    }
-    if (isSessionInput(manifest)) {
+    if (!isSessionMessage(proposal)) {
       fail('retained_proposal_binding_invalid')
     }
-    const value = retainedProposalValue(
+    // The propose tool checked delivery; a citation still names a real version of this batch.
+    const batchVersions = await loadBatchVersions(manifest.batch_id)
+    const value = retainedSessionProposal(
       proposal,
-      job.subjectId ?? fail('retained_proposal_binding_invalid'),
+      job.subjectId,
       manifest,
-    )
-    await verifyRetainedResearchSources(
-      client,
-      config,
-      manifest,
-      {
-        attemptId: proposal.attemptId,
-        commandId: proposal.commandId,
-        inputSha256: proposal.manifestDigest.toString('hex'),
-      },
-      value,
+      batchLots,
+      batchVersions,
     )
     projected.push({ id: proposal.id, message_id: proposal.messageId, value })
   }
@@ -377,12 +349,10 @@ export async function processingSnapshot(
     const sessionState = sessionStates.get(job.attemptId)
     const continuation = continuations.get(viewKey({ attemptId: job.attemptId, jobId: job.id }))
     const latestStatus = statuses.get(job.attemptId)
-    const currency = await inputCurrency(client, config, job, capture, jobMedia(media, job))
+    const currency = inputCurrency(config, job, capture, jobMedia(media, job))
     const state = currentJobState(job, currency)
     const proposals = (
       await projectProposalsForJob(
-        client,
-        config,
         job,
         groupedProposals.get(job.id) ?? [],
         batchLots,
@@ -531,13 +501,7 @@ export async function processingActivity(
         capture.snapshot,
         lotSubjects([held]),
       )
-      const currency = await inputCurrency(
-        client,
-        config,
-        held,
-        capture.snapshot,
-        jobMedia(media, held),
-      )
+      const currency = inputCurrency(config, held, capture.snapshot, jobMedia(media, held))
       jobs.push(activityJob(held, currency, true))
     }
   }
@@ -565,13 +529,7 @@ export async function processingActivity(
       if (job.attemptId === heldAttemptId) {
         continue
       }
-      const currency = await inputCurrency(
-        client,
-        config,
-        job,
-        capture.snapshot,
-        jobMedia(media, job),
-      )
+      const currency = inputCurrency(config, job, capture.snapshot, jobMedia(media, job))
       if (activeStates.has(currentJobState(job, currency))) {
         jobs.push(activityJob(job, currency, false))
       }
@@ -632,7 +590,7 @@ export async function processingSummary(
   }> = []
   const currentAttemptIds: string[] = []
   for (const job of retainedJobs) {
-    const currency = await inputCurrency(client, config, job, capture, jobMedia(media, job))
+    const currency = inputCurrency(config, job, capture, jobMedia(media, job))
     const state = currentJobState(job, currency)
     evaluated.push({ job, state, blockedCode: currency.blockedCode })
     if (state !== 'superseded') {
@@ -701,9 +659,8 @@ function jobManifestQualification(
   bytes: Buffer,
   digest: Buffer,
 ): ProcessingJobDto['qualification'] {
-  const profileId = decodeJobInput(bytes, digest).profile_id
-  return profileId === 'native-agent/1' ||
-    profileId === 'native-agent/2' ||
+  const profileId = decodeSessionInput(bytes, digest).profile_id
+  return profileId === 'native-agent/2' ||
     profileId === 'shared-vm-agent/4' ||
     profileId === 'shared-vm-agent/3' ||
     profileId === 'shared-vm-agent/2' ||
@@ -730,14 +687,7 @@ function questionContent(
   figureStates: FigureStates,
 ): QuestionContent {
   if (!isSessionMessage(question)) {
-    const spec = retainedQuestionSpec(
-      question,
-      subjectId ?? fail('retained_question_binding_invalid'),
-    )
-    return {
-      subject_id: spec.subject_id,
-      spec: { kind: spec.kind, prompt: spec.prompt, reason: spec.reason },
-    }
+    return fail('retained_question_binding_invalid')
   }
   const ask = retainedSessionQuestion(question, subjectId, batchSubjects)
   // Only the lead session may ask about the whole batch.
@@ -784,8 +734,7 @@ function configuredRunnerStatus(
   if (!configured) {
     return 'unconfigured'
   }
-  return config.profileId === 'native-agent/1' ||
-    config.profileId === 'native-agent/2' ||
+  return config.profileId === 'native-agent/2' ||
     config.profileId === 'shared-vm-agent/4' ||
     config.profileId === 'shared-vm-agent/3' ||
     config.profileId === 'shared-vm-agent/1'

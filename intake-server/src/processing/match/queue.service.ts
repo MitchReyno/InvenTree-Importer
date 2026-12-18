@@ -243,7 +243,7 @@ export async function queuePlannedStages(
   const row = await readMatch(client, lotId)
   await checkJobCapacity(client, snapshot.id, [lotId], [...queueable])
   for (const stage of queueable) {
-    await queueJob(client, config, snapshot, lotId, stage, [], media, pins, {
+    await queueJob(client, config, snapshot, lotId, stage, media, pins, {
       lockSettings: false,
       settings,
       inputVersion: 'bench-intake-input/7',

@@ -33,7 +33,6 @@ const formerPg = new Set([
   'src/operations/effects-activation.functional.test.ts',
   'src/operations/operations.functional.test.ts',
   'tests/processing/lot-groups.functional.test.ts',
-  'src/processing/processing-media.functional.test.ts',
   'src/processing/processing-suggestions.functional.test.ts',
   'tests/processing/stage-preparation.functional.test.ts',
   'tests/records/record-effects.functional.test.ts',
@@ -70,14 +69,11 @@ const SUITES = {
   renditions: 'src/media/media-renditions.functional.test.ts',
   backfill: 'src/media/media-backfill.functional.test.ts',
   inputs: 'src/media/media-input-scopes.integration.test.ts',
-  research: 'tests/research/research.integration.test.ts',
-  'research-processing': 'tests/research/research-processing.functional.test.ts',
   executor: 'tests/media/media-executor.functional.test.ts',
   browser: 'tests/fixtures/media-browser.ts',
   startup: 'tests/media/media-startup-authority.functional.test.ts',
   'all-pg': null,
   'all-process': null,
-  'processing-browser': 'tests/fixtures/processing-browser.ts',
 }
 
 /** The files a suite runs. Serial process tests run after the parallel ones. */
@@ -124,7 +120,7 @@ async function main() {
   const suite = process.argv[3] ?? 'retention'
   const selectedPattern = process.argv[2]
   const filter = selectedPattern ? [`--name-pattern=${selectedPattern}`] : []
-  const browserSuite = suite === 'browser' || suite === 'processing-browser'
+  const browserSuite = suite === 'browser'
   const files = await suiteFiles(suite)
   if (files.length === 0) {
     throw new Error('owned_pg_test_suite_empty')

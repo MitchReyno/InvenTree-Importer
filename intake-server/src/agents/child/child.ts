@@ -1,7 +1,7 @@
 import { clock, sleep } from '#/time/clock.ts'
 import { NativeSessionError } from '#/agents/failures/failure-model.ts'
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
-import { ResearchReapPendingError } from '#/research/errors.ts'
+import { ResearchReapPendingError } from '#/agents/reap-pending.ts'
 import {
   initialLifecycle,
   needsOomSample,

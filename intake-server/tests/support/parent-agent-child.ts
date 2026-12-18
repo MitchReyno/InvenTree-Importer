@@ -6,7 +6,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { setTimeout as delay } from 'node:timers/promises'
 import { performance } from 'node:perf_hooks'
 import { strictJson } from '@invimport/contracts/json'
-import { ResearchReapPendingError } from '#/research/errors.ts'
+import { ResearchReapPendingError } from '#/agents/reap-pending.ts'
 import type { ChildOutputTap, StdoutRefusal } from '../../src/agents/raw-output/raw-output.ts'
 
 /** Per-line and per-turn ceilings on what a provider CLI may print. */

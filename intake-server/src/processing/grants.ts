@@ -2,7 +2,6 @@ import type { Pool } from 'pg'
 import { grantCaptureAgentWrites, grantCaptureInputLocks } from '#/capture/grants.ts'
 import { grantProjection } from '#/operations/grants.ts'
 import { grantMedia } from '#/media/grants.ts'
-import { grantResearch } from '#/research/grants.ts'
 import { log } from '#/events/log.ts'
 
 /** What provisioning could not do, for its caller to record. */
@@ -22,7 +21,7 @@ export function reportProcessingGrant(role: string, outcome: ProcessingGrantOutc
   }
 }
 
-/** Provisioning only. A research coordinator cannot manufacture a human answer or input. */
+/** Provisioning only. No runner role can manufacture a human answer or input. */
 export async function grantProcessing(
   pool: Pool,
   role: string,
@@ -31,7 +30,6 @@ export async function grantProcessing(
   if (!/^intake_[a-z0-9_]{1,55}$/.test(role)) {
     throw new Error('invalid_runtime_role')
   }
-  await grantResearch(pool, role, purpose)
   await pool.query(`GRANT SELECT ON agent_attempt_credential,agent_credential_owner,agent_credential_hold,agent_credential_in_use,agent_credential_observed_default,
     schema_migration,agent_settings,agent_provider_settings,agent_session,
     agent_session_outbox,agent_session_inbox,agent_session_cursor,agent_session_ack,agent_slot,agent_session_failure,processing_proposal_stale,

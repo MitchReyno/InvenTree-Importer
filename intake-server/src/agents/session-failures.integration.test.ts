@@ -18,7 +18,7 @@ import { recoverHeldCapacity } from '#/agents/held-capacity.service.ts'
 import { lockAgentSupervisor } from '#/agents/worker.service.ts'
 import { wakePendingSessions } from '#/agents/session/session-execution.service.ts'
 import { submitSessionInbox } from '#/agents/tools/inbox.service.ts'
-import { ResearchReapPendingError } from '#/research/errors.ts'
+import { ResearchReapPendingError } from '#/agents/reap-pending.ts'
 import type {
   SessionFailureDto,
   SessionHistoryDto,

@@ -11,7 +11,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import { AgentChild, DEFAULT_LIMITS, type ChildLimits } from './child.ts'
 import type { ChildOutputTap } from '#/agents/raw-output/raw-output.ts'
-import { ResearchReapPendingError } from '#/research/errors.ts'
+import { ResearchReapPendingError } from '#/agents/reap-pending.ts'
 
 useSystemClock()
 

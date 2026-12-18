@@ -22,21 +22,8 @@ import { successorsCurrent } from '#/processing/stable-identity.service.ts'
 import { requireUploadCapacity } from '#/media/batches.service.ts'
 import { mediaContent } from '#/media/content.service.ts'
 import { CaptureError } from '#/capture/model.ts'
-import {
-  validate,
-  type ProcessingInputV4Dto,
-  type ProcessingReceiptDto,
-} from '@invimport/contracts'
-import { canonical, strictJson } from '@invimport/contracts/json'
+import { validate } from '@invimport/contracts'
 import { sha256Hex, testCleanup } from '@invimport/test-kit'
-import { nativeProfileId } from '#/agents/policy.ts'
-import { singleProvider } from '#test/support/agent-settings.ts'
-import { saveAgentSettings } from '#/agents/settings.service.ts'
-import { stageNativePrompt, verifyInspectedSources } from '#/agents/prompt.service.ts'
-import { startProcessing } from '#/processing/jobs/jobs.service.ts'
-import { claimProcessingCommand } from '#/processing/runner.service.ts'
-import type { BlobStore as Store } from '#/media/blobs/blob-store.service.ts'
-
 useSystemClock()
 
 describe('media-removal-processing', () => {
@@ -550,98 +537,5 @@ describe('media-removal-processing', () => {
     )
     assert.deepEqual(stale.rows, [{ job: research.job, reason: 'evidence_removed' }])
     assert.strictEqual(await current(), false, 'Inventory waits for a current Research result')
-  })
-
-  test('a native attempt sealed before a removal stages none of the removed item and goes stale', async (t) => {
-    const fixture = await processingFixture({ profileId: nativeProfileId })
-    testCleanup(t).after(() => fixture.dispose())
-    await grantMedia(fixture.db.pool, fixture.api.name, 'api')
-    const capture = await fixture.seedCapture()
-    const batchId = capture.batch.id
-    const photo = await seedPhoto(fixture, batchId, { width: 32, height: 24 }, 'Reel')
-    const noteText = 'Reel label reads 0603'
-    const noteId = randomUUID()
-    await fixture.db.pool.query(
-      'INSERT INTO media_subject_link(id,batch_id,evidence_id,subject_id,linked,revision,actor_id) VALUES($1,$2,$3,$4,true,1,$5)',
-      [randomUUID(), batchId, photo.evidence, capture.packetA.id, fixture.identity.actor],
-    )
-    await fixture.db.pool.query(
-      'INSERT INTO media_evidence_note(id,batch_id,evidence_id,revision,text,actor_id) VALUES($1,$2,$3,1,$4,$5)',
-      [noteId, batchId, photo.evidence, noteText, fixture.identity.actor],
-    )
-    await saveAgentSettings(
-      fixture.api.pool,
-      fixture.config,
-      singleProvider({
-        expected_revision: '0',
-        selection: { provider: 'codex', authentication: 'subscription', model: 'gpt-test-one' },
-      }),
-    )
-    const batch = (await fixture.http(`/batches/${batchId}`)).value as { revision: string }
-    const queued = (await startProcessing(fixture.api.pool, fixture.config, batchId, randomUUID(), {
-      schema_version: 'bench-intake-processing/1',
-      expected_capture_revision: batch.revision,
-      subject_ids: [capture.packetA.id],
-      stages: ['reading'],
-    })) as ProcessingReceiptDto
-    const retained = await fixture.db.pool.query(
-      'SELECT workflow_id,payload_bytes FROM command WHERE id=(SELECT command_id FROM processing_attempt WHERE id=$1)',
-      [queued.attempt_ids[0]],
-    )
-    const claimed = await claimProcessingCommand(
-      fixture.runner.pool,
-      fixture.config,
-      retained.rows[0].workflow_id,
-      strictJson(retained.rows[0].payload_bytes.toString()),
-      'processing/4',
-    )
-    assert.ok(claimed)
-    const sealed = canonical(claimed.manifest)
-    assert.ok(sealed.includes(noteId) && sealed.includes(photo.version), 'sealed before the delete')
-
-    await mediaEditor(fixture.api.pool, fixture.config, batchId).applied({
-      kind: 'remove',
-      evidence_ids: [photo.evidence],
-    })
-
-    const prompt = await stageNativePrompt(
-      fixture.runner.pool,
-      fixture.config,
-      {} as Store,
-      claimed,
-      claimed.manifest as ProcessingInputV4Dto,
-    )
-    assert.strictEqual(prompt.text.includes(noteText), false, 'its note is not shown')
-    assert.strictEqual(prompt.text.includes(noteId), false)
-    assert.strictEqual(
-      prompt.sources.some(
-        (source) =>
-          (source.kind === 'note' && source.note_id === noteId) ||
-          (source.kind === 'media_version' && source.version_id === photo.version),
-      ),
-      false,
-      'neither its note nor its version is citable',
-    )
-    // A native proposal citing the removed note is refused, as uninspected.
-    assert.throws(
-      () =>
-        verifyInspectedSources(prompt, {
-          schema_version: 'bench-intake-proposal/2',
-          subject_id: capture.packetA.id,
-          summary: 'From the reel label',
-          sources: [{ kind: 'note', note_id: noteId, text_sha256: sha256Hex(noteText) }],
-        }),
-      /agent_uninspected_source/,
-    )
-    // Its input no longer matches the batch, so the attempt reads as superseded.
-    const jobs = (
-      (await fixture.http(`/batches/${batchId}/processing`)).value as {
-        jobs: { state: string }[]
-      }
-    ).jobs
-    assert.deepEqual(
-      jobs.map((job) => job.state),
-      ['superseded'],
-    )
   })
 })

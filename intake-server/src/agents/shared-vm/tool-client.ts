@@ -1,6 +1,6 @@
 import type { TurnCredential } from './lane-binding.ts'
 import { evidenceRequest } from './evidence/evidence-request.ts'
-import { ResearchReapPendingError } from '#/research/errors.ts'
+import { ResearchReapPendingError } from '#/agents/reap-pending.ts'
 import { dropReporter, readWorkerFrame, turnEndError } from './turns/turn-end.ts'
 import { connect } from 'node:net'
 import { once } from 'node:events'

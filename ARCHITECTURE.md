@@ -2,16 +2,16 @@
 
 The repository is a root pnpm workspace containing a uv-managed Python importer in `backend/`, a React/TypeScript/Vite manual intake application in `frontend/`, and a Fastify/PostgreSQL application in `intake-server/` with runtime schemas in `contracts/`. The browser consumes same-origin capture, review and optional media APIs; Python remains disconnected. Root pnpm scripts expose separate application/check entry points; no web import or autoreload starts an inventory executor or durable worker.
 
-| Responsibility                                                                                       | Owner and current boundary                                                                                                                     |
-| ---------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| Import CLI, reusable domain workflows, vendor/InvenTree integrations and durable recovery            | [Backend architecture](backend/ARCHITECTURE.md)                                                                                                |
-| Retained manual batch/lot/Part capture and human evidence editing                                    | [Frontend architecture](frontend/ARCHITECTURE.md)                                                                                              |
-| Loopback development bootstrap, exact SQL/command infrastructure and bounded scheduler qualification | [Intake-server architecture](intake-server/ARCHITECTURE.md), [runtime contracts](contracts/README.md)                                          |
-| Cross-language engineering and change review | [Shared code guidelines](CODE_GUIDELINES.md), specialized by [backend](backend/CODE_GUIDELINES.md), [frontend](frontend/CODE_GUIDELINES.md) and [intake server](intake-server/CODE_GUIDELINES.md) |
-| Local development InvenTree stack and its shared `inventree-db` PostgreSQL | Root `tooling/inventree-dev/`, described in [local development](docs/development.md#local-development-inventree) |
-| Runtime paths, environments and root commands                                                        | [Repository layout](docs/repository-layout.md)                                                                                                 |
-| Shared agent workflows, mirrors and required checks                                                  | [AGENTS.md](AGENTS.md), `.agents/`, `.claude/`, `.codex/`                                                                                      |
-| Import design, contracts and operator procedures                                                     | Root `docs/`, indexed by the backend architecture                                                                                              |
+| Responsibility                                                                                       | Owner and current boundary                                                                                                                                                                        |
+| ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Import CLI, reusable domain workflows, vendor/InvenTree integrations and durable recovery            | [Backend architecture](backend/ARCHITECTURE.md)                                                                                                                                                   |
+| Retained manual batch/lot/Part capture and human evidence editing                                    | [Frontend architecture](frontend/ARCHITECTURE.md)                                                                                                                                                 |
+| Loopback development bootstrap, exact SQL/command infrastructure and bounded scheduler qualification | [Intake-server architecture](intake-server/ARCHITECTURE.md), [runtime contracts](contracts/README.md)                                                                                             |
+| Cross-language engineering and change review                                                         | [Shared code guidelines](CODE_GUIDELINES.md), specialized by [backend](backend/CODE_GUIDELINES.md), [frontend](frontend/CODE_GUIDELINES.md) and [intake server](intake-server/CODE_GUIDELINES.md) |
+| Local development InvenTree stack and its shared `inventree-db` PostgreSQL                           | Root `tooling/inventree-dev/`, described in [local development](docs/development.md#local-development-inventree)                                                                                  |
+| Runtime paths, environments and root commands                                                        | [Repository layout](docs/repository-layout.md)                                                                                                                                                    |
+| Shared agent workflows, mirrors and required checks                                                  | [AGENTS.md](AGENTS.md), `.agents/`, `.claude/`, `.codex/`                                                                                                                                         |
+| Import design, contracts and operator procedures                                                     | Root `docs/`, indexed by the backend architecture                                                                                                                                                 |
 
 ## Application boundaries
 
@@ -54,12 +54,6 @@ Processing UI exposes the approved subviews, pinned React Hook Form questions, s
 ## Operator review
 
 T08 turns Review into an evidence workspace and table over the same retained facts. The [intake-server operator review boundary](intake-server/ARCHITECTURE.md#operator-review-and-unapproved-restructuring) adds reasoned warning dismissals, atomic bulk edits, unapproved lot split/merge/move with lineage and server dry-run impact previews, and versioned human instructions. Retired lots remain capture history. Versioned Review instructions are not consumed by the fixture profiles or the initial native profile; retained notes remain their explicit human text input.
-
-## Restricted research fixture
-
-T07 adds an explicit `restricted-research-stub/1` profile with version3 Processing authority. The [research boundary](intake-server/src/research/ARCHITECTURE.md) owns scoped staged-evidence reads, semantic inventory reads, exact admitted public-source fetching and immutable receipt provenance. The controlled protocol child receives bounded tool results through the broker; source credentials, private storage paths and application authority remain host-owned.
-
-The default metadata-only profile remains unchanged. No web startup creates a provider process. This restricted stub retains public qualification `fixture_only`; the separate native profile is labelled `native_unverified`. Actual retained PNG/PDF, DBOS, question continuation and restart are exercised with a deterministic Node child; native inference, entitlement and native host/tool isolation remain unqualified.
 
 ## Native agent sessions
 

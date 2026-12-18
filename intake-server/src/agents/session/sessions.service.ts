@@ -15,13 +15,12 @@ import { transaction } from '#/db/database.ts'
 import { appendEvent } from '#/db/authority.ts'
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
-import { fail, mediaProfileId } from '#/processing/model.ts'
-import { decodeJobInput, isSessionInput } from '#/processing/session-input.ts'
+import { fail } from '#/processing/model.ts'
+import { decodeSessionInput } from '#/processing/session-input.ts'
 import { startFreshEligibility } from '#/processing/start-fresh-eligibility.service.ts'
 import { latestStatuses } from '#/agents/tools/outbox.service.ts'
 import { runsOn, sealedWeb } from '#/agents/tools/history.service.ts'
 import { latestSessionFailures } from '#/agents/failures/failures.service.ts'
-import { isSessionProfile } from '#/processing/sessions/session-policy.ts'
 import { pausedAmong, pausedBatchIds } from '#/agents/pause.service.ts'
 import { heldGroupLots, readSessionLots } from './session-lots.service.ts'
 import { readContinuations, viewKey } from './continuation.service.ts'
@@ -45,11 +44,6 @@ const ENDED_STATES: readonly ProcessingStateDto[] = [
   'superseded',
   'interrupted',
 ]
-
-/** Whether the configured profile runs agent sessions at all. */
-export function sessionsSupported(config: Pick<ProcessingConfig, 'profileId'>) {
-  return isSessionProfile(config.profileId ?? mediaProfileId)
-}
 
 interface SessionCursor {
   queuedAt: string
@@ -383,7 +377,8 @@ export async function listAgentSessions(
               attemptId: last.attempt_id,
             })
           : null,
-      sessions_supported: sessionsSupported(binding),
+      // Every profile runs sessions.
+      sessions_supported: true,
     }
   })
 }
@@ -404,10 +399,7 @@ function sessionRow(
     } | null
   },
 ): AgentSessionDto {
-  const manifest = decodeJobInput(row.manifest_bytes, row.manifest_digest)
-  if (manifest.schema_version !== 'bench-intake-input/4' && !isSessionInput(manifest)) {
-    fail('agent_session_binding_invalid', 503)
-  }
+  const manifest = decodeSessionInput(row.manifest_bytes, row.manifest_digest)
   return {
     attempt_id: row.attempt_id,
     ...(facts.failure ? { failure: facts.failure } : {}),
@@ -434,7 +426,7 @@ function sessionRow(
     ...(facts.paused ? { paused: true as const } : {}),
     archived: row.archived,
     runs_on: runsOn(row.profile_id),
-    web: isSessionInput(manifest) ? sealedWeb(row.profile_id, manifest) : null,
+    web: sealedWeb(row.profile_id, manifest),
     start_fresh: facts.eligibility,
     earlier_attempts: facts.earlier.attempts,
     earlier_attempt_count: facts.earlier.count,

@@ -293,7 +293,7 @@ export async function onLeadIdentity(
         revisedBy,
       )
     }
-    await queueJob(client, config, snapshot, lotId, stage, [], media, [proposalId], {
+    await queueJob(client, config, snapshot, lotId, stage, media, [proposalId], {
       lockSettings: false,
       settings,
       inputVersion,

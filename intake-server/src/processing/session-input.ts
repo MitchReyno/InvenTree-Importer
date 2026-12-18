@@ -12,13 +12,7 @@ import {
 import type { BriefScope } from './brief/brief.service.ts'
 import { automationIntentNotes } from '#/capture/context-input.ts'
 import { decodeMediaInputs } from '#/media/inputs.service.ts'
-import {
-  decodeProcessingInput,
-  fail,
-  mediaInputManifest,
-  unseal,
-  type RetainedMediaDescriptor,
-} from './model.ts'
+import { fail, sessionCaptureFields, unseal, type RetainedMediaDescriptor } from './model.ts'
 import { sessionProfiles, type SessionProfileId } from './sessions/session-policy.ts'
 import { stageOnlyProfile } from './stage-policy.service.ts'
 
@@ -45,8 +39,8 @@ export type SessionInputProfile =
 export type SessionLotStage = 'research' | 'images' | 'inventory'
 
 /**
- * A per-lot session's opening manifest. It reuses the `/2` media manifest checks (subject
- * scope, evidence notes, retained evidence) and seals what the session may cite at start.
+ * A per-lot session's opening manifest. It checks subject scope, evidence notes and retained
+ * evidence, and seals what the session may cite at start.
  */
 export function sessionLotInputManifest(
   snapshot: CaptureSnapshotDto,
@@ -56,9 +50,7 @@ export function sessionLotInputManifest(
   profile: SessionInputProfile,
   pinnedProposalIds: readonly string[] = [],
 ): SessionInputFields {
-  const fields = mediaInputManifest(snapshot, subjectId, stage, [], null, media, {
-    allowCreate: true,
-  })
+  const fields = sessionCaptureFields(snapshot, subjectId, media)
   const policy = sessionProfiles[profile.id as SessionProfileId]
   const manifest = {
     schema_version: 'bench-intake-input/6',
@@ -130,14 +122,6 @@ export function sessionInputV6(fields: SessionInputFields): ProcessingInputV6Dto
   return fields as ProcessingInputV6Dto
 }
 
-/** Whether a decoded input is a session's (`/6` or `/7`) rather than an earlier runner's. */
-export function isSessionInput(input: { schema_version: string }): input is SessionInputDto {
-  return (
-    input.schema_version === 'bench-intake-input/6' ||
-    input.schema_version === 'bench-intake-input/7'
-  )
-}
-
 /** A session's sealed input, `/6` or `/7`; the shape check matches the version it names. */
 export function decodeSessionInput(bytes: Buffer, digest: Buffer): SessionInputDto {
   const value = unseal(bytes, digest) as { schema_version?: unknown }
@@ -146,15 +130,6 @@ export function decodeSessionInput(bytes: Buffer, digest: Buffer): SessionInputD
     value,
   )
   return value as SessionInputDto
-}
-
-/** Earlier inputs decode as before; `/6` and `/7` take the session path. */
-export function decodeJobInput(bytes: Buffer, digest: Buffer) {
-  const value = unseal(bytes, digest) as { schema_version: string }
-  if (isSessionInput(value)) {
-    return decodeSessionInput(bytes, digest)
-  }
-  return decodeProcessingInput(bytes, digest)
 }
 
 /** A `/7` input: the `/6` fields, the stage pack's digest and the sealed brief. */

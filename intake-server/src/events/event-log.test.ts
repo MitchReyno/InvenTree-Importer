@@ -32,7 +32,6 @@ import { SecretStoreError } from '#/inventory/credential-store.ts'
 import { TokenEchoError, InventoryTransportError } from '#/inventory/transport.ts'
 import { BoundedBodyError } from '#/capture/bounded-body.ts'
 import { PartSpecError } from '#/capture/part-spec.ts'
-import { ResearchError } from '#/research/errors.ts'
 import { DesignationRefusal } from '#/operations/designate.service.ts'
 import { CutoverBlockedError } from '#/execution/cutover.service.ts'
 import { IdentityReadError } from '#/execution/server-identity.ts'
@@ -508,7 +507,6 @@ describe('event-log', () => {
       [new InventoryTransportError(), 'target_redirect_refused'],
       [new BoundedBodyError('timeout'), 'bounded_body_timeout'],
       [new PartSpecError('part_spec_invalid'), 'part_spec_invalid'],
-      [new ResearchError('research_source_unavailable'), 'research_source_unavailable'],
       [new DesignationRefusal('designation_target_unknown'), 'designation_target_unknown'],
       [new CutoverBlockedError([]), 'cutover_blocked'],
       [new IdentityReadError(), 'server_identity_unreadable'],

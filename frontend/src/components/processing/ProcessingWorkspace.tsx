@@ -556,7 +556,7 @@ export function ProcessingWorkspace({
       schema_version: 'bench-intake-processing/1',
       expected_capture_revision: batch.revision,
       subject_ids: selected,
-      stages: ['reading', 'identifying', 'research', 'images', 'inventory'],
+      stages: ['research', 'images', 'inventory'],
     }
     const fingerprint = JSON.stringify(input)
     if (startSubmission.current?.fingerprint !== fingerprint) {
