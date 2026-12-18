@@ -4,8 +4,13 @@ Sweep the codebase for unused legacy code and remove it. Until real batches exis
 
 ## Candidates other changes left for this sweep
 
-From `save-agent-settings-together` (BI-040), each kept because removing it was out of proportion to the change that stopped using it:
+`remove-retired-processing-paths` (BI-069) took the three candidates that `save-agent-settings-together` (BI-040) left here: the guest credential store's `sign_out` and `remove_replaced` completion, Claude's status `revision` with Codex `signing_in`, and the model catalogue's scope-row invalidation.
 
-- The guest credential store's code that finishes a recorded `sign_out` or `remove_replaced` change. No command records one now.
-- Claude's status `revision` and the `ProviderStatus` contract's Codex `signing_in` state. Nothing compares the first and no guest reports the second; dropping either changes `bench-provider-status/2` or the contract.
-- The model catalogue's scope-row invalidation: `request_model_catalog_refresh`'s `p_invalidate`, `invalidation_seq` and its fence in `model-catalog/model-catalog.service.ts`, and the worker's discovery for a marked scope list. No route sets the mark since the refresh request lost `invalidate`; the tests set it through `intake-server/tests/support/catalog-mark.ts`.
+From the search behind `remove-retired-processing-paths`, each left out of that change:
+
+- The effects cutover and activation between fake-inventory versions. It overlaps `write-to-real-inventree` (BI-042).
+- The `/6` pipeline, with `native-agent/2`, `shared-vm-agent/1` and the mock route through the VM bridge.
+- Guards for old links, retired setting names, older browsers and outdated VM images, and the VM credential import and rollback.
+- Tables and CHECK values nothing writes once that change merges: `processing_dependency`, `research_receipt`, the drain tables of migration `0075`, and the removed `processing_profile` and `stage` values.
+- Wording in `review-records` ("Steering routed to the proposing step") and `review-workspace` ("Review map") that hides a control "when agent sessions don't exist", a state that change makes unreachable.
+- The pre-0065 retained-deployment readers, if that change's task 8 hands them over.
