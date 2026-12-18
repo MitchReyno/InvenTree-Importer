@@ -831,7 +831,7 @@ describe('session-questions', () => {
   }
 
   test('a /2 answer to an earlier runner question is refused, and its /1 answer still succeeds', async () => {
-    const fixture = await processingFixture()
+    const fixture = await processingFixture({ profileId: 'synthetic-research/2' })
     try {
       const capture = await fixture.seedCapture()
       const job = await runnerQuestion(fixture, capture)

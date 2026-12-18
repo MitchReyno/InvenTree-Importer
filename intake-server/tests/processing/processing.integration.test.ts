@@ -77,7 +77,7 @@ describe('processing', () => {
   }
 
   test('public processing retains immutable inputs, question releases lane, answer atomically adopts after real lost COMMIT ACK', async () => {
-    const fixture = await processingFixture()
+    const fixture = await processingFixture({ profileId: 'synthetic-research/2' })
     try {
       const capture = await fixture.seedCapture()
       const start = {
@@ -274,7 +274,7 @@ describe('processing', () => {
   })
 
   test('authenticated stale output, wrong binding, cancellation and interrupted attempts cannot select or revive human facts', async () => {
-    const fixture = await processingFixture()
+    const fixture = await processingFixture({ profileId: 'synthetic-research/2' })
     try {
       const capture = await fixture.seedCapture()
       const started = await fixture.http(`/batches/${capture.batch.id}/processing`, {

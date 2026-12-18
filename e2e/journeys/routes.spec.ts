@@ -48,9 +48,9 @@ function routes(batch: string): Route[] {
     { path: `${batch}/changes/ready`, shows: heading('Ready to add') },
     { path: `${batch}/changes/added`, shows: heading('Added') },
     {
-      // The fixture's profile runs no sessions; only a successful list read says so.
+      // Only a successful list read renders the summary of slots in use.
       path: 'agents',
-      shows: (page) => page.getByText('Agent sessions are not available for this setup'),
+      shows: (page) => page.getByText('Working now', { exact: true }),
     },
     {
       // Only the loaded settings form renders this control; a failed read shows the subsections only.

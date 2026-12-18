@@ -42,8 +42,9 @@ export async function manualProcess(
       cwd: fileURLToPath(new URL('../../', import.meta.url)),
       env: {
         ...baseEnv,
-        // Manual import fixtures exercise preparation and Apply without stage-session Match.
-        INTAKE_PROCESSING_PROFILE: 'synthetic-research/2',
+        // The bridge route keeps the pipeline that starts stage sessions without Match.
+        INTAKE_PROCESSING_PROFILE: 'synthetic-session/1',
+        INTAKE_SYNTHETIC_ROUTE: 'bridge',
         INTAKE_ORIGIN: fixture.config.origin,
         INTAKE_DATABASE_URL: fixture.api.url,
         INTAKE_ACTOR_ID: fixture.identity.actor,

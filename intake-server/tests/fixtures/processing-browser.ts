@@ -154,7 +154,7 @@ async function main() {
   }
   process.once('SIGINT', requestStop)
   process.once('SIGTERM', requestStop)
-  const fixture = await processingFixture({ autoStart: false })
+  const fixture = await processingFixture({ profileId: 'synthetic-research/2', autoStart: false })
   let media: Awaited<ReturnType<typeof processingMediaFixture>> | undefined
   let scheduler: DBOSClient | undefined
   let launched = false

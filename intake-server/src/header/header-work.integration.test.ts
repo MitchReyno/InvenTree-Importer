@@ -177,7 +177,7 @@ describe('header-work', () => {
           schema_version: 'bench-intake-processing/1',
           expected_capture_revision: capture.batch.revision,
           subject_ids: [capture.packetA.id],
-          stages: ['reading'],
+          stages: ['research'],
         })
       }
       const config = {
@@ -195,7 +195,7 @@ describe('header-work', () => {
         (entry) => entry.kind === 'processing' && entry.batch_id === second.batch.id,
       )
       assert(current && current.kind === 'processing')
-      assert.deepEqual(current.steps, [{ stage: 'reading', state: 'queued' }])
+      assert.deepEqual(current.steps, [{ stage: 'research', state: 'queued' }])
       assert.strictEqual(current.steps_complete, false)
       assert.strictEqual(result.work_truncated, false)
     } finally {
@@ -213,13 +213,13 @@ describe('header-work', () => {
         schema_version: 'bench-intake-processing/1',
         expected_capture_revision: first.batch.revision,
         subject_ids: [first.packetA.id],
-        stages: ['reading'],
+        stages: ['research'],
       })
       await startProcessing(fixture.api.pool, fixture.config, second.batch.id, randomUUID(), {
         schema_version: 'bench-intake-processing/1',
         expected_capture_revision: second.batch.revision,
         subject_ids: [second.packetA.id, second.packetB.id],
-        stages: ['reading'],
+        stages: ['research'],
       })
       const config = {
         ...devConfig({
@@ -244,19 +244,19 @@ describe('header-work', () => {
 
       const open = await headerWork(fixture.api.pool, config, second.batch.id)
       assert.deepEqual(counted(open, second.batch.id), {
-        examine: { ...none, jobs: 2, queued: 2 },
-        research: none,
+        examine: none,
+        research: { ...none, jobs: 2, queued: 2 },
         images: none,
         inventory: none,
       })
-      assert.deepEqual(counted(open, first.batch.id)?.examine, { ...none, jobs: 1, queued: 1 })
+      assert.deepEqual(counted(open, first.batch.id)?.research, { ...none, jobs: 1, queued: 1 })
 
       await fixture.db.pool.query(
         `UPDATE processing_job SET state='ready' WHERE batch_id=$1 AND subject_id=$2`,
         [second.batch.id, second.packetA.id],
       )
       const global = await headerWork(fixture.api.pool, config)
-      assert.deepEqual(counted(global, second.batch.id)?.examine, {
+      assert.deepEqual(counted(global, second.batch.id)?.research, {
         ...none,
         jobs: 2,
         ready: 1,

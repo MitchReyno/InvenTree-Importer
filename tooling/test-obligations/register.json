@@ -272,10 +272,7 @@
       "name": "An agent proposes a quantity or tags from evidence, and the value stays a proposal until a person reviews it",
       "specs": ["capture-inference-preferences", "review-records"],
       "process": true,
-      "server": [
-        "intake-server/src/processing/processing-suggestions.functional.test.ts",
-        "intake-server/tests/media/batch-settings-journey.functional.test.ts"
-      ],
+      "server": ["intake-server/src/processing/processing-suggestions.functional.test.ts"],
       "ui": []
     },
     {
@@ -400,6 +397,8 @@
       "specs": ["processing-coordination"],
       "process": true,
       "server": [
+        "intake-server/src/processing/routes.start.integration.test.ts",
+        "intake-server/tests/agents/session-worker.functional.test.ts",
         "intake-server/tests/processing/processing-worker.functional.test.ts",
         "intake-server/tests/processing/processing.integration.test.ts"
       ],

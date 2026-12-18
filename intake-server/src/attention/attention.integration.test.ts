@@ -92,7 +92,7 @@ describe('attention', () => {
   })
 
   test('question items carry their title, kind or step count and assumptions, for every question version', async () => {
-    const fixture = await manualFixture({ processing: true })
+    const fixture = await manualFixture({ processing: true, oneShotProcessing: true })
     const runnerPool = fixture.processingRunner!.pool
     const config = fixture.config as unknown as ProcessingConfig
     const server = await startSessionToolServer({

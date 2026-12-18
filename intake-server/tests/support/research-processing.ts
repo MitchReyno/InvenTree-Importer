@@ -12,7 +12,7 @@ import { readMediaStoreIdentity } from '#/media/blobs/store-identity.service.ts'
 
 /** Explicit owned databases/media/worker only; no environment discovery or inventory transport. */
 export async function researchProcessingFixture() {
-  const fixture = await processingFixture({ autoStart: false })
+  const fixture = await processingFixture({ profileId: 'synthetic-research/2', autoStart: false })
   const root = await realpath(await mkdtemp(join(tmpdir(), 'intake-controlled-research-')))
   const mediaRoot = join(root, 'media')
   const storeId = await readMediaStoreIdentity(fixture.db.pool)

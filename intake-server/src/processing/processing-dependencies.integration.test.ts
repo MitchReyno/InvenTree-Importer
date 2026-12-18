@@ -114,7 +114,7 @@ describe('processing-dependencies', () => {
   }
 
   test('replaced predecessor makes running output stale while its physical lane remains held', async () => {
-    const fixture = await processingFixture()
+    const fixture = await processingFixture({ profileId: 'synthetic-research/2' })
     try {
       const capture = await fixture.seedCapture()
       const [readingId, researchId] = await start(fixture, capture, ['reading', 'research'])
@@ -170,7 +170,7 @@ describe('processing-dependencies', () => {
   })
 
   test('ready output and transitive dependents become noncurrent without erasing retained proposals', async () => {
-    const fixture = await processingFixture()
+    const fixture = await processingFixture({ profileId: 'synthetic-research/2' })
     try {
       const capture = await fixture.seedCapture()
       const [readingId, identifyingId, researchId] = await start(fixture, capture, [
@@ -215,7 +215,7 @@ describe('processing-dependencies', () => {
   })
 
   test('a stale predecessor question cannot mutate capture or create a continuation', async () => {
-    const fixture = await processingFixture()
+    const fixture = await processingFixture({ profileId: 'synthetic-research/2' })
     try {
       const capture = await fixture.seedCapture()
       const [readingId, researchId] = await start(fixture, capture, ['reading', 'research'])
@@ -273,7 +273,7 @@ describe('processing-dependencies', () => {
   })
 
   test('running output checks ancestors beyond its immediate selected ready dependency', async () => {
-    const fixture = await processingFixture()
+    const fixture = await processingFixture({ profileId: 'synthetic-research/2' })
     try {
       const capture = await fixture.seedCapture()
       const [readingId, identifyingId, researchId] = await start(fixture, capture, [
@@ -305,7 +305,7 @@ describe('processing-dependencies', () => {
 
   for (const corruption of ['missing', 'extra'] as const) {
     test(`retained ${corruption} dependency edge is refused instead of becoming empty authority`, async () => {
-      const fixture = await processingFixture()
+      const fixture = await processingFixture({ profileId: 'synthetic-research/2' })
       try {
         const capture = await fixture.seedCapture()
         const [readingId, researchId] = await start(fixture, capture, ['reading', 'research'])
@@ -349,7 +349,7 @@ describe('processing-dependencies', () => {
   }
 
   test('a fresh research answer continuation retains exact ready historical predecessors', async () => {
-    const fixture = await processingFixture()
+    const fixture = await processingFixture({ profileId: 'synthetic-research/2' })
     try {
       const capture = await fixture.seedCapture()
       const [readingId, researchId, imagesId] = await start(fixture, capture, [
@@ -422,7 +422,7 @@ describe('processing-dependencies', () => {
   })
 
   test('cancelled transitive predecessor invalidates queued descendants without occupying a lane', async () => {
-    const fixture = await processingFixture()
+    const fixture = await processingFixture({ profileId: 'synthetic-research/2' })
     try {
       const capture = await fixture.seedCapture()
       const [, , researchId] = await start(fixture, capture, ['reading', 'identifying', 'research'])

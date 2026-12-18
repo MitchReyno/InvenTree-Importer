@@ -2,10 +2,8 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, afterAll, beforeAll, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import type { CaptureSnapshotDto, ManualPreviewDto, ManualRunDto } from '@invimport/contracts'
-import { strictJson } from '@invimport/contracts/json'
 import { manualFixture } from '#test/support/manual.ts'
 import { executeManualDispatch } from '#/review/runner/runner.service.ts'
-import { acceptEnvelope, claimProcessingCommand } from '#/processing/runner.service.ts'
 import { mediaService } from '#/media/media.service.ts'
 import { editMedia } from '#/media/edit.service.ts'
 import { decodeQueuedMedia } from '#test/support/media-decode.ts'
@@ -30,7 +28,7 @@ describe('batch-settings-journey', () => {
   )
 
   test(
-    'one connected journey: autosave conflict and reconnect, location resolution, estimate review and supervised record creation',
+    'one connected journey: autosave conflict and reconnect, location resolution, a counted lot and supervised record creation',
     { timeout: 180000 },
     async () => {
       const image = hostDecoder.image
@@ -108,7 +106,7 @@ describe('batch-settings-journey', () => {
         assert.strictEqual(batch.defaults.location.mode, 'unset')
         assert.strictEqual(batch.lots.find((lot) => lot.id === capture.b.id)?.location.mode, 'set')
 
-        // 3. Estimate review: a Processing estimate is retained and accepted only by a human edit.
+        // 3. A decoded label photo joins Packet A, and the operator enters its count.
         const repository = mediaService(fixture.api.pool, fixture.config, fixture.store!)
         const uploaded = (await repository.upload(
           batchId,
@@ -130,83 +128,7 @@ describe('batch-settings-journey', () => {
             linked: true,
           },
         })
-        batch = await read()
-        const started = await fixture.http(`/batches/${batchId}/processing`, {
-          schema_version: 'bench-intake-processing/1',
-          expected_capture_revision: batch.revision,
-          subject_ids: [capture.a.id],
-          stages: ['reading'],
-        })
-        assert.strictEqual(started.status, 202, JSON.stringify(started.value))
-        const command = (
-          await fixture.db.pool.query(
-            `SELECT command.workflow_id, command.payload_bytes FROM command
-           JOIN processing_attempt attempt ON attempt.command_id = command.id WHERE attempt.id = $1`,
-            [started.value.attempt_ids[0]],
-          )
-        ).rows[0]
-        const claimed = await claimProcessingCommand(
-          fixture.processingRunner!.pool,
-          fixture.config as never,
-          command.workflow_id,
-          strictJson(command.payload_bytes.toString('utf8')),
-          'processing/2',
-        )
-        assert.ok(claimed)
-        const binding = {
-          schema_version: 'bench-intake-runner/2',
-          profile_id: 'synthetic-research/2',
-          handler_version: 'processing/2',
-          job_id: claimed.payload.job_id,
-          attempt_id: claimed.payload.attempt_id,
-          command_id: claimed.payload.command_id,
-          input_sha256: claimed.payload.input_sha256,
-        } as const
-        const version = (await repository.snapshot(batchId)).evidence
-          .find((item) => item.id === uploaded.evidence_id)!
-          .versions.find((item) => item.kind === 'original')!
-        const accept = (envelope: unknown) =>
-          acceptEnvelope(
-            fixture.processingRunner!.pool,
-            fixture.config as never,
-            claimed.channelToken,
-            envelope as never,
-          )
-        assert.strictEqual(
-          await accept({
-            ...binding,
-            sequence: '1',
-            kind: 'proposal',
-            payload: {
-              schema_version: 'bench-intake-proposal/4',
-              subject_id: capture.a.id,
-              summary: 'Deterministic fixture estimate from the label photo; not model reasoning.',
-              sources: [
-                {
-                  kind: 'media_version',
-                  evidence_id: uploaded.evidence_id,
-                  version_id: version.id,
-                  sha256: version.digest,
-                },
-              ],
-              quantity: { value: '17', status: 'estimated' },
-            },
-          }),
-          'accepted',
-        )
-        await accept({ ...binding, sequence: '2', kind: 'terminal', payload: { state: 'ready' } })
-        const processing = (await fixture.http(`/batches/${batchId}/processing`)).value
-        const job = processing.jobs.find(
-          (value: { attempt_id: string }) => value.attempt_id === claimed.payload.attempt_id,
-        )
-        assert.strictEqual(job.state, 'ready')
-        assert.deepEqual(job.proposals[0].value.quantity, { value: '17', status: 'estimated' })
-        assert.strictEqual(
-          (await read()).lots.find((lot) => lot.id === capture.a.id)?.quantity.mode,
-          'unset',
-          'an estimate never becomes a count by itself',
-        )
-        // The explicit human acceptance Review issues for the estimate.
+        // The count the operator enters after reading the label.
         const counted = await fixture.http(`/batches/${batchId}/edits`, {
           expected_revision: (await read()).revision,
           change: { kind: 'lot', id: capture.a.id, quantity: { mode: 'set', value: '17' } },
