@@ -109,7 +109,7 @@ describe('projection', () => {
     batch_id: batch,
     capture_revision: '7',
     jobs: [
-      job(1, 'identifying', [question(1, 'open', 'Assuming 10kΩ'), question(2, 'answered')]),
+      job(1, 'examine', [question(1, 'open', 'Assuming 10kΩ'), question(2, 'answered')]),
       job(3, 'research', [question(3, 'open')]),
     ],
     cursor,
@@ -307,7 +307,7 @@ describe('projection', () => {
       ...processing,
       jobs: [
         ...processing.jobs,
-        { ...job(4, 'reading', []), state: 'failed' },
+        { ...job(4, 'examine', []), state: 'failed' },
         { ...job(5, 'research', []), state: 'interrupted' },
         { ...job(6, 'research', []), state: 'succeeded' },
       ],
@@ -474,7 +474,7 @@ describe('projection', () => {
       processing: {
         ...processing,
         jobs: [
-          job(1, 'identifying', [timed(1, '2026-11-08T04:00:00.000Z'), timed(2)]),
+          job(1, 'examine', [timed(1, '2026-11-08T04:00:00.000Z'), timed(2)]),
           job(3, 'research', [timed(3, '2026-11-08T03:00:00.000Z')]),
         ],
       } as unknown as ProcessingSnapshotDto,

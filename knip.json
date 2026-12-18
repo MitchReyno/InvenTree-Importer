@@ -19,7 +19,6 @@
         "src/index.ts",
         "src/json.ts",
         "src/media.ts",
-        "src/research.ts",
         "generated/client.ts",
         "scripts/*.cjs",
         "tests/**/*.ts"

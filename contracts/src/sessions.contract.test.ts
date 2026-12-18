@@ -421,7 +421,7 @@ test('command /5 binds the session handler', () => {
     command_id: id(63),
   }
   validate('ProcessingCommandV5', command)
-  validate('ProcessingCommand', { ...command, profile_id: 'synthetic-session/1' })
+  validate('ProcessingCommandV5', { ...command, profile_id: 'synthetic-session/1' })
   assert.throws(() =>
     validate('ProcessingCommandV5', { ...command, handler_version: 'processing/4' }),
   )
@@ -481,14 +481,17 @@ test('a lead job and its session have no subject', () => {
     ],
     ...emptyListFields,
     next_before: null,
-    sessions_supported: true,
   })
-  validate('AgentSessionList', {
-    sessions: [],
-    ...emptyListFields,
-    next_before: null,
-    sessions_supported: false,
-  })
+  validate('AgentSessionList', { sessions: [], ...emptyListFields, next_before: null })
+  // The removed flag is refused, not ignored.
+  assert.throws(() =>
+    validate('AgentSessionList', {
+      sessions: [],
+      ...emptyListFields,
+      next_before: null,
+      sessions_supported: true,
+    }),
+  )
   assert.throws(() => validate('AgentSessionList', { sessions: [], next_before: null }))
 })
 

@@ -205,7 +205,6 @@ export function AgentSessions({ client, batches }: Props) {
     return index >= 0 ? names[index]?.data : undefined
   }
 
-  const supported = list?.sessions_supported !== false
   const limit = settings.data?.session_concurrency
 
   // The account list is bounded; each session row says its own batch's pause, so both count.
@@ -228,7 +227,7 @@ export function AgentSessions({ client, batches }: Props) {
             explanation="Every agent session across your batches. Open a batch's Processing to see its steps and chat with it."
           />
         </TitleRow>
-        {list && supported && (
+        {list && (
           <Button as="a" href="#settings">
             Agent settings
           </Button>
@@ -246,13 +245,7 @@ export function AgentSessions({ client, batches }: Props) {
           </div>
         }
       >
-        {list && !supported && (
-          <Banner tone="info">
-            Agent sessions are not available for this setup: the server's processing profile does
-            not run agent sessions. Processing still shows its retained work.
-          </Banner>
-        )}
-        {list && supported && (
+        {list && (
           <>
             <Summary aria-label="Summary">
               <Block>

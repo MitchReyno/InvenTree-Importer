@@ -25,8 +25,6 @@ const LOT_VERBS = {
 /** What each step's proposals are about. */
 const PROPOSED: Record<BatchActivityEntryDto['stage'], string> = {
   examine: 'a proposal',
-  reading: 'a reading',
-  identifying: 'an identity',
   research: 'an identity',
   images: 'images',
   inventory: 'a stock match',

@@ -8,12 +8,8 @@ type SourceItem = { key: string; text: string; id: string; evidenceId?: string }
 
 type ProposalSource = Extract<ProcessingProposalDto, { sources: unknown }>['sources'][number]
 
-/** Each retained source as one line; older proposals only carry note IDs. */
+/** Each retained source as one line. */
 function sourceItems(proposal: ProcessingProposalDto): SourceItem[] {
-  if ('source_note_ids' in proposal) {
-    return proposal.source_note_ids.map((id) => ({ key: id, text: 'Retained note', id }))
-  }
-
   const sources: readonly ProposalSource[] = proposal.sources
   return sources.flatMap((source): SourceItem[] => {
     if (source.kind === 'web_page') {
@@ -22,22 +18,12 @@ function sourceItems(proposal: ProcessingProposalDto): SourceItem[] {
     if (source.kind === 'note') {
       return [{ key: `note:${source.note_id}`, text: 'Retained note', id: source.note_id }]
     }
-    if (source.kind === 'media_version') {
-      return [
-        {
-          key: `media:${source.version_id}`,
-          text: 'Retained media version',
-          id: source.version_id,
-          evidenceId: source.evidence_id,
-        },
-      ]
-    }
-
     return [
       {
-        key: `research:${source.receipt_id}`,
-        text: 'Retained research receipt',
-        id: source.receipt_id,
+        key: `media:${source.version_id}`,
+        text: 'Retained media version',
+        id: source.version_id,
+        evidenceId: source.evidence_id,
       },
     ]
   })

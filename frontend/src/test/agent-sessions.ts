@@ -53,7 +53,6 @@ export function sessionList(partial: Partial<AgentSessionListDto> = {}): AgentSe
     totals: { slots_in_use: 0, queued: 0, waiting: 0 },
     batches: [],
     next_before: null,
-    sessions_supported: true,
     ...partial,
   }
 }

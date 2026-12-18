@@ -285,83 +285,60 @@ const dateCodeQuestion = () => ({
   ],
 })
 
-const snapshot = (withSessions: boolean) =>
+const snapshot = () =>
   ({
     batch_id: batchId,
     capture_revision: batch.revision,
-    runner_status: withSessions ? 'native_unverified' : 'fixture_only',
+    runner_status: 'native_unverified',
     cursor: batch.cursor,
     jobs: [
-      job(1, 'reading', 'ready', lot(1)),
-      job(2, 'identifying', 'waiting_for_user', lot(2), {
+      // TODO(#1053): two lot-level Examine jobs beside the lead, which the server never queues.
+      job(1, 'examine', 'ready', lot(1)),
+      job(2, 'examine', 'waiting_for_user', lot(2), {
         questions: [
           question(2, lot(2), 'Is the last letter of the marking a P?', 'Assuming ATmega328P'),
         ],
-        ...(withSessions
-          ? {
-              session_state: 'waiting_input',
-              latest_status: {
-                text: 'Waiting for the marking answer',
-                at: '2026-11-06T09:04:00.000Z',
-              },
-            }
-          : {}),
+        session_state: 'waiting_input',
+        latest_status: {
+          text: 'Waiting for the marking answer',
+          at: '2026-11-06T09:04:00.000Z',
+        },
       }),
-      job(
-        3,
-        'research',
-        'running',
-        lot(3),
-        withSessions
-          ? {
-              session_state: 'running',
-              latest_status: {
-                text: 'Checking the LM358 datasheet',
-                at: '2026-11-06T09:06:00.000Z',
-              },
-              questions: [dateCodeQuestion()],
-            }
-          : {},
-      ),
-      job(
-        4,
-        'images',
-        imagesState,
-        lot(1),
-        withSessions
-          ? {
-              session_state: imagesState,
-              attempt_number: '3',
-              start_fresh: { allowed: true },
-              ...(imagesCrash ? { questions: [unreadAnswer()] } : {}),
-            }
-          : {},
-      ),
-      ...(withSessions
-        ? [
-            job(5, 'examine', 'running', null, {
-              session_state: 'running',
-              latest_status: {
-                text: 'Checking whether packet A’s two photos show one bag',
-                at: '2026-11-06T09:05:00.000Z',
-              },
-              questions: [steppedQuestion()].map((question) => ({
-                ...question,
-                ...answerSummary(question as unknown as ProcessingQuestionDto),
-              })),
-            }),
-            job(6, 'research', 'running', lot(2), {
-              ...(groups ? { attempt_id: id(23) } : {}),
-              session_state: 'running',
-              latest_status: {
-                text: 'Comparing the ATmega328P and PB datasheets',
-                at: '2026-11-06T09:05:30.000Z',
-              },
-              questions: [choiceQuestion()],
-            }),
-          ]
-        : []),
-      ...(withSessions && groups
+      job(3, 'research', 'running', lot(3), {
+        session_state: 'running',
+        latest_status: {
+          text: 'Checking the LM358 datasheet',
+          at: '2026-11-06T09:06:00.000Z',
+        },
+        questions: [dateCodeQuestion()],
+      }),
+      job(4, 'images', imagesState, lot(1), {
+        session_state: imagesState,
+        attempt_number: '3',
+        start_fresh: { allowed: true },
+        ...(imagesCrash ? { questions: [unreadAnswer()] } : {}),
+      }),
+      job(5, 'examine', 'running', null, {
+        session_state: 'running',
+        latest_status: {
+          text: 'Checking whether packet A’s two photos show one bag',
+          at: '2026-11-06T09:05:00.000Z',
+        },
+        questions: [steppedQuestion()].map((question) => ({
+          ...question,
+          ...answerSummary(question as unknown as ProcessingQuestionDto),
+        })),
+      }),
+      job(6, 'research', 'running', lot(2), {
+        ...(groups ? { attempt_id: id(23) } : {}),
+        session_state: 'running',
+        latest_status: {
+          text: 'Comparing the ATmega328P and PB datasheets',
+          at: '2026-11-06T09:05:30.000Z',
+        },
+        questions: [choiceQuestion()],
+      }),
+      ...(groups
         ? [
             job(7, 'research', 'running', lot(1), { attempt_id: id(23), session_state: 'running' }),
             { ...job(8, 'images', 'unclaimed', lot(2)), attempt_id: undefined },
@@ -605,79 +582,75 @@ const groupLots = [
   { job_id: id(6), lot_id: lot(2), state: 'running', membership: 'active', held: false },
 ] as const satisfies AgentSessionDto['lots']
 
-const fixtureSessions = (supported: boolean) => {
-  const rows = (
-    supported
-      ? [
-          session(4, 'images', lot(1), {
-            state: imagesState,
-            session_state: imagesState,
-            // The history read's host profile, which the list reads from the same attempt.
-            ...(imagesCrash?.host
-              ? { runs_on: imagesCrash.host.runs_on, web: imagesCrash.host.web }
-              : {}),
-            occupies_lane: false,
-            progress: 'settled',
-            finished_at: failure.timestamp,
-            state_since: failure.timestamp,
-            failure: {
-              ...failureSummary(shownFailure()),
-              failed_at: failure.timestamp,
-              cause: imagesCrash
-                ? { code: 'agent_process_failed', provider: 'claude' }
-                : {
-                    code: 'agent_turn_failed',
-                    provider: 'claude',
-                    provider_error: failure.provider_error,
-                  },
+const fixtureSessions = () => {
+  const rows = [
+    session(4, 'images', lot(1), {
+      state: imagesState,
+      session_state: imagesState,
+      // The history read's host profile, which the list reads from the same attempt.
+      ...(imagesCrash?.host
+        ? { runs_on: imagesCrash.host.runs_on, web: imagesCrash.host.web }
+        : {}),
+      occupies_lane: false,
+      progress: 'settled',
+      finished_at: failure.timestamp,
+      state_since: failure.timestamp,
+      failure: {
+        ...failureSummary(shownFailure()),
+        failed_at: failure.timestamp,
+        cause: imagesCrash
+          ? { code: 'agent_process_failed', provider: 'claude' }
+          : {
+              code: 'agent_turn_failed',
+              provider: 'claude',
+              provider_error: failure.provider_error,
             },
-            attempt_number: 3,
-            start_fresh: { allowed: true },
-            earlier_attempt_count: 2,
-            earlier_attempts: [2, 1].map((number) => ({
-              attempt_id: id(40 + number),
-              job_id: id(4),
-              number,
-              occupies_slot: false,
-              state: 'superseded' as const,
-              session_state: 'failed' as const,
-              queued_at: '2026-11-06T07:00:00.000Z',
-              ended_at: `2026-11-06T07:${number}5:00.000Z`,
-              failure: {
-                ...failureSummary(failure),
-                // Under a crash variant, the refused setups the history lists for these attempts
-                // (`session-history.ts`), not the newest attempt's crash.
-                ...(imagesCrash
-                  ? {
-                      category: 'configuration' as const,
-                      summary: 'The native session configuration was not accepted.',
-                      recovery: 'Check the supported CLI version and configuration.',
-                    }
-                  : {}),
-                id: id(92 + number),
-                cause: {
-                  code: 'agent_admission_unavailable' as const,
-                  provider: 'claude' as const,
-                },
-              },
-            })),
-          }),
-          session(3, 'research', lot(3), {
-            ...(groups ? { lots: groupLots } : {}),
-            latest_status: {
-              text: 'Comparing two supplier listings',
-              at: '2026-11-06T08:05:00.000Z',
-            },
-          }),
-          session(2, 'examine', lot(2), {
-            state: 'waiting_for_user',
-            occupies_lane: false,
-            session_state: 'waiting_input',
-            latest_status: { text: 'Asked about the last letter', at: '2026-11-06T08:04:00.000Z' },
-          }),
-        ]
-      : []
-  )
+      },
+      attempt_number: 3,
+      start_fresh: { allowed: true },
+      earlier_attempt_count: 2,
+      earlier_attempts: [2, 1].map((number) => ({
+        attempt_id: id(40 + number),
+        job_id: id(4),
+        number,
+        occupies_slot: false,
+        state: 'superseded' as const,
+        session_state: 'failed' as const,
+        queued_at: '2026-11-06T07:00:00.000Z',
+        ended_at: `2026-11-06T07:${number}5:00.000Z`,
+        failure: {
+          ...failureSummary(failure),
+          // Under a crash variant, the refused setups the history lists for these attempts
+          // (`session-history.ts`), not the newest attempt's crash.
+          ...(imagesCrash
+            ? {
+                category: 'configuration' as const,
+                summary: 'The native session configuration was not accepted.',
+                recovery: 'Check the supported CLI version and configuration.',
+              }
+            : {}),
+          id: id(92 + number),
+          cause: {
+            code: 'agent_admission_unavailable' as const,
+            provider: 'claude' as const,
+          },
+        },
+      })),
+    }),
+    session(3, 'research', lot(3), {
+      ...(groups ? { lots: groupLots } : {}),
+      latest_status: {
+        text: 'Comparing two supplier listings',
+        at: '2026-11-06T08:05:00.000Z',
+      },
+    }),
+    session(2, 'examine', lot(2), {
+      state: 'waiting_for_user',
+      occupies_lane: false,
+      session_state: 'waiting_input',
+      latest_status: { text: 'Asked about the last letter', at: '2026-11-06T08:04:00.000Z' },
+    }),
+  ]
     .map((item) => (paused.has(item.batch_id) ? { ...item, paused: true as const } : item))
     .map((item) => ({
       ...item,
@@ -705,7 +678,6 @@ const fixtureSessions = (supported: boolean) => {
         first_started_at: '2026-11-06T08:01:00.000Z',
       },
     ],
-    sessions_supported: supported,
   })
 }
 
@@ -817,8 +789,8 @@ export function proofHistory() {
 }
 
 /** The Processing read the proof serves, as the server gives it under the current pause. */
-export function proofSnapshot(withSessions: boolean): ProcessingSnapshotDto {
-  const read = snapshot(withSessions)
+export function proofSnapshot(): ProcessingSnapshotDto {
+  const read = snapshot()
   return {
     ...read,
     jobs: read.jobs.map((job) =>
@@ -831,7 +803,7 @@ export function proofSnapshot(withSessions: boolean): ProcessingSnapshotDto {
 }
 
 /** The Agents list read the proof serves. */
-export const proofSessions = (supported: boolean) => fixtureSessions(supported)
+export const proofSessions = () => fixtureSessions()
 
 /** The proof's Pause and Pause all, as its controls call them. */
 export const proofPause = pauseClient
@@ -841,7 +813,6 @@ export const proofFailure = () => shownFailure()
 
 export function ProcessingProof() {
   const view = useHashRoute('overview')
-  const sessions = !view.endsWith('-fixture')
   // The app's own Processing links, such as a lot table pill, open their step here too.
   const linked = parseBatchRoute(view)
   const processingLink =
@@ -854,14 +825,14 @@ export function ProcessingProof() {
           questionId: 'questionId' in linked.route ? linked.route.questionId : undefined,
         }
       : null
-  const page = processingLink?.step ?? view.replace('-fixture', '')
+  const page = processingLink?.step ?? view
   const [answerOutcomes] = useState(createAnswerOutcomes)
   const delivery = useInstructionDelivery(batch.id, async () => ({ sessions: 2, woken: 1 }))
   const history = proofHistory()
   const client = {
     read: async () => {
       await new Promise((settle) => setTimeout(settle, READ_DELAY_MS))
-      return proofSnapshot(sessions)
+      return proofSnapshot()
     },
     failure: async () => shownFailure(),
     start: async () => {
@@ -889,14 +860,9 @@ export function ProcessingProof() {
     },
     history,
     brief: fixtureBrief({ batchId, id, lot }),
-    // Without sessions the batch has no agent activity, as a client without the read shows.
-    ...(sessions
-      ? {
-          batchActivity: fixtureActivity(history, async () =>
-            snapshot(sessions).jobs.filter((job) => job.session_state),
-          ),
-        }
-      : {}),
+    batchActivity: fixtureActivity(history, async () =>
+      snapshot().jobs.filter((job) => job.session_state),
+    ),
     chat: async () => {
       throw new Error('fixture commands are disabled')
     },
@@ -930,7 +896,7 @@ export function ProcessingProof() {
               <AgentSessions
                 key={view}
                 client={{
-                  sessions: async () => fixtureSessions(sessions),
+                  sessions: async () => fixtureSessions(),
                   failure: async () => shownFailure(),
                   settings: async () => savedSettings,
                   ...pauseClient,
@@ -945,7 +911,7 @@ export function ProcessingProof() {
               <ApiClientsProvider
                 value={{
                   agents: {
-                    sessions: async () => fixtureSessions(sessions),
+                    sessions: async () => fixtureSessions(),
                     settings: async () => stepSettings,
                     pause: pauseClient.pause,
                     modelCatalog: async () => modelCatalog(),
@@ -962,7 +928,7 @@ export function ProcessingProof() {
                   questionId={processingLink?.questionId}
                   sessionId={processingLink?.session ?? null}
                   answerOutcomes={answerOutcomes}
-                  attention={sessions ? attention : undefined}
+                  attention={attention}
                   navigate={() => {}}
                   onDirtyChange={() => {}}
                   onSaved={async () => {}}

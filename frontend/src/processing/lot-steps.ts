@@ -116,7 +116,7 @@ export function stepSummary(
   { paused = false }: { paused?: boolean } = {},
 ): StepSummary {
   if (step === 'examine') {
-    // The lead session's state when there is one; older Reading and Identifying jobs otherwise.
+    // The lead session's state when it has one; its job's state otherwise.
     const lead = examineJobs.find((job) => job.subject_id === null && job.session_state)
     const states = lead
       ? [workState(lead.session_state ?? lead.state, { paused })]

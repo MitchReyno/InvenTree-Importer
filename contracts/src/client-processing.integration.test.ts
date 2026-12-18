@@ -2,7 +2,7 @@ import { assert, expect, test, vi } from 'vitest'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
 import { processingClient, IntakeRequestError } from '../generated/client.ts'
-import { CLIENT_LEVEL, READ_LEVEL, validate } from './index.ts'
+import { CLIENT_LEVEL, READ_LEVEL } from './index.ts'
 import type {
   ProcessingAnswerDto,
   ProcessingStartDto,
@@ -16,7 +16,7 @@ const start: ProcessingStartDto = {
   schema_version: 'bench-intake-processing/1',
   expected_capture_revision: revision,
   subject_ids: [id],
-  stages: ['reading'],
+  stages: ['research'],
 }
 const answer: ProcessingAnswerDto = {
   schema_version: 'bench-intake-answer/1',
@@ -204,52 +204,14 @@ test('Activity rejects missing occupancy flags and private cross-context facts',
   }
 })
 
-test('research receipts require the additive proposal and exact runner profile', () => {
-  const source = { kind: 'research_receipt', receipt_id: id, sha256: 'b'.repeat(64) }
+test('validated Processing reads expose a session proposal and refuse private fields in it', async () => {
+  const source = { kind: 'note' as const, note_id: id, text_sha256: 'b'.repeat(64) }
   const proposal = {
-    schema_version: 'bench-intake-proposal/3',
-    subject_id: id,
-    summary: 'Synthetic retained source receipt; no actual inference.',
-    sources: [source],
-  }
-  validate('ProcessingProposal', proposal)
-  assert.throws(() =>
-    validate('ProcessingProposalV2', {
-      ...proposal,
-      schema_version: 'bench-intake-proposal/2',
-    }),
-  )
-  const envelope = {
-    schema_version: 'bench-intake-runner/3',
-    profile_id: 'restricted-research-stub/1',
-    handler_version: 'processing/3',
-    job_id: id,
-    attempt_id: id,
-    command_id: id,
-    input_sha256: 'a'.repeat(64),
-    sequence: '1',
-    kind: 'proposal',
-    payload: proposal,
-  }
-  validate('ProcessingEnvelope', envelope)
-  for (const changedBinding of [
-    { profile_id: 'synthetic-research/2' },
-    { handler_version: 'processing/2' },
-    { schema_version: 'bench-intake-runner/2' },
-  ]) {
-    assert.throws(() => validate('ProcessingEnvelope', { ...envelope, ...changedBinding }))
-  }
-  for (const extra of [{ source_url: 'https://example.com/private' }, { bytes: 'private' }]) {
-    assert.throws(() => validate('ResearchReceiptSource', { ...source, ...extra }))
-  }
-})
-
-test('validated Processing reads expose receipt identity without private broker content', async () => {
-  const proposal = {
-    schema_version: 'bench-intake-proposal/3' as const,
+    schema_version: 'bench-intake-proposal/5' as const,
     subject_id: id,
     summary: 'Synthetic source-bound result.',
-    sources: [{ kind: 'research_receipt' as const, receipt_id: id, sha256: 'b'.repeat(64) }],
+    sources: [source],
+    relies_on: { fields: ['research' as const], sources: [source] },
   }
   const job = {
     id,

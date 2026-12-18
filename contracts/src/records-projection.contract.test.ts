@@ -122,6 +122,20 @@ const capture = {
 } as unknown as CaptureSnapshotDto
 
 const proposal = (n: number, value: object) => ({ id: id(n), message_id: id(n + 1), value })
+const noteSource = { kind: 'note', note_id: id(800), text_sha256: 'a'.repeat(64) }
+/** A `/5` proposal resting on the note, checked against the contract. */
+function tagProposal(subjectId: string, summary: string, tags?: string[]) {
+  const value = {
+    schema_version: 'bench-intake-proposal/5',
+    subject_id: subjectId,
+    summary,
+    sources: [noteSource],
+    ...(tags ? { tags } : {}),
+    relies_on: { fields: ['research'], sources: [noteSource] },
+  }
+  validate('ProcessingProposalV5', value)
+  return value
+}
 const processing = {
   jobs: [
     {
@@ -507,13 +521,7 @@ test('a field shows the step of any proposal it still matches, whatever their or
     ...processing.jobs[0],
     proposals: [
       processing.jobs[0].proposals[0],
-      proposal(720, {
-        schema_version: 'bench-intake-proposal/4',
-        subject_id: partA,
-        summary: 'Earlier tags only.',
-        sources: [{ kind: 'note', note_id: id(800), text_sha256: 'a'.repeat(64) }],
-        tags: ['THT'],
-      }),
+      proposal(720, tagProposal(partA, 'Earlier tags only.', ['THT'])),
     ],
   }
   const result = projectRecords({
@@ -575,16 +583,14 @@ test('a stock item that takes the batch quantity shows it', () => {
 test('a Part’s field also shows the step when a proposal about one of its lots matches', () => {
   const lotProposal = {
     ...processing.jobs[0],
-    subject_id: id(101),
-    stage: 'identifying',
+    // The Examine lead has no subject; its proposal names the lot.
+    subject_id: null,
+    stage: 'examine',
     proposals: [
-      proposal(730, {
-        schema_version: 'bench-intake-proposal/4',
-        subject_id: id(103),
-        summary: 'Lot 3 looks like an SMD part in bin 4.',
-        sources: [{ kind: 'note', note_id: id(800), text_sha256: 'a'.repeat(64) }],
-        tags: ['SMD', 'Bin 4'],
-      }),
+      proposal(
+        730,
+        tagProposal(id(103), 'Lot 3 looks like an SMD part in bin 4.', ['SMD', 'Bin 4']),
+      ),
     ],
   }
   const result = projectRecords({
@@ -995,11 +1001,7 @@ test('a superseded catalogue no longer counts once a current job has proposed', 
             {
               id: id(740),
               message_id: id(741),
-              value: {
-                schema_version: 'bench-intake-proposal/4',
-                subject_id: partB,
-                summary: 'Identity only.',
-              },
+              value: tagProposal(partB, 'Identity only.'),
             },
           ],
         },

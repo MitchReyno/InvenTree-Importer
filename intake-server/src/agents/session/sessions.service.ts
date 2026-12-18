@@ -377,8 +377,6 @@ export async function listAgentSessions(
               attemptId: last.attempt_id,
             })
           : null,
-      // Every profile runs sessions.
-      sessions_supported: true,
     }
   })
 }

@@ -1,4 +1,4 @@
-import { sessionList } from '#/test/agent-sessions'
+import { sessionList, sessionRow } from '#/test/agent-sessions'
 import { act, render as renderPage, screen, waitFor, within } from '@testing-library/react'
 import { ServerStateProvider } from './components/query/ServerStateProvider'
 import { createServerQueryClient } from './queries/client'
@@ -17,12 +17,18 @@ import {
   type OperatorReviewDto,
   type ProcessingSnapshotDto,
 } from '@invimport/contracts'
-import { healthReply, liveReady } from '@invimport/contracts/testing'
+import { continuationFor, healthReply, liveReady } from '@invimport/contracts/testing'
 import { agentSettings } from '#/test/agent-settings'
 import { builtinModelCatalog } from '#/test/model-catalog'
 import { freshReads } from './queries/fresh-reads'
 import { snapshots } from './queries/snapshots'
-import { captureFrom, type CaptureOrigin, type CaptureStep } from './test/capture-history'
+import {
+  captureFrom,
+  events,
+  timeOf,
+  type CaptureOrigin,
+  type CaptureStep,
+} from './test/capture-history'
 import { deferred } from './test/deferred'
 import { fakeIntake, raw, type FakeRequest } from './test/fake-intake'
 import {
@@ -302,8 +308,13 @@ test('a same-ID head regression cancels a queued throttled snapshot write and le
 })
 
 test('a hard reload shows nothing restored until bootstrap, then the open tab fenced until Capture’s read lands', async () => {
-  // What the tab stored: the batch built, then the Research job's queue and claim
-  // (`startProcessing` in `processing/jobs/jobs.service.ts`, `claimProcessingCommand` in `processing/runner.service.ts`).
+  // What the tab stored: the batch built, then its lot's Research session queued and claimed, one
+  // event each (`startProcessing` in `processing/jobs/jobs.service.ts`, `runSessionTurn` in
+  // `agents/session/session-runner.service.ts`). The server runs the synthetic session profile on
+  // its bridge route, which seals `/6` inputs (`configuredInputVersion` in
+  // `processing/stage-policy.service.ts`), so the batch has no Match step; with no photo it has no
+  // Examine lead either (`selectExamineCandidates` in
+  // `processing/attempts/attempt-state.repository.ts`).
   const origin: CaptureOrigin = {
     id: batchId,
     source_id: fixture.source_id,
@@ -324,31 +335,48 @@ test('a hard reload shows nothing restored until bootstrap, then the open tab fe
       note: 'Original approx.20; human count differs.',
     },
     { kind: 'lot', id: lotId, quantity: { mode: 'set', value: '0.000001' } },
-    { kind: 'event', what: 'queue' },
-    { kind: 'event', what: 'claim' },
+    ...events('queue', 'claim'),
   ]
   const restored = captureFrom(origin, storedHistory)
   // The live batch, renamed while the tab was closed.
   const live = captureFrom(origin, [...storedHistory, { kind: 'batch', title: fixture.title }])
+  const jobId = 'c0000000-0000-4000-8000-00000000000c'
+  const attemptId = 'd0000000-0000-4000-8000-00000000000d'
   const processing: ProcessingSnapshotDto = {
     batch_id: batchId,
     capture_revision: restored.revision,
+    // The synthetic profile with its channel secret set (`configuredRunnerStatus` in
+    // `processing/read.service.ts`).
     runner_status: 'fixture_only',
     cursor: restored.cursor,
     jobs: [
       {
-        id: 'c0000000-0000-4000-8000-00000000000c',
+        id: jobId,
         subject_id: lotId,
         stage: 'research',
-        // Inserted at 1 (migration 0006:28), +1 when claimed (`transitionAttempt` in `processing/state.service.ts`).
+        // Inserted at 1 (`processingJobs` in `processing/schema.ts`), +1 when claimed
+        // (`transitionAttempt` in `processing/state.service.ts`).
         revision: '2',
         state: 'running',
-        // A running job can be cancelled (`canCancelProcessingAttempt` in `processing/state.service.ts`, `processingSnapshot` in `processing/read.service.ts`).
+        // A running job can be cancelled (`canCancelProcessingAttempt` in
+        // `processing/state.service.ts`).
         can_cancel: true,
-        attempt_id: 'd0000000-0000-4000-8000-00000000000d',
+        attempt_id: attemptId,
         input_sha256: 'a'.repeat(64),
         attempt_number: '1',
         qualification: 'fixture_only',
+        // What the batch's read adds for a session (`processingSnapshot` in
+        // `processing/read.service.ts`): its turn is in flight, no earlier session took the job
+        // (`earlierSessions`), and only a stopped session can start fresh (`startFreshEligibility`
+        // in `processing/start-fresh-eligibility.service.ts`).
+        session_state: 'running',
+        continuation: continuationFor({
+          session_state: 'running',
+          attempt_state: 'running',
+          current: true,
+        }),
+        earlier_sessions: 0,
+        start_fresh: { allowed: false, reason: 'session_not_replaceable' },
         proposals: [],
         questions: [],
       },
@@ -364,9 +392,9 @@ test('a hard reload shows nothing restored until bootstrap, then the open tab fe
     target_context_id: fixture.target_context_id,
   }
   const bootstrapReply = bootstrapFor(fixtureHistory, { ...identity, csrf_token: 'a'.repeat(64) })
-  // A configured server probes its target (`header/routes.ts:30-41`, `header/connection.ts:194-235,284-293`);
-  // only a format-2 read keeps `root_responded` (`header/routes.ts:14-21`). The URL and version are
-  // free values.
+  // A configured server probes its target (`registerHeader` in `header/routes.ts`,
+  // `connectionStatus` in `header/connection.ts`); only a format-2 read keeps `root_responded`
+  // (`formatObservation` in `header/routes.ts`). The URL and version are free values.
   const connectionReply = {
     ...identity,
     target: {
@@ -388,9 +416,10 @@ test('a hard reload shows nothing restored until bootstrap, then the open tab fe
     capture_revision: live.revision,
     cursor: live.cursor,
   }
-  // The operator projection (`operator-review/projection.service.ts:137-191`): the unchosen Part is the
-  // lot's one blocking issue (`review/model.ts:393-400`), its note spares it the evidence warning
-  // (`review/model.ts:167-186,494-497`), and nothing has been reviewed or approved.
+  // The operator projection (`operatorReview` in `operator-review/projection.service.ts`): the
+  // unchosen Part is the lot's one blocking issue (`materialize` in `review/model.ts`), its note
+  // spares it the evidence warning (`hasSupportingEvidence` in `review/model.ts`), and nothing has
+  // been reviewed or approved.
   const operatorReview: OperatorReviewDto = {
     batch_id: batchId,
     revision: live.revision,
@@ -421,7 +450,8 @@ test('a hard reload shows nothing restored until bootstrap, then the open tab fe
     instructions: [],
     cursor: live.cursor,
   }
-  // With media off, the records are those `projectRecords` makes (`attention/reader.ts:22-33`).
+  // With media off, the records are those `projectRecords` makes (`recordsReader` in
+  // `records/reader.service.ts`).
   const { records } = projectRecords({ capture: live, processing: liveProcessing, lotGroups: null })
   const decisions = records.filter((record) => record.state === 'choose')
   expect(decisions.map((record) => record.key)).toEqual([`part:${partId}`])
@@ -441,7 +471,8 @@ test('a hard reload shows nothing restored until bootstrap, then the open tab fe
     images: idleStep,
     inventory: idleStep,
   }
-  // Counted as `attention/projection.ts:185-235` counts them; the decision item is :142-157.
+  // Counted as `projectAttention` in `attention/projection.ts` counts them; the decision item is
+  // `decisionItems`.
   const attention: BatchAttentionDto = {
     batch_id: batchId,
     revision: live.revision,
@@ -466,10 +497,15 @@ test('a hard reload shows nothing restored until bootstrap, then the open tab fe
     ],
     items_truncated: false,
   }
-  // The runner holds the lane with this attempt (`header/work.ts:20-54`,
-  // `activityJob` and `processingActivity` in `processing/read.service.ts`); a rename keeps its input current
-  // (`processingInputIsCurrent` in `processing/authority.service.ts`); the batch's steps count it (`header/processing.ts:27-35`).
+  // The header lists the job as active work (`processingHeaderWork` in
+  // `header/processing.service.ts`, `processingActivity` and `activityJob` in
+  // `processing/read.service.ts`). No attempt holds the account lane, which `lockLane` in
+  // `processing/scope.service.ts` only locks; a rename keeps the session's input current
+  // (`inputCurrency` in `processing/jobs/job-state.service.ts`); the batch's steps count the job
+  // (`countStageWork` in `processing/steps.ts`).
   const [job] = processing.jobs
+  const queuedAt = timeOf(origin, storedHistory, 'queue')
+  const claimedAt = timeOf(origin, storedHistory, 'claim')
 
   const headerWork = () => ({
     ...identity,
@@ -483,27 +519,91 @@ test('a hard reload shows nothing restored until bootstrap, then the open tab fe
         stage: job.stage,
         state: job.state,
         input_current: true,
-        occupies_lane: true,
+        occupies_lane: false,
         blocked_code: null,
         steps: [{ stage: job.stage, state: job.state }],
         steps_complete: false,
       },
     ],
-    // A runner attempt has no agent session (`header/active-sessions.ts:24-37`).
-    active_sessions: [],
+    // The session holds a slot from its claim (`claimSessionSlot` in
+    // `agents/session/slots.service.ts`). The synthetic profile seals no agent selection
+    // (`sessionLotInputManifest` in `processing/session-input.ts`), and its provider has not
+    // started or posted a status yet (`activeHeaderSessions` in `header/active-sessions.service.ts`).
+    active_sessions: [
+      {
+        attempt_id: job.attempt_id,
+        batch_id: batchId,
+        job_id: job.id,
+        stage: job.stage,
+        state: job.state,
+        selection: null,
+        actual_model: null,
+        progress: 'queued',
+        occupies_lane: true,
+        session_state: job.session_state,
+        latest_status: null,
+        current: true,
+      },
+    ],
     batch_steps: [{ batch_id: batchId, paused: false, lots: 1, steps }],
     paused_batches: [],
     paused_truncated: false,
+    // No listed batch goes through Match (`matchBatches` in `header/work.service.ts`).
+    match_batches: [],
     work_truncated: false,
     sessions_truncated: false,
-    lane_occupied: true,
+    lane_occupied: false,
   })
 
-  // A runner job keeps no session history (`readBatchActivity` in `agents/tools/activity.service.ts`),
-  // and the runner's profile runs no sessions (`CLASSIFIED_SESSIONS` in
-  // `agents/session/session-list.repository.ts`).
+  // The session has recorded no action yet (`readBatchActivity` in
+  // `agents/tools/activity.service.ts`).
   const activityReply = { entries: [] }
-  const sessionsReply = sessionList({ paused_batch_ids: [], sessions_supported: false })
+  // The batch's own session list, as the Processing page asks for it: its one session, working in
+  // a slot since its claim (`listAgentSessions` and `sessionRow` in
+  // `agents/session/sessions.service.ts`, `selectSessionCounts` in
+  // `agents/session/session-list.repository.ts`). The synthetic profile runs as the fixture, with
+  // no web access (`runsOn` and `sealedWeb` in `agents/tools/history.service.ts`).
+  const sessionsReply = sessionList({
+    sessions: [
+      sessionRow({
+        attempt_id: job.attempt_id,
+        batch_id: batchId,
+        job_id: job.id,
+        subject_id: lotId,
+        stage: job.stage,
+        state: job.state,
+        latest_on_job: true,
+        attempt_number: 1,
+        selection: null,
+        settings_revision: null,
+        queued_at: queuedAt,
+        started_at: null,
+        finished_at: null,
+        state_since: claimedAt,
+        native_session_id: null,
+        actual_model: null,
+        progress: 'queued',
+        occupies_lane: true,
+        session_state: job.session_state,
+        continuation: job.continuation,
+        latest_status: null,
+        archived: false,
+        runs_on: 'fixture',
+        web: null,
+        start_fresh: job.start_fresh,
+        earlier_attempts: [],
+        earlier_attempt_count: 0,
+      }),
+    ],
+    filter: 'all',
+    counts: { needs_attention: 0, working: 1, waiting: 0, queued: 0, done_today: 0, all: 1 },
+    totals: { slots_in_use: 1, queued: 0, waiting: 0 },
+    batches: [
+      { batch_id: batchId, archived: false, sessions: 1, matching: 1, first_started_at: claimedAt },
+    ],
+    paused_batch_ids: [],
+    next_before: null,
+  })
   // No settings saved (`unsavedAgentSettings` in `agents/settings.service.ts`), so each provider has
   // its built-in list (`providerCatalog` in `agents/model-catalog/api.service.ts`).
   const settingsReply = agentSettings('0', null)
@@ -532,7 +632,8 @@ test('a hard reload shows nothing restored until bootstrap, then the open tab fe
   let bootstrapRequested = false
   let batchRequested = false
   let processingRequested = false
-  // Live updates open a socket once bootstrap gives a CSRF token (`components/operations/LiveUpdates.tsx:213-222`).
+  // Live updates open a socket once bootstrap gives a CSRF token (`LiveUpdates` in
+  // `components/operations/LiveUpdates.tsx`).
   fakeSockets()
   // Only these routes answer: any other request this page made would fail the fake's check.
   const intake = fakeIntake({ history: fixtureHistory })
@@ -549,7 +650,22 @@ test('a hard reload shows nothing restored until bootstrap, then the open tab fe
     'GET /api/v1/batches/{id}/attention': () => attention,
     'GET /api/v1/batches/{id}/operator-review': () => operatorReview,
     'GET /api/v1/batches/{id}/processing/activity': () => activityReply,
-    'GET /api/v1/agent-sessions': () => sessionsReply,
+    'GET /api/v1/agent-sessions': ({ query }) => {
+      // Only the page's own read is modelled: this batch, unfiltered, newest page, with the day
+      // bounds that make the server count Done today (`countSessions` in
+      // `agents/session/sessions.service.ts`).
+      const own =
+        query.get('filter') === 'all' &&
+        query.get('batch_id') === batchId &&
+        query.has('day_start') &&
+        query.has('day_end') &&
+        !query.has('before') &&
+        !query.has('include_display')
+      if (!own) {
+        throw new Error(`unexpected session list read: ${query.toString()}`)
+      }
+      return sessionsReply
+    },
     'GET /api/v1/agent-settings': () => settingsReply,
     'GET /api/v1/agents/models': () => modelsReply,
     // `projectReadiness` (intake-server `agents/agent-readiness.service.ts`) for `settingsReply`,

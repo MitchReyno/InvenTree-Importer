@@ -91,7 +91,7 @@ describe('workSummary inside a batch', () => {
       data: read({
         work: [
           job('examine', 'waiting_for_user'),
-          job('identifying', 'waiting_for_user'),
+          job('examine', 'waiting_for_user'),
           job('research', 'failed'),
         ],
       }),

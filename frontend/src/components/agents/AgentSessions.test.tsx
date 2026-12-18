@@ -724,16 +724,6 @@ test('the Agents heading carries the AI mark; session rows do not', async () => 
   expect(document.querySelectorAll('[data-ai-mark]')).toHaveLength(1)
 })
 
-test('a setup without agent sessions says the server profile runs none', async () => {
-  const none = sessionList({ sessions_supported: false })
-  render(<AgentSessions client={client({ needs_attention: none, all: none })} batches={batches} />)
-
-  expect(await screen.findByText(/Agent sessions are not available for this setup/)).toBeVisible()
-  expect(screen.getByText(/server's processing profile does not run agent sessions/)).toBeVisible()
-  expect(screen.queryByRole('link', { name: 'Agent settings' })).not.toBeInTheDocument()
-  expect(screen.queryByText(/0 of 3 slots/)).not.toBeInTheDocument()
-})
-
 test('history failure is visible and does not hide it as a successful empty queue', async () => {
   const failing = {
     sessions: vi.fn().mockRejectedValue(new Error('offline')),

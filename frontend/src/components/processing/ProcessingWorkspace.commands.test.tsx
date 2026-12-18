@@ -287,8 +287,14 @@ test('archiving a verified workspace preserves the draft but refuses every mutat
   expect(mounted.dirty).toHaveBeenLastCalledWith(false)
 })
 
-test('retained V2 provenance and media blockers stay visible without replacing a pinned draft', async () => {
+test('retained provenance and media blockers stay visible without replacing a pinned draft', async () => {
   const client = clientFixture()
+  const mediaSource = {
+    kind: 'media_version' as const,
+    evidence_id: 'a0000000-0000-4000-8000-000000000007',
+    version_id: 'a0000000-0000-4000-8000-000000000008',
+    sha256: 'b'.repeat(64),
+  }
   const withMedia: ProcessingSnapshotDto = structuredClone(snapshot)
   withMedia.jobs[0].blocked_code = 'media_not_ready'
   withMedia.jobs[0].proposals = [
@@ -296,17 +302,11 @@ test('retained V2 provenance and media blockers stay visible without replacing a
       id: 'e0000000-0000-4000-8000-000000000005',
       message_id: 'f0000000-0000-4000-8000-000000000006',
       value: {
-        schema_version: 'bench-intake-proposal/2',
+        schema_version: 'bench-intake-proposal/5',
         subject_id: subjectId,
         summary: 'Synthetic descriptor receipt; no media content inspection.',
-        sources: [
-          {
-            kind: 'media_version',
-            evidence_id: 'a0000000-0000-4000-8000-000000000007',
-            version_id: 'a0000000-0000-4000-8000-000000000008',
-            sha256: 'b'.repeat(64),
-          },
-        ],
+        sources: [mediaSource],
+        relies_on: { fields: ['research'], sources: [mediaSource] },
       },
     },
   ]

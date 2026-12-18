@@ -287,7 +287,6 @@ test('Start fresh eligibility is allowed or names one refusal', () => {
         { batch_id: id(6), archived: false, sessions: 3, matching: 1, first_started_at: at },
       ],
       next_before: null,
-      sessions_supported: true,
     }) as AgentSessionListDto
   validate('AgentSessionList', list({ allowed: true }))
   for (const reason of START_FRESH_REFUSALS) {

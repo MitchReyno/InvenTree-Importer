@@ -111,7 +111,7 @@ function lotStage(view: ProcessingView): LotStage | null {
   return view === 'research' || view === 'images' || view === 'inventory' ? view : null
 }
 
-/** Whether a job belongs on a Processing step; Examine covers the Reading and Identifying stages. */
+/** Whether a job belongs on a Processing step; the overview shows every job. */
 function onStep(stage: string, view: ProcessingView) {
   return view === 'overview' || processingStepFor(stage) === view
 }

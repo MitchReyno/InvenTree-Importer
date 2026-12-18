@@ -166,7 +166,7 @@ The rules behind the diagram:
   - they list `unsupported` catalogue values from one catalogue per Part, chosen by preferring current proposals (falling back to all when none is current) and ranking Part proposals before lot proposals, whatever the stage (`:672-746`);
   - they add a "company proposed new" record that says creating one is not supported yet (`:750-777`).
 - **Nothing applies a catalogue to a Part spec.** `applicableCatalogueSpec` (`intake-server/src/processing/catalogue.ts:20`) has no production caller. Lead-created Parts are bare rows.
-- **Quantity and tags from current proposals are ignored.** The suggestions UI acts only on `bench-intake-proposal/4` (`frontend/src/components/operator/ProcessingSuggestions.tsx:44`). Stock quantity comes from the lead's `propose_lot` estimate, projected for the operator to confirm (`records-projection.ts:890-920`).
+- **Quantity and tags from proposals are not taken in Review.** Review lists a lot's proposals as candidates and offers no control that accepts their quantity or tags. Stock quantity comes from the lead's `propose_lot` estimate, projected for the operator to confirm (`records-projection.ts:890-920`).
 - **Approval never reads proposals** (`intake-server/src/review/approve-preparation.service.ts`).
   - `create_part` sends name, description, category and tags, with no image (`intake-server/src/execution/effects/effects-body.service.ts:68-76`).
   - A Part attachment comes only from an operator-selected media version (`effects-plan.ts:494-572`).

@@ -76,8 +76,8 @@ describe('resolve-selection', () => {
     )
   })
 
-  test('steps without their own choice, such as the older reading stage, use the default', () => {
-    const resolved = resolveSelection(settings({ default_provider: 'codex' }), 'reading')
+  test('a step without its own choice uses the default', () => {
+    const resolved = resolveSelection(settings({ default_provider: 'codex' }), 'inventory')
     assert.deepEqual(resolved, {
       provider: 'codex',
       authentication: 'api_key',

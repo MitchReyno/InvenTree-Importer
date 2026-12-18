@@ -20,7 +20,6 @@ import { color, space, type } from '#/theme/generated/tokens'
 import { mediaDisplayLabels } from '#/media/identity-labels'
 import { EvidenceViewer } from './EvidenceViewer'
 import { ProcessingSources } from '#/components/processing/ProcessingSources'
-import { ProcessingSuggestions } from './ProcessingSuggestions'
 import { LotObservations } from './LotObservations'
 import { useBatchCommands } from '#/context'
 
@@ -35,9 +34,6 @@ interface Props {
   operatorLot?: OperatorLotDto
   media?: MediaSnapshotDto
   processing?: ProcessingSnapshotDto
-  processingCurrent?: boolean
-  /** `processingCurrent` checked again on the cache when a candidate is accepted. */
-  processingCurrentNow?: () => boolean
   mediaUnavailable?: boolean
   mediaLoading?: boolean
   editDisabled?: boolean
@@ -88,8 +84,6 @@ export function LotEvidence({
   operatorLot,
   media,
   processing,
-  processingCurrent = false,
-  processingCurrentNow,
   mediaUnavailable,
   mediaLoading,
   editDisabled = true,
@@ -167,26 +161,12 @@ export function LotEvidence({
           {proposals.map(({ job, proposal }) => (
             <Field key={proposal.id}>
               <span>
+                {/* TODO(#1054): shown for every candidate, whatever the job's qualification. */}
                 <Pill tone="neutral">Fixture-only</Pill> {job.stage} · attempt {job.attempt_number}{' '}
                 {proposal.currentness?.state === 'stale' && <Pill tone="warn">Stale</Pill>}
               </span>
               <Paragraph>{proposal.value.summary}</Paragraph>
               <ProcessingSources proposal={proposal.value} />
-              <ProcessingSuggestions
-                lot={lot}
-                part={part}
-                proposal={proposal.value}
-                defaultQuantity={batch.defaults.quantity}
-                // A stale candidate rests on facts that changed, so it can't be taken.
-                current={
-                  processingCurrent &&
-                  job.state === 'ready' &&
-                  proposal.currentness?.state !== 'stale'
-                }
-                currentNow={processingCurrentNow}
-                disabled={editDisabled}
-                edit={edit}
-              />
             </Field>
           ))}
         </section>

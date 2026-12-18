@@ -1,12 +1,7 @@
 import { Type, type Static, type TProperties } from '@sinclair/typebox'
 import { Digest, Id, Revision } from './scalars.ts'
 import { AgentSelection } from './agent-selection.ts'
-import {
-  inputV6Scopes,
-  inputV6Shared,
-  ProcessingInputV2,
-  type ProcessingInputV6Dto,
-} from './processing.ts'
+import { inputV6Scopes, inputV6Shared, type ProcessingInputV6Dto } from './processing.ts'
 import { SealedBrief } from './brief.ts'
 import { SealedMatch } from './match-outcome.ts'
 
@@ -21,8 +16,8 @@ const lotScope = {
   // A `/7` lot is served by Research or Images; no Inventory session is queued for it.
   stage: Type.Union([Type.Literal('research'), Type.Literal('images')]),
   subject_id: Id,
-  subject: ProcessingInputV2.properties.subject,
-  linked_part: ProcessingInputV2.properties.linked_part,
+  subject: inputV6Scopes[1].subject,
+  linked_part: inputV6Scopes[1].linked_part,
   /**
    * The Match outcome the lot was queued under and the stage's mode. Every lot input sealed
    * since typed outputs has it; one sealed before reads as full mode with no outcome.

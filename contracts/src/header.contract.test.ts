@@ -23,7 +23,7 @@ test('bounded header contracts refuse private session fields and unknown coverag
     attempt_id: id,
     batch_id: id,
     job_id: id,
-    stage: 'reading',
+    stage: 'research',
     state: 'cancelled',
     selection: { provider: 'codex', authentication: 'subscription', model: 'synthetic-only' },
     actual_model: null,

@@ -44,11 +44,6 @@ const SESSION_START_STAGES: readonly string[] = ['research', 'images', 'inventor
 /** A `/7` batch has no Inventory session; its lots' target comes from Match. */
 const STAGE_INPUT_START_STAGES: readonly string[] = ['research', 'images']
 
-/** Stage names the start contract still carries and no pipeline runs. */
-function isRemovedStage(stage: string) {
-  return stage === 'reading' || stage === 'identifying'
-}
-
 export async function startProcessing(
   pool: Pool,
   config: ProcessingConfig,
@@ -97,7 +92,7 @@ export async function startProcessing(
         const stages = stageOrder.filter(
           (stage) => input.stages.includes(stage) && startStages.includes(stage),
         )
-        if (!stages.length || input.stages.some(isRemovedStage)) {
+        if (!stages.length) {
           fail('unsupported_processing_stage', 422)
         }
         // Inventory waits for the lot's current Research and Images results.
