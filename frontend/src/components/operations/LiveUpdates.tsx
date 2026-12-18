@@ -157,8 +157,25 @@ export function LiveUpdates({ csrfToken, refreshBootstrap, children, showStatus 
       for (const query of queryClient
         .getQueryCache()
         .findAll({ queryKey: serverQueryKey(scope) })) {
-        // A read with a server-side effect is refreshed only by its owner.
-        if (query.meta?.liveReconcile !== false) {
+        // A read with a server-side effect is refreshed only by its owner, or by the settings below.
+        if (query.meta?.liveReconcile === undefined) {
+          refreshRetainedRead(query.queryKey, query.queryHash)
+        }
+      }
+    }
+
+    // The agent settings changed, or a `ready` stands in for a frame saying so: a read that follows
+    // them is dropped at once if it is out, so its earlier answer is never shown, and read again.
+    const refreshSettingsReads = () => {
+      for (const query of queryClient
+        .getQueryCache()
+        .findAll({ queryKey: serverQueryKey(scope) })) {
+        if (query.meta?.liveReconcile === 'agent-settings') {
+          void cancelVerified(
+            queryClient,
+            { queryKey: query.queryKey, exact: true },
+            { silent: true },
+          )
           refreshRetainedRead(query.queryKey, query.queryHash)
         }
       }
@@ -295,6 +312,7 @@ export function LiveUpdates({ csrfToken, refreshBootstrap, children, showStatus 
             setHealth({ state: 'live', observedAt: Date.now() })
             attempt = 0
             hinted()
+            refreshSettingsReads()
           } else if (frame.type === 'changed') {
             const previous = boundCursor(bindings, frame)
             previous.sequence = frame.sequence
@@ -302,6 +320,7 @@ export function LiveUpdates({ csrfToken, refreshBootstrap, children, showStatus 
           } else if (frame.type === 'agent_settings') {
             // No batch owns the settings, so the frame has no cursor to check.
             hinted()
+            refreshSettingsReads()
           } else if (frame.type === 'progress') {
             // Display-only, and nothing shows it yet: checked like its window's hint, then dropped.
             boundCursor(bindings, frame)

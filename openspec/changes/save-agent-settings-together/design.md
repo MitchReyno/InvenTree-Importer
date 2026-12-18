@@ -436,10 +436,12 @@ It answers:
 - Validation (decision 2) and readiness read the same in-use rows, so they can't disagree about which credential is in use.
 - The card's "Last session couldn't sign in" warning keeps its historical read (`sign-in-failures.service.ts`).
 - The app shell reads readiness every 60 seconds and after a confirmed agent settings save. A confirmed save invalidates the server's 5-second provider-status cache (`provider-status.service.ts`), so the next read is fresh.
+- A readiness read can send the guest a status command, so a batch's `changed` frames don't start one. An `agent_settings` frame does, and so does every `ready`: the first on a connection, and one sent when a batch joins or leaves the subscription, because the server sends no settings frame on a pass that sends `ready`. Whoever learns the settings changed, the saving tab or a tab told by a frame, cancels a readiness read already out before reading again, so an answer from before the change is never shown. A tab sends one readiness request at a time and aborts none: the server finishes a request the browser gave up on, holding the credential worker meanwhile. The server also asks again for a key's status while the worker answers busy, within the status deadline, so readiness does not answer `ready` over a refused key because another read or check was running.
 
 **Display**
 
-- It renders a strip in the existing alert block, which sits directly under the masthead.
+- It renders a strip directly under the masthead, as the first thing in the page's main region, above the page's own alerts.
+- The server answers one state at a time, so the strip is one line. A read that fails shows no strip: an earlier answer is not kept on show.
 - The strip links to `#settings/agents/providers`.
 
 **Rejected alternative:** *compute readiness in the browser from three reads on every page.* That triples the polling and duplicates the rules the server already uses for validation.
@@ -492,7 +494,7 @@ The live socket is the app's one WebSocket, `/api/v1/live`, which `LiveUpdates` 
 - **The server finds the change by reading, not by being told.** Each socket's pass already runs once a second; reading one revision in it works across processes and restarts and needs no channel of its own.
 - **The protocol stays `bench-intake-live/3`.** The change adds a frame the server sends and changes nothing a client sends, so the server has no old request shape to refuse. A tab from before this change that receives the frame fails its frame check and asks for a reload, which is what a protocol refusal would have done. Leaving the version also leaves the "Live authorized channel" requirement alone, which the active change `push-agent-activity-live` modifies.
 
-**Who gets the frame.** Every subscribed socket gets it. Mitch asked on 2026-12-17 whether a tab should subscribe only while Settings is open. The socket takes exactly one `subscribe` message when it connects and is closed on a second, so a subscription that follows the open page needs either a reconnect on entering and leaving Settings, which drops live coverage of the open batch for that moment, or a new message for changing a subscription. The frame is under a hundred bytes and is sent only when the settings change, and pages other than Settings hold reads that depend on the settings; the readiness strip (decision 9, task 10) is on every page. So every socket gets the frame, and each page refreshes only the reads it holds.
+**Who gets the frame.** Every subscribed socket gets it. Mitch asked on 2026-12-17 whether a tab should subscribe only while Settings is open. The socket takes exactly one `subscribe` message when it connects and is closed on a second, so a subscription that follows the open page needs either a reconnect on entering and leaving Settings, which drops live coverage of the open batch for that moment, or a new message for changing a subscription. The frame is under a hundred bytes and is sent only when the settings change, and pages other than Settings hold reads that depend on the settings; the readiness strip (decision 9, task 10) is on every page. So every socket gets the frame, and each page refreshes only the reads it holds. The readiness read is refreshed by this frame and by a `ready`, not by a batch's `changed` frames (decision 9).
 
 **Rejected alternative:** *a `BroadcastChannel` between tabs.* It needs no server change, but reaches only tabs of one browser profile and gives the readiness strip nothing.
 

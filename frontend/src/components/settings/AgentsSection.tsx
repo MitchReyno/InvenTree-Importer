@@ -9,6 +9,7 @@ import { useReportRefreshing, useRetainedPollInterval, useServerScope } from '#/
 import { Banner, Button, DisplayOnly, ReadState, SettingRow } from '#/components/ui'
 import { PauseAllAgents } from '#/components/agents/PauseAllAgents'
 import { useProviderStatus } from '#/components/agents/useProviderStatus'
+import { readReadinessAgain } from '#/agents/agent-readiness'
 import { useModelCatalog } from '#/agents/useModelCatalog'
 import { newestRevision } from './newest-revision'
 import { SettingsSection } from './SettingsSection'
@@ -133,11 +134,13 @@ export function AgentsSection({
   }, [subsection, ready, routeFromScroll, beforeScroll])
 
   /**
-   * Reads what a confirmed save changes: Start fresh's eligibility, which list each sign-in has,
-   * and the status of each provider whose credential it put in place or removed.
+   * Reads what a confirmed save changes: Start fresh's eligibility, whether agents can run, which
+   * list each sign-in has, and the status of each provider whose credential it put in place or
+   * removed.
    */
   function readAfterSave(changes: readonly ChangeKey[]) {
     invalidateStartFreshReads(queryClient, scope)
+    void readReadinessAgain(queryClient, scope)
     const credentialChanged = PROVIDERS.filter((provider) =>
       changes.some((key) => key.startsWith(`credentials.${provider}.`)),
     )

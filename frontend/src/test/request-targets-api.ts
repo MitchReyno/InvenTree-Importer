@@ -133,6 +133,13 @@ export function requestTargetsApi() {
       read_at: checkedAt,
     }))
     .on('GET /api/v1/agents/sign-in-failures', () => ({ claude: null, codex: null }))
+    // `readReadiness` (agents/agent-readiness.service.ts) on a profile with no agent VM and no host
+    // keys: only a provider that is off can't run, and a default provider that is off is not reported.
+    .on('GET /api/v1/agents/readiness', () =>
+      settings.providers.claude.enabled || settings.providers.codex.enabled
+        ? { state: 'ready' }
+        : { state: 'no_provider_can_run', reasons: { claude: 'off', codex: 'off' } },
+    )
     // `sessionQuery` (agents/routes.ts) checks the query; `listAgentSessions`
     // (agents/session/sessions.service.ts) refuses day bounds that are not both given in order, and
     // echoes the filter asked for, `all` by default.

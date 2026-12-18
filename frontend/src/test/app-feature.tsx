@@ -474,6 +474,9 @@ export function appServer(
   on('GET /api/v1/bootstrap', (request) =>
     bootstrapFor(request.history, { ...app.identity, csrf_token: app.csrf }),
   )
+  // `projectReadiness` (intake-server `agents/agent-readiness.service.ts`): ready unless a known
+  // fact stops every provider or the default one. A test replaces the route to show the strip.
+  on('GET /api/v1/agents/readiness', () => ({ state: 'ready' }))
   on('GET /api/v1/connection-status', () => ({
     ...app.identity,
     target: {

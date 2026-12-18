@@ -245,6 +245,59 @@ describe('credential-routes', () => {
     assert.deepEqual(await read(), { state: 'ready' })
   })
 
+  test('readiness asks again for a refused key whose worker was busy, and does not answer ready', async (t) => {
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/1', autoStart: false })
+    testCleanup(t).after(() => fixture.dispose())
+    const version_id = 'a'.repeat(32)
+    const provider = 'claude'
+    const authentication = 'api_key'
+    await fixture.db.pool.query(
+      `INSERT INTO agent_credential_hold
+      (version_id,provider,authentication,checked_at,expires_at,checked,state)
+      VALUES ($1,'claude','api_key',now(),now()+interval '1 hour','provider','held')`,
+      [version_id],
+    )
+    await saveAgentSettings(fixture.api.pool, fixture.config, {
+      ...singleProvider({
+        expected_revision: '0',
+        selection: { provider, authentication, model: 'sonnet' },
+      }),
+      page_save: 1,
+      credentials: { claude: { api_key: { hold_id: version_id } } },
+    })
+    let asked = 0
+    const { app } = server(
+      t,
+      async ({ command }) => {
+        assert.deepEqual(command, { provider, kind: 'key', action: 'status', version_id })
+        asked += 1
+        // credential-command-channel.ts answers a second command for a provider as busy, unqueued.
+        if (asked === 1) {
+          return { provider, outcome: 'busy' }
+        }
+        return {
+          provider,
+          kind: 'key',
+          outcome: 'checked',
+          result: 'refused',
+          version_id,
+          checked_at: new Date().toISOString(),
+          saved_at: new Date().toISOString(),
+        }
+      },
+      fixture.config,
+      fixture.api.pool,
+    )
+
+    const answer = await app.inject({ url: '/api/v1/agents/readiness', headers: host })
+
+    assert.deepEqual(answer.json(), {
+      state: 'no_provider_can_run',
+      reasons: { claude: 'refused', codex: 'off' },
+    })
+    assert.strictEqual(asked, 2)
+  })
+
   test('a checked key is held once, replayed without a guest call and released without deletion', async (t) => {
     const fixture = await processingFixture({ profileId: 'shared-vm-agent/1', autoStart: false })
     const version = 'c'.repeat(32)

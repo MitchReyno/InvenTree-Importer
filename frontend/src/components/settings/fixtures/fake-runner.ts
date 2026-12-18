@@ -1,6 +1,8 @@
 import type {
   AgentCredentialMethod,
   AgentProviderId,
+  AgentReadinessDto,
+  AgentSettingsDto,
   AgentSettingsUpdateDto,
   CodexHoldCommandDto,
   CodexHoldPollDto,
@@ -35,6 +37,8 @@ export const fakeVm = {
   codexCheckEndsAt: 0,
   /** A sign-in change forgot the last check, and none has finished since. */
   codexForgotten: false,
+  /** Staged: the credentials whose last turn couldn't sign in, the opening token among them. */
+  turnRefused: new Set<string>([FIRST_TOKEN]),
 }
 
 type InUse = { version: string; at: string } | null
@@ -136,6 +140,43 @@ export function fakeProviderStatus(settingsRevision: string) {
     codex: codexStatus(now),
     read_at: checkedAt,
   }
+}
+
+/**
+ * Whether agents can run, as `projectReadiness` in the intake server's agent readiness service
+ * decides it. Of its reasons the fixture has three: a provider is off, the method it is set to has
+ * no credential in use, or the last turn on that same credential couldn't sign in. A method never
+ * chosen is unknown and counts for nothing, and a default provider that is off is not reported.
+ */
+export function fakeReadiness(
+  settings: Pick<AgentSettingsDto, 'providers' | 'default_provider'>,
+): AgentReadinessDto {
+  function reason(provider: AgentProviderId) {
+    const { enabled, authentication } = settings.providers[provider]
+    if (!enabled) {
+      return 'off'
+    }
+    if (fakeVm.vm.facts.presence(provider, authentication) === 'unknown') {
+      return undefined
+    }
+    const version = fakeVm.vm.inUse(provider, authentication)
+    if (version === null) {
+      return 'missing'
+    }
+    return fakeVm.turnRefused.has(version) ? 'turn_refused' : undefined
+  }
+
+  const claude = reason('claude')
+  const codex = reason('codex')
+  if (claude && codex) {
+    return { state: 'no_provider_can_run', reasons: { claude, codex } }
+  }
+  const provider = settings.default_provider
+  const blocked = provider ? reason(provider) : undefined
+  if (provider && blocked && blocked !== 'off') {
+    return { state: 'default_cannot_run', provider, reason: blocked }
+  }
+  return { state: 'ready' }
 }
 
 /** How long the fake VM takes over a credential command, and over a check with the provider. */

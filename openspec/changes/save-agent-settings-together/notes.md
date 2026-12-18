@@ -3247,6 +3247,201 @@ No blocking finding; six not blocking. The loop stops here. The fixes are tests,
 
 CI's Coverage job failed on `5c184db4d`: unit tests ran none of the six lines the change writes (five in `model-catalog/api.service.ts`, one in the fixture's `fake-model-catalog.ts`), and only the database tier ran them. Both files were on the gap list for a unit test. Added `api.service.test.ts`, which runs the refresh on a host profile over a fake pool and checks the stored function is called with the saved method and `false` for the mark, and `fake-model-catalog.test.ts` for the fixture's refresh. `pnpm test:obligations --update` removed the two gap entries. The VM branch's two lines stay run only by the database tier, which the rule's allowance of two covers.
 
+## 2026-12-18 — PR-E: the readiness strip (task 10)
+
+**What was built.** `AgentReadinessStrip` (`frontend/src/components/agents/`) reads `GET /api/v1/agents/readiness` when it mounts and every 60 seconds, and `App` renders it as the first child of `<main>`. `readinessLine` (`frontend/src/agents/agent-readiness.ts`) words the answer. A confirmed Settings › Agents save invalidates the read (`AgentsSection.readAfterSave`), and a live `agent_settings` frame refreshes it with the scope's other reads, so another tab's save clears it too. No stored field is added: the strip is derived from the server's answer on each read.
+
+**Departures from the plan and the canvas.**
+
+- The strip sits above the page's alerts, not inside the alert block as decision 9 said: the spec and board S2 put it directly under the masthead. `design.md` now says so.
+- The wording follows the spec, not the canvas's two example lines: it names the provider and the reason. The canvas has "Codex is the default provider, but it's off", which the server never reports: a default provider that is off is not a `default_cannot_run` answer (`projectReadiness`).
+- The canvas says both lines can stack. The server answers one state at a time, so the strip is one line.
+- The strip says "credential", not "key" or "token": a readiness reason names no sign-in method. The spec's first scenario says the strip "names Claude's refused key". Filed as #1031 (Low), with `TODO(#1031)` at `cannotRun`.
+- A readiness read that fails shows no strip, and the next answer restores it. The spec's "Status unreadable" scenario covers the server's unknowns; this is the same rule for the read itself. An earlier answer is not kept on show, since nothing would mark it as out of date.
+- The canvas's "No working provider" banner on the Agents page is not in the tasks and is not built.
+- The Settings fixture page renders the strip, answered by `fakeReadiness` (`fixtures/fake-runner.ts`), so the demo can show it clear on a save. It opens with Claude's saved token marked as refused at its last turn.
+- Tasks 10.2 and 10.3 were not done strictly test-first: the strip and its tests were written together. Each test was then proved by a mutation, restored from a backup copy: no invalidation on save, data kept after a failed read, no `refetchInterval`, and the strip moved below the alerts each fail the test that names them.
+
+**Pre-review impact check.**
+
+- Readers: `agentReadinessKey` is read by the strip and invalidated by `AgentsSection.readAfterSave`. The search `rg -n "agentReadinessKey|agent-readiness" frontend/src` finds only those, their tests and two comments citing the server's service. `agentsClient.readiness` had no caller before.
+- Siblings: every fake that answers the app's reads needs the route, or the fake fails the test on an unrouted request. `rg -ln "fakeIntake\(" frontend/src` gave `app-feature.tsx` (route added, `ready`), `App.restore-boundary.feature.test.tsx` (route added), `request-targets-api.ts` (route added, following `readReadiness` on a profile with no agent VM), and `fake-intake.ts` with its own test, which mount no `App`. The whole frontend suite passes, so no other fake is missing it.
+- Order: the strip is the first child of `<main>`, before `RefreshSignal` and the alerts. It renders only once a server scope and the agents client exist, so setup and no-database pages show nothing and send no readiness read.
+- State: none is stored. The query's cache is under the server scope, so a new history drops it.
+- Docs: `frontend/ARCHITECTURE.md` gains the strip's paragraph; `design.md` decision 9's display lines are corrected.
+
+**Adversarial pass (mine).**
+
+- A read that fails after a good answer: TanStack keeps the data, so the strip checks `isError` first. Tested.
+- A background tab: `refetchInterval` does not run in the background by default. (Corrected in the round 2 entry: nothing reads on focus, so the next poll is up to a minute after the tab returns.)
+- The fixture against the server: `fakeReadiness` was compared line by line with `projectReadiness`. A sign-in never chosen counts for nothing in both, so the fixture's Codex ("Not signed in", never chosen) does not make the opening state "no provider can run". The fixture has no `signed_out` or `refused` reason; its comment says which three it has.
+- A default provider that is off: the server does not report it, and neither do the fixture and the request-targets fake.
+- Phone width: checked in a browser at 390 px. The line wraps beside the link, which stays on one line.
+- The end-to-end journey audits every API read. The readiness read is new on every page there; the real server answers it on its profile, and CI's End-to-end job is the check.
+- Nothing found that needed a change, beyond the two design tokens `pnpm lint:frontend` asked for.
+
+**Checks.** `pnpm typecheck`, `pnpm lint:frontend`, `pnpm lint:readability`, `pnpm lint:tests`, `pnpm lint:unused`, `pnpm test:obligations`, `pnpm build`, the frontend `check:request-targets` and `pnpm test:frontend` (3403 passed, 311 files) pass.
+
+**Process slip.** After a context compaction I edited two style lines and `frontend/ARCHITECTURE.md` before re-reading the guidelines. I then re-read the shared and frontend guidelines and both testing guides, and checked the change against them.
+
+## 2026-12-18 — PR-E: review round 1 (GPT-6.2 Sol, b17412d42) and the pass before round 2
+
+Two blocking findings and three not blocking. All five are fixed.
+
+- **Blocking — the strip's link did nothing on the Providers route.** With the address already `#settings/agents/providers`, a click changed no hash, so nothing scrolled. The link now scrolls to the Providers heading and focuses it in that case, and tells the navigation guard the route no longer comes from scrolling (`onProvidersReopened`), as the Settings nav's own links do.
+- **Blocking — a save could adopt a readiness read that looked before it.** `invalidateQueries` reuses a read already out when the query holds no data. `readReadinessAgain` (`agents/agent-readiness.ts`) cancels the key, then invalidates it.
+- **Not blocking — the restore fixture answered `ready` with both providers off.** It now answers `no_provider_can_run` with both `off`, citing `projectReadiness`.
+- **Not blocking — no test drove another tab's save through the socket.** `App.readiness.feature.test.tsx` now sends the `agent_settings` frame and expects one more read and no strip.
+- **Not blocking — the save test made the provider ready before Save.** Its readiness answer now follows the server's committed revision, and the save is held: nothing is read while it is out.
+
+**Impact check of the fixes.**
+
+- Readers: `readReadinessAgain` has one caller, `AgentsSection.readAfterSave`. The strip is the key's only observer. A cancel with data on show reverts to that data until the new read answers; a cancel with none leaves the strip hidden.
+- The gap between the cancel and the invalidation: a poll that starts there started after the save, so reusing it is correct.
+- Siblings of the save read, by `rg -n "invalidateQueries\(" frontend/src/components/settings frontend/src/processing/start-fresh.ts frontend/src/agents`: `invalidateStartFreshReads` (`processing` and `agent-sessions` keys) has the same flaw and predates this change, filed as #1033 (Low) with a `TODO(#1033)`; `useModelCatalog` handles its own case (`signInsSaved`); `onNewerSettings` invalidates the settings read on a refusal, where no save was applied, so an earlier read is no staler than the refusal.
+- Siblings of the link, by `rg -n "settings/agents" frontend/src`: the Settings nav's links already handle the same address (`handleSubsectionClick`); `NotOfferedPill` links to `#settings/agents/models` from Processing, where the address can't already name it.
+- Order and state: nothing moved; no state is stored.
+
+**Adversarial pass (mine).**
+
+- A modified click (new tab) on the link keeps the browser's behaviour: the handler returns first.
+- The link on the Providers route in the stacked layout, where the address doesn't follow scrolling: the same path, and the case the finding matters most for.
+- Mutations, each restored from a backup copy: without the cancel, "a read that looked before the save is dropped" fails; without the click handler, the link test fails; without the frame, the socket test fails. The socket test first passed without its frame, because connecting already reads again; it now waits for that read before sending the frame.
+
+## 2026-12-18 — PR-E: review round 2 (GPT-6.2 Sol, 5a18d786c), the shared rule, and the pass before round 3
+
+Two findings called blocking and two not blocking.
+
+- **Another tab's save could show a readiness answer from before it.** A `settings` frame arriving while a live refresh of the read was already out only queued another pass, so the read out could answer first and be shown until that pass replaced it.
+- **Readiness reads add to the credential worker's contention (#1028).** On a VM, readiness asks the guest for the status of a key in use, through the one command a provider the worker takes. The strip sent that on every page each minute and on every batch update.
+- **Not blocking — the save tests clear the warning on a revision change alone**, not on a replacement credential. Commented on #1011.
+- **Not blocking — the fixture's `fakeReadiness` copies the server's projection with no shared vectors.** Commented on #1027.
+
+**The class and its rule.** Round 1's second finding and round 2's first are one class: a readiness read that looked before a settings change is shown after it. The rule: *whoever learns the agent settings changed cancels the readiness read before starting another*. It now holds at both places a change is learned: the tab that saved (`readReadinessAgain`) and a tab told by a frame (`refreshSettingsReads` in `LiveUpdates`, which cancels as the frame arrives, not when its pass gets to run). A poll learns of no change and cancels nothing. Each site has a test that holds the earlier read across the change and checks its answer is never shown.
+
+**Design change.** The readiness read is now a read with a server-side effect, like the provider status: `meta.liveReconcile` gains the value `'agent-settings'`. Live reconciliation skips such a read on a batch update, a lost connection and a return to the foreground, and refreshes it only on an `agent_settings` frame and on a new connection's `ready`, since frames may have been missed while disconnected. The strip still reads on mount, each minute and after its own tab's save. This removes the reads on unrelated batch updates; the minute poll remains a source of #1028, which stays open for the server side (readiness taking the worker's slot).
+
+**Impact check of the fixes.**
+
+- Readers of `meta.liveReconcile`, by `rg -n "liveReconcile" frontend/src`: `LiveUpdates.refreshRetainedReads` (now refreshes only reads with no value) and `refreshSettingsReads` (new); the three provider status reads, the Codex sign-in poll and the header's forced connection check keep `false` and are unchanged. The readiness read is the only one with the new value.
+- Other callers of `reconcile()` in `LiveUpdates` (lost connection, foreground, a replaced scope): none refreshes the readiness read now. After a lost connection the minute poll goes on, and the reconnect's `ready` reads it.
+- Order: on a frame, the cancel runs before the pass is scheduled. A pass already between its own cancel and its invalidation starts its read after the frame, so that read is not stale.
+- State: none stored.
+- Docs: `frontend/ARCHITECTURE.md` (the live paragraph and the strip's), `design.md` decisions 9 and 11.
+
+**Adversarial pass (mine).**
+
+- Two settings frames with the first frame's read still out: the test first passed without the cancel, because both reads answered in one render. It now holds the later read too, and fails without the cancel.
+- Mutations, each restored from a backup copy: batch updates refreshing the read, `ready` not refreshing it, and no cancel on the frame each fail a test.
+- A tab in the background: polling pauses there and `refetchOnWindowFocus` is off, so on return the next poll is up to a minute away. A save made meanwhile still reaches the tab as a frame while its socket is up, and as `ready` after a reconnect. The earlier note that the read "runs again on focus" was wrong and is corrected.
+- I left a stray empty file outside the repository through a typo in a command, and removed it.
+
+## 2026-12-18 — PR-E: review round 3 (GPT-6.2 Sol, 79d65fc1b)
+
+One finding called blocking, one not blocking.
+
+- **A `ready` on an open socket also re-reads readiness.** The server sends `ready` again when a batch joins or leaves the subscription, so creating a batch cancels and restarts the readiness read. The reviewer's failure: on a VM with a refused API key, if the cancelled request is still holding the worker's one command for that provider, the new read gets no key status, answers `ready`, and the strip is hidden until the next read. **Decision: not blocking, and not changed.** The client has to read on every `ready`: on a pass that sends `ready` the server sends no `agent_settings` frame even when the revision changed (`intake-server/src/live/routes.ts`, "A `ready` already makes the browser read everything again"), so a `ready` may be the only word of another tab's save. The failure itself is the worker contention of #1028, reached the same way by two tabs polling together; it needs a VM, a refused key and two reads overlapping, and the next read within a minute corrects it. Reading only on a connection's first `ready` would need the server to send the settings frame on a replacement pass too. Recorded on #1028 as the follow-up. The docs said a batch's live updates never start a readiness read; they now say a batch's `changed` frames don't and every `ready` does.
+- **Not blocking — the failed-read feature test used an answer the server does not send, and could pass with the read still out.** It now uses the error handler's `500 internal_error`, starts from a visible warning, and waits for the failed read before checking the strip has gone. A control test shows a batch's own update starts no readiness read while its other reads run.
+
+**Impact check.** Tests and docs only since round 2; no source file changed. The three feature tests share one helper that waits for the read a connection starts, so none can pass on that read alone.
+
+## 2026-12-18 — PR-E: review round 4 (GPT-6.2 Sol, 756133525) and the pass before round 5
+
+One blocking finding and two not blocking. All three are fixed.
+
+- **Blocking — one page load could hide a refused-key warning for a minute.** The strip reads on mount, and the socket's first `ready` cancelled that read and started another. The browser's abort does not stop the server, which was still using the credential worker's one command for the provider, so the second request got no key status and answered `ready`. This is the contention of #1028 again, and round 3's finding by an everyday route, which I had judged too rare to block. **The rule for this class:** *a tab sends one readiness request at a time and aborts none*. The strip's query function waits for its earlier request to settle before sending the next. A superseded read is still cancelled in the query cache at once, so its answer is never shown (the rule from round 2); only its request is left to finish. The client's per-request deadline bounds the wait. Two tabs reading together can still collide: that is #1028, on the server.
+- **Not blocking — "has no credential saved" misdescribes a credential the VM lost.** The reason `missing` also covers a saved version the guest no longer has. The strip now says "Claude’s credential is missing" and "Its credential is missing."
+- **Not blocking — the batch-update control could count reads the connection queued.** It now waits for the edited title to show before checking no readiness read started.
+
+**Impact check of the fix.**
+
+- Readers: the query function is the strip's own. `readReadinessAgain` and `refreshSettingsReads` still cancel and invalidate the key; the cancel marks the query cancelled and the function's `signal.throwIfAborted()` ends a run that was superseded while it waited, so a queued run sends nothing.
+- Siblings, by `rg -n "client.readiness|\.readiness\(" frontend/src`: the strip is the only caller of the agents client's readiness read. The provider status read has its own owner and its own single-flight (`useProviderStatus`); unchanged.
+- Order: requests are now strictly one after another within a tab. The read after a save or a frame starts when the earlier request settles, not at once; the test of the save checks that.
+- State: one ref holding the last request's settle promise, set when a request is sent, never cleared; it lives with the mounted strip.
+
+**Adversarial pass (mine).**
+
+- A request that never answers: the client aborts it at its operation deadline, so the next read is not held for ever.
+- A request that fails: the ref settles either way, so the next read goes out.
+- Three changes in a row while one request is out: each cancelled run stops at `throwIfAborted`, and one request follows the first.
+- Mutation, restored from a backup copy: without the wait, the save test's "one request so far" check fails.
+
+## 2026-12-18 — PR-E: review round 5 (GPT-6.2 Sol, 7063fe6ba), the fix at the server, and the pass before round 6
+
+One blocking finding and three not blocking.
+
+- **Blocking — a save could hide the warning for a key still refused.** After a save the tab reads provider status and readiness together, and both ask the guest for the same key's status. The worker runs one command a provider and answers the other as busy; when readiness was the one refused, it had no observation and answered `ready`. Opening Settings › Agents does the same, since the strip and the page read together. This is the third round on one class (rounds 3 and 4 were readiness against itself), so the client-side fixes were not converging.
+- **The class and its cause.** Every case is one server rule: *a key observation answered busy counted as a key that can run*. Ordering requests in one tab (round 4) removed one way to collide and left the others: another read in the same tab, another tab, a check in a dialog.
+- **The fix, at the cause.** `askKeyStatus` (`intake-server/src/agents/credentials/key-status-ask.ts`) asks the worker again while it answers busy, every 100 ms, within the 2 s status deadline the single ask already had. `keyObservations` uses it, so readiness and the provider status read both gain: the status read no longer shows a key as unknown for one read either. The worker still queues nothing, as the `shared-vm-execution` spec requires; the API asks again. The strip's one-request-at-a-time rule from round 4 stays: it saves the guest a command and costs nothing.
+- **What is left, on #1028 (back to Low).** A command that keeps the provider's slot for the whole 2 s, such as a slow check in a dialog, still leaves readiness without that key's observation. The Check again refusal the issue was opened for is unchanged.
+- **Not blocking — Reload after an unconfirmed save reads readiness again, or when nothing was saved.** Declined: it is one extra read of a route that reads on a timer anyway, and it shows nothing wrong.
+- **Not blocking — the app fakes answer `ready` without modelling settings.** Commented on #1027.
+- **Not blocking — no test held the first request across the socket's first `ready`.** The component test now checks that no request is given an abort signal. The feature-level case is commented on #1011.
+
+**Impact check of the fix.**
+
+- Callers of `keyObservations`, by `rg -n "keyObservations" intake-server/src`: `credentialStatus` (the provider status read with `credentials=true`) and `keyFailures` (readiness). Both want the retry.
+- Other senders of a `status` key command, by `rg -n "action: 'status'" intake-server/src`: only `askKeyStatus` now, apart from the guest's own handler and tests.
+- Time: the total wait is still bounded by `STATUS_REQUEST_TIMEOUT_MS`; each ask is given what is left of it. A read with no worker is unchanged.
+- State: none stored. The command has no dispatch key, so asking again sends the guest nothing it could apply twice.
+- Sibling: the provider status channel has its own single ask of the guest and no busy answer; unchanged.
+
+**Adversarial pass (mine).**
+
+- A worker busy for the whole deadline: 20 asks, the last with 100 ms left, then the busy answer. No wait without end.
+- No reply, and `not_sent`: returned at once, not asked again, so an unreachable worker does not cost 2 s of retries.
+- Mutations, each restored from a backup copy: with the retry off, two unit tests fail; with `keyObservations` back on a single ask, the new readiness integration test fails.
+- Two keys in use: each provider's ask loops on its own, in parallel as before.
+
+## 2026-12-18 — PR-E: review round 6 (GPT-6.2 Sol, a41e3efc2) and the pass before round 7
+
+One blocking finding and two not blocking, all in round 5's new `askKeyStatus`. All three are fixed.
+
+- **Blocking — the ask could be dropped with no contention at all.** The budget passed to the worker was what was left on the monotonic clock, which reads fractions of a millisecond; the command's expiry then was not an integer and the worker refuses such a message. My tests missed it: the unit test's manual clock read whole numbers, and the integration test stood in for `send`. A defect I introduced in round 5, caught before merge. Budgets are now whole milliseconds.
+- **Not blocking — the last retry could leave the worker no time to answer.** The worker answers nothing once less than its reply margin (150 ms) is left. The loop now stops when a retry would be sent with no more than that.
+- **Not blocking — retries from several reads could fill the worker's table of live requests (64).** Reads of one key that overlap now share one ask, kept in a map for each worker object while it runs. That bounds the retries to one loop a key, and it also removes the collision this class began with: a status read and a readiness read of the same key, sent together by one page, are now one command.
+
+**Impact check of the fixes.**
+
+- The shared ask: its two callers reach it through `keyObservations`, and both read the same answer, which carries its version, so a caller still drops an answer for a version no longer in use. The map entry is removed when the ask settles, by success or failure, so a later read asks again. It is memory of work in flight in one process, not stored state: a restart has nothing to recover.
+- Other callers of the worker's `send`, by `rg -n "worker\.send\(" intake-server/src --glob '!*.test.ts'`: one in `provider-check.service.ts`, two in `credential-holds.service.ts` and one in `credential-commands.service.ts`. All four pass `budgetLeft(...)`, which floors. `askKeyStatus` was the only fractional one.
+- Order and time: unchanged bound, the 2 s status deadline.
+
+**Adversarial pass (mine).**
+
+- A clock reading fractions, with time passing inside `send`: budgets 2000, 1899, 1799.
+- The worker busy throughout: 19 asks, the last with 200 ms.
+- Three reads together, two of one key: three commands, not four, and a later read asks again.
+- The real client and worker over PostgreSQL, on the system clock, with another command for the provider held open: the status is answered busy, asked again and answered once the slot is free. With the floor removed this test fails, as do the unit tests for each of the three rules when that rule is removed. Each restored from a backup copy.
+
+## 2026-12-18 — PR-E: review round 7 (GPT-6.2 Sol, 9dfde83e5) and the pass before round 8
+
+One blocking finding and four not blocking, all in `askKeyStatus` or its tests.
+
+- **Blocking — a read that joined an earlier read's ask inherited its deadline.** Round 6's shared ask gave a late read whatever the first had left, so a read starting 1.7 s after another could lose its observation after 100 ms.
+- **Not blocking — a read could join an ask sampled before a check of the same key finished**, and show the earlier result.
+- **Not blocking — a wait that ended late could still send an ask with less than the worker's reply margin left.**
+- **Not blocking — the real-channel test could pass without the worker ever answering busy**, and left its held command open on failure.
+- **Not blocking — the unit test's version ID was not one the command parser takes.**
+
+**Decision: the shared ask is removed.** It was added in round 6 for a Low finding (retries from several reads filling the worker's table of 64 live requests) and caused this round's first two findings. Per-caller deadlines on a shared loop, plus a freshness generation, would be more machinery than the problem warrants. Each read now has its own deadline and asks, as in round 5. The traffic is bounded another way: the wait between asks is 250 ms, so a read sends at most 8 asks for a key in its 2 s. The table then fills only with eight reads of a provider's key overlapping while its slot stays taken; recorded on #1028.
+
+The loop now reads the whole-millisecond budget immediately before each ask and returns the last answer when no more than the reply margin is left, so a late timer cannot send a useless ask. The real-channel test waits, bounded, until the worker has answered busy, and frees its held command in `finally`. The unit test uses a 32-character hex version.
+
+**Impact check.** `askKeyStatus` holds no state again; its one caller, `keyObservations`, is unchanged. The page's own collision (a status read and a readiness read of one key together) is back to being settled by the retry, not by sharing: one of the two is answered busy once and asks again 250 ms later.
+
+**Adversarial pass (mine).** A fractional clock (budgets 2000, 1749, 1499); the worker busy throughout (8 asks, the last with 250 ms); a busy answer with 400 ms left followed by a wait that overruns by 100 ms (no further ask); a read starting 1.7 s after another that is still being refused (its own 2 s: asks with 2000 and 1750 ms and gets its answer). Mutations, each restored from a backup copy: no floor, no margin check and no retry each fail a unit test.
+
+## 2026-12-18 — PR-E: review round 8 (GPT-6.2 Sol, 47a87cbab), and where the loop stops
+
+One finding called blocking and three not blocking, all on `askKeyStatus` and its tests.
+
+- **Called blocking — a slot freed late in a read's 2 s is not asked for again.** With asks 250 ms apart and the worker's 150 ms reply margin, the last ask goes out about 1.6 s in. A slot freed after that is not tried. **Decision: not blocking, and the helper is not changed again.** This is the tail already on #1028 (a command holding the slot through the read's deadline), about 0.4 s wider than that entry said; the entry now says so. It needs a check running for 1.6 s or more of one read's 2 s, and the next read within a minute corrects it. Rounds 5 to 7 each changed this helper and two of those changes brought the next round's finding, so a fourth change for a narrower tail is the wrong trade. The server-side direction on #1028 (a key with no observation at the deadline must not count as able to run) closes the whole tail.
+- **Not blocking — three test gaps, fixed.** The late-timer test now arms the wait and fires it late; with the guard moved to before the wait it fails. The own-deadline test uses one worker for both reads. The real-channel test bounds its wait for the guest and joins both its tasks in `finally`.
+
+**The loop on PR-E, for the record.** Eight rounds. Rounds 1 and 2: a superseded readiness answer shown (rule: cancel in the cache before reading again). Rounds 3 to 5: a key observation answered busy counted as able to run (fix at the server: ask again). Rounds 6 to 8: defects and limits of that new helper. `47a87cbab` is the last reviewed commit of source; the commit after it changes tests and Markdown only and is not re-reviewed.
+
 ## Open items
 
 - \#1008 — a status stamped above the settings on screen is shown beside them (two tabs). Medium.
@@ -3264,3 +3459,5 @@ CI's Coverage job failed on `5c184db4d`: unit tests ran none of the six lines th
 - \#1027 — the settings fixture's check and the check mocks leave out server rules. Low.
 - \#1028 — a check can be refused as busy while a status read looks at the same provider's key. Low.
 - \#1029 — a Check again in progress runs on after its server scope resets. Low.
+- \#1031 — the readiness strip says "credential", not which sign-in can't run. Low.
+- \#1033 — after an agent settings save, a Start fresh or sessions read already out can answer with pre-save state. Low.

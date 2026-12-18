@@ -510,13 +510,13 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
 
 - Risks and decisions: None.
 
-- [ ] 10.1 Confirm the shell's alert block and query client policies.
+- [x] 10.1 Confirm the shell's alert block and query client policies.
 
-- [ ] 10.2 RED: add the failing strip tests.
+- [x] 10.2 RED: add the failing strip tests.
 
-- [ ] 10.3 GREEN: implement the strip and its read.
+- [x] 10.3 GREEN: implement the strip and its read.
 
-- [ ] 10.4 Run the checks above, record the demo and attach it to PR-E.
+- [x] 10.4 Run the checks above, record the demo and attach it to PR-E.
 
 ## 11. Real-VM qualification
 
