@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createElement } from 'react'
+import { cleanup, render, screen } from '@testing-library/react'
 import { validationIssues } from '@invimport/contracts'
 
 const VARIANTS = ['', '?groups', '?images=interrupted', '?images=vm-crash'] as const
@@ -92,5 +94,30 @@ describe.each(Object.entries(CRASH_RECOVERY))('the proof fixture%s', (search, re
     )
     expect(current?.failure?.recovery).toBe(recovery)
     expect(proof.proofFailure().recovery).toBe(recovery)
+  })
+})
+
+describe('the proof page', () => {
+  afterEach(() => {
+    cleanup()
+    window.location.hash = ''
+  })
+
+  it('shows Processing from the fixture reads', async () => {
+    const proof = await proofUnder('')
+    render(createElement(proof.ProcessingProof))
+
+    expect(
+      await screen.findAllByText(/Checking the LM358 datasheet/, undefined, { timeout: 5000 }),
+    ).not.toHaveLength(0)
+  })
+
+  it('shows the Agents page from the fixture session list', async () => {
+    const proof = await proofUnder('')
+    window.location.hash = '#agents'
+    render(createElement(proof.ProcessingProof))
+
+    expect(await screen.findByRole('heading', { name: 'Agents', level: 1 })).toBeVisible()
+    expect(await screen.findAllByText(/Comparing two supplier listings/)).not.toHaveLength(0)
   })
 })

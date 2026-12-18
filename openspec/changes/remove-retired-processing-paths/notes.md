@@ -199,6 +199,8 @@ Bar: a finding blocks when the plan, followed as written, would break the build 
 
 - **PR-D, round 2 (`e33df8603`): no blocking findings.** One non-blocking note, accepted: the Examine job in that Records fixture still had a lot as its subject; it is now the lead's null subject, with the lot named on the proposal. One line in one test file, pushed after the round; the loop stops here under the no-blocking-finding rule.
 
+- **PR-D, CI on `48f9b95a7`:** every job passed except two. Functional (4/4) failed once in `vm-agent-drain-workers.functional.test.ts` with `EADDRINUSE` on the port the test had probed for its worker; the commit does not touch the worker, and the race is filed as #1056. Coverage failed its written-lines rule at 12 of 17 lines: the five not run were in the proof page's render. Two render cases in `ProcessingProof.dom.test.ts` now mount the page on its Processing and Agents views.
+
 ## Open items
 
 - [#1042](https://github.com/MitchReyno/InvenTree-Importer/issues/1042): Auto tags has no effect on session profiles (found in task 1; the setting and its requirement stay).
@@ -208,6 +210,7 @@ Bar: a finding blocks when the plan, followed as written, would break the build 
 - [#1051](https://github.com/MitchReyno/InvenTree-Importer/issues/1051): a `/7` start is accepted with no Processing channel secret, and its lots wait unclaimed (found in task 3; predates it).
 - [#1053](https://github.com/MitchReyno/InvenTree-Importer/issues/1053): the Processing proof fixture shows two lot-level Examine jobs the server never queues (found in task 4; they were its Reading and Identifying jobs).
 - [#1054](https://github.com/MitchReyno/InvenTree-Importer/issues/1054): Review labels every Processing candidate "Fixture-only", including a real agent's (found in task 4; predates it).
+- [#1056](https://github.com/MitchReyno/InvenTree-Importer/issues/1056): `vm-agent-drain-workers` can lose its probed port before the worker listens (seen once in CI on task 4; predates it).
 - For task 5: `intake-server/src/agents/ARCHITECTURE.md` still describes `worker-main.ts` and `providers/claude.ts`, `docs/tech-debt.md` has an entry that names `providers/claude.ts`, and `docs/development.md`'s held-capacity table lists `lane_child_unverifiable`.
 - For task 6: the launcher's managed-name lists in `tooling/dev/environment.cjs` still hold `INTAKE_RESEARCH_SOURCE_URLS` and `INTAKE_RESEARCH_PROTECTED_ORIGINS`, which the server no longer reads.
 - Deferred limits owned by BI-011 are listed in `design.md`.
