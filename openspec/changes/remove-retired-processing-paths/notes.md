@@ -264,6 +264,8 @@ Bar: a finding blocks when the plan, followed as written, would break the build 
 
 - **PR-F, adversarial pass (before round 1):** made per commit and recorded with each commit's impact acknowledgement. Across the three: a `/1` answer body (400, nothing recorded), an unversioned ask in an envelope and in history, a brief sealed from a `/2` ask after the narrowing, every `matchGate` caller for a lead input, the held-lot SQL without its version clause, a synthetic input from both writers (and the writer reverted: four tests fail), a stored checkpoint that is an array, null, a scalar, empty or missing one field, a nil-UUID cursor, a worker answering `not_configured`, a configuration that cannot seal `/7`, a records client with no lookup, and a search of tracked files for every removed name. Found and fixed before review: the answer summary still allowed a null step ID; comments and test names still named the runner; a contract comment described the lane read as history; a test title still said "without agent sessions". Also run: the synthetic lead tests at the deep profile and the end-to-end journeys.
 
+- **PR-F, round 1 (`2524f649b`), no findings:** the reviewer checked the question and answer contracts, the manifest writers, the Match gates, checkpoint decoding, the removed readers, the frontend callers and the test changes, and relied on the listed test results. The loop stops here.
+
 ## Open items
 
 - [#1042](https://github.com/MitchReyno/InvenTree-Importer/issues/1042): Auto tags has no effect on session profiles (found in task 1; the setting and its requirement stay).
