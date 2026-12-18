@@ -5,6 +5,7 @@ import {
   type ProcessingQuestionDto,
 } from '@invimport/contracts'
 import {
+  answerEffects,
   answerMemberBytes,
   answeredValues,
   budgetAnswers,
@@ -53,6 +54,24 @@ describe('answer-summary', () => {
     attempt_id: id(3),
     input_sha256: 'a'.repeat(64),
   }
+
+  test("a number sets its lot's quantity, and any other value adds one note", () => {
+    const lot = id(4)
+    const number = { kind: 'number' as const, value: '186', basis: 'counted' as const }
+    const text = { kind: 'text' as const, text: 'Drawer R4' }
+    const picked = { kind: 'choice' as const, option_id: 'yes', label: 'Yes, same Part' }
+    const quantity = { kind: 'quantity', lot_id: lot, value: '186', basis: 'counted' } as const
+
+    assert.deepEqual(answerEffects([picked, number, text], lot), [
+      quantity,
+      { kind: 'note', subject_id: lot },
+    ])
+    assert.deepEqual(answerEffects([number], lot), [quantity])
+    assert.deepEqual(answerEffects([picked], lot), [{ kind: 'note', subject_id: lot }])
+    // A question about the whole batch has no lot whose quantity a number could set.
+    assert.deepEqual(answerEffects([number], null), [])
+    assert.deepEqual(answerEffects([number, text], null), [{ kind: 'note', subject_id: null }])
+  })
 
   test('each step reads as the Answered line shows it: a label, "Something else", a number, text', () => {
     const values = answeredValues(questionView(stepped), {

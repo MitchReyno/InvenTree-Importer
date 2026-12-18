@@ -266,6 +266,8 @@ Bar: a finding blocks when the plan, followed as written, would break the build 
 
 - **PR-F, round 1 (`2524f649b`), no findings:** the reviewer checked the question and answer contracts, the manifest writers, the Match gates, checkpoint decoding, the removed readers, the frontend callers and the test changes, and relied on the listed test results. The loop stops here.
 
+- **PR-F, CI on `9ea50e350`:** every test job passed; Coverage reported unit tests running 32 of the 57 written lines. Six unit-level test files (four new on the server, two fixture-page render tests) bring it to 49 of 57; the other eight lines need PostgreSQL or the synthetic Research turn and are run by the integration tier. Test files only, so the reviewed code is unchanged.
+
 ## Open items
 
 - [#1042](https://github.com/MitchReyno/InvenTree-Importer/issues/1042): Auto tags has no effect on session profiles (found in task 1; the setting and its requirement stay).
