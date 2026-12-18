@@ -293,6 +293,10 @@ async function claimGroup(
       throw error
     }
     await client.query('ROLLBACK TO SAVEPOINT group_media')
+    // One lot alone is short of a full group, so it waits out the quiet period like any other.
+    if (pace === 'full') {
+      return 'waiting' as const
+    }
     chosen.splice(1)
     lotIds = [chosen[0].lotId]
     ;[groupMedia] = await lockMediaInputScopes(client, config, batchId, [
