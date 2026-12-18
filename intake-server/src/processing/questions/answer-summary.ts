@@ -7,13 +7,12 @@ import {
   type ProcessingAnswerDto,
   type ProcessingAnswerSummaryDto,
   type QuestionView,
-  type ProcessingQuestionValueDto,
   type SessionAnswerStepValueDto,
 } from '@invimport/contracts'
 import { canonicalRecord, strictJson } from '@invimport/contracts/json'
 
-/** A value as the asking session receives it: a `/1` value, or one step's delivered value. */
-export type DeliveredAnswerValue = ProcessingQuestionValueDto | SessionAnswerStepValueDto
+/** One step's value as the asking session receives it. */
+export type DeliveredAnswerValue = SessionAnswerStepValueDto
 
 /** What an answer changed: a number sets the lot's quantity, every other value adds one note. */
 export function answerEffects(
@@ -21,11 +20,11 @@ export function answerEffects(
   subjectId: string | null,
 ): AnswerEffectDto[] {
   const effects: AnswerEffectDto[] = []
-  const number = values.find((value) => value.kind === 'quantity' || value.kind === 'number')
-  if (number && subjectId && (number.kind === 'quantity' || number.kind === 'number')) {
+  const number = values.find((value) => value.kind === 'number')
+  if (number && subjectId) {
     effects.push({ kind: 'quantity', lot_id: subjectId, value: number.value, basis: number.basis })
   }
-  if (values.some((value) => value.kind !== 'quantity' && value.kind !== 'number')) {
+  if (values.some((value) => value.kind !== 'number')) {
     effects.push({ kind: 'note', subject_id: subjectId })
   }
   return effects
@@ -42,31 +41,27 @@ export function decodeStoredAnswer(bytes: Buffer): ProcessingAnswerDto {
 }
 
 interface AnsweredValue {
-  stepId: string | null
+  stepId: string
   prompt: string
   value: DeliveredAnswerValue
 }
 
-/**
- * Each step's answer against its question's view; a `/1` or runner answer is one value, prompted
- * by the question's title (a `/1` question's prompt).
- */
+/** Each step's answer against its question's view. */
 export function answeredValues(
   question: QuestionView,
   input: ProcessingAnswerDto,
 ): AnsweredValue[] {
-  if (input.schema_version === 'bench-intake-answer/1') {
-    return [{ stepId: null, prompt: question.title, value: input.value }]
-  }
   const steps = question.steps
   return input.steps.map((answered) => {
     const step = steps.find((candidate) => candidate.id === answered.step_id)
     const value = answered.value
-    let delivered: DeliveredAnswerValue = value as DeliveredAnswerValue
+    let delivered: DeliveredAnswerValue
     if (value.kind === 'choice' && 'option_id' in value) {
       const options = step?.answer.kind === 'choice' ? step.answer.options : []
       const label = options.find((option) => option.id === value.option_id)?.label
       delivered = { kind: 'choice', option_id: value.option_id, label: label ?? value.option_id }
+    } else {
+      delivered = value
     }
     return { stepId: answered.step_id, prompt: step?.prompt ?? answered.step_id, value: delivered }
   })
@@ -74,10 +69,10 @@ export function answeredValues(
 
 /** A value as the Answered line reads it: "186 · counted", an option's label, or the words. */
 export function answerValueText(value: DeliveredAnswerValue) {
-  if (value.kind === 'quantity' || value.kind === 'number') {
+  if (value.kind === 'number') {
     return `${value.value} · ${value.basis}`
   }
-  if (value.kind === 'clarification' || value.kind === 'text') {
+  if (value.kind === 'text') {
     return value.text
   }
   return 'label' in value ? value.label : value.other

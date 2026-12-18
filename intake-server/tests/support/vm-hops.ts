@@ -120,7 +120,7 @@ export function guestManifest(
       'research',
       { manifest: media.bytes.toString('utf8'), sha256: media.digest.toString('hex') },
       profile === 'synthetic-session/1'
-        ? { id: profile }
+        ? { id: profile, web: { public_pages: false, prefer_datasheets: false } }
         : {
             id: profile,
             agent: {
@@ -129,6 +129,7 @@ export function guestManifest(
               model: provider === 'codex' ? 'gpt-test-one' : 'claude-opus-5-5',
             },
             settingsRevision: '1',
+            web: { public_pages: false, prefer_datasheets: false },
           },
     ),
   )

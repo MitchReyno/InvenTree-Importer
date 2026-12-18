@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
-import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQueries, useQueryClient } from '@tanstack/react-query'
 import {
   MAX_EXISTING_RECORDS,
   defaultLocationDraft,
@@ -23,8 +23,6 @@ const DRAFT_LOCATION_PREFIX = 'location:draft:'
 
 export type RecordsClient = {
   read: (batchId: string) => Promise<BatchRecordsDto>
-  /** Legacy batch-wide read; retained for callers/mocks without targeted lookup. */
-  existing?: (batchId: string) => Promise<RecordExistingValuesDto>
   /** Targeted current values for requested mapped record keys at a known revision. */
   existingLookup?: (
     batchId: string,
@@ -186,8 +184,8 @@ export function useBatchRecords(
 }
 
 /**
- * Reads current target values only for the requested mapped record keys. Uses bounded sequential
- * POST lookups when available, and falls back to the legacy GET for older clients.
+ * Reads current target values only for the requested mapped record keys, in bounded sequential
+ * lookups. A client without a lookup reads nothing.
  */
 export function useExistingValues(
   client: RecordsClient | undefined,
@@ -276,15 +274,6 @@ export function useExistingValues(
     })),
   })
 
-  const legacyQuery = useQuery({
-    queryKey: serverQueryKey(scope, 'records-existing', batchId, revision ?? 'unknown'),
-    queryFn: () => client!.existing!(batchId),
-    enabled:
-      !useLookup && keys.length > 0 && client?.existing !== undefined && revision !== undefined,
-    staleTime: EXISTING_STALE_MS,
-    retry: false,
-  })
-
   const refetchChunks = useCallback(async () => {
     const failed = chunkQueries.filter((query) => query.isError)
     const targets = failed.length > 0 ? failed : chunkQueries
@@ -292,21 +281,6 @@ export function useExistingValues(
       await query.refetch()
     }
   }, [chunkQueries])
-
-  if (!useLookup) {
-    const failed = legacyQuery.isError || legacyQuery.fetchStatus === 'paused'
-    const pending = legacyQuery.isPending && legacyQuery.fetchStatus === 'fetching'
-    return {
-      data: legacyQuery.data,
-      isPending: legacyQuery.isPending,
-      isFetching: legacyQuery.isFetching,
-      isError: legacyQuery.isError,
-      fetchStatus: legacyQuery.fetchStatus,
-      failedKeys: failed ? new Set(keys) : new Set(),
-      pendingKeys: pending ? new Set(keys) : new Set(),
-      refetch: () => legacyQuery.refetch(),
-    }
-  }
 
   if (lookupClosed) {
     const kept = closedLookups(queryClient)

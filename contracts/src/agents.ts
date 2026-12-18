@@ -178,7 +178,7 @@ export const AgentSessionEarlierAttempt = object({
   /** Its latest transition into its current ended state; absent while live or unrecorded. */
   ended_at: Type.Optional(time),
   failure: Type.Optional(SessionFailureSummary),
-  /** It still holds a slot or the processing lane, so it counts in `slots_in_use`. */
+  /** It still holds a slot or a processing lane row, so it counts in `slots_in_use`. */
   occupies_slot: Type.Boolean(),
 })
 /**
@@ -186,7 +186,7 @@ export const AgentSessionEarlierAttempt = object({
  * carries; `earlier_attempt_count` counts them all.
  */
 export const MAX_EARLIER_ATTEMPTS = 20
-/** The most places an actor's sessions hold at once: eight slots and the processing lane. */
+/** The most `slots_in_use` can count: eight slots and one processing lane row. */
 const MAX_HELD_PLACES = 9
 export const AgentSessionList = object({
   /** One row per session (job), its current attempt first; ordered by that attempt's queue time. */
@@ -512,7 +512,6 @@ export const CredentialReleased = object({ hold_id: HoldId, released: Type.Liter
 export type CredentialCheckDto = Static<typeof CredentialCheck>
 export type CredentialHoldDto = Static<typeof CredentialHold>
 export type CredentialReleaseDto = Static<typeof CredentialRelease>
-export type CredentialReleasedDto = Static<typeof CredentialReleased>
 /** Starts or cancels a ChatGPT sign-in. Each click has its own key. */
 export const CodexHoldCommand = Type.Union([
   object({ action: Type.Literal('start'), idempotency_key: Id }),
@@ -586,7 +585,6 @@ export type AgentSettingsUpdateDto = Static<typeof AgentSettingsUpdate>
 export type AgentSettingsSaveReplayDto = Static<typeof AgentSettingsSaveReplay>
 export type AgentSettingsSaveResultDto = Static<typeof AgentSettingsSaveResult>
 export type AgentProviderSettingsDto = Static<typeof AgentProviderSettings>
-export type AgentStageSelectionDto = Static<typeof AgentStageSelection>
 export type AgentStageInstructionsDto = Static<typeof AgentStageInstructions>
 export type LotsPerSessionDto = Static<typeof LotsPerSession>
 export type AgentSessionListDto = Static<typeof AgentSessionList>

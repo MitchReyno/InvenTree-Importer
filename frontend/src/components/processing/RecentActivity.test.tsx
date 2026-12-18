@@ -63,7 +63,7 @@ describe('recent activity', () => {
         answer: {
           question_id: H.question,
           answer_id: H.inboxItem,
-          value: { kind: 'quantity', value: '25', basis: 'counted' },
+          steps: [{ step_id: 'count', value: { kind: 'number', value: '25', basis: 'counted' } }],
         },
         effects: [],
       },
@@ -245,7 +245,7 @@ describe('recent activity', () => {
         answer: {
           question_id: H.question,
           answer_id: H.inboxItem,
-          value: { kind: 'clarification', text: 'One reel' },
+          steps: [{ step_id: 'answer', value: { kind: 'text', text: 'One reel' } }],
         },
         effects: [],
       },

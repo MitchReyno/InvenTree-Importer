@@ -1,6 +1,5 @@
 import { assert, expect, test } from 'vitest'
 import {
-  LEGACY_QUESTION_STEP_ID,
   questionView,
   schemas,
   validate,
@@ -84,9 +83,11 @@ test('a /2 ask holds 1 to 4 steps, each with a prompt, an assumption and an answ
   }
   validate('SessionAskArgsV2', { ...ask, steps: [{ ...textStep, assumption: '\u200bTen.' }] })
   assert.throws(() => validate('SessionAskArgsV2', { ...ask, fields: [] }))
+  assert.throws(() => validate('SessionAskArgsV2', { ...ask, fields: ['quantity', 'quantity'] }))
+  assert.throws(() => validate('SessionAskArgsV2', { ...ask, fields: ['approval'] }))
   const { fields: _fields, ...noFields } = ask
   assert.throws(() => validate('SessionAskArgsV2', noFields))
-  // The /1 shape is refused by the /2 schema, with issues showing the /2 shape.
+  // An ask of one prompt and no steps is refused, with issues showing the stepped shape.
   assert.ok(
     validationIssues('SessionAskArgsV2', {
       kind: 'quantity',
@@ -164,7 +165,7 @@ const answerBase = {
   input_sha256: digest('a'),
 }
 
-test('a /2 answer gives one value per step, and a /1 answer still validates', () => {
+test('an answer gives one value per step', () => {
   validate('ProcessingAnswer', {
     ...answerBase,
     steps: [
@@ -179,11 +180,6 @@ test('a /2 answer gives one value per step, and a /1 answer still validates', ()
       { step_id: 'variant', value: { kind: 'choice', other: 'A clone' } },
       { step_id: 'left', value: { kind: 'text', text: 'Still sealed in the reel' } },
     ],
-  })
-  validate('ProcessingAnswer', {
-    ...answerBase,
-    schema_version: 'bench-intake-answer/1',
-    value: { kind: 'quantity', value: '10', basis: 'counted' },
   })
   const refused = [
     { ...answerBase, steps: Array(5).fill({ step_id: 'a', value: { kind: 'text', text: 'x' } }) },
@@ -212,29 +208,20 @@ const sessionBinding = {
   sequence: '2',
 }
 
-test('the session envelope and inbox read both question and answer versions', () => {
+test('the session envelope holds a stepped question and the inbox a stepped answer', () => {
   validate('SessionEnvelope', { ...sessionBinding, kind: 'question', payload: ask })
-  validate('SessionEnvelope', {
-    ...sessionBinding,
-    kind: 'question',
-    payload: {
-      kind: 'quantity',
-      subject_id: id(1),
-      prompt: 'How many?',
-      reason: 'Torn label.',
-      fields: ['quantity'],
-      assumption: 'Ten.',
-    },
-  })
   const inboxBase = { id: id(5), seq: '1', created_at: '2026-11-23T01:02:03.004Z', kind: 'answer' }
-  validate('SessionInboxItem', {
-    ...inboxBase,
-    payload: {
-      question_id: id(6),
-      answer_id: id(7),
-      value: { kind: 'clarification', text: 'Same part.' },
-    },
-  })
+  // An answer of one value and no steps is refused.
+  assert.throws(() =>
+    validate('SessionInboxItem', {
+      ...inboxBase,
+      payload: {
+        question_id: id(6),
+        answer_id: id(7),
+        value: { kind: 'clarification', text: 'Same part.' },
+      },
+    }),
+  )
   validate('SessionInboxItem', {
     ...inboxBase,
     payload: {
@@ -260,6 +247,33 @@ test('the session envelope and inbox read both question and answer versions', ()
   )
 })
 
+test('a /1 answer and an unversioned ask are refused where the /2 shapes are read', () => {
+  const steps = [{ step_id: 'left', value: { kind: 'number', value: '380', basis: 'counted' } }]
+  validate('ProcessingAnswer', { ...answerBase, steps })
+  assert.throws(() =>
+    validate('ProcessingAnswer', {
+      ...answerBase,
+      schema_version: 'bench-intake-answer/1',
+      value: { kind: 'quantity', value: '10', basis: 'counted' },
+    }),
+  )
+  validate('SessionEnvelope', { ...sessionBinding, kind: 'question', payload: ask })
+  assert.throws(() =>
+    validate('SessionEnvelope', {
+      ...sessionBinding,
+      kind: 'question',
+      payload: {
+        kind: 'quantity',
+        subject_id: id(1),
+        prompt: 'How many?',
+        reason: 'Torn label.',
+        fields: ['quantity'],
+        assumption: 'Ten.',
+      },
+    }),
+  )
+})
+
 const questionBase = {
   id: id(8),
   job_id: id(3),
@@ -270,7 +284,7 @@ const questionBase = {
   subject_id: id(1),
 }
 
-test('the read model sends each question once, in its version, and questionView normalises both', () => {
+test('the read model sends each question once, and questionView gives the view every reader shows', () => {
   const stepped = {
     ...questionBase,
     schema_version: 'bench-intake-question/2',
@@ -286,21 +300,18 @@ test('the read model sends each question once, in its version, and questionView 
       spec: { kind: 'quantity', prompt: 'How many?', reason: 'Torn label.' },
     }),
   )
-  const sessionV1 = {
-    ...questionBase,
-    spec: { kind: 'quantity', prompt: 'How many?', reason: 'Torn label.' },
-    fields: ['quantity'],
-    assumption: 'Ten.',
-  }
-  const runner = {
-    ...questionBase,
-    spec: { kind: 'clarification', prompt: 'Which variant?', reason: 'Two markings.' },
-  }
-  validate('ProcessingQuestion', sessionV1)
-  validate('ProcessingQuestion', runner)
+  // A question of one prompt and no steps is refused.
+  assert.throws(() =>
+    validate('ProcessingQuestion', {
+      ...questionBase,
+      spec: { kind: 'quantity', prompt: 'How many?', reason: 'Torn label.' },
+      fields: ['quantity'],
+      assumption: 'Ten.',
+    }),
+  )
 
   const view = questionView(stepped as ProcessingQuestionDto)
-  assert.strictEqual(view.version, 2)
+  assert.strictEqual(view.reason, 'The packets differ in date code.')
   assert.strictEqual(view.title, 'Same Part, count and place')
   assert.deepEqual(
     view.steps.map((step) => [step.id, step.answer.kind, step.assumption]),
@@ -319,25 +330,6 @@ test('the read model sends each question once, in its version, and questionView 
   )
   // An empty answer still validates, so the stored question can name the missing step.
   validate('ProcessingAnswer', { ...answerBase, steps: [] })
-
-  assert.deepEqual(questionView(sessionV1 as ProcessingQuestionDto), {
-    version: 1,
-    title: 'How many?',
-    reason: 'Torn label.',
-    steps: [
-      {
-        id: LEGACY_QUESTION_STEP_ID,
-        prompt: 'How many?',
-        assumption: 'Ten.',
-        answer: { kind: 'number' },
-        legacy_kind: 'quantity',
-      },
-    ],
-  })
-  const runnerView = questionView(runner as ProcessingQuestionDto)
-  assert.strictEqual(runnerView.steps[0].answer.kind, 'text')
-  // An earlier runner question recorded no assumption, and the view doesn't invent one.
-  assert.strictEqual(runnerView.steps[0].assumption, null)
 })
 
 test('an invalid answer may name its step, and the client keeps it on the error', async () => {
@@ -389,7 +381,7 @@ test('an attention question item carries each step kind and assumption', () => {
       steps: [
         { kind: 'choice', options: 2, assumption: 'Working on ATmega328P-AU.' },
         { kind: 'number', assumption: 'Estimated 380.' },
-        { kind: 'text', assumption: null },
+        { kind: 'text', assumption: 'Drawer R4.' },
       ],
     },
   }
@@ -400,26 +392,34 @@ test('an attention question item carries each step kind and assumption', () => {
       question: { steps: [{ kind: 'choice', options: 1, assumption: null }] },
     }),
   )
+  // Every step carries its assumption.
+  assert.throws(() =>
+    validate('AttentionItem', {
+      ...item,
+      question: { steps: [{ kind: 'text', assumption: null }] },
+    }),
+  )
 })
 
 test('an answered question carries its answer in full or with its values omitted', () => {
   const answered = {
     ...questionBase,
     state: 'answered',
-    spec: { kind: 'quantity', prompt: 'How many?', reason: 'Torn label.' },
+    schema_version: 'bench-intake-question/2',
     fields: ['quantity'],
-    assumption: 'Ten.',
+    reason: 'Torn label.',
+    steps: [{ ...numberStep, prompt: 'How many?', assumption: 'Ten.' }],
     session_history: true,
   }
   const full = {
     answer_id: id(9),
     answered_at: '2026-11-24T02:08:00.000Z',
-    values: [{ step_id: null, prompt: 'How many?', text: '186 counted', truncated: false }],
+    values: [{ step_id: 'left', prompt: 'How many?', text: '186 counted', truncated: false }],
     effects: [{ kind: 'quantity', lot_id: id(1), value: '186', basis: 'counted' }],
     delivery: { state: 'read', read_at: '2026-11-24T02:09:00.000Z' },
   }
   validate('ProcessingQuestion', { ...answered, answer: full })
-  // An earlier runner answer has no inbox, so no delivery.
+  // Delivery is absent when the answer has no inbox item.
   const { delivery: _delivery, ...runnerAnswer } = full
   validate('ProcessingQuestion', { ...answered, answer: runnerAnswer })
   validate('ProcessingQuestion', {

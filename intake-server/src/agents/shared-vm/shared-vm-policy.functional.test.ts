@@ -974,7 +974,7 @@ describe('shared-vm-policy', () => {
     )
   }
 
-  test('retained session inputs decode with and without sealed web settings', async (t) => {
+  test('a retained session input decodes only with both web settings sealed', async (t) => {
     const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
     testCleanup(t).after(() => fixture.dispose())
     const capture = await fixture.seedCapture()
@@ -995,11 +995,12 @@ describe('shared-vm-policy', () => {
       [attempt],
     )
     const manifest = decodeSessionInput(retained.manifest_bytes, retained.manifest_digest)
-    assert.strictEqual(manifest.web, undefined)
+    assert.deepEqual(manifest.web, { public_pages: false, prefer_datasheets: false })
     const web = { public_pages: true, prefer_datasheets: false }
     const withWeb = sealed({ ...manifest, web })
     assert.deepEqual(decodeSessionInput(withWeb.bytes, withWeb.digest).web, web)
     for (const malformed of [
+      undefined,
       { public_pages: 'yes', prefer_datasheets: false },
       { public_pages: true },
       { public_pages: true, prefer_datasheets: false, extra: 'x' },

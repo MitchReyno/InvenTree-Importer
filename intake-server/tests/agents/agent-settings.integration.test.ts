@@ -995,10 +995,10 @@ describe('agent-settings', () => {
       const sealedWeb = await sealedInput(fixture, web.inputId)
       assert.deepEqual(sealedWeb.web, { public_pages: true, prefer_datasheets: true })
       assert.strictEqual(sealedWeb.settings_revision, '1')
-      // An input retained before web research existed still decodes, with no web settings.
-      const { web: _web, ...earlier } = sealedWeb
-      const retained = sealed(earlier)
-      assert.strictEqual('web' in decodeSessionInput(retained.bytes, retained.digest), false)
+      // An input without its web settings is refused; none reads as both off.
+      const { web: _web, ...withoutWeb } = sealedWeb
+      const unsealed = sealed(withoutWeb)
+      assert.throws(() => decodeSessionInput(unsealed.bytes, unsealed.digest), /^invalid_contract$/)
       assert.deepEqual((await sealedInput(fixture, host.inputId)).web, {
         public_pages: false,
         prefer_datasheets: false,

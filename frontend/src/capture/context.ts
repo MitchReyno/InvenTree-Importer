@@ -1,4 +1,4 @@
-import type { CaptureContextDto, CaptureLotContextDto } from '@invimport/contracts'
+import type { CaptureLotContextDto } from '@invimport/contracts'
 import type { Snapshot } from './types'
 
 export function captureContext(batch: Snapshot, subjectId: string | null): CaptureLotContextDto {
@@ -9,16 +9,6 @@ export function captureContext(batch: Snapshot, subjectId: string | null): Captu
       tags: { mode: subjectId ? 'inherit' : 'unset' },
     }
   )
-}
-
-export function batchContext(batch: Snapshot): CaptureContextDto {
-  const context = captureContext(batch, null)
-  return {
-    supplier: context.supplier.mode === 'inherit' ? { mode: 'unset' } : context.supplier,
-    purchase_date:
-      context.purchase_date.mode === 'inherit' ? { mode: 'unset' } : context.purchase_date,
-    tags: context.tags.mode === 'inherit' ? { mode: 'unset' } : context.tags,
-  }
 }
 
 export function contextDescription(

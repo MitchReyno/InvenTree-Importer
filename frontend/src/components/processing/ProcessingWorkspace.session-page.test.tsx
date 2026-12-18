@@ -583,9 +583,6 @@ test('a page a link pinned to an earlier session reads that session and can’t 
   const later = attemptHeader({ id: H.attempt, number: 2, queued_at: at(5) })
   const processing = client(history([status(1, 1, 'Working')], { attempts: [earlier, later] }))
   const open = snapshot.jobs[0].questions[0]
-  if (!('steps' in open)) {
-    throw new Error('expected a /2 question')
-  }
   const read = structuredClone(snapshot)
   read.jobs[0].questions = [
     {
@@ -686,9 +683,6 @@ test('a group’s page names each lot on its answer form when two lots get the s
 test('the page folds answered questions into one Answered group, newest first, below the conversation', async () => {
   const user = userEvent.setup()
   const open = snapshot.jobs[0].questions[0]
-  if (!('steps' in open)) {
-    throw new Error('expected a /2 question')
-  }
 
   const answeredAt = (minute: number) => `2026-11-24T02:${String(minute).padStart(2, '0')}:00.000Z`
 

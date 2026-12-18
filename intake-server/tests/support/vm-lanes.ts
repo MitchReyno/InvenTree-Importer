@@ -148,6 +148,7 @@ export function laneManifest(
           model: provider === 'codex' ? 'gpt-test-one' : 'claude-opus-5-5',
         },
         settingsRevision: '1',
+        web: { public_pages: false, prefer_datasheets: false },
       },
     ),
   ) as unknown as SessionDriverContext['manifest']

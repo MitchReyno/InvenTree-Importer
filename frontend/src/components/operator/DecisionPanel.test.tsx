@@ -44,7 +44,17 @@ describe('the inline answer', () => {
     revision: '1',
     state: 'open',
     subject_id: 'l',
-    spec: { kind: 'quantity', prompt: 'How many?', reason: 'Torn label.' },
+    schema_version: 'bench-intake-question/2',
+    fields: ['quantity'],
+    reason: 'Torn label.',
+    steps: [
+      {
+        id: 'count',
+        prompt: 'How many?',
+        assumption: 'Ten, as the label says.',
+        answer: { kind: 'number' },
+      },
+    ],
   }
   const open = { id: question.id, step: 'examine', question, captureRevision: '4' } as never
   const panelBatch = {
@@ -99,9 +109,7 @@ describe('the inline answer', () => {
     await user.clear(answerField())
     expect(lotForm.querySelector('fieldset')).not.toBeDisabled()
     await user.type(within(lotForm).getByLabelText('Quantity'), '1')
-    expect(
-      screen.getByRole('button', { name: 'Save answer and queue continuation' }),
-    ).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Send answer' })).toBeDisabled()
   })
 
   it('names each value’s source with a short chip whose details say why', async () => {

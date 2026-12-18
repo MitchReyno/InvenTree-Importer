@@ -95,10 +95,6 @@ export function assertStateServer(state: { serverId?: unknown }, serverId: strin
   }
 }
 
-export function schedulerUrl(state: DevState): string {
-  return state.version === 1 ? state.runnerConfig.schedulerDatabaseUrl : state.schedulerUrl
-}
-
 function readonlyState(
   value: Record<string, unknown>,
   root: string,

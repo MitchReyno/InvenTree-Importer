@@ -2,7 +2,6 @@ import {
   validate,
   type ProcessingAnswerSummaryDto,
   type ProcessingQuestionDto,
-  type ProcessingQuestionV1Dto,
   type ProcessingQuestionV2Dto,
 } from '@invimport/contracts'
 
@@ -54,17 +53,21 @@ export function choiceQuestion(n = 5, extra: Partial<ProcessingQuestionV2Dto> = 
   return question
 }
 
-/** A `/1` number question, as a session asked it before stepped questions. */
-export function quantityQuestion(n = 6, extra: Partial<ProcessingQuestionV1Dto> = {}) {
-  const question: ProcessingQuestionV1Dto = {
+/** A one-step number question about the loose bag. */
+export function quantityQuestion(n = 6, extra: Partial<ProcessingQuestionV2Dto> = {}) {
+  const question: ProcessingQuestionV2Dto = {
     ...base(n),
-    spec: {
-      kind: 'quantity',
-      prompt: 'How many 1N4148 diodes are in the loose bag?',
-      reason: 'The bag is half full; about 200 by eye.',
-    },
+    schema_version: 'bench-intake-question/2',
     fields: ['quantity'],
-    assumption: '200 (estimate)',
+    reason: 'The bag is half full; about 200 by eye.',
+    steps: [
+      {
+        id: 'count',
+        prompt: 'How many 1N4148 diodes are in the loose bag?',
+        assumption: '200 (estimate)',
+        answer: { kind: 'number' },
+      },
+    ],
     ...extra,
   }
   validate('ProcessingQuestion', question)

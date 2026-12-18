@@ -223,8 +223,7 @@ async function publishStageOutput(
     ],
   }
   const base = { subject_id: lot.subject_id, sources, relies_on }
-  // A lot input sealed before Match state works in full mode.
-  const mode = delivered ?? lot.match?.mode.mode ?? 'full'
+  const mode = delivered ?? lot.match.mode.mode
   if (mode === 'identify') {
     // Any delivered note may script the identity, such as the photo's.
     const script =

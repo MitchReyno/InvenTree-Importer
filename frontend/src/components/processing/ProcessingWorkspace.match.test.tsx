@@ -788,11 +788,17 @@ describe('Batches without the /7 pipeline keep Inventory', () => {
               revision: '1',
               state: 'open',
               subject_id: tube,
-              spec: {
-                kind: 'clarification',
-                prompt: 'Is the LM358 tube existing stock #1712?',
-                reason: 'Stock #1712 has the same Part and bin.',
-              },
+              schema_version: 'bench-intake-question/2',
+              fields: ['identity'],
+              reason: 'Stock #1712 has the same Part and bin.',
+              steps: [
+                {
+                  id: 'answer',
+                  prompt: 'Is the LM358 tube existing stock #1712?',
+                  assumption: 'Treating the tube as new stock.',
+                  answer: { kind: 'text' },
+                },
+              ],
             },
           ],
         },
@@ -805,7 +811,7 @@ describe('Batches without the /7 pipeline keep Inventory', () => {
 
     expect(await screen.findByRole('heading', { name: 'Inventory' })).toBeInTheDocument()
     const answer = await screen.findByRole('form', { name: 'Pinned application question' })
-    expect(within(answer).getByRole('textbox', { name: 'Clarification' })).toBeInTheDocument()
+    expect(within(answer).getByRole('textbox', { name: 'Your answer' })).toBeInTheDocument()
     expect(screen.queryByText(/Match in place of Inventory/)).toBeNull()
     expect(client.match).not.toHaveBeenCalled()
   })

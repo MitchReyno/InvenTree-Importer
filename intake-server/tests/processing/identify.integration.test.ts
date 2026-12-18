@@ -422,7 +422,6 @@ describe('identify', () => {
         lot.id,
         'research',
         'match' in session.input ? session.input.match : undefined,
-        session.input.schema_version,
         {
           attemptId: session.attemptId,
           lineageId: session.jobId,

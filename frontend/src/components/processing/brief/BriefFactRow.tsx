@@ -41,7 +41,7 @@ export function BriefFactRow({
           <span>
             <Yours>Answer</Yours>{' '}
             {fact.steps.map((step, index) => (
-              <span key={step.step_id ?? index}>
+              <span key={step.step_id}>
                 {index > 0 && ' · '}
                 {step.prompt} → <b>{step.value}</b>
               </span>

@@ -76,7 +76,7 @@ function existingDescription(
   if (query.isPending || keyPending) {
     return { kind: 'pending' }
   }
-  // Only records past the per-request limit are left unread.
+  // The lookup's answer left this record out.
   return {
     kind: 'missing',
     reason: 'This record wasn’t in this read of InvenTree, so its description isn’t shown.',

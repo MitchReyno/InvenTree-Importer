@@ -6,15 +6,32 @@ import { resolveMediaInputs } from '#/media/inputs.service.ts'
 import {
   sessionInputV6,
   sessionLotInputManifest,
+  type SessionInputProfile,
   type SessionLotStage,
 } from '#/processing/session-input.ts'
 import type { CaptureBinding } from '#/capture/model.ts'
+import { appendSessionOutbox } from '#/agents/tools/outbox.service.ts'
 
 type ProcessingFixture = Awaited<ReturnType<typeof processingFixture>>
 /** What the session helpers use, so the processing and manual fixtures both fit. */
 type Fixture = Pick<ProcessingFixture, 'db' | 'identity'> & { config: CaptureBinding }
 type SeededCapture = Awaited<ReturnType<ProcessingFixture['seedCapture']>>
 type Capture = Pick<SeededCapture, 'batch' | 'packetA'>
+
+type OptionalWeb<Profile> = Profile extends { web: infer Web }
+  ? Omit<Profile, 'web'> & { web?: Web }
+  : never
+
+/** A session profile as a test names it: without `web`, its input seals both settings off. */
+export type FixtureProfile = OptionalWeb<SessionInputProfile>
+
+/** The profile a fixture input seals, with the web settings every session input carries. */
+export function sealedProfile(profile: FixtureProfile): SessionInputProfile {
+  return {
+    ...profile,
+    web: profile.web ?? { public_pages: false, prefer_datasheets: false },
+  } as SessionInputProfile
+}
 
 /** A research session for one lot, seeded as the migration owner. */
 export async function lotSession(
@@ -23,13 +40,13 @@ export async function lotSession(
   lot: { id: string },
   options: {
     state?: 'running' | 'queued'
-    profile?: Parameters<typeof sessionLotInputManifest>[4]
+    profile?: FixtureProfile
     stage?: SessionLotStage
   } = {},
 ) {
   const state = options.state ?? 'running'
   const stage = options.stage ?? 'research'
-  const profile = options.profile ?? { id: 'synthetic-session/1' as const }
+  const profile = sealedProfile(options.profile ?? { id: 'synthetic-session/1' })
   const ids = {
     job: randomUUID(),
     attempt: randomUUID(),
@@ -160,11 +177,11 @@ export async function leadSession(
   capture: Capture,
   options: {
     state?: 'running' | 'queued'
-    profile?: Parameters<typeof sessionLotInputManifest>[4]
+    profile?: FixtureProfile
   } = {},
 ) {
   const state = options.state ?? 'running'
-  const profile = options.profile ?? { id: 'synthetic-session/1' as const }
+  const profile = sealedProfile(options.profile ?? { id: 'synthetic-session/1' })
   const ids = {
     job: randomUUID(),
     attempt: randomUUID(),
@@ -240,8 +257,8 @@ export async function leadSession(
   return ids
 }
 
-/** The `/1` ask shape sessions sent before stepped questions. */
-export interface LegacyAsk {
+/** A one-step question in brief: a `quantity` asks for a number, a `clarification` for text. */
+export interface OneStepAsk {
   kind: 'quantity' | 'clarification'
   subject_id: string | null
   prompt: string
@@ -250,8 +267,8 @@ export interface LegacyAsk {
   assumption: string
 }
 
-/** A `/1` ask as the one-step `/2` question the `ask` tool now takes. */
-export function oneStepAsk(ask: LegacyAsk) {
+/** The one-step question the `ask` tool takes for `ask`. */
+export function oneStepAsk(ask: OneStepAsk) {
   return {
     schema_version: 'bench-intake-question/2',
     subject_id: ask.subject_id,
@@ -269,14 +286,16 @@ export function oneStepAsk(ask: LegacyAsk) {
 }
 
 /**
- * A `/1` session question retained before stepped questions existed, stored as the earlier `ask`
- * handler stored it: the sealed envelope, the question row and its outbox item.
+ * An open one-step question of a session, stored as the `ask` handler stores it (`ask` in
+ * `src/agents/tools/handlers.service.ts`): the sealed envelope, the question row and its outbox
+ * item. It skips the handler's checks, so it also stores a question past the asking limits.
  */
-export async function legacySessionQuestion(
+export async function storedSessionQuestion(
   fixture: Fixture,
   session: { job: string; attempt: string; input: string; command: string },
-  ask: LegacyAsk,
+  brief: OneStepAsk,
 ) {
+  const ask = oneStepAsk(brief)
   return transaction(fixture.db.pool, async (client) => {
     const attempt = await client.query<{
       batch_id: string
@@ -329,6 +348,10 @@ export async function legacySessionQuestion(
         spec.digest,
       ],
     )
+    await appendSessionOutbox(client, session.attempt, {
+      kind: 'question',
+      payload: { question_id: questionId },
+    })
     return questionId
   })
 }
@@ -340,7 +363,7 @@ export async function nextSessionAttempt(
   session: { job: string },
   lot: { id: string },
   number: number,
-  profile: Parameters<typeof sessionLotInputManifest>[4],
+  profile: FixtureProfile,
   state: 'running' | 'queued' = 'running',
   /** False for an attempt of a profile without sessions, which has no session row. */
   withSession = true,
@@ -359,7 +382,7 @@ export async function nextSessionAttempt(
         lot.id,
         'research',
         { manifest: media.bytes.toString('utf8'), sha256: media.digest.toString('hex') },
-        profile,
+        sealedProfile(profile),
       ),
     )
     const input = sealed(manifest)

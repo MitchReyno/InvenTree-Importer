@@ -9,7 +9,7 @@ import {
   type ProcessingSnapshotDto,
 } from '@invimport/contracts'
 import { processingFixture } from '#test/support/processing.ts'
-import { legacySessionQuestion, lotSession } from '#test/support/sessions.ts'
+import { storedSessionQuestion, lotSession } from '#test/support/sessions.ts'
 import { sealed } from '#/processing/model.ts'
 import { transaction } from '#/db/database.ts'
 import { issueSessionCapability } from '#/agents/tools/capability.service.ts'
@@ -409,17 +409,17 @@ describe('answered-questions', () => {
       const answerText = 'ß'.repeat(400)
       const answered: string[] = []
       for (let n = 0; n < 30; n += 1) {
-        const id = await legacySessionQuestion(fixture, a, {
+        const id = await storedSessionQuestion(fixture, a, {
           kind: 'clarification',
           subject_id: capture.packetA.id,
           prompt: `Retained question ${n}: ${'p'.repeat(200)}`,
-          reason: 'Asked before the answer summaries existed.',
+          reason: 'Stored without the asking limits.',
           fields: ['identity'],
           assumption: 'Continuing as before.',
         })
         await answer(fixture, capture, a, id, {
-          schema_version: 'bench-intake-answer/1',
-          value: { kind: 'clarification', text: `${n} ${answerText}` },
+          schema_version: 'bench-intake-answer/2',
+          steps: [{ step_id: 'answer', value: { kind: 'text', text: `${n} ${answerText}` } }],
         })
         answered.push(id)
       }
@@ -429,13 +429,13 @@ describe('answered-questions', () => {
       )
       const [acknowledged] = await ackLog(fixture, a.job)
       const readAt = acknowledged.acked_at.toISOString()
-      // Open questions retained before the per-question allowance fill the rest of the budget.
+      // Open questions stored without the per-question allowance fill the rest of the budget.
       const filler = (length: number) =>
-        legacySessionQuestion(fixture, b, {
+        storedSessionQuestion(fixture, b, {
           kind: 'clarification',
           subject_id: capture.packetB.id,
-          prompt: 'f'.repeat(length),
-          reason: 'r'.repeat(2000),
+          prompt: 'Filler?',
+          reason: 'r'.repeat(length),
           fields: ['identity'],
           assumption: 'a'.repeat(2000),
         })

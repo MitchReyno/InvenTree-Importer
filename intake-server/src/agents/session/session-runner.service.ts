@@ -644,8 +644,7 @@ function webGuidance(manifest: SessionInputDto) {
   if (webAccess(manifest.profile_id) !== 'available') {
     return ''
   }
-  // An attempt sealed before web research existed runs with both off.
-  const web = manifest.web ?? { public_pages: false, prefer_datasheets: false }
+  const web = manifest.web
   return `${web.public_pages ? WEB_ON : WEB_OFF} ${web.prefer_datasheets ? `${DATASHEETS} ` : ''}`
 }
 
@@ -1697,7 +1696,6 @@ async function matchHoldsTurn(
     manifest.subject_id,
     manifest.stage,
     'match' in manifest ? manifest.match : undefined,
-    manifest.schema_version,
     { attemptId, lineageId: current.jobId },
   )
   return !gate.allowed

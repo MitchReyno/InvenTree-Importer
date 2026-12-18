@@ -28,8 +28,7 @@ function validProtectedHosts(value: unknown): value is string[] {
 
 /**
  * The policy for a tool turn from its sealed manifest and the coordinator's protected hosts.
- * Public pages need both a profile with web access and a sealed setting that turns them on;
- * an attempt sealed without web settings runs with them off.
+ * Public pages need both a profile with web access and a sealed setting that turns them on.
  */
 export function turnPolicy(manifest: SessionInputDto, protectedHosts: unknown): TurnPolicy {
   if (!validProtectedHosts(protectedHosts)) {
@@ -41,7 +40,7 @@ export function turnPolicy(manifest: SessionInputDto, protectedHosts: unknown): 
     route: manifest.agent
       ? providerRoute(manifest.agent.provider, manifest.agent.authentication)
       : 'none',
-    public_pages: webProfile && manifest.web?.public_pages === true,
+    public_pages: webProfile && manifest.web.public_pages,
     protected_hosts: protectedHosts,
   }
   if (Buffer.byteLength(JSON.stringify(policy)) > MAX_TURN_POLICY_BYTES) {

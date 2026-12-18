@@ -7,6 +7,7 @@ import {
   type SessionHistoryBriefDto,
   type SessionHistoryDto,
   type SessionInboxItemDto,
+  type SessionInputDto,
   type SessionOutboxItemDto,
 } from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
@@ -30,12 +31,7 @@ import {
   selectSessionBrief,
 } from './history.repository.ts'
 import { selectAckedSeqs, selectAckedSeqText } from './inbox.repository.ts'
-import {
-  INBOX_ORDER_ATTEMPT,
-  INBOX_STREAM,
-  OUTBOX_STREAM,
-  type StoredHistoryRow,
-} from '#/agents/model.ts'
+import { INBOX_STREAM, OUTBOX_STREAM, type StoredHistoryRow } from '#/agents/model.ts'
 
 const ENDED_STATES: readonly ProcessingStateDto[] = [
   'ready',
@@ -189,9 +185,9 @@ async function historyAttempts(client: PoolClient, config: ProcessingConfig, job
 /** The web setting sealed in an attempt's input; null when its profile has no web access. */
 export function sealedWeb(
   profileId: string,
-  manifest: { web?: SessionHistoryAttemptDto['web'] },
+  manifest: Pick<SessionInputDto, 'web'>,
 ): SessionHistoryAttemptDto['web'] {
-  return webAccess(profileId) === 'available' ? (manifest.web ?? null) : null
+  return webAccess(profileId) === 'available' ? manifest.web : null
 }
 
 function attemptEnd(row: {
@@ -317,20 +313,6 @@ function positionOf(row: HistoryRow): HistoryPosition {
 }
 
 /**
- * A `before` cursor as a position. One issued before inbox rows were ordered by lineage holds the
- * nil UUID; the rows it paged were the job's own, so it continues from the job's own lineage.
- */
-function readCursor(before: string | undefined, jobId: string) {
-  if (before === undefined) {
-    return undefined
-  }
-  const position = decodeHistoryCursor(before)
-  const legacy = position.stream === INBOX_STREAM && position.attemptId === INBOX_ORDER_ATTEMPT
-
-  return legacy ? { ...position, attemptId: jobId } : position
-}
-
-/**
  * A job's session history: the newest page without `before`, the next older page with it. The
  * page, its cursor and the session metadata come from one repeatable-read snapshot, scoped to
  * the batch and the caller's account.
@@ -342,7 +324,7 @@ export async function readSessionHistory(
   jobId: string,
   options: { before?: string; attemptId?: string } = {},
 ): Promise<SessionHistoryDto> {
-  const before = readCursor(options.before, jobId)
+  const before = options.before === undefined ? undefined : decodeHistoryCursor(options.before)
   return transaction(pool, async (client) => {
     await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
     const job = await scopedSessionJob(client, config, batchId, jobId)

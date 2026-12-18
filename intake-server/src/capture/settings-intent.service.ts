@@ -111,10 +111,6 @@ export async function readReferenceDrafts(
   return heads.filter((head) => !head.retired).map(({ retired: _retired, ...record }) => record)
 }
 
-export async function hasSettingsIntent(client: PoolClient, batchId: string) {
-  return (await readSettingsIntent(client, batchId)) !== undefined
-}
-
 async function requireLocationObservation(
   client: PoolClient,
   owner: SettingsOwner,

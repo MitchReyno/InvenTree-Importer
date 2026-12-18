@@ -3,7 +3,6 @@ import {
   webPageUrlAccepted,
   type SessionInputDto,
   type RetainedSessionProposalDto,
-  type SessionAskArgsDto,
   type SessionAskArgsV2Dto,
   type SessionEnvelopeDto,
 } from '@invimport/contracts'
@@ -39,7 +38,7 @@ function acceptedSessionMessage(seal: MessageSeal): SessionEnvelopeDto {
   return envelope
 }
 
-/** A job may hold earlier-profile and session attempts; each message's own bytes decide. */
+/** Whether a retained message's own bytes name the session envelope. */
 export function isSessionMessage(seal: Pick<MessageSeal, 'envelopeBytes' | 'envelopeDigest'>) {
   const value = unseal(seal.envelopeBytes, seal.envelopeDigest) as { schema_version?: unknown }
   return value.schema_version === 'bench-intake-session/1'
@@ -93,17 +92,11 @@ export function retainedSessionQuestion(
   subjectId: string | null,
   /** For the lead job: the batch's subjects a question may be about, besides the whole batch. */
   batchSubjects: ReadonlySet<string> = new Set(),
-): SessionAskArgsDto | SessionAskArgsV2Dto {
+): SessionAskArgsV2Dto {
   const envelope = acceptedSessionMessage(seal)
   const value = unseal(seal.specBytes, seal.specDigest)
-  const stepped =
-    typeof value === 'object' &&
-    value !== null &&
-    'schema_version' in value &&
-    value.schema_version === 'bench-intake-question/2'
-  validate(stepped ? 'SessionAskArgsV2' : 'SessionAskArgs', value)
-  // Validated above against the version the stored bytes name.
-  const ask = value as SessionAskArgsDto | SessionAskArgsV2Dto
+  validate('SessionAskArgsV2', value)
+  const ask = value as SessionAskArgsV2Dto
   if (
     envelope.kind !== 'question' ||
     canonicalRecord(envelope.payload) !== canonicalRecord(ask) ||

@@ -4,7 +4,6 @@ import { expect, it, vi } from 'vitest'
 import type {
   CaptureSnapshotDto,
   ProcessingJobDto,
-  ProcessingQuestionV1Dto,
   ProcessingQuestionV2Dto,
 } from '@invimport/contracts'
 import { ProcessingJobCard } from './ProcessingJobCard'
@@ -62,7 +61,7 @@ it('labels stale and provisional candidates', () => {
   expect(screen.getAllByText(/Stale|Provisional/)).toHaveLength(2)
 })
 
-it('shows a stepped question by its title, step count, reason and assumptions, and a /1 one as before', () => {
+it('shows a stepped question by its title, step count, reason and assumptions, and a one-step one by its prompt', () => {
   const props = { batch, disabled: false, cancel: vi.fn(), chooseQuestion: vi.fn() }
   const open = {
     job_id: '00000000-0000-4000-8000-000000000001',
@@ -96,13 +95,22 @@ it('shows a stepped question by its title, step count, reason and assumptions, a
       { id: 'where', prompt: 'Where?', assumption: 'Drawer R3', answer: { kind: 'text' } },
     ],
   } satisfies ProcessingQuestionV2Dto
-  const earlier = {
+  const oneStep = {
     ...open,
     id: 'q1',
-    spec: { kind: 'quantity', prompt: 'How many reels?', reason: 'Folded label.' },
-    assumption: 'One reel',
-  } satisfies ProcessingQuestionV1Dto
-  render(<ProcessingJobCard job={{ ...job('l1'), questions: [stepped, earlier] }} {...props} />)
+    schema_version: 'bench-intake-question/2',
+    fields: ['quantity'],
+    reason: 'Folded label.',
+    steps: [
+      {
+        id: 'count',
+        prompt: 'How many reels?',
+        assumption: 'One reel',
+        answer: { kind: 'number' },
+      },
+    ],
+  } satisfies ProcessingQuestionV2Dto
+  render(<ProcessingJobCard job={{ ...job('l1'), questions: [stepped, oneStep] }} {...props} />)
   expect(screen.getByText('Same Part, and where it goes')).toBeVisible()
   expect(screen.getByText('2 steps · The date codes differ.')).toBeVisible()
   expect(screen.getByText('Continuing on: Same Part · Drawer R3')).toBeVisible()

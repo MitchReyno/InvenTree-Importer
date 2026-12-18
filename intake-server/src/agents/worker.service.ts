@@ -62,7 +62,7 @@ export async function lockAgentSupervisor(
 
 /**
  * The lock, then the held-capacity check: a session child may outlive its worker, so a held
- * slot or lane is released only once its turn is confirmed gone, and otherwise refuses.
+ * slot is released only once its turn is confirmed gone, and otherwise refuses.
  */
 export async function acquireAgentSupervisor(
   pool: Pool,

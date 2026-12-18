@@ -239,12 +239,31 @@ describe('provider-status-channel', () => {
   })
 
   test('the API reuses a read for its window by the monotonic clock, whatever the wall clock does', async (t) => {
-    // A profile without agent sessions answers without the worker, dated by the wall clock.
-    const config = { profileId: undefined } as unknown as ProcessingConfig
+    // A worker with no VM bridge answers `not_configured`, which is reused like a known answer.
+    const answer: DisplayProviderStatuses = {
+      claude: { state: 'unknown', reason: 'not_configured' },
+      codex: { state: 'unknown', reason: 'not_configured' },
+    }
+    const client = Object.assign(new EventEmitter(), {
+      query: (sql: string, params?: string[]) => {
+        if (sql.includes('pg_notify')) {
+          const { id } = JSON.parse(params![1].slice(65)) as { id: string }
+          const payload = signedReply(id, answer)
+          setTimeout(
+            () => client.emit('notification', { channel: STATUS_REPLY_CHANNEL, payload }),
+            0,
+          )
+        }
+        return Promise.resolve({ rows: [] })
+      },
+      release: () => {},
+    })
+    const pool = { connect: () => Promise.resolve(client) } as unknown as Pool
+    const config = { ...binding, profileId: 'synthetic-session/1' } as unknown as ProcessingConfig
     let wall = Date.parse('2026-11-24T06:00:00.000Z')
     let monotonic = 0
     useClock(t, { ...systemClock, wallNow: () => new Date(wall), now: () => monotonic })
-    const source = workerStatusSource({} as Pool, config, 5000)
+    const source = workerStatusSource(pool, config, 5000)
     const first = await source()
     // The wall clock steps back an hour; the window still ends 5 s later by the monotonic clock.
     wall -= 3_600_000

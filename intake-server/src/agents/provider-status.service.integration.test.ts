@@ -452,7 +452,7 @@ describe('provider-status', () => {
   )
 
   test(
-    'without an answering worker, and without agent sessions, nothing reads as signed out',
+    'without an answering worker, nothing reads as signed out',
     { timeout: 90000 },
     async (t) => {
       const vm = await processingFixture({ profileId: 'shared-vm-agent/3' })

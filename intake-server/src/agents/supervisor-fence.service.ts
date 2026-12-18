@@ -46,8 +46,8 @@ export interface SupervisorFence {
 export type SupervisorHolder = { backendPid: number; backendStartMicros: string | null } | null
 
 /**
- * `ownership` writes start or extend held capacity (a slot claim, a turn child record, a lane
- * claim); `settlement` ends a turn and releases its slot.
+ * `ownership` writes start or extend held capacity (a slot claim, a turn child record);
+ * `settlement` ends a turn and releases its slot.
  */
 export type FencedWrite = 'ownership' | 'settlement'
 

@@ -204,7 +204,9 @@ describe('NeedsYouPanel question rows', () => {
             question('q3', 'How many 1N4148 diodes are in the bag?', [
               { kind: 'number', assumption: 'Using 200 (estimate)' },
             ]),
-            question('q4', 'Is the label torn?', [{ kind: 'text', assumption: null }]),
+            question('q4', 'Is the label torn?', [
+              { kind: 'text', assumption: 'Reading the visible part only' },
+            ]),
           ],
         }}
       />,
@@ -217,7 +219,7 @@ describe('NeedsYouPanel question rows', () => {
     expect(rows[1]).toHaveTextContent('ATmega328P-AU')
     expect(rows[2]).toHaveTextContent('· a number')
     expect(rows[2]).toHaveTextContent('Using 200 (estimate)')
-    // An earlier runner question recorded no assumption.
     expect(rows[3]).toHaveTextContent('Is the label torn? · in words')
+    expect(rows[3]).toHaveTextContent('Reading the visible part only')
   })
 })

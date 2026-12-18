@@ -52,7 +52,7 @@ function questionDetail(item: AttentionItemDto) {
 
   return {
     kind: questionKindLabel(steps),
-    assumption: assumptionLine(steps.map((step) => step.assumption)) ?? '',
+    assumption: assumptionLine(steps.map((step) => step.assumption)),
   }
 }
 

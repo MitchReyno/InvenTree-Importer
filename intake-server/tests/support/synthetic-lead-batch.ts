@@ -201,46 +201,22 @@ export interface BatchOptions {
   failFirstFetchOf?: string
 }
 
-/** A batch server's whole state, as JSON, so a captured batch can be served again. */
-export interface BatchSnapshot {
-  revision: number
-  /** Absent from snapshots captured before the media revision was kept apart. */
-  mediaRevision?: number
-  ids: number
-  seq: number
-  acknowledged: number
-  removed: string[]
-  rows: (Omit<Row, 'photo'> & { evidenceId: string })[]
-  lots: Lot[]
-  proposals: Proposal[]
-  inbox: InboxItem[]
-  writes: string[]
-}
-
-export function leadBatch(
-  mode: 6 | 7,
-  photos: readonly Photo[],
-  options: BatchOptions = {},
-  from?: BatchSnapshot,
-) {
+export function leadBatch(mode: 6 | 7, photos: readonly Photo[], options: BatchOptions = {}) {
   /** The Capture revision, which `read_batch` reports and the lead's writes advance. */
-  let revision = from?.revision ?? 1
+  let revision = 1
   /** The media revision, which Review's removal and Undo advance. */
-  let mediaRevision = from?.mediaRevision ?? 1
-  let ids = from?.ids ?? 0
-  let seq = from?.seq ?? 0
-  let acknowledged = from?.acknowledged ?? 0
+  let mediaRevision = 1
+  let ids = 0
+  let seq = 0
+  let acknowledged = 0
   let correctBeforeLot = options.reviewCorrectsBeforeFirstLot ?? false
   let failFetch = options.failFirstFetchOf
-  const removed = new Set<string>(from?.removed)
-  const rows: Row[] = (from?.rows ?? []).map(({ evidenceId, ...row }) => ({
-    ...row,
-    photo: photos.find((each) => each.evidenceId === evidenceId)!,
-  }))
-  const lots: Lot[] = structuredClone(from?.lots ?? [])
-  const proposals: Proposal[] = structuredClone(from?.proposals ?? [])
-  const inbox: InboxItem[] = structuredClone(from?.inbox ?? [])
-  const writes: string[] = [...(from?.writes ?? [])]
+  const removed = new Set<string>()
+  const rows: Row[] = []
+  const lots: Lot[] = []
+  const proposals: Proposal[] = []
+  const inbox: InboxItem[] = []
+  const writes: string[] = []
   /** Each `propose_lot` call's base revision and whether it was stale. */
   const lotCalls: { base: number; stale: boolean }[] = []
 
@@ -806,20 +782,6 @@ export function leadBatch(
     restoreEvidence,
     /** Review corrects an observation's region, which makes it the operator's. */
     correct,
-    snapshot: (): BatchSnapshot =>
-      structuredClone({
-        revision,
-        mediaRevision,
-        ids,
-        seq,
-        acknowledged,
-        removed: [...removed],
-        rows: rows.map(({ photo, ...row }) => ({ ...row, evidenceId: photo.evidenceId })),
-        lots,
-        proposals,
-        inbox,
-        writes,
-      }),
     /** Review acts once, just before the next call `when` matches reaches the server. */
     reviewBefore: (
       when: (name: string, args: Record<string, unknown>) => boolean,

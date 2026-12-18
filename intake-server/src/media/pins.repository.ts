@@ -1,9 +1,6 @@
 import type { PoolClient } from 'pg'
-import { and, asc, eq, sql } from 'drizzle-orm'
-import type { CaptureBinding } from '#/capture/model.ts'
+import { sql } from 'drizzle-orm'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
-import { commands } from '#/db/schema.ts'
-import { mediaCommandBindings, mediaCommandPins } from './schema.ts'
 
 export interface RetainedVersion {
   id: string
@@ -14,50 +11,6 @@ export interface RetainedVersion {
   media_type: string
   source_version_id: string | null
   recipe_digest: Buffer | null
-}
-
-/** Joined read: the binding counts only while `db`'s command row keeps the same owner. */
-export function selectCommandBinding(
-  client: PoolClient,
-  binding: CaptureBinding,
-  batchId: string,
-  commandId: string,
-) {
-  return executeDatabaseQuery(
-    queryDatabase(client)
-      .select({
-        bytes: mediaCommandBindings.manifestBytes,
-        digest: mediaCommandBindings.manifestDigest,
-      })
-      .from(mediaCommandBindings)
-      .innerJoin(commands, eq(commands.id, mediaCommandBindings.commandId))
-      .where(
-        and(
-          eq(mediaCommandBindings.commandId, commandId),
-          eq(mediaCommandBindings.batchId, batchId),
-          eq(mediaCommandBindings.actorId, binding.actorId),
-          eq(mediaCommandBindings.targetId, binding.targetId),
-          eq(mediaCommandBindings.targetContextId, binding.targetContextId),
-          eq(commands.actorId, binding.actorId),
-          eq(commands.targetId, binding.targetId),
-          eq(commands.targetContextId, binding.targetContextId),
-        ),
-      ),
-  )
-}
-
-export function selectCommandPins(client: PoolClient, commandId: string) {
-  return executeDatabaseQuery(
-    queryDatabase(client)
-      .select({
-        versionId: mediaCommandPins.versionId,
-        digest: mediaCommandPins.blobDigest,
-        batchId: mediaCommandPins.batchId,
-      })
-      .from(mediaCommandPins)
-      .where(eq(mediaCommandPins.commandId, commandId))
-      .orderBy(asc(mediaCommandPins.versionId)),
-  )
 }
 
 export interface ApprovalPin {

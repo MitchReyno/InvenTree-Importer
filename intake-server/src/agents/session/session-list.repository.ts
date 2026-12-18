@@ -14,35 +14,22 @@ import type { PoolClient } from 'pg'
 export const CLASSIFIED_SESSIONS = `
   WITH accounted AS (
     SELECT a.id AS attempt_id, a.job_id, a.batch_id, a.number, a.state, a.profile_id, a.input_id,
-           s.queued_at, s.session_state
+           s.queued_at
       FROM public.processing_attempt a
       JOIN public.agent_session s ON s.attempt_id=a.id
       JOIN public.command c ON c.id=a.command_id
      WHERE c.actor_id=$1 AND c.target_id=$2 AND c.target_context_id=$3
        AND ($4::uuid IS NULL OR a.batch_id=$4::uuid)
   ),
-  -- The earlier native runner's record has no session state, and the session history never reads
-  -- it. Beside a job's session it shows only while it holds a slot or the lane, folded.
-  scoped AS (
-    SELECT * FROM accounted x
-     WHERE x.session_state IS NOT NULL
-        OR EXISTS (SELECT 1 FROM public.agent_slot slot WHERE slot.attempt_id=x.attempt_id)
-        OR EXISTS (SELECT 1 FROM public.processing_lane lane WHERE lane.attempt_id=x.attempt_id)
-        OR NOT EXISTS (
-          SELECT 1 FROM public.processing_attempt_lot m
-            JOIN accounted y ON y.attempt_id=m.attempt_id
-           WHERE m.job_id=x.job_id AND y.session_state IS NOT NULL)
-  ),
   -- Each lot job's newest session, as its session page opens it: its current attempt, or while it
   -- waits for a claim, the newest session it took part in.
   served AS (
-    SELECT DISTINCT ON (m.job_id) m.job_id, scoped.attempt_id
-      FROM scoped
-      JOIN public.processing_attempt_lot m ON m.attempt_id=scoped.attempt_id
+    SELECT DISTINCT ON (m.job_id) m.job_id, accounted.attempt_id
+      FROM accounted
+      JOIN public.processing_attempt_lot m ON m.attempt_id=accounted.attempt_id
       JOIN public.processing_job j ON j.id=m.job_id
-     ORDER BY m.job_id, (scoped.session_state IS NOT NULL) DESC,
-              COALESCE(j.current_attempt_id=scoped.attempt_id, false) DESC,
-              m.joined_at DESC, scoped.number DESC, scoped.attempt_id DESC
+     ORDER BY m.job_id, COALESCE(j.current_attempt_id=accounted.attempt_id, false) DESC,
+              m.joined_at DESC, accounted.number DESC, accounted.attempt_id DESC
   ),
   -- One row per newest session, keyed by a lot still working in it (in it, and not held by Match),
   -- then one still in it, so its drawer and page send to a lot the session reads; then by its anchor
@@ -51,23 +38,24 @@ export const CLASSIFIED_SESSIONS = `
   listed AS (
     SELECT DISTINCT ON (served.attempt_id) served.attempt_id, served.job_id
       FROM served
-      JOIN scoped ON scoped.attempt_id=served.attempt_id
+      JOIN accounted ON accounted.attempt_id=served.attempt_id
       JOIN public.processing_attempt_lot m
         ON m.attempt_id=served.attempt_id AND m.job_id=served.job_id
      ORDER BY served.attempt_id, (m.state='active' AND NOT m.job_id=ANY($9::uuid[])) DESC,
-              m.state='active' DESC, served.job_id=scoped.job_id DESC,
+              m.state='active' DESC, served.job_id=accounted.job_id DESC,
               m.joined_at, served.job_id
   ),
   newest AS (
-    SELECT scoped.attempt_id, listed.job_id, scoped.batch_id,
-           scoped.number, scoped.state, scoped.profile_id, scoped.input_id, scoped.queued_at,
+    SELECT accounted.attempt_id, listed.job_id, accounted.batch_id,
+           accounted.number, accounted.state, accounted.profile_id, accounted.input_id,
+           accounted.queued_at,
            b.archived, latest.state AS last_state, latest.created_at AS last_at
       FROM listed
-      JOIN scoped ON scoped.attempt_id=listed.attempt_id
-      JOIN public.capture_batch b ON b.id=scoped.batch_id
+      JOIN accounted ON accounted.attempt_id=listed.attempt_id
+      JOIN public.capture_batch b ON b.id=accounted.batch_id
       LEFT JOIN LATERAL (
         SELECT t.state, t.created_at FROM public.processing_transition t
-         WHERE t.attempt_id=scoped.attempt_id ORDER BY t.sequence DESC LIMIT 1
+         WHERE t.attempt_id=accounted.attempt_id ORDER BY t.sequence DESC LIMIT 1
       ) latest ON true
   ),
   classified AS (
@@ -189,15 +177,16 @@ export function selectEarlierAttempts(
   }>(
     `${CLASSIFIED_SESSIONS},
      folded AS (
-       SELECT scoped.attempt_id, served.attempt_id AS row_attempt_id, scoped.job_id, scoped.number,
-              scoped.state, scoped.queued_at,
-              EXISTS (SELECT 1 FROM public.agent_slot slot WHERE slot.attempt_id=scoped.attempt_id)
+       SELECT accounted.attempt_id, served.attempt_id AS row_attempt_id, accounted.job_id,
+              accounted.number, accounted.state, accounted.queued_at,
+              EXISTS (SELECT 1 FROM public.agent_slot slot
+                       WHERE slot.attempt_id=accounted.attempt_id)
                 OR EXISTS (SELECT 1 FROM public.processing_lane lane
-                            WHERE lane.attempt_id=scoped.attempt_id) AS occupies_slot
-         FROM scoped
-         JOIN served ON served.job_id=scoped.job_id
+                            WHERE lane.attempt_id=accounted.attempt_id) AS occupies_slot
+         FROM accounted
+         JOIN served ON served.job_id=accounted.job_id
         WHERE served.attempt_id=ANY($10::uuid[])
-          AND NOT EXISTS (SELECT 1 FROM listed WHERE listed.attempt_id=scoped.attempt_id)
+          AND NOT EXISTS (SELECT 1 FROM listed WHERE listed.attempt_id=accounted.attempt_id)
      )
      SELECT e.* FROM (
        SELECT f.attempt_id, f.row_attempt_id, f.job_id, f.occupies_slot, f.number::text, f.state,

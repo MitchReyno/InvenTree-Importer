@@ -4,6 +4,7 @@ import type {
   BatchRecordDto,
   BatchRecordsDto,
   CaptureSnapshotDto,
+  RecordExistingLookupRequestDto,
   RecordExistingValuesDto,
 } from '@invimport/contracts'
 import { describe, expect, it, vi } from 'vitest'
@@ -32,24 +33,25 @@ describe('Descriptions on records', () => {
     read: BatchRecordsDto,
     existingRecords: RecordExistingValuesDto['records'] = [],
     snapshot: CaptureSnapshotDto = batch,
-    truncated = false,
   ) {
-    const existing = vi.fn(async () => ({
-      target_context_id: id(1),
-      records: existingRecords,
-      truncated,
-    }))
+    const existingLookup = vi.fn(
+      async (_batchId: string, body: RecordExistingLookupRequestDto) => ({
+        target_context_id: id(1),
+        records: existingRecords.filter((record) => body.keys.includes(record.key)),
+        truncated: false,
+      }),
+    )
     const edit = vi.fn(async () => true)
     render(
       <BatchCommandsProvider value={batchCommands({ edit, observe: vi.fn(async () => null) })}>
         <RecordsStage
           batch={snapshot}
-          client={{ read: vi.fn(async () => read), existing }}
+          client={{ read: vi.fn(async () => read), existingLookup }}
           onDirtyChange={vi.fn()}
         />
       </BatchCommandsProvider>,
     )
-    return { edit, existing }
+    return { edit, existingLookup }
   }
 
   function withRecords(...extra: BatchRecordDto[]) {
@@ -132,33 +134,28 @@ describe('Descriptions on records', () => {
     [
       'could not be read',
       [{ key: 'company:supplier:12', status: 'unavailable' as const }],
-      false,
       /couldn’t be read/,
     ],
     [
       'was not found',
       [{ key: 'company:supplier:12', status: 'not_found' as const }],
-      false,
       /wasn’t found in InvenTree/,
     ],
-    ['was left out of a truncated read', [], true, /wasn’t in this read/],
-  ])(
-    'shows a disabled description when the record %s',
-    async (_state, existingRecords, truncated, reason) => {
-      const user = userEvent.setup()
-      const { edit } = stageRecords(mappedYageo(), existingRecords, batch, truncated)
-      await open(user, /^Companies/, 'Yageo')
-      const field = await within(screen.getByRole('region', { name: 'Yageo' })).findByRole(
-        'textbox',
-        { name: 'Company description' },
-      )
+    ['was left out of the read', [], /wasn’t in this read/],
+  ])('shows a disabled description when the record %s', async (_state, existingRecords, reason) => {
+    const user = userEvent.setup()
+    const { edit } = stageRecords(mappedYageo(), existingRecords)
+    await open(user, /^Companies/, 'Yageo')
+    const field = await within(screen.getByRole('region', { name: 'Yageo' })).findByRole(
+      'textbox',
+      { name: 'Company description' },
+    )
 
-      expect(field).toHaveAttribute('aria-disabled', 'true')
-      expect(field).toHaveAttribute('readonly')
-      expect(field).toHaveAccessibleDescription(reason)
-      expect(edit).not.toHaveBeenCalled()
-    },
-  )
+    expect(field).toHaveAttribute('aria-disabled', 'true')
+    expect(field).toHaveAttribute('readonly')
+    expect(field).toHaveAccessibleDescription(reason)
+    expect(edit).not.toHaveBeenCalled()
+  })
 
   it('shows a disabled description when the InvenTree read fails', async () => {
     const user = userEvent.setup()
@@ -170,7 +167,7 @@ describe('Descriptions on records', () => {
           batch={batch}
           client={{
             read: vi.fn(async () => mappedYageo()),
-            existing: vi.fn(async () => Promise.reject(new Error('down'))),
+            existingLookup: vi.fn(async () => Promise.reject(new Error('down'))),
           }}
           onDirtyChange={vi.fn()}
         />
@@ -466,7 +463,7 @@ describe('Descriptions on records', () => {
           batch={batch}
           client={{
             read: vi.fn(async () => read),
-            existing: vi.fn(async () => Promise.reject(new Error('down'))),
+            existingLookup: vi.fn(async () => Promise.reject(new Error('down'))),
           }}
           onDirtyChange={vi.fn()}
         />

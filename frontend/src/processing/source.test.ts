@@ -28,7 +28,7 @@ function job(n: number, stage: string, state: string, extra: Partial<Job> = {}):
   } as Job
 }
 
-function question(n: number, state: 'open' | 'answered', assumption?: string) {
+function question(n: number, state: 'open' | 'answered', assumption = 'Continuing as read.') {
   return {
     id: id(n),
     job_id: id(n),
@@ -37,8 +37,17 @@ function question(n: number, state: 'open' | 'answered', assumption?: string) {
     revision: '1',
     state,
     subject_id: lot as string | null,
-    spec: { kind: 'clarification' as const, prompt: `Question ${n}?`, reason: 'Unclear' },
-    ...(assumption ? { assumption } : {}),
+    schema_version: 'bench-intake-question/2' as const,
+    fields: ['identity' as const],
+    reason: 'Unclear',
+    steps: [
+      {
+        id: 'answer',
+        prompt: `Question ${n}?`,
+        assumption,
+        answer: { kind: 'text' as const },
+      },
+    ],
   }
 }
 
@@ -205,7 +214,7 @@ describe('retainedJobsSource', () => {
         subject: 'Packet A',
         title: 'Question 3?',
         kind: 'in words',
-        assumption: null,
+        assumption: 'Continuing as read.',
         lotId: lot,
       },
     ])

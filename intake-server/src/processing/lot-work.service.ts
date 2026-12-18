@@ -57,7 +57,6 @@ interface LotJob {
 export function requireGroupClaims(config: ProcessingConfig) {
   const profileId = config.profileId
   if (
-    !profileId ||
     configuredInputVersion(config) !== 'bench-intake-input/7' ||
     !(stagePacks as Record<string, unknown>)[profileId]
   ) {

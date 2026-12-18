@@ -9,7 +9,7 @@ import type {
   OperatorReviewDto,
 } from '@invimport/contracts'
 import { manualFixture } from '#test/support/manual.ts'
-import { leadSession, legacySessionQuestion, lotSession } from '#test/support/sessions.ts'
+import { leadSession, storedSessionQuestion, lotSession } from '#test/support/sessions.ts'
 import { transaction } from '#/db/database.ts'
 import { issueSessionCapability } from '#/agents/tools/capability.service.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
@@ -174,7 +174,7 @@ describe('attention', () => {
       assert.strictEqual(partOnly.review.needs_answer, 2)
 
       const lot = await lotSession(fixture, capture, seeded.a)
-      await legacySessionQuestion(fixture, lot, {
+      await storedSessionQuestion(fixture, lot, {
         kind: 'clarification',
         subject_id: seeded.a.id,
         prompt: 'Is the label torn?',

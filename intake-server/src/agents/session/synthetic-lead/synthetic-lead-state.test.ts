@@ -13,7 +13,7 @@ import {
 } from './synthetic-lead-state.ts'
 
 describe('synthetic-lead-state', () => {
-  const OPENING = { revision: '1', originals: ['v1', 'v2'] }
+  const OPENING = { revision: '1' }
 
   const recorded = (id: string, extra: Record<string, unknown> = {}) => ({
     id,
@@ -85,71 +85,27 @@ describe('synthetic-lead-state', () => {
     })
   })
 
-  test('a checkpoint from before photos were tracked takes the sealed photos as examined', () => {
-    const { examined: _examined, ...older } = structuredClone(TODAY)
-    assert.deepEqual(decodeCheckpoint(older, OPENING).examined, ['v1', 'v2'])
-  })
-
-  test('a checkpoint from before the newer maps gets each of them empty', () => {
-    const state = decodeCheckpoint({ revision: '4', lots: { a: 'lot1' } }, OPENING)
-    const encoded = encodeCheckpoint(state)
-    assert.deepEqual(encoded, {
-      revision: '4',
-      lots: { a: 'lot1' },
-      observations: {},
-      examined: ['v1', 'v2'],
-      pending: [],
-      identityPublished: [],
-      items: {},
-      itemTexts: {},
-      itemFromNote: {},
-      estimateSent: {},
-      selectedFrom: {},
-      proposalLots: {},
-    })
-  })
-
-  test("an earlier release's estimate marks become sent estimates with no key, and are dropped", () => {
-    const { estimateSent: _sent, ...older } = structuredClone(TODAY)
-    const encoded = encodeCheckpoint(
-      decodeCheckpoint(
-        { ...older, estimateFrom: { lot1: 'o1' }, estimateDue: ['lot1'], estimatePending: {} },
-        OPENING,
-      ),
-    )
-    assert.deepEqual(encoded.estimateSent, { lot1: { from: 'o1', key: '' } })
-    for (const field of ['estimateFrom', 'estimateDue', 'estimatePending']) {
-      assert.strictEqual(field in encoded, false, field)
+  test("a stored checkpoint without one of today's fields is unreadable", () => {
+    for (const field of Object.keys(TODAY)) {
+      const { [field]: _dropped, ...partial } = structuredClone(TODAY) as Record<string, unknown>
+      assert.throws(
+        () => decodeCheckpoint(partial, OPENING),
+        /^synthetic_checkpoint_unreadable$/,
+        field,
+      )
     }
-  })
-
-  test('sent estimates are kept over an earlier release estimateFrom, which is still dropped', () => {
-    const encoded = encodeCheckpoint(
-      decodeCheckpoint({ ...structuredClone(TODAY), estimateFrom: { lot1: 'o9' } }, OPENING),
+    assert.throws(
+      () => decodeCheckpoint({ revision: '4', lots: { a: 'lot1' } }, OPENING),
+      /^synthetic_checkpoint_unreadable$/,
     )
-    assert.deepEqual(encoded.estimateSent, TODAY.estimateSent)
-    assert.strictEqual('estimateFrom' in encoded, false)
   })
 
-  test('a count the quantity contract refuses is dropped from items and observations', () => {
-    const older = structuredClone(TODAY)
-    older.items.v1[0].quantity = '05'
-    older.observations['v1#0']!.quantity = '0'
-    const state = decodeCheckpoint(older, OPENING)
-    assert.strictEqual('quantity' in state.items.v1[0], false)
-    assert.strictEqual('quantity' in state.observations['v1#0']!, false)
-    assert.strictEqual(state.observations['v2#0']?.quantity, '5')
-  })
-
-  test('older reading and identity forms are kept as they were, and unknown fields pass through', () => {
-    const older = structuredClone(TODAY) as Record<string, unknown> & typeof TODAY
-    delete (older.observations['v2#0'] as Record<string, unknown>).readFrom
-    delete (older.observations['v2#0'] as Record<string, unknown>).fromNote
-    older.identityPublished = ['lot1@2']
-    older.laterField = { kept: true }
-    ;(older.observations['v2#2'] as Record<string, unknown>).laterFlag = 1
-    const encoded = encodeCheckpoint(decodeCheckpoint(structuredClone(older), OPENING))
-    assert.deepEqual(encoded, older)
+  test('fields the lead does not read pass through', () => {
+    const later = structuredClone(TODAY) as Record<string, unknown> & typeof TODAY
+    later.laterField = { kept: true }
+    ;(later.observations['v2#2'] as Record<string, unknown>).laterFlag = 1
+    const encoded = encodeCheckpoint(decodeCheckpoint(structuredClone(later), OPENING))
+    assert.deepEqual(encoded, later)
   })
 
   /** Applies `events` to today's checkpoint and returns the state. */
@@ -387,6 +343,16 @@ describe('synthetic-lead-state', () => {
       await expect(LeadCheckpoint.load(join(cwd, 'unreadable.json'), OPENING)).rejects.toThrow(
         SyntaxError,
       )
+      for (const content of ['null', '3', '"text"', '[]', '{}']) {
+        await writeFile(join(cwd, 'unreadable.json'), content)
+        await expect(
+          LeadCheckpoint.load(join(cwd, 'unreadable.json'), OPENING),
+          content,
+        ).rejects.toThrow(/^synthetic_checkpoint_unreadable$/)
+      }
+      await writeFile(join(cwd, 'unreadable.json'), JSON.stringify(TODAY))
+      const stored = await LeadCheckpoint.load(join(cwd, 'unreadable.json'), OPENING)
+      assert.deepEqual(stored.state.examined, TODAY.examined)
     })
   })
 })

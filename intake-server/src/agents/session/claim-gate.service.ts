@@ -63,7 +63,6 @@ export async function claimGate(
       manifest.subject_id!,
       manifest.stage as 'research' | 'images',
       'match' in manifest ? manifest.match : undefined,
-      manifest.schema_version,
       { attemptId: subject.attemptId, lineageId: subject.jobId },
     )
     if (!gate.allowed) {

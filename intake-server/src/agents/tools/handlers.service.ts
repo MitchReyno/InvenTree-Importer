@@ -1298,7 +1298,6 @@ async function refuseHeldLot(
     principal.subjectId,
     manifest.stage as MatchStage,
     'match' in manifest ? manifest.match : undefined,
-    manifest.schema_version,
     { attemptId: principal.attemptId, lineageId: principal.jobId },
   )
   // Work under an earlier outcome goes stale when its mode changes; what stops it here is the
@@ -1951,7 +1950,7 @@ function askOf(
   }
 }
 
-/** A question's reason holds at most this many characters (`ProcessingQuestionSpec`). */
+/** A question's reason holds at most this many characters (`QuestionReason`). */
 const QUESTION_REASON_MAX_CHARACTERS = 2048
 
 /**

@@ -158,8 +158,7 @@ export function ProcessingJobCard({
               <Paragraph>
                 {view.title}
                 <Small>
-                  {questionKindLabel(stepKinds(view.steps))}
-                  {view.version === 2 && ` · ${view.reason}`}
+                  {questionKindLabel(stepKinds(view.steps))} · {view.reason}
                 </Small>
                 {assumptions && <Small>Continuing on: {assumptions}</Small>}
               </Paragraph>

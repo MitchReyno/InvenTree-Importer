@@ -12,7 +12,7 @@ import { MembershipEnd } from './model.ts'
 export const SUCCESSOR_STAGES = ['research', 'images'] as const
 
 /**
- * Caller holds the actor lane and selected job lock before invalidating attempts/questions.
+ * Caller locks the job before invalidating its attempts and questions.
  *
  * A lot a group's attempt holds beside other active lots leaves only its membership (`why`, a
  * release unless the caller says otherwise) and the group goes on; any other live attempt holding

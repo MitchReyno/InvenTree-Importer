@@ -35,12 +35,14 @@ function show(questions: ProcessingQuestionDto[], withLot = true) {
   return screen.getByRole('region', { name: 'Answered' })
 }
 
-test('a /1 number answer expands to its question, struck assumption, answer, change and trail', async () => {
+test('a number answer expands to its question, struck assumption, answer, change and trail', async () => {
   const group = show([
     answered(
       quantityQuestion(),
       fullAnswer('186 · counted', {
-        values: [{ step_id: null, prompt: 'How many?', text: '186 · counted', truncated: false }],
+        values: [
+          { step_id: 'count', prompt: 'How many?', text: '186 · counted', truncated: false },
+        ],
         effects: [{ kind: 'quantity', lot_id: Q.lot, value: '186', basis: 'counted' }],
         delivery: { state: 'read', read_at: '2026-11-24T02:09:00.000Z' },
       }),
@@ -60,7 +62,7 @@ test('a /1 number answer expands to its question, struck assumption, answer, cha
   expect(within(group).getByRole('link', { name: 'Lot 4' })).toBeInTheDocument()
 })
 
-test('a /2 answer expands to each step’s answer with a note as its change', async () => {
+test('a choice answer expands to its step’s answer with a note as its change', async () => {
   const group = show([
     answered(
       choiceQuestion(),
@@ -84,7 +86,7 @@ test('a /2 answer expands to each step’s answer with a note as its change', as
   )
 })
 
-test('an earlier runner’s answer shows its summary with no read state and only the lot link', () => {
+test('an answer with no delivery or session page shows its summary with no read state and only the lot link', () => {
   const runner = { session_history: false }
   const full = show([
     answered(choiceQuestion(5, runner), fullAnswer('Contents verified', { delivery: undefined })),

@@ -14,7 +14,7 @@ import { readAgentSettings } from '#/agents/settings.service.ts'
 import type { ProcessingConfig } from './attempts/attempts.service.ts'
 import { readProcessingMediaScopes, type ProcessingMediaAvailability } from './media.service.ts'
 import { ProcessingError } from './model.ts'
-import { isSessionProfile, type SessionProfileId } from './sessions/session-policy.ts'
+import type { SessionProfileId } from './sessions/session-policy.ts'
 import { prepareSessionAttempt } from './sessions/session-attempts.service.ts'
 import {
   batchInputVersion,
@@ -158,12 +158,6 @@ export async function startFreshEligibility(
     return eligibility
   }
   const profileId = config.profileId
-  if (!profileId || !isSessionProfile(profileId)) {
-    for (const jobId of jobIds) {
-      eligibility.set(jobId, refused('unsupported_processing_profile'))
-    }
-    return eligibility
-  }
   const jobs = await currentJobs(client, jobIds)
   // Only a stopped session can start again; nothing more is read for the rest.
   const replaceable = jobs.filter(
@@ -221,7 +215,6 @@ export async function preclaimRestartRefusal(
   if (
     version !== 'bench-intake-input/7' ||
     configuredInputVersion(config) !== version ||
-    !config.profileId ||
     !stagePacks[config.profileId as SessionProfileId]
   ) {
     return 'unsupported_processing_profile'
@@ -310,8 +303,7 @@ async function jobEligibility(
     if (
       lotStage &&
       (match?.outcome
-        ? !(await matchGate(client, job.subject_id!, job.stage as MatchStage, match, inputVersion))
-            .allowed
+        ? !(await matchGate(client, job.subject_id!, job.stage as MatchStage, match)).allowed
         : inputVersion === 'bench-intake-input/7')
     ) {
       return refused('match_waiting')

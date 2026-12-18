@@ -5,6 +5,7 @@ import {
   type ProcessingQuestionDto,
 } from '@invimport/contracts'
 import {
+  answerEffects,
   answerMemberBytes,
   answeredValues,
   budgetAnswers,
@@ -54,6 +55,24 @@ describe('answer-summary', () => {
     input_sha256: 'a'.repeat(64),
   }
 
+  test("a number sets its lot's quantity, and any other value adds one note", () => {
+    const lot = id(4)
+    const number = { kind: 'number' as const, value: '186', basis: 'counted' as const }
+    const text = { kind: 'text' as const, text: 'Drawer R4' }
+    const picked = { kind: 'choice' as const, option_id: 'yes', label: 'Yes, same Part' }
+    const quantity = { kind: 'quantity', lot_id: lot, value: '186', basis: 'counted' } as const
+
+    assert.deepEqual(answerEffects([picked, number, text], lot), [
+      quantity,
+      { kind: 'note', subject_id: lot },
+    ])
+    assert.deepEqual(answerEffects([number], lot), [quantity])
+    assert.deepEqual(answerEffects([picked], lot), [{ kind: 'note', subject_id: lot }])
+    // A question about the whole batch has no lot whose quantity a number could set.
+    assert.deepEqual(answerEffects([number], null), [])
+    assert.deepEqual(answerEffects([number, text], null), [{ kind: 'note', subject_id: null }])
+  })
+
   test('each step reads as the Answered line shows it: a label, "Something else", a number, text', () => {
     const values = answeredValues(questionView(stepped), {
       ...answerBase,
@@ -85,22 +104,6 @@ describe('answer-summary', () => {
       steps: [{ step_id: 'same', value: { kind: 'choice', other: 'A close variant' } }],
     })
     assert.strictEqual(other[0].value.kind, 'choice')
-    const runner = answeredValues(
-      questionView({
-        ...base,
-        subject_id: id(4),
-        spec: { kind: 'quantity', prompt: 'How many in Packet A?', reason: 'Torn.' },
-      }),
-      {
-        ...answerBase,
-        schema_version: 'bench-intake-answer/1',
-        value: { kind: 'quantity', value: '20', basis: 'estimated' },
-      },
-    )
-    assert.deepEqual(
-      runner.map((value) => [value.stepId, value.prompt]),
-      [[null, 'How many in Packet A?']],
-    )
   })
 
   test('a summary is cut to 200 code points, then further until its JSON fits 1 KiB', () => {
@@ -126,7 +129,9 @@ describe('answer-summary', () => {
     const short = fullAnswerSummary({
       answerId: id(9),
       answeredAt: '2026-11-24T02:08:00.000Z',
-      values: [{ stepId: null, prompt: 'Which?', value: { kind: 'text', text: 'x'.repeat(201) } }],
+      values: [
+        { stepId: 'which', prompt: 'Which?', value: { kind: 'text', text: 'x'.repeat(201) } },
+      ],
       effects: [],
     })!
     assert.ok('values' in short)
@@ -137,7 +142,9 @@ describe('answer-summary', () => {
     const input = {
       answerId: id(9),
       answeredAt: '2026-11-24T02:08:00.000Z',
-      values: [{ stepId: null, prompt: 'Which?', value: { kind: 'text' as const, text: 'One' } }],
+      values: [
+        { stepId: 'which', prompt: 'Which?', value: { kind: 'text' as const, text: 'One' } },
+      ],
       effects: [],
       delivery: { state: 'read' as const, read_at: '2026-11-24T02:09:00.000Z' },
     }
@@ -167,7 +174,7 @@ describe('answer-summary', () => {
       const input = {
         answerId: id(minute),
         answeredAt: at(minute),
-        values: [{ stepId: null, prompt: 'Which?', value: { kind: 'text' as const, text } }],
+        values: [{ stepId: 'which', prompt: 'Which?', value: { kind: 'text' as const, text } }],
         effects: [],
         ...(delivery ? { delivery } : {}),
       }
@@ -195,7 +202,7 @@ describe('answer-summary', () => {
     assert.strictEqual(fullBoundary[0].question.answer, fullBoundary[0].compact)
 
     // Compact to none: a newer compact member with a read time doesn't fit, so a smaller older
-    // runner one without delivery gets none too.
+    // one without delivery gets none too.
     const noneBoundary = [sized(1, 'x'), sized(2, 'y', read)]
     const olderCompact = answerMemberBytes(noneBoundary[0].compact)
     assert.ok(olderCompact < answerMemberBytes(noneBoundary[1].compact))

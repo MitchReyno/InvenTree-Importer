@@ -412,7 +412,7 @@ function turnRecorder(
   )
 }
 
-/** Qualified `/2` settings; `/1` retains its independent compatibility policy. */
+/** The Codex settings a session turn runs with, over the shared base. */
 const CODEX_SESSION_CONFIG: Record<string, unknown> = {
   ...CODEX_CONFIG,
   'features.goals': false,
@@ -437,7 +437,7 @@ export async function runCodexSession(
   if (turn.resume && !(await hasAdmission(cwd, selection, turn.resume))) {
     throw new SessionResumeUnavailable()
   }
-  // The same dedicated-home preflight as `/1`, before any child starts.
+  // The dedicated-home preflight, before any child starts.
   await rejectHostCustomizations(env.CODEX_HOME!)
   const args = ['app-server', '--strict-config', '--listen', 'stdio://']
   const config = {
@@ -618,7 +618,7 @@ export async function runCodexSession(
     if (typeof threadId !== 'string' || typeof thread.model !== 'string') {
       throw new NativeSessionError('agent_protocol_invalid')
     }
-    // The effective policy, as for earlier profiles: no approvals, read-only, the chosen provider.
+    // The effective policy: no approvals, read-only, the chosen provider.
     if (
       thread.approvalPolicy !== 'never' ||
       record(thread.sandbox).type !== (host.guestTools ? 'dangerFullAccess' : 'readOnly') ||

@@ -13,7 +13,7 @@ import { ProcessingError } from './model.ts'
 import { createSessionAttempt } from './sessions/session-attempts.service.ts'
 import { DRAINED_PROFILE, drainFenceSet, drainFenced } from '#/agents/vm-drain.service.ts'
 import { configuredInputVersion } from './stage-policy.service.ts'
-import { isSessionProfile, type SessionProfileId } from './sessions/session-policy.ts'
+import type { SessionProfileId } from './sessions/session-policy.ts'
 import { instructNewSession } from '#/agents/instructions.service.ts'
 import { batchStream } from '#/capture/reads.service.ts'
 import { insertLeadJob, lockLeadJob } from './jobs/jobs.repository.ts'
@@ -91,9 +91,6 @@ export async function triggerExamine(
   },
 ) {
   const profileId = config.profileId
-  if (!profileId || !isSessionProfile(profileId)) {
-    return { created: [] as string[], notified: [] as string[], failed: [] as string[] }
-  }
   const created: string[] = []
   const notified: string[] = []
   const failed: string[] = []

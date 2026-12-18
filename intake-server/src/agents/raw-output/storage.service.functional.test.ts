@@ -10,7 +10,7 @@ import type { RawOutputCaptureDto } from '@invimport/contracts'
 import { processingFixture } from '#test/support/processing.ts'
 import { isolatedDatabase } from '#test/support/database.ts'
 import { ownedPgTools, testPostgresContainer } from '#test/support/pg-tools.ts'
-import { legacySessionQuestion, lotSession } from '#test/support/sessions.ts'
+import { storedSessionQuestion, lotSession } from '#test/support/sessions.ts'
 import { randomUUID } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
@@ -239,7 +239,7 @@ describe('raw-output-storage', () => {
 
     const asking = await sessionIds(fixture)
     const asks = frameDriver(() =>
-      legacySessionQuestion(fixture, asking, {
+      storedSessionQuestion(fixture, asking, {
         kind: 'clarification',
         subject_id: asking.capture.packetA.id,
         prompt: 'Which value?',

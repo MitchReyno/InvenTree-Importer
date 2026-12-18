@@ -24,9 +24,10 @@ export const MAX_CATALOGUE_DRAFTS = 200
 /** InvenTree 1.5.0's limits (API 530): category, template and company names 100, units 25. */
 export const CATALOGUE_NAME_MAX_CHARACTERS = 100
 export const TEMPLATE_UNITS_MAX_CHARACTERS = 25
-/** InvenTree keeps a template's choices as one comma-separated text of at most 5000 characters. */
-export const TEMPLATE_CHOICES_MAX_CHARACTERS = 5000
-/** 48 choices of 100 characters, joined with `, `, stay within InvenTree's 5000. */
+/**
+ * InvenTree keeps a template's choices as one comma-separated text of at most 5000 characters.
+ * 48 choices of 100 characters, joined with `, `, stay within it.
+ */
 const MAX_TEMPLATE_CHOICES = 48
 
 // One line with no outer whitespace or control characters, so InvenTree stores what is shown.

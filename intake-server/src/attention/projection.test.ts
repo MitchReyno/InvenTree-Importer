@@ -15,7 +15,12 @@ describe('projection', () => {
   const digest = 'a'.repeat(64)
   const cursor = { stream_id: id(9), sequence: '1' }
 
-  function question(n: number, state: 'open' | 'answered' | 'superseded', assumption?: string) {
+  /** A one-step text question. */
+  function question(
+    n: number,
+    state: 'open' | 'answered' | 'superseded',
+    assumption = 'Continuing as read.',
+  ) {
     return {
       id: id(n),
       job_id: id(n),
@@ -24,16 +29,16 @@ describe('projection', () => {
       revision: '1',
       state,
       subject_id: lot(1),
-      spec: {
-        kind: 'clarification' as const,
-        prompt: `Question ${n}?`,
-        reason: 'Unclear',
-      },
-      ...(assumption ? { assumption } : {}),
+      schema_version: 'bench-intake-question/2' as const,
+      fields: ['identity' as const],
+      reason: 'Unclear',
+      steps: [
+        { id: 'answer', prompt: `Question ${n}?`, assumption, answer: { kind: 'text' as const } },
+      ],
     }
   }
 
-  /** A `/2` question in three steps: a choice, a number and a text step. */
+  /** A question in three steps: a choice, a number and a text step. */
   function steppedQuestion(n: number, subjectId: string) {
     return {
       id: id(n),
@@ -246,10 +251,6 @@ describe('projection', () => {
       detail: 'Assuming 10kΩ',
       question: { steps: [{ kind: 'text', assumption: 'Assuming 10kΩ' }] },
       route: `${batch}/processing/examine/${id(1)}`,
-    })
-    // An earlier runner question recorded no assumption, and the item doesn't invent one.
-    assert.deepEqual(byKey[`question:${id(3)}`].question, {
-      steps: [{ kind: 'text', assumption: null }],
     })
     assert.strictEqual(byKey[`question:${id(3)}`].route, `${batch}/processing/research/${id(3)}`)
     assert.strictEqual(byKey[`question:${id(2)}`], undefined)

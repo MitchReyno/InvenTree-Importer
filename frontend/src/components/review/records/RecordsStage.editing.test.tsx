@@ -324,7 +324,7 @@ describe('RecordsStage', () => {
         mapped: { model: 'company', pk: '12' },
       },
     )
-    const existing = vi.fn(async () => ({
+    const existingLookup = vi.fn(async () => ({
       target_context_id: id(1),
       records: [
         {
@@ -344,7 +344,7 @@ describe('RecordsStage', () => {
       >
         <RecordsStage
           batch={batch}
-          client={{ read: vi.fn(async () => read), existing }}
+          client={{ read: vi.fn(async () => read), existingLookup }}
           onDirtyChange={vi.fn()}
         />
       </BatchCommandsProvider>,
@@ -358,7 +358,10 @@ describe('RecordsStage', () => {
     expect(within(detail).getByRole('group', { name: 'Company description' })).toHaveTextContent(
       '0 / 500',
     )
-    expect(existing).toHaveBeenCalledWith(batch.id)
+    expect(existingLookup).toHaveBeenCalledWith(batch.id, {
+      revision: batch.revision,
+      keys: ['company:supplier:12'],
+    })
   })
 
   it('says when InvenTree could not be read, and reads again on request', async () => {
@@ -370,7 +373,7 @@ describe('RecordsStage', () => {
         mapped: { model: 'company', pk: '12' },
       },
     )
-    const existing = vi.fn(async () => ({
+    const existingLookup = vi.fn(async () => ({
       target_context_id: id(1),
       records: [{ key: 'company:supplier:12', status: 'unavailable' as const }],
       truncated: false,
@@ -381,7 +384,7 @@ describe('RecordsStage', () => {
       >
         <RecordsStage
           batch={batch}
-          client={{ read: vi.fn(async () => read), existing }}
+          client={{ read: vi.fn(async () => read), existingLookup }}
           onDirtyChange={vi.fn()}
         />
       </BatchCommandsProvider>,
@@ -390,7 +393,7 @@ describe('RecordsStage', () => {
     const detail = screen.getByRole('region', { name: 'Yageo' })
     expect(await within(detail).findByText(/InvenTree could not be read/)).toBeVisible()
     await user.click(within(detail).getByRole('button', { name: 'Read InvenTree again' }))
-    expect(existing).toHaveBeenCalledTimes(2)
+    expect(existingLookup).toHaveBeenCalledTimes(2)
   })
 
   it('edits a Part’s name and clears its description; each field shows who proposed it', async () => {

@@ -15,7 +15,6 @@ import { checkJobCapacity, queueJob } from '#/processing/jobs/job-queue.service.
 import { endUnclaimedStages, finishedIn, finishLotWork } from '#/processing/lot-work.service.ts'
 import { sealedMatchFor, type MatchStage } from '#/processing/match-outcome.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
-import { isSessionProfile } from '#/processing/sessions/session-policy.ts'
 import { bindingContinues, effectiveMatch, stageModeOf } from './modes.service.ts'
 import { notifyRevision } from '#/processing/currentness.service.ts'
 import { currentBinding, readMatch, sameBinding, type MatchRow } from './state.service.ts'
@@ -38,7 +37,7 @@ export function pinsOf(identity: MatchIdentityDto) {
 /** The agent settings stage attempts seal; none for profiles that need no provider. */
 export async function stageSettings(client: PoolClient, config: ProcessingConfig) {
   const profile = config.profileId
-  if (!profile || !isSessionProfile(profile) || profile === 'synthetic-session/1') {
+  if (profile === 'synthetic-session/1') {
     return undefined
   }
   return readAgentSettings(client, config, false)

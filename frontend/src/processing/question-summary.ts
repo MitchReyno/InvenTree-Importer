@@ -32,11 +32,9 @@ export function stepKinds(steps: readonly { answer: QuestionStepAnswerDto }[]): 
   )
 }
 
-/** The agent's assumptions, one per step where it recorded one; null when it recorded none. */
-export function assumptionLine(assumptions: readonly (string | null)[]) {
-  const recorded = assumptions.filter((assumption): assumption is string => Boolean(assumption))
-
-  return recorded.length ? recorded.join(' · ') : null
+/** The agent's assumptions, one per step. */
+export function assumptionLine(assumptions: readonly string[]) {
+  return assumptions.join(' · ')
 }
 
 type AnswerValue = QuestionStepValueDto | SessionAnswerStepValueDto
@@ -56,14 +54,9 @@ export function stepAnswerText(value: AnswerValue, optionLabel?: (id: string) =>
   }
 }
 
-/** What an answer said, for the chat: one value, or each step's in order. */
+/** What an answer said, for the chat: each step's value in order. */
 export function answerPayloadText(payload: SessionAnswerPayloadDto) {
-  if ('steps' in payload) {
-    return payload.steps.map((step) => stepAnswerText(step.value)).join(' · ')
-  }
-  const { value } = payload
-
-  return value.kind === 'quantity' ? value.value : value.text
+  return payload.steps.map((step) => stepAnswerText(step.value)).join(' · ')
 }
 
 /** An answer whose request got no response: it may be saved, so only it may be sent again. */

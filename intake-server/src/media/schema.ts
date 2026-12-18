@@ -19,10 +19,6 @@ const decimalInteger = customType<{ data: string; driverData: string }>({
 })
 
 // Reviewed SQL owns constraints, defaults, cycles and immutable triggers. No generated DDL.
-export const mediaStoreIdentity = pgTable('media_store_identity', {
-  singleton: boolean().primaryKey(),
-  storeId: uuid('store_id').notNull(),
-})
 export const mediaBatches = pgTable('media_batch', {
   batchId: uuid('batch_id').primaryKey(),
   revision: decimalInteger()
@@ -137,23 +133,6 @@ export const mediaDecodeClaims = pgTable('media_decode_claim', {
 
 export const mediaDecodeDeferrals = pgTable('media_decode_deferral', {
   commandId: uuid('command_id').primaryKey(),
-})
-
-export const mediaCommandBindings = pgTable('media_command_binding', {
-  commandId: uuid('command_id').primaryKey(),
-  batchId: uuid('batch_id').notNull(),
-  actorId: uuid('actor_id').notNull(),
-  targetId: uuid('target_id').notNull(),
-  targetContextId: uuid('target_context_id').notNull(),
-  manifestBytes: bytea('manifest_bytes').notNull(),
-  manifestDigest: bytea('manifest_digest').notNull(),
-})
-
-export const mediaCommandPins = pgTable('media_command_pin', {
-  commandId: uuid('command_id').notNull(),
-  batchId: uuid('batch_id').notNull(),
-  versionId: uuid('version_id').notNull(),
-  blobDigest: bytea('blob_digest').notNull(),
 })
 
 export const mediaGroupHistory = pgTable('media_group_history', {
