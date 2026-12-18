@@ -32,16 +32,21 @@ describe('processing-suggestions', () => {
    */
   async function estimatedBatch(t: TestContext) {
     let decoded: MediaReceiptDto | undefined
-    let media: Awaited<ReturnType<typeof processingMediaFixture>> | undefined
     const batch = await formedBatch(t, {
       stageInputs: true,
       beforeExamine: async (fixture, batchId) => {
-        media = await processingMediaFixture(fixture, batchId)
-        decoded = await uploadWithNote(fixture, media, batchId, 'Reel label', 'LED 0603 red ×500')
-        await media.decodeNext(hostDecoder.image)
+        const allocated = await processingMediaFixture(fixture, batchId)
+        testCleanup(t).after(() => allocated.dispose())
+        decoded = await uploadWithNote(
+          fixture,
+          allocated,
+          batchId,
+          'Reel label',
+          'LED 0603 red ×500',
+        )
+        await allocated.decodeNext(hostDecoder.image)
       },
     })
-    testCleanup(t).after(() => media?.dispose())
     assert.ok(decoded)
     return { ...batch, decoded }
   }

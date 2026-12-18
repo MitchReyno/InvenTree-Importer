@@ -336,6 +336,7 @@ describe('the Processing start command on a session profile', () => {
         const waiting = await jobs(fixture, batchId, allowed.id)
         for (const [index, job] of waiting.entries()) {
           assert.strictEqual(job.attempt, null)
+          assert.strictEqual(job.state, 'unclaimed')
           assert.strictEqual(BigInt(job.generation), BigInt(allowedBefore[index].generation) + 1n)
         }
         assert.strictEqual(await attemptCount(fixture, batchId), attemptsBefore)
@@ -398,6 +399,7 @@ describe('the Processing start command on a session profile', () => {
         )
         assert.ok(waiting)
         assert.strictEqual(waiting.attempt, null)
+        assert.strictEqual(waiting.state, 'unclaimed')
         assert.strictEqual(BigInt(waiting.generation), BigInt(before.generation) + 1n)
         assert.strictEqual(await attemptCount(fixture, batchId), attemptsBefore)
       })
@@ -434,6 +436,8 @@ describe('the Processing start command on a session profile', () => {
       )
       assert.ok(before)
 
+      const attemptsBefore = await attemptCount(fixture, batchId)
+
       await fixture.beforeClaim(async () => {
         const again = await start(fixture, batchId, [leaving.id], ['research'])
 
@@ -444,6 +448,8 @@ describe('the Processing start command on a session profile', () => {
         )
         assert.ok(left)
         assert.strictEqual(left.attempt, null)
+        assert.strictEqual(left.state, 'unclaimed')
+        assert.strictEqual(await attemptCount(fixture, batchId), attemptsBefore)
         assert.strictEqual(BigInt(left.generation), BigInt(before.generation) + 1n)
       })
       const stayed = (await jobs(fixture, batchId, staying.id)).find(
@@ -466,6 +472,16 @@ describe('the Processing start command on a session profile', () => {
           [other.job_id, 'active'],
         ]),
       )
+
+      // The next claim seals a new attempt for the lot that left; its peer keeps the group's.
+      await claim(fixture)
+      const reclaimed = (await jobs(fixture, batchId, leaving.id)).find(
+        (job) => job.id === group.job_id,
+      )
+      assert.ok(reclaimed?.attempt)
+      assert.notStrictEqual(reclaimed.attempt, group.attempt_id)
+      const peer = (await jobs(fixture, batchId, staying.id)).find((job) => job.id === other.job_id)
+      assert.strictEqual(peer?.attempt, group.attempt_id)
     })
   })
 })

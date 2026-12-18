@@ -91,8 +91,14 @@ Bar: a finding blocks when the plan, followed as written, would break the build 
 ## Delivery review rounds
 
 - **PR-A, adversarial pass (`59912d7a0`):** recorded with the commit's impact check and in the PR body. It found [#1043](https://github.com/MitchReyno/InvenTree-Importer/issues/1043).
+
 - **PR-A, round 1 (`59912d7a0`), 2 blocking, both accepted:** the `/7` start cases could not see the state before the fixture's claim, so a start that sealed an attempt at once would have passed; and the re-queue case compared row counts instead of reading the earlier attempt's history. Fixed: `beforeClaim` on the fixture and pre-claim assertions in all three `/7` cases; the re-queue case reads the attempt's entries through `readSessionHistory`, requires a question and a proposal among them, and compares them after the re-queue apart from the question's state.
+
 - **PR-A, impact check before round 2:** `beforeClaim` only turns off the claim after a command while its callback runs and restores it in `finally`; `http` is unchanged for every other caller (searched `beforeClaim`: the start test only). The history comparison leaves out one field, the question state the re-queue is meant to change, which the case asserts separately.
+
+- **PR-A, round 2 (`6ae4ec1c9`, with `main` merged), 1 blocking, accepted:** the larger-group re-queue case did not assert the leaving lot's state or the attempt count before the claim, or what the claim then does. It is round 1's finding again in the one case that fix covered least, so all three `/7` cases now assert the same four facts before the claim (no attempt, state `unclaimed`, the next queue generation, the attempt count unchanged) and the attempt the claim then seals. Two non-blocking notes: the suggestions test now registers its media cleanup when the media fixture is made; the new tests start session turns with `runSessionTurn` directly, not through `ownedTask`, as the other `formedBatch` tests do, and that is left as it is.
+
+- **PR-A, impact check before round 3:** test-only edits to two files. Searched the start test for every pre-claim block (three) and checked each has the four assertions; the group attempt's own state stays asserted as `queued`.
 
 ## Open items
 
