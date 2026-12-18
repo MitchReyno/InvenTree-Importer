@@ -411,6 +411,12 @@
     "why": "cases run a real DBOS run to completion, back up and restore, and assert startApply cannot repeat the remote create; then assert the web process drains, quarantines incompatible migrations and logs without secrets"
   },
   {
+    "file": "tests/processing/formed-batch-reuse.integration.test.ts",
+    "reason": "outside-src",
+    "subject": "intake-server/tests/support/lot-pipeline.ts",
+    "why": "two formedBatch calls with the same note share one sealed lead, and an edit on the first copy is absent from the second; the subject is the test helper"
+  },
+  {
     "file": "tests/processing/drizzle-domain.integration.test.ts",
     "reason": "cross-area",
     "areas": ["processing", "execution", "capture"],
