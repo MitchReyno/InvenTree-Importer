@@ -6,6 +6,7 @@ import { resolveMediaInputs } from '#/media/inputs.service.ts'
 import {
   sessionInputV6,
   sessionLotInputManifest,
+  type SessionInputProfile,
   type SessionLotStage,
 } from '#/processing/session-input.ts'
 import type { CaptureBinding } from '#/capture/model.ts'
@@ -17,6 +18,21 @@ type Fixture = Pick<ProcessingFixture, 'db' | 'identity'> & { config: CaptureBin
 type SeededCapture = Awaited<ReturnType<ProcessingFixture['seedCapture']>>
 type Capture = Pick<SeededCapture, 'batch' | 'packetA'>
 
+type OptionalWeb<Profile> = Profile extends { web: infer Web }
+  ? Omit<Profile, 'web'> & { web?: Web }
+  : never
+
+/** A session profile as a test names it: without `web`, its input seals both settings off. */
+export type FixtureProfile = OptionalWeb<SessionInputProfile>
+
+/** The profile a fixture input seals, with the web settings every session input carries. */
+export function sealedProfile(profile: FixtureProfile): SessionInputProfile {
+  return {
+    ...profile,
+    web: profile.web ?? { public_pages: false, prefer_datasheets: false },
+  } as SessionInputProfile
+}
+
 /** A research session for one lot, seeded as the migration owner. */
 export async function lotSession(
   fixture: Fixture,
@@ -24,13 +40,13 @@ export async function lotSession(
   lot: { id: string },
   options: {
     state?: 'running' | 'queued'
-    profile?: Parameters<typeof sessionLotInputManifest>[4]
+    profile?: FixtureProfile
     stage?: SessionLotStage
   } = {},
 ) {
   const state = options.state ?? 'running'
   const stage = options.stage ?? 'research'
-  const profile = options.profile ?? { id: 'synthetic-session/1' as const }
+  const profile = sealedProfile(options.profile ?? { id: 'synthetic-session/1' })
   const ids = {
     job: randomUUID(),
     attempt: randomUUID(),
@@ -161,11 +177,11 @@ export async function leadSession(
   capture: Capture,
   options: {
     state?: 'running' | 'queued'
-    profile?: Parameters<typeof sessionLotInputManifest>[4]
+    profile?: FixtureProfile
   } = {},
 ) {
   const state = options.state ?? 'running'
-  const profile = options.profile ?? { id: 'synthetic-session/1' as const }
+  const profile = sealedProfile(options.profile ?? { id: 'synthetic-session/1' })
   const ids = {
     job: randomUUID(),
     attempt: randomUUID(),
@@ -347,7 +363,7 @@ export async function nextSessionAttempt(
   session: { job: string },
   lot: { id: string },
   number: number,
-  profile: Parameters<typeof sessionLotInputManifest>[4],
+  profile: FixtureProfile,
   state: 'running' | 'queued' = 'running',
   /** False for an attempt of a profile without sessions, which has no session row. */
   withSession = true,
@@ -366,7 +382,7 @@ export async function nextSessionAttempt(
         lot.id,
         'research',
         { manifest: media.bytes.toString('utf8'), sha256: media.digest.toString('hex') },
-        profile,
+        sealedProfile(profile),
       ),
     )
     const input = sealed(manifest)

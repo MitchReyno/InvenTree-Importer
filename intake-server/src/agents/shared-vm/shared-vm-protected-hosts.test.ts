@@ -117,10 +117,10 @@ describe('shared-vm-protected-hosts', () => {
   })
 
   function manifest(
-    web?: { public_pages: boolean; prefer_datasheets: boolean },
+    web = { public_pages: false, prefer_datasheets: false },
     profileId = 'shared-vm-agent/3',
   ) {
-    return { profile_id: profileId, ...(web ? { web } : {}) } as ProcessingInputV6Dto
+    return { profile_id: profileId, web } as ProcessingInputV6Dto
   }
 
   test('only shared-vm-agent/3 opens public pages, and only when its sealed setting says so', () => {
@@ -134,7 +134,7 @@ describe('shared-vm-protected-hosts', () => {
         protected_hosts: hosts,
       },
     )
-    // Sealed off, or sealed before the field existed: closed.
+    // Sealed off: closed, whatever the datasheet preference.
     assert.strictEqual(
       turnPolicy(manifest({ public_pages: false, prefer_datasheets: true }), hosts).public_pages,
       false,

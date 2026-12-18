@@ -206,15 +206,7 @@ export async function replaceSession(
         if (
           lotStage &&
           (match?.outcome
-            ? !(
-                await matchGate(
-                  client,
-                  job.subject_id!,
-                  job.stage as MatchStage,
-                  match,
-                  inputVersion,
-                )
-              ).allowed
+            ? !(await matchGate(client, job.subject_id!, job.stage as MatchStage, match)).allowed
             : inputVersion === 'bench-intake-input/7')
         ) {
           fail('match_waiting', 409)

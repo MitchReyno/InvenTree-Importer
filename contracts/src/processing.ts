@@ -82,13 +82,11 @@ export const inputV6Shared = {
   media: object({ manifest: Type.String({ minLength: 1, maxLength: 245760 }), sha256: Digest }),
   /** Proposals a successor started from; later revisions arrive as inbox items. */
   pinned_proposal_ids: Type.Array(Id, { maxItems: 16, uniqueItems: true }),
-  /** Web settings sealed at queue time; absent on earlier attempts, which run with both off. */
-  web: Type.Optional(
-    object({
-      public_pages: Type.Boolean(),
-      prefer_datasheets: Type.Boolean(),
-    }),
-  ),
+  /** Web settings sealed at queue time; both off for a profile without web access. */
+  web: object({
+    public_pages: Type.Boolean(),
+    prefer_datasheets: Type.Boolean(),
+  }),
   /** The saved Part description style, sealed at queue time; absent when none was saved. */
   part_description_style: Type.Optional(Type.String({ minLength: 1, maxLength: 500 })),
   /**

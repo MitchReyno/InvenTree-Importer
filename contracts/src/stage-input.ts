@@ -18,11 +18,8 @@ const lotScope = {
   subject_id: Id,
   subject: inputV6Scopes[1].subject,
   linked_part: inputV6Scopes[1].linked_part,
-  /**
-   * The Match outcome the lot was queued under and the stage's mode. Every lot input sealed
-   * since typed outputs has it; one sealed before reads as full mode with no outcome.
-   */
-  match: Type.Optional(SealedMatch),
+  /** The Match outcome the lot was queued under, or none, and the stage's mode. */
+  match: SealedMatch,
   /**
    * The lot group this input was sealed for at claim: every lot of it, in claim order, and the
    * stage's lots-per-session cap. Absent for a lot input sealed before groups.

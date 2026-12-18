@@ -24,7 +24,10 @@ describe('input currency', () => {
     })
     const media = { manifest, sha256: sha256(Buffer.from(manifest)).toString('hex') }
     const input = sealed(
-      sessionLotInputManifest(capture, subjectId, 'research', media, { id: 'synthetic-session/1' }),
+      sessionLotInputManifest(capture, subjectId, 'research', media, {
+        id: 'synthetic-session/1',
+        web: { public_pages: false, prefer_datasheets: false },
+      }),
     )
     const attemptId = randomUUID()
     return {

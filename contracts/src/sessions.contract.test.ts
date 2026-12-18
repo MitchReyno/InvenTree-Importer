@@ -329,6 +329,7 @@ const inputBase = {
   agent: selection,
   settings_revision: '3',
   pinned_proposal_ids: [],
+  web: { public_pages: true, prefer_datasheets: false },
 }
 
 test('input /6 separates the batch-level lead session from per-lot sessions', () => {
@@ -378,6 +379,33 @@ test('input /6 separates the batch-level lead session from per-lot sessions', ()
       linked_part: null,
     }),
   )
+})
+
+test('a /6 input seals both web settings, for every profile', () => {
+  const lead = {
+    ...inputBase,
+    stage: 'examine',
+    subject_id: null,
+    subject: null,
+    linked_part: null,
+  }
+  const synthetic = {
+    ...lead,
+    profile_id: 'synthetic-session/1',
+    instruction_version: 'synthetic-session/1',
+    agent: null,
+    settings_revision: null,
+    web: { public_pages: false, prefer_datasheets: false },
+  }
+  for (const input of [lead, synthetic]) {
+    validate('ProcessingInputV6', input)
+    const { web: _web, ...withoutWeb } = input
+    assert.throws(() => validate('ProcessingInputV6', withoutWeb), /invalid_contract/)
+    assert.throws(
+      () => validate('ProcessingInputV6', { ...input, web: { prefer_datasheets: false } }),
+      /invalid_contract/,
+    )
+  }
 })
 
 test('earlier input versions still refuse the examine stage', () => {

@@ -60,14 +60,10 @@ export async function memberBlock(
   member: MemberWork,
   { started }: { started: boolean },
 ): Promise<MemberBlock | null> {
-  const gate = await matchGate(
-    client,
-    member.lotId,
-    member.manifest.stage,
-    member.manifest.match,
-    member.manifest.schema_version,
-    { attemptId, lineageId: member.jobId },
-  )
+  const gate = await matchGate(client, member.lotId, member.manifest.stage, member.manifest.match, {
+    attemptId,
+    lineageId: member.jobId,
+  })
   if (!gate.allowed) {
     return 'match'
   }

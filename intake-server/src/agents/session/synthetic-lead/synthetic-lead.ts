@@ -1512,7 +1512,6 @@ export async function syntheticLeadTurn(
     .map((version) => ({ evidenceId: version.evidenceId, versionId: version.versionId }))
   const store = await LeadCheckpoint.load(join(cwd, 'synthetic-lead.json'), {
     revision: manifest.capture_revision,
-    originals: originals.map((version) => version.versionId),
   })
 
   // The batch as it is now: other writers may have moved it on since the last turn.

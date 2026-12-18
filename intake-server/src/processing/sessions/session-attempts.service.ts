@@ -133,7 +133,7 @@ export async function prepareSessionAttempt(
     fail('unsupported_processing_profile', 422)
   }
   const descriptor = { manifest: media.manifest, sha256: media.manifestDigest }
-  let profile: SessionInputProfile = { id: 'synthetic-session/1' }
+  let profile: SessionInputProfile = { id: 'synthetic-session/1', web: WEB_OFF }
   if (profileId !== 'synthetic-session/1') {
     const settings = given ?? (await readAgentSettings(client, config, lockSettings))
     const agent = resolveSelection(settings, job.stage)

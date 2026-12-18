@@ -66,8 +66,8 @@ export function matchHolds(db: ReturnType<typeof queryDatabase>): SQL {
 }
 
 /**
- * `/7` lot work sealed without a Match outcome (queued before Match, with or without its `match`
- * field), which waits at its claim whether or not Match has seen the lot.
+ * `/7` lot work sealed without a Match outcome (queued before Match saw the lot), which waits at
+ * its claim whether or not Match has seen the lot.
  */
 function unseenSealed(): SQL {
   return sql`(${processingJobs.stage} IN ('research','images') AND EXISTS (
@@ -75,7 +75,7 @@ function unseenSealed(): SQL {
     JOIN public.processing_input i ON i.id=w.input_id
     CROSS JOIN LATERAL (SELECT convert_from(i.manifest_bytes,'UTF8')::jsonb AS manifest) m
     WHERE w.job_id=${processingJobs.id}
-      AND (m.manifest->>'schema_version' = 'bench-intake-input/7' OR m.manifest ? 'match')
+      AND m.manifest ? 'match'
       AND (m.manifest #>> '{match,outcome,revision}') IS NULL))`
 }
 

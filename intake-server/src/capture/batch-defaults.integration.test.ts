@@ -291,7 +291,7 @@ describe('batch-defaults', () => {
         lot.id,
         'research',
         { manifest: media.bytes.toString('utf8'), sha256: media.digest.toString('hex') },
-        { id: 'synthetic-session/1' },
+        { id: 'synthetic-session/1', web: { public_pages: false, prefer_datasheets: false } },
       )
       const sealed = input.notes.map((item) => item.text).join('\n')
       assert.match(sealed, /"pk":"7"/)

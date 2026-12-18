@@ -31,10 +31,12 @@ export type SessionInputProfile =
       partDescriptionStyle?: string
       /** The operator's instructions for the attempt's own step, sealed with it the same way. */
       stageInstructions?: string
-      /** Sealed with the attempt; off for every profile but `shared-vm-agent/3`. */
-      web?: { public_pages: boolean; prefer_datasheets: boolean }
+      /** Sealed with the attempt; both off for a profile without web access. */
+      web: SealedWeb
     }
-  | { id: 'synthetic-session/1' }
+  | { id: 'synthetic-session/1'; web: SealedWeb }
+
+type SealedWeb = ProcessingInputV6Dto['web']
 
 export type SessionLotStage = 'research' | 'images' | 'inventory'
 
@@ -77,7 +79,7 @@ export function sessionLotInputManifest(
     ...(profile.id !== 'synthetic-session/1' && profile.stageInstructions
       ? { stage_instructions: profile.stageInstructions }
       : {}),
-    ...(profile.id !== 'synthetic-session/1' && profile.web ? { web: { ...profile.web } } : {}),
+    web: { ...profile.web },
     pinned_proposal_ids: [...pinnedProposalIds].sort(),
   }
   return checkedSessionFields(manifest)
@@ -194,7 +196,7 @@ export function briefScope(
       })),
     mediaContext: media.context,
     pinnedProposalIds: input.pinned_proposal_ids,
-    web: input.web ?? { public_pages: false, prefer_datasheets: false },
+    web: input.web,
     stepGuidance: input.stage_instructions,
   }
 }
@@ -260,7 +262,7 @@ export function sessionLeadInputManifest(
     ...(profile.id !== 'synthetic-session/1' && profile.stageInstructions
       ? { stage_instructions: profile.stageInstructions }
       : {}),
-    ...(profile.id !== 'synthetic-session/1' && profile.web ? { web: { ...profile.web } } : {}),
+    web: { ...profile.web },
     pinned_proposal_ids: [],
   }
   return checkedSessionFields(manifest)

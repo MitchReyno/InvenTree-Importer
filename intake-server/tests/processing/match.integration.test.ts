@@ -2268,7 +2268,7 @@ describe('match', () => {
       matchGate(client, lot.id, 'research', sealed),
     )
     assert.deepEqual(gate, { allowed: false, reason: 'held' })
-    // Work sealed without Match's input still runs as before.
+    // A check that names no sealed Match state, as for a `/6` input's work, is allowed.
     const unsealed = await transaction(fixture.runner.pool, (client) =>
       matchGate(client, lot.id, 'research'),
     )
@@ -2289,11 +2289,6 @@ describe('match', () => {
       [attempt],
     )
     assert.deepEqual(held.rows[0], { state: 'queued', turn_count: '0' })
-    // Without its `match` field the gate refuses it by its version alone.
-    const unsealed = await transaction(fixture.runner.pool, (client) =>
-      matchGate(client, lot.id, 'research', undefined, 'bench-intake-input/7'),
-    )
-    assert.deepEqual(unsealed, { allowed: false, reason: 'held' })
     const enqueued: string[] = []
     const scheduler = {
       getWorkflow: async (workflowId: string) =>

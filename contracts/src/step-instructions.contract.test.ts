@@ -65,6 +65,7 @@ const lotInput = {
   agent: { provider: 'claude', authentication: 'subscription', model: 'claude-opus-5-5' },
   settings_revision: '3',
   pinned_proposal_ids: [],
+  web: { public_pages: false, prefer_datasheets: false },
   stage: 'examine',
   subject_id: null,
   subject: null,

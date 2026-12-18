@@ -1,10 +1,8 @@
 import { readFile, rename, writeFile } from 'node:fs/promises'
-import { Quantity } from '@invimport/contracts'
 
 /**
  * The synthetic lead's persisted state (`synthetic-lead.json`) and its one transition function.
- * The file keeps the shape earlier releases wrote, so a checkpoint reads the same before and after
- * this module, and after a rollback.
+ * A field this module does not read is written back as it was read.
  */
 
 /** An item read on a photo; a `×N` suffix the quantity contract takes is its printed count. */
@@ -292,13 +290,9 @@ export function applyLeadEvent(state: LeadState, event: LeadEvent): void {
   }
 }
 
-const COUNT = new RegExp(Quantity.pattern!)
-
-/** What a turn knows before reading the checkpoint: its opening revision and sealed photos. */
+/** What a turn knows before reading the checkpoint: its opening revision. */
 export interface LeadOpening {
   revision: string
-  /** The sealed original photo versions, which a checkpoint from before photos were tracked has examined. */
-  originals: string[]
 }
 
 type StoredObservation = RecordedObservation & {
@@ -349,72 +343,61 @@ const KNOWN_FIELDS = [
   'proposalLots',
 ] as const
 
-/** Fields of earlier releases that loading replaces: `estimateFrom` becomes `estimateSent`. */
-const RETIRED_FIELDS = ['estimateFrom', 'estimateDue', 'estimatePending']
+/** The checkpoint file as `encodeCheckpoint` writes it. */
+type StoredCheckpoint = Omit<LeadState, 'observations' | 'other'> & {
+  observations: Record<string, StoredObservation | null>
+}
 
 /**
- * Today's state from a checkpoint, or from none (`undefined`) for a session's first turn. Older
- * checkpoints are upgraded as they are read: missing maps are empty, a missing `examined` takes
- * the sealed photos, an earlier `estimateFrom` becomes `estimateSent`, and a count the quantity
- * contract refuses is dropped. The file is trusted as the lead wrote it, as before.
+ * Today's state from a checkpoint, or from none (`undefined`) for a session's first turn. A
+ * checkpoint without one of today's fields is unreadable. The file is otherwise trusted as the
+ * lead wrote it.
  */
 export function decodeCheckpoint(
   stored: Record<string, unknown> | undefined,
   opening: LeadOpening,
 ): LeadState {
-  const file = (stored ?? { revision: opening.revision, lots: {} }) as Record<string, unknown> & {
-    revision: string
-    lots: Record<string, string>
-    observations?: Record<string, StoredObservation | null>
-    examined?: string[]
-    estimateSent?: Record<string, { from: string; key: string }>
-    estimateFrom?: Record<string, string>
-  }
-  const other = Object.fromEntries(
-    Object.entries(file).filter(
-      ([field]) =>
-        !(KNOWN_FIELDS as readonly string[]).includes(field) && !RETIRED_FIELDS.includes(field),
-    ),
-  )
-  const observations = Object.fromEntries(
-    Object.entries(file.observations ?? {}).map(([at, observation]) => [
-      at,
-      observation ? decodeObservation(observation) : null,
-    ]),
-  )
-  const items = (file.items ?? {}) as Record<string, LeadItem[]>
-  // An earlier release kept counts the quantity contract refuses.
-  for (const item of [...Object.values(items).flat(), ...Object.values(observations)]) {
-    if (item?.quantity && !COUNT.test(item.quantity)) {
-      delete item.quantity
+  if (stored === undefined) {
+    return {
+      revision: opening.revision,
+      lots: {},
+      observations: {},
+      examined: [],
+      pending: [],
+      identityPublished: [],
+      items: {},
+      itemTexts: {},
+      itemFromNote: {},
+      estimateSent: {},
+      selectedFrom: {},
+      proposalLots: {},
+      other: {},
     }
   }
-  // An earlier release kept the last estimate's reading as `estimateFrom`, with marks for Undo and
-  // unsent estimates that are now worked out each turn.
-  const estimateSent =
-    file.estimateSent ??
-    Object.fromEntries(
-      Object.entries(file.estimateFrom ?? {}).map(([lotId, from]) => [lotId, { from, key: '' }]),
-    )
+  if (KNOWN_FIELDS.some((field) => stored[field] === undefined)) {
+    throw new Error('synthetic_checkpoint_unreadable')
+  }
+  const { observations, ...fields } = Object.fromEntries(
+    KNOWN_FIELDS.map((field) => [field, stored[field]]),
+  ) as StoredCheckpoint
+  const other = Object.fromEntries(
+    Object.entries(stored).filter(
+      ([field]) => !(KNOWN_FIELDS as readonly string[]).includes(field),
+    ),
+  )
   return {
-    revision: file.revision,
-    lots: file.lots,
-    observations,
-    // A checkpoint from before photos were tracked was written after its opening photos.
-    examined: file.examined ?? (stored ? [...opening.originals] : []),
-    pending: (file.pending ?? []) as string[],
-    identityPublished: (file.identityPublished ?? []) as string[],
-    items,
-    itemTexts: (file.itemTexts ?? {}) as Record<string, string>,
-    itemFromNote: (file.itemFromNote ?? {}) as Record<string, boolean>,
-    estimateSent,
-    selectedFrom: (file.selectedFrom ?? {}) as Record<string, string>,
-    proposalLots: (file.proposalLots ?? {}) as Record<string, string>,
+    ...fields,
+    observations: Object.fromEntries(
+      Object.entries(observations).map(([at, observation]) => [
+        at,
+        observation ? decodeObservation(observation) : null,
+      ]),
+    ),
     other,
   }
 }
 
-/** The checkpoint file for `state`, in the shape every release reads. */
+/** The checkpoint file for `state`. */
 export function encodeCheckpoint(state: LeadState): Record<string, unknown> {
   const { other, observations, ...fields } = state
   return {
@@ -463,7 +446,6 @@ export class LeadCheckpoint {
       }
     }
     const missing = stored === undefined
-    // TODO(#472): an array passes this guard and is decoded as an empty checkpoint.
     if (!missing && (typeof stored !== 'object' || stored === null)) {
       throw new Error('synthetic_checkpoint_unreadable')
     }

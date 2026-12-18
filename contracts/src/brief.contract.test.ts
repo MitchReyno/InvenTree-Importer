@@ -83,25 +83,30 @@ const input = {
   agent: null,
   settings_revision: null,
   pinned_proposal_ids: [],
+  web: { public_pages: false, prefer_datasheets: false },
   stage_instructions_sha256: digest('9'),
   brief: sealedBrief,
   ...lotScope,
 }
+const { match: _match, ...withoutMatch } = input
+const leadInput = {
+  ...withoutMatch,
+  stage: 'examine',
+  subject_id: null,
+  subject: null,
+  linked_part: null,
+  brief: { ...sealedBrief, stage: 'examine', lot_id: null },
+}
+const imagesInput = {
+  ...input,
+  stage: 'images',
+  brief: { ...sealedBrief, stage: 'images' },
+  match: { outcome: null, mode: { stage: 'images', mode: 'full' } },
+}
 
 test('input /7 seals the stage pack digest, the stage tool profile and the brief', () => {
   validate('ProcessingInputV7', input)
-  const { match: _match, ...withoutMatch } = input
-  validate('ProcessingInputV7', {
-    ...withoutMatch,
-    stage: 'examine',
-    subject_id: null,
-    subject: null,
-    linked_part: null,
-    brief: { ...sealedBrief, stage: 'examine', lot_id: null },
-  })
-  // A lot's input seals the Match outcome it was queued under and its stage's mode; one sealed
-  // before that still reads.
-  validate('ProcessingInputV7', withoutMatch)
+  validate('ProcessingInputV7', leadInput)
   const { stage_instructions_sha256: _pack, ...withoutPack } = input
   assert.throws(() => validate('ProcessingInputV7', withoutPack))
   const { brief: _brief, ...withoutBrief } = input
@@ -113,6 +118,31 @@ test('input /7 seals the stage pack digest, the stage tool profile and the brief
   )
   assert.throws(() => validate('ProcessingInputV6', input))
   assert.throws(() => validate('ProcessingInputV7', { ...input, profile_id: 'shared-vm-agent/3' }))
+})
+
+test('a /7 Research or Images input seals its Match outcome and mode; the Examine lead has none', () => {
+  validate('ProcessingInputV7', input)
+  validate('ProcessingInputV7', imagesInput)
+  validate('ProcessingInputV7', leadInput)
+  assert.throws(() => validate('ProcessingInputV7', withoutMatch), /invalid_contract/)
+  const { match: _imagesMatch, ...imagesWithoutMatch } = imagesInput
+  assert.throws(() => validate('ProcessingInputV7', imagesWithoutMatch), /invalid_contract/)
+  assert.throws(
+    () => validate('ProcessingInputV7', { ...leadInput, match: input.match }),
+    /invalid_contract/,
+  )
+})
+
+test('a /7 input seals both web settings', () => {
+  for (const sealedInput of [input, leadInput]) {
+    validate('ProcessingInputV7', sealedInput)
+    const { web: _web, ...withoutWeb } = sealedInput
+    assert.throws(() => validate('ProcessingInputV7', withoutWeb), /invalid_contract/)
+    assert.throws(
+      () => validate('ProcessingInputV7', { ...sealedInput, web: { public_pages: false } }),
+      /invalid_contract/,
+    )
+  }
 })
 
 test('human facts in a brief say they are human; a correction may not know its earlier reading', () => {

@@ -43,17 +43,16 @@ export type MatchGate =
  * Whether Match lets a lot's stage start or resume now: no search is pending, the stage isn't
  * held, Capture still binds the lot as Match last saw it, the lot has an outcome that runs the
  * stage, and, for sealed work, it was sealed under that outcome and binding. A changed binding
- * waits for the search the Match sweep requests for it. `/7` work sealed without a Match outcome
- * never starts; a lot Match has never seen is allowed only for an earlier input's work. A read only; claim, resume, Start and replacement each
- * check it in their own transaction.
+ * waits for the search the Match sweep requests for it. Work sealed without a Match outcome never
+ * starts; a lot Match has never seen is allowed only for a `/6` input's work, which seals no Match
+ * state. A read only; claim, resume, Start and replacement each check it in their own transaction.
  */
 export async function matchGate(
   client: PoolClient,
   lotId: string,
   stage: MatchStage,
+  /** What queued or retained work was sealed with; a `/6` input seals none. */
   sealedMatch?: SealedMatchDto,
-  /** The attempt's input version, when the gate checks queued or retained work. */
-  inputVersion?: string,
   /**
    * The attempt and lineage, when the gate checks work that may have run: its mode is the one it
    * last acknowledged, and a `match` item waiting to be delivered can end its wait.
@@ -64,10 +63,9 @@ export async function matchGate(
     ? await effectiveMatch(client, work.attemptId, sealedMatch, lotId)
     : sealedMatch
   const row = await readMatch(client, lotId)
-  // `/7` work sealed without a Match outcome (queued before Match, with or without its `match`
-  // field) never starts as it is: Check again searches the lot and queues it afresh.
-  const unsealed =
-    (inputVersion === 'bench-intake-input/7' || sealed !== undefined) && !sealed?.outcome
+  // Work sealed without a Match outcome (queued before Match saw the lot) never starts as it is:
+  // Check again searches the lot and queues it afresh.
+  const unsealed = sealed !== undefined && !sealed.outcome
   if (!row) {
     return unsealed ? { allowed: false, reason: 'held' } : { allowed: true }
   }

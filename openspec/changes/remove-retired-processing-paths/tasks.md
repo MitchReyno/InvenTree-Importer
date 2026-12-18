@@ -199,9 +199,9 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [x] 6.1 Confirm each item has no writer, and record the search for each.
 
-- [ ] 6.2 RED: the contract tests above.
+- [x] 6.2 RED: the contract tests above.
 
-- [ ] 6.3 GREEN: seal `web` for synthetic sessions in both writers, make the fields required and delete the fallbacks, question and answer leftovers.
+- [x] 6.3 GREEN: seal `web` for synthetic sessions in both writers, make the fields required and delete the fallbacks, question and answer leftovers.
 
 - [ ] 6.4 Delete the checkpoint upgrade, the cursor form, the unused exports and the frontend and launcher fallbacks.
 

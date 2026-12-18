@@ -158,13 +158,16 @@ export function stageOutputRefusal(
   if (!STAGE_KINDS[stage].includes(proposal.schema_version)) {
     return wrongKind(stage, proposal)
   }
-  const match = current ?? ('match' in manifest ? manifest.match : undefined)
+  // The Examine lead works in no Match mode.
+  if (!('match' in manifest)) {
+    return null
+  }
+  const match = current ?? manifest.match
   // A mode sealed for another stage grants this one nothing.
-  if (match && match.mode.stage !== stage) {
+  if (match.mode.stage !== stage) {
     return new ToolRefusal('tool_not_allowed', 'This session’s sealed mode is for another stage.')
   }
-  // A lot input sealed before Match state was sealed works in full mode.
-  if (stage === 'research' && match) {
+  if (stage === 'research') {
     return researchModeRefusal(match.mode, proposal)
   }
   return null

@@ -17829,7 +17829,7 @@ export interface components {
                 sha256: string;
             };
             pinned_proposal_ids: string[];
-            web?: {
+            web: {
                 public_pages: boolean;
                 prefer_datasheets: boolean;
             };
@@ -17948,7 +17948,7 @@ export interface components {
                 sha256: string;
             };
             pinned_proposal_ids: string[];
-            web?: {
+            web: {
                 public_pages: boolean;
                 prefer_datasheets: boolean;
             };
@@ -18356,7 +18356,7 @@ export interface components {
                 sha256: string;
             };
             pinned_proposal_ids: string[];
-            web?: {
+            web: {
                 public_pages: boolean;
                 prefer_datasheets: boolean;
             };
@@ -18475,7 +18475,7 @@ export interface components {
                 sha256: string;
             };
             pinned_proposal_ids: string[];
-            web?: {
+            web: {
                 public_pages: boolean;
                 prefer_datasheets: boolean;
             };
@@ -18883,7 +18883,7 @@ export interface components {
                 sha256: string;
             };
             pinned_proposal_ids: string[];
-            web?: {
+            web: {
                 public_pages: boolean;
                 prefer_datasheets: boolean;
             };
@@ -19002,7 +19002,7 @@ export interface components {
                 sha256: string;
             };
             pinned_proposal_ids: string[];
-            web?: {
+            web: {
                 public_pages: boolean;
                 prefer_datasheets: boolean;
             };
@@ -19410,7 +19410,7 @@ export interface components {
                 sha256: string;
             };
             pinned_proposal_ids: string[];
-            web?: {
+            web: {
                 public_pages: boolean;
                 prefer_datasheets: boolean;
             };
@@ -19529,7 +19529,7 @@ export interface components {
                 sha256: string;
             };
             pinned_proposal_ids: string[];
-            web?: {
+            web: {
                 public_pages: boolean;
                 prefer_datasheets: boolean;
             };
@@ -19937,7 +19937,7 @@ export interface components {
                 sha256: string;
             };
             pinned_proposal_ids: string[];
-            web?: {
+            web: {
                 public_pages: boolean;
                 prefer_datasheets: boolean;
             };
@@ -20050,7 +20050,7 @@ export interface components {
                 sha256: string;
             };
             pinned_proposal_ids: string[];
-            web?: {
+            web: {
                 public_pages: boolean;
                 prefer_datasheets: boolean;
             };
@@ -57306,7 +57306,7 @@ export interface components {
                 sha256: string;
             };
             pinned_proposal_ids: string[];
-            web?: {
+            web: {
                 public_pages: boolean;
                 prefer_datasheets: boolean;
             };
@@ -59486,7 +59486,7 @@ export interface components {
                 sha256: string;
             };
             pinned_proposal_ids: string[];
-            web?: {
+            web: {
                 public_pages: boolean;
                 prefer_datasheets: boolean;
             };
@@ -61861,7 +61861,7 @@ export interface components {
                     };
                 };
             } | null;
-            match?: {
+            match: {
                 outcome: {
                     /** Format: int64 */
                     revision: string;
@@ -62012,7 +62012,7 @@ export interface components {
                 sha256: string;
             };
             pinned_proposal_ids: string[];
-            web?: {
+            web: {
                 public_pages: boolean;
                 prefer_datasheets: boolean;
             };
@@ -64198,7 +64198,7 @@ export interface components {
                 sha256: string;
             };
             pinned_proposal_ids: string[];
-            web?: {
+            web: {
                 public_pages: boolean;
                 prefer_datasheets: boolean;
             };
@@ -66579,7 +66579,7 @@ export interface components {
                     };
                 };
             } | null;
-            match?: {
+            match: {
                 outcome: {
                     /** Format: int64 */
                     revision: string;
