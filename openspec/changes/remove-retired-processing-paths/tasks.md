@@ -111,7 +111,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Prerequisites: Task 2.
 
-- Acceptance: the REMOVED requirements of `processing-coordination`, `research-broker` and `provider-runtime`; the MODIFIED "Provider bounded supervision and reap", confirming its session outcome mapping against `session-runner.service.ts` before the one-turn runner is deleted; the MODIFIED "Processing start command" scenario "Removed stage name"; the MODIFIED "Startup confirms held capacity before releasing it", "Unconfirmed held capacity keeps refusing" and "Operator reap check". `intake-server/src`, `intake-server/tests` and `tooling/` name no one-shot profile ID or the `bench-research` queue, outside the places `design.md` allows. A sealed document with a deleted version fails as a typed, logged validation error.
+- Acceptance: the REMOVED requirements of `processing-coordination`, `research-broker` and `provider-runtime`; the MODIFIED "Provider bounded supervision and reap", confirming its session outcome mapping against `session-runner.service.ts` before the one-turn runner is deleted; the MODIFIED "Processing start command" scenario "Removed stage name"; the MODIFIED "Startup confirms held capacity before releasing it", "Unconfirmed held capacity keeps refusing", "Held capacity writes need the supervisor lock" and "Operator reap check". `intake-server/src`, `intake-server/tests` and `tooling/` name no one-shot profile ID or the `bench-research` queue, outside the places `design.md` allows. A sealed document with a deleted version fails as a typed, logged validation error.
 
 - TDD approach: RED with a config test that a one-shot profile ID is refused and a start test that `reading` is refused. The deletion itself has no RED. Before deleting, add one test that opening an attempt whose input names an unknown schema version fails typed; it must pass before and after.
 
@@ -193,7 +193,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - TDD approach: RED with contract tests that a `/7` Research or Images input without `match` and a session input without `web` fail validation, that a `/7` Examine lead input still validates, that a `/1` answer is refused, and that a newly sealed `synthetic-session/1` lead input and lot input each validate against the revised contract.
 
-- Verification: `pnpm test`, frontend typecheck, lint, tests and build, `pnpm lint:unused` (its baseline shrinks), `pnpm test:dev`.
+- Verification: `pnpm test`, frontend typecheck, lint, tests and build, `pnpm lint:unused` (its baseline shrinks), `pnpm test:dev`. Flow tests, run singly: for `agent-question-answer`, `intake-server/tests/agents/session-worker.functional.test.ts` and `intake-server/src/agents/session/sessions.service.functional.test.ts`, which must still ask and answer a `/2` question end to end; for `agent-web-tools`, `intake-server/src/agents/stage-profile-vm.functional.test.ts` and `intake-server/tests/agents/shared-vm-tools.functional.test.ts`, which must still run a turn with the sealed web settings on and off.
 
 - Risks and decisions: each item is confirmed unused by search before deletion; one that has a writer is left and recorded. A test that seals an input "ungrouped" or without these fields is moved to the full shape.
 
@@ -221,7 +221,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - TDD approach: RED with a migration test that the function has the new signature and the column is gone, and a store test for the typed failure.
 
-- Verification: `pnpm test`, the model catalogue and credential PostgreSQL files singly, contracts `check:generated`.
+- Verification: `pnpm test`, the model catalogue and credential PostgreSQL files singly, contracts `check:generated`. Flow tests for `settings-agents`, run singly: `model-catalog.functional.test.ts` and `provider-status.service.functional.test.ts`.
 
 - Risks and decisions: the VM image and the server must agree on the status contract; follow `catch-version-skew-early`'s rule for the client and manifest level if it has merged. Update the state table row in `design.md` if the migration differs.
 
@@ -247,7 +247,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - TDD approach: existing effects and Apply tests must pass unchanged; fixtures that build a pre-0065 deployment are deleted.
 
-- Verification: `pnpm test`, the operations and execution PostgreSQL files singly.
+- Verification: `pnpm test`, the operations and execution PostgreSQL files singly. Flow test for `apply-run`, `apply-attachments` and `apply-cancel-recover`, run singly: `intake-server/src/review/manual-runner.functional.test.ts`.
 
 - Risks and decisions: this sits beside the effects cutover, which is out of scope. Stop at the first reader that the cutover still uses.
 
@@ -297,7 +297,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 10.2 Run `pnpm openspec:overlap --change remove-retired-processing-paths`, then sync the delta specs into the main specs.
 
-- [ ] 10.3 Edit by hand what deltas cannot: the Purpose of `processing-coordination` and `provider-runtime`, delete `openspec/specs/research-broker/`, and remove its `specsWithoutFlow` entry.
+- [ ] 10.3 Edit by hand what deltas cannot: the Purpose of `processing-coordination` and `provider-runtime`, delete `openspec/specs/research-broker/`, and remove its `specsWithoutFlow` entry. Run the removed-name search over `openspec/specs/` and reconcile what is left, including `shared-vm-agent/3` in `app-settings` "Agent settings section" (:79, :173), which `save-agent-settings-together` also modifies.
 
 - [ ] 10.4 Record final open items in `notes.md`, archive the change and update the BI-069 and BI-011 links to the archived path.
 

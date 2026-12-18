@@ -66,6 +66,13 @@ Bar: a finding blocks when the plan, followed as written, would break the build 
 
 - **Impact check before round 6:** read `stage-input.ts:17-31,72-81`: `match` is on the lot scope only, so the lead input is untouched by task 6. Searched the plan for every other mention of `match` being required and of "any value" for a retired switch; the env-file scenario names concrete non-empty values and needs no change.
 
+- **Round 6 (`360a5e603`), 2 blocking, both accepted:**
+  1. "Held capacity writes need the supervisor lock" still required `/1` lane claims. Fixed: a MODIFIED block without the lane clauses.
+  2. Task 6 changes two flows without naming their tests. Fixed, and stated as a rule: a task that changes what a flow does names its tests even when it edits none; tasks 7 and 8 gained theirs.
+  - Non-blocking, fixed: `shared-vm-execution` "Scoped guest execution and tool access" now names `/4`; `app-settings` is reconciled by hand in task 10.3 because `save-agent-settings-together` modifies the same requirement.
+
+- **Impact check before round 7:** searched every main spec requirement for the removed names (lane, `/1` worker, the one-shot and `/2`, `/3` profiles, drain, the two switches, `reading`, `identifying`) and compared against the deltas. Left uncovered on purpose: `app-settings` (shared with BI-040, task 10.3), the `header-workflow-status` lane wording (still true; BI-011), and relay "lanes" in `shared-vm-execution`, which are a different thing.
+
 ## Open items
 
 - File the known issue for Auto tags having no session producer (task 1).
