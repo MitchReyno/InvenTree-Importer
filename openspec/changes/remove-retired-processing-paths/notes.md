@@ -108,10 +108,15 @@ Bar: a finding blocks when the plan, followed as written, would break the build 
 
 - **PR-A, round 4 (`251194efe`), 2 blocking, both accepted:** the same class again. The `/7` start case now asserts the waiting jobs are exactly Images and Research with the receipt's IDs, and the re-queue case requires a retained status message beside the question and proposal. Stopping rule for this class from here: a start-test case that could assert more, where the missed regression is not a defect today, is recorded as one Testing known issue and does not block.
 
+- **PR-A, round 5 (`ea78cedf9`): no blocking findings.** One note on test strength is [#1048](https://github.com/MitchReyno/InvenTree-Importer/issues/1048).
+
+- **PR-A, after round 5:** CI's End-to-end job failed on `ea78cedf9`. `e2e/journeys/routes.spec.ts` expected the Agents page to say sessions are unavailable, which held only while the e2e server ran the one-shot profile. The journey now expects the sessions summary. The earlier search for one-shot names under `e2e` could not find text that depends on the profile; the journeys should have been run locally before the first push, and were for this fix.
+
 ## Open items
 
 - [#1042](https://github.com/MitchReyno/InvenTree-Importer/issues/1042): Auto tags has no effect on session profiles (found in task 1; the setting and its requirement stay).
 - [#1043](https://github.com/MitchReyno/InvenTree-Importer/issues/1043): on an input earlier than `/7`, a queued stage session for a retired lot still runs (found in task 1).
+- [#1048](https://github.com/MitchReyno/InvenTree-Importer/issues/1048): the start-command re-queue test does not require the retained message to be a status entry (review of task 1).
 - Task 3 deletes the one-shot cases task 1 left named (listed under "Decisions made during implementation") and removes `oneShotProcessing` from `tests/support/manual.ts`.
 - Check what a `/7` group claim does when the channel secret is missing (task 3).
 - Deferred limits owned by BI-011 are listed in `design.md`.
