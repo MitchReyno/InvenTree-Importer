@@ -119,6 +119,10 @@ Bar: a finding blocks when the plan, followed as written, would break the build 
 
 - **PR-A, after round 5:** CI's End-to-end job failed on `ea78cedf9`. `e2e/journeys/routes.spec.ts` expected the Agents page to say sessions are unavailable, which held only while the e2e server ran the one-shot profile. The journey now expects the sessions summary. The earlier search for one-shot names under `e2e` could not find text that depends on the profile; the journeys should have been run locally before the first push, and were for this fix.
 
+- **PR-B, scope and bar:** task 2 only: the launcher cannot select a one-shot run and refuses the retired switch. Non-goals: server code, the drain switch (task 9), fixing [#1049](https://github.com/MitchReyno/InvenTree-Importer/issues/1049). Blocking: a `pnpm dev` start an ordinary developer makes that now fails, starts the wrong worker or silently ignores the retired switch; a launcher test that no longer proves what it says. Tooling bar: only what the repository or a planned task hits.
+
+- **PR-B, adversarial pass (`beab1e066`):** tried each value of the retired switch, alone and with other retired names: all refused, no value echoed. Every combination of the three remaining switches gives a session profile. A leftover child the lock could no longer identify: records the current launcher writes carry a start time and never use the fragment table. `agents:reap` now always reads the writer URL, as session profiles already did. Found two things in the full-stack test: its edits raced the scripted lead (fixed by waiting for the lead), and Review blocks its lot on the default stack ([#1049](https://github.com/MitchReyno/InvenTree-Importer/issues/1049)).
+
 ## Open items
 
 - [#1042](https://github.com/MitchReyno/InvenTree-Importer/issues/1042): Auto tags has no effect on session profiles (found in task 1; the setting and its requirement stay).
