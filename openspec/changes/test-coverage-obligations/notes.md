@@ -514,6 +514,50 @@ None yet.
 
 - **2026-12-18T01:33+11:00, PR-D confirmation pass (GPT-6.2 Sol, `405f4b522`, the round 3 fix diff only).** Both fixes confirmed, 0 blocking findings. All 93 registered test paths pass the real-path check on macOS. One weak-test note, not acted on: no regression holds a known list's fault whose text ends like the unknown-list message.
 
+### PR-E: the static job fails (task 6)
+
+- **2026-12-18T01:59+11:00, task 6.1: the rule set on every open pull request.** Each head was merged with `main` at `ec4cf46cc` in a scratch clone, and `pnpm test:obligations --comparison first-parent` run on the merge.
+
+  | Pull request | Head        | Draft | Result                     |
+  | ------------ | ----------- | ----- | -------------------------- |
+  | #1014        | `85ea28c4e` | yes   | No violation               |
+  | #1009        | `97957d44d` | yes   | No violation               |
+  | #989         | `72264fca1` | yes   | Does not merge with `main` |
+  | #886         | `43b5ff716` | no    | Does not merge with `main` |
+  | #822         | `f77c7c96f` | yes   | Does not merge with `main` |
+  | #576         | `85aa04a69` | yes   | Does not merge with `main` |
+
+  - A pull request that conflicts with `main` cannot merge as it stands, so nothing can land from it unchecked: once its owner merges `main`, the job runs on the result.
+  - The four sessions with live work were told the date, the rules and each pull request's result: the owners of #1014 and #1009, the folder-grouping session and the query-organisation session. The sessions behind #886, #822 and #576 are offline, so the pull request body carries their result for the owner.
+  - The date given: no earlier than Tuesday 2026-12-22, two working days on, and only with the owner's approval.
+
+- **2026-12-18T02:00+11:00, tasks 6.2 and 6.3.** RED: the workflow test asked for the step without `--report-only` and failed on the old step. GREEN: the step runs `pnpm test:obligations --comparison first-parent --summary-file`, so the checker's exit code is the job's. The test also refuses `continue-on-error` and `|| true` in the job. The guide's status line says the job fails and is required, which holds once task 6.5 is done; this pull request does not merge before it.
+
+- **2026-12-18T02:03+11:00, PR-E scope, bar and the adversarial pass before review (by the author).**
+  - Scope: the job's step, its workflow test, the guide's status line. Non-goals: any rule change; the Coverage job (task 7). The required-checks change is task 6.5 and waits for the owner.
+  - Bar: a finding blocks when the job would fail a pull request or `main` that breaks no rule, pass one that breaks a rule, or leave a pull request with no result once the check is required.
+  - Tried: the check on `main`'s tip against its first parent, as the push to `main` runs it (exit 0); a source file that does not parse, which now fails the job through the existing "could not finish" path (already a test for the non-report run); a job-level `continue-on-error` or `|| true` (refused by the workflow test); a draft and a spec-only pull request (the job has no condition, which the same test holds).
+  - Known and left: the required checks do not ask for an up-to-date branch, as the task's risks say.
+
+- **2026-12-18T02:09+11:00, task 6.4: the failure proved on CI.** The scratch commit `4faf4111a` added `intake-server/src/scratch/untested.ts`, a function with no test. On the draft pull request, run 50083765290, `Lint / Test obligations` failed with `no-unit-test  intake-server/src/scratch/untested.ts  no unit test beside it. Add untested.test.ts beside it, importing it`, and exit code 1. `Lint / TypeScript` failed too, on the unused export, as a scratch file would. The next commit removes the file.
+
+- **2026-12-18T02:11+11:00, PR-E review round 1 (GPT-6.2 Sol, `14823b55d`).** The reviewer confirmed that drafts, spec-only pull requests and fork runs reach the job and that the depth-two checkout gives the merge commit's first parent. Three findings marked blocking, each about the rollout and not the step:
+  1. A green result from the reporting job satisfies the required check, which keeps its name. This is the plan's known risk ("a merge on a result from before a rule"). Decision: keep the name, and tighten task 6.5 so the survey, the required-checks change and the merge happen in one sitting. Not blocking: the window is minutes, and the survey is the guard the owner approved.
+  2. The CI workflow cancels a run on `main` when the next push arrives, so the signal on `main` after such a merge can be lost. True, and it takes two coincidences. Closing it means running every push to `main` to the end, heavy tiers included, which is the owner's call. Recorded in `design.md`'s risks and the pull request body, and put to the owner with the approval for 6.5.
+  3. A head with `[skip ci]`, or a cancelled run with no successor, would leave a pull request waiting on the check. Fixed in the plan: task 6.5 checks for a completed result on every pull request that can merge.
+  - Minor, fixed: `README.md` still said the job only reports; the workflow test did not hold the caller, and now holds that `ci.yml` calls `lint.yml` with no condition.
+
+- **2026-12-18T02:12+11:00, impact check on the round 1 fixes (by the author).** The fixes are text and one test. Readers of the README's list of required checks: by `git grep -l "Lint / TypeScript"`, the README, this change's notes and an archived change, which is left as it was. The new assertion reads `ci.yml`'s `lint` job, which has `needs: changes` and no `if`; a condition added there would now fail the tooling suite, which is the point. Tried: nothing new to break in the step itself.
+
+- **2026-12-18T02:16+11:00, PR-E review round 2 (GPT-6.2 Sol, `49f3c4db5`).** All five round 1 items confirmed, and the reviewer accepted the kept check name and the cancelled run on `main` as recorded limits, the second pending the owner. One finding marked blocking, in the plan's text only: for a head that moved, task 6.5 repeated the local survey but not the check for a completed result. Fixed in the step's text, with the task's risk line now saying the run on `main` can be cancelled. No code changed after the reviewed commit, so no further round; the pull request stays a draft until task 6.5.
+
+- **2026-12-18T12:08+11:00, the owner's approval for task 6.5.** The owner approved adding `Lint / Test obligations` to the required checks on `main` and merging this pull request on or after Tuesday 2026-12-22. The check keeps its name. The run on `main` that a later push cancels stays as it is, and is filed as a Low known issue when this pull request merges. The steps of 6.5 are still to do on the day. `main` was merged in at `2475477e9`, which holds PR-F; the two conflicts were this file, where both sections are kept, and the status line in `TESTING.md`, which now carries both jobs' new state.
+
+- **2026-12-18T13:50+11:00, task 6.5: the required check, a change to the plan.** The owner waived the two working days' notice in task 6's prerequisites and approved the step for today, since the job already runs on `main`. The sessions told of 2026-12-22 were told of the new date.
+  - Survey repeated with `main` at `2475477e9`: #1032 (`352b3b87b`) and #1009 (`97957d44d`) merge and have no violation, and each has a successful `Lint / Test obligations` result on that head. #989 (`72264fca1`), #886 (`43b5ff716`), #822 (`f77c7c96f`) and #576 (`85aa04a69`) still do not merge with `main`, so none can merge on an old result. #1014 has merged.
+  - `Lint / Test obligations` was added to the required checks of ruleset 26298509, "Require CI checks to pass". Read back: active, 15 required checks, the new one among them, and its name, target, conditions and bypass list unchanged. The job on `main` still only reports until this pull request merges, so the check passes on every pull request in between.
+  - Task 6.5 stays unticked here because its merge has not happened when this is written. The next pull request of the change ticks it and records the merge.
+
 ### PR-F: the Coverage job fails on a violation (task 7)
 
 - **2026-12-18T02:20+11:00, tasks 7.1, 7.2 and 7.4.**
@@ -551,10 +595,18 @@ None yet.
 
 ## Open items
 
+- Task 6.5's tick and the record of PR-E's merge go in the change's next pull request. When PR-E merges, file the cancelled run on `main` as a Low known issue; the owner chose to leave it, and to keep the check's name. Both are in `design.md`'s risks.
+
 - The drafted core-flow list in the design is for the owner to edit before task 5.
+
 - Rule 4 starts to apply to other branches once PR-C merges: a branch that writes ten or more lines in a file listed for an integration or functional test is reported by `Lint / Test obligations`, which fails nothing until task 6.
+
 - Whether `add-test-coverage` task 4 merges while this change is active decides whether task 9 is delivered here or moves to BI-067.
+
 - Holding old code's coverage, and making the integration-level measures bind, are BI-067's.
+
 - [#962](https://github.com/MitchReyno/InvenTree-Importer/issues/962): coverage leaves out source a test runs only in a child process, which is why functional tests are held by the flow register and not measured.
+
 - [#913](https://github.com/MitchReyno/InvenTree-Importer/issues/913): a push and a mark-ready together can skip jobs on a mergeable pull request. The Coverage job would be skipped with them, as the design's risks record.
+
 - No Coveralls build for a push to `main` that selects neither suite group, or whose run a later push cancelled (design, "Risks and open decisions"). No owner planned.
