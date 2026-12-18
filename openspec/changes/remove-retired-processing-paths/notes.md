@@ -208,6 +208,8 @@ Bar: a finding blocks when the plan, followed as written, would break the build 
 
 - **PR-E, adversarial pass (before round 1):** read every added line against the code. Checked by search that each function, file, setting and script the new text names exists (thirteen names, all found), that the worker start command matches `tooling/deployment/host-runner.compose.yaml`, and that "no attempt holds the lane" holds for the activity read (`lane_occupied` comes from the lane row's attempt, which nothing sets). Searched for links to the four deleted headings: none. Re-ran the search check: one hit left outside the allowed places, a backlog prerequisite naming `native-agent/1`; reworded. Nothing else found.
 
+- **PR-E, round 1 (`56a0e4254`), 2 blocking, accepted:** two sentences in `processing/ARCHITECTURE.md` were false. "Suggestions never write capture" ignored Examine's quantity estimate, which `recordLotEstimate` writes as a capture revision; the text now states that one exception and its guard for operator-edited lots. The session-profiles paragraph said every batch can start Inventory by hand; it now separates `/6` from `/7`, where a start queues only Research and Images behind Match and an Inventory-only start is refused (422). Both sentences predate this change in substance, and the sweep kept them in paragraphs it edited. Impact check: searched the changed architecture docs and `docs/agent-sessions.md` for another statement that a proposal or suggestion never writes capture, or that a stage can be started by hand: none.
+
 ## Open items
 
 - [#1042](https://github.com/MitchReyno/InvenTree-Importer/issues/1042): Auto tags has no effect on session profiles (found in task 1; the setting and its requirement stay).
