@@ -4,12 +4,18 @@ import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import type { TestContext } from 'node:test'
+import type { AgentSelectionDto } from '@invimport/contracts'
 import { processingFixture } from '../support/processing.ts'
-import { leadSession, lotSession } from '../support/sessions.ts'
+import { singleProvider } from '../support/agent-settings.ts'
+import { formedBatch } from '../support/lot-pipeline.ts'
+import { triggeredLeads } from '../support/sessions.ts'
+import { receiptAttempts } from '../support/stage-sessions.ts'
+import { saveAgentSettings } from '#/agents/settings.service.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
 import { runSessionTurn, type SessionDriver } from '#/agents/session/session-runner.service.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
-import { ownedResources, ownedTask } from '@invimport/test-kit/owned'
+import { ownedResources, ownedTask, type Own } from '@invimport/test-kit/owned'
 import { describe } from 'node:test'
 
 useSystemClock()
@@ -164,6 +170,57 @@ describe('shared-vm-tools', () => {
     }
   }
 
+  type Fixture = Awaited<ReturnType<typeof processingFixture>>
+
+  /**
+   * Saves the turn's provider and web setting. Every attempt sealed afterwards carries them; off
+   * is an explicit saved choice, and attempts sealed without a setting have unit tests.
+   */
+  async function saveSelection(fixture: Fixture, selection: AgentSelectionDto, web: boolean) {
+    const settings = await fixture.http('/agent-settings')
+    await saveAgentSettings(
+      fixture.api.pool,
+      fixture.config,
+      singleProvider({
+        expected_revision: (settings.value as { revision: string }).revision,
+        selection,
+        // Room to start at once beside a formed batch's other queued lot sessions.
+        session_concurrency: 8,
+        web: { public_pages: web, prefer_datasheets: web },
+      }),
+    )
+  }
+
+  /** A queued `/4` Examine lead, sealed by the Examine trigger. */
+  async function examineSession(own: Own, selection: AgentSelectionDto, web: boolean) {
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/4' })
+    own(() => fixture.dispose())
+    await saveSelection(fixture, selection, web)
+    const capture = await fixture.seedCapture()
+    const [lead] = await triggeredLeads(fixture, [capture.batch.id])
+    return { fixture, attempt: lead.attempt }
+  }
+
+  /**
+   * A queued `/4` Research session Match lets run: a lot of a formed batch, started again once
+   * the turn's selection is saved, so its input seals that selection and the lot's Match outcome.
+   */
+  async function researchSession(t: TestContext, selection: AgentSelectionDto, web: boolean) {
+    const formed = await formedBatch(t, { stageInputs: true, profileId: 'shared-vm-agent/4' })
+    const { fixture, batchId } = formed
+    await saveSelection(fixture, selection, web)
+    const lot = await formed.lot('led 0603 red')
+    const started = await fixture.http(`/batches/${batchId}/processing`, {
+      schema_version: 'bench-intake-processing/1',
+      expected_capture_revision: (await formed.read()).revision,
+      subject_ids: [lot.id],
+      stages: ['research'],
+    })
+    assert.equal(started.status, 202, JSON.stringify(started.value))
+    const [attempt] = await receiptAttempts(fixture, started.value)
+    return { fixture, attempt }
+  }
+
   // The caller stages a fresh synthetic picture and supplies its answer only to the assertion.
   const web = process.env.INTAKE_TEST_TOOL_WEB === 'on'
   // Examine is the batch-level session; research a lot's.
@@ -182,8 +239,14 @@ describe('shared-vm-tools', () => {
         const marker = process.env.INTAKE_TEST_IMAGE_WORD
         assert.match(marker ?? '', /^[A-Z]{5}$/)
         const own = ownedResources(t)
-        const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
-        own(() => fixture.dispose())
+        const selection = {
+          provider,
+          authentication: 'subscription',
+          model: provider === 'claude' ? 'haiku' : 'gpt-6.1-sol',
+        } as const
+        const { fixture, attempt } = examine
+          ? await examineSession(own, selection, web)
+          : await researchSession(t, selection, web)
         const stateRoot = await mkdtemp(join(tmpdir(), 'bench-tool-test-'))
         own(() => rm(stateRoot, { recursive: true, force: true }))
         const server = await startSessionToolServer({
@@ -201,24 +264,6 @@ describe('shared-vm-tools', () => {
         own(async () => {
           bridge.close()
         })
-        const capture = await fixture.seedCapture()
-        const session = {
-          state: 'queued',
-          profile: {
-            id: 'shared-vm-agent/3',
-            agent: {
-              provider,
-              authentication: 'subscription',
-              model: provider === 'claude' ? 'haiku' : 'gpt-6.1-sol',
-            },
-            settingsRevision: '1',
-            // Off is an explicit saved choice; attempts sealed without a setting have unit tests.
-            web: { public_pages: web, prefer_datasheets: web },
-          },
-        } as const
-        const { attempt } = examine
-          ? await leadSession(fixture, capture, session)
-          : await lotSession(fixture, capture, capture.packetA, session)
         const turn = web ? webOnTurn(provider, folder) : webOffTurn(provider, folder)
         const driver: SessionDriver = (sessionTurn, context) =>
           bridge.driver(
@@ -235,7 +280,7 @@ describe('shared-vm-tools', () => {
               config: fixture.config,
               host: { stateRoot, env: {}, claudeExecutable: '/unused', codexExecutable: '/unused' },
               toolUrl: server.url,
-              drivers: { 'shared-vm-agent/3': driver },
+              drivers: { 'shared-vm-agent/4': driver },
             },
             attempt,
             AbortSignal.any([signal, AbortSignal.timeout(390000)]),

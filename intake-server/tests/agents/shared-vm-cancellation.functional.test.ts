@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { processingFixture } from '../support/processing.ts'
 import { ownedResources } from '@invimport/test-kit/owned'
-import { lotSession } from '../support/sessions.ts'
+import { triggeredLeads } from '../support/sessions.ts'
 import { runSessionTurn, type SessionDriver } from '#/agents/session/session-runner.service.ts'
 import { singleProvider } from '../support/agent-settings.ts'
 import { saveAgentSettings } from '#/agents/settings.service.ts'
@@ -27,7 +27,7 @@ describe('shared-vm-cancellation', () => {
       const root = await mkdtemp(join(tmpdir(), 'vm-lifecycle-'))
       t.after(() => rm(root, { recursive: true, force: true }))
       const own = ownedResources(t)
-      const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
+      const fixture = await processingFixture({ profileId: 'shared-vm-agent/4' })
       own(() => fixture.dispose())
       const selection = {
         provider: 'claude',
@@ -41,6 +41,7 @@ describe('shared-vm-cancellation', () => {
           selection,
           expected_revision: '0',
           session_concurrency: 2,
+          web: { public_pages: false, prefer_datasheets: false },
         }),
       )
       const bridge = await startSessionBridge(
@@ -50,13 +51,12 @@ describe('shared-vm-cancellation', () => {
         { protectedHosts: [] },
       )
       t.after(() => bridge.close())
-      const capture = await fixture.seedCapture()
-      const options = {
-        state: 'queued',
-        profile: { id: 'shared-vm-agent/3', agent: selection, settingsRevision: '1' },
-      } as const
-      const first = await lotSession(fixture, capture, capture.packetA, options)
-      const second = await lotSession(fixture, capture, capture.packetB, options)
+      // Two batches' Examine leads: the sessions a `/4` batch can run before Match settles.
+      const batches = [
+        (await fixture.seedCapture()).batch.id,
+        (await fixture.seedCapture()).batch.id,
+      ]
+      const [first, second] = await triggeredLeads(fixture, batches)
       let finishSibling = false
       const driver: SessionDriver = (turn, context) =>
         bridge.driver(
@@ -76,7 +76,7 @@ describe('shared-vm-cancellation', () => {
         config: fixture.config,
         host: { stateRoot: root, env: {}, claudeExecutable: '/unused', codexExecutable: '/unused' },
         toolUrl: 'http://127.0.0.1:1',
-        drivers: { 'shared-vm-agent/3': driver },
+        drivers: { 'shared-vm-agent/4': driver },
       }
       const control = new AbortController()
       const cancelled = runSessionTurn(deps, first.attempt, control.signal)
@@ -106,7 +106,7 @@ describe('shared-vm-cancellation', () => {
         [first.job],
       )
       const response = await fixture.http(
-        '/batches/' + capture.batch.id + '/processing/' + first.job + '/cancellation',
+        '/batches/' + first.batch + '/processing/' + first.job + '/cancellation',
         { expected_revision: job.rows[0].revision, attempt_id: first.attempt },
       )
       assert.equal(response.status, 200, JSON.stringify(response.value))

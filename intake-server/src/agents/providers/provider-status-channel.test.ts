@@ -297,7 +297,7 @@ describe('provider-status-channel', () => {
       release: () => {},
     })
     const pool = { connect: () => Promise.resolve(client) } as unknown as Pool
-    const config = { ...binding, profileId: 'shared-vm-agent/3' } as unknown as ProcessingConfig
+    const config = { ...binding, profileId: 'shared-vm-agent/4' } as unknown as ProcessingConfig
     const source = workerStatusSource(pool, config, 5000)
 
     assert.strictEqual((await source()).statuses?.codex.state, 'unknown')
@@ -333,7 +333,7 @@ describe('provider-status-channel', () => {
       release: () => {},
     })
     const pool = { connect: () => Promise.resolve(client) } as unknown as Pool
-    const config = { ...binding, profileId: 'shared-vm-agent/3' } as unknown as ProcessingConfig
+    const config = { ...binding, profileId: 'shared-vm-agent/4' } as unknown as ProcessingConfig
     // No window, so every call reads the worker.
     const source = workerStatusSource(pool, config, 0)
 

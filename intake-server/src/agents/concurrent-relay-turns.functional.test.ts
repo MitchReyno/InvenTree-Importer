@@ -10,7 +10,7 @@ import { killedGroup, ownedResources, ownedTask, type Own } from '@invimport/tes
 import { processingFixture } from '#test/support/processing.ts'
 import { pairedCertificates } from '#test/support/vm-pairing.ts'
 import { singleProvider } from '#test/support/agent-settings.ts'
-import { lotSession } from '#test/support/sessions.ts'
+import { triggeredLeads } from '#test/support/sessions.ts'
 import { saveAgentSettings } from '#/agents/settings.service.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
@@ -96,7 +96,10 @@ exit 2
     own(killedGroup(child, STOP_MS))
   }
 
-  /** Two queued Claude tool sessions, a coordinator and a relay whose guests behave as `guest` says. */
+  /**
+   * Two queued Claude tool sessions, each its own batch's Examine lead, a coordinator and a relay
+   * whose guests behave as `guest` says.
+   */
   async function twoSessions(t: TestHooks, guest: GuestOptions) {
     const own = ownedResources(t)
     // Short: the pairing directory sits in it.
@@ -106,7 +109,7 @@ exit 2
     await mkdir(join(root, 'bin'))
     await writeFile(join(root, 'bin', 'limactl'), FAKE_LIMACTL)
     await chmod(join(root, 'bin', 'limactl'), 0o755)
-    const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/4' })
     own(() => fixture.dispose())
     const selection = {
       provider: 'claude',
@@ -116,14 +119,15 @@ exit 2
     await saveAgentSettings(
       fixture.api.pool,
       fixture.config,
-      singleProvider({ expected_revision: '0', selection, session_concurrency: 2 }),
+      singleProvider({
+        expected_revision: '0',
+        selection,
+        session_concurrency: 2,
+        web: { public_pages: false, prefer_datasheets: false },
+      }),
     )
-    const capture = await fixture.seedCapture()
-    const profile = { id: 'shared-vm-agent/3' as const, agent: selection, settingsRevision: '1' }
-    const sessions = []
-    for (const lot of [capture.packetA, capture.packetB]) {
-      sessions.push((await lotSession(fixture, capture, lot, { state: 'queued', profile })).attempt)
-    }
+    const batches = [(await fixture.seedCapture()).batch.id, (await fixture.seedCapture()).batch.id]
+    const sessions = (await triggeredLeads(fixture, batches)).map((lead) => lead.attempt)
     const port = await freePort()
     const bridge = await startSessionBridge(join(root, 'bench-coordinator'), port, {
       protectedHosts: [],
@@ -157,7 +161,7 @@ exit 2
               codexExecutable: '/unused',
             },
             toolUrl: 'http://127.0.0.1:1',
-            drivers: { 'shared-vm-agent/3': driver },
+            drivers: { 'shared-vm-agent/4': driver },
             turnCapacity: bridge.turnCapacity,
           },
           attemptId,

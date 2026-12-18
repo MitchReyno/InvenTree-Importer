@@ -31,8 +31,10 @@ import { readMediaStoreIdentity } from '#/media/blobs/store-identity.service.ts'
 import { transaction } from '#/db/database.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
 import { startMcpProxy } from '#/agents/shared-vm/mcp-proxy.ts'
-import { lotSession, seedPhoto } from '#test/support/sessions.ts'
-import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
+import { leadSession, lotSession, seedPhoto, triggeredLeads } from '#test/support/sessions.ts'
+import { singleProvider } from '#test/support/agent-settings.ts'
+import { saveAgentSettings } from '#/agents/settings.service.ts'
+import { runSessionTurn, type SessionDriver } from '#/agents/session/session-runner.service.ts'
 import { sealed } from '#/processing/model.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
@@ -46,16 +48,45 @@ useSystemClock()
 describe('shared-vm-policy', () => {
   const protectedHosts = ['127.0.0.1', 'inventory.example.com']
 
-  /** One tool turn from a real coordinator to the real supervisor handler, with a fake provider. */
+  type Fixture = Awaited<ReturnType<typeof processingFixture>>
+  type Capture = Awaited<ReturnType<Fixture['seedCapture']>>
+
+  const SELECTION = { provider: 'claude', authentication: 'subscription', model: 'haiku' } as const
+
+  /** A tool server for the turn; `releaseView` takes a `/7` view's release in the runner's place. */
+  type TurnToolServer = Awaited<ReturnType<typeof startSessionToolServer>> & {
+    releaseView?: (viewSeq: string) => void
+  }
+
+  /** A queued `/4` Examine lead, sealed by the Examine trigger from the saved selection. */
+  async function queuedLead(fixture: Fixture, capture: Capture) {
+    await saveAgentSettings(
+      fixture.api.pool,
+      fixture.config,
+      singleProvider({
+        expected_revision: '0',
+        selection: SELECTION,
+        web: { public_pages: false, prefer_datasheets: false },
+      }),
+    )
+    const [lead] = await triggeredLeads(fixture, [capture.batch.id])
+    return lead
+  }
+
+  /**
+   * One tool turn from a real coordinator to the real supervisor handler, with a fake provider:
+   * a `/4` Examine lead's, or a `/3` lot session's for the deferred citation only `/3` has.
+   */
   async function pairedToolTurn(
     t: TestHooks,
     guest: (root: string) => { policyPath: string; runNative: typeof nativeTurn },
     setup?: (
-      fixture: Awaited<ReturnType<typeof processingFixture>>,
-      capture: Awaited<ReturnType<Awaited<ReturnType<typeof processingFixture>>['seedCapture']>>,
+      fixture: Fixture,
+      capture: Capture,
       job: string,
       root: string,
-    ) => Promise<Awaited<ReturnType<typeof startSessionToolServer>>>,
+    ) => Promise<TurnToolServer>,
+    profileId: 'shared-vm-agent/3' | 'shared-vm-agent/4' = 'shared-vm-agent/4',
   ) {
     const own = ownedResources(t)
     const root = await mkdtemp(join(tmpdir(), 'bench-policy-'))
@@ -65,17 +96,16 @@ describe('shared-vm-policy', () => {
     const sessionsRoot = join(root, 'guest-sessions')
     await mkdir(join(root, 'reap'))
     await mkdir(join(root, 'policy'))
-    const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
+    const fixture = await processingFixture({ profileId })
     own(() => fixture.dispose())
     const capture = await fixture.seedCapture()
-    const { job, attempt } = await lotSession(fixture, capture, capture.packetA, {
-      state: 'queued',
-      profile: {
-        id: 'shared-vm-agent/3',
-        agent: { provider: 'claude', authentication: 'subscription', model: 'haiku' },
-        settingsRevision: '1',
-      },
-    })
+    const { job, attempt } =
+      profileId === 'shared-vm-agent/4'
+        ? await queuedLead(fixture, capture)
+        : await lotSession(fixture, capture, capture.packetA, {
+            state: 'queued',
+            profile: { id: profileId, agent: SELECTION, settingsRevision: '1' },
+          })
     const toolServer = await setup?.(fixture, capture, job, root)
     if (toolServer) {
       own(() => toolServer.close())
@@ -88,6 +118,11 @@ describe('shared-vm-policy', () => {
     own(async () => {
       bridge.close()
     })
+    const releaseView = toolServer?.releaseView
+    const driver: SessionDriver = releaseView
+      ? (turn, context) =>
+          bridge.driver(turn, { ...context, releaseView: async (seq) => releaseView(seq) })
+      : bridge.driver
     const session = ownedTask(own, (signal) =>
       runSessionTurn(
         {
@@ -100,7 +135,7 @@ describe('shared-vm-policy', () => {
             codexExecutable: '/unused',
           },
           toolUrl: toolServer?.url ?? 'http://127.0.0.1:1',
-          drivers: { 'shared-vm-agent/3': bridge.driver },
+          drivers: { [profileId]: driver },
         },
         attempt,
         AbortSignal.any([signal, AbortSignal.timeout(30000)]),
@@ -261,6 +296,8 @@ describe('shared-vm-policy', () => {
             evidenceImage: 'original',
           })
         },
+        // The coordinator's deferred citation and whole-original delivery exist only on `/3`.
+        'shared-vm-agent/3',
       )
       assert.strictEqual(outcome, 'done')
     },
@@ -274,6 +311,7 @@ describe('shared-vm-policy', () => {
       let grants = 0
       const bytes = Buffer.from('preview')
       const version = randomUUID()
+      const viewSeq = '7'
       const { outcome } = await pairedToolTurn(
         t,
         (root) => ({
@@ -319,6 +357,9 @@ describe('shared-vm-policy', () => {
                   result: {
                     structuredContent: {
                       ok: true,
+                      // A `/7` fetch names the view it recorded (handlers.service.ts,
+                      // `fetchEvidenceImage`), which the coordinator releases by.
+                      view_seq: viewSeq,
                       source: {
                         kind: 'media_version',
                         version_id: version,
@@ -337,8 +378,9 @@ describe('shared-vm-policy', () => {
           await once(encoder, 'listening')
           return {
             url: 'http://127.0.0.1:' + (encoder.address() as AddressInfo).port + '/mcp',
-            confirmEvidence: (_job, v) => {
-              assert.strictEqual(v, version)
+            confirmEvidence: () => assert.fail('a /7 view is released by its view_seq'),
+            releaseView: (seq) => {
+              assert.strictEqual(seq, viewSeq)
               grants++
             },
             close: async () => {
@@ -417,21 +459,14 @@ describe('shared-vm-policy', () => {
       const root = await mkdtemp(join(tmpdir(), 'bench-no-hosts-'))
       own(() => rm(root, { recursive: true, force: true }))
       await pairedCertificates(root)
-      const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
+      const fixture = await processingFixture({ profileId: 'shared-vm-agent/4' })
       own(() => fixture.dispose())
       const bridge = await startSessionBridge(join(root, 'bench-coordinator'), await freePort())
       own(async () => {
         bridge.close()
       })
       const capture = await fixture.seedCapture()
-      const { attempt } = await lotSession(fixture, capture, capture.packetA, {
-        state: 'queued',
-        profile: {
-          id: 'shared-vm-agent/3',
-          agent: { provider: 'claude', authentication: 'subscription', model: 'haiku' },
-          settingsRevision: '1',
-        },
-      })
+      const { attempt } = await queuedLead(fixture, capture)
       const result = await ownedTask(own, (signal) =>
         runSessionTurn(
           {
@@ -444,7 +479,7 @@ describe('shared-vm-policy', () => {
               codexExecutable: '/unused',
             },
             toolUrl: 'http://127.0.0.1:1',
-            drivers: { 'shared-vm-agent/3': bridge.driver },
+            drivers: { 'shared-vm-agent/4': bridge.driver },
           },
           attempt,
           AbortSignal.any([signal, AbortSignal.timeout(30000)]),
@@ -475,7 +510,7 @@ describe('shared-vm-policy', () => {
       const sessionsRoot = join(root, 'guest-sessions')
       await mkdir(join(root, 'reap'))
       await mkdir(join(root, 'policy'))
-      const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
+      const fixture = await processingFixture({ profileId: 'shared-vm-agent/4' })
       own(() => fixture.dispose())
       const port = await freePort()
       // The coordinator passes its list through; the supervisor is the one that must refuse it.
@@ -486,14 +521,7 @@ describe('shared-vm-policy', () => {
         bridge.close()
       })
       const capture = await fixture.seedCapture()
-      const { attempt } = await lotSession(fixture, capture, capture.packetA, {
-        state: 'queued',
-        profile: {
-          id: 'shared-vm-agent/3',
-          agent: { provider: 'claude', authentication: 'subscription', model: 'haiku' },
-          settingsRevision: '1',
-        },
-      })
+      const { attempt } = await queuedLead(fixture, capture)
       const stop = new AbortController()
       const session = ownedTask(own, (signal) =>
         runSessionTurn(
@@ -507,7 +535,7 @@ describe('shared-vm-policy', () => {
               codexExecutable: '/unused',
             },
             toolUrl: 'http://127.0.0.1:1',
-            drivers: { 'shared-vm-agent/3': bridge.driver },
+            drivers: { 'shared-vm-agent/4': bridge.driver },
           },
           attempt,
           AbortSignal.any([signal, stop.signal, AbortSignal.timeout(30000)]),
@@ -556,17 +584,10 @@ describe('shared-vm-policy', () => {
     async (t) => {
       const root = await mkdtemp(join(tmpdir(), 'bench-bad-opening-'))
       testCleanup(t).after(() => rm(root, { recursive: true, force: true }))
-      const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
+      const fixture = await processingFixture({ profileId: 'shared-vm-agent/4' })
       testCleanup(t).after(() => fixture.dispose())
       const capture = await fixture.seedCapture()
-      const { attempt } = await lotSession(fixture, capture, capture.packetA, {
-        state: 'queued',
-        profile: {
-          id: 'shared-vm-agent/3',
-          agent: { provider: 'claude', authentication: 'subscription', model: 'haiku' },
-          settingsRevision: '1',
-        },
-      })
+      const { attempt } = await queuedLead(fixture, capture)
       const {
         rows: [retained],
       } = await fixture.db.pool.query<{ manifest_bytes: Buffer; manifest_digest: Buffer }>(
@@ -883,7 +904,7 @@ describe('shared-vm-policy', () => {
         // Settles once the worker exits or fails to start, whichever comes first.
         let finished: Promise<{ code: number | null } | { error: Error }> | undefined
         let root: string | undefined
-        const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
+        const fixture = await processingFixture({ profileId: 'shared-vm-agent/4' })
         // One ordered teardown: the worker is reaped before its database is dropped.
         testCleanup(t).after(async () => {
           if (worker && finished && worker.exitCode === null && worker.signalCode === null) {
@@ -901,13 +922,9 @@ describe('shared-vm-policy', () => {
           }
         })
         const capture = await fixture.seedCapture()
-        const { attempt } = await lotSession(fixture, capture, capture.packetA, {
+        const { attempt } = await leadSession(fixture, capture, {
           state: 'running',
-          profile: {
-            id: 'shared-vm-agent/3',
-            agent: { provider: 'claude', authentication: 'subscription', model: 'haiku' },
-            settingsRevision: '1',
-          },
+          profile: { id: 'shared-vm-agent/4', agent: SELECTION, settingsRevision: '1' },
         })
         const stateOf = async () =>
           (
@@ -943,7 +960,7 @@ describe('shared-vm-policy', () => {
               INTAKE_TARGET_ID: fixture.config.targetId,
               INTAKE_TARGET_CONTEXT_ID: fixture.config.targetContextId,
               INTAKE_PROCESSING_CHANNEL_SECRET: fixture.config.channelSecret,
-              INTAKE_PROCESSING_PROFILE: 'shared-vm-agent/3',
+              INTAKE_PROCESSING_PROFILE: 'shared-vm-agent/4',
               ...overrides,
             },
             stdio: ['ignore', 'pipe', 'pipe'],
@@ -975,16 +992,12 @@ describe('shared-vm-policy', () => {
   }
 
   test('a retained session input decodes only with both web settings sealed', async (t) => {
-    const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/4' })
     testCleanup(t).after(() => fixture.dispose())
     const capture = await fixture.seedCapture()
-    const { attempt } = await lotSession(fixture, capture, capture.packetA, {
+    const { attempt } = await leadSession(fixture, capture, {
       state: 'queued',
-      profile: {
-        id: 'shared-vm-agent/3',
-        agent: { provider: 'claude', authentication: 'subscription', model: 'haiku' },
-        settingsRevision: '1',
-      },
+      profile: { id: 'shared-vm-agent/4', agent: SELECTION, settingsRevision: '1' },
     })
     const {
       rows: [retained],

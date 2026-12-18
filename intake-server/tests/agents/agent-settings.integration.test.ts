@@ -16,7 +16,7 @@ import {
 } from '#/agents/credentials/credential-holds.repository.ts'
 import { observeDefault } from '#/agents/credentials/credential-default.service.ts'
 import { processingFixture } from '#test/support/processing.ts'
-import { seedPhoto } from '#test/support/sessions.ts'
+import { seedPhoto, triggeredLeads } from '#test/support/sessions.ts'
 import { singleProvider } from '#test/support/agent-settings.ts'
 import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
 import {
@@ -33,6 +33,7 @@ import { decodeSessionInput } from '#/processing/session-input.ts'
 import { triggerExamine } from '#/processing/examine-trigger.service.ts'
 import { sealed } from '#/processing/model.ts'
 import { sessionProfiles } from '#/processing/sessions/session-policy.ts'
+import { stagePacks } from '#/processing/stage-policy.service.ts'
 import { openingText, runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import { captureLogs } from '#test/support/logs.ts'
 
@@ -84,21 +85,24 @@ describe('agent-settings', () => {
     lotId: string,
     stage: 'research' | 'images',
     settings?: AgentSettingsDto,
-    profileId: 'native-agent/2' | 'shared-vm-agent/1' | 'shared-vm-agent/3' = 'native-agent/2',
+    profileId: 'native-agent/2' | 'shared-vm-agent/1' | 'shared-vm-agent/4' = 'native-agent/2',
   ) {
+    // The VM stage profile seals `/7`, and only under a configuration that runs it.
+    const stageProfile = profileId === 'shared-vm-agent/4'
+    const config = stageProfile ? { ...fixture.config, profileId } : fixture.config
     return transaction(fixture.api.pool, async (client) => {
       const media = await reserveProcessingMedia(client, fixture.config, capture.batch, [lotId])
       const jobId = randomUUID()
       const attempt = await createSessionAttempt(
         client,
-        fixture.config,
+        config,
         profileId,
         capture.batch,
         { id: jobId, subject_id: lotId, stage },
         '1',
         media.get(lotId)!,
         null,
-        { settings },
+        { settings, ...(stageProfile ? { inputVersion: 'bench-intake-input/7' as const } : {}) },
       )
       await client.query(
         `INSERT INTO processing_job(id,batch_id,subject_id,stage,current_attempt_id,state)
@@ -975,7 +979,7 @@ describe('agent-settings', () => {
         capture.packetA.id,
         'research',
         undefined,
-        'shared-vm-agent/3',
+        'shared-vm-agent/4',
       )
       const host = await queueLotAttempt(fixture, capture, capture.packetB.id, 'research')
       // The other VM profile has no web access, so it seals both off too.
@@ -1014,7 +1018,7 @@ describe('agent-settings', () => {
         capture.packetA.id,
         'images',
         undefined,
-        'shared-vm-agent/3',
+        'shared-vm-agent/4',
       )
       assert.deepEqual((await sealedInput(fixture, later.inputId)).web, {
         public_pages: false,
@@ -1025,11 +1029,21 @@ describe('agent-settings', () => {
     }
   })
 
+  /** Whether `text` is the bytes of the first digest followed by a blank line and the second's. */
+  function sealedPair(text: string, first: string, second: string) {
+    const digest = (part: string) => createHash('sha256').update(part, 'utf8').digest('hex')
+    for (let at = text.indexOf('\n\n'); at !== -1; at = text.indexOf('\n\n', at + 1)) {
+      if (digest(text.slice(0, at)) === first && digest(text.slice(at + 2)) === second) {
+        return true
+      }
+    }
+    return false
+  }
+
   test('a VM web session opens with its sealed web research, outside the instructions', async () => {
-    const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/4' })
     const root = await mkdtemp(join(tmpdir(), 'web-research-'))
     try {
-      const capture = await fixture.seedCapture()
       const turns: { text: string; instructions: string }[] = []
       const deps = {
         pool: fixture.runner.pool,
@@ -1037,52 +1051,45 @@ describe('agent-settings', () => {
         host: { codexExecutable: 'unused', claudeExecutable: 'unused', stateRoot: root, env: {} },
         toolUrl: 'http://127.0.0.1:1/unused',
         drivers: {
-          'shared-vm-agent/3': async (turn: { text: string; instructions: string }) => {
+          'shared-vm-agent/4': async (turn: { text: string; instructions: string }) => {
             turns.push({ text: turn.text, instructions: turn.instructions })
             throw new Error('stop after the opening turn')
           },
         },
       }
-      const opening = async (
-        web: { public_pages: boolean; prefer_datasheets: boolean },
-        stage: 'research' | 'images',
-      ) => {
+      // Each opening is a new batch's Examine lead, the session a `/4` batch can start at once.
+      const opening = async (web: { public_pages: boolean; prefer_datasheets: boolean }) => {
         const revision = (await readAgentSettings(fixture.api.pool, fixture.config)).revision
         await saveAgentSettings(fixture.api.pool, fixture.config, {
           ...bothProviders(revision),
           web,
         })
-        const attempt = await queueLotAttempt(
-          fixture,
-          capture,
-          capture.packetA.id,
-          stage,
-          undefined,
-          'shared-vm-agent/3',
-        )
+        const capture = await fixture.seedCapture()
+        const [lead] = await triggeredLeads(fixture, [capture.batch.id])
         // The opposite values saved while it waits for a slot never reach its opening message.
         await saveAgentSettings(fixture.api.pool, fixture.config, {
           ...bothProviders((BigInt(revision) + 1n).toString()),
           web: { public_pages: !web.public_pages, prefer_datasheets: !web.prefer_datasheets },
         })
-        await runSessionTurn(deps, attempt.attemptId, new AbortController().signal)
+        await runSessionTurn(deps, lead.attempt, new AbortController().signal)
         const turn = turns.at(-1)!
-        // The instructions the driver receives are the profile's digest-verified bytes.
-        assert.strictEqual(
-          createHash('sha256').update(turn.instructions, 'utf8').digest('hex'),
-          sessionProfiles['shared-vm-agent/3'].instructionDigest,
+        // A `/7` turn's instructions are the profile's digest-verified bytes, then its stage
+        // pack's (session-runner.service.ts, `runSessionTurn`).
+        assert.ok(
+          sealedPair(
+            turn.instructions,
+            sessionProfiles['shared-vm-agent/4'].instructionDigest,
+            stagePacks['shared-vm-agent/4']!.examine,
+          ),
         )
         assert.notMatch(turn.instructions, /Public web pages are|Prefer manufacturer datasheets/)
         return (JSON.parse(turn.text) as { instructions: string }).instructions
       }
       // Mixed pairs, so each line follows its own setting.
-      const pagesOnly = await opening({ public_pages: true, prefer_datasheets: false }, 'research')
+      const pagesOnly = await opening({ public_pages: true, prefer_datasheets: false })
       assert.match(pagesOnly, /Public web pages are allowed/)
       assert.notMatch(pagesOnly, /Prefer manufacturer datasheets/)
-      const datasheetsOnly = await opening(
-        { public_pages: false, prefer_datasheets: true },
-        'images',
-      )
+      const datasheetsOnly = await opening({ public_pages: false, prefer_datasheets: true })
       assert.match(datasheetsOnly, /Public web pages are not available/)
       assert.match(datasheetsOnly, /rely on search results and the staged evidence/)
       assert.match(datasheetsOnly, /Prefer manufacturer datasheets over distributor pages/)
@@ -1131,7 +1138,7 @@ describe('agent-settings', () => {
           lots[index],
           'research',
           undefined,
-          'shared-vm-agent/3',
+          'shared-vm-agent/4',
         )
         assert.deepEqual((await sealedInput(fixture, attempt.inputId)).web, web)
       }

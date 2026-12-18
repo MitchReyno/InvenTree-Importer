@@ -25,7 +25,7 @@ describe('vm-catalog', () => {
   }
 
   test('a refresh with no version known asks the guest for its default and keeps an outdated guest answer', async (t) => {
-    const fixture = await processingFixture({ profileId: 'shared-vm-agent/3', autoStart: false })
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/4', autoStart: false })
     testCleanup(t).after(() => fixture.dispose())
     const pool = fixture.runner.pool
     const kind = { provider: 'claude', authentication: 'subscription' } as const
@@ -79,7 +79,7 @@ describe('vm-catalog', () => {
   })
 
   test('a refresh made during a discovery, or while the guest is busy, is asked again', async (t) => {
-    const fixture = await processingFixture({ profileId: 'shared-vm-agent/3', autoStart: false })
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/4', autoStart: false })
     testCleanup(t).after(() => fixture.dispose())
     let asked = 0
     let busy = false
@@ -142,7 +142,7 @@ describe('vm-catalog', () => {
   })
 
   test('a worker closed during a discovery starts no other', async (t) => {
-    const fixture = await processingFixture({ profileId: 'shared-vm-agent/3', autoStart: false })
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/4', autoStart: false })
     testCleanup(t).after(() => fixture.dispose())
     let asked = 0
     const worker = modelCatalogWorker({
@@ -178,7 +178,7 @@ describe('vm-catalog', () => {
   })
 
   test('a discovery outstanding or failed shows over an observed default', async (t) => {
-    const fixture = await processingFixture({ profileId: 'shared-vm-agent/3', autoStart: false })
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/4', autoStart: false })
     testCleanup(t).after(() => fixture.dispose())
     const pool = fixture.runner.pool
     const kind = { provider: 'claude', authentication: 'subscription' } as const
@@ -249,7 +249,7 @@ describe('vm-catalog', () => {
   })
 
   test('a stop during the write that starts a discovery asks the guest nothing', async (t) => {
-    const fixture = await processingFixture({ profileId: 'shared-vm-agent/3', autoStart: false })
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/4', autoStart: false })
     testCleanup(t).after(() => fixture.dispose())
     let closing: Promise<void> | undefined
     const worker = modelCatalogWorker({
@@ -280,7 +280,7 @@ describe('vm-catalog', () => {
   })
 
   test('observing the default again does not hide a failed discovery', async (t) => {
-    const fixture = await processingFixture({ profileId: 'shared-vm-agent/3', autoStart: false })
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/4', autoStart: false })
     testCleanup(t).after(() => fixture.dispose())
     const pool = fixture.runner.pool
     const kind = { provider: 'claude', authentication: 'subscription' } as const
@@ -314,7 +314,7 @@ describe('vm-catalog', () => {
   })
 
   test('a failure the host route left on the scope is not shown over a VM list', async (t) => {
-    const fixture = await processingFixture({ profileId: 'shared-vm-agent/3', autoStart: false })
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/4', autoStart: false })
     testCleanup(t).after(() => fixture.dispose())
     const pool = fixture.runner.pool
     const kind = { provider: 'claude', authentication: 'subscription' } as const
@@ -337,7 +337,7 @@ describe('vm-catalog', () => {
   })
 
   test('the worker reads all selected methods even with a fresh list for a different version', async (t) => {
-    const fixture = await processingFixture({ profileId: 'shared-vm-agent/3', autoStart: false })
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/4', autoStart: false })
     testCleanup(t).after(() => fixture.dispose())
     const pool = fixture.runner.pool
     const a = 'a'.repeat(32)
@@ -387,7 +387,7 @@ describe('vm-catalog', () => {
   })
 
   test('late results stay on their version, with earlier lists only until the selected version answers', async (t) => {
-    const fixture = await processingFixture({ profileId: 'shared-vm-agent/3', autoStart: false })
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/4', autoStart: false })
     testCleanup(t).after(() => fixture.dispose())
     const pool = fixture.runner.pool
     const kind = { provider: 'claude', authentication: 'subscription' } as const
@@ -432,7 +432,7 @@ describe('vm-catalog', () => {
   })
 
   test('worker startup clears stale version reading_since and null selection projects signed_out', async (t) => {
-    const fixture = await processingFixture({ profileId: 'shared-vm-agent/3', autoStart: false })
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/4', autoStart: false })
     testCleanup(t).after(() => fixture.dispose())
     const pool = fixture.runner.pool
     const kind = { provider: 'claude', authentication: 'subscription' } as const

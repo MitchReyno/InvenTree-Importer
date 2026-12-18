@@ -651,7 +651,7 @@ describe('shared-vm-turn-end', () => {
       attemptId: randomUUID(),
       lineage: randomUUID(),
       turn: '1',
-      manifest: guestManifest('shared-vm-agent/3', 'codex'),
+      manifest: guestManifest('shared-vm-agent/4', 'codex'),
       text: 'Opening',
       instructions: 'Rules',
       tools: [],

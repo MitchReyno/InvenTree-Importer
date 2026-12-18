@@ -341,7 +341,7 @@ test('the agent worker launches with its databases and protected origins, never 
     agentChildEnvironment({
       resolved: resolveDevelopmentSettings(settings, { stateDirectory: '/state' }),
       settings,
-      profile: 'shared-vm-agent/3',
+      profile: 'shared-vm-agent/4',
       root: '/state/root',
       state,
       writerUrl: 'postgres://127.0.0.1/writer',
@@ -359,7 +359,7 @@ test('the agent worker launches with its databases and protected origins, never 
     'http://127.0.0.1:4330,https://inventory.example.com',
   )
   assert.equal('INTAKE_ORIGIN' in tailnet, false)
-  assert.equal(tailnet.INTAKE_PROCESSING_PROFILE, 'shared-vm-agent/3')
+  assert.equal(tailnet.INTAKE_PROCESSING_PROFILE, 'shared-vm-agent/4')
   assert.equal(tailnet.INTAKE_AGENT_STATE_ROOT, '/state/root/agents')
   assert.equal(tailnet.INTAKE_AGENT_DATABASE_URL, state.processingUrl)
   assert.equal(tailnet.INTAKE_AGENT_SCHEDULER_DATABASE_URL, state.schedulerUrl)
@@ -373,7 +373,7 @@ test('the session worker gets the pinned decoder image and no socket of its own'
   const worker = agentChildEnvironment({
     resolved: resolveDevelopmentSettings(settings, { stateDirectory: '/state' }),
     settings,
-    profile: 'shared-vm-agent/3',
+    profile: 'shared-vm-agent/4',
     root: '/state/root',
     state: { version: 3, processingUrl: 'p', schedulerUrl: 's' },
     publicOrigin: 'http://127.0.0.1:4330',

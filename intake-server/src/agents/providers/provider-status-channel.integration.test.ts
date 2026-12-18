@@ -26,7 +26,7 @@ describe('provider-status-channel', () => {
     { timeout: 90000 },
     async (t) => {
       const own = ownedResources(t)
-      const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
+      const fixture = await processingFixture({ profileId: 'shared-vm-agent/4' })
       own(() => fixture.dispose())
       const asked: boolean[] = []
       const worker = serveProviderStatusRequests(

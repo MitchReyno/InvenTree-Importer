@@ -12,7 +12,11 @@ import { connect, createServer, type TLSSocket } from 'node:tls'
 import type { AddressInfo } from 'node:net'
 import { freePort } from '@invimport/test-kit/io'
 import { pairedCertificates } from './vm-pairing.ts'
-import { emptyProcessingMedia, manualInputFixture } from './processing-input.ts'
+import {
+  emptyProcessingMedia,
+  manualInputFixture,
+  stageLeadInputFixture,
+} from './processing-input.ts'
 import { pairing } from '#/agents/shared-vm/pair.ts'
 import { sessionInputV6, sessionLotInputManifest } from '#/processing/session-input.ts'
 import { runToolWorker } from '#/agents/shared-vm/turns/worker-turn.ts'
@@ -105,11 +109,18 @@ export function wire(socket: Duplex) {
   }
 }
 
-/** A sealed session input for the guest, which validates the manifest it is sent. */
+/**
+ * A sealed session input for the guest, which validates the manifest it is sent: a `/7` Examine
+ * lead for the VM stage profile, a `/6` lot for the others.
+ */
 export function guestManifest(
-  profile: 'shared-vm-agent/1' | 'shared-vm-agent/3' | 'synthetic-session/1',
+  profile: 'shared-vm-agent/1' | 'shared-vm-agent/4' | 'synthetic-session/1',
   provider: Provider = 'claude',
-) {
+): SessionDriverContext['manifest'] {
+  const model = provider === 'codex' ? 'gpt-test-one' : 'claude-opus-5-5'
+  if (profile === 'shared-vm-agent/4') {
+    return stageLeadInputFixture({ provider, authentication: 'subscription', model })
+  }
   const capture = manualInputFixture()
   const lot = capture.lots[0].id
   const media = emptyProcessingMedia(capture, lot)
@@ -123,11 +134,7 @@ export function guestManifest(
         ? { id: profile, web: { public_pages: false, prefer_datasheets: false } }
         : {
             id: profile,
-            agent: {
-              provider,
-              authentication: profile === 'shared-vm-agent/3' ? 'subscription' : 'api_key',
-              model: provider === 'codex' ? 'gpt-test-one' : 'claude-opus-5-5',
-            },
+            agent: { provider, authentication: 'api_key', model },
             settingsRevision: '1',
             web: { public_pages: false, prefer_datasheets: false },
           },
@@ -257,7 +264,7 @@ export async function toolWorker(
   // The supervisor's command, as isolatedToolTurnAt sends it (tool-client.ts).
   peer.send({
     credential: worker.credential,
-    manifest: guestManifest('shared-vm-agent/3', provider),
+    manifest: guestManifest('shared-vm-agent/4', provider),
     identity: { attemptId: randomUUID(), turn: '1', lineage: randomUUID() },
     opening: { text: 'Opening', instructions: 'Rules', tools: [] },
   })
