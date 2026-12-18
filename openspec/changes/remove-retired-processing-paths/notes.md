@@ -123,6 +123,8 @@ Bar: a finding blocks when the plan, followed as written, would break the build 
 
 - **PR-B, adversarial pass (`beab1e066`):** tried each value of the retired switch, alone and with other retired names: all refused, no value echoed. Every combination of the three remaining switches gives a session profile. A leftover child the lock could no longer identify: records the current launcher writes carry a start time and never use the fragment table. `agents:reap` now always reads the writer URL, as session profiles already did. Found two things in the full-stack test: its edits raced the scripted lead (fixed by waiting for the lead), and Review blocks its lot on the default stack ([#1049](https://github.com/MitchReyno/InvenTree-Importer/issues/1049)).
 
+- **PR-B, round 1 (`394d2755b`), 1 blocking, accepted:** `docs/development.md` still said real agents without sessions start the single-result supervisor, and named `synthetic-research/2` as a qualification profile. Both sentences are corrected. Impact check: docs only; searched the guide again for `single-result`, `without sessions`, `native-agent/1` and `synthetic-research`. The one match left is `lane_child_unverifiable` in the held-capacity table, which describes server behaviour task 3 removes.
+
 ## Open items
 
 - [#1042](https://github.com/MitchReyno/InvenTree-Importer/issues/1042): Auto tags has no effect on session profiles (found in task 1; the setting and its requirement stay).
