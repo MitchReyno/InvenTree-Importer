@@ -163,6 +163,12 @@ Bar: a finding blocks when the plan, followed as written, would break the build 
 
 - **PR-C, round 2 (`555aefaa8`), 1 blocking, accepted:** the placement register's reason for `drizzle-domain.integration.test.ts` still named the lane release its ported case no longer asserts. Impact check: read the register reason of every test under `tests/` this change edits (nine entries). One more was stale, `media-removal-processing.integration.test.ts`, which named the native prompt staging case that was deleted; both are corrected. No area or kind changes.
 
+- **PR-C, round 3 (`d70152c3f`): no blocking findings.**
+
+- **PR-C, after round 3:** CI's Integration tier failed on `d70152c3f` in two files not run locally, `src/agents/session-slots.integration.test.ts` and `src/agents/session/slots.service.integration.test.ts`: each still asserted that a lane holder counts as a slot. The earlier search for lane tests looked for the lane's readers in `src` and missed tests that insert a `processing_lane` row directly. Searched every test for `processing_lane`, `lane holder` and `lane_occupied`: those two, plus `header-work` and `header/routes` (assert the flag is false), `lot-groups.functional` and `vm-agent-drain-sequence` (insert a holder to show a row folds or the drain waits; both pass). The two cases lose their lane half and keep the rest, and the slot claim's comment drops the lane. Every other shard of both tiers passed.
+
+- **PR-C, written lines:** the Coverage job failed its written-lines rule on `d70152c3f`: unit tests ran 7 of the 32 lines the change writes outside SQL and route files. Added unit tests for the two places that are now pure, `inputCurrency` (`job-state.service.currency.test.ts`) and the lot input manifest (`session-input.lot-manifest.test.ts`), which also close two gap-list entries. That is 11 of 32. The other 21 are one-line call-site edits inside functions that read through a client (`read.service.ts`, the queue and identity services, two session readers); the integration tier runs them, and a unit test would have to fake a dozen statements of the Processing read.
+
 ## Open items
 
 - [#1042](https://github.com/MitchReyno/InvenTree-Importer/issues/1042): Auto tags has no effect on session profiles (found in task 1; the setting and its requirement stay).

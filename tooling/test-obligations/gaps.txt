@@ -924,7 +924,6 @@ intake-server/src/processing/images-review.service.ts unit-test
 intake-server/src/processing/inputs.repository.ts integration-test
 intake-server/src/processing/inputs.repository.ts unit-test
 intake-server/src/processing/jobs/job-queue.service.ts unit-test
-intake-server/src/processing/jobs/job-state.service.ts unit-test
 intake-server/src/processing/jobs/jobs.repository.ts integration-test
 intake-server/src/processing/jobs/jobs.repository.ts unit-test
 intake-server/src/processing/jobs/jobs.service.ts integration-test
@@ -1014,7 +1013,6 @@ intake-server/src/processing/regroup.service.ts unit-test
 intake-server/src/processing/retained.service.ts unit-test
 intake-server/src/processing/routes.ts unit-test
 intake-server/src/processing/scope.service.ts unit-test
-intake-server/src/processing/session-input.ts unit-test
 intake-server/src/processing/sessions/session-answers.service.ts integration-test
 intake-server/src/processing/sessions/session-answers.service.ts unit-test
 intake-server/src/processing/sessions/session-attempts.repository.ts integration-test
