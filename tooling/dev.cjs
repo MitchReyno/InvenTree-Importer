@@ -560,14 +560,14 @@ async function main() {
       if (startsApplyRunner(state, resolved.readOnly)) {
         await child(
           'apply',
-          'src/review/runner-main.ts',
+          'src/review/runner/runner-main.ts',
           { INTAKE_RUNNER_CONFIG: applyRunnerConfigPath(state) },
           (text) => text.includes('manual runner ready'),
         ).ready()
         if (state.version === 1 && state.verifyRunnerConfigPath) {
           await child(
             'apply-verify',
-            'src/review/runner-main.ts',
+            'src/review/runner/runner-main.ts',
             { INTAKE_RUNNER_CONFIG: state.verifyRunnerConfigPath },
             (text) => text.includes('manual runner ready'),
           ).ready()

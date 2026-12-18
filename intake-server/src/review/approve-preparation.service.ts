@@ -17,7 +17,7 @@ import { loadRun, reserveApprovedStock } from '#/execution/authority.service.ts'
 import { encodeExecutablePlan, type ExecutablePlan } from '#/execution/media-plan.ts'
 import { lockMediaRevision } from '#/media/batches.service.ts'
 import { removedVersionIds } from '#/media/removal/removal.service.ts'
-import { preparedPlan } from './media-plan.ts'
+import { preparedPlan } from './media/media-plan.ts'
 import {
   lockedCapture,
   deploymentBinding,
@@ -27,14 +27,14 @@ import {
   type ManualConfig,
   isEffectsBinding,
 } from './authority.service.ts'
-import { materializeWithMedia } from './media-material.service.ts'
+import { materializeWithMedia } from './media/media-material.service.ts'
 import { retainedPreparation } from './runs.service.ts'
 import { commandScope, warningIssues } from './selection.service.ts'
 import {
   requireMatchValidations,
   requireTargetsAgree,
   type MatchGateDeps,
-} from './match-gate.service.ts'
+} from './match/match-gate.service.ts'
 import { datasheetSubjects, stageScope } from './stage-plan.service.ts'
 import { stageEffectsAdmitted } from '#/execution/effects/effects-capability.ts'
 

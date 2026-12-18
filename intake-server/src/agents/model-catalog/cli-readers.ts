@@ -1,7 +1,7 @@
 // Reads a provider's model list from its CLI without starting a turn: Claude's `initialize`
 // control request, and Codex app-server's `model/list`. Shared by the host worker and the guest.
 import { randomUUID } from 'node:crypto'
-import { AgentChild } from '#/agents/child.ts'
+import { AgentChild } from '#/agents/child/child.ts'
 import { NativeSessionError } from '#/agents/failures/failure-model.ts'
 import { CatalogReadError } from './normalise.ts'
 

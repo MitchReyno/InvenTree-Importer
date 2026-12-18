@@ -16,7 +16,7 @@ import { ToolRefusal } from '#/agents/tools/refusal.ts'
 import { continuationOwed, owedModes } from '#/processing/match/modes.service.ts'
 import type { LotGroup } from '#/processing/lot-groups.service.ts'
 import { brokenBases } from '#/processing/identity-basis.service.ts'
-import { memberRunnable, memberWork } from './group-turn.service.ts'
+import { memberRunnable, memberWork } from './group/group-turn.service.ts'
 import { jobSubject, anyFreshProposal } from '#/processing/reads.service.ts'
 import {
   selectLaneItems,
@@ -24,7 +24,7 @@ import {
   selectWithdrawnOnly,
   upsertGroupLaneCursor,
   type LaneFilter,
-} from './group-lanes.repository.ts'
+} from './group/group-lanes.repository.ts'
 import { lockLineageBatch } from '#/agents/tools/inbox.repository.ts'
 
 /**

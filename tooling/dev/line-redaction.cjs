@@ -18,7 +18,7 @@ const INTERFACE_LINES = Object.freeze([
   'Bench Intake native agent supervisor ready. No inference starts until a queued command is claimed.',
 ])
 
-/** `runnerReadyLine` in intake-server/src/review/runner-config.ts, for each runner profile. */
+/** `runnerReadyLine` in intake-server/src/review/runner/runner-config.ts, for each runner profile. */
 const RUNNER_READY =
   /^Bench Intake manual runner ready \((designated-inventree|owned-disposable)\)\.$/
 /** The web process's `web_ready` marker in intake-server/src/main.ts. */

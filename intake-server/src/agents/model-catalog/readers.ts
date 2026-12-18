@@ -8,7 +8,7 @@ import type {
   AgentCatalogModelDto,
   AgentSelectionDto,
 } from '@invimport/contracts'
-import { AgentChild } from '#/agents/child.ts'
+import { AgentChild } from '#/agents/child/child.ts'
 import { NativeSessionError } from '#/agents/failures/failure-model.ts'
 import { CODEX_CONFIG, rejectHostCustomizations } from '#/agents/providers/codex.ts'
 import { agentEnvironment, privateDirectory, type NativeAgentHost } from '#/agents/environment.ts'

@@ -15,26 +15,26 @@ import type { CaptureRead } from '#/capture/routes.ts'
 import { deploymentBinding, currentReviews, type ManualConfig } from './authority.service.ts'
 import { issue } from './model.ts'
 import { redactRuns } from './run-access.service.ts'
-import { materializeWithMedia } from './media-material.service.ts'
+import { materializeWithMedia } from './media/media-material.service.ts'
 import { manualRunSnapshot, retainedPreparation } from './runs.service.ts'
 import {
   accountsForPlan,
   preparationTree,
   type TreeNames,
   type UntickedLot,
-} from './preparation-tree.ts'
+} from './preparation/preparation-tree.ts'
 import { operatorReview } from '#/operator-review/projection.service.ts'
 import { isEffectsPlan } from '#/execution/effects/effects-plan.ts'
 import type { ExecutablePlan } from '#/execution/media-plan.ts'
 import { approvePreparation } from './approve-preparation.service.ts'
-import type { MatchGateDeps } from './match-gate.service.ts'
+import type { MatchGateDeps } from './match/match-gate.service.ts'
 import { markReviewed } from './mark-reviewed.service.ts'
 import { prepareSelection } from './prepare-selection.service.ts'
 import { warningIssues } from './selection.service.ts'
 import { runCommand } from './run-commands.service.ts'
 import { labelBatchEvidence } from '#/media/reads.service.ts'
 import { selectActivityRuns, selectBatchRuns, selectLatestRoundRun } from './runs.repository.ts'
-import { selectUnapprovedPreparationIds } from './preparations.repository.ts'
+import { selectUnapprovedPreparationIds } from './preparation/preparations.repository.ts'
 import {
   observationLabels,
   templateLabels as captureTemplateLabels,

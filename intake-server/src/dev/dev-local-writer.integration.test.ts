@@ -24,7 +24,7 @@ import {
 import { setupRefusal } from '#/dev/setup-refusal.ts'
 import type { LocalDevState } from '#/dev/state.ts'
 import { applyTarget } from '#/operations/apply-target.service.ts'
-import { readRunnerConfig } from '#/review/runner-config.ts'
+import { readRunnerConfig } from '#/review/runner/runner-config.ts'
 import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
 
 useSystemClock()

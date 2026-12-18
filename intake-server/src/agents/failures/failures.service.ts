@@ -15,7 +15,7 @@ import {
   viewKey,
   type ContinuationView,
 } from '#/agents/session/continuation.service.ts'
-import { groupMembers } from '#/agents/session/group-members.service.ts'
+import { groupMembers } from '#/agents/session/group/group-members.service.ts'
 import { transaction } from '#/db/database.ts'
 import { fail } from '#/processing/model.ts'
 import { latestStatuses } from '#/agents/tools/outbox.service.ts'

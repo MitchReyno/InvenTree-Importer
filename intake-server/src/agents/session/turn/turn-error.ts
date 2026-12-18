@@ -1,5 +1,5 @@
 import { NativeSessionError } from '#/agents/failures/failure-model.ts'
-import { ClaudeEndedBeforeAdmission } from './claude-session-admission.ts'
+import { ClaudeEndedBeforeAdmission } from '#/agents/session/claude-session-admission.ts'
 
 /** The resumed conversation can't be continued; the session needs Start fresh. */
 export class SessionResumeUnavailable extends NativeSessionError {

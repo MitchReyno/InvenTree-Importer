@@ -1,11 +1,14 @@
 import type { PoolClient } from 'pg'
-import { insertPreparationMedia, selectPreparationMedia } from './preparations.repository.ts'
+import {
+  insertPreparationMedia,
+  selectPreparationMedia,
+} from '#/review/preparation/preparations.repository.ts'
 import { canonical } from '@invimport/contracts/json'
 import { decodeMediaInputs, type MediaInputs } from '#/media/inputs.service.ts'
 import type { ExecutablePlan } from '#/execution/media-plan.ts'
 import { mediaManifestDigest, retainedEvidence } from './media-plan.ts'
-import type { ManualMaterial } from './model.ts'
-import { stageEvidenceIds, stockImageKey } from './stage-plan.service.ts'
+import type { ManualMaterial } from '#/review/model.ts'
+import { stageEvidenceIds, stockImageKey } from '#/review/stage-plan.service.ts'
 
 export async function retainPreparationMedia(
   client: PoolClient,

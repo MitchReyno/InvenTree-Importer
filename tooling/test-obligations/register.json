@@ -51,7 +51,7 @@
       "test": "intake-server/src/operations/effects-activation-main.functional.test.ts"
     },
     {
-      "file": "intake-server/src/review/runner-main.ts",
+      "file": "intake-server/src/review/runner/runner-main.ts",
       "test": "intake-server/src/review/manual-runner.functional.test.ts"
     },
     {

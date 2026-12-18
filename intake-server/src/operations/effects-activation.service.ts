@@ -42,8 +42,8 @@ import {
 import { selectCurrentContext } from '#/db/targets.repository.ts'
 import { manualGrantPlan } from '#/review/grants.ts'
 import { switchManualEffectsDeployment } from '#/review/cutover.service.ts'
-import type { ManualRunnerConfig } from '#/review/runner.service.ts'
-import { parseRunnerConfig, readRunnerConfig } from '#/review/runner-config.ts'
+import type { ManualRunnerConfig } from '#/review/runner/runner.service.ts'
+import { parseRunnerConfig, readRunnerConfig } from '#/review/runner/runner-config.ts'
 
 /**
  * Whether this build can activate the stage effects deployment after drain admission.

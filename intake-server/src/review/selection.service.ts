@@ -10,7 +10,7 @@ import {
   historyIssues,
   type ManualConfig,
 } from './authority.service.ts'
-import { materializeWithMedia } from './media-material.service.ts'
+import { materializeWithMedia } from './media/media-material.service.ts'
 
 /** Idempotency scope for one manual command on a batch, or on a preparation for approval. */
 export function commandScope(

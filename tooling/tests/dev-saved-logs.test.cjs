@@ -449,7 +449,7 @@ test('an unwritable state directory warns once', async () => {
 
 test('the patterned ready lines still match what the services write', async () => {
   const runner = await readFile(
-    join(repository, 'intake-server/src/review/runner-config.ts'),
+    join(repository, 'intake-server/src/review/runner/runner-config.ts'),
     'utf8',
   )
   assert.match(runner, /`Bench Intake manual runner ready \(\$\{profile\.kind\}\)\.`/)

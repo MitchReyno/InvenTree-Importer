@@ -17,7 +17,7 @@ import {
   DEFAULT_LIMITS,
   TOOL_SESSION_LIMITS,
   type ChildLimits,
-} from '#/agents/child.ts'
+} from '#/agents/child/child.ts'
 import { NativeSessionError } from '#/agents/failures/failure-model.ts'
 import {
   rawOutputCutoff,

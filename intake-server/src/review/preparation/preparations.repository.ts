@@ -11,7 +11,7 @@ import {
   manualPrepareCommands,
   manualPrepareOutcomes,
   manualReviews,
-} from './schema.ts'
+} from '#/review/schema.ts'
 
 export const preparationColumns = {
   id: manualPreparations.id,

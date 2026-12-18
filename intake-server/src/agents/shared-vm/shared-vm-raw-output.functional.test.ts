@@ -29,7 +29,7 @@ import { serveGuestTurn } from './turns/guest-turn.ts'
 import { isolatedToolTurnAt } from '#/agents/shared-vm/tool-client.ts'
 import { serveWorkerTurn } from './turns/worker-turn.ts'
 import { NativeSessionError } from '#/agents/failures/failure-model.ts'
-import { SessionResumeUnavailable } from '#/agents/session/turn-error.ts'
+import { SessionResumeUnavailable } from '#/agents/session/turn/turn-error.ts'
 import type { nativeTurn } from './turns/native-turn.ts'
 import {
   bridgeFixture,

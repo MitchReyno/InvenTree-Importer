@@ -19,7 +19,7 @@ import { migrateDevEffects } from '#/dev/effects-migration.ts'
 import { readDevState, type FakeDevState } from '#/dev/state.ts'
 import { EFFECTS_CAPABILITY, STAGE_EFFECTS_CAPABILITY } from '#/execution/effects/effects-plan.ts'
 import { EFFECTS_ACTIVATION_ENABLED } from '#/operations/effects-activation.service.ts'
-import { readRunnerConfig } from '#/review/runner-config.ts'
+import { readRunnerConfig } from '#/review/runner/runner-config.ts'
 import { manualFixture } from '#test/support/manual.ts'
 import { approved, dispatch, prepared, recover, run, start } from '#test/support/effects-cutover.ts'
 

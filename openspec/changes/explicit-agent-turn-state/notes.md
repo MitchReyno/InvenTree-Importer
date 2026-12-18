@@ -197,7 +197,7 @@ Checks: listed in the PR body.
 
 ## PR-B: `AgentChild` characterization
 
-**2026-12-08.** Task 3 on `test/explicit-agent-turn-state-child-characterization`, from `interactive-app` at `069f00f2`. Test-only: `intake-server/src/agents/child.lifecycle.functional.test.ts`, passing on today's code.
+**2026-12-08.** Task 3 on `test/explicit-agent-turn-state-child-characterization`, from `interactive-app` at `069f00f2`. Test-only: `intake-server/src/agents/child/child.lifecycle.functional.test.ts`, passing on today's code.
 
 **Task 3.1: orderings against the design's event table.** Each input of the table, and the orderings the design's verification lists, with the case covering them. "Existing" means `agent-child.test.ts` already covered it; the new file covers it as well, so task 4 has one file to read.
 
@@ -289,7 +289,7 @@ Mutations, each made in `child.ts` after copying it aside and restored from the 
 Pre-review impact check:
 
 - Readers of the changed code: the file is test-only, and `agent-child.test.ts` is unchanged. The private `child` field and `process.kill`, `spawn` and `performance.now` are mocked per case and restored in `finally` or `t.after`.
-- Siblings: `grep -n "setTimeout(resolve\|await new Promise((resolve) => setTimeout" src/agents/child.lifecycle.functional.test.ts` finds none left; every wait is `until`, `within` or a release.
+- Siblings: `grep -n "setTimeout(resolve\|await new Promise((resolve) => setTimeout" src/agents/child/child.lifecycle.functional.test.ts` finds none left; every wait is `until`, `within` or a release.
 - Mocked timers are on only in the drain cases. They stay on for the operation under test, including the two cases whose `close()` is that operation, and are reset in `finally` before cleanup's `close()`; `close()`'s own waits use `timers/promises`, which the mock does not cover.
 
 Checks after the round: the 3.4 runs below (macOS once, Linux 30 of 30); intake-server fast suite 989/989; typecheck, `lint:readability`, `format:check` and `lint:markdown` clean; `test:known-issues` 38/38; `openspec validate --strict` valid.
@@ -345,7 +345,7 @@ The two reap mutations leave the group unreaped, so the run then waits for its 1
 Pre-review impact check:
 
 - Readers: the file is test-only. The renamed cases ("refused without a write", "reports the memory exit at close") are named in the 3.1 table, updated; `grep -rn "is refused as closed input\|reports the memory exit'" openspec docs intake-server/tests` finds no other reference.
-- Siblings of each fix: `grep -n "sendUntilBackedUp(\|holdingOutput(\|t.mock.method(process, 'kill'" src/agents/child.lifecycle.functional.test.ts` lists the three refused-write cases (all share the bounded helper), the four cases holding output through a descendant (each with a release in `finally`'s reach), and the four `process.kill` mocks (each restored in `finally`).
+- Siblings of each fix: `grep -n "sendUntilBackedUp(\|holdingOutput(\|t.mock.method(process, 'kill'" src/agents/child/child.lifecycle.functional.test.ts` lists the three refused-write cases (all share the bounded helper), the four cases holding output through a descendant (each with a release in `finally`'s reach), and the four `process.kill` mocks (each restored in `finally`).
 - Leftovers: a mutation that leaves a group unreaped (`reap kills once`) leaves a process behind once the runner's timeout kills the run; the loop's processes were cleaned up after it.
 
 Checks: the new file and `agent-child.test.ts` on macOS, 38/38; the Linux `--init` loop, 30 runs in `node:24.22.2-bookworm` under `timeout 60` each, 30 passed, 0 failed, 0 hung, 7.0 to 8.5 s a run; the fast suite (`pnpm test`), 989/989; `tsc --noEmit`, readability lint, format check, `pnpm test:known-issues` (38/38), `openspec validate --strict` and the markdown lint, all clean. The full PostgreSQL and process tiers are left to CI.
@@ -439,7 +439,7 @@ Each mutation was applied to a copy of `child.ts` taken before the edit, the lif
 
 **2026-12-08T19:30+11:00.**
 
-**Scope.** `AgentChild` driven by `transition` in `agents/child-lifecycle.ts` with the same public API, for every event the 4.1 table lists in any order: exit, close, stdout, stderr, the input's `error`, spawn `error`, abort, the drain and escalation timers, `close()`'s reap ticks and the clock. Every user keeps its behaviour: both session adapters, Claude's auth-status check (`json` framing) and probe, the Codex probe, both catalogue readers and the Codex login. BI-029's recorder taps stay at the same points, guarded, and the record travels only through the `RawOutputSink`.
+**Scope.** `AgentChild` driven by `transition` in `agents/child/child-lifecycle.ts` with the same public API, for every event the 4.1 table lists in any order: exit, close, stdout, stderr, the input's `error`, spawn `error`, abort, the drain and escalation timers, `close()`'s reap ticks and the clock. Every user keeps its behaviour: both session adapters, Claude's auth-status check (`json` framing) and probe, the Codex probe, both catalogue readers and the Codex login. BI-029's recorder taps stay at the same points, guarded, and the record travels only through the `RawOutputSink`.
 
 **Non-goals.** Task 5's refused-write option and `input` sub-state; the proposal's "Not included" list.
 
@@ -588,7 +588,7 @@ R1, today's single clock reading restored, fails 3: both new drain cases and the
 **Impact check of the fixes.**
 
 - Readers of `output.kind === 'draining'`: `drainOver` (stdout, stderr, `readStep`), `drainWake`, `drainStarted`. Between the exit and its follow-up the state is `exited` for memory with the output still `open`; nothing runs between them, as the interpreter applies the follow-up within the same `apply`. In that state `readStep` waits and `sendCheck` refuses, the same as while draining before the deadline.
-- Sibling events found by `grep -n "now" src/agents/child-lifecycle.ts` and the clock audit above: only the exit read the clock after an effect without its own event. `close()` and the reap read `Date.now()` in the interpreter, after the effects.
+- Sibling events found by `grep -n "now" src/agents/child/child-lifecycle.ts` and the clock audit above: only the exit read the clock after an effect without its own event. `close()` and the reap read `Date.now()` in the interpreter, after the effects.
 - What moved: the deadline and the first wake check now run after the `endedEarly` tap, where they ran before the machine. `armDrainWake` still uses the global `setTimeout`.
 - Where the drain is set and cleared: set only by `drainStarted`, which leaves a closed or already-draining output alone; ended only by `close`. A memory exit after a spawn error cannot happen (no exit follows it).
 
@@ -602,7 +602,7 @@ R1, today's single clock reading restored, fails 3: both new drain cases and the
 
 **The shared rule.** For every sequence of process, stream, timer and app events, the machine must make the same observable calls as the parent `AgentChild`, in the same order and at the same clock: every recorder tap with its arguments, every signal, every timer with its delay, every write, every out-of-memory sample, and the same result from every read, send and close, including a read from inside a tap. Rounds 1 and 2 each broke it at one point: the drain cutoff before the tap (round 1), whole-chunk framing before the first line's tap (finding 1), and two orders the tests did not pin (findings 2 and 3).
 
-**The harness.** `src/agents/child-differential.functional.test.ts` runs the parent, kept verbatim in `tests/support/parent-agent-child.ts` (from `c45d46ad`, the merge base; only its two relative imports changed), and the new `AgentChild` on the same seeded script, and requires identical traces, printing the seed and the first differing line with the twelve before it.
+**The harness.** `src/agents/child/child-differential.functional.test.ts` runs the parent, kept verbatim in `tests/support/parent-agent-child.ts` (from `c45d46ad`, the merge base; only its two relative imports changed), and the new `AgentChild` on the same seeded script, and requires identical traces, printing the seed and the first differing line with the twelve before it.
 
 - **The world both see:** `spawn` returns a scripted process (its stdin records writes and holds their callbacks); `setTimeout`, `clearTimeout` and `timers/promises`'s `setTimeout` are scripted timers; `performance.now` and `Date.now` read a scripted clock; `process.kill` records signals and answers the group probe.
 - **The scripts:** reachable only, as in the sequence test: the spawn or its error, then output (multi-line chunks, a malformed line among good ones, empty lines, a line over the frame limit, invalid UTF-8 within and over the frame limit, an unterminated rest over it, lines past the queue limit, a chunk past the output limit; `json` bodies valid, malformed and not UTF-8), error output within and past its limit, write callbacks and refused writes (callback, then the input's `error`), the exit once with a code or a signal and an out-of-memory count, the close once, the group gone; and at any point a read, a send, `endInput`, a close, a cancellation, or the clock moved by 1–2100 ms, running each due timer in order (the drain wake, the escalation, every reap tick).
@@ -665,7 +665,7 @@ Every mutation and swapped file was restored from a copy with `cmp` clean after.
 
 **The rule, applied everywhere.** Every recorder report runs against the state today's code has when it makes that report; anything today's code changes after a report is a follow-up transition run after it. The round-2 departure (a cancellation ends the chunk) is gone, and no departure on this point remains.
 
-**The harness** (`src/agents/child-differential.functional.test.ts`), rebuilt:
+**The harness** (`src/agents/child/child-differential.functional.test.ts`), rebuilt:
 
 - **Process.** The spawn's outcome is fixed at the call; Node's `spawn` event or spawn `error` comes on the next tick, after any app calls in the constructor's tick. A failed spawn has no PID and no group, its stdin is destroyed at the error, its writes fail at once with `EPIPE`, and it closes with code -2 and no `exit`. `exit` destroys stdin before its listeners run, as Node's `onexit` does. ~~The group goes only after the exit, before or after the close.~~ Corrected in round 4: the group's lifetime does not follow when Node reports the exit; a CLI with no descendants is already gone in the first `exit` listener, and the group can also refuse signals with `EPERM`.
 - **Stdin** is a real `Writable`, so writes after `end()` and on a destroyed stream behave as Node's do; a script completes or refuses only a write actually held.
@@ -712,7 +712,7 @@ The machine's sequence test now injects a read, a cancellation or a close betwee
 **Impact check** (written before the checks below).
 
 - **Readers of the moved state.** `failure` is stored by `rejected`, the close's json parse and `outputClosed`, and read by `readStep`, `sendCheck`, `received`, `receivedError`, `closing`, `drainWake`, `exitFailure` and `rejected`. The output's `closed` kind is now set by `outputClosed`, and read by `abort`, `closeRequested`, `close()`'s loop, `readStep`, `sendCheck` and `drainWake`. The buffer is set by `stdoutCounted` and `lineTaken`, dropped by `reject` and `rejected`, cleared by the json parse, and read by `fail()` (the partial line), `closing` and `readStep`. Between an event and its follow-up only that result's reports run, and they now see what today's code shows at the same call.
-- **Siblings.** `grep -n "fail(\|failure:\|output: {\|buffer:" src/agents/child-lifecycle.ts`: `fail(` matches `spawnError`, `inputError`, `abort` and `reject`, all of which now report before `rejected` stores; `failure:` matches `rejected`, `closing`'s json parse and `closed`, and only the json parse stores a failure with no report after it, as today; `output: {` matches `closed` and `drainStarted`, unchanged; `buffer:` matches `counted`, `lineTaken`, `reject`, `rejected` and `closing`, each storing where today's code does. The interpreter's other re-entrant callers, `abort`, `next()`, `send()`, `endInput()` and `close()`, run inside a report through the loop above.
+- **Siblings.** `grep -n "fail(\|failure:\|output: {\|buffer:" src/agents/child/child-lifecycle.ts`: `fail(` matches `spawnError`, `inputError`, `abort` and `reject`, all of which now report before `rejected` stores; `failure:` matches `rejected`, `closing`'s json parse and `closed`, and only the json parse stores a failure with no report after it, as today; `output: {` matches `closed` and `drainStarted`, unchanged; `buffer:` matches `counted`, `lineTaken`, `reject`, `rejected` and `closing`, each storing where today's code does. The interpreter's other re-entrant callers, `abort`, `next()`, `send()`, `endInput()` and `close()`, run inside a report through the loop above.
 - **What moved.** The escalation is armed in `rejected`, after the reports, as in today's `reject()`; a cancellation from inside a report arms it first and the outer failure, seeing `stopping`, arms nothing, as today's `??=`. `closeRequested` from inside the unterminated-line report sees the output open and records the early end, as today.
 - **Set and cleared.** Every change above is set and cleared within one synchronous `apply`; no process, stream or timer event can land between an event and its follow-ups.
 
@@ -815,7 +815,7 @@ Left to CI: the full PG and process tiers.
   - `stdin.held` is read by `writeDone`, `writeFails`, `writeCancelled` and the end-of-script cancellation.
   - The `eof` tag is read by `settled()` in the direct tests; it is logged only for reads.
 - **Siblings.**
-  - Search: `grep -n "held\|group\b\|groupGone\|'close'\|value === undefined" src/agents/child-differential.functional.test.ts`.
+  - Search: `grep -n "held\|group\b\|groupGone\|'close'\|value === undefined" src/agents/child/child-differential.functional.test.ts`.
   - Every `held` consumer now follows the exit rule (before the exit, complete or refuse; after it, cancel).
   - Every reader of the old `groupAlive` now reads `group`.
   - `close` is emitted from the `close` step and from `exit` with `closeNow`. Both now set the generator's `closed` flag, so no output is generated after either.

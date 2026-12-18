@@ -101,7 +101,7 @@ Tasks 1, 3 and 8 can start at once. Tasks 6 and 7 don't depend on tasks 3 to 5.
 
 - PR delivery: PR-B.
 
-- Outcome: process-level tests in `intake-server/src/agents/child.lifecycle.functional.test.ts` covering every ordering the design lists, passing on today's code.
+- Outcome: process-level tests in `intake-server/src/agents/child/child.lifecycle.functional.test.ts` covering every ordering the design lists, passing on today's code.
 
 - Scope and approach: scripted fake CLIs with `node -e`, as `child.functional.test.ts` does, and the same `within` read deadline and `finally` cleanup. Cases: exit before and after the last output; close before and after a memory exit's deadline; output and error output after the deadline but before the timer, with the mocked clock; an early drain timer; a failure followed by a memory exit; a write refused by a CLI that dies, and by one that exits 0 after a result; cancellation before and after output; a group that ignores `SIGTERM`; each limit refusal; `json` framing with a trailing body and with a malformed one; a `send` after `close`; the last queued frame read after the drain deadline with the clock advanced but the timer not dispatched, then the memory exit on the next read; a group that needs several reap kills.
 
@@ -127,7 +127,7 @@ Tasks 1, 3 and 8 can start at once. Tasks 6 and 7 don't depend on tasks 3 to 5.
 
 - PR delivery: PR-C.
 
-- Outcome: `agents/child-lifecycle.ts` holds the state, `transition`, `sendCheck`, `readStep(state, queued, now)` and `nextLine`; `AgentChild` is its interpreter, with the same public API, and BI-029's recorder obligations are effects at the same points: provider start, byte accounting of every stdout and stderr chunk before filtering, each accepted stderr chunk and the stderr-limit refusal, the partial buffer recorded before it is cleared, and every recorder call guarded.
+- Outcome: `agents/child/child-lifecycle.ts` holds the state, `transition`, `sendCheck`, `readStep(state, queued, now)` and `nextLine`; `AgentChild` is its interpreter, with the same public API, and BI-029's recorder obligations are effects at the same points: provider start, byte accounting of every stdout and stderr chunk before filtering, each accepted stderr chunk and the stderr-limit refusal, the partial buffer recorded before it is cleared, and every recorder call guarded.
 
 - Scope and approach: as the design describes. The interpreter samples the out-of-memory count in its `exit` listener only when `needsOomSample` says so, stamps every event with `performance.now()`, stores the next state, then runs effects in order. `close()`'s reap loop keeps its deadline and repeated kills, each through `reapTick`; `stopping` never suppresses them.
 
@@ -159,7 +159,7 @@ Tasks 1, 3 and 8 can start at once. Tasks 6 and 7 don't depend on tasks 3 to 5.
 
 - Outcome: with `send(..., { onRefusal: 'awaitExit' })`, which only the Claude adapter's operator-message delivery passes, a refused write no longer fails the child or aborts the turn; the outcomes match the design's table, per route, and the spec delta.
 
-- Scope and approach: `agents/child-lifecycle.ts` (the `inputRefused` event applied by whichever notification of an `'awaitExit'` write comes first, before its promise settles, with the companion a no-op once `input` is refused; the default path unchanged, the callback rejecting only the `send()`; the `input.refused` state, its deadline and wait effect), `send()`'s option, and the Claude adapter's delivery in `session/session-adapters.ts`: a refused write returns not delivered, records the refusal and stops the loop; a failed poll still fails the delivery. Opening and admission writes, and every other call site, keep `'fail'`.
+- Scope and approach: `agents/child/child-lifecycle.ts` (the `inputRefused` event applied by whichever notification of an `'awaitExit'` write comes first, before its promise settles, with the companion a no-op once `input` is refused; the default path unchanged, the callback rejecting only the `send()`; the `input.refused` state, its deadline and wait effect), `send()`'s option, and the Claude adapter's delivery in `session/session-adapters.ts`: a refused write returns not delivered, records the refusal and stops the loop; a failed poll still fails the delivery. Opening and admission writes, and every other call site, keep `'fail'`.
 
 - BI-032's precedence PR merged first (`name-agent-failure-causes` PR-B, [#512](https://github.com/MitchReyno/InvenTree-Importer/pull/512)), so the adapter no longer has `failDelivery` or `memoryKillOr`. Its delivery failures go through `deliveryFailureHandler` into the turn's `TurnEnding`, and `turnError` (`session/turn-error.ts`) maps them after teardown. This PR adds a `refusal` fact to that record and records its refusal there, not as a delivery failure, maps an expired wait in `turnError`'s row 4, and does that change's task 3.5 (the four refused-write cases, and the switched output-after-refusal and deployed stop-wins assertions), as its [design](../name-agent-failure-causes/design.md#one-function-decides-a-session-turns-error) describes.
 

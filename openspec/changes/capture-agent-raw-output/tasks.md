@@ -84,7 +84,7 @@ Task 5 needs only Task 3, but its PR also waits for Task 4 so the dialog can be 
 - Outcome: both session adapters return a record with every outcome, including output `AgentChild` refused. Probes and logins capture nothing. Outcomes, limits and timing don't change.
 
 - Scope and approach:
-  - `agents/child.ts`: the recorder taps from the design: each accepted line with its parsed frame, each refusal branch with the rest of its chunk, unterminated lines at close, and output after a failure. All guarded;
+  - `agents/child/child.ts`: the recorder taps from the design: each accepted line with its parsed frame, each refusal branch with the rest of its chunk, unterminated lines at close, and output after a failure. All guarded;
   - a per-turn `RawOutputSink` that the caller creates and reads after the turn, whatever was thrown. It holds a pending capture: finalization starts only after the adapter's result is latched, and the caller awaits it for at most 500 ms after classifying that result, discarding it on shutdown;
   - `session/session-adapters.ts`: build the recorder from the turn's capability, environment and route, giving the Claude VM route a reader for `claude-store` (withheld routes collect no text and read no files); write the snapshot to the sink once the provider has started;
   - the host runner's `builtInDriver` path, which hands the snapshot to the runner, though it isn't stored until Task 3.

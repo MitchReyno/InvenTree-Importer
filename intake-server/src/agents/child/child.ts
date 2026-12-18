@@ -1,5 +1,5 @@
 import { clock, sleep } from '#/time/clock.ts'
-import { NativeSessionError } from './failures/failure-model.ts'
+import { NativeSessionError } from '#/agents/failures/failure-model.ts'
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { ResearchReapPendingError } from '#/research/errors.ts'
 import {
@@ -13,7 +13,7 @@ import {
   type ChildLifecycle,
   type ChildLimits,
 } from './child-lifecycle.ts'
-import type { ChildOutputTap } from './raw-output/raw-output.ts'
+import type { ChildOutputTap } from '#/agents/raw-output/raw-output.ts'
 
 export type { ChildLimits } from './child-lifecycle.ts'
 

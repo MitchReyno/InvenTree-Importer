@@ -17,8 +17,8 @@ import {
   runCodexSession,
   type SessionTurn,
 } from '#/agents/session/session-adapters.ts'
-import { TurnEnding, type TurnFailureSource } from '#/agents/session/turn-error.ts'
-import { AgentChild } from '#/agents/child.ts'
+import { TurnEnding, type TurnFailureSource } from './turn/turn-error.ts'
+import { AgentChild } from '#/agents/child/child.ts'
 import { holdItemWrite, loggedBlocking as blockUntilLogged } from '#test/support/held-write.ts'
 
 useSystemClock()

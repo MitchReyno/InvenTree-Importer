@@ -1,7 +1,7 @@
 import type { ChildProcess } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { testCleanup, type TestHooks } from '@invimport/test-kit'
-import { AgentChild } from '#/agents/child.ts'
+import { AgentChild } from '#/agents/child/child.ts'
 
 /**
  * Holds the app's write of the frame carrying `text` in the child's stdin buffer, as a CLI that
