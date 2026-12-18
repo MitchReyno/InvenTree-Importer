@@ -1,5 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.service.ts'
+import { UNPACED } from '#test/support/claim-pacing.ts'
 import { randomUUID } from 'node:crypto'
 import { assert, test, type TestContext, describe } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
@@ -80,7 +81,7 @@ describe('identify', () => {
   /** Every lot stage's job and current attempt, with what its input sealed. */
   async function stages(fixture: Fixture, lotId: string) {
     // Lots queued since wait unclaimed until the session worker's claim groups them.
-    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns())
+    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(), UNPACED)
     const rows = await fixture.db.pool.query<{
       stage: string
       job_id: string

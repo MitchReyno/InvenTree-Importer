@@ -26,6 +26,7 @@ import { briefScope, decodeSessionInput } from '#/processing/session-input.ts'
 import { sessionProfiles } from '#/processing/sessions/session-policy.ts'
 import { stagePacks } from '#/processing/stage-policy.service.ts'
 import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.service.ts'
+import { UNPACED } from '#test/support/claim-pacing.ts'
 import { queueLotWork } from '#/processing/lot-work.service.ts'
 import { claimSessionSlot, releaseSessionSlot } from '#/agents/session/slots.service.ts'
 import { cancelProcessing, startProcessing } from '#/processing/jobs/jobs.service.ts'
@@ -499,7 +500,7 @@ describe('step-instructions', () => {
     await saveInstructions(fixture, { research: RESEARCH_B }, 8)
     await requeueResearch(fixture, batchId, second)
 
-    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns())
+    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(), UNPACED)
 
     const lots = await researchLots(fixture, batchId)
     const underA = byJob(lots, first)
@@ -526,7 +527,7 @@ describe('step-instructions', () => {
     await requeueResearch(fixture, batchId, second)
     await saveInstructions(fixture, { research: RESEARCH_B }, 8)
 
-    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns())
+    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(), UNPACED)
 
     const lots = await researchLots(fixture, batchId)
     const attemptId = byJob(lots, first).attemptId
@@ -558,7 +559,7 @@ describe('step-instructions', () => {
       [[first.jobId, third.jobId]],
     )
 
-    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns())
+    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(), UNPACED)
 
     const lots = await researchLots(fixture, batchId)
     const retained = byJob(lots, first).attemptId
@@ -599,9 +600,9 @@ describe('step-instructions', () => {
     await saveInstructions(fixture, { research: RESEARCH_B }, 8)
 
     // The first pass requeues the lots; the next claims them once the failed slot is released.
-    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns())
+    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(), UNPACED)
     await transaction(fixture.runner.pool, (client) => releaseSessionSlot(client, failed))
-    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns())
+    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(), UNPACED)
 
     const lots = await researchLots(fixture, batchId)
     const retry = lots[0].attemptId!
@@ -685,7 +686,7 @@ describe('step-instructions', () => {
     })
     await saveInstructions(fixture, { research: RESEARCH_C, images: IMAGES }, 8)
 
-    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns())
+    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(), UNPACED)
 
     const images = await stageLots(fixture, batchId, 'images')
     const underA = images.find((lot) => lot.jobId === first.jobId)!
@@ -724,7 +725,7 @@ describe('step-instructions', () => {
     await saveInstructions(fixture, { research: RESEARCH_B }, 8)
     await setBatchPause(fixture.api.pool, fixture.config, batchId, false)
 
-    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns())
+    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(), UNPACED)
 
     const lots = await researchLots(fixture, batchId)
     const attemptId = lots[0].attemptId!

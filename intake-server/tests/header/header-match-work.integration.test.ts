@@ -13,6 +13,7 @@ import { forReadLevel } from '#/api/read-level.ts'
 import { setBatchPause } from '#/agents/pause.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.service.ts'
+import { UNPACED } from '#test/support/claim-pacing.ts'
 import { matchSearch } from '#/processing/match/search.service.ts'
 import { settlePendingSearches } from '#/processing/match/settle.service.ts'
 import type { MatchFakeRecords } from '#test/fixtures/inventory-fake.ts'
@@ -197,7 +198,7 @@ describe('header-match-work', () => {
     // Once packet B's Research has run, a new search for it is Research's, and one InvenTree
     // couldn't answer stays Research's. Its finished Research isn't held; its Images still is.
     // The session worker's claim gives the queued job its attempt, which then finishes.
-    await claimLotGroups(fixture.writer!.pool, processing(fixture), lotClaimRuns())
+    await claimLotGroups(fixture.writer!.pool, processing(fixture), lotClaimRuns(), UNPACED)
     const ran = await fixture.api.pool.query<{ id: string; current_attempt_id: string }>(
       "SELECT id,current_attempt_id FROM processing_job WHERE subject_id=$1 AND stage='research'",
       [capture.b.id],

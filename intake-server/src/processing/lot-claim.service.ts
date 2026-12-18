@@ -10,6 +10,7 @@ import { decodeMediaInputs } from '#/media/inputs.service.ts'
 import { MediaInputUnavailableError } from '#/media/input-errors.ts'
 import type { LockedMediaInputs } from '#/media/locked-inputs.service.ts'
 import { lotsPerSession, readAgentSettings } from '#/agents/settings.service.ts'
+import { sessionSlotsToSpare } from '#/agents/session/slots.service.ts'
 import { resolveSelection } from '#/agents/resolve-selection.ts'
 import type { ProcessingConfig } from './attempts/attempts.service.ts'
 import { reserveProcessingMedia, reservedMediaFor } from './media.service.ts'
@@ -33,6 +34,7 @@ import { keyedFailureRun, type KeyedFailureRun } from '#/events/failure-run.ts'
 import {
   lockUnclaimedJobs,
   selectAnyUnclaimedJob,
+  selectRecentlyUnclaimedJob,
   selectUnclaimedBatchStages,
   tryLockLotClaim,
 } from './jobs/lot-jobs.repository.ts'
@@ -85,6 +87,23 @@ function pairKey(pair: { batch_id: string; stage: string }) {
 const PAIRS_PER_PASS = 500
 const GROUPS_PER_PAIR = 10
 
+/** A stage's lots that become ready within this long of each other share a session. */
+export const LOT_CLAIM_QUIET_PERIOD_MS = 20_000
+
+/** When the claim seals a group, apart from what its lots allow. */
+export interface LotClaimPacing {
+  /** How long a stage's queue must go without a new lot before a group under the cap is sealed. */
+  quietMs: number
+  /** How many more sessions could take a slot if they were queued now. */
+  slotsToSpare: (client: PoolClient, config: ProcessingConfig) => Promise<number>
+}
+
+/** The session worker's pacing. */
+export const WORKER_CLAIM_PACING: LotClaimPacing = {
+  quietMs: LOT_CLAIM_QUIET_PERIOD_MS,
+  slotsToSpare: sessionSlotsToSpare,
+}
+
 interface Candidate {
   jobId: string
   /** The queue entry the claim read, so neither its claim nor a failure changes a newer one. */
@@ -103,7 +122,8 @@ interface Candidate {
  * Claims unclaimed `/7` lot jobs into lot groups: per batch and stage, oldest first, the lots Match
  * allows now, all in one mode and queued with the same step instructions, up to the stage's
  * lots-per-session cap and the media input limits, each sealed with what it is allowed under now
- * and the step text it was queued with. A durable sweep: a lot left unclaimed by a restart
+ * and the step text it was queued with. A group is sealed only once `pacing` lets it (see
+ * `groupWaits`), because sealing fixes its lots. A durable sweep: a lot left unclaimed by a restart
  * is taken by the next pass. Runs on the session worker's `agent_writer` connection. A failure is
  * recorded on the sweep's runs and retried next pass, never thrown. Returns the groups created.
  */
@@ -111,6 +131,7 @@ export async function claimLotGroups(
   writerPool: Pool,
   config: ProcessingConfig,
   runs: LotClaimRuns,
+  pacing: LotClaimPacing = WORKER_CLAIM_PACING,
 ) {
   const profileId = config.profileId
   if (
@@ -143,7 +164,7 @@ export async function claimLotGroups(
       // One pair that fails is retried next pass; it never stops the others.
       try {
         const result = await transaction(writerPool, (client) =>
-          claimGroup(client, config, profileId, pair.batch_id, pair.stage),
+          claimGroup(client, config, profileId, pair.batch_id, pair.stage, pacing),
         ).catch(async (error: unknown) => {
           if (!(error instanceof UnsealableLot)) {
             throw error
@@ -185,7 +206,8 @@ export async function claimLotGroups(
  * One group for a batch's stage, under the batch's capture lock, which Start, cancel and regroup
  * take too: a cancel that wins leaves no unclaimed job to take, and one that loses finds the job
  * naming its attempt. Returns `created` or `ended` for committed progress, `idle` when no job
- * waits, and `waiting` when jobs wait but none can be claimed now (taken, archived, no provider).
+ * waits, and `waiting` when jobs wait but none can be claimed now (taken, archived, no provider,
+ * or held back by `pacing`).
  */
 async function claimGroup(
   client: PoolClient,
@@ -193,6 +215,7 @@ async function claimGroup(
   profileId: SessionProfileId,
   batchId: string,
   stage: LotGroupStage,
+  pacing: LotClaimPacing,
 ) {
   await prepareMediaTransaction(client)
   // One claimer per batch and stage at a time; another pass finding it taken leaves it to that
@@ -217,6 +240,9 @@ async function claimGroup(
     return 'waiting' as const
   }
   const cap = lotsPerSession(settings, stage)
+  if (await groupWaits(client, config, pacing, batchId, stage, jobs.rows.length >= cap)) {
+    return 'waiting' as const
+  }
   const retired = new Set(
     capture.snapshot.lots.filter((lot) => lot.retired === true).map((lot) => lot.id),
   )
@@ -318,6 +344,32 @@ async function claimGroup(
   )
   await appendEvent(client, capture.streamId, 'processing_changed', { batch_id: batchId })
   return 'created' as const
+}
+
+/**
+ * Whether a group for the stage waits for a later pass: no session sealed now could take a slot,
+ * or the queue is short of a full group and a lot joined it within the quiet period. A sealed
+ * group takes no more lots, so waiting lets lots that become ready seconds apart, or while every
+ * slot is busy, share a session. A queue that keeps growing is sealed once it holds a full group.
+ */
+async function groupWaits(
+  client: PoolClient,
+  config: ProcessingConfig,
+  pacing: LotClaimPacing,
+  batchId: string,
+  stage: LotGroupStage,
+  fullGroupQueued: boolean,
+) {
+  const spare = await pacing.slotsToSpare(client, config)
+  if (spare <= 0) {
+    return true
+  }
+  if (fullGroupQueued || pacing.quietMs <= 0) {
+    return false
+  }
+  // TODO(#1039): a lot requeued more often than the quiet period keeps the others unclaimed.
+  const recent = await selectRecentlyUnclaimedJob(client, batchId, stage, pacing.quietMs)
+  return recent.rows.length > 0
 }
 
 /**
