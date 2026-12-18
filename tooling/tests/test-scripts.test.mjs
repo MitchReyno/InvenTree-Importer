@@ -147,6 +147,7 @@ function intakeTier(tier) {
     'src/media/media.functional.test.ts',
     'src/operations/effects-activation.functional.test.ts',
     'src/operations/operations.functional.test.ts',
+    'tests/processing/lot-groups-more.functional.test.ts',
     'tests/processing/lot-groups.functional.test.ts',
     'src/processing/processing-suggestions.functional.test.ts',
     'tests/processing/stage-preparation.functional.test.ts',
