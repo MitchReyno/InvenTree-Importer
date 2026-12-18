@@ -255,23 +255,13 @@ jobs:
     if: ${{ inputs.e2e && !inputs.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    services:
-      postgres:
-        image: postgres:17
-        env:
-          POSTGRES_PASSWORD: ci-owned-disposable-only
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
     env:
       INTAKE_TEST_ADMIN_URL: postgresql://postgres:ci-owned-disposable-only@127.0.0.1:5432/postgres
       INTAKE_TEST_ALLOW_CREATE_DATABASE: owned-sandbox
     steps:
       - uses: actions/checkout@v5
+      - name: Start the disposable test database
+        run: sh tooling/intake-test-pg/start-ci.sh
       - uses: actions/setup-node@v6
         with:
           node-version-file: .node-version
@@ -283,8 +273,6 @@ jobs:
       - name: Install the pinned Chromium headless shell
         run: pnpm --filter @invimport/e2e exec playwright install --with-deps --only-shell chromium
       - name: Journeys and fixture teardown
-        env:
-          INTAKE_TEST_PG_CONTAINER: ${{ job.services.postgres.id }}
         # TODO(#784): a cancel signals this shell only, so the fixture is killed without its shutdown.
         run: pnpm --filter @invimport/e2e test
       - name: Keep the failure traces
