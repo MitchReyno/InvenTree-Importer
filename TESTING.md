@@ -299,7 +299,7 @@ The repository variable `TEST_COVERAGE_KINDS` names the kinds of test that measu
 | `unit, other, integration, functional` | Everything                                                         |
 | `none`                                 | Nothing                                                            |
 
-Words are split at commas and spaces, and case does not matter. Set it in the repository's settings under Secrets and variables, Actions, Variables, or with `gh variable set TEST_COVERAGE_KINDS --body "unit, other, integration"`. `gh variable delete TEST_COVERAGE_KINDS` goes back to the default.
+Words are split at commas and spaces, and case does not matter. `none` beside a kind adds nothing: `none, unit` measures the unit kind. Set it in the repository's settings under Secrets and variables, Actions, Variables, or with `gh variable set TEST_COVERAGE_KINDS --body "unit, other, integration"`. `gh variable delete TEST_COVERAGE_KINDS` goes back to the default.
 
 - `tooling/test-coverage/kinds.cjs` reads the variable once, in the `Changed paths` job, and every test job and the Coverage job get its answer. A rerun of failed jobs keeps the answer the run began with.
 - A run whose kind is off is given no report directory, so it runs as it would with no measurement at all. The Coverage job's summary names the kinds that are on and each level that is switched off.

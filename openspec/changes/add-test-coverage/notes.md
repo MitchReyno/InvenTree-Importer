@@ -55,6 +55,11 @@ PR-A delivers the local `pnpm coverage` command, the CI coverage jobs and the Co
   - Left: a child process a functional test starts inherits `TEST_COVERAGE_DIR`. Nothing reads it there today; the tier is off by default.
   - Checks on the working tree: `pnpm test:tooling` 57 of 57 files, 0 failed; the CI script tests OK (10 skipped); `pnpm lint:tooling`, `pnpm lint:tests`, `pnpm lint:unused`, `pnpm lint:markdown`, `pnpm format:check` and `pnpm test:obligations` passed; `openspec validate add-test-coverage --strict` valid.
 
+- **2026-12-18T14:35+11:00, PR-B review round 1 (GPT-6.2 Sol, `59b5679d8`):** no blocking finding. Three earlier attempts returned nothing, because the reviewer stopped without reading the checkout; the fourth read it. Two Low:
+  - The design said `none` switches every kind off, and `none, unit` measures unit: the design and `TESTING.md` now say `none` does so only by itself. Wording only, so there is no reader to check.
+  - A report that is empty or cut short, left by a switched-off level, counts as no report, so the stray-report failure misses it. Left: it needs a damaged file from a run that was given no directory. It is in the open items.
+  - The reviewer read the Actions expressions against GitHub's documented syntax and did not run them. Task 4.6 reads the first run.
+
 ## First coverage run
 
 - **2026-12-15T13:28+11:00, task 2.5 (PR-A):** read from CI run 49444196626 on the pull request's merge with `main`.
@@ -75,5 +80,6 @@ PR-A delivers the local `pnpm coverage` command, the CI coverage jobs and the Co
 
 - Coveralls sends nothing to a pull request until the repository is claimed there (see the first coverage run). Its comment, its base comparison and carried-forward flags are still unread; task 6.5 reads them.
 - Whether Coveralls now reports on pull requests, after the owner signed in, is unread until the next coverage run on a ready pull request. Task 6.5 reads it.
+- A damaged report left by a switched-off level is not caught as a stray report (`collect.cjs`, `readPart`). Review round 1, Low; no run can leave one today.
 - The functional tier has never run with measurement on in CI. It is off by default; switching `TEST_COVERAGE_KINDS` to include `functional` is the test, and can be undone the same way.
 - The design's limits (Node packages count only loaded files; no HTML report for Node packages) stand and are stated in `TESTING.md`.
