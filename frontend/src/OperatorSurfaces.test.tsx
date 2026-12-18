@@ -107,11 +107,17 @@ const snapshot: ProcessingSnapshotDto = {
           revision: '1',
           state: 'open',
           subject_id: active,
-          spec: {
-            kind: 'quantity',
-            prompt: 'How many?',
-            reason: 'Unclear label.',
-          },
+          schema_version: 'bench-intake-question/2',
+          fields: ['quantity'],
+          reason: 'Unclear label.',
+          steps: [
+            {
+              id: 'count',
+              prompt: 'How many?',
+              assumption: 'Ten, as the label says.',
+              answer: { kind: 'number' },
+            },
+          ],
         },
       ],
     },

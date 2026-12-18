@@ -44,7 +44,7 @@ export function AnsweredQuestion({
   lotLabel,
 }: Props) {
   const view = questionView(question)
-  const figures = 'steps' in question ? question.figures : undefined
+  const figures = question.figures
   const changed = answerEffectsSentence(line.effects, lotLabel)
 
   return (
@@ -94,9 +94,7 @@ export function AnsweredQuestion({
             {view.title} <Muted>{view.reason}</Muted>
           </dd>
           {view.steps.map((step, index) => {
-            const value =
-              line.values?.find((candidate) => candidate.step_id === step.id) ??
-              (view.version === 1 ? line.values?.[0] : undefined)
+            const value = line.values?.find((candidate) => candidate.step_id === step.id)
             const several = view.steps.length > 1
             return (
               <Fragment key={step.id}>

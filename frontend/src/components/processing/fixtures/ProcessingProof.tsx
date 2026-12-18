@@ -93,7 +93,8 @@ function job(n: number, stage: string, state: string, subject: string | null, ex
   }
 }
 
-const question = (n: number, subject: string, prompt: string, assumption?: string) => ({
+/** A one-step question answered in words. */
+const question = (n: number, subject: string, prompt: string, assumption: string) => ({
   id: id(n + 40),
   job_id: id(n),
   attempt_id: id(n + 20),
@@ -101,8 +102,10 @@ const question = (n: number, subject: string, prompt: string, assumption?: strin
   revision: '1',
   state: 'open',
   subject_id: subject,
-  spec: { kind: 'clarification', prompt, reason: 'The marking is worn.' },
-  ...(assumption ? { assumption } : {}),
+  schema_version: 'bench-intake-question/2',
+  fields: ['markings'],
+  reason: 'The marking is worn.',
+  steps: [{ id: 'answer', prompt, assumption, answer: { kind: 'text' } }],
 })
 
 /** Questions answered in this fixture; an answer is accepted and the next read shows it. */
@@ -141,7 +144,7 @@ function answerSummary(question: ProcessingQuestionDto) {
 function examineAnswerEntry(): SessionHistoryEntryDto | undefined {
   const question = steppedQuestion() as unknown as ProcessingQuestionDto
   const answer = given.get(question.id)
-  if (!answer || answer.input.schema_version !== 'bench-intake-answer/2') {
+  if (!answer) {
     return undefined
   }
   const steps = answer.input.steps
@@ -426,7 +429,7 @@ const imagesState = imagesCrash?.state ?? 'failed'
 function unreadAnswer() {
   const prompt = 'Is the bag label the part’s own?'
   return {
-    ...question(4, lot(1), prompt),
+    ...question(4, lot(1), prompt, 'Treating the label as the part’s own.'),
     state: 'answered',
     revision: '2',
     answer: {

@@ -25,6 +25,9 @@ Changes made during plan review are under "Plan review rounds".
 - **Task 4 removes the server's own removed-stage check.** The start contract now lists only Research, Images and Inventory, so the route refuses `reading` or `identifying` as a malformed request (`invalid_request`, 400) before `startProcessing` runs. `isRemovedStage` was dead and is gone; the start test expects the 400. The "Removed stage name" scenario asks only that the request is refused and nothing is queued.
 - **Task 4 makes the Processing proof page sessions-only.** Its `-fixture` views showed a batch with no agent sessions, which no profile produces now. Nothing linked to them.
 - **Task 4 corrects three doc lines it makes false,** ahead of task 5: the suggestions note in `docs/agent-sessions.md`, the `sessions_supported` sentence in `intake-server/ARCHITECTURE.md` and the redirect list in `frontend/ARCHITECTURE.md`.
+- **Task 6 leaves four listed items, each with a user (6.1).** `SERVER_ENV_FILE` is read by `intake-server/scripts/dev-services.cjs` and `CREDENTIAL_CLIENT_MARGIN_MS` by `contracts/scripts/generate.cjs`. `agentSessionRawOutput` is a planned export of `capture-agent-raw-output`, not a leftover. The legacy mode of `intake-server/scripts/run-test-files.cjs` is how the decoder-contention qualification runs a case from an older checkout that has no launcher. `stageOrderFor` and `MAX_INVENTORY_READ_BYTES` went with task 3. The server's `GET /records/existing` and its client method stay: only the frontend fallback to them is in the task.
+- **Task 6 takes the unreachable profile guards, the stale lane and `/1` comments, `readCommandMediaInputs`, the session-list branch for an attempt with no session state and the two `INTAKE_RESEARCH_*` launcher names,** as tasks 3 and 5 left them for it. It does not take the reads of `processing_lane.attempt_id` (`heldLaneJob`, the header and session-list lane joins, `held_lanes` in the drain) or the `processing_dependency` join: the design leaves unwritten tables and the header's lane flag to BI-011, and those reads go with them.
+- **Task 6 narrows four fields the plan did not list, each allowed only for a `/1` or runner question.** `AttentionItem.question.steps[].assumption` and `BriefQuestionEntry.steps[].assumption` no longer take null, `BriefQuestionEntry.fields` needs one field, and `BriefAnswerEntry.steps[].step_id` and the answer summary's `values[].step_id` no longer take null. The brief ones change the brief sealed inside a `/7` input; a `/2` ask always has an assumption per step and at least one field, so every brief sealed from one still validates. `delivery` on an answer summary stays optional: it is absent when the answer has no inbox item.
 
 ## Unexpected challenges
 
@@ -37,23 +40,51 @@ Changes made during plan review are under "Plan review rounds".
 
 The owner's planning decisions are in `proposal.md`.
 
+- **Task 6.1, the searches (2026-12-19).** Non-test source under `intake-server/src`, `frontend/src`, `contracts/src`, `tooling/` and `e2e/`.
+  - *Questions.* The only insert into `processing_question` is `addQuestion`, called from the `ask` handler, whose `askOf` validates `SessionAskArgsV2` (or the `/7` stage ask, which is `/2` plus two fields stripped before storing). The synthetic driver asks through the same tool. Match's app questions are another table with their own one-step answer contract. So nothing writes an unversioned or `/1` question, and nothing can need a `/1` answer; the frontend sends one only from `SingleAnswerForm`, reached only for such a question.
+  - *`match`.* `stageInputManifest` has one caller, `prepareSessionAttempt`, which passes `sealedMatchFor(null, …)` when it has no Match state for a lot, and nothing for a lead. Every `/7` lot input has `match`; no lead input does.
+  - *`web`.* Both manifest writers omit it only for `synthetic-session/1`; `prepareSessionAttempt` always sets it for the others. `sealedWeb` is the one reader that tells absent from both off, and only for the VM web profiles.
+  - *Checkpoint upgrade.* `encodeCheckpoint` is the only writer and writes every current field and none of the retired ones.
+  - *History cursor.* The server issues cursors only from `positionOf`, which never uses the nil UUID; the frontend passes them back unchanged. `INBOX_ORDER_ATTEMPT` itself stays: `selectActionRows` orders by it.
+  - *`scheduler-owner.ts`.* Called once, from `dev/setup.ts`; nothing writes the two application names it renames.
+  - *Exports.* `hasSettingsIntent`, `TEMPLATE_CHOICES_MAX_CHARACTERS` and the Drizzle constant `mediaStoreIdentity` have no reference (the table is read through SQL and stays). `batchContext` has no caller. The production records client always supplies `existingLookup`.
+  - *Launcher.* Nothing creates `bench-public-reader`; nothing reads `INTAKE_RESEARCH_SOURCE_URLS` or `INTAKE_RESEARCH_PROTECTED_ORIGINS`.
+  - *Profile guards.* `ProcessingConfig.profileId` is a `SessionProfileId` and `processingConfig` throws on anything else, so every `!profileId || !isSessionProfile(profileId)` clause is unreachable. `agent_session.session_state` is inserted non-null by its one writer and never set to null.
+
 - **2026-12-18T19:15+11:00, task 1.1:** searches and matches. (1) `processingFixture(` calls that name neither `profileId` nor `source`, under `intake-server/src` and `tests`: 47 test files and three support modules (`processing-process.ts`, `research-processing.ts`, `fixtures/processing-browser.ts`). With the default changed, 33 test files passed unchanged and 14 failed. (2) `manualFixture(` with `processing: true` and no `match`: `attention.integration`, `header-match-work.integration`, `batch-settings-journey.functional`. (3) `INTAKE_PROCESSING_PROFILE` under `tests` and `e2e`: `support/manual-process.ts` only. (4) The core-flow search over the register's tests still matches, after this task, only tests owned by later tasks: `processing-worker.functional`, `processing.integration`, `research-processing.functional`, `research.integration` and `dev-stack.functional.serial` (tasks 2 and 3), the `shared-vm-agent/3` tests (task 9), `ProcessingShell.feature` (task 4), and a `reading` literal in `stage-outputs-stale-edits.integration` and `model-catalog.functional` for task 3 to check.
+
 - **2026-12-18T19:15+11:00, task 1.3:** of the 14 failing files, 12 call the one-shot runner (`claimProcessingCommand`, `acceptEnvelope`) directly. Moved to sessions: `header-work`, `read.query-counts`, `operator-retirement`, `inbox.functional`, `batch-defaults.integration`, and two new session cases in `drizzle-processing-bigint`. Left on the one-shot profile by name, for task 3 to delete with the runner: `processing-compatibility` (3 cases), `processing-dependencies` (7), `processing-media.functional` (1), `processing.integration` (2), and one case each in `drizzle-processing-bigint`, `drizzle-domain`, `answered-questions`, `session-questions`, `provider-status.service.integration` and `attention.integration`. Each is about the runner's envelopes, lineage, lane or `/1` questions.
+
 - **2026-12-18T19:15+11:00, task 1.4:** the start-command test (`src/processing/routes.start.integration.test.ts`) passed against current code with no source change. The fixture's HTTP helper claims lot groups after each command, so the `/7` cases run their start inside `fixture.beforeClaim`, read the job with no attempt and the unchanged attempt count, and then run the claim themselves.
+
 - **2026-12-18T19:15+11:00, task 1.3:** on sessions a retired lot's open question stays open and its answer is refused with `lot_retired` (409); the one-shot runner answered `stale_question` (412) and showed the job superseded. The moved test asserts the session behaviour.
+
 - **Task 2.1 searches.** `INTAKE_USE_AGENT_SESSIONS`, `processingWorker`, `processing-main`, `DEV_PROCESSING_READY`, `native agent supervisor`, `native-agent/1`, `synthetic-research` and `unsupported_agent_settings` across `tooling/`, `docs/`, `.env.example`, `package.json` and `intake-server/tests/dev`. Left for task 3: `intake-server/clock-rule.json` and `intake-server/package.json`'s `agents:run`, which name server files that task deletes.
+
 - **The sessions switch stays readable from an env file (task 2).** `tooling/dev/environment.cjs` keeps the name in its list, beside the other retired names, so the launcher can refuse it instead of ignoring it.
+
 - **`unsupported_agent_settings` is gone (task 2).** VM agents without sessions was its only case.
+
 - **Task 3.1 lists.** Deleted source: the files the task names, all of `src/research/`, and two files left with no importer (`agents/monitor.service.ts`, `agents/types.ts`). Session callers of each shared file were found with an importer search before each edit; `ResearchReapPendingError` had 24 importers, all session or VM code, and moved to `agents/reap-pending.ts` under its old name and code.
+
 - **`agents.functional` and `supervisor-fence` (task 3 risk).** The one-turn runner cases of `agents.functional` (`runCodex`, `runClaude`, `decodeNativeResult`) are deleted with the runner; its environment, settings and stdin cases stay, and its CLI fixture is cut to the one mode they use. `supervisor-fence.service.integration.test.ts`'s "a /1 worker that lost its lock claims no lane" is deleted: it asserted the lane claim.
+
 - **A start that names a removed stage is refused whole (task 3).** `['reading', 'research']` used to start Research and drop the other name. It now answers `unsupported_processing_stage` (422) and queues nothing, as the "Removed stage name" scenario says. The start contract still lists both names until task 4.
+
 - **An unknown input version fails typed, and the attempt stays queued (task 3).** `session-runner.service.unknown-input.integration.test.ts` rewrites a sealed input's version and runs the turn: it rejects with `invalid_contract`, sends nothing and leaves the attempt and session `queued`, while a sibling session still runs. The wake sweep may try such a row again each pass; those rows are removed before the app runs.
+
 - **`sessions_supported` is a constant `true` until task 4** removes the field from the contract and the frontend.
+
 - **The "Processing candidates" block stays (task 4 risk).** With the suggestions control gone the block still lists each proposal's summary, its sources and whether it is stale, so it has something to show. `LotEvidence` and Review lose the two props that only fed the control (`processingCurrent`, `processingCurrentNow`).
+
 - **Fixtures that named a removed stage now name Examine (task 4).** Both names mapped to the Examine step, so each test keeps its assertions.
+
 - **`agent_default_required` (task 3 risk).** No source, contract or frontend file names it once the one-shot attempt constructor is gone.
+
 - **A `/7` group claim with no channel secret (task 3 risk).** The session worker refuses to start with no secret (`session_agent_configuration_required`), so the claim never runs without one. With a secret that is set but too short, each claim pass fails with `processing_channel_unconfigured`, which the sweep logs and retries. The refusal that is missing is at the start: a `/7` start is accepted and its lots wait unclaimed, where `/6` answers 503. That predates this change and is [#1051](https://github.com/MitchReyno/InvenTree-Importer/issues/1051).
+
 - **Session outcome mapping (task 3 acceptance).** Checked against the code before the one-turn runner went: the cancel poll is 500 ms (`CANCEL_POLL_MS`), the frame and output bounds are 256 KiB and 2 MiB and the reap deadline 2 s (`agents/child/child.ts`), which raises the reap-pending error.
+
 - **Left as they are in task 3, for task 6.** Guards that test a configuration for a missing or non-session profile, now unreachable because the type and `processingConfig` rule it out (`examine-trigger`, `lot-claim`, `start-fresh-eligibility`, `stable-identity`, `match/queue`, `session-replacement`, `provider-status`, `session-worker-main`, and `matchPipelineActive`'s undefined case); the session list's SQL branch for an attempt with no session state; and the Start fresh refusal `unsupported_processing_profile`, which is in the contract.
 
 ## Plan review rounds

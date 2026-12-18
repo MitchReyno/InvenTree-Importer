@@ -22,7 +22,7 @@ async function storedAnswers(client: PoolClient, jobIds: readonly string[]) {
 
 /**
  * Each session answer's inbox item, by its `answer:<question>` key, with the lineage's cursor and
- * the logged advance that first acknowledged it. An earlier runner answer has no item.
+ * the logged advance that first acknowledged it.
  */
 async function answerDeliveries(client: PoolClient, jobIds: readonly string[]) {
   const rows = await answerInboxDeliveries(client, jobIds)

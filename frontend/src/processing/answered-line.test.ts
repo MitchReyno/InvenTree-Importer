@@ -170,14 +170,16 @@ describe('answeredLine', () => {
       question: answered(
         quantityQuestion(),
         fullAnswer('186 · counted', {
-          values: [{ step_id: null, prompt: 'How many?', text: 'a'.repeat(200), truncated: true }],
+          values: [
+            { step_id: 'count', prompt: 'How many?', text: 'a'.repeat(200), truncated: true },
+          ],
           delivery: undefined,
         }),
       ),
       stage,
     })
     expect(line.answer).toEqual({ verb: 'You answered', text: `${'a'.repeat(200)}…` })
-    // An earlier runner's answer has no inbox, so nothing about reading.
+    // No delivery in the read, so nothing about reading.
     expect(line.status).toBeNull()
     expect(line.icon).toBe('answered')
   })

@@ -149,23 +149,34 @@ const question = {
   revision: '1',
   state: 'open',
   subject_id: tube,
-  spec: {
-    kind: 'clarification',
-    prompt: 'Is the LM358 tube already in InvenTree?',
-    reason: 'Stock #1712 has the same Part, date code and bin.',
-  },
-  assumption: 'Treating it as new until you say.',
+  schema_version: 'bench-intake-question/2',
+  fields: ['identity'],
+  reason: 'Stock #1712 has the same Part, date code and bin.',
+  steps: [
+    {
+      id: 'answer',
+      prompt: 'Is the LM358 tube already in InvenTree?',
+      assumption: 'Treating it as new until you say.',
+      answer: { kind: 'text' },
+    },
+  ],
 } as const
 
 const countQuestion = {
   ...question,
   id: id(401),
   subject_id: resistors,
-  spec: {
-    kind: 'quantity',
-    prompt: 'How many resistors are in the bag?',
-    reason: 'The estimate is rough.',
-  },
+  schema_version: 'bench-intake-question/2',
+  fields: ['quantity'],
+  reason: 'The estimate is rough.',
+  steps: [
+    {
+      id: 'count',
+      prompt: 'How many resistors are in the bag?',
+      assumption: 'About 100, by eye.',
+      answer: { kind: 'number' },
+    },
+  ],
 } as const
 
 const jobs = [
@@ -202,7 +213,7 @@ const jobs = [
         id: id(402),
         job_id: id(310),
         subject_id: resistors,
-        spec: { ...question.spec, prompt: 'Are these the reel in drawer 2?' },
+        steps: [{ ...question.steps[0], prompt: 'Are these the reel in drawer 2?' }],
       },
     ],
   },

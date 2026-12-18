@@ -5,7 +5,6 @@ import {
   type CaptureSnapshotDto,
   type SessionInputDto,
   type SessionAnswerPayloadDto,
-  type SessionAskArgsDto,
   type SessionAskArgsV2Dto,
   type SessionHistoryDetailsDto,
   type SessionHistoryEntryDto,
@@ -53,7 +52,6 @@ type InboxOf<K extends SessionInboxItemDto['kind']> = Extract<SessionInboxItemDt
 type CurrentObservation = NonNullable<
   Extract<SessionHistoryDetailsDto, { kind: 'observation' }>['current']
 >
-type SessionAsk = SessionAskArgsDto | SessionAskArgsV2Dto
 type Currentness = Extract<SessionHistoryDetailsDto, { kind: 'proposal' }>['currentness']
 
 const SUMMARY_MAX_CHARACTERS = 300
@@ -267,7 +265,7 @@ async function notesById(
 }
 
 interface RetainedQuestion {
-  ask: SessionAsk
+  ask: SessionAskArgsV2Dto
   state: 'open' | 'answered' | 'superseded'
   jobSubjectId: string | null
 }
@@ -317,10 +315,6 @@ async function instructionsSavedAt(client: PoolClient, batchId: string, ids: Set
   }
   const rows = await instructionTimes(client, batchId, ids)
   return new Map(rows.rows.map((row) => [row.id, row.created_at.toISOString()]))
-}
-
-function askTitle(ask: SessionAsk) {
-  return 'steps' in ask ? questionView(ask).title : ask.prompt
 }
 
 /** What the question is about: its subject, or its job's lot when it names none. */
@@ -389,7 +383,7 @@ function questionLink(resolved: Resolved, questionId: string): SessionHistoryLin
   return {
     kind: 'question',
     question_id: questionId,
-    label: oneLine(askTitle(question.ask), LABEL_MAX_CHARACTERS),
+    label: oneLine(questionView(question.ask).title, LABEL_MAX_CHARACTERS),
   }
 }
 
@@ -667,7 +661,7 @@ function questionEntry(resolved: Resolved, item: OutboxOf<'question'>): Built {
   const subject = questionSubject(question)
   const lot = subject && resolved.lots.has(subject) ? lotLinks(resolved, subject) : []
   return {
-    summary: oneLine(`Asked: ${askTitle(question.ask)}`),
+    summary: oneLine(`Asked: ${questionView(question.ask).title}`),
     links: [questionLink(resolved, item.payload.question_id), ...lot],
     details: {
       kind: 'question',
@@ -696,15 +690,11 @@ function photoViewEntry(resolved: Resolved, item: OutboxOf<'photo_view'>): Built
   }
 }
 
-function answerValueText(
-  value:
-    | Extract<SessionAnswerPayloadDto, { value: unknown }>['value']
-    | Extract<SessionAnswerPayloadDto, { steps: unknown }>['steps'][number]['value'],
-) {
-  if (value.kind === 'quantity' || value.kind === 'number') {
+function answerValueText(value: SessionAnswerPayloadDto['steps'][number]['value']) {
+  if (value.kind === 'number') {
     return `${value.value} ${value.basis}`
   }
-  if (value.kind === 'clarification' || value.kind === 'text') {
+  if (value.kind === 'text') {
     return value.text
   }
   return 'label' in value ? value.label : value.other
@@ -714,7 +704,7 @@ function answerEntry(resolved: Resolved, item: InboxOf<'answer'>): Built {
   const payload = item.payload
   const question = resolved.questions.get(payload.question_id)
   const subject = question ? questionSubject(question) : null
-  const values = 'value' in payload ? [payload.value] : payload.steps.map((step) => step.value)
+  const values = payload.steps.map((step) => step.value)
   const lot = subject && resolved.lots.has(subject) ? lotLinks(resolved, subject) : []
   return {
     summary: oneLine(`You answered: ${values.map(answerValueText).join(' · ')}`),

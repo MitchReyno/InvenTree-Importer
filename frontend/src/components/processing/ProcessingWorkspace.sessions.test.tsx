@@ -361,7 +361,7 @@ test('a refused stepped answer whose refresh then fails says it wasn’t accepte
   expect(within(form).getByLabelText('Your answer')).toHaveValue('Bent leads')
 })
 
-test('a stepped answer sent from the drawer leaves Needs you and shows in the history beside a /1 answer', async () => {
+test('a stepped answer sent from the drawer leaves Needs you and shows in the history beside an earlier answer', async () => {
   const user = userEvent.setup()
   const answered = steppedInventorySnapshot()
   answered.jobs[0].questions[0].state = 'answered'
@@ -372,7 +372,7 @@ test('a stepped answer sent from the drawer leaves Needs you and shows in the hi
     chat: vi.fn(),
     answer: vi.fn().mockImplementation(() => {
       client.read.mockResolvedValue(answered)
-      // The next session read holds an earlier /1 answer and this /2 one.
+      // The next session read holds an earlier one-step answer and this one.
       client.history.mockResolvedValue(
         sessionHistory(
           [
@@ -396,7 +396,9 @@ test('a stepped answer sent from the drawer leaves Needs you and shows in the hi
               answer: {
                 question_id: 'c0000000-0000-4000-8000-0000000000e1',
                 answer_id: 'c0000000-0000-4000-8000-0000000000e2',
-                value: { kind: 'quantity', value: '12', basis: 'counted' },
+                steps: [
+                  { step_id: 'count', value: { kind: 'number', value: '12', basis: 'counted' } },
+                ],
               },
               effects: [],
             }),
@@ -467,7 +469,11 @@ function packetBQuestion(
     attempt_id: attempt,
     subject_id: otherLot,
     state,
-    spec: { kind: 'clarification', prompt, reason: 'Two labels.' },
+    fields: ['identity'],
+    reason: 'Two labels.',
+    steps: [
+      { id: 'answer', prompt, assumption: 'Treating them as one reel.', answer: { kind: 'text' } },
+    ],
   }
 }
 
@@ -554,7 +560,7 @@ test.each(['the Processing read', 'the history'])(
     const form = await within(drawer).findByRole('form', {
       name: 'Session question for Packet B: Is Packet B a reel?',
     })
-    await user.type(within(form).getByRole('textbox', { name: 'Clarification' }), 'Yes, a reel')
+    await user.type(within(form).getByRole('textbox', { name: 'Your answer' }), 'Yes, a reel')
     await waitFor(() =>
       expect(client.history).toHaveBeenCalledWith(batchId, jobId, undefined, attemptId),
     )
@@ -636,8 +642,8 @@ test('a group’s drawer, opened from one lot, answers another lot’s question'
     name: 'Session question for Packet B: Is Packet B a reel?',
   })
   expect(form).toHaveTextContent('Packet B')
-  await user.type(within(form).getByRole('textbox', { name: 'Clarification' }), 'Yes, a reel')
-  await user.click(within(form).getByRole('button', { name: 'Save answer and queue continuation' }))
+  await user.type(within(form).getByRole('textbox', { name: 'Your answer' }), 'Yes, a reel')
+  await user.click(within(form).getByRole('button', { name: 'Send answer' }))
   expect(client.answer).toHaveBeenCalledWith(
     batchId,
     questionId,

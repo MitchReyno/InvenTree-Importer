@@ -1951,7 +1951,7 @@ function askOf(
   }
 }
 
-/** A question's reason holds at most this many characters (`ProcessingQuestionSpec`). */
+/** A question's reason holds at most this many characters (`QuestionReason`). */
 const QUESTION_REASON_MAX_CHARACTERS = 2048
 
 /**

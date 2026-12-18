@@ -27,14 +27,6 @@ import {
   subjectId,
 } from '#/test/processing-workspace'
 
-/** A `/1` question's spec, which these fixtures all carry. */
-function legacySpec(question: ProcessingSnapshotDto['jobs'][number]['questions'][number]) {
-  if (!('spec' in question)) {
-    throw new Error('expected a /1 question')
-  }
-  return question.spec
-}
-
 /** A command that can't be used now, whether disabled or quietly waiting for a read. */
 function expectUnavailable(control: HTMLElement) {
   expect(control.hasAttribute('disabled') || control.getAttribute('aria-disabled') === 'true').toBe(
@@ -77,9 +69,7 @@ test('warm cache and cache writes cannot authorize commands; failed reads retain
   const cancel = screen.getByRole('button', { name: 'Cancel this attempt' })
   expectUnavailable(queue)
   expectUnavailable(cancel)
-  expect(
-    screen.queryByRole('button', { name: 'Save answer and queue continuation' }),
-  ).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Send answer' })).not.toBeInTheDocument()
 
   act(() => {
     cache.setQueryData(key, { ...snapshot, cursor: { ...snapshot.cursor, sequence: '99' } })
@@ -94,7 +84,7 @@ test('warm cache and cache writes cannot authorize commands; failed reads retain
   await waitFor(() => expectAvailable(queue))
   const field = await screen.findByLabelText('Quantity')
   await user.type(field, '37')
-  const answer = screen.getByRole('button', { name: 'Save answer and queue continuation' })
+  const answer = screen.getByRole('button', { name: 'Send answer' })
   expect(answer).toBeEnabled()
   expect(field).toHaveValue('37')
 
@@ -120,7 +110,7 @@ test('warm cache and cache writes cannot authorize commands; failed reads retain
     ...newer.jobs[0].questions[0],
     id: 'e0000000-0000-4000-8000-000000000005',
     state: 'open',
-    spec: { ...legacySpec(newer.jobs[0].questions[0]), prompt: 'Replacement count question' },
+    steps: [{ ...newer.jobs[0].questions[0].steps[0], prompt: 'Replacement count question' }],
   })
   client.read.mockResolvedValue(newer)
   await act(async () => {
@@ -163,7 +153,7 @@ test('cold mount reads only the fresh question state, never the stale warm-cache
     input_sha256: 'b'.repeat(64),
     revision: '1',
     state: 'open',
-    spec: { ...legacySpec(current.jobs[0].questions[0]), prompt: 'The new current question' },
+    steps: [{ ...current.jobs[0].questions[0].steps[0], prompt: 'The new current question' }],
   })
   validate('ProcessingSnapshot', current)
   await act(async () => {
@@ -246,7 +236,7 @@ test('archiving a verified workspace preserves the draft but refuses every mutat
   await user.type(quantity, '51')
   const queue = screen.getByRole('button', { name: 'Queue new processing attempts' })
   const cancel = screen.getByRole('button', { name: 'Cancel this attempt' })
-  const answer = screen.getByRole('button', { name: 'Save answer and queue continuation' })
+  const answer = screen.getByRole('button', { name: 'Send answer' })
   await waitFor(() => expect(queue).toBeEnabled())
   expect(answer).toBeEnabled()
   expect(cancel).toBeEnabled()
@@ -546,7 +536,7 @@ test('a live update that cancels the read after an answer shows nothing once its
   const replacement = deferredRead()
   client.read.mockReturnValueOnce(afterAnswer.promise).mockReturnValueOnce(replacement.promise)
   await user.type(field, '37')
-  await user.click(screen.getByRole('button', { name: 'Save answer and queue continuation' }))
+  await user.click(screen.getByRole('button', { name: 'Send answer' }))
   await waitFor(() => expect(client.answer).toHaveBeenCalled())
   await waitFor(() => expect(client.read).toHaveBeenCalledTimes(2))
 
@@ -578,7 +568,7 @@ test('a confirmed answer whose read fails says it was saved, as the only banner,
   vi.setSystemTime(new Date(2026, 10, 25, 13, 20))
   client.read.mockRejectedValueOnce(new Error('read_unavailable'))
   await user.type(field, '37')
-  await user.click(screen.getByRole('button', { name: 'Save answer and queue continuation' }))
+  await user.click(screen.getByRole('button', { name: 'Send answer' }))
 
   const clock = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' })
   const saved = await screen.findByText(/Saved\. Showing the last status from/)

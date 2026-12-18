@@ -222,7 +222,6 @@ frontend/src/components/processing/questions/AnsweredQuestions.tsx unit-test
 frontend/src/components/processing/questions/ClosedQuestion.tsx unit-test
 frontend/src/components/processing/questions/NeedsYouCard.tsx unit-test
 frontend/src/components/processing/questions/QuestionDetails.tsx unit-test
-frontend/src/components/processing/questions/SingleAnswerForm.tsx unit-test
 frontend/src/components/processing/questions/StepInput.tsx unit-test
 frontend/src/components/processing/session/AnswerBubble.tsx unit-test
 frontend/src/components/processing/session/AttemptDivider.tsx unit-test

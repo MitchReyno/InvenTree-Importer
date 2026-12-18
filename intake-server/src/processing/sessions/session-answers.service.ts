@@ -5,11 +5,9 @@ import {
   questionView,
   type CaptureEditDto,
   type ProcessingAnswerDto,
-  type ProcessingAnswerV1Dto,
   type ProcessingAnswerV2Dto,
   type CaptureSnapshotDto,
   type RevisionChangeDto,
-  type SessionAskArgsDto,
   type SessionAskArgsV2Dto,
   type SessionAnswerPayloadDto,
 } from '@invimport/contracts'
@@ -42,8 +40,6 @@ interface AnswerPlan {
   /** The capture edits, in order, each against the revision the one before produced. */
   edits: (expectedRevision: string) => CaptureEditDto[]
   inboxPayload: SessionAnswerPayloadDto
-  /** Stepped payloads hold free text in several steps, so only they can outgrow the limit. */
-  checkPayload: boolean
   title: string
 }
 
@@ -69,31 +65,8 @@ function noteEdit(
   }
 }
 
-/** A `/1` question takes a `/1` answer of its own kind: one quantity or one note. */
-function singleAnswerPlan(
-  ask: SessionAskArgsDto,
-  input: ProcessingAnswerV1Dto,
-  subjectId: string | null,
-  identity: AnswerIdentity,
-): AnswerPlan {
-  const { value } = input
-  if (ask.kind !== value.kind || (value.kind === 'quantity' && subjectId === null)) {
-    fail('invalid_answer', 422)
-  }
-  return {
-    edits: (expectedRevision) => [
-      value.kind === 'quantity'
-        ? quantityEdit(expectedRevision, subjectId!, value.value)
-        : noteEdit(expectedRevision, subjectId, value.text),
-    ],
-    inboxPayload: { ...identity, value },
-    checkPayload: false,
-    title: ask.prompt,
-  }
-}
-
-/** A `/2` question takes one value per step: at most a quantity edit, then one note edit. */
-function steppedAnswerPlan(
+/** A question takes one value per step: at most a quantity edit, then one note edit. */
+function answerPlan(
   ask: SessionAskArgsV2Dto,
   input: ProcessingAnswerV2Dto,
   subjectId: string | null,
@@ -118,25 +91,8 @@ function steppedAnswerPlan(
       return edits
     },
     inboxPayload: { ...identity, steps: effects.delivered },
-    checkPayload: true,
     title: questionView(ask).title,
   }
-}
-
-function answerPlan(
-  ask: SessionAskArgsDto | SessionAskArgsV2Dto,
-  input: ProcessingAnswerDto,
-  subjectId: string | null,
-  identity: AnswerIdentity,
-): AnswerPlan {
-  const stepped = 'steps' in ask
-  if (stepped && input.schema_version === 'bench-intake-answer/2') {
-    return steppedAnswerPlan(ask, input, subjectId, identity)
-  }
-  if (!stepped && input.schema_version === 'bench-intake-answer/1') {
-    return singleAnswerPlan(ask, input, subjectId, identity)
-  }
-  return fail('invalid_answer', 422)
 }
 
 /**
@@ -162,19 +118,14 @@ function answeredChanges(
   before: CaptureSnapshotDto,
   after: CaptureSnapshotDto,
 ): RevisionChangeDto[] {
-  const steps =
-    'steps' in delivered
-      ? delivered.steps.map((step) => ({ step_id: step.step_id, value: step.value }))
-      : [{ step_id: null, value: delivered.value }]
+  const steps = delivered.steps.map((step) => ({ step_id: step.step_id, value: step.value }))
   const answer: RevisionChangeDto = {
     kind: 'answer',
     question_id: delivered.question_id,
     answer_id: delivered.answer_id,
     steps,
   }
-  const counted = steps.some(
-    (step) => step.value.kind === 'number' || step.value.kind === 'quantity',
-  )
+  const counted = steps.some((step) => step.value.kind === 'number')
   if (!counted || !subjectId) {
     return [answer]
   }
@@ -199,8 +150,8 @@ function answeredChanges(
 }
 
 /**
- * A session question does not block its session. The answer is the same human capture edit as
- * for earlier profiles, and it reaches the running or resumable session as an inbox item.
+ * A session question does not block its session. The answer is a human capture edit, and it
+ * reaches the running or resumable session as an inbox item.
  */
 export async function answerSessionQuestion(
   client: PoolClient,
@@ -232,9 +183,7 @@ export async function answerSessionQuestion(
   const subjectId = job.subject_id ?? ask.subject_id
   const answerId = randomUUID()
   const plan = answerPlan(ask, input, subjectId, { question_id: questionId, answer_id: answerId })
-  if (plan.checkPayload) {
-    await requireInboxPayloadFits(client, plan.inboxPayload)
-  }
+  await requireInboxPayloadFits(client, plan.inboxPayload)
   const before = await captureInTransaction(client, config, batchId)
   const snapshot = await capture.applyInOrder(plan.edits(input.expected_capture_revision))
   const after = await captureInTransaction(client, config, batchId)

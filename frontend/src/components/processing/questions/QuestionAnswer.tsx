@@ -9,7 +9,6 @@ import { questionStanding } from '#/processing/question-standing'
 import { confirmedAnswerRefusal } from '#/processing/question-summary'
 import { steppedAnswerInput } from '#/processing/stepped-answer'
 import { QuestionFigures } from '#/components/processing/figures/QuestionFigures'
-import { SingleAnswerForm } from './SingleAnswerForm'
 import { SteppedAnswerForm, type SteppedRefusal } from './SteppedAnswerForm'
 
 interface Props {
@@ -37,7 +36,7 @@ interface Props {
 
 /**
  * Mount identity is pinned. Polling changes current validity, never the editing target or fields.
- * A `/2` question is answered step by step; an earlier one through its single-value form.
+ * The question is answered step by step.
  */
 export function QuestionAnswer({
   batchId,
@@ -70,55 +69,47 @@ export function QuestionAnswer({
     currentCaptureRevision,
     answeredHere,
   })
-  const shared = {
-    standing,
-    disabled,
-    readOnly,
-    captureHref,
-    label,
-    blockedReason,
-    onDirtyChange,
-    answer,
-  }
-
-  if ('steps' in question) {
-    // The pictures follow the latest read of the pinned question, so a picture being made shows
-    // once it is ready; the form itself stays pinned.
-    const latest = currentQuestion?.id === question.id ? currentQuestion : undefined
-    const figures = (latest && 'steps' in latest ? latest.figures : undefined) ?? question.figures
-    const pictures = figures && (
-      <QuestionFigures
-        figures={figures}
-        batchId={batchId}
-        jobId={question.job_id}
-        questionId={question.id}
-        questionTitle={questionView(question).title}
-        lot={lot}
-        captureHref={captureHref ?? batchHref(batchId, { tab: 'capture' })}
-      />
-    )
-    return (
-      <SteppedAnswerForm
-        questionId={question.id}
-        view={questionView(question)}
-        pictures={pictures}
-        assumptionText={(assumption) => `The agent keeps working on this assumption: ${assumption}`}
-        consequence="Your answer updates the saved lot or note, and the agent working on it reads it."
-        debugRows={[
-          { label: 'Attempt', value: question.attempt_id },
-          { label: 'Question revision', value: question.revision },
-        ]}
-        buildInput={(drafts) => steppedAnswerInput(question, captureRevision, drafts)}
-        refusalOf={sessionAnswerRefusal}
-        {...shared}
-      />
-    )
-  }
-
-  return <SingleAnswerForm question={question} captureRevision={captureRevision} {...shared} />
+  // The pictures follow the latest read of the pinned question, so a picture being made shows
+  // once it is ready; the form itself stays pinned.
+  const latest = currentQuestion?.id === question.id ? currentQuestion : undefined
+  const figures = latest?.figures ?? question.figures
+  const pictures = figures && (
+    <QuestionFigures
+      figures={figures}
+      batchId={batchId}
+      jobId={question.job_id}
+      questionId={question.id}
+      questionTitle={questionView(question).title}
+      lot={lot}
+      captureHref={captureHref ?? batchHref(batchId, { tab: 'capture' })}
+    />
+  )
+  return (
+    <SteppedAnswerForm
+      questionId={question.id}
+      view={questionView(question)}
+      pictures={pictures}
+      assumptionText={(assumption) => `The agent keeps working on this assumption: ${assumption}`}
+      consequence="Your answer updates the saved lot or note, and the agent working on it reads it."
+      debugRows={[
+        { label: 'Attempt', value: question.attempt_id },
+        { label: 'Question revision', value: question.revision },
+      ]}
+      buildInput={(drafts) => steppedAnswerInput(question, captureRevision, drafts)}
+      refusalOf={sessionAnswerRefusal}
+      standing={standing}
+      disabled={disabled}
+      readOnly={readOnly}
+      captureHref={captureHref}
+      label={label}
+      blockedReason={blockedReason}
+      onDirtyChange={onDirtyChange}
+      answer={answer}
+    />
+  )
 }
 
-/** A `/2` answer the server refused as invalid, naming the step it refused when it names one. */
+/** An answer the server refused as invalid, naming the step it refused when it names one. */
 function sessionAnswerRefusal(failure: unknown): SteppedRefusal | null {
   const refused = confirmedAnswerRefusal(failure)
 

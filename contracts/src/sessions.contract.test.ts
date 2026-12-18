@@ -26,28 +26,6 @@ test('a status line is one line of 1 to 120 characters', () => {
   assert.throws(() => validate('SessionStatusArgs', { text: 'ok', extra: true }))
 })
 
-test('a question names the fields it affects and the assumption the agent continues with', () => {
-  const ask = {
-    kind: 'quantity',
-    subject_id: id(1),
-    prompt: 'How many reels are in the bag?',
-    reason: 'The label is folded over the count.',
-    fields: ['quantity'],
-    assumption: 'Treating the bag as one reel until answered.',
-  }
-  validate('SessionAskArgs', ask)
-  validate('SessionAskArgs', { ...ask, subject_id: null, fields: ['identity', 'markings'] })
-  const { fields, assumption, ...bare } = ask
-  assert.ok(fields && assumption)
-  assert.throws(() => validate('SessionAskArgs', bare))
-  assert.throws(() => validate('SessionAskArgs', { ...ask, fields: [] }))
-  assert.throws(() => validate('SessionAskArgs', { ...ask, fields: ['quantity', 'quantity'] }))
-  assert.throws(() => validate('SessionAskArgs', { ...ask, fields: ['approval'] }))
-  assert.throws(() => validate('SessionAskArgs', { ...ask, assumption: '' }))
-  const { assumption: _omitted, ...withoutAssumption } = ask
-  assert.throws(() => validate('SessionAskArgs', withoutAssumption))
-})
-
 const outboxBase = { session_id: id(2), seq: '7', created_at: '2026-11-06T01:02:03.004Z' }
 const outboxPayloads: Record<string, unknown> = {
   status: { text: 'Reading the reel label' },
@@ -106,7 +84,7 @@ const inboxPayloads: Record<string, unknown> = {
   answer: {
     question_id: id(7),
     answer_id: id(21),
-    value: { kind: 'quantity', value: '20', basis: 'counted' },
+    steps: [{ step_id: 'reels', value: { kind: 'number', value: '20', basis: 'counted' } }],
   },
   chat: { text: 'The reel is 1k ohm.' },
   evidence: { evidence_id: id(11), version_id: id(12) },
@@ -534,7 +512,10 @@ test('a question keeps when it was asked, and an older question without the time
     revision: '1',
     state: 'open',
     subject_id: id(4),
-    spec: { kind: 'quantity', prompt: 'How many?', reason: 'Torn label.' },
+    schema_version: 'bench-intake-question/2',
+    fields: ['quantity'],
+    reason: 'Torn label.',
+    steps: [{ id: 'count', prompt: 'How many?', assumption: 'Ten.', answer: { kind: 'number' } }],
   }
   validate('ProcessingQuestion', question)
   validate('ProcessingQuestion', { ...question, asked_at: '2026-11-08T04:30:24.952Z' })
@@ -703,6 +684,51 @@ const historyPage = (entries: unknown[], extra: object = {}) => ({
   },
   entries,
   ...extra,
+})
+
+test('a history question entry holds a /2 ask, and an unversioned ask is refused', () => {
+  const asked = (question: unknown) =>
+    historyPage([
+      {
+        id: `outbox:${id(40)}:1`,
+        at: '2026-11-06T01:02:04.000Z',
+        who: 'agent',
+        attempt: 1,
+        summary: 'How many reels are in the bag?',
+        links: [],
+        details: { kind: 'question', question_id: id(7), question, state: 'open' },
+      },
+    ])
+  const reason = 'The label is folded over the count.'
+  const step = {
+    id: 'reels',
+    prompt: 'How many reels are in the bag?',
+    assumption: 'Treating the bag as one reel until answered.',
+    answer: { kind: 'number' },
+  }
+  validate(
+    'SessionHistory',
+    asked({
+      schema_version: 'bench-intake-question/2',
+      subject_id: id(4),
+      reason,
+      fields: ['quantity'],
+      steps: [step],
+    }),
+  )
+  assert.throws(() =>
+    validate(
+      'SessionHistory',
+      asked({
+        kind: 'quantity',
+        subject_id: id(4),
+        prompt: step.prompt,
+        reason,
+        fields: ['quantity'],
+        assumption: step.assumption,
+      }),
+    ),
+  )
 })
 
 test('a history page carries resolved entries, the session metadata and one older cursor', () => {

@@ -19,7 +19,7 @@ export type AnsweredLine = {
   icon: AnsweredIcon
   /** What was answered, or null when the read had no room for its values. */
   answer: { verb: 'You chose' | 'You answered'; text: string } | null
-  /** The delivery or fallback words after the answer; none for an earlier runner's answer. */
+  /** The delivery or fallback words after the answer; none when the read gives no delivery. */
   status: string | null
   /** When the session read it, when the read gives a time. */
   readAt: string | null
@@ -44,8 +44,7 @@ type LineInput = {
 function answerWords(question: ProcessingQuestionDto, values: AnswerValueLine[]) {
   // A value can hold " · " itself ("380 · counted"), so several are set apart more plainly.
   const text = values.map((value) => (value.truncated ? `${value.text}…` : value.text)).join('; ')
-  const steps = 'steps' in question ? question.steps : []
-  const choice = steps.length === 1 && steps[0].answer.kind === 'choice'
+  const choice = question.steps.length === 1 && question.steps[0].answer.kind === 'choice'
 
   return { verb: choice ? ('You chose' as const) : ('You answered' as const), text }
 }
@@ -126,7 +125,6 @@ export function answeredLine({
     ...base,
     icon: deliveryIcon(delivery),
     answer: answerWords(question, summary.values),
-    // An earlier runner's answer has no inbox, so its line says nothing about reading.
     status,
     readAt: delivery?.read_at ?? null,
     answeredAt: summary.answered_at,

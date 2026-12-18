@@ -8,7 +8,7 @@ import {
   type SessionHistoryDto,
 } from '@invimport/contracts'
 import { processingFixture } from '#test/support/processing.ts'
-import { legacySessionQuestion, lotSession, oneStepAsk } from '#test/support/sessions.ts'
+import { storedSessionQuestion, lotSession, oneStepAsk } from '#test/support/sessions.ts'
 import { sealed } from '#/processing/model.ts'
 import { transaction } from '#/db/database.ts'
 import {
@@ -460,8 +460,7 @@ describe('session-tools', () => {
 
   test('answers and chat reach the running session once, through the inbox', async () => {
     await withSessions(async ({ fixture, a, capture }) => {
-      // A /1 question retained from before stepped questions still takes its /1 answer.
-      const questionId = await legacySessionQuestion(fixture, a, {
+      const questionId = await storedSessionQuestion(fixture, a, {
         kind: 'quantity',
         subject_id: capture.packetA.id,
         prompt: 'How many are in the packet?',
@@ -471,12 +470,12 @@ describe('session-tools', () => {
       })
       const batch = await fixture.http(`/batches/${capture.batch.id}`)
       const answer = {
-        schema_version: 'bench-intake-answer/1',
+        schema_version: 'bench-intake-answer/2',
         expected_question_revision: '1',
         expected_capture_revision: (batch.value as { revision: string }).revision,
         attempt_id: a.attempt,
         input_sha256: sealed(a.manifest).digest.toString('hex'),
-        value: { kind: 'quantity', value: '19', basis: 'counted' },
+        steps: [{ step_id: 'answer', value: { kind: 'number', value: '19', basis: 'counted' } }],
       }
       const key = randomUUID()
       const first = await fixture.http(

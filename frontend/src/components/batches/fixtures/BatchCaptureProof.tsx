@@ -682,12 +682,17 @@ const processingSnapshot = {
           revision: '1',
           state: 'open',
           subject_id: null,
-          spec: {
-            kind: 'clarification',
-            prompt: 'Is the capacitor reel label the same part as the loose capacitors?',
-            reason: 'Both read 100nF, but only the reel shows a part number.',
-          },
-          assumption: 'Treating them as separate lots until answered.',
+          schema_version: 'bench-intake-question/2',
+          fields: ['identity'],
+          reason: 'Both read 100nF, but only the reel shows a part number.',
+          steps: [
+            {
+              id: 'answer',
+              prompt: 'Is the capacitor reel label the same part as the loose capacitors?',
+              assumption: 'Treating them as separate lots until answered.',
+              answer: { kind: 'text' },
+            },
+          ],
           asked_at: '2026-11-06T09:02:00.000Z',
         },
       ],
@@ -717,11 +722,17 @@ const processingSnapshot = {
           revision: '1',
           state: 'open',
           subject_id: lotId(2),
-          spec: {
-            kind: 'quantity',
-            prompt: 'How many resistors are in packet B?',
-            reason: 'The label is torn where the count is printed.',
-          },
+          schema_version: 'bench-intake-question/2',
+          fields: ['quantity'],
+          reason: 'The label is torn where the count is printed.',
+          steps: [
+            {
+              id: 'count',
+              prompt: 'How many resistors are in packet B?',
+              assumption: 'Treating the packet as full.',
+              answer: { kind: 'number' },
+            },
+          ],
           asked_at: '2026-11-06T09:07:00.000Z',
         },
       ],
@@ -747,7 +758,7 @@ const processingClient = {
   answer: async (
     _batch: string,
     questionId: string,
-    input: { value: { kind: string; value?: string } },
+    input: { steps: { value: { kind: string; value?: string } }[] },
   ) => {
     // The fixture's jobs differ in shape, so they are read through what an answer touches.
     const jobs = processingSnapshot.jobs as {
@@ -761,8 +772,8 @@ const processingClient = {
     const subject = job.questions.find((question) => question.id === questionId)!.subject_id
     job.questions = job.questions.filter((question) => question.id !== questionId)
     job.session_state = 'running'
-    if (input.value.kind === 'quantity' && input.value.value && subject) {
-      const value = input.value.value
+    const value = input.steps.find((step) => step.value.kind === 'number')?.value.value
+    if (value && subject) {
       batch.lots = batch.lots.map((lot) =>
         lot.id === subject ? { ...lot, quantity: { mode: 'set', value } } : lot,
       )

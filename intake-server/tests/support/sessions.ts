@@ -9,6 +9,7 @@ import {
   type SessionLotStage,
 } from '#/processing/session-input.ts'
 import type { CaptureBinding } from '#/capture/model.ts'
+import { appendSessionOutbox } from '#/agents/tools/outbox.service.ts'
 
 type ProcessingFixture = Awaited<ReturnType<typeof processingFixture>>
 /** What the session helpers use, so the processing and manual fixtures both fit. */
@@ -240,8 +241,8 @@ export async function leadSession(
   return ids
 }
 
-/** The `/1` ask shape sessions sent before stepped questions. */
-export interface LegacyAsk {
+/** A one-step question in brief: a `quantity` asks for a number, a `clarification` for text. */
+export interface OneStepAsk {
   kind: 'quantity' | 'clarification'
   subject_id: string | null
   prompt: string
@@ -250,8 +251,8 @@ export interface LegacyAsk {
   assumption: string
 }
 
-/** A `/1` ask as the one-step `/2` question the `ask` tool now takes. */
-export function oneStepAsk(ask: LegacyAsk) {
+/** The one-step question the `ask` tool takes for `ask`. */
+export function oneStepAsk(ask: OneStepAsk) {
   return {
     schema_version: 'bench-intake-question/2',
     subject_id: ask.subject_id,
@@ -269,14 +270,16 @@ export function oneStepAsk(ask: LegacyAsk) {
 }
 
 /**
- * A `/1` session question retained before stepped questions existed, stored as the earlier `ask`
- * handler stored it: the sealed envelope, the question row and its outbox item.
+ * An open one-step question of a session, stored as the `ask` handler stores it (`ask` in
+ * `src/agents/tools/handlers.service.ts`): the sealed envelope, the question row and its outbox
+ * item. It skips the handler's checks, so it also stores a question past the asking limits.
  */
-export async function legacySessionQuestion(
+export async function storedSessionQuestion(
   fixture: Fixture,
   session: { job: string; attempt: string; input: string; command: string },
-  ask: LegacyAsk,
+  brief: OneStepAsk,
 ) {
+  const ask = oneStepAsk(brief)
   return transaction(fixture.db.pool, async (client) => {
     const attempt = await client.query<{
       batch_id: string
@@ -329,6 +332,10 @@ export async function legacySessionQuestion(
         spec.digest,
       ],
     )
+    await appendSessionOutbox(client, session.attempt, {
+      kind: 'question',
+      payload: { question_id: questionId },
+    })
     return questionId
   })
 }

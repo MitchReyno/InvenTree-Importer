@@ -13,7 +13,6 @@ import { partCandidates, partName } from './match-view'
 /** A match question read as the stepped form reads a question: its title over its one step. */
 export function matchQuestionView(question: MatchQuestionDto): QuestionView {
   return {
-    version: 2,
     title: question.title,
     // The later lines repeat the candidates, which the card lists in full.
     reason: question.reason.split('\n')[0],

@@ -1513,11 +1513,17 @@ test('a lot answers its open question in place, queued to the asking session', a
     revision: '1',
     state: 'open',
     subject_id: b,
-    spec: {
-      kind: 'quantity',
-      prompt: 'How many are in Packet B?',
-      reason: 'The label is torn.',
-    },
+    schema_version: 'bench-intake-question/2',
+    fields: ['quantity'],
+    reason: 'The label is torn.',
+    steps: [
+      {
+        id: 'count',
+        prompt: 'How many are in Packet B?',
+        assumption: 'Ten, as the label says.',
+        answer: { kind: 'number' },
+      },
+    ],
   }
   const snapshot = {
     batch_id: batchId,
@@ -1541,14 +1547,14 @@ test('a lot answers its open question in place, queued to the asking session', a
   const details = screen.getByRole('region', { name: 'Decision' })
   await user.click(await within(details).findByRole('button', { name: 'Answer here' }))
   await user.type(within(details).getByLabelText('Quantity'), '17')
-  await user.click(
-    within(details).getByRole('button', { name: 'Save answer and queue continuation' }),
-  )
+  await user.click(within(details).getByRole('button', { name: 'Send answer' }))
   await waitFor(() =>
     expect(processing.answer).toHaveBeenCalledWith(
       batchId,
       question.id,
-      expect.objectContaining({ value: { kind: 'quantity', value: '17', basis: 'counted' } }),
+      expect.objectContaining({
+        steps: [{ step_id: 'count', value: { kind: 'number', value: '17', basis: 'counted' } }],
+      }),
       expect.any(String),
     ),
   )
@@ -1567,7 +1573,17 @@ test('a warning cannot be dismissed while an inline answer is unsaved', async ()
     revision: '1',
     state: 'open',
     subject_id: b,
-    spec: { kind: 'quantity', prompt: 'How many?', reason: 'Torn label.' },
+    schema_version: 'bench-intake-question/2',
+    fields: ['quantity'],
+    reason: 'Torn label.',
+    steps: [
+      {
+        id: 'count',
+        prompt: 'How many?',
+        assumption: 'Ten, as the label says.',
+        answer: { kind: 'number' },
+      },
+    ],
   }
   const snapshot = {
     batch_id: batchId,

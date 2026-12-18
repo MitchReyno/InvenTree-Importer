@@ -33,7 +33,7 @@ function cut(text: string) {
   return { text: points.slice(0, ANSWER_SUMMARY_TEXT_MAX_CHARACTERS).join(''), truncated: true }
 }
 
-function line(stepId: string | null, prompt: string, text: string): AnswerValueLine {
+function line(stepId: string, prompt: string, text: string): AnswerValueLine {
   const value = cut(text)
 
   return { step_id: stepId, prompt: cut(prompt).text, text: value.text, truncated: value.truncated }
@@ -44,34 +44,24 @@ export function sentAnswerValues(
   question: ProcessingQuestionDto,
   input: ProcessingAnswerDto,
 ): AnswerValueLine[] {
-  if ('steps' in question) {
-    const sent = input.schema_version === 'bench-intake-answer/2' ? input.steps : []
-    return question.steps.flatMap((step) => {
-      const value = sent.find((candidate) => candidate.step_id === step.id)?.value
-      if (!value) {
-        return []
-      }
-      if (value.kind === 'number') {
-        return [line(step.id, step.prompt, `${value.value} · ${value.basis}`)]
-      }
-      if (value.kind === 'text') {
-        return [line(step.id, step.prompt, value.text)]
-      }
-      if ('other' in value) {
-        return [line(step.id, step.prompt, value.other)]
-      }
-      const options = step.answer.kind === 'choice' ? step.answer.options : []
-      const label = options.find((option) => option.id === value.option_id)?.label
-      return [line(step.id, step.prompt, label ?? value.option_id)]
-    })
-  }
-  if (input.schema_version !== 'bench-intake-answer/1') {
-    return []
-  }
-  const { value } = input
-  const text = value.kind === 'quantity' ? `${value.value} · ${value.basis}` : value.text
-
-  return [line(null, question.spec.prompt, text)]
+  return question.steps.flatMap((step) => {
+    const value = input.steps.find((candidate) => candidate.step_id === step.id)?.value
+    if (!value) {
+      return []
+    }
+    if (value.kind === 'number') {
+      return [line(step.id, step.prompt, `${value.value} · ${value.basis}`)]
+    }
+    if (value.kind === 'text') {
+      return [line(step.id, step.prompt, value.text)]
+    }
+    if ('other' in value) {
+      return [line(step.id, step.prompt, value.other)]
+    }
+    const options = step.answer.kind === 'choice' ? step.answer.options : []
+    const label = options.find((option) => option.id === value.option_id)?.label
+    return [line(step.id, step.prompt, label ?? value.option_id)]
+  })
 }
 
 /**

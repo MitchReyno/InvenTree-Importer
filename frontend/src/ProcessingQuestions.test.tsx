@@ -12,12 +12,23 @@ const question: ProcessingQuestionDto = {
   revision: '2',
   state: 'open',
   subject_id: '40000000-0000-4000-8000-000000000004',
-  spec: {
-    kind: 'quantity',
-    prompt: 'How many are in Packet A?',
-    reason: 'The count is unclear.',
-  },
+  schema_version: 'bench-intake-question/2',
+  fields: ['quantity'],
+  reason: 'The count is unclear.',
+  steps: [
+    {
+      id: 'count',
+      prompt: 'How many are in Packet A?',
+      assumption: 'Ten, as the label says.',
+      answer: { kind: 'number' },
+    },
+  ],
 }
+
+/** The one step's answer as the form sends it. */
+const sent = (value: string, basis: 'counted' | 'estimated') => [
+  { step_id: 'count', value: { kind: 'number', value, basis } },
+]
 
 test('a polled replacement cannot redirect a dirty pinned answer', async () => {
   const user = userEvent.setup()
@@ -50,7 +61,7 @@ test('a polled replacement cannot redirect a dirty pinned answer', async () => {
     />,
   )
   expect(screen.getByLabelText('Quantity')).toHaveValue('37')
-  expect(screen.getByRole('button', { name: 'Save answer and queue continuation' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Send answer' })).toBeDisabled()
   expect(answer).not.toHaveBeenCalled()
   expect(screen.getByText(/unsaved answer is preserved/)).toBeInTheDocument()
   await act(async () => {
@@ -75,7 +86,7 @@ test('lost acknowledgement preserves typed value and exact idempotency key for r
     />,
   )
   await user.type(screen.getByLabelText('Quantity'), '17.000001')
-  await user.click(screen.getByRole('button', { name: 'Save answer and queue continuation' }))
+  await user.click(screen.getByRole('button', { name: 'Send answer' }))
   await waitFor(() => expect(answer).toHaveBeenCalledTimes(1))
   await user.click(screen.getByRole('button', { name: 'Try again' }))
   await waitFor(() => expect(answer).toHaveBeenCalledTimes(2))
@@ -84,12 +95,12 @@ test('lost acknowledgement preserves typed value and exact idempotency key for r
   expect(answer.mock.calls[0][1]).toMatchObject({
     attempt_id: question.attempt_id,
     input_sha256: question.input_sha256,
-    value: { kind: 'quantity', value: '17.000001', basis: 'counted' },
+    steps: sent('17.000001', 'counted'),
   })
   expect(screen.getByLabelText('Quantity')).toHaveValue('17.000001')
 })
 
-test('RHF reports dirty input synchronously and keeps TypeBox quantity errors without sending', async () => {
+test('RHF reports dirty input synchronously and keeps a quantity the contract refuses without sending', async () => {
   const user = userEvent.setup()
   const answer = vi.fn().mockResolvedValue(undefined)
   const dirty = vi.fn()
@@ -107,8 +118,11 @@ test('RHF reports dirty input synchronously and keeps TypeBox quantity errors wi
   )
   fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '1e2' } })
   expect(dirty).toHaveBeenLastCalledWith(true)
-  await user.click(screen.getByRole('button', { name: 'Save answer and queue continuation' }))
-  expect(await screen.findByRole('alert')).toHaveTextContent('positive exact quantity')
+  expect(await screen.findByRole('alert')).toHaveTextContent('Enter just the number, like 380.')
+  expect(screen.getByRole('button', { name: 'Send answer' })).toBeDisabled()
+  await act(async () => {
+    fireEvent.submit(screen.getByRole('form', { name: 'Pinned application question' }))
+  })
   expect(screen.getByLabelText('Quantity')).toHaveValue('1e2')
   expect(answer).not.toHaveBeenCalled()
 
@@ -135,12 +149,12 @@ test('a replacement question prop cannot adopt the mounted form draft, even with
   const replacement = {
     ...question,
     id: '70000000-0000-4000-8000-000000000007',
-    spec: { ...question.spec, prompt: 'Replacement question' },
+    steps: [{ ...question.steps[0], prompt: 'Replacement question' }],
   }
   view.rerender(<QuestionAnswer {...props} question={replacement} currentQuestion={replacement} />)
   expect(screen.queryByText('Replacement question')).not.toBeInTheDocument()
   expect(screen.getByLabelText('Quantity')).toHaveValue('9007199254740.123456')
-  expect(screen.getByRole('button', { name: 'Save answer and queue continuation' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Send answer' })).toBeDisabled()
   expect(answer).not.toHaveBeenCalled()
 })
 
@@ -167,16 +181,12 @@ test('pending submission freezes fields and confirmed save clears the guard with
     />,
   )
   await user.type(screen.getByLabelText('Quantity'), '9007199254740.123456')
-  await user.click(screen.getByRole('radio', { name: /^Estimated/ }))
-  await user.click(screen.getByRole('button', { name: 'Save answer and queue continuation' }))
+  await user.click(screen.getByRole('button', { name: 'Estimated' }))
+  await user.click(screen.getByRole('button', { name: 'Send answer' }))
   await waitFor(() => expect(screen.getByLabelText('Quantity')).toBeDisabled())
   await user.type(screen.getByLabelText('Quantity'), '99')
   expect(screen.getByLabelText('Quantity')).toHaveValue('9007199254740.123456')
-  expect(answer.mock.calls[0][1].value).toEqual({
-    kind: 'quantity',
-    value: '9007199254740.123456',
-    basis: 'estimated',
-  })
+  expect(answer.mock.calls[0][1].steps).toEqual(sent('9007199254740.123456', 'estimated'))
   finish()
   await waitFor(() => expect(screen.getByLabelText('Quantity')).toHaveValue(''))
   expect(dirty).toHaveBeenLastCalledWith(false)
@@ -200,8 +210,8 @@ test.each(['answered', 'missing', 'replaced'] as const)(
     }
     const view = render(<QuestionAnswer {...props} />)
     await user.type(screen.getByLabelText('Quantity'), '17.000001')
-    await user.click(screen.getByRole('radio', { name: /^Estimated/ }))
-    await user.click(screen.getByRole('button', { name: 'Save answer and queue continuation' }))
+    await user.click(screen.getByRole('button', { name: 'Estimated' }))
+    await user.click(screen.getByRole('button', { name: 'Send answer' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Not sent: the server didn’t answer')
     const original = structuredClone(answer.mock.calls[0])
 
@@ -223,7 +233,7 @@ test.each(['answered', 'missing', 'replaced'] as const)(
     })
     expect(retry).toBeEnabled()
     expect(screen.getByLabelText('Quantity')).toBeDisabled()
-    expect(screen.getByRole('radio', { name: /^Estimated/ })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Estimated' })).toBeDisabled()
     expect(screen.getByLabelText('Quantity')).toHaveValue('17.000001')
     await user.click(retry)
     await waitFor(() => expect(answer).toHaveBeenCalledTimes(2))
@@ -252,7 +262,7 @@ test('unconfirmed fields stay frozen and a forced field change cannot replace th
   )
   const quantity = screen.getByLabelText('Quantity')
   await user.type(quantity, '17.000001')
-  await user.click(screen.getByRole('button', { name: 'Save answer and queue continuation' }))
+  await user.click(screen.getByRole('button', { name: 'Send answer' }))
   await screen.findByRole('alert')
   const original = structuredClone(answer.mock.calls[0])
   expect(quantity).toBeDisabled()
@@ -261,7 +271,7 @@ test('unconfirmed fields stay frozen and a forced field change cannot replace th
 
   // The retained delivery must also survive programmatic values outside native disabled controls.
   fireEvent.change(quantity, { target: { value: '99' } })
-  fireEvent.click(screen.getByRole('radio', { name: /^Estimated/ }))
+  fireEvent.click(screen.getByRole('button', { name: 'Estimated' }))
   await user.click(screen.getByRole('button', { name: 'Try again' }))
   await waitFor(() => expect(answer).toHaveBeenCalledTimes(2))
   expect(answer.mock.calls[1]).toEqual(original)
@@ -282,7 +292,7 @@ test('exact retry retains unavailable-read and archive gates without losing its 
   }
   const view = render(<QuestionAnswer {...props} />)
   await user.type(screen.getByLabelText('Quantity'), '17')
-  await user.click(screen.getByRole('button', { name: 'Save answer and queue continuation' }))
+  await user.click(screen.getByRole('button', { name: 'Send answer' }))
   await screen.findByRole('alert')
   const original = structuredClone(answer.mock.calls[0])
 
@@ -331,7 +341,7 @@ test('explicit discard releases an unconfirmed delivery and permits a new valida
     />,
   )
   await user.type(screen.getByLabelText('Quantity'), '17')
-  await user.click(screen.getByRole('button', { name: 'Save answer and queue continuation' }))
+  await user.click(screen.getByRole('button', { name: 'Send answer' }))
   await screen.findByRole('alert')
   const original = structuredClone(answer.mock.calls[0])
   await user.click(screen.getByRole('button', { name: 'Discard unsaved answer' }))
@@ -339,8 +349,8 @@ test('explicit discard releases an unconfirmed delivery and permits a new valida
   expect(screen.getByLabelText('Quantity')).toHaveValue('')
   expect(dirty).toHaveBeenLastCalledWith(false)
   await user.type(screen.getByLabelText('Quantity'), '23')
-  await user.click(screen.getByRole('button', { name: 'Save answer and queue continuation' }))
+  await user.click(screen.getByRole('button', { name: 'Send answer' }))
   await waitFor(() => expect(answer).toHaveBeenCalledTimes(2))
   expect(answer.mock.calls[1][2]).not.toBe(original[2])
-  expect(answer.mock.calls[1][1].value).toEqual({ kind: 'quantity', value: '23', basis: 'counted' })
+  expect(answer.mock.calls[1][1].steps).toEqual(sent('23', 'counted'))
 })

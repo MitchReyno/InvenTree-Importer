@@ -86,7 +86,17 @@ function question(id: string, prompt: string) {
     revision: '1',
     state: 'open' as const,
     subject_id: lotId,
-    spec: { kind: 'quantity' as const, prompt, reason: 'The label is unclear.' },
+    schema_version: 'bench-intake-question/2' as const,
+    fields: ['quantity' as const],
+    reason: 'The label is unclear.',
+    steps: [
+      {
+        id: 'count',
+        prompt: prompt,
+        assumption: 'Ten, as the label says.',
+        answer: { kind: 'number' as const },
+      },
+    ],
   }
 }
 
@@ -167,7 +177,7 @@ async function reconcile() {
 async function answerFirstQuestion() {
   const user = userEvent.setup()
   await user.type(await screen.findByLabelText('Quantity'), '37')
-  await user.click(screen.getByRole('button', { name: 'Save answer and queue continuation' }))
+  await user.click(screen.getByRole('button', { name: 'Send answer' }))
 }
 
 function noReloadMessage() {
@@ -323,7 +333,7 @@ test('the notice reads again every 5 s and clears itself once a read works', asy
   expect(await screen.findByRole('heading', { name: 'Packet questions' })).toBeInTheDocument()
   const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
   await user.type(await screen.findByLabelText('Quantity'), '37')
-  await user.click(screen.getByRole('button', { name: 'Save answer and queue continuation' }))
+  await user.click(screen.getByRole('button', { name: 'Send answer' }))
   expect(await screen.findByText(/Couldn’t load the latest values/)).toBeInTheDocument()
   const failedReads = vi.mocked(client.read).mock.calls.length
 
@@ -360,7 +370,7 @@ test('an automatic retry that works while a draft is unsaved clears the notice a
   expect(await screen.findByRole('heading', { name: 'Packet questions' })).toBeInTheDocument()
   const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
   await user.type(await screen.findByLabelText('Quantity'), '37')
-  await user.click(screen.getByRole('button', { name: 'Save answer and queue continuation' }))
+  await user.click(screen.getByRole('button', { name: 'Send answer' }))
   expect(await screen.findByText(/Couldn’t load the latest values/)).toBeInTheDocument()
 
   // An answer draft for the other question: unsaved work its form doesn't name.

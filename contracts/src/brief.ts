@@ -119,7 +119,7 @@ export const BriefAnswerEntry = object({
   answered_at: IsoTime,
   steps: Type.Array(
     object({
-      step_id: Type.Union([Type.String(), Type.Null()]),
+      step_id: Type.String(),
       prompt: shortText,
       value: longText,
     }),
@@ -168,15 +168,14 @@ export const BriefQuestionEntry = object({
   question_id: Id,
   job_id: Id,
   subject_id: Type.Union([Id, Type.Null()]),
-  /** Empty for an earlier runner question, which named none. */
-  fields: Type.Array(briefField, { maxItems: 5 }),
+  fields: Type.Array(briefField, { minItems: 1, maxItems: 5 }),
   state: Type.Union([Type.Literal('open'), Type.Literal('answered'), Type.Literal('superseded')]),
   title: shortText,
   steps: Type.Array(
     object({
       id: Type.String({ minLength: 1, maxLength: 64 }),
       prompt: shortText,
-      assumption: Type.Union([shortText, Type.Null()]),
+      assumption: shortText,
     }),
     { minItems: 1, maxItems: 4 },
   ),

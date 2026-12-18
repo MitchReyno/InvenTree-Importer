@@ -31,19 +31,23 @@ afterEach(() => {
 
 const secondQuestionId = 'e0000000-0000-4000-8000-00000000000e'
 
-/** An Inventory session waiting on two clarifications about Packet A. */
+/** An Inventory session waiting on two text questions about Packet A. */
 function inventorySnapshot(captureRevision = '8', answeredIds: string[] = []) {
   const ask = (id: string, prompt: string) => ({
     ...snapshot.jobs[0].questions[0],
     id,
     state: answeredIds.includes(id) ? ('answered' as const) : ('open' as const),
-    assumption: 'Treating it as new until you say.',
     subject_id: subjectId,
-    spec: {
-      kind: 'clarification' as const,
-      prompt,
-      reason: 'Stock #1712 has the same Part, date code and bin.',
-    },
+    fields: ['identity' as const],
+    reason: 'Stock #1712 has the same Part, date code and bin.',
+    steps: [
+      {
+        id: 'answer',
+        prompt,
+        assumption: 'Treating it as new until you say.',
+        answer: { kind: 'text' as const },
+      },
+    ],
   })
 
   const value: ProcessingSnapshotDto = {
@@ -72,7 +76,7 @@ function toggleProcessing() {
 
 const answerBox = (prompt: string) =>
   within(screen.getByRole('form', { name: `Session question: ${prompt}` })).getByRole('textbox', {
-    name: 'Clarification',
+    name: 'Your answer',
   })
 
 test('a drawer opened from a restored snapshot pins its session only once the fresh read lands', async () => {
@@ -261,7 +265,7 @@ test('answering one drawer question leaves the other answerable, and focus moves
   const { client } = mountInventoryDrawer(inventorySnapshot())
   const drawer = await screen.findByRole('dialog', { name: 'Inventory · Packet A' })
   await within(drawer).findByRole('form', { name: /^Session question: Is Packet A already/ })
-  // A /1 question carries no options, so no placeholder cards stand in for them.
+  // A text question carries no options, so no placeholder cards stand in for them.
   expect(within(drawer).queryByRole('radiogroup', { name: /^Answer options/ })).toBeNull()
 
   const first = 'Is Packet A already in InvenTree?'
@@ -272,7 +276,7 @@ test('answering one drawer question leaves the other answerable, and focus moves
   // Saving one answer reloads Processing, so neither saves while the other has a draft.
   const send = (prompt: string) =>
     within(screen.getByRole('form', { name: `Session question: ${prompt}` })).getByRole('button', {
-      name: 'Send answer to the session',
+      name: 'Send answer',
     })
 
   expect(send(first)).toBeDisabled()
@@ -464,7 +468,7 @@ test('other drawer forms are read-only while an answer saves', async () => {
   await user.click(
     within(
       screen.getByRole('form', { name: 'Session question: Is Packet A already in InvenTree?' }),
-    ).getByRole('button', { name: 'Send answer to the session' }),
+    ).getByRole('button', { name: 'Send answer' }),
   )
   await waitFor(() => expect(answerBox('Is Packet A the reel in drawer 2?')).toBeDisabled())
   client.read.mockResolvedValue(inventorySnapshot('9', [questionId]))
@@ -484,7 +488,7 @@ test('the page’s clean pinned answer follows a revision a drawer answer moved'
   client.read.mockResolvedValue(inventorySnapshot('9', [secondQuestionId]))
   await user.click(
     within(screen.getByRole('form', { name: `Session question: ${second}` })).getByRole('button', {
-      name: 'Send answer to the session',
+      name: 'Send answer',
     }),
   )
   await waitFor(() =>
@@ -499,8 +503,8 @@ test('the page’s clean pinned answer follows a revision a drawer answer moved'
   )
   const pinned = screen.getByRole('form', { name: 'Pinned application question' })
   expect(pinned).not.toHaveTextContent('superseded')
-  await user.type(within(pinned).getByRole('textbox', { name: 'Clarification' }), 'Same tube')
-  await user.click(within(pinned).getByRole('button', { name: 'Send answer to the session' }))
+  await user.type(within(pinned).getByRole('textbox', { name: 'Your answer' }), 'Same tube')
+  await user.click(within(pinned).getByRole('button', { name: 'Send answer' }))
   expect(client.answer).toHaveBeenLastCalledWith(
     batchId,
     questionId,
@@ -522,7 +526,7 @@ test('a drawer opened from the session row stays open after an answer, focused o
   client.read.mockResolvedValue(inventorySnapshot('9', [questionId]))
   await user.click(
     within(screen.getByRole('form', { name: `Session question: ${first}` })).getByRole('button', {
-      name: 'Send answer to the session',
+      name: 'Send answer',
     }),
   )
 
@@ -546,7 +550,7 @@ test('a skipped reload leaves nothing to reopen the drawer on a later visit', as
   client.read.mockResolvedValue(inventorySnapshot('9', [questionId]))
   await user.click(
     within(screen.getByRole('form', { name: `Session question: ${first}` })).getByRole('button', {
-      name: 'Send answer to the session',
+      name: 'Send answer',
     }),
   )
   await waitFor(() =>
@@ -575,7 +579,7 @@ test('an answer’s failed reload leaves nothing for another tab’s reload to c
   client.read.mockResolvedValue(inventorySnapshot('9', [questionId]))
   await user.click(
     within(screen.getByRole('form', { name: `Session question: ${first}` })).getByRole('button', {
-      name: 'Send answer to the session',
+      name: 'Send answer',
     }),
   )
   await waitFor(() =>
@@ -607,7 +611,7 @@ test('focus the operator moves while the remount’s read is still pending stays
     .mockResolvedValue(inventorySnapshot('9', [questionId]))
   await user.click(
     within(screen.getByRole('form', { name: `Session question: ${first}` })).getByRole('button', {
-      name: 'Send answer to the session',
+      name: 'Send answer',
     }),
   )
   const chat = await screen.findByRole('textbox', { name: 'Message Inventory' })
@@ -639,7 +643,7 @@ test('focus the operator moves while the remount’s read fails stays where they
     .mockResolvedValue(inventorySnapshot('9', [questionId]))
   await user.click(
     within(screen.getByRole('form', { name: `Session question: ${first}` })).getByRole('button', {
-      name: 'Send answer to the session',
+      name: 'Send answer',
     }),
   )
   expect(await screen.findByText(/Processing status unavailable/)).toBeInTheDocument()
@@ -665,7 +669,7 @@ async function answerFirstFromRow(user: ReturnType<typeof userEvent.setup>) {
   mounted.client.read.mockResolvedValue(inventorySnapshot('9', [questionId]))
   await user.click(
     within(screen.getByRole('form', { name: `Session question: ${first}` })).getByRole('button', {
-      name: 'Send answer to the session',
+      name: 'Send answer',
     }),
   )
   return mounted
@@ -702,7 +706,7 @@ test('a drawer that focuses its own Close on opening still moves to the next que
   // Saving remounts Processing, and the restored drawer again focuses its Close on opening.
   await user.click(
     within(screen.getByRole('form', { name: `Session question: ${first}` })).getByRole('button', {
-      name: 'Send answer to the session',
+      name: 'Send answer',
     }),
   )
   await waitFor(() => expect(answerBox('Is Packet A the reel in drawer 2?')).toHaveFocus())
@@ -735,7 +739,7 @@ test('saving a drawer’s last draft after its session left clears the session l
   client.read.mockResolvedValue(answered)
   await user.click(
     within(screen.getByRole('form', { name: `Session question: ${first}` })).getByRole('button', {
-      name: 'Send answer to the session',
+      name: 'Send answer',
     }),
   )
   expect(client.answer).toHaveBeenCalled()
@@ -838,15 +842,11 @@ test('with both drafts open, neither can save until the other is saved or discar
   // Saving either reloads Processing, which would drop the other draft.
   expect(screen.getByRole('button', { name: 'Save instructions' })).toBeDisabled()
   expect(screen.getByText(/Save or discard the answer first/)).toBeInTheDocument()
-  expect(
-    within(form).getByRole('button', { name: 'Save answer and queue continuation' }),
-  ).toBeDisabled()
+  expect(within(form).getByRole('button', { name: 'Send answer' })).toBeDisabled()
   expect(screen.getByText(/Save or discard the batch instructions first/)).toBeInTheDocument()
 
   await userEvent.click(screen.getByRole('button', { name: 'Discard changes' }))
-  expect(
-    within(form).getByRole('button', { name: 'Save answer and queue continuation' }),
-  ).toBeEnabled()
+  expect(within(form).getByRole('button', { name: 'Send answer' })).toBeEnabled()
   expect(screen.queryByText(/Save or discard the batch instructions first/)).not.toBeInTheDocument()
   expect(dirty).toHaveBeenLastCalledWith(true)
   expect(instruct).not.toHaveBeenCalled()
@@ -934,9 +934,7 @@ test('while one draft saves and Processing reloads, the other cannot be edited',
   expect(within(form).getByLabelText('Quantity')).toBeEnabled()
 
   await userEvent.type(within(form).getByLabelText('Quantity'), '51')
-  await userEvent.click(
-    within(form).getByRole('button', { name: 'Save answer and queue continuation' }),
-  )
+  await userEvent.click(within(form).getByRole('button', { name: 'Send answer' }))
   // The answer is saved and Processing is still reloading.
   await waitFor(() => expect(client.answer).toHaveBeenCalled())
   expect(screen.getByLabelText('Instructions for the whole batch')).toBeDisabled()

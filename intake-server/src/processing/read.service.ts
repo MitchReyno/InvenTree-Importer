@@ -7,7 +7,6 @@ import {
   type ProcessingJobDto,
   type StartFreshEligibilityDto,
   type ProcessingQuestionDto,
-  type ProcessingQuestionV1Dto,
   type ProcessingQuestionV2Dto,
   type ProcessingQuestionFigureDto,
   type QuestionFigureDto,
@@ -669,17 +668,12 @@ function jobManifestQualification(
     : 'fixture_only'
 }
 
-type QuestionContent =
-  | Pick<ProcessingQuestionV1Dto, 'subject_id' | 'spec' | 'fields' | 'assumption'>
-  | Pick<
-      ProcessingQuestionV2Dto,
-      'subject_id' | 'schema_version' | 'fields' | 'title' | 'reason' | 'steps' | 'figures'
-    >
+type QuestionContent = Pick<
+  ProcessingQuestionV2Dto,
+  'subject_id' | 'schema_version' | 'fields' | 'title' | 'reason' | 'steps' | 'figures'
+>
 
-/**
- * Each question's content once, in its version's shape. Session questions also carry the fields
- * they affect and their assumptions; an earlier runner question has neither.
- */
+/** Each question's content once: its subject, the fields it affects and its steps. */
 function questionContent(
   question: RetainedQuestionSeal & { id: string },
   subjectId: string | null,
@@ -693,22 +687,14 @@ function questionContent(
   // Only the lead session may ask about the whole batch.
   const askedSubject =
     ask.subject_id ?? (subjectId === null ? null : fail('retained_question_binding_invalid'))
-  if ('steps' in ask) {
-    return {
-      subject_id: askedSubject,
-      schema_version: ask.schema_version,
-      fields: ask.fields,
-      ...(ask.title ? { title: ask.title } : {}),
-      reason: ask.reason,
-      steps: ask.steps,
-      ...(ask.figures ? { figures: shownFigures(question.id, ask.figures, figureStates) } : {}),
-    }
-  }
   return {
     subject_id: askedSubject,
-    spec: { kind: ask.kind, prompt: ask.prompt, reason: ask.reason },
+    schema_version: ask.schema_version,
     fields: ask.fields,
-    assumption: ask.assumption,
+    ...(ask.title ? { title: ask.title } : {}),
+    reason: ask.reason,
+    steps: ask.steps,
+    ...(ask.figures ? { figures: shownFigures(question.id, ask.figures, figureStates) } : {}),
   }
 }
 

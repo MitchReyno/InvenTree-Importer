@@ -179,29 +179,6 @@ export const ProcessingCancellation = object({
   /** Absent only for an unclaimed lot job, which has no attempt yet. */
   attempt_id: Type.Optional(Id),
 })
-export const ProcessingQuestionValue = Type.Union([
-  object({
-    kind: Type.Literal('quantity'),
-    value: Quantity,
-    basis: Type.Union([Type.Literal('counted'), Type.Literal('estimated')]),
-  }),
-  object({ kind: Type.Literal('clarification'), text }),
-])
-/** An answer to an earlier runner question or a `/1` session question: one value. */
-export const ProcessingAnswerV1 = object({
-  schema_version: Type.Literal('bench-intake-answer/1'),
-  expected_question_revision: Revision,
-  expected_capture_revision: Revision,
-  attempt_id: Id,
-  input_sha256: Digest,
-  value: ProcessingQuestionValue,
-})
-export const ProcessingQuestionSpec = object({
-  kind: Type.Union([Type.Literal('quantity'), Type.Literal('clarification')]),
-  subject_id: Id,
-  prompt: text,
-  reason: text,
-})
 export const ProcessingMediaSource = object({
   kind: Type.Literal('media_version'),
   evidence_id: Id,
@@ -296,6 +273,8 @@ export const QuestionFigures = Type.Array(QuestionFigure, {
   maxItems: QUESTION_MAX_FIGURES,
 })
 export const QuestionTitle = shownText(QUESTION_TITLE_MAX_CHARACTERS)
+/** Why the agent asks. */
+export const QuestionReason = text
 /**
  * One step's answer. A number step takes a quantity or, answered in words, text; every other step
  * takes the value of its own kind.
@@ -314,7 +293,7 @@ export const QuestionStepValue = Type.Union([
   QuestionNumberValue,
   QuestionTextValue,
 ])
-/** An answer to a `/2` session question: one value per step, sent together. */
+/** An answer to a session question: one value per step, sent together. */
 export const ProcessingAnswerV2 = object({
   schema_version: Type.Literal('bench-intake-answer/2'),
   expected_question_revision: Revision,
@@ -326,7 +305,8 @@ export const ProcessingAnswerV2 = object({
     maxItems: QUESTION_MAX_STEPS,
   }),
 })
-export const ProcessingAnswer = Type.Union([ProcessingAnswerV1, ProcessingAnswerV2])
+/** The answer the answer route takes: the one version questions are asked in. */
+export const ProcessingAnswer = ProcessingAnswerV2
 /** What a session proposal relies on; it stays current while every source is current. */
 export const ProcessingReliance = object({
   fields: ProcessingFields,
@@ -804,7 +784,7 @@ export const AnswerDelivery = object({
 const summaryText = Type.String({ maxLength: ANSWER_SUMMARY_TEXT_MAX_CHARACTERS })
 /**
  * An answered question's answer: in full, or, when the snapshot has no room for its values, only
- * its time and delivery. `delivery` is absent for an earlier runner question, which has no inbox.
+ * its time and delivery. `delivery` is absent when the answer has no inbox item.
  */
 export const ProcessingAnswerSummary = Type.Union([
   object({
@@ -812,7 +792,7 @@ export const ProcessingAnswerSummary = Type.Union([
     answered_at: IsoTime,
     values: Type.Array(
       object({
-        step_id: Type.Union([QuestionStepId, Type.Null()]),
+        step_id: QuestionStepId,
         prompt: summaryText,
         text: summaryText,
         /** The value's text was cut; the full answer stays in the session history. */
@@ -848,18 +828,6 @@ const questionBase = {
   /** The later question of the same job that named this one as the question it replaces. */
   replaced_by: Type.Optional(Id),
 }
-/** An earlier runner question or a `/1` session question: one quantity or clarification prompt. */
-export const ProcessingQuestionV1 = object({
-  ...questionBase,
-  spec: object({
-    kind: ProcessingQuestionSpec.properties.kind,
-    prompt: ProcessingQuestionSpec.properties.prompt,
-    reason: ProcessingQuestionSpec.properties.reason,
-  }),
-  /** Session questions only: the fields affected and the assumption the agent continues with. */
-  fields: Type.Optional(ProcessingFields),
-  assumption: Type.Optional(Type.String({ minLength: 1, maxLength: 2048 })),
-})
 /**
  * A question's picture as the read shows it. `ready` pictures are served by the figure route;
  * `preparing` is still being rendered, `failed` couldn't be made and `removed` names a photo
@@ -876,20 +844,20 @@ export const ProcessingQuestionFigure = object({
   page_width: Type.Integer({ minimum: 1 }),
   page_height: Type.Integer({ minimum: 1 }),
 })
-/** A `/2` session question: its steps carry their own prompts, answer kinds and assumptions. */
+/** A session question: its steps carry their own prompts, answer kinds and assumptions. */
 export const ProcessingQuestionV2 = object({
   ...questionBase,
   schema_version: Type.Literal('bench-intake-question/2'),
   fields: ProcessingFields,
   title: Type.Optional(QuestionTitle),
-  reason: text,
+  reason: QuestionReason,
   steps: QuestionSteps,
   figures: Type.Optional(
     Type.Array(ProcessingQuestionFigure, { minItems: 1, maxItems: QUESTION_MAX_FIGURES }),
   ),
 })
-/** Each question's content is sent once, in its version's shape; `questionView` normalises it. */
-export const ProcessingQuestion = Type.Union([ProcessingQuestionV1, ProcessingQuestionV2])
+/** A question as the Processing read sends it: the one version questions are asked in. */
+export const ProcessingQuestion = ProcessingQuestionV2
 
 /** Orders questions oldest first; a question retained before its time was kept comes last. */
 export function oldestQuestionFirst(a: { asked_at?: string }, b: { asked_at?: string }): number {
@@ -1103,16 +1071,12 @@ export const processingSchemas = {
   ProcessingState,
   ProcessingStart,
   ProcessingCancellation,
-  ProcessingQuestionValue,
   ProcessingAnswer,
-  ProcessingAnswerV1,
   ProcessingAnswerV2,
   QuestionStepValue,
   QuestionStep,
-  ProcessingQuestionSpec,
   ProcessingProposal,
   ProcessingQuestion,
-  ProcessingQuestionV1,
   ProcessingQuestionV2,
   ProcessingAnswerSummary,
   AnswerDelivery,
@@ -1126,14 +1090,11 @@ export const processingSchemas = {
 export type ProcessingStartDto = Static<typeof ProcessingStart>
 export type ProcessingCancellationDto = Static<typeof ProcessingCancellation>
 export type ProcessingAnswerDto = Static<typeof ProcessingAnswer>
-export type ProcessingAnswerV1Dto = Static<typeof ProcessingAnswerV1>
 export type ProcessingAnswerV2Dto = Static<typeof ProcessingAnswerV2>
-export type ProcessingQuestionValueDto = Static<typeof ProcessingQuestionValue>
 export type QuestionStepDto = Static<typeof QuestionStep>
 export type QuestionStepAnswerDto = Static<typeof QuestionStepAnswer>
 export type QuestionStepValueDto = Static<typeof QuestionStepValue>
 export type QuestionOptionDto = Static<typeof QuestionOption>
-export type ProcessingQuestionSpecDto = Static<typeof ProcessingQuestionSpec>
 export type ProcessingSnapshotDto = Static<typeof ProcessingSnapshot>
 export type ProcessingReceiptDto = Static<typeof ProcessingReceipt>
 export type ProcessingReceiptV2Dto = Static<typeof ProcessingReceiptV2>
@@ -1147,7 +1108,6 @@ export type ProcessingProposalDto = Static<typeof ProcessingProposal>
 export type ProcessingStateDto = Static<typeof ProcessingState>
 export type ProcessingJobDto = Static<typeof ProcessingJob>
 export type ProcessingQuestionDto = Static<typeof ProcessingQuestion>
-export type ProcessingQuestionV1Dto = Static<typeof ProcessingQuestionV1>
 export type ProcessingQuestionV2Dto = Static<typeof ProcessingQuestionV2>
 export type QuestionFigureDto = Static<typeof QuestionFigure>
 export type ProcessingQuestionFigureDto = Static<typeof ProcessingQuestionFigure>

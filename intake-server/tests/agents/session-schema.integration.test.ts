@@ -508,7 +508,7 @@ describe('session-schema', () => {
             {
               question_id: randomUUID(),
               answer_id: randomUUID(),
-              value: { kind: 'clarification', text: 'x' },
+              steps: [{ step_id: 'answer', value: { kind: 'text', text: 'x' } }],
             },
             fixture.identity.actor,
           ],

@@ -6,7 +6,7 @@ import { processingFixture } from '#test/support/processing.ts'
 import { headerWork, type HeaderReadConfig } from '#/header/work.service.ts'
 import { clientLevel } from '#test/support/client-level.ts'
 import { levelZeroIssues } from '#test/support/read-level-zero.ts'
-import { legacySessionQuestion, lotSession, nextSessionAttempt } from '#test/support/sessions.ts'
+import { storedSessionQuestion, lotSession, nextSessionAttempt } from '#test/support/sessions.ts'
 import { type Fixture } from '#test/support/lot-pipeline.ts'
 import { NativeSessionError } from '#/agents/failures/failure-model.ts'
 import { setBatchPause } from '#/agents/pause.service.ts'
@@ -77,7 +77,7 @@ describe('session-continuation', () => {
       case 'waiting_input':
         // An open question when the turn settles leaves it waiting for the operator.
         return async () => {
-          await legacySessionQuestion(fixture, session, {
+          await storedSessionQuestion(fixture, session, {
             kind: 'quantity',
             subject_id: lotId,
             prompt: 'How many are in the packet?',

@@ -7,10 +7,7 @@ const STATE = { open: 'Open', answered: 'Answered', superseded: 'Superseded' }
 
 /** A question's state and each step's prompt with the assumption the agent works on meanwhile. */
 export function QuestionDetails({ details }: { details: Details }) {
-  const steps =
-    'steps' in details.question
-      ? details.question.steps
-      : [{ id: 'only', prompt: details.question.prompt, assumption: details.question.assumption }]
+  const steps = details.question.steps
   return (
     <>
       <DetailLabel>{STATE[details.state]}</DetailLabel>

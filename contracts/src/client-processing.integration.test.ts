@@ -19,12 +19,17 @@ const start: ProcessingStartDto = {
   stages: ['research'],
 }
 const answer: ProcessingAnswerDto = {
-  schema_version: 'bench-intake-answer/1',
+  schema_version: 'bench-intake-answer/2',
   expected_question_revision: revision,
   expected_capture_revision: revision,
   attempt_id: id,
   input_sha256: 'a'.repeat(64),
-  value: { kind: 'quantity', value: '9999999999999.999999', basis: 'counted' },
+  steps: [
+    {
+      step_id: 'count',
+      value: { kind: 'number', value: '9999999999999.999999', basis: 'counted' },
+    },
+  ],
 }
 
 function json(value: unknown, status = 200) {
@@ -120,7 +125,10 @@ test('processing rejects malformed input and private response fields without ret
     client.answer(
       id,
       id,
-      { ...answer, value: { kind: 'quantity', value: '1e3', basis: 'counted' } },
+      {
+        ...answer,
+        steps: [{ step_id: 'count', value: { kind: 'number', value: '1e3', basis: 'counted' } }],
+      },
       id,
     ),
   ).rejects.toThrow(/invalid_contract/)

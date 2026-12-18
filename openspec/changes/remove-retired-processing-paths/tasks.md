@@ -197,7 +197,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: each item is confirmed unused by search before deletion; one that has a writer is left and recorded. A test that seals an input "ungrouped" or without these fields is moved to the full shape.
 
-- [ ] 6.1 Confirm each item has no writer, and record the search for each.
+- [x] 6.1 Confirm each item has no writer, and record the search for each.
 
 - [ ] 6.2 RED: the contract tests above.
 

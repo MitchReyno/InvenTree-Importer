@@ -9,7 +9,7 @@ import type {
 } from '@invimport/contracts'
 import { strictJson } from '@invimport/contracts/json'
 import { processingFixture } from '#test/support/processing.ts'
-import { leadSession, legacySessionQuestion, lotSession } from '#test/support/sessions.ts'
+import { leadSession, storedSessionQuestion, lotSession } from '#test/support/sessions.ts'
 import { sealed } from '#/processing/model.ts'
 import { transaction } from '#/db/database.ts'
 import { issueSessionCapability } from '#/agents/tools/capability.service.ts'
@@ -405,14 +405,14 @@ describe('session-questions', () => {
     }
   })
 
-  test('a batch near the snapshot limit with /1 and /2 questions still reads, each carried once', async () => {
+  test('a batch near the snapshot limit still reads, each question carried once', async () => {
     await withSessions(async ({ fixture, capture, url, a, b }) => {
       for (const n of [1, 2, 3]) {
-        await legacySessionQuestion(fixture, b, {
+        await storedSessionQuestion(fixture, b, {
           kind: 'clarification',
           subject_id: capture.packetB.id,
           prompt: `Retained question ${n}?`,
-          reason: 'Asked before stepped questions.',
+          reason: 'Stored on the other session.',
           fields: ['identity'],
           assumption: 'Continuing as before.',
         })
@@ -441,10 +441,7 @@ describe('session-questions', () => {
       assert.ok(JSON.stringify(read.value).length < MAX_PROCESSING_SNAPSHOT_BYTES)
       const questions = (read.value as ProcessingSnapshotDto).jobs.flatMap((job) => job.questions)
       assert.strictEqual(questions.length, accepted + 3)
-      for (const question of questions) {
-        // One shape or the other, never both.
-        assert.notStrictEqual('spec' in question, 'steps' in question)
-      }
+      assert.strictEqual(new Set(questions.map((question) => question.id)).size, questions.length)
     })
   })
 
@@ -698,21 +695,23 @@ describe('session-questions', () => {
           [...fullAnswer, { step_id: 'extra', value: { kind: 'text', text: 'x' } }],
           undefined,
         ],
-        ['a /1 answer to a /2 question', [], undefined],
       ]
       for (const [label, steps, stepId] of refused) {
-        const body = steps.length
-          ? { ...base, steps }
-          : {
-              ...base,
-              schema_version: 'bench-intake-answer/1',
-              value: { kind: 'clarification', text: 'Same.' },
-            }
-        const result = await fixture.http(path, body)
+        const result = await fixture.http(path, { ...base, steps })
         assert.strictEqual(result.status, 422, `${label}: ${JSON.stringify(result.value)}`)
         const error = result.value as { code: string; step_id?: string }
         assert.deepEqual([error.code, error.step_id], ['invalid_answer', stepId], label)
       }
+      // An answer of one value and no steps fails the answer contract, before the question is read.
+      const oneValue = await fixture.http(path, {
+        ...base,
+        schema_version: 'bench-intake-answer/1',
+        value: { kind: 'clarification', text: 'Same.' },
+      })
+      assert.deepEqual(
+        [oneValue.status, (oneValue.value as { code: string }).code],
+        [400, 'invalid_request'],
+      )
       assert.strictEqual(
         await captureRevision(fixture, capture.batch.id),
         base.expected_capture_revision,

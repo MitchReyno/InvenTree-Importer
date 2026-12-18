@@ -12,11 +12,17 @@ const question: ProcessingQuestionDto = {
   revision: '1',
   state: 'open',
   subject_id: 'lot',
-  spec: {
-    kind: 'quantity',
-    prompt: 'How many reels?',
-    reason: 'The count is folded.',
-  },
+  schema_version: 'bench-intake-question/2',
+  fields: ['quantity'],
+  reason: 'The count is folded.',
+  steps: [
+    {
+      id: 'reels',
+      prompt: 'How many reels?',
+      assumption: 'Treating it as one reel.',
+      answer: { kind: 'number' },
+    },
+  ],
 }
 const props = {
   batchId: 'batch',
@@ -27,28 +33,15 @@ const props = {
   answer: vi.fn(),
 }
 
-test('a session question shows the assumption in use and sends the answer to the session', () => {
-  const session = {
-    ...question,
-    fields: ['quantity' as const],
-    assumption: 'Treating it as one reel.',
-  }
-  render(<QuestionAnswer question={session} currentQuestion={session} {...props} />)
+test('a question shows the assumption in use and sends the answer', () => {
+  render(<QuestionAnswer question={question} currentQuestion={question} {...props} />)
   expect(
     screen.getByText(/keeps working on this assumption: Treating it as one reel/),
   ).toBeVisible()
-  expect(screen.getByRole('button', { name: 'Send answer to the session' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Send answer' })).toBeInTheDocument()
 })
 
-test('an earlier-profile question still queues a continuation', () => {
-  render(<QuestionAnswer question={question} currentQuestion={question} {...props} />)
-  expect(screen.queryByText(/keeps working on this assumption/)).not.toBeInTheDocument()
-  expect(
-    screen.getByRole('button', { name: 'Save answer and queue continuation' }),
-  ).toBeInTheDocument()
-})
-
-test('answers inside the question card, choosing the basis from options', () => {
+test('answers inside the question card, choosing how the number was found', () => {
   render(
     <QuestionAnswer
       question={question}
@@ -58,9 +51,15 @@ test('answers inside the question card, choosing the basis from options', () => 
     />,
   )
   expect(screen.getByRole('group', { name: 'How many reels?' })).toBeVisible()
-  const basis = screen.getByRole('radiogroup', { name: 'How was the quantity determined?' })
-  expect(within(basis).getByRole('radio', { name: /^Counted/ })).toBeChecked()
-  expect(within(basis).getByRole('radio', { name: /^Estimated/ })).not.toBeChecked()
+  const basis = screen.getByRole('group', { name: 'How was it found' })
+  expect(within(basis).getByRole('button', { name: 'Counted' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  expect(within(basis).getByRole('button', { name: 'Estimated' })).toHaveAttribute(
+    'aria-pressed',
+    'false',
+  )
   expect(screen.getByRole('link', { name: 'Add a photo' })).toHaveAttribute('href', '#b/capture')
 })
 
@@ -69,7 +68,7 @@ test('the consequence of answering stays visible beside Submit, with no help pop
 
   expect(
     screen.getByText(
-      'Your answer updates the saved lot or note, and a continuation is queued for the agent.',
+      'Your answer updates the saved lot or note, and the agent working on it reads it.',
     ),
   ).toBeVisible()
   expect(screen.queryByRole('button', { name: 'About answers' })).not.toBeInTheDocument()

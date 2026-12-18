@@ -12,9 +12,8 @@ import {
   ProcessingMediaSource,
   AnswerEffect,
   SessionState,
-  ProcessingQuestionSpec,
-  ProcessingQuestionValue,
   QuestionOption,
+  QuestionReason,
   QuestionStepId,
   QuestionSteps,
   QuestionTitle,
@@ -72,15 +71,6 @@ const message = Type.String({ minLength: 1, maxLength: 4096 })
 export { SessionState, STATUS_LINE_MAX_CHARACTERS }
 
 export const SessionStatusArgs = object({ text: statusLine })
-/** A question names the fields it affects and the assumption the agent continues with. */
-export const SessionAskArgs = object({
-  kind: ProcessingQuestionSpec.properties.kind,
-  subject_id: Type.Union([Id, Type.Null()]),
-  prompt: ProcessingQuestionSpec.properties.prompt,
-  reason: ProcessingQuestionSpec.properties.reason,
-  fields: ProcessingFields,
-  assumption: Type.String({ minLength: 1, maxLength: 2048 }),
-})
 /**
  * The `ask` tool's question: one thing, in 1–4 steps answered together. Step and option IDs must be
  * unique, a question has at most one number step and it is about a live lot; the handler checks
@@ -89,7 +79,7 @@ export const SessionAskArgs = object({
 export const SessionAskArgsV2 = object({
   schema_version: Type.Literal('bench-intake-question/2'),
   subject_id: Type.Union([Id, Type.Null()]),
-  reason: ProcessingQuestionSpec.properties.reason,
+  reason: QuestionReason,
   fields: ProcessingFields,
   /** Labels a stepped question in Needs you; a one-step question uses its prompt. */
   title: Type.Optional(QuestionTitle),
@@ -358,18 +348,15 @@ export const SessionAnswerStepValue = Type.Union([
   QuestionNumberValue,
   QuestionTextValue,
 ])
-/** The operator's answer as the asking session receives it: one value, or one per step. */
-export const SessionAnswerPayload = Type.Union([
-  object({ question_id: Id, answer_id: Id, value: ProcessingQuestionValue }),
-  object({
-    question_id: Id,
-    answer_id: Id,
-    steps: Type.Array(object({ step_id: QuestionStepId, value: SessionAnswerStepValue }), {
-      minItems: 1,
-      maxItems: 4,
-    }),
+/** The operator's answer as the asking session receives it: one value per step. */
+export const SessionAnswerPayload = object({
+  question_id: Id,
+  answer_id: Id,
+  steps: Type.Array(object({ step_id: QuestionStepId, value: SessionAnswerStepValue }), {
+    minItems: 1,
+    maxItems: 4,
   }),
-])
+})
 const inboxBase = {
   id: Id,
   seq: Revision,
@@ -418,14 +405,10 @@ export const RevisionChange = Type.Union([
     kind: Type.Literal('answer'),
     question_id: Id,
     answer_id: Id,
-    steps: Type.Array(
-      object({
-        /** Null for a one-value answer to an earlier question, which has no steps. */
-        step_id: Type.Union([QuestionStepId, Type.Null()]),
-        value: Type.Union([SessionAnswerStepValue, ProcessingQuestionValue]),
-      }),
-      { minItems: 1, maxItems: 4 },
-    ),
+    steps: Type.Array(object({ step_id: QuestionStepId, value: SessionAnswerStepValue }), {
+      minItems: 1,
+      maxItems: 4,
+    }),
   }),
   /** An answer whose values are too long to carry here: the brief's answer entry holds them. */
   object({ kind: Type.Literal('answer_in_brief'), question_id: Id, answer_id: Id }),
@@ -808,7 +791,6 @@ const sessionBinding = {
 }
 export const SessionEnvelope = Type.Union([
   object({ ...sessionBinding, kind: Type.Literal('proposal'), payload: RetainedSessionProposal }),
-  object({ ...sessionBinding, kind: Type.Literal('question'), payload: SessionAskArgs }),
   object({ ...sessionBinding, kind: Type.Literal('question'), payload: SessionAskArgsV2 }),
 ])
 /** A session's latest status line, shown as its current activity. */
@@ -959,7 +941,7 @@ export const SessionHistoryDetails = Type.Union([
   object({
     kind: Type.Literal('question'),
     question_id: Id,
-    question: Type.Union([SessionAskArgs, SessionAskArgsV2]),
+    question: SessionAskArgsV2,
     state: HistoryQuestionState,
   }),
   object({ kind: Type.Literal('reply'), inbox_item_id: Id, text: message }),
@@ -1199,7 +1181,6 @@ export const sessionSchemas = {
   SessionEnvelope,
   SessionState,
   SessionStatusArgs,
-  SessionAskArgs,
   SessionAskArgsV2,
   SessionAnswerStepValue,
   SessionAnswerPayload,
@@ -1239,7 +1220,6 @@ export type LotFormingOutcomeDto = Static<typeof LotFormingOutcome>
 export type SessionEnvelopeDto = Static<typeof SessionEnvelope>
 export type SessionStateDto = Static<typeof SessionState>
 export type SessionStatusArgsDto = Static<typeof SessionStatusArgs>
-export type SessionAskArgsDto = Static<typeof SessionAskArgs>
 export type SessionAskArgsV2Dto = Static<typeof SessionAskArgsV2>
 export type SessionAnswerStepValueDto = Static<typeof SessionAnswerStepValue>
 export type SessionAnswerPayloadDto = Static<typeof SessionAnswerPayload>

@@ -16666,7 +16666,7 @@ export interface components {
                 steps: {
                     kind: "choice" | "number" | "text";
                     options?: number;
-                    assumption: string | null;
+                    assumption: string;
                 }[];
             };
             route: string;
@@ -16780,7 +16780,7 @@ export interface components {
                     steps: {
                         kind: "choice" | "number" | "text";
                         options?: number;
-                        assumption: string | null;
+                        assumption: string;
                     }[];
                 };
                 route: string;
@@ -25623,36 +25623,7 @@ export interface components {
             expected_revision: string;
             attempt_id?: string;
         };
-        ProcessingQuestionValue: {
-            /** @constant */
-            kind: "quantity";
-            value: string;
-            basis: "counted" | "estimated";
-        } | {
-            /** @constant */
-            kind: "clarification";
-            text: string;
-        };
         ProcessingAnswer: {
-            /** @constant */
-            schema_version: "bench-intake-answer/1";
-            /** Format: int64 */
-            expected_question_revision: string;
-            /** Format: int64 */
-            expected_capture_revision: string;
-            attempt_id: string;
-            input_sha256: string;
-            value: {
-                /** @constant */
-                kind: "quantity";
-                value: string;
-                basis: "counted" | "estimated";
-            } | {
-                /** @constant */
-                kind: "clarification";
-                text: string;
-            };
-        } | {
             /** @constant */
             schema_version: "bench-intake-answer/2";
             /** Format: int64 */
@@ -25682,26 +25653,6 @@ export interface components {
                     text: string;
                 };
             }[];
-        };
-        ProcessingAnswerV1: {
-            /** @constant */
-            schema_version: "bench-intake-answer/1";
-            /** Format: int64 */
-            expected_question_revision: string;
-            /** Format: int64 */
-            expected_capture_revision: string;
-            attempt_id: string;
-            input_sha256: string;
-            value: {
-                /** @constant */
-                kind: "quantity";
-                value: string;
-                basis: "counted" | "estimated";
-            } | {
-                /** @constant */
-                kind: "clarification";
-                text: string;
-            };
         };
         ProcessingAnswerV2: {
             /** @constant */
@@ -25772,12 +25723,6 @@ export interface components {
                 /** @constant */
                 kind: "text";
             };
-        };
-        ProcessingQuestionSpec: {
-            kind: "quantity" | "clarification";
-            subject_id: string;
-            prompt: string;
-            reason: string;
         };
         ProcessingProposal: {
             /** @constant */
@@ -27207,59 +27152,7 @@ export interface components {
                 answer_id: string;
                 answered_at: string;
                 values: {
-                    step_id: string | null;
-                    prompt: string;
-                    text: string;
-                    truncated: boolean;
-                }[];
-                effects: ({
-                    /** @constant */
-                    kind: "quantity";
-                    lot_id: string;
-                    value: string;
-                    basis: "counted" | "estimated";
-                } | {
-                    /** @constant */
-                    kind: "note";
-                    subject_id: string | null;
-                })[];
-                delivery?: {
-                    state: "waiting" | "read";
-                    read_at: string | null;
-                };
-            } | {
-                answered_at: string;
-                /** @constant */
-                values_omitted: true;
-                delivery?: {
-                    state: "waiting" | "read";
-                    read_at: string | null;
-                };
-            };
-            session_history?: boolean;
-            replaced_by?: string;
-            spec: {
-                kind: "quantity" | "clarification";
-                prompt: string;
-                reason: string;
-            };
-            fields?: ("markings" | "identity" | "quantity" | "research" | "images")[];
-            assumption?: string;
-        } | {
-            id: string;
-            job_id: string;
-            attempt_id: string;
-            input_sha256: string;
-            /** Format: int64 */
-            revision: string;
-            state: "open" | "answered" | "superseded";
-            subject_id: string | null;
-            asked_at?: string;
-            answer?: {
-                answer_id: string;
-                answered_at: string;
-                values: {
-                    step_id: string | null;
+                    step_id: string;
                     prompt: string;
                     text: string;
                     truncated: boolean;
@@ -27375,59 +27268,6 @@ export interface components {
                 page_height: number;
             }[];
         };
-        ProcessingQuestionV1: {
-            id: string;
-            job_id: string;
-            attempt_id: string;
-            input_sha256: string;
-            /** Format: int64 */
-            revision: string;
-            state: "open" | "answered" | "superseded";
-            subject_id: string | null;
-            asked_at?: string;
-            answer?: {
-                answer_id: string;
-                answered_at: string;
-                values: {
-                    step_id: string | null;
-                    prompt: string;
-                    text: string;
-                    truncated: boolean;
-                }[];
-                effects: ({
-                    /** @constant */
-                    kind: "quantity";
-                    lot_id: string;
-                    value: string;
-                    basis: "counted" | "estimated";
-                } | {
-                    /** @constant */
-                    kind: "note";
-                    subject_id: string | null;
-                })[];
-                delivery?: {
-                    state: "waiting" | "read";
-                    read_at: string | null;
-                };
-            } | {
-                answered_at: string;
-                /** @constant */
-                values_omitted: true;
-                delivery?: {
-                    state: "waiting" | "read";
-                    read_at: string | null;
-                };
-            };
-            session_history?: boolean;
-            replaced_by?: string;
-            spec: {
-                kind: "quantity" | "clarification";
-                prompt: string;
-                reason: string;
-            };
-            fields?: ("markings" | "identity" | "quantity" | "research" | "images")[];
-            assumption?: string;
-        };
         ProcessingQuestionV2: {
             id: string;
             job_id: string;
@@ -27442,7 +27282,7 @@ export interface components {
                 answer_id: string;
                 answered_at: string;
                 values: {
-                    step_id: string | null;
+                    step_id: string;
                     prompt: string;
                     text: string;
                     truncated: boolean;
@@ -27562,7 +27402,7 @@ export interface components {
             answer_id: string;
             answered_at: string;
             values: {
-                step_id: string | null;
+                step_id: string;
                 prompt: string;
                 text: string;
                 truncated: boolean;
@@ -29073,7 +28913,7 @@ export interface components {
                     reason: "source_superseded" | "evidence_removed" | "answer_received" | "operator_correction" | "lot_regrouped" | "subject_retired";
                 };
             }[];
-            questions: ({
+            questions: {
                 id: string;
                 job_id: string;
                 attempt_id: string;
@@ -29087,59 +28927,7 @@ export interface components {
                     answer_id: string;
                     answered_at: string;
                     values: {
-                        step_id: string | null;
-                        prompt: string;
-                        text: string;
-                        truncated: boolean;
-                    }[];
-                    effects: ({
-                        /** @constant */
-                        kind: "quantity";
-                        lot_id: string;
-                        value: string;
-                        basis: "counted" | "estimated";
-                    } | {
-                        /** @constant */
-                        kind: "note";
-                        subject_id: string | null;
-                    })[];
-                    delivery?: {
-                        state: "waiting" | "read";
-                        read_at: string | null;
-                    };
-                } | {
-                    answered_at: string;
-                    /** @constant */
-                    values_omitted: true;
-                    delivery?: {
-                        state: "waiting" | "read";
-                        read_at: string | null;
-                    };
-                };
-                session_history?: boolean;
-                replaced_by?: string;
-                spec: {
-                    kind: "quantity" | "clarification";
-                    prompt: string;
-                    reason: string;
-                };
-                fields?: ("markings" | "identity" | "quantity" | "research" | "images")[];
-                assumption?: string;
-            } | {
-                id: string;
-                job_id: string;
-                attempt_id: string;
-                input_sha256: string;
-                /** Format: int64 */
-                revision: string;
-                state: "open" | "answered" | "superseded";
-                subject_id: string | null;
-                asked_at?: string;
-                answer?: {
-                    answer_id: string;
-                    answered_at: string;
-                    values: {
-                        step_id: string | null;
+                        step_id: string;
                         prompt: string;
                         text: string;
                         truncated: boolean;
@@ -29254,7 +29042,7 @@ export interface components {
                     page_width: number;
                     page_height: number;
                 }[];
-            })[];
+            }[];
         };
         ProcessingSnapshot: {
             runner_status: "unconfigured" | "fixture_only" | "native_unverified";
@@ -30739,7 +30527,7 @@ export interface components {
                         reason: "source_superseded" | "evidence_removed" | "answer_received" | "operator_correction" | "lot_regrouped" | "subject_retired";
                     };
                 }[];
-                questions: ({
+                questions: {
                     id: string;
                     job_id: string;
                     attempt_id: string;
@@ -30753,59 +30541,7 @@ export interface components {
                         answer_id: string;
                         answered_at: string;
                         values: {
-                            step_id: string | null;
-                            prompt: string;
-                            text: string;
-                            truncated: boolean;
-                        }[];
-                        effects: ({
-                            /** @constant */
-                            kind: "quantity";
-                            lot_id: string;
-                            value: string;
-                            basis: "counted" | "estimated";
-                        } | {
-                            /** @constant */
-                            kind: "note";
-                            subject_id: string | null;
-                        })[];
-                        delivery?: {
-                            state: "waiting" | "read";
-                            read_at: string | null;
-                        };
-                    } | {
-                        answered_at: string;
-                        /** @constant */
-                        values_omitted: true;
-                        delivery?: {
-                            state: "waiting" | "read";
-                            read_at: string | null;
-                        };
-                    };
-                    session_history?: boolean;
-                    replaced_by?: string;
-                    spec: {
-                        kind: "quantity" | "clarification";
-                        prompt: string;
-                        reason: string;
-                    };
-                    fields?: ("markings" | "identity" | "quantity" | "research" | "images")[];
-                    assumption?: string;
-                } | {
-                    id: string;
-                    job_id: string;
-                    attempt_id: string;
-                    input_sha256: string;
-                    /** Format: int64 */
-                    revision: string;
-                    state: "open" | "answered" | "superseded";
-                    subject_id: string | null;
-                    asked_at?: string;
-                    answer?: {
-                        answer_id: string;
-                        answered_at: string;
-                        values: {
-                            step_id: string | null;
+                            step_id: string;
                             prompt: string;
                             text: string;
                             truncated: boolean;
@@ -30920,7 +30656,7 @@ export interface components {
                         page_width: number;
                         page_height: number;
                     }[];
-                })[];
+                }[];
             }[];
             cursor: {
                 stream_id: string;
@@ -34288,13 +34024,6 @@ export interface components {
                         kind: "question";
                         question_id: string;
                         question: {
-                            kind: "quantity" | "clarification";
-                            subject_id: string | null;
-                            prompt: string;
-                            reason: string;
-                            fields: ("markings" | "identity" | "quantity" | "research" | "images")[];
-                            assumption: string;
-                        } | {
                             /** @constant */
                             schema_version: "bench-intake-question/2";
                             subject_id: string | null;
@@ -34421,19 +34150,6 @@ export interface components {
                         /** @constant */
                         kind: "answer";
                         answer: {
-                            question_id: string;
-                            answer_id: string;
-                            value: {
-                                /** @constant */
-                                kind: "quantity";
-                                value: string;
-                                basis: "counted" | "estimated";
-                            } | {
-                                /** @constant */
-                                kind: "clarification";
-                                text: string;
-                            };
-                        } | {
                             question_id: string;
                             answer_id: string;
                             steps: {
@@ -36102,13 +35818,6 @@ export interface components {
                         kind: "question";
                         question_id: string;
                         question: {
-                            kind: "quantity" | "clarification";
-                            subject_id: string | null;
-                            prompt: string;
-                            reason: string;
-                            fields: ("markings" | "identity" | "quantity" | "research" | "images")[];
-                            assumption: string;
-                        } | {
                             /** @constant */
                             schema_version: "bench-intake-question/2";
                             subject_id: string | null;
@@ -36235,19 +35944,6 @@ export interface components {
                         /** @constant */
                         kind: "answer";
                         answer: {
-                            question_id: string;
-                            answer_id: string;
-                            value: {
-                                /** @constant */
-                                kind: "quantity";
-                                value: string;
-                                basis: "counted" | "estimated";
-                            } | {
-                                /** @constant */
-                                kind: "clarification";
-                                text: string;
-                            };
-                        } | {
                             question_id: string;
                             answer_id: string;
                             steps: {
@@ -38050,13 +37746,6 @@ export interface components {
                     kind: "question";
                     question_id: string;
                     question: {
-                        kind: "quantity" | "clarification";
-                        subject_id: string | null;
-                        prompt: string;
-                        reason: string;
-                        fields: ("markings" | "identity" | "quantity" | "research" | "images")[];
-                        assumption: string;
-                    } | {
                         /** @constant */
                         schema_version: "bench-intake-question/2";
                         subject_id: string | null;
@@ -38183,19 +37872,6 @@ export interface components {
                     /** @constant */
                     kind: "answer";
                     answer: {
-                        question_id: string;
-                        answer_id: string;
-                        value: {
-                            /** @constant */
-                            kind: "quantity";
-                            value: string;
-                            basis: "counted" | "estimated";
-                        } | {
-                            /** @constant */
-                            kind: "clarification";
-                            text: string;
-                        };
-                    } | {
                         question_id: string;
                         answer_id: string;
                         steps: {
@@ -39864,13 +39540,6 @@ export interface components {
                     kind: "question";
                     question_id: string;
                     question: {
-                        kind: "quantity" | "clarification";
-                        subject_id: string | null;
-                        prompt: string;
-                        reason: string;
-                        fields: ("markings" | "identity" | "quantity" | "research" | "images")[];
-                        assumption: string;
-                    } | {
                         /** @constant */
                         schema_version: "bench-intake-question/2";
                         subject_id: string | null;
@@ -39997,19 +39666,6 @@ export interface components {
                     /** @constant */
                     kind: "answer";
                     answer: {
-                        question_id: string;
-                        answer_id: string;
-                        value: {
-                            /** @constant */
-                            kind: "quantity";
-                            value: string;
-                            basis: "counted" | "estimated";
-                        } | {
-                            /** @constant */
-                            kind: "clarification";
-                            text: string;
-                        };
-                    } | {
                         question_id: string;
                         answer_id: string;
                         steps: {
@@ -40203,7 +39859,7 @@ export interface components {
                     actor_id: string;
                     answered_at: string;
                     steps: {
-                        step_id: string | null;
+                        step_id: string;
                         prompt: string;
                         value: string;
                     }[];
@@ -40277,7 +39933,7 @@ export interface components {
                     steps: {
                         id: string;
                         prompt: string;
-                        assumption: string | null;
+                        assumption: string;
                     }[];
                     answer_id: string | null;
                 } | {
@@ -43609,25 +43265,6 @@ export interface components {
             /** @constant */
             kind: "question";
             payload: {
-                kind: "quantity" | "clarification";
-                subject_id: string | null;
-                prompt: string;
-                reason: string;
-                fields: ("markings" | "identity" | "quantity" | "research" | "images")[];
-                assumption: string;
-            };
-        } | {
-            /** @constant */
-            schema_version: "bench-intake-session/1";
-            job_id: string;
-            attempt_id: string;
-            command_id: string;
-            input_sha256: string;
-            /** Format: int64 */
-            sequence: string;
-            /** @constant */
-            kind: "question";
-            payload: {
                 /** @constant */
                 schema_version: "bench-intake-question/2";
                 subject_id: string | null;
@@ -43716,14 +43353,6 @@ export interface components {
         SessionState: "queued" | "running" | "waiting_input" | "finished" | "cancelling" | "cancelled" | "interrupted" | "failed" | "waiting_for_login" | "waiting_for_capacity" | "resume_unavailable";
         SessionStatusArgs: {
             text: string;
-        };
-        SessionAskArgs: {
-            kind: "quantity" | "clarification";
-            subject_id: string | null;
-            prompt: string;
-            reason: string;
-            fields: ("markings" | "identity" | "quantity" | "research" | "images")[];
-            assumption: string;
         };
         SessionAskArgsV2: {
             /** @constant */
@@ -43830,19 +43459,6 @@ export interface components {
             text: string;
         };
         SessionAnswerPayload: {
-            question_id: string;
-            answer_id: string;
-            value: {
-                /** @constant */
-                kind: "quantity";
-                value: string;
-                basis: "counted" | "estimated";
-            } | {
-                /** @constant */
-                kind: "clarification";
-                text: string;
-            };
-        } | {
             question_id: string;
             answer_id: string;
             steps: {
@@ -45535,8 +45151,8 @@ export interface components {
                 question_id: string;
                 answer_id: string;
                 steps: {
-                    step_id: string | null;
-                    value: ({
+                    step_id: string;
+                    value: {
                         /** @constant */
                         kind: "choice";
                         option_id: string;
@@ -45554,16 +45170,7 @@ export interface components {
                         /** @constant */
                         kind: "text";
                         text: string;
-                    }) | ({
-                        /** @constant */
-                        kind: "quantity";
-                        value: string;
-                        basis: "counted" | "estimated";
-                    } | {
-                        /** @constant */
-                        kind: "clarification";
-                        text: string;
-                    });
+                    };
                 }[];
             } | {
                 /** @constant */
@@ -45756,8 +45363,8 @@ export interface components {
             question_id: string;
             answer_id: string;
             steps: {
-                step_id: string | null;
-                value: ({
+                step_id: string;
+                value: {
                     /** @constant */
                     kind: "choice";
                     option_id: string;
@@ -45775,16 +45382,7 @@ export interface components {
                     /** @constant */
                     kind: "text";
                     text: string;
-                }) | ({
-                    /** @constant */
-                    kind: "quantity";
-                    value: string;
-                    basis: "counted" | "estimated";
-                } | {
-                    /** @constant */
-                    kind: "clarification";
-                    text: string;
-                });
+                };
             }[];
         } | {
             /** @constant */
@@ -45939,19 +45537,6 @@ export interface components {
                 payload: {
                     question_id: string;
                     answer_id: string;
-                    value: {
-                        /** @constant */
-                        kind: "quantity";
-                        value: string;
-                        basis: "counted" | "estimated";
-                    } | {
-                        /** @constant */
-                        kind: "clarification";
-                        text: string;
-                    };
-                } | {
-                    question_id: string;
-                    answer_id: string;
                     steps: {
                         step_id: string;
                         value: {
@@ -46066,8 +45651,8 @@ export interface components {
                         question_id: string;
                         answer_id: string;
                         steps: {
-                            step_id: string | null;
-                            value: ({
+                            step_id: string;
+                            value: {
                                 /** @constant */
                                 kind: "choice";
                                 option_id: string;
@@ -46085,16 +45670,7 @@ export interface components {
                                 /** @constant */
                                 kind: "text";
                                 text: string;
-                            }) | ({
-                                /** @constant */
-                                kind: "quantity";
-                                value: string;
-                                basis: "counted" | "estimated";
-                            } | {
-                                /** @constant */
-                                kind: "clarification";
-                                text: string;
-                            });
+                            };
                         }[];
                     } | {
                         /** @constant */
@@ -46442,7 +46018,7 @@ export interface components {
                     actor_id: string;
                     answered_at: string;
                     steps: {
-                        step_id: string | null;
+                        step_id: string;
                         prompt: string;
                         value: string;
                     }[];
@@ -46516,7 +46092,7 @@ export interface components {
                     steps: {
                         id: string;
                         prompt: string;
-                        assumption: string | null;
+                        assumption: string;
                     }[];
                     answer_id: string | null;
                 } | {
@@ -48409,7 +47985,7 @@ export interface components {
                     steps: {
                         id: string;
                         prompt: string;
-                        assumption: string | null;
+                        assumption: string;
                     }[];
                     answer_id: string | null;
                 };
@@ -48424,7 +48000,7 @@ export interface components {
                     actor_id: string;
                     answered_at: string;
                     steps: {
-                        step_id: string | null;
+                        step_id: string;
                         prompt: string;
                         value: string;
                     }[];
@@ -48705,19 +48281,6 @@ export interface components {
             payload: {
                 question_id: string;
                 answer_id: string;
-                value: {
-                    /** @constant */
-                    kind: "quantity";
-                    value: string;
-                    basis: "counted" | "estimated";
-                } | {
-                    /** @constant */
-                    kind: "clarification";
-                    text: string;
-                };
-            } | {
-                question_id: string;
-                answer_id: string;
                 steps: {
                     step_id: string;
                     value: {
@@ -48832,8 +48395,8 @@ export interface components {
                     question_id: string;
                     answer_id: string;
                     steps: {
-                        step_id: string | null;
-                        value: ({
+                        step_id: string;
+                        value: {
                             /** @constant */
                             kind: "choice";
                             option_id: string;
@@ -48851,16 +48414,7 @@ export interface components {
                             /** @constant */
                             kind: "text";
                             text: string;
-                        }) | ({
-                            /** @constant */
-                            kind: "quantity";
-                            value: string;
-                            basis: "counted" | "estimated";
-                        } | {
-                            /** @constant */
-                            kind: "clarification";
-                            text: string;
-                        });
+                        };
                     }[];
                 } | {
                     /** @constant */
@@ -49512,7 +49066,7 @@ export interface components {
                 actor_id: string;
                 answered_at: string;
                 steps: {
-                    step_id: string | null;
+                    step_id: string;
                     prompt: string;
                     value: string;
                 }[];
@@ -49586,7 +49140,7 @@ export interface components {
                 steps: {
                     id: string;
                     prompt: string;
-                    assumption: string | null;
+                    assumption: string;
                 }[];
                 answer_id: string | null;
             } | {
@@ -51575,7 +51129,7 @@ export interface components {
                     actor_id: string;
                     answered_at: string;
                     steps: {
-                        step_id: string | null;
+                        step_id: string;
                         prompt: string;
                         value: string;
                     }[];
@@ -51649,7 +51203,7 @@ export interface components {
                     steps: {
                         id: string;
                         prompt: string;
-                        assumption: string | null;
+                        assumption: string;
                     }[];
                     answer_id: string | null;
                 } | {
@@ -53627,7 +53181,7 @@ export interface components {
                 actor_id: string;
                 answered_at: string;
                 steps: {
-                    step_id: string | null;
+                    step_id: string;
                     prompt: string;
                     value: string;
                 }[];
@@ -53701,7 +53255,7 @@ export interface components {
                 steps: {
                     id: string;
                     prompt: string;
-                    assumption: string | null;
+                    assumption: string;
                 }[];
                 answer_id: string | null;
             } | {
@@ -55687,7 +55241,7 @@ export interface components {
                 actor_id: string;
                 answered_at: string;
                 steps: {
-                    step_id: string | null;
+                    step_id: string;
                     prompt: string;
                     value: string;
                 }[];
@@ -55761,7 +55315,7 @@ export interface components {
                 steps: {
                     id: string;
                     prompt: string;
-                    assumption: string | null;
+                    assumption: string;
                 }[];
                 answer_id: string | null;
             } | {
@@ -57885,7 +57439,7 @@ export interface components {
                         actor_id: string;
                         answered_at: string;
                         steps: {
-                            step_id: string | null;
+                            step_id: string;
                             prompt: string;
                             value: string;
                         }[];
@@ -57959,7 +57513,7 @@ export interface components {
                         steps: {
                             id: string;
                             prompt: string;
-                            assumption: string | null;
+                            assumption: string;
                         }[];
                         answer_id: string | null;
                     } | {
@@ -60065,7 +59619,7 @@ export interface components {
                         actor_id: string;
                         answered_at: string;
                         steps: {
-                            step_id: string | null;
+                            step_id: string;
                             prompt: string;
                             value: string;
                         }[];
@@ -60139,7 +59693,7 @@ export interface components {
                         steps: {
                             id: string;
                             prompt: string;
-                            assumption: string | null;
+                            assumption: string;
                         }[];
                         answer_id: string | null;
                     } | {
@@ -62597,7 +62151,7 @@ export interface components {
                         actor_id: string;
                         answered_at: string;
                         steps: {
-                            step_id: string | null;
+                            step_id: string;
                             prompt: string;
                             value: string;
                         }[];
@@ -62671,7 +62225,7 @@ export interface components {
                         steps: {
                             id: string;
                             prompt: string;
-                            assumption: string | null;
+                            assumption: string;
                         }[];
                         answer_id: string | null;
                     } | {
@@ -64783,7 +64337,7 @@ export interface components {
                         actor_id: string;
                         answered_at: string;
                         steps: {
-                            step_id: string | null;
+                            step_id: string;
                             prompt: string;
                             value: string;
                         }[];
@@ -64857,7 +64411,7 @@ export interface components {
                         steps: {
                             id: string;
                             prompt: string;
-                            assumption: string | null;
+                            assumption: string;
                         }[];
                         answer_id: string | null;
                     } | {
@@ -68925,16 +68479,12 @@ export type ProcessingStage = components['schemas']['ProcessingStage']
 export type ProcessingState = components['schemas']['ProcessingState']
 export type ProcessingStart = components['schemas']['ProcessingStart']
 export type ProcessingCancellation = components['schemas']['ProcessingCancellation']
-export type ProcessingQuestionValue = components['schemas']['ProcessingQuestionValue']
 export type ProcessingAnswer = components['schemas']['ProcessingAnswer']
-export type ProcessingAnswerV1 = components['schemas']['ProcessingAnswerV1']
 export type ProcessingAnswerV2 = components['schemas']['ProcessingAnswerV2']
 export type QuestionStepValue = components['schemas']['QuestionStepValue']
 export type QuestionStep = components['schemas']['QuestionStep']
-export type ProcessingQuestionSpec = components['schemas']['ProcessingQuestionSpec']
 export type ProcessingProposal = components['schemas']['ProcessingProposal']
 export type ProcessingQuestion = components['schemas']['ProcessingQuestion']
-export type ProcessingQuestionV1 = components['schemas']['ProcessingQuestionV1']
 export type ProcessingQuestionV2 = components['schemas']['ProcessingQuestionV2']
 export type ProcessingAnswerSummary = components['schemas']['ProcessingAnswerSummary']
 export type AnswerDelivery = components['schemas']['AnswerDelivery']
@@ -69025,7 +68575,6 @@ export type LotFormingOutcome = components['schemas']['LotFormingOutcome']
 export type SessionEnvelope = components['schemas']['SessionEnvelope']
 export type SessionState = components['schemas']['SessionState']
 export type SessionStatusArgs = components['schemas']['SessionStatusArgs']
-export type SessionAskArgs = components['schemas']['SessionAskArgs']
 export type SessionAskArgsV2 = components['schemas']['SessionAskArgsV2']
 export type SessionAnswerStepValue = components['schemas']['SessionAnswerStepValue']
 export type SessionAnswerPayload = components['schemas']['SessionAnswerPayload']

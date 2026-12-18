@@ -11,12 +11,12 @@ useSystemClock()
 describe('processing-model', () => {
   test('processing contracts reject extra authority, numeric quantities and native permission handles', () => {
     const base = {
-      schema_version: 'bench-intake-answer/1',
+      schema_version: 'bench-intake-answer/2',
       expected_question_revision: '1',
       expected_capture_revision: '12',
       attempt_id: randomUUID(),
       input_sha256: 'a'.repeat(64),
-      value: { kind: 'quantity', value: '17', basis: 'counted' },
+      steps: [{ step_id: 'count', value: { kind: 'number', value: '17', basis: 'counted' } }],
     }
     assert.doesNotThrow(() => validate('ProcessingAnswer', base))
     assert.throws(
@@ -27,7 +27,7 @@ describe('processing-model', () => {
       () =>
         validate('ProcessingAnswer', {
           ...base,
-          value: { kind: 'quantity', value: 17, basis: 'counted' },
+          steps: [{ step_id: 'count', value: { kind: 'number', value: 17, basis: 'counted' } }],
         }),
       /invalid_contract/,
     )
@@ -35,7 +35,9 @@ describe('processing-model', () => {
       () =>
         validate('ProcessingAnswer', {
           ...base,
-          value: { kind: 'native_permission', handle: 'old-process:allow' },
+          steps: [
+            { step_id: 'count', value: { kind: 'native_permission', handle: 'old-process:allow' } },
+          ],
         }),
       /invalid_contract/,
     )

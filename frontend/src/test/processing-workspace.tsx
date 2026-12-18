@@ -82,11 +82,17 @@ export const snapshot: ProcessingSnapshotDto = {
           revision: '1',
           state: 'open',
           subject_id: subjectId,
-          spec: {
-            kind: 'quantity',
-            prompt: 'How many are in Packet A?',
-            reason: 'The label is unclear.',
-          },
+          schema_version: 'bench-intake-question/2',
+          fields: ['quantity'],
+          reason: 'The label is unclear.',
+          steps: [
+            {
+              id: 'count',
+              prompt: 'How many are in Packet A?',
+              assumption: 'Ten, as the label says.',
+              answer: { kind: 'number' },
+            },
+          ],
         },
       ],
     },

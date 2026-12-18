@@ -6,7 +6,6 @@ import { notCurrent } from '#/processing/identity-basis.service.ts'
 import {
   BRIEF_SHARED_SECTIONS,
   BRIEF_STAGE_SECTIONS,
-  LEGACY_QUESTION_STEP_ID,
   questionView,
   validate,
   type BriefAnswerEntryDto,
@@ -19,8 +18,6 @@ import {
   type EvidenceReadingsDto,
   type ProcessingFieldDto,
   type QuestionView,
-  type SessionAskArgsDto,
-  type SessionAskArgsV2Dto,
   type SessionBriefDto,
   type RetainedSessionProposalDto,
 } from '@invimport/contracts'
@@ -100,7 +97,7 @@ export interface StoredAnswer {
   answerId: string
   actorId: string
   answeredAt: string
-  steps: { step_id: string | null; prompt: string; value: string }[]
+  steps: { step_id: string; prompt: string; value: string }[]
 }
 
 interface StoredCorrection {
@@ -145,29 +142,6 @@ export interface BriefFacts {
   targetContextId: string
 }
 
-/** The view of a stored question: a runner's or a `/1` session ask reads as one step. */
-function storedQuestionView(
-  question: SessionAskArgsDto | SessionAskArgsV2Dto | { prompt: string; reason: string },
-  assumption: string | null,
-): QuestionView {
-  if ('steps' in question) {
-    return questionView(question)
-  }
-  return {
-    version: 1,
-    title: question.prompt,
-    reason: question.reason,
-    steps: [
-      {
-        id: LEGACY_QUESTION_STEP_ID,
-        prompt: question.prompt,
-        assumption,
-        answer: { kind: 'text' },
-      },
-    ],
-  }
-}
-
 /**
  * The batch's questions, each in its stored version's shape, oldest first, with the state the
  * Processing read shows: an open question its job has moved past reads as superseded.
@@ -209,7 +183,7 @@ export async function readQuestions(
       subjectId: ask.subject_id ?? row.job_subject_id,
       fields: [...ask.fields],
       state,
-      view: storedQuestionView(ask, 'assumption' in ask ? ask.assumption : null),
+      view: questionView(ask),
     }
   })
 }

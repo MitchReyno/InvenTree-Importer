@@ -125,13 +125,17 @@ test('the Inventory drawer answers its open question through the question path',
     questions: [
       {
         ...snapshot.jobs[0].questions[0],
-        assumption: 'Treating it as new until you say.',
         subject_id: subjectId,
-        spec: {
-          kind: 'clarification' as const,
-          prompt: 'Is Packet A already in InvenTree?',
-          reason: 'Stock #1712 has the same Part, date code and bin.',
-        },
+        fields: ['identity' as const],
+        reason: 'Stock #1712 has the same Part, date code and bin.',
+        steps: [
+          {
+            id: 'answer',
+            prompt: 'Is Packet A already in InvenTree?',
+            assumption: 'Treating it as new until you say.',
+            answer: { kind: 'text' as const },
+          },
+        ],
       },
     ],
   }
@@ -167,16 +171,18 @@ test('the Inventory drawer answers its open question through the question path',
   expect(header.compareDocumentPosition(form) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 
   await user.type(
-    within(form).getByRole('textbox', { name: 'Clarification' }),
+    within(form).getByRole('textbox', { name: 'Your answer' }),
     'Different tube: add new stock',
   )
   read.mockResolvedValue(answered)
-  await user.click(within(form).getByRole('button', { name: 'Send answer to the session' }))
+  await user.click(within(form).getByRole('button', { name: 'Send answer' }))
   expect(client.answer).toHaveBeenCalledWith(
     batchId,
     questionId,
     expect.objectContaining({
-      value: { kind: 'clarification', text: 'Different tube: add new stock' },
+      steps: [
+        { step_id: 'answer', value: { kind: 'text', text: 'Different tube: add new stock' } },
+      ],
     }),
     expect.any(String),
   )
