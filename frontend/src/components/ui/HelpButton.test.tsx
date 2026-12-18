@@ -46,3 +46,13 @@ test('shows its detail under the explanation, in the panel only', async () => {
   const panel = await screen.findByRole('dialog', { name: 'About sign-in' })
   expect(panel).toHaveTextContent('Sessions sign in with your subscription.Saved today')
 })
+
+test('an info button for something that may be out of date is marked as a warning', () => {
+  render(
+    <HelpButton label="About the list" explanation="Built-in list" variant="info" tone="warn" />,
+  )
+  expect(screen.getByRole('button', { name: 'About the list' })).toHaveAttribute(
+    'data-tone',
+    'warn',
+  )
+})

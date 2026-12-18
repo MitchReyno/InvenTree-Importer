@@ -161,12 +161,11 @@ function codexGuestStatus(
 }
 
 /**
- * One status request: how long the guest may take, whether Check again asked for it, and the
- * version it is about (the kind's default when none is named).
+ * One status request: how long the guest may take, and the version it is about (the kind's
+ * default when none is named).
  */
 export interface StatusRequest {
   withinMs: number
-  refresh: boolean
   versionId?: string
 }
 
@@ -174,9 +173,6 @@ function statusRequest(request: Record<string, unknown>): StatusRequest {
   const withinMs = request.within_ms
   const versionId = request.version_id
   const keys = ['status', 'within_ms']
-  if (request.refresh === true) {
-    keys.push('refresh')
-  }
   if (versionId !== undefined) {
     keys.push('version_id')
   }
@@ -194,21 +190,15 @@ function statusRequest(request: Record<string, unknown>): StatusRequest {
   }
   return {
     withinMs,
-    refresh: request.refresh === true,
     ...(versionId === undefined ? {} : { versionId: versionId as string }),
   }
 }
 
 /**
  * Reads the status of one version, or the kind's default when `versionId` is undefined; it must
- * stop its work when `signal` aborts. `refresh` asks it to start a fresh check where it answers
- * from an earlier one.
+ * stop its work when `signal` aborts.
  */
-export type StatusReader = (
-  signal: AbortSignal,
-  refresh: boolean,
-  versionId?: string,
-) => Promise<GuestProviderStatus>
+export type StatusReader = (signal: AbortSignal, versionId?: string) => Promise<GuestProviderStatus>
 
 type StatusReadRun = FailureRun
 
@@ -291,7 +281,7 @@ async function readWithin(
   const deadline = timeoutSignal(withinMs - STATUS_CLEANUP_MS, { signal: closed })
   const signal = deadline.signal
   try {
-    const reading = options.read(signal, request.refresh, request.versionId).then(
+    const reading = options.read(signal, request.versionId).then(
       (status) => {
         reads.succeeded()
         return { status, reaped: true }

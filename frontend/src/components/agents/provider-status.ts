@@ -59,11 +59,6 @@ export function providerPill(
   return { word, tone: 'warn', glyph: '!' }
 }
 
-/** A confirmed state the card shows until the VM's own status catches up. */
-export function confirmedPill(state: Exclude<ProviderState, 'unknown'>) {
-  return STATE_PILL[state]
-}
-
 const KEY_PILL: Record<Exclude<KeyStatusDto['state'], 'unknown'>, ProviderPill> = {
   saved: { word: 'Key saved', tone: 'ok', glyph: '✓' },
   not_saved: { word: 'No key', tone: 'outline', glyph: '–' },

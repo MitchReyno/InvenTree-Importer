@@ -90,5 +90,9 @@
   {
     "file": "frontend/src/components/settings/agents/useAgentsPage.dom.test.ts",
     "issue": 970
+  },
+  {
+    "file": "frontend/src/components/settings/AgentsPageSave.test.tsx",
+    "issue": 671
   }
 ]

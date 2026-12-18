@@ -6,6 +6,8 @@ import type {
   CodexHoldPollDto,
   CredentialCheckDto,
   CredentialReleaseDto,
+  ProviderCheckDto,
+  ProviderCheckResultDto,
 } from '@invimport/contracts'
 import { checkAgentSettingsPage } from '@invimport/contracts'
 import { IntakeRequestError } from '@invimport/contracts/client'
@@ -59,7 +61,7 @@ function subscriptionRecord(provider: AgentProviderId) {
 const CODEX_CHECK_MS = 1500
 
 /** Check again: the fake VM starts a Codex check unless one is running. */
-export function fakeCodexCheck() {
+function fakeCodexCheck() {
   if (Date.now() >= fakeVm.codexCheckEndsAt) {
     fakeVm.codexCheckEndsAt = Date.now() + CODEX_CHECK_MS
   }
@@ -70,7 +72,12 @@ function keyStatus(key: InUse, checkedAt: string) {
     return { state: 'unknown' as const, version_id: null, saved_at: null, checked_at: null }
   }
 
-  return { state: 'saved' as const, version_id: key.version, saved_at: key.at, checked_at: checkedAt }
+  return {
+    state: 'saved' as const,
+    version_id: key.version,
+    saved_at: key.at,
+    checked_at: checkedAt,
+  }
 }
 
 function codexStatus(now: number) {
@@ -96,7 +103,10 @@ export function fakeProviderStatus(settingsRevision: string) {
     fakeVm.codexForgotten = false
   }
   const checkedAt = new Date(now).toISOString()
-  const claude = { subscription: inUse('claude', 'subscription'), api_key: inUse('claude', 'api_key') }
+  const claude = {
+    subscription: inUse('claude', 'subscription'),
+    api_key: inUse('claude', 'api_key'),
+  }
   const codex = { subscription: inUse('codex', 'subscription'), api_key: inUse('codex', 'api_key') }
 
   return {
@@ -182,6 +192,27 @@ export const fakeCredentialCommands = {
         input.provider === 'claude' ? 14 : 9,
       ),
     )
+  },
+  /**
+   * Check again, as `checkProvider` in the intake server's provider check service answers it: a
+   * version no longer in use is refused, a ChatGPT sign-in starts its account check and answers
+   * `checking`, and a key or token is checked before the answer.
+   */
+  // TODO(#1027): takes no worker slot, compares the version once and asks for no list read.
+  checkProvider: async (
+    provider: AgentProviderId,
+    check: ProviderCheckDto,
+  ): Promise<ProviderCheckResultDto> => {
+    await delay(COMMAND_MS)
+    if (fakeVm.vm.inUse(provider, check.authentication) !== check.version_id) {
+      throw new IntakeRequestError(409, 'credential_changed')
+    }
+    const signIn = provider === 'codex' && check.authentication === 'subscription'
+    if (signIn) {
+      fakeCodexCheck()
+    }
+
+    return { provider, ...check, result: signIn ? 'checking' : 'accepted' }
   },
   releaseCredential: async (input: CredentialReleaseDto) => {
     await delay(COMMAND_MS)

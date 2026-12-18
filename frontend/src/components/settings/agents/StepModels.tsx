@@ -25,10 +25,10 @@ function takesInstructions(stage: AgentSettingsStage): stage is AgentInstruction
  */
 export function StepModels({
   catalogs,
-  onRetry,
+  onReadAgain,
 }: {
   catalogs: CatalogViews
-  onRetry: (provider: AgentProviderId) => void
+  onReadAgain: (provider: AgentProviderId) => void
 }) {
   const { form, edited } = useAgentsPageDraft()
   const values = form.watch()
@@ -63,7 +63,7 @@ export function StepModels({
               defaultEffort={defaultEffort}
               catalogs={catalogs}
               runs={`New ${STAGE_LABEL[stage]} sessions`}
-              onRetry={onRetry}
+              onReadAgain={onReadAgain}
               onChange={(next) => {
                 form.setValue(`stages.${stage}`, next ?? { provider: '', model: '' }, {
                   shouldDirty: true,

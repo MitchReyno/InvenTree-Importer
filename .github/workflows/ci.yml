@@ -88,7 +88,8 @@ jobs:
   # The one coverage job. The test jobs measure coverage as they run; this gathers their reports,
   # prints the table and sends each suite's level to Coveralls. It runs no tests, and it is not a
   # required check. It runs whatever the test jobs' results were, so a failing suite is reported
-  # as such, and it fails only when the reports and the results disagree: a job that passed
+  # as such. It fails when a pull request breaks the written-lines rule in a measured unit level,
+  # when that check could not run, and when the reports and the results disagree: a job that passed
   # left no report, a selected job has no result, or a job said not to have run left one. A level
   # is uploaded only when its tests passed and its report is whole; any other keeps its Coveralls
   # figures from an earlier build. A Coveralls step that fails does not fail the job. See
@@ -139,18 +140,16 @@ jobs:
           --job "frontend=$FRONTEND" --job "packages=$PACKAGES"
           --job "intake-unit=$INTAKE_UNIT" --job "intake-policy=$INTAKE_POLICY"
       # The written-lines rule reads a pull request's diff, so a push to main has none to judge. It
-      # reads source with the TypeScript parser, hence the install. The steps report and fail
-      # nothing: the rule is not active yet.
+      # reads source with the TypeScript parser, hence the install. A violation in a measured unit
+      # level fails the job, and so does a checker that could not run; an unmeasured level is
+      # left out and named.
       - uses: pnpm/action-setup@v5
         if: ${{ !cancelled() && github.event_name == 'pull_request' }}
-        continue-on-error: true
       - name: Frozen workspace install
         if: ${{ !cancelled() && github.event_name == 'pull_request' }}
-        continue-on-error: true
         run: pnpm install --frozen-lockfile
-      - name: Report the lines the pull request writes
+      - name: Check the lines the pull request writes
         if: ${{ !cancelled() && github.event_name == 'pull_request' }}
-        continue-on-error: true
         env:
           FRONTEND_UNIT: ${{ steps.gather.outputs.frontend-unit }}
           CONTRACTS_UNIT: ${{ steps.gather.outputs.contracts-unit }}
@@ -158,7 +157,7 @@ jobs:
           MEDIA_DECODER_UNIT: ${{ steps.gather.outputs.media-decoder-unit }}
           INTAKE_SERVER_UNIT: ${{ steps.gather.outputs.intake-server-unit }}
         run: >-
-          node tooling/test-obligations/written-lines.cjs --coverage coverage --report-only
+          node tooling/test-obligations/written-lines.cjs --coverage coverage
           --comparison first-parent --summary-file "$GITHUB_STEP_SUMMARY"
           --measured "frontend=$FRONTEND_UNIT" --measured "contracts=$CONTRACTS_UNIT"
           --measured "test-kit=$TEST_KIT_UNIT" --measured "media-decoder=$MEDIA_DECODER_UNIT"

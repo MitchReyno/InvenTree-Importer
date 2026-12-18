@@ -11,11 +11,8 @@ import type { Pool } from 'pg'
 import { createServer } from '#/api/server.ts'
 import { devConfig } from '#/config.ts'
 import { registerAgents } from '#/agents/routes.ts'
-import {
-  commandLocks,
-  pollCodexSignIn,
-  readClaudeCredential,
-} from './credentials/credential-commands.service.ts'
+import { commandLocks } from './credentials/credential-commands.service.ts'
+import { listHolds, pollCodexHold } from './credentials/credential-holds.service.ts'
 import type { WorkerCommandAnswer } from './credentials/credential-command-channel.ts'
 import type { CredentialCommand } from './shared-vm/credentials/credential-command.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
@@ -496,35 +493,52 @@ describe('credential-routes', () => {
     assert.strictEqual((await poll()).json().code, 'credential_hold_unavailable')
   })
 
-  test("Claude's revision read is a GET that asks the guest and changes nothing", async (t) => {
-    const { app, sent } = server(t, async () => ({
-      provider: 'claude',
-      outcome: 'read',
-      saved: true,
-      revision,
-      default: { version_id: 'a'.repeat(32), epoch: 'e'.repeat(32), generation: 1 },
-    }))
-    const read = await app.inject({ url: '/api/v1/agents/credentials/claude', headers: host })
-    assert.strictEqual(read.statusCode, 200)
-    assert.deepEqual(read.json(), { saved: true, revision })
-    assert.deepEqual(sent, [
-      { command: { provider: 'claude', action: 'read' }, dispatchKey: null, budgetMs: 15_000 },
-    ])
+  test('the immediate credential routes are gone, and a request to one asks no worker', async (t) => {
+    const { app, sent } = server(t, async () => pending)
+    const headers = await commandHeaders(app)
+    const key = randomUUID()
+    const removed = [
+      { method: 'GET', url: '/api/v1/agents/credentials/claude' },
+      {
+        method: 'POST',
+        url: '/api/v1/agents/credentials/claude',
+        payload: { idempotency_key: key, action: 'remove', revision },
+      },
+      {
+        method: 'POST',
+        url: '/api/v1/agents/credentials/codex',
+        payload: { idempotency_key: key, action: 'disconnect' },
+      },
+      {
+        method: 'POST',
+        url: '/api/v1/agents/credentials/codex/status',
+        payload: { idempotency_key: key },
+      },
+    ] as const
+    for (const request of removed) {
+      const answer = await app.inject({ ...request, headers })
+      assert.strictEqual(answer.statusCode, 404, `${request.method} ${request.url}`)
+    }
+    assert.strictEqual(sent.length, 0)
+
+    // The hold routes beside them still answer: this one refuses for its failing database.
+    const kept = await app.inject({ url: '/api/v1/agents/credentials/holds', headers })
+    assert.strictEqual(kept.statusCode, 503)
   })
 
-  test('a Codex status poll is a POST with Origin and CSRF, keyed once, and writes no receipt', async (t) => {
-    const { app, sent } = server(t, async () => pending)
+  test('a hold poll is a POST with Origin and CSRF, keyed once, and keeps no device code', async (t) => {
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/1', autoStart: false })
+    testCleanup(t).after(() => fixture.dispose())
+    const { app, sent } = server(t, async () => pending, fixture.config, fixture.api.pool)
+    const url = '/api/v1/agents/credentials/holds/codex/status'
     const key = randomUUID()
     const body = { idempotency_key: key, login_id: loginId }
 
-    const asGet = await app.inject({
-      url: '/api/v1/agents/credentials/codex/status',
-      headers: host,
-    })
+    const asGet = await app.inject({ url, headers: host })
     assert.strictEqual(asGet.statusCode, 404)
     const noCsrf = await app.inject({
       method: 'POST',
-      url: '/api/v1/agents/credentials/codex/status',
+      url,
       headers: { ...host, origin: config.origin, ...clientLevel },
       payload: body,
     })
@@ -532,20 +546,14 @@ describe('credential-routes', () => {
     const headers = await commandHeaders(app)
     const foreign = await app.inject({
       method: 'POST',
-      url: '/api/v1/agents/credentials/codex/status',
+      url,
       headers: { ...headers, origin: 'http://127.0.0.1:9999' },
       payload: body,
     })
     assert.strictEqual(foreign.statusCode, 403)
     assert.strictEqual(sent.length, 0)
 
-    // The database stand-in fails any use, so a 200 here means no receipt was read or written.
-    const polled = await app.inject({
-      method: 'POST',
-      url: '/api/v1/agents/credentials/codex/status',
-      headers,
-      payload: body,
-    })
+    const polled = await app.inject({ method: 'POST', url, headers, payload: body })
     assert.strictEqual(polled.statusCode, 200)
     assert.deepEqual(polled.json(), {
       state: 'pending',
@@ -553,23 +561,26 @@ describe('credential-routes', () => {
       verification_url: 'https://auth.openai.com/codex/device',
       user_code: 'ABCD-1234',
     })
-    assert.deepEqual(sent, [
-      {
-        command: { provider: 'codex', action: 'status', login_id: loginId },
-        dispatchKey: key,
-        budgetMs: 90_000,
-      },
-    ])
+    assert.strictEqual(sent.length, 1)
+    assert.strictEqual(sent[0].command.action, 'poll_sign_in_hold')
+    assert.strictEqual(sent[0].dispatchKey, key)
+    assert.strictEqual(sent[0].budgetMs, 87_000)
+    const receipts = await fixture.db.pool.query(
+      "SELECT 1 FROM idempotency_record WHERE action='agent_credential'",
+    )
+    assert.strictEqual(receipts.rowCount, 0)
   })
 
-  test('a repeated status poll, a busy guest and no answer are each refused, never success', async (t) => {
+  test('a repeated hold poll, a busy guest and no answer are each refused, never success', async (t) => {
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/1', autoStart: false })
+    testCleanup(t).after(() => fixture.dispose())
     const answers: (WorkerCommandAnswer | undefined)[] = [
       { provider: 'codex', outcome: 'already_dispatched' },
       { provider: 'codex', outcome: 'busy' },
       { provider: 'codex', outcome: 'guest_outdated' },
       undefined,
     ]
-    const { app } = server(t, async () => answers.shift())
+    const { app } = server(t, async () => answers.shift(), fixture.config, fixture.api.pool)
     const headers = await commandHeaders(app)
     const expected = [
       [409, 'credential_command_dispatched'],
@@ -580,9 +591,9 @@ describe('credential-routes', () => {
     for (const [status, code] of expected) {
       const refused = await app.inject({
         method: 'POST',
-        url: '/api/v1/agents/credentials/codex/status',
+        url: '/api/v1/agents/credentials/holds/codex/status',
         headers,
-        payload: { idempotency_key: randomUUID() },
+        payload: { idempotency_key: randomUUID(), login_id: loginId },
       })
       assert.strictEqual(refused.statusCode, status)
       assert.strictEqual(refused.json().code, code)
@@ -591,7 +602,7 @@ describe('credential-routes', () => {
 
   test('a profile without agent sessions refuses at once, asking no worker', async (t) => {
     const { app, sent } = server(t, async () => pending, { ...processing, profileId: undefined })
-    const read = await app.inject({ url: '/api/v1/agents/credentials/claude', headers: host })
+    const read = await app.inject({ url: '/api/v1/agents/credentials/holds', headers: host })
     assert.strictEqual(read.statusCode, 503)
     assert.strictEqual(read.json().code, 'credential_not_configured')
     assert.strictEqual(sent.length, 0)
@@ -600,19 +611,19 @@ describe('credential-routes', () => {
   test('a missing or short channel secret refuses at once, so nothing is sealed or sent', async (t) => {
     for (const channelSecret of ['', 'too-short']) {
       const { app, sent } = server(t, async () => pending, { ...processing, channelSecret })
-      const saved = await app.inject({
+      const checked = await app.inject({
         method: 'POST',
-        url: '/api/v1/agents/credentials/claude',
+        url: '/api/v1/agents/credentials/holds',
         headers: await commandHeaders(app),
         payload: {
           idempotency_key: randomUUID(),
-          action: 'save',
-          revision,
+          provider: 'claude',
+          authentication: 'subscription',
           token: 'sk-ant-oat01-unsealed-sentinel-token',
         },
       })
-      assert.strictEqual(saved.statusCode, 503)
-      assert.strictEqual(saved.json().code, 'credential_not_configured')
+      assert.strictEqual(checked.statusCode, 503)
+      assert.strictEqual(checked.json().code, 'credential_not_configured')
       assert.strictEqual(sent.length, 0)
     }
   })
@@ -687,56 +698,45 @@ describe('credential-routes', () => {
       },
       locks: commandLocks(noDatabase),
     }
-    await expect(readClaudeCredential(context, performance.now() - 1)).rejects.toMatchObject({
+    await expect(listHolds(context, performance.now() - 1)).rejects.toMatchObject({
       code: 'credential_unavailable',
     })
     await expect(
-      pollCodexSignIn(context, { idempotency_key: randomUUID() }, 0),
+      pollCodexHold(context, { idempotency_key: randomUUID(), login_id: loginId }, 0),
     ).rejects.toMatchObject({
       code: 'credential_unavailable',
     })
     assert.deepEqual(sent, [])
   })
 
-  test('a refused token shape is not echoed, and reaches no worker', async (t) => {
-    const { app, sent } = server(t, async () => pending)
-    const apiKey = 'sk-ant-api03-not-a-subscription-token-0123456789'
-    const refused = await app.inject({
-      method: 'POST',
-      url: '/api/v1/agents/credentials/claude',
-      headers: await commandHeaders(app),
-      payload: { idempotency_key: randomUUID(), action: 'save', revision, token: apiKey },
-    })
-    assert.strictEqual(refused.statusCode, 400)
-    assert.ok(!refused.body.includes(apiKey))
-    assert.strictEqual(sent.length, 0)
-  })
-
   test(
     'a guest reply slower than the 10 second socket limit still reaches the client',
     { timeout: 40_000 },
     async (t) => {
-      const { app } = server(t, async () => {
-        await delay(11_500)
-        return {
-          provider: 'codex',
-          outcome: 'connected',
-          default: { epoch: 'e'.repeat(32), generation: 1, version_id: 'a'.repeat(32) },
-        }
-      })
+      const fixture = await processingFixture({ profileId: 'shared-vm-agent/1', autoStart: false })
+      testCleanup(t).after(() => fixture.dispose())
+      const { app } = server(
+        t,
+        async () => {
+          await delay(11_500)
+          return { provider: 'codex', outcome: 'denied' }
+        },
+        fixture.config,
+        fixture.api.pool,
+      )
       const headers = await commandHeaders(app)
       await app.listen({ host: '127.0.0.1', port: 0 })
       const address = app.server.address()
       assert.ok(address && typeof address === 'object')
       // `fetch` can't send the configured Host, which the server checks.
-      const body = JSON.stringify({ idempotency_key: randomUUID() })
+      const body = JSON.stringify({ idempotency_key: randomUUID(), login_id: loginId })
       const response = await new Promise<{ status: number; text: string }>((resolve, reject) => {
         const sending = request(
           {
             host: '127.0.0.1',
             port: address.port,
             method: 'POST',
-            path: '/api/v1/agents/credentials/codex/status',
+            path: '/api/v1/agents/credentials/holds/codex/status',
             headers: { ...headers, 'content-type': 'application/json' },
           },
           (incoming) => {
@@ -752,7 +752,7 @@ describe('credential-routes', () => {
         sending.end(body)
       })
       assert.strictEqual(response.status, 200)
-      assert.deepEqual(JSON.parse(response.text), { state: 'connected' })
+      assert.deepEqual(JSON.parse(response.text), { state: 'denied' })
     },
   )
 })

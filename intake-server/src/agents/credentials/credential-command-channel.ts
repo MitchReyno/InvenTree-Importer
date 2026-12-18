@@ -267,6 +267,7 @@ export function credentialCommandServer(pool: Pool, binding: Binding, run: Comma
     workDeadline: number,
   ): Promise<WorkerCommandAnswer> => {
     const provider = command.provider
+    // TODO(#1028): a check is refused while a status read looks at this provider's key.
     if (running.has(provider)) {
       return { provider, outcome: 'busy' }
     }

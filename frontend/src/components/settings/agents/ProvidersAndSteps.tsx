@@ -61,14 +61,13 @@ export function ProvidersAndSteps({
               provider={provider}
               status={status[provider]}
               keyStatus={status.keys[provider]}
-              checking={status.checking}
-              onCheckAgain={() => {
-                void status.checkAgain()
-                void catalog.refresh(provider)
-              }}
+              checking={status.checking[provider]}
+              onCheckAgain={() =>
+                void status.checkAgain(provider, values.providers[provider].authentication)
+              }
               credential={credentials[provider]}
               catalogs={catalogs}
-              onRetry={(listed) => void catalog.refresh(listed)}
+              onReadAgain={(listed) => void catalog.refresh(listed)}
             />
           ))}
         </Cards>
@@ -124,7 +123,7 @@ export function ProvidersAndSteps({
           >
             <StepModels
               catalogs={catalogs}
-              onRetry={(provider) => void catalog.refresh(provider)}
+              onReadAgain={(provider) => void catalog.refresh(provider)}
             />
           </SettingRow>
         </SettingsCard>

@@ -172,7 +172,7 @@ describe('provider-status-channel', () => {
     assert.deepEqual(released, [true])
   })
 
-  test('Check again reaches the worker as its own read, never folded into another read in flight', async () => {
+  test('a request to read alone reaches the worker as its own read, never folded into another read in flight', async () => {
     const listener = Object.assign(new EventEmitter(), {
       query: () => Promise.resolve({ rows: [] }),
       release: () => {},
@@ -188,9 +188,9 @@ describe('provider-status-channel', () => {
     const checkedAt = '2026-11-24T00:10:58.000Z'
     const reads: boolean[] = []
     let finish!: () => void
-    const worker = serveProviderStatusRequests(pool, binding, async (_budgetMs, refresh) => {
-      reads.push(refresh)
-      if (!refresh) {
+    const worker = serveProviderStatusRequests(pool, binding, async (_budgetMs, alone) => {
+      reads.push(alone)
+      if (!alone) {
         await new Promise<void>((resolve) => (finish = resolve))
       }
       return {
@@ -199,7 +199,7 @@ describe('provider-status-channel', () => {
       }
     })
     await new Promise((resolve) => setTimeout(resolve, 20))
-    const request = (id: string, refresh: boolean | undefined) => {
+    const request = (id: string, alone: boolean | undefined) => {
       listener.emit('notification', {
         channel: STATUS_REQUEST_CHANNEL,
         payload: signed('request', {
@@ -208,16 +208,16 @@ describe('provider-status-channel', () => {
           target_id: binding.targetId,
           target_context_id: binding.targetContextId,
           expires_at: Date.now() + 1000,
-          ...(refresh === undefined ? {} : { refresh }),
+          ...(alone === undefined ? {} : { alone }),
         }),
       })
     }
-    // An API from before Check again sends no flag; a plain read is still in flight.
+    // A request may leave the flag out; a plain read is still in flight.
     request('plain', undefined)
     request('plain-2', false)
-    request('forced', true)
-    // A second Check again reads anew too: the first may predate a sign-in change.
-    request('forced-2', true)
+    request('alone', true)
+    // A second one reads anew too: the first may predate a credential change.
+    request('alone-2', true)
     await new Promise((resolve) => setTimeout(resolve, 20))
     assert.deepEqual(reads, [false, true, true])
     // A flag of the wrong type is refused unread.
@@ -229,7 +229,7 @@ describe('provider-status-channel', () => {
         target_id: binding.targetId,
         target_context_id: binding.targetContextId,
         expires_at: Date.now() + 1000,
-        refresh: 'true',
+        alone: 'true',
       }),
     })
     await new Promise((resolve) => setTimeout(resolve, 20))
@@ -245,15 +245,86 @@ describe('provider-status-channel', () => {
     let monotonic = 0
     useClock(t, { ...systemClock, wallNow: () => new Date(wall), now: () => monotonic })
     const source = workerStatusSource({} as Pool, config, 5000)
-    const first = await source(false)
+    const first = await source()
     // The wall clock steps back an hour; the window still ends 5 s later by the monotonic clock.
     wall -= 3_600_000
     monotonic = 4999
-    assert.strictEqual((await source(false)).readAt, first.readAt)
+    assert.strictEqual((await source()).readAt, first.readAt)
     monotonic = 5000
-    const next = await source(false)
+    const next = await source()
     assert.notStrictEqual(next.readAt, first.readAt)
     assert.strictEqual(next.readAt.getTime(), wall)
+  })
+
+  test('an answer that couldn’t read a provider is not reused, so trying again reaches the worker', async () => {
+    const at = '2026-11-24T00:10:58.000Z'
+    let answer: DisplayProviderStatuses = {
+      claude: { state: 'not_saved', checked_at: at },
+      codex: { state: 'unknown', reason: 'vm_unreachable' },
+    }
+    let asked = 0
+    const client = Object.assign(new EventEmitter(), {
+      query: (sql: string, params?: string[]) => {
+        if (sql.includes('pg_notify')) {
+          asked++
+          const { id } = JSON.parse(params![1].slice(65)) as { id: string }
+          const payload = signedReply(id, answer)
+          setTimeout(
+            () => client.emit('notification', { channel: STATUS_REPLY_CHANNEL, payload }),
+            0,
+          )
+        }
+        return Promise.resolve({ rows: [] })
+      },
+      release: () => {},
+    })
+    const pool = { connect: () => Promise.resolve(client) } as unknown as Pool
+    const config = { ...binding, profileId: 'shared-vm-agent/3' } as unknown as ProcessingConfig
+    const source = workerStatusSource(pool, config, 5000)
+
+    assert.strictEqual((await source()).statuses?.codex.state, 'unknown')
+    // The VM is back within the window.
+    answer = { ...answer, codex: { state: 'signed_in', checked_at: at, refreshing: false } }
+    assert.strictEqual((await source()).statuses?.codex.state, 'signed_in')
+    assert.strictEqual(asked, 2)
+    // Control: a known answer is reused within the window.
+    await source()
+    assert.strictEqual(asked, 2)
+  })
+
+  test('the first API read after an invalidation asks the worker to read alone, and the next is plain again', async () => {
+    const status: DisplayProviderStatuses = {
+      claude: { state: 'not_saved', checked_at: '2026-11-24T00:10:58.000Z' },
+      codex: { state: 'signed_in', checked_at: '2026-11-24T00:10:58.000Z', refreshing: false },
+    }
+    const asked: unknown[] = []
+    const client = Object.assign(new EventEmitter(), {
+      query: (sql: string, params?: string[]) => {
+        if (sql.includes('pg_notify')) {
+          const request = JSON.parse(params![1].slice(65)) as { id: string; alone?: boolean }
+          asked.push(request.alone)
+          setTimeout(() => {
+            client.emit('notification', {
+              channel: STATUS_REPLY_CHANNEL,
+              payload: signedReply(request.id, status),
+            })
+          }, 0)
+        }
+        return Promise.resolve({ rows: [] })
+      },
+      release: () => {},
+    })
+    const pool = { connect: () => Promise.resolve(client) } as unknown as Pool
+    const config = { ...binding, profileId: 'shared-vm-agent/3' } as unknown as ProcessingConfig
+    // No window, so every call reads the worker.
+    const source = workerStatusSource(pool, config, 0)
+
+    assert.deepEqual((await source()).statuses, status)
+    source.invalidate?.()
+    await source()
+    await source()
+
+    assert.deepEqual(asked, [false, true, false])
   })
 
   const checkedAt = '2026-11-24T00:10:58.000Z'
@@ -544,7 +615,7 @@ describe('provider-status-channel', () => {
           target_id: binding.targetId,
           target_context_id: binding.targetContextId,
           expires_at: manual.clock.epochMs() + 500,
-          refresh: true,
+          alone: true,
         }),
       })
       await flushMicrotasks()
@@ -563,7 +634,7 @@ describe('provider-status-channel', () => {
           target_id: binding.targetId,
           target_context_id: binding.targetContextId,
           expires_at: manual.clock.epochMs() + 500,
-          refresh: true,
+          alone: true,
         }),
       })
       await flushMicrotasks()

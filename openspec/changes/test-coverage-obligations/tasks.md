@@ -240,13 +240,13 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: whether a succeeded test job with no report keeps failing the job is decided in task 8, before it is required.
 
-- [ ] 7.1 RED: write the tests for measured and unmeasured levels, the note, and each outcome of the job.
+- [x] 7.1 RED: write the tests for measured and unmeasured levels, the note, and each outcome of the job.
 
-- [ ] 7.2 GREEN: change the checker, the collector and the Coverage job.
+- [x] 7.2 GREEN: change the checker, the collector and the Coverage job.
 
-- [ ] 7.3 Prove the failing case and an unmeasured case with scratch commits, then remove them.
+- [x] 7.3 Prove the failing case and an unmeasured case with scratch commits, then remove them.
 
-- [ ] 7.4 Update the guide's CI text.
+- [x] 7.4 Update the guide's CI text.
 
 ## 8. Qualify the Coverage job and make it required
 

@@ -5,9 +5,12 @@ import userEvent from '@testing-library/user-event'
 import { useState, type ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, test, vi, type Mock } from 'vitest'
 import type {
+  AgentProviderId,
   AgentSessionListDto,
   AgentSettingsDto,
   AgentSettingsUpdateDto,
+  ProviderCheckDto,
+  ProviderCheckResultDto,
   ProviderStatusDto,
 } from '@invimport/contracts'
 import { IntakeRequestError, type agentsClient } from '@invimport/contracts/client'
@@ -99,8 +102,19 @@ function client() {
     pause: vi.fn(),
     pauseAll: vi.fn(async (paused: boolean) => ({ paused, batch_ids: [] })),
     deliverInstructions: vi.fn(),
-    providerStatus: vi.fn<(options?: { refresh?: boolean }) => Promise<ProviderStatusDto>>(
-      async () => providerStatus(),
+    providerStatus: vi.fn<() => Promise<ProviderStatusDto>>(async () => providerStatus()),
+    // The server answers for the version it was asked about (`provider-check.service.ts`).
+    checkProvider: vi.fn(
+      async (
+        provider: AgentProviderId,
+        check: ProviderCheckDto,
+      ): Promise<ProviderCheckResultDto> => ({
+        provider,
+        ...check,
+        // A ChatGPT sign-in's check runs on after the answer (`credential-command.ts`, `recheck`).
+        result:
+          provider === 'codex' && check.authentication === 'subscription' ? 'checking' : 'accepted',
+      }),
     ),
     // The server answers each provider's list for its saved sign-in method.
     modelCatalog: vi.fn(async () => {
@@ -143,9 +157,9 @@ function codex(
   return { state, checked_at: checkedAt, refreshing, last_sign_in_failure: null }
 }
 
-/** What each status read asked for: a fresh check, or the last result. */
-function refreshes(api: Api) {
-  return api.providerStatus.mock.calls.map(([options]) => options?.refresh === true)
+/** How many times the status has been read. */
+function statusReads(api: Api) {
+  return api.providerStatus.mock.calls.length
 }
 
 type Api = ReturnType<typeof client>
@@ -343,9 +357,9 @@ describe('provider cards read their sign-in status from the agent VM', () => {
     await waitFor(() => expectCard('Codex', 'Signed in'))
     // Settled: nothing more is read.
     await act(() => vi.advanceTimersByTimeAsync(POLL_MS * 5))
-    expect(refreshes(api)).toEqual([false, false])
+    expect(statusReads(api)).toBe(2)
   })
-  test('Check again shows only where the status couldn’t be read, asks for a fresh check and reads until it lands', async () => {
+  test('Check again shows only where the status couldn’t be read, reads it again and reads until a check lands', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     const api = client()
     api.providerStatus.mockResolvedValue(providerStatus({ codex: unreachable }))
@@ -381,8 +395,9 @@ describe('provider cards read their sign-in status from the agent VM', () => {
     // A screen reader hears the outcome too.
     expect(card.getByRole('status')).toHaveTextContent('Codex checked: Signed in')
     expect(card.queryByRole('button', { name: 'Check again' })).not.toBeInTheDocument()
-    // Only Check again asked for a fresh check; the reads after it ask for the result.
-    expect(refreshes(api)).toEqual([false, true, false])
+    // One read for Check again and one for the result. No version was known, so nothing was checked.
+    expect(statusReads(api)).toBe(3)
+    expect(api.checkProvider).not.toHaveBeenCalled()
   })
 
   test('reading until a check lands stops after a while', async () => {
@@ -643,7 +658,7 @@ describe('a provider card follows the sign-in method it shows', () => {
     expect(card.getByRole('button', { name: 'About Claude’s sign-in' })).toHaveFocus()
   })
 
-  test('Check again on a key the VM couldn’t check asks for a fresh status read', async () => {
+  test('Check again on a key the VM couldn’t check has that version checked, then reads the status', async () => {
     const api = client()
     api.providerStatus.mockResolvedValue(providerStatus({ credentials: versionsInUse('unknown') }))
     await renderAgents(api)
@@ -651,12 +666,26 @@ describe('a provider card follows the sign-in method it shows', () => {
     fireEvent.click(card.getByRole('button', { name: 'API key' }))
     await waitFor(() => expectCard('Claude', 'Key not checked'))
 
-    api.providerStatus.mockResolvedValue(providerStatus({ credentials: versionsInUse('saved') }))
+    const checked = deferred<ProviderCheckResultDto>()
+    api.checkProvider.mockReturnValue(checked.promise)
+    const readsBefore = statusReads(api)
     fireEvent.click(card.getByRole('button', { name: 'Check again' }))
 
+    // The card shows the key, so the key's version is the one named.
+    const check = { authentication: 'api_key', version_id: KEY_VERSION } as const
+    await waitFor(() => expect(api.checkProvider).toHaveBeenCalledExactlyOnceWith('claude', check))
+    expect(card.getByRole('button', { name: 'Check again' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    )
+    // One read at once, which still finds the key unchecked, and one after the check answers.
+    await waitFor(() => expect(statusReads(api)).toBe(readsBefore + 1))
+    expectCard('Claude', 'Key not checked')
+    api.providerStatus.mockResolvedValue(providerStatus({ credentials: versionsInUse('saved') }))
+    await act(async () => checked.resolve({ provider: 'claude', ...check, result: 'accepted' }))
+
     await waitFor(() => expectCard('Claude', 'Key saved'))
-    expect(refreshes(api)).toContain(true)
-    expect(api.providerStatus).toHaveBeenCalledWith({ refresh: true, credentials: true })
+    expect(statusReads(api)).toBe(readsBefore + 2)
     expect(card.queryByRole('button', { name: 'Check again' })).not.toBeInTheDocument()
   })
 
@@ -767,7 +796,7 @@ describe('a credential a dialog checks waits in the page’s draft', () => {
     await saved(() => expect(api.saveSettings).toHaveBeenCalledTimes(1))
     expect(savedCredentials(api)).toEqual({ claude: { api_key: { hold_id: holdId(1) } } })
     // The save put the key in use, so the card asks the VM what is there now.
-    await waitFor(() => expect(refreshes(api).slice(readsBefore)).toEqual([true]))
+    await waitFor(() => expect(statusReads(api)).toBe(readsBefore + 1))
     await waitFor(() => expect(row.queryByText('New key · unsaved')).not.toBeInTheDocument())
     // In use now: the page keeps no hold to release.
     expect(sentCalls(send).map(({ path }) => path)).toEqual([HOLDS])
@@ -1298,14 +1327,13 @@ describe('a credential a dialog checks waits in the page’s draft', () => {
     api.providerStatus.mockResolvedValue(
       providerStatus({ credentials: versionsInUse('saved', '8') }),
     )
+    const readsBefore = statusReads(api)
     fireEvent.click(await bar.findByRole('button', { name: 'Try again' }))
 
     expect(await bar.findByText('Saved.')).toBeVisible()
     expect(row.queryByText('New key · unsaved')).not.toBeInTheDocument()
     // The status is read afresh at once, but shown only beside settings as new: after Reload.
-    await waitFor(() =>
-      expect(api.providerStatus).toHaveBeenLastCalledWith({ refresh: true, credentials: true }),
-    )
+    await waitFor(() => expect(statusReads(api)).toBeGreaterThan(readsBefore))
     expectCard('Claude', 'Checking…')
     api.settings.mockResolvedValue(withKeyMethod('8'))
     fireEvent.click(bar.getByRole('button', { name: 'Reload' }))
@@ -1389,10 +1417,9 @@ describe('a credential a dialog checks waits in the page’s draft', () => {
     api.providerStatus.mockResolvedValue(
       providerStatus({ credentials: versionsInUse('saved', '8') }),
     )
+    const readsBefore = statusReads(api)
     fireEvent.click(await bar.findByRole('button', { name: 'Try again' }))
-    await waitFor(() =>
-      expect(api.providerStatus).toHaveBeenLastCalledWith({ refresh: true, credentials: true }),
-    )
+    await waitFor(() => expect(statusReads(api)).toBeGreaterThan(readsBefore))
     await act(async () => {})
 
     // As while the save is in flight: no "Key saved" beside a key still marked unsaved.
@@ -1644,7 +1671,7 @@ describe('a credential a dialog checks waits in the page’s draft', () => {
     expect(send).not.toHaveBeenCalled()
   })
 
-  test('a save that changes both providers’ credentials reads their status afresh once', async () => {
+  test('a save that changes both providers’ credentials reads their status afresh', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     const api = client()
     api.providerStatus.mockResolvedValue(providerStatus({ credentials: versionsInUse('saved') }))
@@ -1666,10 +1693,8 @@ describe('a credential a dialog checks waits in the page’s draft', () => {
     const readsBefore = api.providerStatus.mock.calls.length
     await saved(() => expect(api.saveSettings).toHaveBeenCalledTimes(1))
     expect(Object.keys(savedCredentials(api) ?? {})).toEqual(['claude', 'codex'])
-    await waitFor(() => expect(refreshes(api).slice(readsBefore)).toContain(true))
-    await act(() => vi.advanceTimersByTimeAsync(POLL_MS * 3))
-    // One fresh read answers for both providers.
-    expect(refreshes(api).slice(readsBefore).filter(Boolean)).toHaveLength(1)
+    // The hook's own test shows one read answers for both providers.
+    await waitFor(() => expect(statusReads(api)).toBeGreaterThan(readsBefore))
   })
 })
 

@@ -96,44 +96,65 @@ describe('shared-vm-codex-login', () => {
     return { client, retired, released }
   }
 
-  test("today's start and status promote a completed sign-in to the default version", async (t) => {
+  const owner = '11111111-1111-4111-8111-111111111111'
+  const otherOwner = '22222222-2222-4222-8222-222222222222'
+
+  test('the immediate sign-in actions are refused, with a login pending or not', async (t) => {
     const store = await signins(t)
+    const chosen = await store.create(async (home) => writeFile(join(home, 'auth.json'), '{}'), {
+      checked: 'provider',
+      modelCount: null,
+      contentHash: 'chosen',
+    })
+    await store.setDefault(chosen)
     const codex = fakeCodex()
     const account = new CodexAccount(store, codex.factory)
-    assert.deepEqual(await account.action('status'), { state: 'disconnected' })
-    assert.strictEqual((await account.action('start')).state, 'pending')
-    await expect(account.action('cancel', 'another-login')).rejects.toThrow()
-    codex.state.completion = { loginId: 'another-login', success: true }
-    assert.strictEqual((await account.action('status', id)).state, 'pending')
-    assert.deepEqual((await store.list()).versions, [])
-    codex.state.completion = { loginId: id, success: true }
-    assert.deepEqual(await account.action('status', id), { state: 'connected' })
-    const listed = await store.list()
-    assert.strictEqual(listed.versions.length, 1)
-    assert.strictEqual(listed.default, listed.versions[0]!.version_id)
-    // A restarted management process sees the same default.
-    const restarted = new CodexAccount(store, codex.factory)
-    assert.deepEqual(await restarted.action('status'), { state: 'connected' })
-    assert.deepEqual(await restarted.action('disconnect'), { state: 'disconnected' })
-    assert.ok(codex.calls.some((call) => call.method === 'account/logout'))
-    assert.strictEqual((await store.list()).default, null)
-    assert.deepEqual((await store.list()).versions, [])
+    const removed = ['status', 'start', 'cancel', 'disconnect']
+    for (const action of removed) {
+      await expect(account.action(action, undefined, owner), action).rejects.toThrow(
+        'codex_account_unavailable',
+      )
+    }
+    assert.deepEqual(codex.calls, [])
+
+    // With a login pending, they change neither it nor the default.
+    assert.strictEqual(
+      (await account.action('start_sign_in_hold', undefined, owner)).state,
+      'pending',
+    )
+    for (const action of removed) {
+      await expect(account.action(action, id, owner), action).rejects.toThrow(
+        'codex_account_unavailable',
+      )
+    }
+    assert.ok(!codex.calls.some((call) => call.method === 'account/login/cancel'))
+    assert.ok(!codex.calls.some((call) => call.method === 'account/logout'))
+    assert.strictEqual((await store.list()).default, chosen)
+    assert.strictEqual((await account.action('poll_sign_in_hold', id, owner)).state, 'pending')
+    await account.action('cancel_sign_in_hold', id, owner)
   })
 
-  test('denial, cancelled, interrupted and unconfirmed sign-ins make no version', async (t) => {
+  test('denied, cancelled and unconfirmed sign-ins make no version', async (t) => {
     const store = await signins(t)
     const codex = fakeCodex({ completion: { loginId: id, success: false }, connected: false })
     const account = new CodexAccount(store, codex.factory)
-    await account.action('start')
-    assert.deepEqual(await account.action('status', id), { state: 'denied' })
-    await account.action('start')
+    const start = () => account.action('start_sign_in_hold', undefined, owner)
+    const poll = () => account.action('poll_sign_in_hold', id, owner)
+    await start()
+    // Another login's completion is not this one's.
+    codex.state.completion = { loginId: 'another-login', success: true }
+    assert.strictEqual((await poll()).state, 'pending')
+    codex.state.completion = { loginId: id, success: false }
+    assert.deepEqual(await poll(), { state: 'denied' })
+    await start()
+    // Approved, but the account read does not confirm it.
     codex.state.completion = { loginId: id, success: true }
-    await expect(account.action('status', id)).rejects.toThrow()
-    await account.action('start')
-    await account.action('cancel', id)
-    await expect(account.action('status', id)).rejects.toThrow()
-    assert.deepEqual(await account.action('status'), { state: 'disconnected' })
+    await expect(poll()).rejects.toThrow()
+    await start()
+    await account.action('cancel_sign_in_hold', id, owner)
+    assert.deepEqual(await poll(), { state: 'expired' })
     assert.deepEqual((await store.list()).versions, [])
+    assert.strictEqual((await store.list()).default, null)
     // No staging home is left behind.
     assert.deepEqual(
       (await readdir(store.directory)).filter((name) => name.startsWith('.incoming-')),
@@ -150,7 +171,7 @@ describe('shared-vm-codex-login', () => {
     useClock(t, time.clock)
     const codex = fakeCodex({ completion: { loginId: id, success: true } })
     const account = new CodexAccount(store, codex.factory)
-    await account.action('start')
+    await account.action('start_sign_in_hold', undefined, owner)
     time.stepWall(16 * 60_000)
     time.advance(10_000)
     // Until the background cancel has closed the login and removed its staging home.
@@ -159,8 +180,10 @@ describe('shared-vm-codex-login', () => {
     for (let i = 0; i < 100 && (await staging()).length > 0; i++) {
       await new Promise<void>((resolve) => setTimeout(resolve, 5))
     }
-    assert.deepEqual(await account.action('status', id), { state: 'disconnected' })
+    // The timer did it: a poll would end an expired login too.
+    assert.deepEqual(await staging(), [])
     assert.ok(codex.calls.some((call) => call.method === 'account/login/cancel'))
+    assert.deepEqual(await account.action('poll_sign_in_hold', id, owner), { state: 'expired' })
     assert.deepEqual((await store.list()).versions, [])
   })
 
@@ -181,18 +204,12 @@ describe('shared-vm-codex-login', () => {
     )
     await store.setDefault(inUse)
     const codex = fakeCodex()
-    const owner = '11111111-1111-4111-8111-111111111111'
-    const otherOwner = '22222222-2222-4222-8222-222222222222'
     const account = new CodexAccount(store, codex.factory)
     const started = await account.action('start_sign_in_hold', undefined, owner)
     assert.strictEqual(started.state, 'pending')
     // Another database cannot poll or cancel this pending login.
     await expect(account.action('poll_sign_in_hold', id, otherOwner)).rejects.toThrow()
     await expect(account.action('cancel_sign_in_hold', id, otherOwner)).rejects.toThrow()
-    // Nor can today's dialog, whose first poll names no login: it sees no device code.
-    await expect(account.action('status')).rejects.toThrow()
-    await expect(account.action('status', id)).rejects.toThrow()
-    await expect(account.action('cancel', id)).rejects.toThrow()
     codex.state.completion = { loginId: id, success: true }
     const held = await account.action('poll_sign_in_hold', id, owner)
     assert.ok(held.state === 'held')
@@ -214,7 +231,6 @@ describe('shared-vm-codex-login', () => {
   test('closing the dialog cancels a pending hold, and nothing is left of it', async (t) => {
     const store = await signins(t)
     const codex = fakeCodex()
-    const owner = '11111111-1111-4111-8111-111111111111'
     const account = new CodexAccount(store, codex.factory)
     await account.action('start_sign_in_hold', undefined, owner)
     assert.deepEqual(await account.action('cancel_sign_in_hold', id, owner), {
@@ -226,8 +242,6 @@ describe('shared-vm-codex-login', () => {
   })
 
   describe('a start while a hold login is pending', () => {
-    const owner = '11111111-1111-4111-8111-111111111111'
-    const otherOwner = '22222222-2222-4222-8222-222222222222'
     const second = 'c1a2b3c4-0000-4000-8000-000000000002'
 
     const stagingHomes = async (store: VersionStore) =>
@@ -331,26 +345,10 @@ describe('shared-vm-codex-login', () => {
       )
       assert.strictEqual((await account.action('poll_sign_in_hold', id, owner)).state, 'pending')
     })
-
-    test("a start is refused while today's dialog has a login pending, and it is unchanged", async (t) => {
-      const store = await signins(t)
-      const codex = fakeCodex({ loginIds: [id, second] })
-      const account = new CodexAccount(store, codex.factory)
-      await account.action('start')
-      await expect(account.action('start_sign_in_hold', undefined, owner)).rejects.toThrow()
-      await expect(account.action('start')).rejects.toThrow()
-      assert.strictEqual(
-        codex.calls.filter((call) => call.method === 'account/login/cancel').length,
-        0,
-      )
-      assert.strictEqual((await account.action('status', id)).state, 'pending')
-    })
   })
 
   test('deleting a sign-in version logs it out first, and a version a turn holds is refused', async (t) => {
     const store = await signins(t)
-    const owner = '11111111-1111-4111-8111-111111111111'
-    const otherOwner = '22222222-2222-4222-8222-222222222222'
     const make = () =>
       store.create(async (home) => writeFile(join(home, 'auth.json'), '{}'), {
         checked: 'provider',
@@ -421,27 +419,6 @@ describe('shared-vm-codex-login', () => {
     assert.ok(answer.state === 'signed_out', JSON.stringify(answer))
   })
 
-  test("disconnecting while a turn holds the sign-in is refused, and the turn's sign-in is untouched", async (t) => {
-    const store = await signins(t)
-    const held = await store.create(
-      async (home) => writeFile(join(home, 'auth.json'), '{"held":1}'),
-      {
-        checked: 'provider',
-        modelCount: null,
-        contentHash: 'held',
-      },
-    )
-    await store.setDefault(held)
-    const codex = fakeCodex()
-    const account = new CodexAccount(store, codex.factory, {
-      keeper: keeper(new Set([held])).client,
-    })
-    await expect(account.action('disconnect')).rejects.toThrow()
-    assert.strictEqual(await readFile(join(store.path(held), 'auth.json'), 'utf8'), '{"held":1}')
-    assert.ok(!codex.calls.some((call) => call.method === 'account/logout'))
-    assert.strictEqual((await store.list()).default, held)
-  })
-
   test('a pending hold leaves the default readable at once', async (t) => {
     const store = await signins(t)
     const chosen = await store.create(async (home) => writeFile(join(home, 'auth.json'), '{}'), {
@@ -451,7 +428,6 @@ describe('shared-vm-codex-login', () => {
     })
     await store.setDefault(chosen)
     const codex = fakeCodex()
-    const owner = '11111111-1111-4111-8111-111111111111'
     const account = new CodexAccount(store, codex.factory)
     await account.action('start_sign_in_hold', undefined, owner)
     const answer = await Promise.race([

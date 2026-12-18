@@ -23,6 +23,7 @@ const opus: AgentCatalogModelDto = {
 const catalog: AgentModelCatalogDto = {
   claude: {
     state: 'current',
+    read_underway: false,
     authentication: 'subscription',
     source: 'cli',
     read_in: 'vm',
@@ -35,6 +36,7 @@ const catalog: AgentModelCatalogDto = {
   },
   codex: {
     state: 'never_read',
+    read_underway: false,
     authentication: 'api_key',
     source: null,
     read_in: null,
@@ -52,6 +54,14 @@ test('a catalogue with each state and failure code validates', () => {
   for (const state of ['reading', 'failed', 'stale_sign_in']) {
     validate('AgentModelCatalog', { ...catalog, claude: { ...catalog.claude, state } })
   }
+  // A list from an earlier sign-in keeps its state while it is read again.
+  const rereading = { ...catalog.claude, state: 'stale_sign_in', read_underway: true }
+  validate('AgentModelCatalog', { ...catalog, claude: rereading })
+  // A server from before read level 3 leaves the field out.
+  const { read_underway: _unsaid, ...older } = catalog.claude
+  validate('AgentModelCatalog', { ...catalog, claude: older })
+  const wrong = { ...catalog.claude, read_underway: 'yes' }
+  assert.ok(validationIssues('AgentModelCatalog', { ...catalog, claude: wrong }).length > 0)
   for (const failure of CATALOG_FAILURES) {
     validate('AgentModelCatalog', { ...catalog, codex: { ...catalog.codex, failure } })
   }
@@ -102,11 +112,14 @@ test('the catalogue limits refuse oversized and malformed entries', () => {
   )
 })
 
-test('a refresh names its provider and may invalidate', () => {
+test('a refresh names its provider and nothing else', () => {
   validate('AgentModelCatalogRefresh', { provider: 'claude' })
-  validate('AgentModelCatalogRefresh', { provider: 'codex', invalidate: true })
+  validate('AgentModelCatalogRefresh', { provider: 'codex' })
   assert.ok(validationIssues('AgentModelCatalogRefresh', { provider: 'other' }).length)
-  assert.ok(validationIssues('AgentModelCatalogRefresh', { provider: 'claude', key: 'x' }).length)
+  for (const extra of [{ key: 'x' }, { invalidate: true }, { authentication: 'api_key' }]) {
+    const issues = validationIssues('AgentModelCatalogRefresh', { provider: 'claude', ...extra })
+    assert.ok(issues.length, JSON.stringify(extra))
+  }
 })
 
 test('the client reads the catalogue and requests a refresh', async () => {
@@ -126,13 +139,13 @@ test('the client reads the catalogue and requests a refresh', async () => {
     })
   })
   assert.deepEqual(await client.modelCatalog(), catalog)
-  assert.deepEqual(await client.refreshModelCatalog({ provider: 'claude', invalidate: true }), {
+  assert.deepEqual(await client.refreshModelCatalog({ provider: 'claude' }), {
     provider: 'claude',
     authentication: 'subscription',
     stale_sign_in: true,
   })
   assert.deepEqual(calls, [
     'GET http://127.0.0.1:1/api/v1/agents/models ',
-    'POST http://127.0.0.1:1/api/v1/agents/models/refresh {"provider":"claude","invalidate":true}',
+    'POST http://127.0.0.1:1/api/v1/agents/models/refresh {"provider":"claude"}',
   ])
 })

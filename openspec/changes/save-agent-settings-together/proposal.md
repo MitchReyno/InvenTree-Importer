@@ -14,6 +14,7 @@ After this change, Settings › Agents edits a draft and saves it with one page-
 
 - **Credentials are checked, then held.** A new subscription token, API key or ChatGPT sign-in is checked on the agent VM. The VM holds it, unused, until the page saves. Removing a token or key, or signing out, is also held until Save.
 - **Save is all or nothing for the page.** Save checks the whole page and refuses it with every problem listed when:
+
   - no provider is on;
   - a provider is on without a credential for its sign-in method or without a default model;
   - the default provider is off;
@@ -24,6 +25,7 @@ After this change, Settings › Agents edits a draft and saves it with one page-
 - **Claude subscription tokens are checked, and list their models.** A Claude subscription token is checked against Anthropic's models endpoint, and the agent VM reads Claude's subscription model list from the same endpoint. A setup token then lists Claude's models by exact ID, with their effort levels, instead of falling back to the built-in list.
 - **API keys move into Settings.** Claude and OpenAI API keys are entered and checked in Settings and kept privately on the agent VM, like the subscription token. Today they come only from the host worker's environment.
 - **An app-wide strip warns when agents can't run.** Every page shows a strip under the masthead in either of two cases:
+
   - no provider can run agents;
   - the default provider is on but can't run, so Default steps will fail.
 
@@ -37,6 +39,7 @@ The other Settings pages keep saving as they change, and Pause all agents stays 
 - Change: `save-agent-settings-together`
 - Index item: [BI-040 — Save agent settings together](../../../docs/PLANNED_FUNCTIONALITY.md#bi-040--save-agent-settings-together)
 - Design: Bench Intake Redesign canvas boards:
+
   - "Settings › Agents › Claude/Codex Authentication Modals" (S1);
   - the provider-card board (S2);
   - "Proposal · Settings › Agents with one Save (S3, second version of S2)", approved at v235.
@@ -44,9 +47,9 @@ The other Settings pages keep saving as they change, and Pause all agents stays 
   The design log entry for 2026-12-09 records the approval.
 - Known issues addressed:
   - Fixed: #402, #496 and #502.
-  - Fixed because their commands are replaced: #495. Fixed in PR-C by bounding pool, lock and receipt writes to the route deadline: #475.
+  - Fixed in PR-C by bounding pool, lock and receipt writes to the route deadline: #475.
   - Fixed when the specs sync in PR-Z: #404. The shared VM's API-key routes get real lists, and "Models listed from each provider" is reworded to match the host and Codex API-key reads.
-  - Related, not claimed fixed: #519, and #405. Setup-token lists come from the models endpoint, so the `not_listed` path #405 asks to see live becomes a fallback. It still ships, and no planned check exercises it live, so the issue stays open with its text updated.
+  - Related, not claimed fixed: #495, #519, and #405. #495's commands are replaced, but the hold commands that replace them still cannot say a failure came before any effect, so it stays open with its text updated. Setup-token lists come from the models endpoint, so the `not_listed` path #405 asks to see live becomes a fallback. It still ships, and no planned check exercises it live, so the issue stays open with its text updated.
 - Builds on BI-035 (`route-frontend-through-intake-api`, Done), which routes credential changes through the intake API and the paired session worker.
 
 ## Current behavior and evidence
@@ -118,17 +121,17 @@ The other Settings pages keep saving as they change, and Pause all agents stays 
 
 ## Reuse and dependency assessment
 
-| Need | Option | Decision |
-| --- | --- | --- |
-| Whole-page save with conflict detection | The existing `PUT /api/v1/agent-settings` already sends the whole object with `expected_revision` and a receipt-backed `save_id` | Reuse. Extend the body with the held credential changes rather than add a second save route. |
-| Page draft, dirty state and leave prompt | React Hook Form (already a dependency) and the app navigation guard (`useDirtyForms`, `useReportDirty`) | Reuse: one form for the page replaces the per-subsection wrappers and the save queue. |
-| Credential transport to the guest | BI-035's credential-command channel (sealed notifications, paired worker, dedicated TLS command connection) | Reuse. Add check, `list` and `delete` commands over credential versions (design decisions 3 and 4). Today's commands stay until PR-D2c removes them with the intake routes that call them; PR-D2b removes the browser's calls to those routes first. |
-| Hold storage on the guest | The Claude SQLite store; Codex's staged `login-*` homes and sign-in generation | Replace with credential versions, one directory per kind; Postgres records which version is in use, and each turn mounts only its version (design decision 3). Today's store and `account` home are imported as the defaults. |
-| API-key checks | Each provider's models endpoint (`GET /v1/models` on Anthropic and OpenAI), which `model-catalog/readers.ts` already calls on the host | Reuse the request shape in the guest. It needs no new package and starts no model request. |
-| Claude subscription-token check | Anthropic's `GET /v1/models` with the token as a Bearer credential, which Mitch confirmed answers a setup token. The CLI `initialize` read was the other candidate, but it may not contact Anthropic and can't tell a revoked token. | Reuse the models request shape with a Bearer header. Task 1 confirms the answers for a valid, revoked and malformed token. Fall back to a shape-only hold only on Anthropic's answer that the endpoint takes no OAuth tokens. |
-| Claude subscription model list | The same endpoint and paging as `hostClaudeApiReader`, normalised by `claudeApiModels`; or today's CLI `initialize` read | Read the models endpoint in the guest with the saved token. Keep the CLI read as the fallback. |
-| App-wide warning | The app shell alert block in `App.tsx` and the existing provider-status read | Reuse the shell slot, with one new server read that combines settings, status and the latest sign-in failure. |
-| New packages | None needed | None. |
+| Need                                     | Option                                                                                                                                                                                                                               | Decision                                                                                                                                                                                                                                             |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Whole-page save with conflict detection  | The existing `PUT /api/v1/agent-settings` already sends the whole object with `expected_revision` and a receipt-backed `save_id`                                                                                                     | Reuse. Extend the body with the held credential changes rather than add a second save route.                                                                                                                                                         |
+| Page draft, dirty state and leave prompt | React Hook Form (already a dependency) and the app navigation guard (`useDirtyForms`, `useReportDirty`)                                                                                                                              | Reuse: one form for the page replaces the per-subsection wrappers and the save queue.                                                                                                                                                                |
+| Credential transport to the guest        | BI-035's credential-command channel (sealed notifications, paired worker, dedicated TLS command connection)                                                                                                                          | Reuse. Add check, `list` and `delete` commands over credential versions (design decisions 3 and 4). Today's commands stay until PR-D2c removes them with the intake routes that call them; PR-D2b removes the browser's calls to those routes first. |
+| Hold storage on the guest                | The Claude SQLite store; Codex's staged `login-*` homes and sign-in generation                                                                                                                                                       | Replace with credential versions, one directory per kind; Postgres records which version is in use, and each turn mounts only its version (design decision 3). Today's store and `account` home are imported as the defaults.                        |
+| API-key checks                           | Each provider's models endpoint (`GET /v1/models` on Anthropic and OpenAI), which `model-catalog/readers.ts` already calls on the host                                                                                               | Reuse the request shape in the guest. It needs no new package and starts no model request.                                                                                                                                                           |
+| Claude subscription-token check          | Anthropic's `GET /v1/models` with the token as a Bearer credential, which Mitch confirmed answers a setup token. The CLI `initialize` read was the other candidate, but it may not contact Anthropic and can't tell a revoked token. | Reuse the models request shape with a Bearer header. Task 1 confirms the answers for a valid, revoked and malformed token. Fall back to a shape-only hold only on Anthropic's answer that the endpoint takes no OAuth tokens.                        |
+| Claude subscription model list           | The same endpoint and paging as `hostClaudeApiReader`, normalised by `claudeApiModels`; or today's CLI `initialize` read                                                                                                             | Read the models endpoint in the guest with the saved token. Keep the CLI read as the fallback.                                                                                                                                                       |
+| App-wide warning                         | The app shell alert block in `App.tsx` and the existing provider-status read                                                                                                                                                         | Reuse the shell slot, with one new server read that combines settings, status and the latest sign-in failure.                                                                                                                                        |
+| New packages                             | None needed                                                                                                                                                                                                                          | None.                                                                                                                                                                                                                                                |
 
 ## Capabilities
 

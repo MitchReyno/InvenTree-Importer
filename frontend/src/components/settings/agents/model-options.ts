@@ -4,6 +4,7 @@ import { eventTimeText } from '#/components/ui'
 import {
   findModel,
   inSentence,
+  listRead,
   modelName,
   notOffered,
   type CatalogViews,
@@ -15,8 +16,12 @@ import { MODEL_ID, PROVIDER_LABEL } from './provider-form'
 export type ModelChoice = { provider: AgentProviderId; model: string }
 
 /**
- * What a model picker's menu holds. Notes say how the list stands and pick nothing; Try again and
- * the older group's toggle act within the menu.
+ * What a model picker's menu holds. Notes say how the list stands and pick nothing; reading the
+ * list again and the older group's toggle act within the menu. The rule for those two: a row
+ * that acts in the menu stays in it, as the same object, while the menu is open, so the picker
+ * keeps its place on it. Each is one object per provider for as long as a picker's search stands
+ * (`MenuRows.actions`), says what it does from `MenuLive`, and once acted on is listed until the
+ * search is set again (`MenuRows.acted`). Typing or closing sets the search, so both start over.
  */
 export type ModelOption =
   | { kind: 'default'; label: string }
@@ -29,15 +34,64 @@ export type ModelOption =
       unusable: boolean
     }
   | { kind: 'note'; provider: AgentProviderId; text: string; tone: 'warn' | 'quiet' | 'reading' }
-  | { kind: 'retry'; provider: AgentProviderId }
-  | { kind: 'older'; provider: AgentProviderId; count: number; open: boolean }
+  | { kind: 'read'; provider: AgentProviderId }
+  | { kind: 'older'; provider: AgentProviderId }
   | { kind: 'exact'; provider: AgentProviderId; model: string }
   | { kind: 'invalid'; model: string }
 
 export type ModelOptions = (ModelOption | GroupBase<ModelOption>)[]
 
+type ActionKind = 'read' | 'older'
+
+/** A picker's action rows for one search: the objects, and which were acted on. */
+export type MenuRows = {
+  actions: Record<AgentProviderId, Record<ActionKind, ModelOption>>
+  acted: Record<AgentProviderId, Record<ActionKind, boolean>>
+}
+
+/** Fresh action rows, none acted on: new objects, so the picker's place starts at the top. */
+export function menuRows(): MenuRows {
+  return {
+    actions: {
+      claude: {
+        read: { kind: 'read', provider: 'claude' },
+        older: { kind: 'older', provider: 'claude' },
+      },
+      codex: {
+        read: { kind: 'read', provider: 'codex' },
+        older: { kind: 'older', provider: 'codex' },
+      },
+    },
+    acted: { claude: { read: false, older: false }, codex: { read: false, older: false } },
+  }
+}
+
+/** What the menu's own actions say now: each list, the search, the open older groups, the time. */
+export type MenuLive = {
+  catalogs: CatalogViews
+  query: string
+  olderOpen: Record<AgentProviderId, boolean>
+  now: number
+}
+
+/**
+ * What reading a provider's list again says now: Read again or Try again, Reading… while a read
+ * runs, when it does nothing, and when the list shown was read where no note above says so.
+ */
+export function readLabel(provider: AgentProviderId, live: MenuLive) {
+  const view = live.catalogs[provider]
+  const read = listRead(view)
+  const action = read.busy ? ('Reading…' as const) : read.name
+  if (notesOfferRead(view) || view.builtin || !view.readAt) {
+    return { action, busy: read.busy, readAt: null }
+  }
+  const shownAt = eventTimeText(view.readAt, live.now)
+
+  return { action, busy: read.busy, readAt: shownAt ? inSentence(shownAt) : null }
+}
+
 /** The accessible text of an option, which its drawing below matches word for word. */
-export function modelOptionText(option: ModelOption) {
+export function modelOptionText(option: ModelOption, live: MenuLive) {
   switch (option.kind) {
     case 'default':
       return option.label
@@ -47,15 +101,27 @@ export function modelOptionText(option: ModelOption) {
     }
     case 'note':
       return option.text
-    case 'retry':
-      return 'Try again'
-    case 'older':
-      return option.open ? 'Hide older models' : `Older models (${option.count})`
+    case 'read': {
+      const read = readLabel(option.provider, live)
+      return read.readAt ? `Read ${read.readAt} · ${read.action}` : read.action
+    }
+    case 'older': {
+      if (live.olderOpen[option.provider]) {
+        return 'Hide older models'
+      }
+      const count = olderCount(option.provider, live)
+      return count > 0 ? `Older models (${count})` : 'No older models'
+    }
     case 'exact':
       return `Use “${option.model}” with ${PROVIDER_LABEL[option.provider]}`
     case 'invalid':
       return `“${option.model}” isn’t a model ID: use letters, digits and . _ : / -`
   }
+}
+
+/** How many older models the toggle would show; a kept toggle can have none left. */
+export function olderCount(provider: AgentProviderId, live: MenuLive) {
+  return olderModels(live.catalogs[provider], live.query).length
 }
 
 export function offReason(provider: AgentProviderId) {
@@ -64,6 +130,20 @@ export function offReason(provider: AgentProviderId) {
 
 function matches(text: string, query: string) {
   return text.toLowerCase().includes(query.toLowerCase())
+}
+
+function found(view: ProviderCatalogView, model: AgentCatalogModelDto, query: string) {
+  return (
+    !query ||
+    matches(model.name, query) ||
+    matches(model.id, query) ||
+    matches(PROVIDER_LABEL[view.provider], query)
+  )
+}
+
+/** The older models the search matches; none while a first read shows no list. */
+function olderModels(view: ProviderCatalogView, query: string) {
+  return view.waiting ? [] : view.models.filter((model) => model.older && found(view, model, query))
 }
 
 function modelOption(provider: AgentProviderId, model: AgentCatalogModelDto): ModelOption {
@@ -88,11 +168,21 @@ export function chosenOption(view: ProviderCatalogView, choice: ModelChoice): Mo
   }
 }
 
+/** Whether a note in the provider's group already offers to read its list again. */
+function notesOfferRead(view: ProviderCatalogView) {
+  if (view.notListed) {
+    return false
+  }
+
+  return view.builtin || view.state === 'failed'
+}
+
 /**
  * How the provider's list stands, said inside it: read failed, built-in, not listed for this
- * sign-in, or from an earlier sign-in.
+ * sign-in, or from an earlier sign-in. A list that may be out of date offers Try again under its
+ * note; `notesOfferRead` says which.
  */
-function stateNotes(view: ProviderCatalogView, now: number): ModelOption[] {
+function stateNotes(view: ProviderCatalogView, read: ModelOption, now: number): ModelOption[] {
   const provider = view.provider
   const name = PROVIDER_LABEL[provider]
   const shownAt = view.readAt ? eventTimeText(view.readAt, now) : null
@@ -101,7 +191,10 @@ function stateNotes(view: ProviderCatalogView, now: number): ModelOption[] {
     return [{ kind: 'note', provider, text, tone: 'quiet' }]
   }
   if (view.builtin) {
-    return [{ kind: 'note', provider, text: 'Built-in list, may be out of date', tone: 'quiet' }]
+    return [
+      { kind: 'note', provider, text: 'Built-in list, may be out of date', tone: 'warn' },
+      read,
+    ]
   }
   switch (view.state) {
     case 'failed':
@@ -112,7 +205,7 @@ function stateNotes(view: ProviderCatalogView, now: number): ModelOption[] {
           tone: 'warn',
           text: `Couldn’t read ${name}’s models just now.${shownAt ? ` Showing the list from ${inSentence(shownAt)}.` : ''}`,
         },
-        { kind: 'retry', provider },
+        read,
       ]
     case 'stale_sign_in':
       return [
@@ -138,22 +231,21 @@ type GroupInput = {
   /** The current choice, when it is this provider's. */
   chosen: ModelChoice | null
   olderOpen: boolean
+  /** This provider's action rows, and which were acted on: those stay whatever the list does. */
+  actions: MenuRows['actions'][AgentProviderId]
+  acted: MenuRows['acted'][AgentProviderId]
   now: number
 }
 
 /**
  * One provider's group: how its list stands, its current models, a saved model the list doesn't
- * hold (unless the list is one that warns of it), then the older models folded behind a toggle.
- * While the first read runs it holds only that note and the saved model.
+ * hold (unless the list is one that warns of it), the older models folded behind a toggle, then a
+ * footer to read the list again where no note offers it. While the first read runs it holds only
+ * that note and the saved model.
  */
-function providerGroup({ view, query, chosen, olderOpen, now }: GroupInput) {
+function providerGroup({ view, query, chosen, olderOpen, actions, acted, now }: GroupInput) {
   const provider = view.provider
-
-  const found = (model: AgentCatalogModelDto) =>
-    !query ||
-    matches(model.name, query) ||
-    matches(model.id, query) ||
-    matches(PROVIDER_LABEL[provider], query)
+  const { read, older: toggle } = actions
 
   const unlisted = chosen && chosen.model && !findModel(view, chosen.model) ? chosen : null
   const keptUnlisted =
@@ -168,24 +260,38 @@ function providerGroup({ view, query, chosen, olderOpen, now }: GroupInput) {
       text: `Reading ${PROVIDER_LABEL[provider]}’s models…`,
     }
     const saved = chosen?.model && (!query || matches(chosen.model, query))
-    return saved ? [reading, chosenOption(view, chosen)] : [reading]
+    return [
+      reading,
+      ...(saved ? [chosenOption(view, chosen)] : []),
+      ...(acted.older ? [toggle] : []),
+      ...(acted.read ? [read] : []),
+    ]
   }
 
-  const current = view.models.filter((model) => !model.older && found(model))
-  const older = view.models.filter((model) => model.older && found(model))
+  const current = view.models.filter((model) => !model.older && found(view, model, query))
+  const older = olderModels(view, query)
   const options: ModelOption[] = [
     ...current.map((model) => modelOption(provider, model)),
     ...savedOption,
   ]
-  if (older.length > 0) {
-    options.push({ kind: 'older', provider, count: older.length, open: olderOpen })
+  if (older.length > 0 || acted.older) {
+    // TODO(#1018): a search matching only older models puts the place on the open toggle.
+    options.push(toggle)
     if (olderOpen) {
       options.push(...older.map((model) => modelOption(provider, model)))
     }
   }
 
   // How the list stands, and Try again, stay in view whatever the search matches.
-  return [...stateNotes(view, now), ...options]
+  const notes = stateNotes(view, read, now)
+  if (notesOfferRead(view)) {
+    return [...notes, ...options]
+  }
+  // The footer ends the whole list; a search shows only what it matches.
+  // TODO(#1019): a read row acted on under a note moves here, out of view in a long list.
+  const footer = !query || acted.read
+
+  return footer ? [...notes, ...options, read] : [...notes, ...options]
 }
 
 /** Whether `query` is a model ID some provider's group already lists. */
@@ -231,6 +337,7 @@ export type MenuInput = {
   fallback?: string
   query: string
   olderOpen: Record<AgentProviderId, boolean>
+  rows: MenuRows
   now: number
 }
 
@@ -246,6 +353,7 @@ export function modelMenu({
   fallback,
   query,
   olderOpen,
+  rows,
   now,
 }: MenuInput): ModelOptions {
   const list: ModelOptions = []
@@ -266,6 +374,8 @@ export function modelMenu({
       query,
       chosen: value?.provider === provider ? value : null,
       olderOpen: olderOpen[provider],
+      actions: rows.actions[provider],
+      acted: rows.acted[provider],
       now,
     })
     if (options.length > 0) {

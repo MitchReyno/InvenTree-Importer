@@ -129,21 +129,61 @@ function unexplained({ outcome, found }) {
   return outcome === 'skipped' && found > 0
 }
 
+// Why a level whose job did not pass has no measurement.
+const UNMEASURED_BECAUSE = {
+  failed: 'its job failed',
+  cancelled: 'its job was cancelled',
+  skipped: 'the changed paths did not select it',
+  unknown: 'its job has no result',
+}
+
+/** Why a level has no measurement. One whose job passed is missing a report, or all of them. */
+function unmeasuredBecause({ suite, level, outcome, missing }, downloaded) {
+  if (outcome !== 'passed') {
+    return UNMEASURED_BECAUSE[outcome]
+  }
+  if (!downloaded) {
+    return 'the reports were not all downloaded'
+  }
+  const parts = MEASURED[suite][level].runs.length
+
+  return missing.length < parts ? `no report from ${missing.join(', ')}` : 'it left no report'
+}
+
+/** The line that opens the summary when the written-lines rule has a unit level it cannot read. */
+function unmeasuredNote(results, downloaded) {
+  const unread = results.filter((result) => result.level === 'unit' && !measured(result))
+  if (unread.length === 0) {
+    return []
+  }
+  const named = unread.map((result) => `${result.suite} (${unmeasuredBecause(result, downloaded)})`)
+
+  return [
+    `Unit level not measured, so the written-lines rule leaves it out: ${named.join(', ')}.`,
+    '',
+  ]
+}
+
 /**
  * The Markdown table: a row for each level that ran, a row for each suite over its levels, and
- * the total over the suites. Failed, missing, unknown and skipped levels are named below it.
+ * the total over the suites. Unmeasured unit levels are named above it, and failed, missing,
+ * unknown and skipped levels below it.
  */
-function renderSummary(results, suiteTotals = {}) {
+function renderSummary(results, suiteTotals = {}, { downloaded = true } = {}) {
   const total = lcovTotals('')
   const row = (suite, level, tests, totals) =>
     `| ${suite} | ${level} | ${tests} | ${totals.files} | ${share(totals.lines)} | ${share(totals.functions)} | ${share(totals.branches)} |`
   const rows = []
   const ran = results.filter((result) => result.outcome !== 'skipped')
+  // After a failed download a level whose parts all arrived is withheld, not missing.
+  const isWithheld = ({ totals, missing }) => totals === null && !downloaded && missing.length === 0
   for (const suite of new Set(ran.map((result) => result.suite))) {
-    for (const { level, outcome, totals } of ran.filter((result) => result.suite === suite)) {
+    for (const result of ran.filter((candidate) => candidate.suite === suite)) {
+      const { level, outcome, totals } = result
+      const unread = isWithheld(result) ? 'not read' : 'no report'
       rows.push(
         totals === null
-          ? `| ${suite} | ${level} | ${outcome} | no report | – | – | – |`
+          ? `| ${suite} | ${level} | ${outcome} | ${unread} | – | – | – |`
           : row(suite, level, outcome, totals),
       )
     }
@@ -159,6 +199,7 @@ function renderSummary(results, suiteTotals = {}) {
   const lines = [
     '### Coverage',
     '',
+    ...unmeasuredNote(results, downloaded),
     '| Suite | Level | Tests | Files | Lines | Functions | Branches |',
     '| --- | --- | --- | --- | --- | --- | --- |',
     ...rows,
@@ -172,7 +213,7 @@ function renderSummary(results, suiteTotals = {}) {
       '',
     )
   }
-  const missing = ran.filter((result) => result.totals === null)
+  const missing = ran.filter((result) => result.totals === null && !isWithheld(result))
   if (missing.length > 0) {
     lines.push(`No report from ${missing.map(named).join(', ')}.`, '')
   }
@@ -312,7 +353,7 @@ function main(argv) {
   }
   const outcomeOf = (suite, level) => options.outcomes[MEASURED[suite][level].job]
   const { results, suiteTotals } = collect(COVERAGE, Object.keys(MEASURED), outcomeOf, options)
-  const table = renderSummary(results, suiteTotals)
+  const table = renderSummary(results, suiteTotals, options)
   const summary = options.downloaded ? table : `${table}\n${NOT_DOWNLOADED}`
   process.stdout.write(`${summary}\n`)
   if (options.summaryFile) {

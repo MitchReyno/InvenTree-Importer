@@ -2941,8 +2941,326 @@ PR-D2b2 is marked ready on the commit after f681d1cd1, which changes only this n
 
 The file passes at the deep profile (8 tests) and at the ci profile. Lesson recorded for the remaining PRs of this change: run the changed sequence tests at `TEST_PROFILE=deep` before marking ready.
 
+## 2026-12-18 — PR-D2b5 (task 19): Read the model list again, and the pass before review 1
+
+**19.1, what Try again calls.** `catalog.refresh(provider)` in `useModelCatalog`: `POST /api/v1/agents/models/refresh` with the provider, then the catalogue query is invalidated. The server (`refreshModelCatalog` in `model-catalog/api.service.ts`) takes that request at any time, with or without a failed read, and reads the list for the saved sign-in method unless the request names one. A read in progress is the catalogue's own `reading` state, which the one shared query gives the card and every open list. So no server change was needed.
+
+**What was built.** One rule, `listRead` in `agents/model-catalog.ts`, read by the card's list help and by an open list: Try again after a failed read or over a built-in list no read has replaced, otherwise Read again; Reading… with nothing to press while the server reads or this browser's own request is out. `useModelCatalog` keeps that request per provider (`asked`, with a ref so a second press in the same turn sends nothing) and says when a first read has run 10 s, when the help offers to start it over. None of this is stored: it lasts as long as the page.
+
+**Scope.** The action in the card's list help, on the built-in list's note and as a footer in a current list; its name, its busy state, and that it changes no choice and no draft. **Non-goals:** the server's reads, the words of a list waiting for an unsaved sign-in method (#1013), the Processing page's use of the catalogue. **Bar for a blocking finding:** a defect an operator reaches on Settings › Agents in normal use. Weak-test, speed and wording findings do not block.
+
+**Departures from board S9.**
+
+- The help's failure text is plain, not part bold: `HelpButton`'s explanation is also the button's tooltip, which is a string.
+- In an open list Try again stays a row of its own under the note, as it was, not a link inside the note.
+- The footer shows only while nothing is searched, so a search lists only what it matches and "No models match" still shows.
+- While a read runs the card's button stays focusable (`aria-disabled`), as Check again does, so the open help keeps keyboard focus.
+- "Taking longer than usual" follows the catalogue's settling clock, which covers both providers.
+
+**Found on the way, fixed here.** #975 gave the provider card `overflow: hidden`, to clip the darker header strip to the card's corners. That also clipped the open model list to the card, so most of the list could not be seen. The card no longer clips, and the strip rounds its own top corners. A test holds it.
+
+**The pass before review 1.** I did not write the tests before the code for this task, so each rule was proved by a mutant instead; all twelve were caught and the files restored from copies: the second-press guard removed; `asked` ignored by the action; the list's Reading… row left pressable; the card's button not busy; the footer shown during a search; the card clipping again; the amber tone dropped; a reread treated as overdue; Try again never named; `asked` never cleared; no Try again on the built-in note; a setup token's list treated as failed. Also tried by reading the code: a refused request (the action frees and the list is read anyway); a save that cancels the catalogue read while a request is out (the request's own read still settles, so `asked` clears); a provider that is off (its list can still be read); the keyboard (Enter on the list's action keeps the list open).
+
+**Readers of what changed.** `catalogLine` is read only by the card's help, whose tests moved with its words. `ProviderCatalogView` gained three fields, set in the two places that build one. The picker's `onRetry` became `onReadAgain` in its four callers; `SaveBar`'s own `onRetry` is another thing and is unchanged. `HelpButton` gained an optional `tone`; its other callers pass none. The Settings fixture page stamps a landed list with its read time, as the server does.
+
+**Checks.** Typecheck, `lint:frontend`, `lint:unused`, `lint:tests`, `lint:readability`, `format:check`, build and `test:obligations` (the gap entry for `model-catalog.ts` is gone: it has a unit test now) pass. The whole frontend suite at the ci profile: 3,347 passed and 6 failed in two files under a machine load of 12 (`AgentsStepInstructions.test.tsx`, `Settings.test.tsx`), which then passed alone, 42 tests. Looked at in a headless browser on the fixture page in each state. This change touches no seeded sequence test.
+
+## 2026-12-18 — PR-D2b5: review round 1 (GPT-6.2 Sol, 85ea28c4e) and the pass before round 2
+
+Two blocking findings and three that do not block.
+
+1. **Blocking, fixed. Enter pressed twice could change the drafted model.** Choosing Read again from the keyboard rebuilt the options, the picker lost its place and put it on the first option, and a second Enter picked that. The older-models toggle had the same fault before this PR. **Shared rule:** an option that acts inside the menu keeps its identity across the rebuild it causes. Read again and the toggle now hold only what names them and say what they do when drawn (`MenuLive`), and `modelMenu` gives one object per distinct option, so a model row keeps the place too when a list lands. Tests press Enter twice on each.
+2. **Blocking, fixed. A list from an earlier sign-in offered a read while its own ran.** The server answers `stale_sign_in` through the reread, so the state could not say a read ran. The answer now carries `reading` (contract, `providerCatalog` in `model-catalog/api.service.ts`), read by the one rule. A reread that failed over such a list reads Try again. This is the server change task 19.1 allowed for (task 19.5). No stored field: it is derived from the row's `refresh_requested_at` and `reading_since` at each answer.
+3. Not blocking, fixed. A first read started over was offered again at once, and the shared settling clock could call a new read overdue. Each provider now has its own clock, from when its read was first seen running or last asked for.
+4. Not blocking, recorded as #1015 (Low): a refused request to start the read is not said. The catch predates this PR.
+5. Not blocking, fixed: task 19.2 now says the tests were written with the code and proved by mutants.
+
+**Pass before round 2.**
+
+- Readers of the new contract field: the server's one builder; the frontend's `providerView`, the test helper `providerCatalog` (derives `reading` from the state unless given, citing the server), the settings fixture (now keeps `stale_sign_in` through a plain refresh, as the server does, and its `stale` state has its read asked for), `markedStale` after a save. Search `builtin: (true|false)` and `cli_version` found every literal answer; the typecheck finds any other.
+- Siblings: the other in-menu action, the older-models toggle, follows the same identity rule and has its own test. `catalogBusy` already treats `stale_sign_in` as settling and is unchanged.
+- State: `askedAt` is page state, set in `refresh`; `readingSince` lives with the catalogue read and is cleared when a provider's answer stops saying `reading`.
+- Mutants, each caught and restored from copies: options not kept as one object; the rule reading the state in place of `reading`; `askedAt` never set; a failed reread not tried again; the per-provider clock replaced by the shared one; the mark after a save without `reading` (this one survived at first, and a test was added).
+- Server files run: `vm-catalog.integration.test.ts` (14) and `model-catalog.functional.test.ts` (34) pass on the test database; one equality in the second needed the new field.
+
+## 2026-12-18 — PR-D2b5: review round 2 (GPT-6.2 Sol, 8c81ba414) and the pass before round 3
+
+Two blocking findings and three that do not block.
+
+1. **Blocking, fixed. The same class as round 1's first finding.** Enter on Try again over a built-in list starts a first read, whose group shows no list and, until now, no action; the picker's place fell to Default and a second Enter cleared the step's model. A search over a failed list did the same (that case predates this PR). Round 1 kept the row's identity; it did not keep the row. **Design change, since the class came twice:** a read row that was acted on stays in the open menu, whatever the list does next, until the menu closes (`readKept` in `ModelPicker`, passed to `modelMenu`). The rule is now written at the option type: a row that acts in the menu stays in it, as the same object, while the menu is open. Tests deliver the server's answer between the two presses, for the built-in list and for a search.
+2. **Blocking, fixed. A tab left open across the deploy refused the catalogue.** Its schemas refuse unknown fields. The field is renamed `read_underway` (unique among the reads `forReadLevel` filters), added at read level 3 (`READ_LEVEL`, `FIELD_LEVEL`), optional in the contract, and the catalogue route answers through `forReadLevel`. The page reads an answer without it by its state, so a rollback also works. The route test reads at level 2 and at the current level.
+3. Not blocking, fixed. A start-over the server refused re-armed the 10 s; the clock now starts over only once the request is taken. Left as it is: leaving the page and coming back forgets when this browser last asked, so the first read may be offered again a little early. Starting it over is harmless.
+4. Not blocking, fixed. The map of kept options starts over at 500 entries.
+5. Not blocking, fixed. The test helper's built-in list with a failure now carries the attempt's time, as the server only answers a failure with one.
+
+**Pass before round 3.**
+
+- Readers of the renamed field and the new level: `providerCatalog` (server), `forReadLevel` and its four route users (the name `read_underway` appears in no other response; searched the contracts), `readUnderway` in the frontend with its two users, the test helper, the fixture, `markedStale`. The clients send `READ_LEVEL` from one place (`client-policy.ts`); the tests that pin the header read the constant.
+- Siblings: the older-models toggle cannot leave the list by its own action, so it needs no keeping. A model row can still lose the place when a list lands under it; that is react-select's own behaviour for any picker and no action of this menu causes it.
+- State: `readKept` is set in `pick` and cleared in `onMenuClose`; a test holds that it does not outlive the menu.
+- Mutants, each caught and restored from copies: the row not kept in a first read; not kept in a search; not cleared on close; an answer without the field read as not reading; the clock re-armed before the request is taken; the field ignored.
+- Server files run on the test database: `vm-catalog.integration` (14), `model-catalog.functional` (34), `header-match-work.integration` (5), `session-continuation.integration` (16).
+
+## 2026-12-18 — PR-D2b5: review round 3 (GPT-6.2 Sol, 9eab3159c) and the pass before round 4
+
+One blocking finding and two that do not block, all three of the class rounds 1 and 2 found: an action's row in the menu losing its place or outliving its menu. The read-level work passed the reviewer's probes at levels 0, 2, 3 and 4.
+
+1. **Blocking.** Picking a model closed the menu without clearing the kept read row, so the next search showed a stray Read again ahead of the typed-ID rows.
+2. Not blocking. A list landing with a different count of older models replaced the toggle's object (its count was part of it), and the place fell to Default.
+3. Not blocking. The option map starting over at 500 could replace a focused row's object.
+
+**The loop was not converging on this class, so the mechanism was replaced, not patched a third time.** The shared rule: a row that acts in the menu stays in it, as the same object, while the menu is open. What now holds it:
+
+- Each action row is one fixed object per provider (`ACTIONS` in `model-options.ts`). Nothing about a row that can change is part of it: the toggle's count is worked out when it is drawn. The map of kept options is gone, so there is nothing to evict and nothing that grows; model rows are plain objects again, as before this PR.
+- Both actions, once used, stay listed (`acted` in `ModelPicker`): the read row through a first read and a search, the toggle through a list with no older models.
+- One clearing rule in one place: `acted` starts over whenever the search is set. The shared picker clears the search on every close (a pick, Escape, a blur), so every close path is covered by the path typing already uses, and there is no separate close handler to miss. A new search by the operator also starts over; that is their own change to the list, not the action's.
+
+**Pass before round 4.**
+
+- Readers: `modelMenu` has one caller (`ModelPicker`); `MenuLive` gained `query` for the toggle's count, read by `modelOptionText` (label, accessible name) through `ModelOptionLabel`. `SearchablePicker` is unchanged in this commit.
+- Siblings: the two action kinds are the only options `keepsMenuOpen` names; both follow the rule through the same `acted` record and `keep`.
+- Set and cleared: `acted` is set in `pick` for either action and cleared in the picker's `onInputChange`. Tried each close path: a model picked, Escape, and a retyped search.
+- Mutants, each caught and restored from copies: not cleared when the search is set; the toggle not kept (two forms); action rows built fresh instead of fixed; the read row not kept; not kept in a search; not kept in a first read.
+- Accepted, not fixed: after a rollback, an older server's answer for a list from an earlier sign-in does not say whether its reread runs, so the action is offered as it was before this PR. A second request is harmless.
+
+## 2026-12-18 — PR-D2b5: review round 4 (GPT-6.2 Sol, 8401005f4) and the pass before round 5
+
+One blocking finding and three that do not block.
+
+1. **Blocking, fixed. The class again, with the lifetime reversed.** With the toggle a fixed object for the whole page, typing a search after opening the older group left the picker's place on the toggle where a match was still listed, and Enter folded the group instead of picking the first match. The rule gains its other half: the row is the same object **for as long as the search stands**, and a new object once the operator sets the search. `menuRows()` makes a picker's action rows and its acted-on record together, `ModelPicker` holds them in one state, and the one place that sets the search replaces both. Two pickers no longer share objects.
+2. Not blocking, fixed. A list read sent before the request to read was taken could answer after it and say nothing was being read. After the request is taken, the read in flight is dropped and the list is read again.
+3. Not blocking, fixed. A kept toggle with no older models left offered "Older models (0)". It now reads "No older models" and does nothing while folded.
+4. Not blocking, fixed. The test helper answers `failed` with a failure and its attempt's time, as the server does (`catalogState`).
+
+**Pass before round 5.**
+
+- Readers: `menuRows` and `olderCount` are used by `ModelPicker` only; `stateNotes` takes the read row from its group. `modelMenu` still has one caller.
+- Set and cleared: the rows are made on mount and replaced in the picker's `onInputChange`, which `SearchablePicker` calls on each key, on a pick that closes, on Escape and on blur. An in-menu action does not set the search (`set-value` is skipped for a picker that owns its menu), so the rows stand through it.
+- Order: after a taken request, the cancel runs before the invalidation and before `asked` clears.
+- Mutants, each caught and restored from copies: acted-on record cleared but objects kept; objects replaced but record kept; the in-flight read not dropped; the empty toggle enabled; the empty toggle's wording; toggle not kept with none left; read row not kept in a search.
+
+## 2026-12-18 — PR-D2b5: review round 5 (GPT-6.2 Sol, 0b98538e7) and the pass before round 6
+
+One blocking finding, one pre-existing, one about a fixture.
+
+1. **Blocking, fixed. The class once more, by pointer.** With the pointer at rest on Read again and the arrow keys moved to another row, a click acted on the row but react-select's place stayed where the keys left it (it ignores hover until the pointer moves), and the next Enter could choose that row. The shared picker now makes an in-menu action the keyboard's place when it acts, whatever acted on it (`placeOn` in `SearchablePicker`, through react-select's own hover handler). This is the last part of the rule: same object while the search stands, listed once used, and the keyboard's place when it acts.
+2. **Pre-existing, recorded as #1018 (Medium).** With the older models open, a search that matches only older models puts the place on Hide older models, ahead of the matches. It is the same on `main`. The spec scenario added in round 4 claimed more than that ("the first match is chosen") and is reworded.
+3. Not blocking, fixed. The fixture's refresh receipt now says the stale mark its list keeps, as the server's does.
+
+**Pass before round 6.** `SearchablePicker` has five callers; only `ModelPicker` passes `keepsMenuOpen`, and `placeOn` runs only for such a pick, so the others are untouched (their tests in `src/forms` and the capture and settings pickers pass). The mutant without `placeOn` fails the new test; restored from a copy. If a later round finds another case of this class that needs an unusual input sequence, it is recorded as a known issue and not fixed in this loop.
+
+## 2026-12-18 — PR-D2b5: review round 6 (GPT-6.2 Sol, 114c62d74): no blocking findings
+
+The reviewer found no ordinary keyboard or pointer sequence that chooses a model the operator did not choose. Three minor findings, none blocking, each recorded as a known issue and left for follow-up:
+
+- \#1019 (Low): Try again acted on under a failed list's note moves to the foot of the list while it is read; in a list long enough to scroll it is out of view until the next arrow key, though the place is still on it.
+- \#1020 (Low): react-select's live region announces a read started from the list as a disabled option.
+- \#1021 (Low, pre-existing): the settings fixture's fake catalogue keeps the first attempt time after a reread of a not-listed list.
+
+The commit after the reviewed one adds only these notes and the `TODO(#n)` comments; `git diff 114c62d74 HEAD` shows no code change.
+
+## 2026-12-18 — PR-D2b5: CI's frontend job and the time zone
+
+The first full CI run (on `1ed930481`) failed four `ModelPicker` tests. Their expected footer text lowered only "Today", and the fixture's read time carries its own offset, so in CI's UTC it falls on yesterday. The test now uses the code's `inSentence`. Run locally under UTC, Australia/Sydney and America/Los_Angeles: 406 tests pass in each. Test file only; the code the reviewer read in round 6 is unchanged.
+
+## 2026-12-18 — PR-D2b5: the frontend speed report, and main merged in
+
+With every test passing, CI's Test / Frontend job still failed on its speed report: `AgentsPageSave.test.tsx`, which this PR does not touch, ran at 22.8 s and 26.5 s on runners 1.42 and 1.64 times slower than the reference, just over the scaled 15.9 s budget. Main's own run on `18905cb42` fails the same step on the same file (34.7 s at 1.82). It is recorded on #671, which tracks the frontend files at their budgets, and listed in `tooling/test-budgets/allow.json` under that issue, as TESTING.md says for a known slow file. `origin/main` (`18905cb42`) is merged into the branch; no conflict. One integration test, `provider-status.service.integration.test.ts`, failed once and passed on the re-run with the same code: the flake in #659.
+
+## 2026-12-18 — PR-D2c1: the immediate credential routes and the guest's old commands removed (task 9)
+
+PR-D2c is delivered as two pull requests. PR-D2c1 is task 9, the removal. PR-D2c2 is task 8.6, the version-bound Check again, which also removes the `refresh=true` status read and the provider-only catalogue refresh. They are separate because the removal touches the guest, the intake and the contracts but no browser behaviour, and 8.6 is a browser change with its own sequence rules (PM-7).
+
+Removed in one commit:
+
+- Intake routes `GET` and `POST /api/v1/agents/credentials/claude`, `POST /api/v1/agents/credentials/codex` and `POST /api/v1/agents/credentials/codex/status`, with their service functions, contract types, client methods and generated operations. The hold routes and `POST /api/v1/agents/providers/{provider}/check` stay.
+- Guest commands: Claude's `read`, `save` and `remove`; Codex's `status`, `start`, `cancel` and `disconnect`; their answers (`read`, `saved`, `removed`, `stale`, `connected`); the store's `replaceDefault` and `replacedRemoval`; and promotion, both in memory and as `complete_login.promote`. A sign-in now only ever completes into a held version.
+- `credential_revision_conflict` from the route layer's reload recoveries: no route answers it now.
+
+Callers found (9.1): `rg` for the four route paths, the removed client methods (`claudeCredential`, `changeClaudeCredential`, `codexSignIn`, `codexSignInStatus`), the contract names and the guest actions across `intake-server/src`, `contracts`, `frontend/src`, `e2e`, `tooling` and `docs`. Production callers were only the routes' own service and the guest runners; the browser's calls went in PR-D2b. The rest were tests (eleven intake files ported to the hold flow) and `frontend/src/lifecycle/write-gate.dom.test.ts`, which used two of the paths as arbitrary write URLs and now uses the hold routes.
+
+Departures from the plan:
+
+- **#495 stays open.** The plan listed it as fixed because its commands are replaced. The hold commands that replace them have the same limit: the guest answers `unavailable` whether or not the command took effect. Its text now names them, the `TODO(#495)` in `credential-failure.ts` stays, and the proposal and task 9's outcome are corrected.
+- **Recovery for `sign_out` and `remove_replaced` records stays**, though no command records one now. A guest carried across the upgrade could hold one, and the rollback conversion reads the same code. Its tests now write the record through `store.beginChange`. BI-011 owns removing it (design, "Risks and open decisions").
+- **Claude's status `revision` and the contract's `signing_in` state stay.** No command compares the first and no guest from this commit reports the second, but dropping either changes `bench-provider-status/2` or the provider-status contract. A guest image from before this commit still answers `signing_in` for a pending login, and the intake still decodes it.
+- **`afterSignInChange` was already gone** (PR-D2b). "No dialog marks a list itself" is held by the fake intake, which fails a test on any unrouted request, in both dialogs' scenario and sequence tests; no new assertion was needed. The close-and-reopen regression is `ChatGPTSignInDialog.test.tsx` ("reopening starts at once, under a new key, with no request for the old login").
+
+Behaviour that changes with the removal:
+
+- A pending sign-in no longer blocks a catalogue read or shows as signing in: the default version is read and listed as before while a hold's login waits.
+- `CodexAccount.action` takes the owner and refuses any action but the three hold actions.
+- A start that only cleans up an expired attempt now arises only from another database's expired login. This database's own expired login is replaced by the start.
+- Claude's `check` no longer resumes a recorded change before it runs; only `delete` does, as the hold flow did before.
+
+Limit, not fixed: a `complete_login` record an earlier build wrote with no owner is finished as a held version with no owner. Nothing names it, and no database can delete it. It needs a guest stopped between a legacy sign-in's completion and its placement, then upgraded; every guest holds test sign-ins only, so it is left to the image refresh in task 11.1.
+
+Impact check and adversarial pass (mine), before the first review round:
+
+- **Readers of what changed.** The guest command decoder (`credential-command.ts`): every removed action and answer is now refused as malformed, pinned by `credential-command.removed.test.ts` beside a valid control of each kind. The channel (`credential-command-channel.ts`) decodes answers with the same decoder, so a removed answer from an older guest is refused there too; the intake from this commit never sends the commands that produced them. The store decoder ignores the dropped `promote` key, so an older record still decodes.
+- **Siblings.** Searched `rg -n "promote|replaceDefault|replacedRemoval|startLegacy|legacyStatus|lastStatusLogin|ENDED_EXPIRED|removeReplaced|signOut\b" intake-server/src`: the only match is `legacyStatusPeer`, a test's stand-in for an older status peer. Searched the four route paths and four client methods repo-wide: no match outside this change's notes and plan.
+- **Order.** `action` now always stops a running check or catalogue read and resumes a recorded change before it performs, for every hold action, as the legacy path did; the expiry timer calls it with the login's own owner.
+- **State.** `pending` is set by `startLogin` and cleared by completion, cancel, expiry and replacement; none of those can now move the default.
+- **Tried to break:** an old client posting to a removed route (404, worker asked nothing); a legacy action sent straight to the account with and without a login pending (`codex_account_unavailable`, login untouched); a poll or cancel from another owner (refused as before); a start while another database's login is pending (refused) and expired (cleaned up, nothing started); a recorded `sign_out` and `remove_replaced` at start and at the next command (finished); a crash after each step of a hold's completion (same version answered on the next poll); an older guest answering `signing_in` (still decoded). Found nothing beyond the ownerless record above.
+
+## 2026-12-18 — PR-D2c1: review round 1 (GPT-6.2 Sol, ec100f117) and the pass before round 2
+
+Three findings marked blocking, three not.
+
+- **A removed POST answers 403 or 409 before 404** for a tab with a stale CSRF token or an older client level. Not changed: the CSRF and client-level guards run before routing for every path, registered or not, so a removed route answers as any path the server has never had. An older tab is told `update_required`, which is the right answer for it. Task 9's "answer 404" is met for a current client, which the removal test pins with the worker asked nothing. Putting four dead paths ahead of the guards would be new code kept only for them.
+- **The architecture described filesystem locks Codex sign-in and turns do not take.** Fixed: the text was from before credential versions. It now says a sign-in stages its own home, a turn keeps the version it resolved, and a version is removed only once the keeper has released it. The status check's "under the shared lock" clause went with it. Searched `rg -n "shared lock|exclusive.*lock|filesystem lock" intake-server/src/agents/ARCHITECTURE.md`: no other claim about credential locks.
+- **The plan and architecture left out a start that finds another database's expired login.** Fixed in decision 13 and the architecture: the start cancels and abandons the expired login, starts nothing and is answered `codex_sign_in_expired`. The line no longer names today's dialog as an owner.
+- **The expiry test passed without the background timer** (non-blocking). Fixed: it now asserts the staging home is gone and the provider's cancel was called before it polls.
+- **A legacy action sent straight to the account with an expired login pending cleaned the login up** (non-blocking, no deployed caller). Fixed: `action` refuses anything but the three hold actions before it stops a check or a read, resumes a change or looks at the login.
+- **`finishRecordedChange`'s comment still described promotion** (non-blocking). Fixed.
+
+Impact check of the fixes:
+
+- **Readers.** `CodexAccount.action` has one production caller, `codexCommandRunner`, which passes only decoded hold actions, so the earlier refusal changes nothing it sees. The expiry timer passes `cancel_sign_in_hold`.
+- **Order.** The refusal now comes before `stopCheck`, `stopCatalogRead` and `resumeChange`: a refused call no longer stops a running check or model read, and no longer forgets checks, since it returns before the `try`. Nothing waited on that.
+- **Siblings.** `deleteVersion`, `recheck` and the status and catalogue reads take no action name. Claude's runner switches on decoded actions only.
+- **State.** `busy` is still set and cleared in one `try`/`finally`; a refused call never sets it.
+- **Tried to break:** a legacy action with a live login and with none (refused, login untouched, in `codex-login.test.ts`); with an expired login the same first check refuses it, by reading, with no test of its own; a hold action while busy (refused as before).
+
+## 2026-12-18 — PR-D2c1: review round 2 (GPT-6.2 Sol, dea07dc56): no runtime finding, four wording findings
+
+The reviewer found no regression in the removed routes, the guest decoder, the hold flow or page-save authority. Its four findings marked blocking are all plan or architecture wording, the same class as two of round 1's, so they were fixed as one batch from a search, not one at a time, and the loop stops here under the doc-drift rule (wording-only findings do not block once the code is clean).
+
+The shared rule: every place that states what a start does with a pending login, how a version is deleted, who marks a model list, or what the status read reports must say the same thing as the code. Search used: `rg -n "today's dialog|dialogs send|signing in|sign-in in progress|Claude revision|has released" ` over the change's specs, `tasks.md`, `design.md`, `proposal.md` and both architecture files. Every match, and what was done:
+
+- `specs/shared-vm-execution/spec.md` requirement text and the scenario "A login today's dialog started": rewritten for the three cases (own login replaced, live foreign login refused, expired foreign login cleaned up with nothing started); the scenario now covers the expired foreign login. "Start cleans up an expired attempt" names the other database.
+- The same spec's receipt example dropped "a Claude revision"; the status requirement says a pending sign-in is reported to its dialog's polls, and why `signing_in` stays in the shape.
+- `tasks.md` task 16's outcome and its test list; `design.md` decision 13, the state table's pending-login row, the verification row and two passages about the immediate dialogs' invalidating refresh.
+- `intake-server/src/agents/ARCHITECTURE.md`: deletion is retire, log out, remove, release, with the keeper's `in_use` refusal; the expiry answer is qualified on clean-up succeeding; `invalidate` is described as unsent.
+- `design.md:141` ("a removal ends only after the keeper has released the version") is correct as written: release is the last step. `design.md:709`, `specs/app-settings/spec.md:436-448` and `frontend/ARCHITECTURE.md:259` describe the open dialog and are correct.
+
+Not changed: the expiry test still waits on real time for the timer's clean-up (non-blocking, Low). It is a weak-test finding of #1011's kind and is recorded there.
+
+## 2026-12-18 — PR-D2c2: Check again sends the version-bound check, and the status read loses `refresh` (task 8.6)
+
+Check again now names the sign-in method the card shows and the version in use for it, and sends `POST /api/v1/agents/providers/{provider}/check`. The status GET's `refresh` is gone from the contract, the client, the route, the API's status source, the worker channel, the coordinator and the guest's status request.
+
+Departures from the plan:
+
+- **The provider-only list refresh stays.** PM-7 said task 8.6 removes "both legacy request shapes". Decision 14 (PR-D2b5) has since given `POST /api/v1/agents/models/refresh {provider}` to Read again and Try again, so only Check again stopped sending it. Its `authentication` and `invalidate` fields, which nothing sends, are task 8.7 (PR-D2c3), kept apart because the tests that reach an invalidation through them need another way in.
+- **What replaced `refresh` on the server.** The flag did two things: it asked Codex for a check, and it kept a read asked for after a change from sharing a read that began before it. The check moved to the POST. The second is kept without a request parameter: a settings save and the check route already clear the API's reused read (`invalidate`), and the first read after that is now asked for alone, which the worker channel carries as `alone` and the coordinator applies to Codex as it did for `refresh`. Without this a status read after a save could join a worker read that selected the old version. Claude's read is shared as before; it was never unshared.
+- **The status is also read first.** The plan has the status read follow the check's answer. The check's client timeout is the credential command's (up to 100 s for Codex), and with the session worker down the API waits its whole budget, so a card would say nothing for that long. Check again therefore reads the status, sends the check once that read has ended, and reads again when the check answers; the last read is asked for after the answer, so PM-7's rule holds. (The first commit sent the read and the check together; review round 1 showed why that is wrong, below.)
+- **A refused or failed check shows nothing of its own.** PM-7's rule is that a failed check is shown only for the provider, method and version it named. No wording for one is on the design canvas, so the card only reads the status again, which shows what stands for whatever is in use. Recorded as #1023 with a `TODO` at `sendCheck`.
+- **With no version known, Check again only reads the status.** Nothing is chosen for the method, or the status is unread or failed, so there is nothing to name in a check. This is the "Can’t reach the agent VM" case on a card with no credential.
+- `signInChanged` is removed outright rather than losing two options: it had no caller, and `credentialsSaved` is the one way a change is marked. `Settling.state`, the confirmed pill a dialog used to hand over, and `confirmedPill` went with it.
+- A browser tab from before this change that sends `?refresh=true` gets 400 until it is reloaded. The write level is not moved: no write changed meaning.
+
+Tests: RED first for the hook (`useProviderStatus.test.tsx`): the check names the method and version shown; the read that shows its result is asked for only after the answer and is not dropped for a read already out; a check that is out is not sent again after leaving and coming back; a refusal re-reads, asks for no list and marks no other card; no version means no check. Run against the old hook, two failed (the POST and the scope guard), which is what the old hook lacked. The mutation that drops `alone = true` from `invalidate` fails the new unit test. `provider-status-channel.ts` grew past the obligation rule's nine lines, so it gains `provider-status-channel.integration.test.ts` and leaves the gap list.
+
+Pre-review impact check:
+
+- **Readers.** `status.checking` (now per provider): `rg -n "\.checking\b" frontend/src` finds `ProvidersAndSteps.tsx` only. `client.providerStatus(`: `useProviderStatus.ts` only. `guest(`/`guestStatus(`: the save route's host keys, `agent-readiness.service.ts` twice and `readProviderStatus`, all updated; the first of any of them after an invalidation is the read asked for alone, and the others share its answer through the API's reused read, which began after the change. `.providerStatus(` on the bridge: `session-worker-main.ts` only. `StatusReader`: the Claude and Codex readers in `credential-status.ts`, both updated; `ConnectionStatusReader` in `header/` is unrelated.
+- **Siblings.** `rg -n "refresh=true|refresh: true|options\?\.refresh|request\.refresh"` over `intake-server/src`, `contracts/src`, `frontend/src`, `e2e` and `tooling`: two matches, both tests that assert the request is now refused. `CodexAccount.readVersionStatus(true)` stays for the `recheck` command, which is where a check is asked for now. The catalogue's `refresh` action is a different request and is unchanged.
+- **Order.** Check again: status read, check POST, then the status read and the list read once the POST answers. A status read that lands between the POST and its answer is the early one and is overtaken. On the server, `invalidate` runs in the check route's `finally`, so the browser's read after the answer finds the reused read cleared.
+- **State.** `reading` is a count per provider in the hook, raised and lowered around one Check again. The check in flight lives in the query cache under the server scope, removed when it settles (`gcTime: 0`). `alone` in the API's status source is set by `invalidate` and cleared by the next read; it is process memory, not stored, so it has no state-table row.
+
+Adversarial pass (on the tree committed as PR-D2c2's first commit):
+
+- Two cards checked at once: a single "which provider is reading" slot would have re-enabled the first card's button early. Found and fixed with a count per provider.
+- A slow or unanswered check (worker down, 90 s budget): found, fixed by the status read at once.
+- Leaving Settings during a check and returning: the button reads busy from the scope's cache and a press joins the check; tested.
+- A scope-wide `cancelQueries` during a check rejects the wait while the POST runs on, so the follow-up read would start early. It needs a scope change, which clears the cache anyway; left.
+- A broad `refetchQueries` re-running the check's `queryFn`: a query with no observer that has never settled counts as disabled and is skipped, and it is removed as it settles.
+- The draft shows a method other than the saved one: the server compares the version per method, not against the saved method (`provider-check.service.ts`), so the key's version is checked while the settings still say Subscription.
+- A Codex recheck inside the 5 s interval starts no check and still answers `checking`; the read after it shows the last result, settled. Correct, and unchanged from before.
+- An older API beside a newer worker sends `refresh`, which the worker now ignores, and the reverse sends `alone` to a worker that ignores it. Both read plainly; they are one build in practice.
+- The guest refuses a status request with `refresh` now. The coordinator from this build never sends it, and `bench-agent-m1-local`'s older image still accepts requests without it.
+- The full frontend suite had two 5 s timeouts under load (`App.navigation.feature`, `App.settings.feature`); both pass alone.
+
+## 2026-12-18 — PR-D2c2: review round 1 (GPT-6.2 Sol, 531582657) and the pass before round 2
+
+Two findings marked blocking, five not. Both blocking ones were checked against the code and are real.
+
+1. **Blocking, fixed: the early status read could make its own check fail.** A status read with `credentials=true` asks the worker for each key's status, and the worker runs one command per provider (`perform` in `credential-command-channel.ts`), so a check that arrived while that ran was refused as busy. My pass tried a slow check but not the read beside it. Check again is now one ordered operation, `checkThenRead`: read, then the check once the read has ended, then the read that shows its result.
+2. **Blocking, fixed: a cached outage was replayed.** The API reused any answer with no Codex check running for 5 s, an unreachable VM or a silent worker included. `refresh` used to skip that; a status-only Check again (no version known) now hit it. An answer is reused only when both providers were read (`reusable`); a profile with no VM is still reused.
+3. Not blocking, fixed with 1: the busy state could clear on return between the check's answer and its last read. The whole operation, reads included, now runs under the scope's key, so a remounted section reads it as busy and a press joins it. The busy flag is still per provider, not per method; a card switched to the other method while a check is out shows busy for that long.
+4. Not blocking, recorded as #1026: a read asked for alone does not retire an older read in flight, which a third read can still join.
+5. Not blocking, fixed: the list is read again with a list read already out dropped first, as `useModelCatalog.refresh` does.
+6. Not blocking, part fixed, the rest #1027: the section test's default check answer follows the method (`checking` for a ChatGPT sign-in). The fixture page's fake check still leaves out the worker slot, the second version comparison, the list read and the interval.
+7. Not blocking, fixed: `tooling/deployment/README.md` told L3 to poll `?refresh=true`, and described an older image by the old flag.
+
+Shared rule behind 1 and 2: `refresh` was doing three jobs, not the two the first commit recorded. It asked for a check, it kept a read from sharing an older one, and it skipped the API's reused read. Each needs its own replacement, and a read beside a command has to respect the worker's one slot per provider.
+
+Impact check of the fixes:
+
+- **Readers of the API's reused read:** the status route, readiness (`agent-readiness.service.ts`, twice) and the save route's host keys. An answer that couldn't read a provider now reaches the worker each time; callers arriving together still share the one read in flight. A native profile's answer is `not_configured` for both providers and is reused as before, host keys included.
+- **Siblings of the one-slot rule:** `rg -n "worker.send\(" intake-server/src/agents` — five matches: the key observation (`credential-status.service.ts`), the check (`provider-check.service.ts`) and the hold commands (`credential-commands.service.ts`, `credential-holds.service.ts` twice). In the browser only Check again sends a command beside a status read it started. A status poll during a Codex run can still land beside a check when that provider also has a key in use; the check is then refused as busy and the card reads again (#1023 covers the silence).
+- **Order:** read, check, list cancel and re-read, read. The scope's query settles only after the last read, so a joiner waits for the result too.
+- **State:** nothing new is stored. The hook's `reading` count now matters only for a status-only Check again.
+
+Adversarial pass on the fixes: a first read that never ends holds the check back until the client's 10 s timeout ends it, then the check goes; a cancelled wait is caught and the operation runs on; the status key's own cancels are exact or under `provider-status`, so they can't end the operation under `provider-check`; a press on the other method's card while one is out starts its own operation, whose first read waits its turn as any fresh read does. New tests: the check waits for the read before it and stays busy to its last read across a remount; an unread provider's answer is not reused, with a known answer as the control.
+
+## 2026-12-18 — PR-D2c2: review round 2 (GPT-6.2 Sol, 76e36fad3)
+
+No blocking finding; four not blocking. The loop stops here.
+
+1. Recorded as #1028: a status read Check again did not start (a dropped read whose request runs on, a poll, another tab, readiness) can still hold the worker's slot when the check arrives. One more case of round 1's rule; the place to keep it is the worker, which is a change to the command channel and out of this PR's size.
+2. Recorded as #1029: the operation ignores cancellation, so a scope reset during it leaves the body running against the retired cache. An ordinary unmount does not reset the scope.
+3. Accepted: the ordering test waits 20 ms before asserting no check was sent, as its neighbours in the file do.
+4. Fixed in the commit after the round, not reviewed again (comments, plan and spec wording only): `design.md` named 8.6 for the catalogue `invalidate` option that 8.7 owns; the spec delta's Check again scenario now says a credential is in use and the check is accepted; `workerStatusSource`'s comment no longer promises one worker read per window.
+
+## 2026-12-18 — PR-D2c2: the Coverage job's written-lines rule
+
+CI's Coverage job failed on the ready PR: unit tests ran 42 of the 60 lines the change writes (70%, the rule is 80%). The lines not run were the fixture page's fake check, the hook's path for a client with no check route, and coordinator and guest lines that only the database tiers reach. Added `fixtures/fake-runner.test.ts` (the fake check's three answers, with the status it leaves) and a hook test for the client with no check route, and removed the fake runner's `unit-test` gap entry. Tests and the gap list only; not reviewed again.
+
+Also noted: `pnpm openspec:overlap --change save-agent-settings-together` fails on "Relays start guests only on demand", which this change's `shared-vm-execution` delta and `catch-version-skew-early` both change. No PR-D2c2 file is involved. PR-Z settles it before the specs are synced. The impact acknowledgement recorded for the round 2 commit says the overlap check passed, which is wrong.
+
+## 2026-12-18 — PR-D2c3: the catalogue refresh request names only its provider (task 8.7)
+
+`AgentModelCatalogRefresh` loses `authentication` and `invalidate`. `refreshModelCatalog` reads the saved sign-in method and asks for a read; `requestCatalogRefresh` passes the stored function `false` for its mark. The settings fixture's fake refresh loses the same two inputs, and its `refused` list state, which only refused an invalidating request, is removed.
+
+Departures from the task as written:
+
+- **The tests do not move to a save.** The task said the tests that reached an invalidation through the request move to the save that marks a list. A save marks lists by version (`vm-catalog.service.ts`) and never sets the scope row's `stale_sign_in` or `invalidation_seq`, so no save reaches what those tests check. They now set the mark through the stored function, as the API role, with `tests/support/catalog-mark.ts`: four cases in `model-catalog.functional.test.ts`, three in `vm-catalog.integration.test.ts`, and the sequence test's invalidation event.
+- **One test is removed:** "a sign-in dialog's invalidation marks the sign-in method it changed, not the one saved". It tested the `authentication` field.
+- **The code that acts on a mark stays**, unreached by any route: the stored function's `p_invalidate`, the `invalidation_seq` fence and the worker's discovery for a marked scope list. Recorded in `design.md` under "Risks and open decisions" and in `remove-unused-legacy-code`'s README, with the two limits PR-D2c1 left for BI-011.
+
+Tests: the route test sends `{provider}` and refuses `invalidate`, `authentication` and an unknown key, each with 400; the contract test does the same against the schema. Both would fail on the schema from before, which accepted the two fields.
+
+Pre-review impact check:
+
+- **Readers of the request type:** `rg -n "AgentModelCatalogRefreshDto|refreshModelCatalog" contracts/src frontend/src intake-server/src` — the client (`client-agents.ts`), the route (`routes.ts`), `useModelCatalog.refresh` (sends `{provider}`), Processing's pass-through (`ProcessingWorkspace.tsx`, `processing/types.ts`), the fixture's fake and the service. None sends either field.
+- **Readers of `requestCatalogRefresh`:** `refreshModelCatalog`, twice. Both passed `request.invalidate === true`, which was false for every request a client could send.
+- **Siblings:** the other refresh shapes. `POST /agents/providers/{provider}/check` asks for a version's read through `requestVersionRead` and is untouched. The status read lost `refresh` in PR-D2c2.
+- **Order and state:** nothing moved, and nothing new is stored. The answer for `{provider}` is computed as before.
+- **A tab from before this change:** none sends the fields since PR-D2b2, so the write level stays.
+
+Adversarial pass: sent the old shapes at the route (400, with `{provider}` as the control); checked the grants case still shows the runner role cannot call the function and the API role can only call it; checked `?models=refused` on the fixture page now opens as `current`, which shows the same lists; read both branches of `refreshModelCatalog` for a changed receipt (none: `stale_sign_in` is computed from the same rows); ran the sequence test's 24 fixed seeds (it is not registered with the run profiles, so `TEST_PROFILE=deep` changes nothing for it). Found nothing to fix.
+
+## 2026-12-18 — PR-D2c3: review round 1 (GPT-6.2 Sol, cc5bcee68)
+
+No blocking finding; six not blocking. The loop stops here. The fixes are tests, comments and wording, and were not reviewed again.
+
+1. Fixed: my pass said the sequence test ran at `TEST_PROFILE=deep`. That test is not registered with the run profiles, so it ran its fixed 24 seeds. It has since also run seeds 25 to 144 (`VM_CATALOG_SEQUENCE_FIRST=25 VM_CATALOG_SEQUENCE_SEEDS=120`).
+2. Fixed: "a marked list has the worker observe the changed default" could pass with no discovery. It now asserts the new version's list is asked for only after the guest stops being busy. Not proved by a mutation run.
+3. Fixed: the API-key refresh test asserts the receipt names `api_key`, so a handler that always chose the subscription fails it.
+4. Out of scope, added to #1027: the fixture's fake refresh takes the method from the list it holds, not the saved one.
+5. Fixed: `useModelCatalog.ts`'s comment, the architecture's sentence about dialogs naming a method, and `design.md`'s line about task 9 removing the scope row's write.
+6. Out of scope and from before this change, added to #726: the VM catalogue tests dispose of the fixture before closing the worker.
+
+## 2026-12-18 — PR-D2c3: the Coverage job's written-lines rule
+
+CI's Coverage job failed on `5c184db4d`: unit tests ran none of the six lines the change writes (five in `model-catalog/api.service.ts`, one in the fixture's `fake-model-catalog.ts`), and only the database tier ran them. Both files were on the gap list for a unit test. Added `api.service.test.ts`, which runs the refresh on a host profile over a fake pool and checks the stored function is called with the saved method and `false` for the mark, and `fake-model-catalog.test.ts` for the fixture's refresh. `pnpm test:obligations --update` removed the two gap entries. The VM branch's two lines stay run only by the database tier, which the rule's allowance of two covers.
+
 ## Open items
 
 - \#1008 — a status stamped above the settings on screen is shown beside them (two tabs). Medium.
 - \#1010 — the leave dialog's "couldn't be read back" also shows while the read is still running. Low.
-- \#1011 — weak tests: two sequence-test mutants, the integration test's read order, the missing route test for a replaced sign-in, one fixture. Low.
+- \#1011 — weak tests: two sequence-test mutants, the integration test's read order, the missing route test for a replaced sign-in, one fixture, and the Codex expiry test's real-time wait. Low.
+- \#1013 — after an unsaved switch of sign-in method a card's model row says Reading…, though nothing is read until Save; Read again inherits it. Medium.
+- \#1015 — a refused request to read the model list again is not said. Low.
+- \#1018 — a search matching only older models puts Enter on the open older-models toggle; as on `main`. Medium.
+- \#1019 — Try again moves to the foot of a scrolling list, out of view, while it keeps the keyboard's place. Low.
+- \#1020 — a read started from the list is announced as a disabled option. Low.
+- \#1021 — the settings fixture's fake catalogue keeps the first attempt time after a reread. Low.
+- \#1023 — a refused or failed Check again says nothing on the provider card. Low.
+- \#1024 — `pnpm test:tooling` can fail when the placement test's probe file is deleted under the obligations check. Low.
+- \#1026 — a status read can join a worker read that began before a save or a check. Low.
+- \#1027 — the settings fixture's check and the check mocks leave out server rules. Low.
+- \#1028 — a check can be refused as busy while a status read looks at the same provider's key. Low.
+- \#1029 — a Check again in progress runs on after its server scope resets. Low.

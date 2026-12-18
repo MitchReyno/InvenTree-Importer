@@ -34,6 +34,9 @@ export function effortLabel(effort: AgentEffortDto) {
  * yet. `notListed`: the last read found the provider lists no models for this sign-in, so the
  * built-in list stands, also while a reread runs. `warns`: the list was read under the current sign-in, so a saved model or effort it lacks
  * is worth a warning; a built-in, earlier sign-in's or unconfirmed list never warns.
+ * `readFailed`: the last read of this list failed. `reading`: the server says a read is requested
+ * or running, whatever the state of the list shown. `asked`: this browser has asked for a read and
+ * the list hasn't been read since. `overdue`: the first read has run long enough to start over.
  */
 export type ProviderCatalogView = {
   provider: AgentProviderId
@@ -43,6 +46,10 @@ export type ProviderCatalogView = {
   notListed: boolean
   builtin: boolean
   warns: boolean
+  readFailed: boolean
+  reading: boolean
+  asked: boolean
+  overdue: boolean
   models: readonly AgentCatalogModelDto[]
   readAt: string | null
   readIn: AgentProviderCatalogDto['read_in']
@@ -60,11 +67,28 @@ function unavailable(provider: AgentProviderId): ProviderCatalogView {
     notListed: false,
     builtin: true,
     warns: false,
+    readFailed: false,
+    reading: false,
+    asked: false,
+    overdue: false,
     models: BUILT_IN_MODEL_CATALOG[provider],
     readAt: null,
     readIn: null,
     source: null,
   }
+}
+
+/** The reads a person started by hand, and how long the first read has run. */
+export type CatalogReads = {
+  /** The providers this browser has asked a read for, until the list is read again. */
+  asked: Record<AgentProviderId, boolean>
+  /** The providers whose read has run long enough that a first one may be started over. */
+  overdue: Record<AgentProviderId, boolean>
+}
+
+const NO_READS: CatalogReads = {
+  asked: { claude: false, codex: false },
+  overdue: { claude: false, codex: false },
 }
 
 /**
@@ -75,6 +99,7 @@ export function catalogViews(
   catalog: AgentModelCatalogDto | undefined,
   current: boolean,
   authentication?: Record<AgentProviderId, AgentProviderCatalogDto['authentication']>,
+  reads: CatalogReads = NO_READS,
 ): CatalogViews {
   const view = (provider: AgentProviderId) => {
     const read = catalog?.[provider]
@@ -83,15 +108,46 @@ export function catalogViews(
       authentication !== undefined &&
       read.authentication !== authentication[provider]
     // A list for another sign-in method offers nothing until the saved one's is read.
-    return otherSignIn ? awaiting(provider) : providerView(provider, read, current)
+    const listed = otherSignIn ? awaiting(provider) : providerView(provider, read, current)
+
+    return {
+      ...listed,
+      asked: reads.asked[provider],
+      overdue: listed.waiting && reads.overdue[provider],
+    }
   }
 
   return { claude: view('claude'), codex: view('codex') }
 }
 
+/** Reading the list again by hand: what the action is called, and whether it can be pressed. */
+export type ListRead = {
+  /** Try again after a read that failed or never worked, otherwise Read again. */
+  name: 'Read again' | 'Try again'
+  /** A read runs, so the action says Reading… and starts no other. */
+  busy: boolean
+  /** The list shown may be out of date. */
+  warn: boolean
+}
+
+/** The one rule for the action, wherever it shows: the card's list help and an open list. */
+export function listRead(view: ProviderCatalogView): ListRead {
+  const builtinStands = view.builtin && !view.notListed && !view.waiting
+  // A list from an earlier sign-in keeps that state when its reread fails.
+  const rereadFailed = view.state === 'stale_sign_in' && view.readFailed
+  const warn = view.state === 'failed' || rereadFailed || builtinStands
+
+  return {
+    name: warn ? 'Try again' : 'Read again',
+    busy: view.asked || (view.reading && !view.overdue),
+    warn,
+  }
+}
+
 /** A provider whose list for its sign-in method hasn't been read yet: the first read's state. */
+// TODO(#1013): an unsaved switch of sign-in method reads as a read in progress until Save.
 function awaiting(provider: AgentProviderId): ProviderCatalogView {
-  return { ...unavailable(provider), state: 'reading', waiting: true }
+  return { ...unavailable(provider), state: 'reading', waiting: true, reading: true }
 }
 
 /**
@@ -115,11 +171,20 @@ function providerView(
     notListed,
     builtin: read.builtin,
     warns: current && readFromProvider && read.state !== 'stale_sign_in',
+    readFailed: read.failure !== null && !notListed,
+    reading: readUnderway(read),
+    asked: false,
+    overdue: false,
     models: read.models,
     readAt: read.read_at,
     readIn: read.read_in,
     source: read.source,
   }
+}
+
+/** Whether a read of the provider's list is requested or running; an older server says it only by state. */
+export function readUnderway(read: AgentProviderCatalogDto) {
+  return read.read_underway ?? read.state === 'reading'
 }
 
 /** Whether the list is still settling: a read runs, or it is from an earlier sign-in. */
@@ -252,27 +317,37 @@ const PROVIDER_NAME: Record<AgentProviderId, string> = { claude: 'Claude', codex
  * today 09:12", or that it is reading, built in, from an earlier sign-in or not read just now.
  */
 export function catalogLine(view: ProviderCatalogView, now: number) {
+  const name = PROVIDER_NAME[view.provider]
+  if (view.overdue) {
+    return `Reading ${name}’s models… This is taking longer than usual.`
+  }
   // A reread after a setup token's answer keeps the built-in list in the pickers meanwhile.
   if (view.waiting || (view.notListed && view.state === 'reading')) {
-    return `Reading ${PROVIDER_NAME[view.provider]}’s models…`
+    return `Reading ${name}’s models…`
   }
   if (view.notListed) {
-    return `Built-in list · ${PROVIDER_NAME[view.provider]} doesn’t list models for a setup token`
+    return `Built-in list · ${name} doesn’t list models for a setup token`
+  }
+  if (view.builtin && view.readFailed) {
+    return `Couldn’t read ${name}’s models. Showing the built-in list, which may be out of date. Effort offers Default only.`
   }
   if (view.builtin) {
     return 'Built-in list, may be out of date'
   }
+  const shownAt = view.readAt ? eventTimeText(view.readAt, now) : null
+  if (view.state === 'failed') {
+    const shown = shownAt ? ` Showing the list from ${inSentence(shownAt)}.` : ''
+
+    return `Couldn’t read ${name}’s models just now.${shown}`
+  }
   const count = view.models.length === 1 ? '1 model' : `${view.models.length} models`
   const source = view.source ? ` from ${SOURCE_WORDS[view.provider][view.source]}` : ''
   const place = view.readIn ? PLACE_WORDS[view.readIn] : ''
-  const shownAt = view.readAt ? eventTimeText(view.readAt, now) : null
   const time = shownAt ? ` ${inSentence(shownAt)}` : ''
   const line = `${count} · read${source}${place}${time}`
   switch (view.state) {
     case 'stale_sign_in':
       return `${line} · from an earlier sign-in`
-    case 'failed':
-      return `${line} · couldn’t read just now`
     case 'current':
     case 'reading':
     case 'never_read':

@@ -37,7 +37,6 @@ import type { CredentialCommandContext } from './credentials/credential-commands
 const RELOAD_RECOVERY = new Set([
   'revision_conflict',
   'save_outcome_unknown',
-  'credential_revision_conflict',
   'credential_outcome_unknown',
 ])
 
@@ -84,7 +83,7 @@ export function registerAgents(
       async (request) => {
         const hostKeys =
           config.profileId === 'native-agent/2'
-            ? ((await guestStatus(false)).statuses?.hostKeys ?? {})
+            ? ((await guestStatus()).statuses?.hostKeys ?? {})
             : undefined
         const result = await saveAgentSettings(pool, config, request.body, hostKeys)
         requestCleanup(pool, config.profileId)
@@ -113,7 +112,6 @@ export function registerAgents(
           pool,
           config,
           guestStatus,
-          request.query.refresh === 'true',
           request.query.credentials === 'true' ? { worker: credentials?.worker } : undefined,
         ),
     )
@@ -129,7 +127,7 @@ export function registerAgents(
     scope.get(
       '/api/v1/agents/models',
       { schema: { response: { 200: schemas.AgentModelCatalog } } },
-      () => readModelCatalog(pool, config),
+      async (request) => forReadLevel(request.headers, await readModelCatalog(pool, config)),
     )
     scope.post<{ Body: AgentModelCatalogRefreshDto }>(
       '/api/v1/agents/models/refresh',

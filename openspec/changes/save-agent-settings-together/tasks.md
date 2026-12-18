@@ -449,17 +449,19 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
 
 - [x] 8.5 Run the checks above, record the demo and attach it to PR-D2.
 
-- [ ] 8.6 (PR-D2c) Check again sends the version-bound check with the method and version the card shows, and re-reads on `credential_changed`, under the rules PM-7 lists. RED tests first. `useProviderStatus.signInChanged` loses its `state` and `late` options, which have no caller after PR-D2b2.
+- [x] 8.6 (PR-D2c2) Check again sends the version-bound check with the method and version the card shows, and re-reads on `credential_changed`, under the rules PM-7 lists. RED tests first. `useProviderStatus.signInChanged`, which has no caller after PR-D2b2, goes with its `state` and `late` options; `credentialsSaved` is the one way a change is marked. The status GET loses `refresh` in the same PR, with the flag's path through the API, the worker channel, the coordinator and the guest's status request: the first status read after a save or a check route shares no read in flight instead (design.md "Check again"). Check again asks for no list read of its own; the provider-only list refresh stays, as Read again and Try again use it (decision 14). A refused or failed check says nothing on the card ([#1023](https://github.com/MitchReyno/InvenTree-Importer/issues/1023)).
+
+- [x] 8.7 (PR-D2c3) The catalogue refresh request loses `authentication` and `invalidate`, which nothing sends since PR-D2b2: the contract fields and `refreshModelCatalog`'s use of them. Delivered with one departure: the tests that reached an invalidation through the request do not move to a save, because a save marks lists by version and never sets the scope row's mark. They set it through the stored function instead (`tests/support/catalog-mark.ts`), and the test of a dialog naming a method other than the saved one is removed with that field. The worker's handling of a marked scope list stays, unreached by any route (`design.md`, "Risks and open decisions").
 
 ## 9. Remove the immediate credential routes and update docs
 
-- PR delivery: PR-D2c. PR-D2a delivers 9.0 first.
+- PR delivery: PR-D2c1, on its own, before task 8.6 (PR-D2c2). PR-D2a delivers 9.0 first.
 
 - Outcome:
   - The intake's credential `save`, `remove` and `disconnect` routes are gone, along with the dialogs' own catalogue marking (`afterSignInChange`). A Codex status poll completes into a hold, never into place.
   - The guest's old `save`, `remove`, `start`, `cancel`, `disconnect` and status promotion go in the same commit as the intake routes that call them, so the intake and guest from one commit always agree (design decision 10). The browser's calls to those routes went earlier, in PR-D2b. The hold-flow commands stay.
   - Docs say API keys on VM profiles live in the agent VM.
-  - \#402, #495, #496 and #502 are closed by PR-D2 (#475 is closed earlier by PR-C). #519's text is updated.
+  - \#402, #496 and #502 are closed by PR-D2 (#475 is closed earlier by PR-C). #495 stays open: the hold commands have the same limit. Its text and #519's are updated.
 
 - Scope and approach:
   - `credential-routes.ts`, `credential-commands.service.ts`, the intake contracts, `AgentsSection.tsx`'s sign-in change marking, and the guest's old command handlers.
@@ -478,15 +480,15 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
 
 - [x] 9.0 (PR-D2a) Make `page_save` required in `AgentSettingsUpdate`, so every save checks the exact revision and the whole page. `credential_changes_disabled` stays until PR-D2b. Update the intake tests that saved an unmarked or invalid page.
 
-- [ ] 9.1 List every caller of the routes and actions being removed.
+- [x] 9.1 List every caller of the routes and actions being removed.
 
-- [ ] 9.2 RED: add the removal tests.
+- [x] 9.2 RED: add the removal tests.
 
-- [ ] 9.3 GREEN: remove the routes, commands and callers, and update docs.
+- [x] 9.3 GREEN: remove the routes, commands and callers, and update docs.
 
-- [ ] 9.4 Remove the TODOs for the fixed issues, and update #519's description.
+- [x] 9.4 Remove the TODOs for the fixed issues, and update #519's description.
 
-- [ ] 9.5 Run the checks above, and record results in the PR description.
+- [x] 9.5 Run the checks above, and record results in the PR description.
 
 ## 10. App-wide readiness strip
 
@@ -650,7 +652,7 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
 
 - PR delivery: PR-D2b4.
 
-- Outcome: No pending device login of this database's own held sign-in flow can block its next sign-in (design decision 13). A pending login another database started, or one today's dialog started, still refuses the start and is unchanged.
+- Outcome: No pending device login of this database's own held sign-in flow can block its next sign-in (design decision 13). A live pending login another database started still refuses the start and is unchanged; an expired one is cleaned up by the start, which starts nothing.
 
 - Prerequisites: Task 2.
 
@@ -658,7 +660,7 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
   - `start_sign_in_hold` with this owner's hold login pending cancels it at the provider, removes its staging home and answers a new device code; a poll or cancel for the old login then answers expired and leaves the new one pending;
   - a poll for a login that already completed into a version answers that version again while a new login is pending;
   - the same with the old login already approved but not yet polled: it is abandoned, and no version is made from it;
-  - a pending login of another owner, and one of today's dialog, still refuse the start and are unchanged;
+  - a live pending login of another owner still refuses the start and is unchanged (the case for a login of the immediate dialog went with that dialog's commands in task 9);
   - a provider cancel that fails still abandons the old login and its staging home and starts the new one;
   - the server's start route: a second start under a new key reaches the guest while it remembers an earlier start (confirmed in 16.1, with a route test if anything refuses it).
 
@@ -761,13 +763,15 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
 
 - Verification: the frontend checks, the model picker and provider card tests, and a demo recording attached to the PR.
 
-- [ ] 19.1 Confirm what today's Try again calls, whether that read can be started with no failed read, and how a read in progress is known to the card and every open list. If the server needs a change, plan it here before building.
+- [x] 19.1 Confirm what today's Try again calls, whether that read can be started with no failed read, and how a read in progress is known to the card and every open list. If the server needs a change, plan it here before building.
 
-- [ ] 19.2 RED: add the failing tests.
+- [x] 19.2 Add the tests. They were written with the code, not before it; each rule was then proved by a mutant its test catches (`notes.md`).
 
-- [ ] 19.3 GREEN: implement the action in the popover, the list note and the list footer.
+- [x] 19.3 GREEN: implement the action in the popover, the list note and the list footer.
 
-- [ ] 19.4 Update `frontend/ARCHITECTURE.md`, run the checks above, record the demo and results in the PR description.
+- [x] 19.4 Update `frontend/ARCHITECTURE.md`, run the checks above, record the demo and results in the PR description.
+
+- [x] 19.5 From review round 1: the catalogue answer says whether a read is requested or running (`read_underway`), apart from the list's state, so a list from an earlier sign-in offers no second read while its own runs. It is a read level 3 field: a build that asks at a lower level gets the answer without it, and the page reads an answer without it by its state. Contract, server answer, fixtures and the action's rule change together; no stored field is added.
 
 ## 12. Sync specs and archive
 
