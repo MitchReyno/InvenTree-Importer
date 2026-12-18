@@ -220,6 +220,8 @@ Bar: a finding blocks when the plan, followed as written, would break the build 
 
 - **PR-D, CI after the update onto `main`:** the Frontend job failed its speed report, not a test: the unit p95 fell on `test/fake-intake.test.ts` at 3.6 s against the 2.6 s budget. The same tree passed the run before. Tracked in #671; rerun.
 
+- **PR-E, round 4 (`317d009e3`), 1 finding, declined:** round 3's fixes hold and nothing else was found. The finding: `docs/development.md` names `INTAKE_USE_AGENT_SESSIONS` among the settings the launcher refuses. Kept as it is: the sentence documents the retired-name guard (`tooling/dev/settings.cjs`), which the search check allows to keep the name, and it describes what the launcher does now. An operator who meets the refusal can find the name in the guide. The loop stops here with no open blocking finding.
+
 ## Open items
 
 - [#1042](https://github.com/MitchReyno/InvenTree-Importer/issues/1042): Auto tags has no effect on session profiles (found in task 1; the setting and its requirement stay).
