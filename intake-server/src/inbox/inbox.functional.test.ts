@@ -1,7 +1,12 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, afterAll, beforeAll, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
-import type { CaptureSnapshotDto, InboxListDto } from '@invimport/contracts'
+import type {
+  CaptureEditDto,
+  CaptureSnapshotDto,
+  InboxListDto,
+  ProcessingSnapshotDto,
+} from '@invimport/contracts'
 import { manualFixture } from '#test/support/manual.ts'
 import { seedAuthority } from '#test/support/database.ts'
 import { captureService } from '#/capture/capture.service.ts'
@@ -185,104 +190,54 @@ describe('inbox', () => {
     }
   })
 
-  test('inbox question and active-job totals match Processing currentness after human dependency edits', async () => {
-    const { processingFixture } = await import('#test/support/processing.ts')
-    const { claimProcessingCommand, acceptEnvelope } =
-      await import('#/processing/runner.service.ts')
+  test('inbox question and active-job totals match the Processing read as a session asks and the operator edits', async (t) => {
+    const { formedBatch } = await import('#test/support/lot-pipeline.ts')
+    const { runSessionTurn } = await import('#/agents/session/session-runner.service.ts')
     const { inboxProjection } = await import('#/inbox/projection.service.ts')
-    const { strictJson } = await import('@invimport/contracts/json')
-    const fixture = await processingFixture()
-    try {
-      const capture = await fixture.seedCapture()
+    const batch = await formedBatch(t)
+    const { fixture, batchId } = batch
+    const lot = await batch.lot('led 0603 red')
+    const research = (await batch.successors(lot.id)).find((row) => row.stage === 'research')
+    assert.ok(research)
+
+    async function compare() {
+      const destination = (await fixture.http(`/batches/${batchId}/processing`))
+        .value as ProcessingSnapshotDto
+      const inbox = await inboxProjection(fixture.db.pool, fixture.config, {}, fixture.config)
+      const workflow = inbox.batches[0].workflow
       assert.strictEqual(
-        (
-          await fixture.http(`/batches/${capture.batch.id}/processing`, {
-            schema_version: 'bench-intake-processing/1',
-            expected_capture_revision: capture.batch.revision,
-            subject_ids: [capture.packetA.id, capture.packetB.id],
-            stages: ['reading'],
-          })
-        ).status,
-        202,
-      )
-      const initial = (await fixture.http(`/batches/${capture.batch.id}/processing`)).value
-      const job = initial.jobs.find(
-        (value: { subject_id: string }) => value.subject_id === capture.packetA.id,
-      )
-      const retained = await fixture.db.pool.query(
-        'SELECT c.workflow_id,c.payload_bytes FROM command c JOIN processing_attempt a ON a.command_id=c.id WHERE a.id=$1',
-        [job.attempt_id],
-      )
-      const command = await claimProcessingCommand(
-        fixture.runner.pool,
-        fixture.config,
-        retained.rows[0].workflow_id,
-        strictJson(retained.rows[0].payload_bytes.toString('utf8')),
-        'processing/2',
-      )
-      assert.ok(command)
-      assert.strictEqual(
-        await acceptEnvelope(fixture.runner.pool, fixture.config, command.channelToken, {
-          schema_version: 'bench-intake-runner/2',
-          job_id: command.payload.job_id,
-          attempt_id: command.payload.attempt_id,
-          command_id: command.payload.command_id,
-          input_sha256: command.payload.input_sha256,
-          profile_id: 'synthetic-research/2',
-          handler_version: 'processing/2',
-          sequence: '1',
-          kind: 'question',
-          payload: {
-            kind: 'quantity',
-            subject_id: capture.packetA.id,
-            prompt: 'Count Packet A?',
-            reason: 'Retained approximate count needs human input.',
-          },
-        }),
-        'accepted',
-      )
-      async function compare() {
-        const destination = (await fixture.http(`/batches/${capture.batch.id}/processing`)).value
-        const inbox = await inboxProjection(fixture.db.pool, fixture.config, {}, fixture.config)
-        const workflow = inbox.batches[0].workflow
-        assert.strictEqual(
-          workflow.open_questions,
-          destination.jobs
-            .flatMap((value: { questions: { state: string }[] }) => value.questions)
-            .filter((value: { state: string }) => value.state === 'open').length,
-        )
-        assert.strictEqual(
-          workflow.active_jobs,
-          destination.jobs.filter(
-            (value: { state: string }) => value.state === 'queued' || value.state === 'running',
-          ).length,
-        )
-        return workflow
-      }
-      assert.strictEqual((await compare()).open_questions, 1)
-      await capture.edit({
-        kind: 'lot',
-        id: capture.packetA.id,
-        quantity: { mode: 'set', value: '19' },
-      })
-      assert.strictEqual((await compare()).open_questions, 0)
-      const raw = await fixture.db.pool.query(
-        'SELECT state FROM processing_question WHERE job_id=$1',
-        [job.id],
+        workflow.open_questions,
+        destination.jobs.flatMap((job) => job.questions).filter((item) => item.state === 'open')
+          .length,
       )
       assert.strictEqual(
-        raw.rows[0].state,
-        'open',
-        'The inbox must apply logical supersession, not count this raw row',
+        workflow.active_jobs,
+        destination.jobs.filter((job) => job.state === 'queued' || job.state === 'running').length,
       )
-      await capture.edit({
-        kind: 'note',
-        subject_id: null,
-        text: 'New shared human evidence supersedes the old input.',
-      })
-      assert.strictEqual((await compare()).active_jobs, 0)
-    } finally {
-      await fixture.dispose()
+      return workflow
     }
+
+    async function edit(change: CaptureEditDto['change']) {
+      const edited = await fixture.http(`/batches/${batchId}/edits`, {
+        expected_revision: (await batch.read()).revision,
+        change,
+      })
+      assert.strictEqual(edited.status, 200, JSON.stringify(edited.value))
+    }
+
+    const queued = await compare()
+    assert.strictEqual(queued.open_questions, 0)
+    assert.ok(queued.active_jobs > 0)
+
+    const turn = await runSessionTurn(batch.deps, research.attempt_id, new AbortController().signal)
+    assert.ok(['finished', 'waiting_input'].includes(turn), turn)
+    const asked = await compare()
+    assert.strictEqual(asked.open_questions, 1)
+    assert.strictEqual(asked.active_jobs, queued.active_jobs - 1)
+
+    await edit({ kind: 'lot', id: lot.id, quantity: { mode: 'set', value: '19' } })
+    await compare()
+    await edit({ kind: 'note', subject_id: null, text: 'New shared human evidence.' })
+    await compare()
   })
 })

@@ -15,7 +15,7 @@ useSystemClock()
 describe('processing-compatibility', () => {
   /** Explicit historical fixture, not execution of an old build under the new worker. */
   test('legacy bytes remain inspectable but queued /1 commands need an explicit V2 attempt with a real empty binding', async () => {
-    const fixture = await processingFixture()
+    const fixture = await processingFixture({ profileId: 'synthetic-research/2' })
     try {
       const capture = await fixture.seedCapture()
       const manifest = sealed(inputManifest(capture.batch, capture.packetB.id, 'reading', [], null))
@@ -121,7 +121,7 @@ describe('processing-compatibility', () => {
   })
 
   test('a V2 command without an owning retained media binding fails closed before any runner claim', async () => {
-    const fixture = await processingFixture()
+    const fixture = await processingFixture({ profileId: 'synthetic-research/2' })
     try {
       const capture = await fixture.seedCapture()
       const started = await fixture.http(`/batches/${capture.batch.id}/processing`, {
@@ -202,7 +202,7 @@ describe('processing-compatibility', () => {
   })
 
   test('runner claim fences a hostile session search path before looking up retained command identity', async () => {
-    const fixture = await processingFixture()
+    const fixture = await processingFixture({ profileId: 'synthetic-research/2' })
     const runner = new Pool({ connectionString: fixture.runner.url, max: 1 })
     try {
       const capture = await fixture.seedCapture()

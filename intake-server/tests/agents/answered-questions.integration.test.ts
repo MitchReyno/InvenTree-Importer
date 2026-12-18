@@ -389,7 +389,7 @@ describe('answered-questions', () => {
   }
 
   test('an earlier runner answer has its summary, no delivery, and the job check for its history', async () => {
-    const fixture = await processingFixture()
+    const fixture = await processingFixture({ profileId: 'synthetic-research/2' })
     try {
       const capture = await fixture.seedCapture()
       const job = await runnerQuestion(fixture, capture)

@@ -43,6 +43,7 @@ export async function claimGate(
   // run, an earlier input's successor gets a revised identity as an inbox item and always
   // resumes; a `/7` one is checked again below.
   // A `/7` lot session never starts or resumes for a lot Review retired: its lot never returns.
+  // TODO(#1043): an earlier input's session still runs for a retired lot.
   if (lotStage && (await lotRetired(client, manifest.subject_id!))) {
     return { kind: 'cancel' }
   }

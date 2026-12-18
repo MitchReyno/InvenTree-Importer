@@ -16,7 +16,8 @@ describe('stage-replacement', () => {
       await fixture.startWeb({
         INTAKE_PROCESSING_PROFILE: undefined,
         INTAKE_PROCESSING_CHANNEL_SECRET: channelSecret,
-        ...(route === 'bridge' ? { INTAKE_SYNTHETIC_ROUTE: route } : {}),
+        // Unset for the local route, which is the server's own default.
+        INTAKE_SYNTHETIC_ROUTE: route === 'bridge' ? route : undefined,
       })
       const { batch } = await fixture.seedCapture()
       await seedPhoto(fixture, batch.id, { width: 768, height: 512 }, 'label', 60)

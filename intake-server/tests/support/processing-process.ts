@@ -21,7 +21,7 @@ export async function processingCheckpoint<T>(
 }
 
 export async function processingProcess() {
-  const fixture = await processingFixture()
+  const fixture = await processingFixture({ profileId: 'synthetic-research/2' })
   const root = await mkdtemp(join(tmpdir(), 'bench-synthetic-processing-'))
   const configPath = join(root, 'runner.json')
   let child: ChildProcess | undefined

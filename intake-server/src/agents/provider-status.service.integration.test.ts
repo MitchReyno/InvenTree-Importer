@@ -480,7 +480,7 @@ describe('provider-status', () => {
         read_at: '2026-11-24T00:00:00.000Z',
       })
 
-      const native = await processingFixture()
+      const native = await processingFixture({ profileId: 'synthetic-research/2' })
       testCleanup(t).after(() => native.dispose())
       const none = await readProviderStatus(
         native.api.pool,

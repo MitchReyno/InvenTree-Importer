@@ -86,6 +86,27 @@ function effectsDeployment(options: {
   return undefined
 }
 
+/** The Processing profile a fixture's server runs, and its synthetic route. */
+function processingProfile(options: {
+  match?: boolean
+  processing?: boolean
+  oneShotProcessing?: boolean
+}): {
+  profileId?: 'synthetic-session/1' | 'synthetic-research/2'
+  syntheticRoute?: 'local' | 'bridge'
+} {
+  if (options.match) {
+    return { profileId: 'synthetic-session/1', syntheticRoute: 'local' }
+  }
+  if (options.oneShotProcessing) {
+    return { profileId: 'synthetic-research/2' }
+  }
+  if (options.processing) {
+    return { profileId: 'synthetic-session/1', syntheticRoute: 'bridge' }
+  }
+  return {}
+}
+
 /** Only fresh synthetic roles/credentials and random isolated databases on the shared owned PG. */
 export async function manualFixture(
   options: {
@@ -100,8 +121,13 @@ export async function manualFixture(
      * Preparation encodes `bench-effects-plan/4` for it.
      */
     fourth?: boolean
-    /** Also serves synthetic Processing on the same disposable database, for connected journeys. */
+    /**
+     * Also serves synthetic Processing on the same disposable database, for connected journeys:
+     * `synthetic-session/1` on the bridge route, which starts stage sessions without Match.
+     */
     processing?: boolean
+    /** With `processing`, serves the one-shot `synthetic-research/2` profile instead. */
+    oneShotProcessing?: boolean
     /**
      * Serves Match on the same database as a `/7` batch's pipeline: `synthetic-session/1` with
      * the test-only switch on, Capture's Match hooks, and Match's reads over the fake for both
@@ -291,9 +317,7 @@ export async function manualFixture(
     readOrigin: origin,
     ...(options.media ? { mediaEnabled: true } : {}),
     ...(options.processing ? { channelSecret: `synthetic-channel-${randomUUID()}` } : {}),
-    ...(options.match
-      ? { profileId: 'synthetic-session/1' as const, syntheticRoute: 'local' as 'local' | 'bridge' }
-      : {}),
+    ...processingProfile(options),
   }
   const transport = inventoryTransport({
     ...profile,

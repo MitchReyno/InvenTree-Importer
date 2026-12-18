@@ -71,7 +71,7 @@ describe('processing-media', () => {
     'media-only lot input binds linked-Part versions with disabled web media and retains stale history/occupancy',
     { timeout: 60000 },
     async () => {
-      const fixture = await processingFixture()
+      const fixture = await processingFixture({ profileId: 'synthetic-research/2' })
       let media: Awaited<ReturnType<typeof processingMediaFixture>> | undefined
       try {
         const created = await fixture.http('/batches', {

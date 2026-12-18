@@ -20,7 +20,7 @@ describe('drizzle-domain', () => {
   const REOPENED_REVISION = '9007199254740995'
 
   test('atomic job increments stay exact and stale lane release/conflict insertion cannot clear a newer claim', async () => {
-    const fixture = await processingFixture()
+    const fixture = await processingFixture({ profileId: 'synthetic-research/2' })
     try {
       const capture = await fixture.seedCapture()
       const start = async () => {

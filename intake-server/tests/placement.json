@@ -359,8 +359,8 @@
   {
     "file": "tests/media/batch-settings-journey.functional.test.ts",
     "reason": "cross-area",
-    "areas": ["capture", "processing", "review"],
-    "why": "one journey: autosave conflict on capture edits, a Processing estimate, review, preparation, approval and a supervised run, asserting each step and the records created"
+    "areas": ["capture", "media", "review"],
+    "why": "one journey: autosave conflict on capture edits, a decoded label photo, a counted lot, review, preparation, approval and a supervised run, asserting each step and the records created"
   },
   {
     "file": "tests/media/host-decoder-supervisor.functional.serial.test.ts",

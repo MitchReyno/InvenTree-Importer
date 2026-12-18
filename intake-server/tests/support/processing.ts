@@ -219,7 +219,7 @@ export async function processingFixture(options: ProcessingFixtureOptions = {}) 
           targetId: identity.target,
           targetContextId: identity.context,
           channelSecret: `synthetic-channel-${randomUUID()}`,
-          profileId: options.profileId,
+          profileId: options.profileId ?? 'synthetic-session/1',
           credentialRef: 'processing_fixture',
           apiKey: 'synthetic-unused-no-target-transport',
         }

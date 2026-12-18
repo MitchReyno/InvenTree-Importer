@@ -4,7 +4,11 @@ Planning only so far: the plan is on draft PR #1037 and no task has started.
 
 ## Changes to the plan
 
-None since delivery began. Changes made during plan review are under "Plan review rounds".
+Changes made during plan review are under "Plan review rounds".
+
+- **2026-12-18T19:15+11:00, task 1 (PR-A):** `batch-settings-journey.functional.test.ts` is not rewritten on the session route and leaves the `capture-proposed-values` flow. Running the Examine lead on the journey's fixture needs `manualFixture({ sessions: true })`, which turns on Match and the `/7` Review gate; preparation for Packet A then fails on `match_validation_unavailable` and the photo requirements, which the journey is not about. The journey now has the operator enter the count, and keeps every other assertion, including reference selection and creation. `processing-suggestions.functional.test.ts` carries the flow alone: the lead's estimate rests on a photo the real decoder decoded, stays an estimate until the operator sets the quantity, and a lot the operator counted is left as it is. `design.md` and `tasks.md` say so.
+- **2026-12-18T19:15+11:00, task 1 (PR-A):** `operator-retirement.integration.test.ts` moved to the `/7` session pipeline, not `/6`: on an earlier input the claim gate does not stop a retired lot's session ([#1043](https://github.com/MitchReyno/InvenTree-Importer/issues/1043)). One comment-only line in `src/agents/session/claim-gate.service.ts` marks it, the only non-test `src` edit in task 1. The case about the held lane is deleted: only the one-shot runner holds the lane.
+- **2026-12-18T19:15+11:00, task 1 (PR-A):** the search for default users also has to cover `manualFixture({ processing: true })`, which named no profile and so ran the one-shot fallback. It now serves `synthetic-session/1` on the bridge route, with `oneShotProcessing` for the one case that still needs the one-shot profile.
 
 ## Unexpected challenges
 
@@ -12,7 +16,12 @@ None since delivery began. Changes made during plan review are under "Plan revie
 
 ## Decisions made during implementation
 
-None yet. The owner's planning decisions are in `proposal.md`.
+The owner's planning decisions are in `proposal.md`.
+
+- **2026-12-18T19:15+11:00, task 1.1:** searches and matches. (1) `processingFixture(` calls that name neither `profileId` nor `source`, under `intake-server/src` and `tests`: 47 test files and three support modules (`processing-process.ts`, `research-processing.ts`, `fixtures/processing-browser.ts`). With the default changed, 33 test files passed unchanged and 14 failed. (2) `manualFixture(` with `processing: true` and no `match`: `attention.integration`, `header-match-work.integration`, `batch-settings-journey.functional`. (3) `INTAKE_PROCESSING_PROFILE` under `tests` and `e2e`: `support/manual-process.ts` only. (4) The core-flow search over the register's tests still matches, after this task, only tests owned by later tasks: `processing-worker.functional`, `processing.integration`, `research-processing.functional`, `research.integration` and `dev-stack.functional.serial` (tasks 2 and 3), the `shared-vm-agent/3` tests (task 9), `ProcessingShell.feature` (task 4), and a `reading` literal in `stage-outputs-stale-edits.integration` and `model-catalog.functional` for task 3 to check.
+- **2026-12-18T19:15+11:00, task 1.3:** of the 14 failing files, 12 call the one-shot runner (`claimProcessingCommand`, `acceptEnvelope`) directly. Moved to sessions: `header-work`, `read.query-counts`, `operator-retirement`, `inbox.functional`, `batch-defaults.integration`, and two new session cases in `drizzle-processing-bigint`. Left on the one-shot profile by name, for task 3 to delete with the runner: `processing-compatibility` (3 cases), `processing-dependencies` (7), `processing-media.functional` (1), `processing.integration` (2), and one case each in `drizzle-processing-bigint`, `drizzle-domain`, `answered-questions`, `session-questions`, `provider-status.service.integration` and `attention.integration`. Each is about the runner's envelopes, lineage, lane or `/1` questions.
+- **2026-12-18T19:15+11:00, task 1.4:** the start-command test (`src/processing/routes.start.integration.test.ts`) passed against current code with no source change. The fixture's HTTP helper claims lot groups after each command, so the `/7` cases prove "waits unclaimed" by the receipt naming no attempt and the job's queue generation, not by reading the job before a claim.
+- **2026-12-18T19:15+11:00, task 1.3:** on sessions a retired lot's open question stays open and its answer is refused with `lot_retired` (409); the one-shot runner answered `stale_question` (412) and showed the job superseded. The moved test asserts the session behaviour.
 
 ## Plan review rounds
 
@@ -81,7 +90,9 @@ Bar: a finding blocks when the plan, followed as written, would break the build 
 
 ## Open items
 
-- File the known issue for Auto tags having no session producer (task 1).
+- [#1042](https://github.com/MitchReyno/InvenTree-Importer/issues/1042): Auto tags has no effect on session profiles (found in task 1; the setting and its requirement stay).
+- [#1043](https://github.com/MitchReyno/InvenTree-Importer/issues/1043): on an input earlier than `/7`, a queued stage session for a retired lot still runs (found in task 1).
+- Task 3 deletes the one-shot cases task 1 left named (listed under "Decisions made during implementation") and removes `oneShotProcessing` from `tests/support/manual.ts`.
 - Check what a `/7` group claim does when the channel secret is missing (task 3).
 - Deferred limits owned by BI-011 are listed in `design.md`.
 - Out of scope, pre-existing: the `processing-lot-forming` wording on a saved agent default (BI-011 candidates).
