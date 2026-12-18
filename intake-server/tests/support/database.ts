@@ -433,12 +433,9 @@ export async function cloneFormedTemplate(templateName: string) {
   const db = database(url.toString())
 
   async function dispose() {
-    try {
-      await db.close()
-      await statementWithoutOtherSessions(admin, name, `DROP DATABASE ${escapeIdentifier(name)}`)
-    } finally {
-      await admin.end()
-    }
+    await disposeClosedDatabase(db, admin, () =>
+      statementWithoutOtherSessions(admin, name, `DROP DATABASE ${escapeIdentifier(name)}`),
+    )
   }
 
   logDatabase(name)
@@ -450,26 +447,65 @@ export async function cloneFormedTemplate(templateName: string) {
   return { ...db, url: url.toString(), name, dispose, retainAsTemplate }
 }
 
+function throwReleaseFailures(failures: unknown[], message: string) {
+  if (failures.length === 1) {
+    throw failures[0]
+  }
+  if (failures.length > 1) {
+    throw new AggregateError(failures, message)
+  }
+}
+
+/** Closes the pool, drops the database even if that close failed, then ends the admin pool. */
+async function disposeClosedDatabase(
+  db: { close: () => Promise<void> },
+  admin: Pool,
+  drop: () => Promise<void>,
+) {
+  const failures: unknown[] = []
+  await db.close().catch((error: unknown) => {
+    failures.push(error)
+  })
+  try {
+    await drop()
+  } catch (error) {
+    failures.push(error)
+  }
+  await admin.end().catch((error: unknown) => {
+    failures.push(error)
+  })
+  throwReleaseFailures(failures, 'test_database_dispose_failed')
+}
+
 /**
  * Drops one sealed database that no session has open, then the roles its comment names.
- * `3D000` means another pass already dropped it.
+ * Roles are dropped only once the database is gone. `3D000` means another pass already dropped it.
+ * One failure is returned so a later database is still dropped.
  */
 async function dropClosedFormedTemplate(
   session: PoolClient,
   row: { datname: string; comment: string | null },
-) {
+): Promise<unknown[]> {
+  const failures: unknown[] = []
   const open = await session.query('SELECT 1 FROM pg_stat_activity WHERE datname = $1 LIMIT 1', [
     row.datname,
   ])
   if (open.rowCount) {
-    return
+    return failures
   }
+  let gone = false
   try {
     await session.query(`DROP DATABASE ${escapeIdentifier(row.datname)}`)
+    gone = true
   } catch (error) {
-    if (!(error instanceof DatabaseError) || error.code !== '3D000') {
-      throw error
+    if (error instanceof DatabaseError && error.code === '3D000') {
+      gone = true
+    } else {
+      failures.push(error)
     }
+  }
+  if (!gone) {
+    return failures
   }
   for (const role of rolesFromComment(row.comment)) {
     try {
@@ -477,10 +513,11 @@ async function dropClosedFormedTemplate(
     } catch (error) {
       // A copy still grants this role. Dropping that copy does not drop the role.
       if (!(error instanceof DatabaseError) || error.code !== '2BP01') {
-        throw error
+        failures.push(error)
       }
     }
   }
+  return failures
 }
 
 /**
@@ -502,9 +539,11 @@ export async function dropOwnedFormedTemplates(pid: number) {
        WHERE datname ~ $1`,
       [`^intake_formed_${pid}_[0-9a-f]{16}$`],
     )
+    const failures: unknown[] = []
     for (const row of found.rows) {
-      await dropClosedFormedTemplate(session, row)
+      failures.push(...(await dropClosedFormedTemplate(session, row)))
     }
+    throwReleaseFailures(failures, 'formed_template_drop_failed')
   } finally {
     session.release()
     await admin.end()
@@ -534,6 +573,7 @@ export async function dropAbandonedFormedTemplates(pid: number, keep: ReadonlySe
          FROM pg_database
          WHERE datname ~ '^intake_formed_[0-9]+_[0-9a-f]{16}$'`,
       )
+      const failures: unknown[] = []
       for (const row of found.rows) {
         if (keep.has(row.datname)) {
           continue
@@ -543,8 +583,9 @@ export async function dropAbandonedFormedTemplates(pid: number, keep: ReadonlySe
         if (!ours && pidAlive(owner)) {
           continue
         }
-        await dropClosedFormedTemplate(session, row)
+        failures.push(...(await dropClosedFormedTemplate(session, row)))
       }
+      throwReleaseFailures(failures, 'formed_template_drop_failed')
     } finally {
       await session.query(`SELECT pg_advisory_unlock(${FORMED_TEMPLATE_LOCK})`)
     }
@@ -606,12 +647,9 @@ export async function isolatedDatabase(
   const db = database(url.toString())
 
   async function dispose() {
-    try {
-      await db.close()
+    await disposeClosedDatabase(db, admin, async () => {
       await admin.query(`DROP DATABASE ${name}`)
-    } finally {
-      await admin.end()
-    }
+    })
   }
 
   /**

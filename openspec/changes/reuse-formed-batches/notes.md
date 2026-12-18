@@ -36,6 +36,12 @@ Below the bar. An `rm()` failure during a failed seal skips fixture disposal, an
 
 The guest-write checks still run before the proof ends. Only the no-receipt case sets the 6000 ms override, and only the session worker reads it. Production defaults, the late-proof bound and the shutdown delay are unchanged. The reuse test checks distinct roles. `DROP OWNED` stays out.
 
-## 2026-12-18T19:05+11:00
+## Review round 2, commit e2f9c3af8
 
-Round 1 fixes, not yet reviewed. A stopping worker drops only its own sealed databases and does not take the sweep lock. The sweep still bails when that lock is busy, and the new test holds the lock, checks both databases stay, then drops them together. Putting that bail back into the owner drop left both databases, and the test failed on that. Restored, the file passed, and no `intake_formed_*` database remained. A failed seal, clone or fresh-batch cleanup runs every release and reports each failure. The protected-host case ends the removal proof in a `finally`, so a failed assertion does too. That case still passed.
+Read-only review. Verdict: request changes. Not posted.
+
+Blocking. The new test created its databases before it held the sweep lock, so a parallel sweep could drop them, and nothing checked that a database of another pid stayed. The test now waits for the lock, creates the databases on that connection, and keeps a third database that the owner drop must leave. Widening the owner drop to every formed database failed that test. Restored, it passed, and no `intake_formed_*` database remained.
+
+Below the bar, same class as round 1: a failed release still skipped a later one. A test's formed batches now share one cleanup. A failed lead keeps its error and still closes the server and removes the directory. A failed database close still attempts the drop, and one sealed database's drop failing does not skip the next. `testCleanup` itself still stops at the first hook that throws. That is the kit's rule.
+
+Round 1 fixes, reviewed on `54167b3cc`. A stopping worker drops only its own sealed databases and does not take the sweep lock. The sweep still bails when that lock is busy, and the new test holds the lock, checks both databases stay, then drops them together. Putting that bail back into the owner drop left both databases, and the test failed on that. Restored, the file passed, and no `intake_formed_*` database remained. A failed seal, clone or fresh-batch cleanup runs every release and reports each failure. The protected-host case ends the removal proof in a `finally`, so a failed assertion does too. That case still passed.

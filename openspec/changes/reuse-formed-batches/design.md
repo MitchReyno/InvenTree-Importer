@@ -44,7 +44,7 @@ The sealed database is process-local. Its name includes the pid. The description
 
 The process drops sealed databases it no longer has when it builds another. When the test runner stops the worker, that worker drops its own, without the sweep lock, so two workers stopping together each drop their own. Vitest stops a fork with SIGTERM after the worker's stop hook, and `beforeExit` does not run. The run's global teardown drops a sealed database whose pid is already gone, and so does a later process, unless another session has it open. The 72-hour sweep does not touch `intake_formed_*`. A killed process can leave one until a later process notices the pid is gone.
 
-A failed seal closes the tool server, removes the state directory and disposes the database it was building. Opening a clone registers that cleanup before the checkpoint is written or the server starts, so a failure there drops the attempt when the test ends. The sealed database is left for a later call.
+A failed seal closes the tool server, removes the state directory and disposes the database it was building. Opening a clone registers that cleanup before the checkpoint is written or the server starts, so a failure there drops the attempt when the test ends. The formed batches in one test share that cleanup, so one failure still releases the others. The sealed database is left for a later call.
 
 No production authority changes. The channel secret and actor id are the synthetic fixture's, copied so the sealed rows and the clone's config name the same actor.
 

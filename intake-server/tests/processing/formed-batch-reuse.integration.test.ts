@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { useSystemClock } from '#test/support/clocks.ts'
 import {
   adminPool,
@@ -8,7 +9,7 @@ import {
   testAdminUrl,
 } from '#test/support/database.ts'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
-import { escapeIdentifier } from 'pg'
+import { escapeIdentifier, type PoolClient } from 'pg'
 import { assert, describe, test } from 'vitest'
 
 useSystemClock()
@@ -54,43 +55,59 @@ describe('formed-batch reuse', () => {
     const admin = adminPool(testAdminUrl())
     const pidA = 2_100_000_011
     const pidB = 2_100_000_012
+    const pidOther = 2_100_000_013
     const nameA = `intake_formed_${pidA}_${randomBytes(8).toString('hex')}`
     const nameB = `intake_formed_${pidB}_${randomBytes(8).toString('hex')}`
-    const names = [nameA, nameB]
+    const nameOther = `intake_formed_${pidOther}_${randomBytes(8).toString('hex')}`
+    const names = [nameA, nameB, nameOther]
+    const holder = await admin.connect()
     try {
-      await admin.query(`CREATE DATABASE ${escapeIdentifier(nameA)}`)
-      await admin.query(`CREATE DATABASE ${escapeIdentifier(nameB)}`)
-      const holder = await admin.connect()
-      try {
-        const locked = await holder.query<{ acquired: boolean }>(
-          `SELECT pg_try_advisory_lock(${FORMED_TEMPLATE_LOCK}) AS acquired`,
-        )
-        assert.equal(locked.rows[0].acquired, true)
-        await dropAbandonedFormedTemplates(pidA, new Set())
-        const blocked = await holder.query<{ datname: string }>(
-          'SELECT datname FROM pg_database WHERE datname = $1 OR datname = $2 ORDER BY datname',
-          names,
-        )
-        assert.deepEqual(
-          blocked.rows.map((row) => row.datname),
-          [...names].sort(),
-        )
-        await Promise.all([dropOwnedFormedTemplates(pidA), dropOwnedFormedTemplates(pidB)])
-        const left = await holder.query<{ datname: string }>(
-          'SELECT datname FROM pg_database WHERE datname = $1 OR datname = $2',
-          names,
-        )
-        assert.deepEqual(left.rows, [])
-      } finally {
-        await holder
-          .query(`SELECT pg_advisory_unlock(${FORMED_TEMPLATE_LOCK})`)
-          .catch(() => undefined)
-        holder.release()
+      await holdFormedSweepLock(holder)
+      for (const name of names) {
+        await holder.query(`CREATE DATABASE ${escapeIdentifier(name)}`)
       }
+      await dropAbandonedFormedTemplates(pidA, new Set())
+      const blocked = await formedNames(holder, names)
+      assert.deepEqual(blocked, [...names].sort())
+      await Promise.all([dropOwnedFormedTemplates(pidA), dropOwnedFormedTemplates(pidB)])
+      assert.deepEqual(await formedNames(holder, names), [nameOther])
     } finally {
-      await admin.query(`DROP DATABASE IF EXISTS ${escapeIdentifier(nameA)}`).catch(() => undefined)
-      await admin.query(`DROP DATABASE IF EXISTS ${escapeIdentifier(nameB)}`).catch(() => undefined)
+      for (const name of names) {
+        await holder
+          .query(`DROP DATABASE IF EXISTS ${escapeIdentifier(name)}`)
+          .catch(() => undefined)
+      }
+      await holder
+        .query(`SELECT pg_advisory_unlock(${FORMED_TEMPLATE_LOCK})`)
+        .catch(() => undefined)
+      holder.release()
       await admin.end()
     }
   })
 })
+
+const SWEEP_LOCK_WAIT_MS = 10_000
+
+async function holdFormedSweepLock(holder: PoolClient) {
+  const deadline = Date.now() + SWEEP_LOCK_WAIT_MS
+  for (;;) {
+    const locked = await holder.query<{ acquired: boolean }>(
+      `SELECT pg_try_advisory_lock(${FORMED_TEMPLATE_LOCK}) AS acquired`,
+    )
+    if (locked.rows[0].acquired) {
+      return
+    }
+    if (Date.now() >= deadline) {
+      throw new Error('formed_template_lock_busy')
+    }
+    await sleep(100)
+  }
+}
+
+async function formedNames(holder: PoolClient, names: string[]) {
+  const found = await holder.query<{ datname: string }>(
+    'SELECT datname FROM pg_database WHERE datname = ANY($1::text[]) ORDER BY datname',
+    [names],
+  )
+  return found.rows.map((row) => row.datname)
+}

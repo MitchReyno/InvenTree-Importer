@@ -251,6 +251,28 @@ function throwCleanupFailures(failures: unknown[]) {
   }
 }
 
+const formedReleases = new WeakMap<TestHooks, Array<() => Promise<void>>>()
+
+/** One hook releases every formed batch in the test, so one failure still releases the others. */
+function onFormedBatchEnd(t: TestHooks, release: () => Promise<void>) {
+  let releases = formedReleases.get(t)
+  if (!releases) {
+    releases = []
+    formedReleases.set(t, releases)
+    const batchReleases = releases
+    testCleanup(t).after(async () => {
+      const failures: unknown[] = []
+      for (const releaseBatch of batchReleases) {
+        await releaseBatch().catch((error: unknown) => {
+          failures.push(error)
+        })
+      }
+      throwCleanupFailures(failures)
+    })
+  }
+  releases.push(release)
+}
+
 /** Closes a seal that failed after the lead returned, then disposes the database it was building. */
 async function releaseSealAttempt(
   formed: Awaited<ReturnType<typeof runLead>> | undefined,
@@ -286,8 +308,7 @@ async function openSealedBatch(
   let stateRoot: string | undefined
   let server: Awaited<ReturnType<typeof startSessionToolServer>> | undefined
   // Registered before the checkpoint or the server, so a failure still drops this attempt.
-  // One release failing still runs the others; the test hears every failure.
-  testCleanup(t).after(async () => {
+  onFormedBatchEnd(t, async () => {
     const failures: unknown[] = []
     await server?.close().catch((error: unknown) => {
       failures.push(error)
@@ -343,7 +364,7 @@ async function formFreshBatch(t: TestHooks, options: FormedBatchOptions) {
     })
     throw error
   }
-  testCleanup(t).after(async () => {
+  onFormedBatchEnd(t, async () => {
     const failures: unknown[] = []
     await formed.server.close().catch((error: unknown) => {
       failures.push(error)
@@ -469,12 +490,17 @@ async function runLead(fixture: Fixture, options: FormedBatchOptions) {
       leadAttempt,
     }
   } catch (error) {
-    try {
-      await server?.close()
-    } finally {
-      await rm(stateRoot, { recursive: true, force: true })
+    const failures: unknown[] = [error]
+    await server?.close().catch((cleanup: unknown) => {
+      failures.push(cleanup)
+    })
+    await rm(stateRoot, { recursive: true, force: true }).catch((cleanup: unknown) => {
+      failures.push(cleanup)
+    })
+    if (failures.length === 1) {
+      throw error
     }
-    throw error
+    throw new AggregateError(failures, 'formed_batch_lead_failed')
   }
 }
 
