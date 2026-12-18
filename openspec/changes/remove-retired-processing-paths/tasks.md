@@ -175,9 +175,9 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: None.
 
-- [ ] 5.1 Run the search and list every doc hit.
+- [x] 5.1 Run the search and list every doc hit.
 
-- [ ] 5.2 Rewrite each passage and re-run the search and lint.
+- [x] 5.2 Rewrite each passage and re-run the search and lint.
 
 ## 6. Delete read paths for shapes nothing writes
 

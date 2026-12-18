@@ -45,21 +45,21 @@ Actual InvenTree mutation and live provider inference are unqualified. Provider 
 
 ## Durable Processing coordination
 
-T06 adds provider-neutral retained jobs, exact input attempts, authenticated results, proposals and application questions through the [Processing boundary](intake-server/src/processing/ARCHITECTURE.md). New internal V2 formats bind exact media manifest text/digests and typed note/version provenance; old sealed inputs remain readable. The public media module owns scoped reads, retention handles and immutable command-pin verification. Human answers reuse capture validation and commit the edit, continuation and events together.
+T06 adds provider-neutral retained jobs, exact input attempts, proposals and application questions through the [Processing boundary](intake-server/src/processing/ARCHITECTURE.md). Session inputs bind exact media manifest text/digests and typed note/version provenance. The public media module owns scoped reads, retention handles and immutable command pins. Human answers reuse capture validation and commit the edit, the session's inbox item and events together.
 
-PostgreSQL owns logical attempts and actor-lane reservations; DBOS provides bounded delivery. Logical cancellation or stale input does not prove a child stopped. Only exact command-ending settlement or interruption after reap releases its held lane, and old output cannot regress a newer attempt.
+PostgreSQL owns logical attempts and session slots; DBOS provides bounded delivery. Logical cancellation or stale input does not prove a child stopped. A session's slot is released only once its turn is confirmed gone.
 
-Processing UI exposes the approved subviews, pinned React Hook Form questions, scoped retained reads and separate global lane activity. The default and restricted research adapters remain fixture-only. A separately supervised native profile can deliver staged notes/images to Codex or Claude Code and return validated suggestions or questions. Live inference, entitlement, host containment and final identity remain unqualified; application model tests use stubs until explicit authorization.
+Processing UI exposes the approved subviews, pinned React Hook Form questions, scoped retained reads and separate global activity. The default `synthetic-session/1` profile is fixture-only. A separately supervised native profile runs Codex or Claude Code sessions, which return validated suggestions or questions through the session tools. Live inference, entitlement, host containment and final identity remain unqualified; application model tests use stubs until explicit authorization.
 
 ## Operator review
 
-T08 turns Review into an evidence workspace and table over the same retained facts. The [intake-server operator review boundary](intake-server/ARCHITECTURE.md#operator-review-and-unapproved-restructuring) adds reasoned warning dismissals, atomic bulk edits, unapproved lot split/merge/move with lineage and server dry-run impact previews, and versioned human instructions. Retired lots remain capture history. Versioned Review instructions are not consumed by the fixture profiles or the initial native profile; retained notes remain their explicit human text input.
+T08 turns Review into an evidence workspace and table over the same retained facts. The [intake-server operator review boundary](intake-server/ARCHITECTURE.md#operator-review-and-unapproved-restructuring) adds reasoned warning dismissals, atomic bulk edits, unapproved lot split/merge/move with lineage and server dry-run impact previews, and versioned human instructions. Retired lots remain capture history.
 
 ## Native agent sessions
 
 The [native agent boundary](intake-server/src/agents/ARCHITECTURE.md) adds Codex app-server and Claude Code headless adapters with exclusive API-key or native host subscription authentication. The operator sets up Claude and Codex separately (on or off, sign-in method, default model), picks a default provider and may give each step its own provider and model. Each new Processing attempt seals the selection resolved for its step at queue time; changing settings leaves queued/running work unchanged. Settings and paginated session history are available through application routes. Existing Processing currentness, source validation, questions and cancellation remain authoritative.
 
-A separately started worker owns native execution; web startup and settings reads/saves never launch inference. Child output and runtime are bounded, and confirmed process-group reap precedes lane release. Restart refuses an occupied lane rather than repeating an unknown billable call. Current tests use controlled CLIs, including exact staged image bytes; no live provider call, native entitlement, general host containment or actual inventory mutation is qualified.
+A separately started worker owns native execution; web startup and settings reads/saves never launch inference. Child output and runtime are bounded, and confirmed process-group reap precedes slot release. A restarted worker keeps a slot whose turn it cannot confirm gone and refuses to start, rather than repeating an unknown billable call. Current tests use controlled CLIs; no live provider call, native entitlement, general host containment or actual inventory mutation is qualified.
 
 ## Workspace and data ownership
 

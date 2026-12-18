@@ -53,7 +53,7 @@ The rule is about syntax. A schema built by a call is declarations even when the
 A unit test is **beside** a source file when all of these hold:
 
 - It is in the same directory.
-- Its name is the source file's stem, then a dot, then anything, ending in `.test.ts` or `.test.tsx`. When two source files' stems match, the longer one owns the test, so `sessions.service.supported.test.ts` belongs to `sessions.service.ts`.
+- Its name is the source file's stem, then a dot, then anything, ending in `.test.ts` or `.test.tsx`. When two source files' stems match, the longer one owns the test, so `sessions.service.cursor.test.ts` belongs to `sessions.service.ts`.
 - It counts towards its package's unit level, in the table below. A file that no project of its package collects, such as a `.test.tsx` file in a Node package, is no test at all. The level comes from the project that runs the file, not from words in its name: the intake server's `log.contract.test.ts` is a unit test, and a policy audit such as `logo-match.policy.test.ts` is not.
 - Its run-time imports reach the source file, directly or through other files of the package. An `import type` does not count. The check reads the import, not its use, so a test that imports a file and never calls it still passes here; review catches that.
 
