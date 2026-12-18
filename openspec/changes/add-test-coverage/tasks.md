@@ -136,7 +136,7 @@ Complete and verify a checkbox action, then check it before committing the work 
 
 - [x] 4.5 Document the switch, the tiers' coverage and its limits.
 
-- [ ] 4.6 Read the pull request's CI run: the integration shards passed while measured, their time against an unmeasured run, and the `Coverage` job's summary names the kinds and the tiers.
+- [x] 4.6 Read the pull request's CI run: the integration shards passed while measured, their time against an unmeasured run, and the `Coverage` job's summary names the kinds and the tiers.
 
 ## 5. Sync specs and archive
 

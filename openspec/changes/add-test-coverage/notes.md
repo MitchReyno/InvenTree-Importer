@@ -60,6 +60,13 @@ PR-A delivers the local `pnpm coverage` command, the CI coverage jobs and the Co
   - A report that is empty or cut short, left by a switched-off level, counts as no report, so the stray-report failure misses it. Left: it needs a damaged file from a run that was given no directory. It is in the open items.
   - The reviewer read the Actions expressions against GitHub's documented syntax and did not run them. Task 4.6 reads the first run.
 
+- **2026-12-18T14:51+11:00, task 4.6 (PR-B):** read from CI run 50218511739 on `7b6f220d5`, with the variable unset.
+  - `Changed paths` printed "Coverage is measured for: unit, other, integration (the default, TEST_COVERAGE_KINDS is not set)."
+  - Every job passed. The integration shards took 208, 366, 424 and 597 seconds measured, against 192, 301, 372 and 532 in run 50212781599, which did not measure: 8 to 22 percent longer, inside the 20-minute limit. The functional shards did not measure and kept no coverage artifact.
+  - Four artifacts `coverage-part-intake-integration-shard-1` to `-4` were kept, and the `Coverage` job downloaded eight in all.
+  - Its summary: `Measured kinds: unit, other, integration (TEST_COVERAGE_KINDS).`, a row `intake-server | integration | passed | 656 | 62.2% (21615/34744)`, the intake server at 72.3% of lines over its levels (28.8% at the unit level alone), and `Switched off: intake-server (functional).`
+  - Not shown on CI: a run with the variable set. The parser and the collector hold those cases in tests.
+
 ## First coverage run
 
 - **2026-12-15T13:28+11:00, task 2.5 (PR-A):** read from CI run 49444196626 on the pull request's merge with `main`.
