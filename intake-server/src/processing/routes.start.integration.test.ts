@@ -300,6 +300,16 @@ describe('the Processing start command on a session profile', () => {
       const kinds = before.map((entry) => entry.details?.kind)
       assert.ok(kinds.includes('question'), JSON.stringify(kinds))
       assert.ok(kinds.includes('proposal'), JSON.stringify(kinds))
+      // The session's status line: a retained message that is neither of the above.
+      assert.ok(
+        before.some(
+          (entry) =>
+            entry.who === 'agent' &&
+            entry.details?.kind !== 'question' &&
+            entry.details?.kind !== 'proposal',
+        ),
+        JSON.stringify(before.map((entry) => entry.summary)),
+      )
 
       const again = await start(fixture, batchId, [lot.id], ['research'])
 
@@ -347,6 +357,11 @@ describe('the Processing start command on a session profile', () => {
         assert.deepEqual([...receipt.job_ids].sort(), allowedBefore.map((job) => job.id).sort())
         assert.deepEqual(receipt.attempt_ids, [])
         const waiting = await jobs(fixture, batchId, allowed.id)
+        assert.deepEqual(
+          waiting.map((job) => job.stage),
+          ['images', 'research'],
+        )
+        assert.deepEqual(waiting.map((job) => job.id).sort(), [...receipt.job_ids].sort())
         for (const [index, job] of waiting.entries()) {
           assert.strictEqual(job.attempt, null)
           assert.strictEqual(job.state, 'unclaimed')

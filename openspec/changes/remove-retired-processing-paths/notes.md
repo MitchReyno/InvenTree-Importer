@@ -106,6 +106,8 @@ Bar: a finding blocks when the plan, followed as written, would break the build 
 
 - **PR-A, impact check before round 4:** `main` was merged twice (`6ae4ec1c9`, and again for #1041). The second merge conflicted in `tests/support/processing.ts`, where #1041 added the claim's pacing argument on the line this change guards with `beforeClaim`; both are kept. Searched `claimLotGroups(` under `src` and `tests`: every test call passes `UNPACED`, including the start test's own. The 23 changed or dependent test files pass on the merged tree.
 
+- **PR-A, round 4 (`251194efe`), 2 blocking, both accepted:** the same class again. The `/7` start case now asserts the waiting jobs are exactly Images and Research with the receipt's IDs, and the re-queue case requires a retained status message beside the question and proposal. Stopping rule for this class from here: a start-test case that could assert more, where the missed regression is not a defect today, is recorded as one Testing known issue and does not block.
+
 ## Open items
 
 - [#1042](https://github.com/MitchReyno/InvenTree-Importer/issues/1042): Auto tags has no effect on session profiles (found in task 1; the setting and its requirement stay).
