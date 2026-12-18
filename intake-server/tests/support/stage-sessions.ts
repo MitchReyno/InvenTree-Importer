@@ -1,4 +1,5 @@
 import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.service.ts'
+import { UNPACED } from './claim-pacing.ts'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import type { SealedMatchDto, SessionToolResultDto } from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
@@ -131,7 +132,7 @@ export async function receiptAttempts(fixture: Fixture, receipt: unknown): Promi
   if (attemptIds.length) {
     return attemptIds
   }
-  await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns())
+  await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(), UNPACED)
   const rows = await fixture.db.pool.query<{ id: string; attempt: string }>(
     'SELECT id, current_attempt_id AS attempt FROM processing_job WHERE id = ANY($1::uuid[])',
     [jobIds],

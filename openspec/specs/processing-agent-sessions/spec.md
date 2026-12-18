@@ -1029,6 +1029,7 @@ A provider session's attempt (`bench-intake-input/6` or later) SHALL seal its st
 - **GIVEN** an effort saved that the model's current list doesn't accept
 - **WHEN** a session runs
 - **THEN** the saved effort is sent as saved, and the provider's answer, accepting or refusing it, is the session's outcome.
+
 ### Requirement: Raw provider output is captured per turn
 
 For each provider turn that starts a CLI and whose settlement finalizes its capture ("Raw output is stored at settlement and kept 14 days" says when), the app SHALL build a raw output record: at most 64 KiB of stdout's opening lines and 512 KiB of its newest, with one marker between them giving the lines and bytes left out; the last 64 KiB of the stderr it kept; totals; a marker for each stdout refusal; and a marker wherever text is cut or kept only as its size. The opening lines are chosen while the CLI runs, as those whose sizes as captured fit 64 KiB together, a line over the 1 MiB step limit counting as its size marker; once the record is built, the ones that fit 64 KiB stay in the head, the first cut with a marker if it alone does not, and the rest become candidates for the newest lines. While the CLI runs, only the newest 8,192 lines after the head SHALL be held as candidates, so a tail of short lines can stop at that count before it fills 512 KiB. The head, tail and stderr budgets SHALL count the kept text as the bytes it adds to the stored record, its JSON-escaped UTF-8 length, after the last check and with every marker, so a record's stored size is bounded whatever its text; the live head counts bytes as captured. Stderr SHALL be kept only until the child refuses output (it fails, or stderr passes 128 KiB) or the capture cutoff passes; stderr read after that is counted in the totals only. When the turn ends the child early (an adapter refusal reaps it), stderr the child prints while it exits is still captured, and a secret it cuts off partway is cut, not kept. A turn SHALL have no record when its CLI fails to spawn, its capture time has run out, or raw output is off for the worker. Capture SHALL NOT change how the turn is read or what it settles to. Whether a turn captures is decided once, before its CLI starts. While the CLI runs, capture SHALL only copy and count its output. Parsing and redacting the record SHALL run once the turn's outcome is fixed (on the host, after settlement; on a VM, after the guest or tool worker sends its terminal frame), in units of bounded size, so it can delay other work by at most one unit at a time. A capture failure while the turn runs SHALL leave a record marked incomplete that keeps its totals, keeps the stdout lines captured before the failure only as size markers, and keeps nothing read after it; a turn whose finalization fails, misses its wait or reaches the capture cutoff SHALL have no record. Text and markers SHALL appear only on the routes that keep text (see "Provider credentials never enter raw output"); on any other route the record keeps its totals and flags only, and the scenarios below describe its totals.
@@ -1486,6 +1487,28 @@ For `/7` work, a Research or Images session SHALL serve a lot group: 1 to N lot 
 - **GIVEN** a Research cap of 5 and three lots decided as new Parts while a fourth waits on its match question
 - **WHEN** a Research session is claimed
 - **THEN** it serves the three decided lots, and the fourth joins a later session once decided.
+
+### Requirement: Lot groups are sealed when a session can start and the queue is still
+
+The claim SHALL seal a lot group only when a session queued now could take a concurrency slot: fewer sessions are already queued for a slot than slots are free under the session limit. It SHALL also wait until no lot still queued has joined or rejoined the stage's queue in that batch within a quiet period of 20 seconds, unless the claim can fill a group to the stage's cap. Until then the lots SHALL stay queued with no session.
+
+#### Scenario: Lots that become ready seconds apart
+
+- **GIVEN** a Research cap of 5, a concurrency slot to spare and two lots of one batch whose Research is queued 10 seconds apart
+- **WHEN** 20 seconds have passed since the second lot was queued
+- **THEN** one Research session is claimed and serves both lots, and no session was claimed for the first lot alone.
+
+#### Scenario: No slot to spare
+
+- **GIVEN** every concurrency slot is held or already awaited by a queued session
+- **WHEN** lots are queued for Research
+- **THEN** they stay queued with no session until a slot is to spare.
+
+#### Scenario: A full group does not wait
+
+- **GIVEN** a Research cap of 2, a concurrency slot to spare and three lots queued for Research within a second
+- **WHEN** the claim next runs
+- **THEN** one session is claimed with the two oldest lots, and the third waits for the quiet period.
 
 ### Requirement: Lots per session settings
 

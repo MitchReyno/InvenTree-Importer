@@ -69,6 +69,11 @@
       "file": "contracts/src/client-runtime.ts",
       "kind": "integration-test",
       "test": "contracts/src/client.integration.test.ts"
+    },
+    {
+      "file": "intake-server/src/processing/jobs/lot-jobs.repository.ts",
+      "kind": "integration-test",
+      "test": "intake-server/src/processing/lot-claim.service.pacing.integration.test.ts"
     }
   ],
   "flows": [

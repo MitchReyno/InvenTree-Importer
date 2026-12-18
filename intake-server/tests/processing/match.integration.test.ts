@@ -10,6 +10,7 @@ import { triggerExamine } from '#/processing/examine-trigger.service.ts'
 import { captureLogs, failOnWarnings, type CapturedLogs } from '#test/support/logs.ts'
 import { cancelProcessing } from '#/processing/jobs/jobs.service.ts'
 import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.service.ts'
+import { UNPACED } from '#test/support/claim-pacing.ts'
 import { randomUUID } from 'node:crypto'
 import { assert, expect, test, describe, type TestContext } from 'vitest'
 import type {
@@ -187,7 +188,7 @@ describe('match', () => {
 
   async function stageJobs(fixture: Fixture, lotId: string) {
     // Lots queued since wait unclaimed until the session worker's claim groups them.
-    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns())
+    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(), UNPACED)
     const rows = await fixture.db.pool.query<{
       stage: string
       attempt_id: string

@@ -4,6 +4,7 @@ import type { Pool } from 'pg'
 import { log as serverLog, type LogRecord } from '#/events/log.ts'
 import { captureLogs } from '#test/support/logs.ts'
 import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.service.ts'
+import { UNPACED } from '#test/support/claim-pacing.ts'
 import type { ProcessingConfig } from './attempts/attempts.service.ts'
 import { triggerExamine } from '#/processing/examine-trigger.service.ts'
 import {
@@ -82,12 +83,12 @@ describe('sweep-failures', () => {
     let failing = true
     const pool = scriptedPool(() => ({ pairs: () => [PAIR], connects: !failing }))
 
-    assert.strictEqual(await claimLotGroups(pool, CONFIG, runs), 0)
-    assert.strictEqual(await claimLotGroups(pool, CONFIG, runs), 0)
+    assert.strictEqual(await claimLotGroups(pool, CONFIG, runs, UNPACED), 0)
+    assert.strictEqual(await claimLotGroups(pool, CONFIG, runs, UNPACED), 0)
     // Another sweep holds the pair: its work only waits, so nothing has recovered.
     failing = false
-    await claimLotGroups(pool, CONFIG, runs)
-    await claimLotGroups(pool, CONFIG, runs)
+    await claimLotGroups(pool, CONFIG, runs, UNPACED)
+    await claimLotGroups(pool, CONFIG, runs, UNPACED)
 
     assert.deepEqual(events(log.records), ['lot_claim_retrying'])
     const [retrying] = log.records
@@ -120,11 +121,11 @@ describe('sweep-failures', () => {
       connects: paused,
     }))
 
-    await claimLotGroups(pool, CONFIG, runs)
+    await claimLotGroups(pool, CONFIG, runs, UNPACED)
     // Paused: the scan leaves the batch out, and another pair is found and handled.
     paused = true
-    await claimLotGroups(pool, CONFIG, runs)
-    await claimLotGroups(pool, CONFIG, runs)
+    await claimLotGroups(pool, CONFIG, runs, UNPACED)
+    await claimLotGroups(pool, CONFIG, runs, UNPACED)
     assert.deepEqual(events(log.records), ['lot_claim_retrying'])
   })
 
@@ -135,10 +136,10 @@ describe('sweep-failures', () => {
     let pairs = [PAIR]
     const pool = scriptedPool(() => ({ pairs: () => pairs }))
 
-    await claimLotGroups(pool, CONFIG, runs)
+    await claimLotGroups(pool, CONFIG, runs, UNPACED)
     pairs = [other]
-    await claimLotGroups(pool, CONFIG, runs)
-    await claimLotGroups(pool, CONFIG, runs)
+    await claimLotGroups(pool, CONFIG, runs, UNPACED)
+    await claimLotGroups(pool, CONFIG, runs, UNPACED)
 
     assert.deepEqual(events(log.records), ['lot_claim_retrying', 'lot_claim_retrying'])
     const contexts = log.records.map((record) => (record.error as { context: unknown }).context)
@@ -158,10 +159,10 @@ describe('sweep-failures', () => {
       },
     }))
 
-    await claimLotGroups(pool, CONFIG, runs)
-    await claimLotGroups(pool, CONFIG, runs)
+    await claimLotGroups(pool, CONFIG, runs, UNPACED)
+    await claimLotGroups(pool, CONFIG, runs, UNPACED)
     failing = false
-    await claimLotGroups(pool, CONFIG, runs)
+    await claimLotGroups(pool, CONFIG, runs, UNPACED)
 
     assert.deepEqual(events(log.records), ['lot_claim_retrying', 'lot_claim_recovered'])
     const error = log.records[0].error as { type: string; cause: { code: string } }
@@ -178,11 +179,11 @@ describe('sweep-failures', () => {
         phase === 'failing' ? [{ attempt_id: 'attempt-1', batch_id: BATCH }] : [],
     }))
 
-    await claimLotGroups(pool, CONFIG, runs)
-    await claimLotGroups(pool, CONFIG, runs)
+    await claimLotGroups(pool, CONFIG, runs, UNPACED)
+    await claimLotGroups(pool, CONFIG, runs, UNPACED)
     // Archived, or settled elsewhere: the scan leaves it out, and that is not this group's recovery.
     phase = 'archived'
-    await claimLotGroups(pool, CONFIG, runs)
+    await claimLotGroups(pool, CONFIG, runs, UNPACED)
 
     assert.deepEqual(events(log.records), ['failed_group_retrying'])
     const error = log.records[0].error as {

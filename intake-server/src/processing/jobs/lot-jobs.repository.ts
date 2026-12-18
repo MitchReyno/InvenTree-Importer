@@ -50,6 +50,22 @@ export function selectAnyUnclaimedJob(
   )
 }
 
+/** Whether any of the stage's unclaimed jobs joined its queue within the last `quietMs`. */
+export function selectRecentlyUnclaimedJob(
+  client: PoolClient,
+  batchId: string,
+  stage: 'research' | 'images',
+  quietMs: number,
+) {
+  return client.query(
+    `SELECT 1 FROM public.processing_job
+     WHERE batch_id=$1 AND stage=$2 AND state='unclaimed'
+       AND unclaimed_since > now() - $3::double precision * interval '1 millisecond'
+     LIMIT 1`,
+    [batchId, stage, quietMs],
+  )
+}
+
 export function lockUnclaimedJobs(client: PoolClient, map: string[]) {
   return client.query(
     `SELECT 1 FROM public.processing_job WHERE id = ANY($1::uuid[]) AND state='unclaimed'

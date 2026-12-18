@@ -1,5 +1,6 @@
 import { testCleanup, type TestHooks } from '@invimport/test-kit'
 import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.service.ts'
+import { UNPACED } from './claim-pacing.ts'
 import { requestDriftedSearches } from '#/processing/match/match.service.ts'
 import { driftMemory } from '#/processing/match/drift-memory.ts'
 import { systemClock } from '#/time/clock.ts'
@@ -45,7 +46,7 @@ export async function settleMatch(fixture: Fixture, reader?: MatchReader) {
     )
     if (!settled.length && !scan.pageFilled) {
       // Lots Match queued wait unclaimed; the session worker's claim groups them.
-      await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns())
+      await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(), UNPACED)
       return outcomes
     }
     outcomes.push(...settled)
@@ -77,7 +78,7 @@ export async function settleClear(fixture: Fixture) {
       }),
     )
     if (!settled.length && !scan.pageFilled) {
-      await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns())
+      await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(), UNPACED)
       return
     }
   }
@@ -509,7 +510,7 @@ function batchReaders(fixture: Fixture, batchId: string) {
   const lot = async (label: string) => (await read()).lots.find((item) => item.label === label)!
   const successors = async (lotId: string) => {
     // Lots queued since wait unclaimed until the session worker's claim groups them.
-    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns())
+    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(), UNPACED)
     return (
       await fixture.db.pool.query<Successor>(
         `SELECT j.id AS job_id,j.stage,j.state AS job_state,a.id AS attempt_id,a.state AS attempt_state,
