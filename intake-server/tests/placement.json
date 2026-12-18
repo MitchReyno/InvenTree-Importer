@@ -384,7 +384,7 @@
     "file": "tests/media/media-removal-processing.integration.test.ts",
     "reason": "cross-area",
     "areas": ["media", "processing", "agents"],
-    "why": "cases remove and restore photos and assert what follows in other areas: stale processing proposals, session inbox notices, the Examine trigger, tool publication refusals and native prompt staging"
+    "why": "cases remove and restore photos and assert what follows in other areas: stale processing proposals, session inbox notices, the Examine trigger and tool publication refusals"
   },
   {
     "file": "tests/media/media-removal-upgrade.integration.test.ts",
@@ -420,7 +420,7 @@
     "file": "tests/processing/drizzle-domain.integration.test.ts",
     "reason": "cross-area",
     "areas": ["processing", "execution", "capture"],
-    "why": "the first case asserts processing job revisions and releaseProcessingLane/lockLane; the second calls execution's retainOriginalSource and asserts its conflict, then asserts capture edit history, so it has two subjects and the file is not split"
+    "why": "the first case starts a session job twice through the start route and asserts its revision and its replaced attempt; the second calls execution's retainOriginalSource and asserts its conflict, then asserts capture edit history, so it has two subjects and the file is not split"
   },
   {
     "file": "tests/processing/identify.integration.test.ts",

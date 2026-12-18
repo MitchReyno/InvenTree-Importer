@@ -161,6 +161,8 @@ Bar: a finding blocks when the plan, followed as written, would break the build 
 
 - **PR-C, round 1 (`f657362a5`): no blocking findings.** One non-blocking note, accepted: the unknown-input test started its two session turns on bare abort controllers; they now run through `ownedTask` on the fixture's own scope, as the intake testing guide asks. Impact check: one test file; the fixture is registered on the same scope first, so the turns are joined before the database goes.
 
+- **PR-C, round 2 (`555aefaa8`), 1 blocking, accepted:** the placement register's reason for `drizzle-domain.integration.test.ts` still named the lane release its ported case no longer asserts. Impact check: read the register reason of every test under `tests/` this change edits (nine entries). One more was stale, `media-removal-processing.integration.test.ts`, which named the native prompt staging case that was deleted; both are corrected. No area or kind changes.
+
 ## Open items
 
 - [#1042](https://github.com/MitchReyno/InvenTree-Importer/issues/1042): Auto tags has no effect on session profiles (found in task 1; the setting and its requirement stay).
