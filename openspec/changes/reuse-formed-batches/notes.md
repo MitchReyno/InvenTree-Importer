@@ -51,3 +51,15 @@ Read-only review of [#1040](https://github.com/MitchReyno/InvenTree-Importer/pul
 Left below the bar. One owner drop rejecting lets the fallback unlock run while the other drop is still going, and a failed drop of the control database is swallowed. A failed `pg_stat_activity` probe skips later sealed databases. A Vitest retry keeps the old formed-batch release list and does not register a new hook. That is the same release class as the two rounds before it, plus the retry. Left here. `testCleanup` still stops at the first hook that throws.
 
 Round 1 fixes, reviewed on `54167b3cc`. A stopping worker drops only its own sealed databases and does not take the sweep lock. The sweep still bails when that lock is busy, and the new test holds the lock, checks both databases stay, then drops them together. Putting that bail back into the owner drop left both databases, and the test failed on that. Restored, the file passed, and no `intake_formed_*` database remained. A failed seal, clone or fresh-batch cleanup runs every release and reports each failure. The protected-host case ends the removal proof in a `finally`, so a failed assertion does too. That case still passed.
+
+## 2026-12-18T19:55+11:00
+
+Task 3 splits `lot-groups.functional.test.ts` and `stage-briefs.integration.test.ts` into two files each. Shared helpers live in `tests/support/lot-groups.ts` and `tests/support/stage-briefs.ts`, and those modules import other support with relative paths. Reported titles stay under `describe('lot-groups')` and `describe('stage-briefs')`. The same 45 and 41 cases run, each once.
+
+The photo-preview loop was the only child start in lot-groups. A functional file that starts no process fails the placement guard. The first run of `lot-groups-more.functional.test.ts` passed all 22 cases and then failed that guard. Preview 1 stays in `lot-groups.functional.test.ts` and preview 2 runs from `lot-groups-more.functional.test.ts`, both through `lotLeavingDuringSharedPreview`. Both files then passed, 22 and 23 cases, in 139s and 145s. The stage-briefs halves passed, 21 and 20 cases, in 70s and 68s.
+
+`lot-groups-more.functional.test.ts` stays on the all-pg list with the original file. The settings-revoke example in `provision-grants-once` now names `stage-briefs-more.integration.test.ts`.
+
+Adversarial pass before review. Scope is task 3. A blocking finding is a case that ran twice or not at all, a file the placement or shard list misses, or a half that cannot run on its own worker. Duration shards, production waits, and shrinking one case are out of scope.
+
+Each test body matched the file on main before the preview move, and both preview titles still run once after it. The generated helper import `#test/tests/support/` does not resolve, so it is `#test/support/`. A support module's `#test/support/` import is a relative import. Leaving the new functional file off `formerPg` would move it to all-process and drop it from all-pg. Both lists include it, and the script test passed. Placement and the collection check passed. The stage-briefs halves reach no process capability the original file did not.

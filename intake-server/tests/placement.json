@@ -30,10 +30,16 @@
     "why": "seven cases call sweepStaleAllocations, withAdvisoryLock and STALE_ALLOCATION_POLICY, four call isolatedDatabase, migratedTemplateName and testAdminUrl from tests/support/database.ts; migrate() is called once with nothing asserted on it. Doubt: two support modules are the subjects and the register takes one path"
   },
   {
+    "file": "tests/processing/lot-groups-more.functional.test.ts",
+    "reason": "cross-area",
+    "areas": ["processing", "agents"],
+    "why": "cases assert claimLotGroups, finishLotWork, cancelProcessing, startFreshEligibility and lotGroupOf (processing), and claimGroupLots, read_inbox and runSessionTurn (agents)"
+  },
+  {
     "file": "tests/processing/lot-groups.functional.test.ts",
     "reason": "cross-area",
     "areas": ["processing", "agents"],
-    "why": "cases assert claimLotGroups, lot-work, cancel, Start fresh and the Processing read on one side, and group session turns, session tools, read_inbox and instruction delivery on the other"
+    "why": "cases assert claimLotGroups, queueLotWork, cancelProcessing, startFreshEligibility and headerWork (processing), and group session turns, session tools, read_inbox and deliverInstructions (agents)"
   },
   {
     "file": "tests/processing/stable-identity.integration.test.ts",
@@ -465,10 +471,16 @@
     "why": "two cases assert claimProcessingCommand, acceptEnvelope, answerQuestion and the processing routes; the third ('capture lock/apply/publish\u2026') calls only lockCaptureForEdit and captureService().edit and asserts their refusals and rollback. Not split because the first two cases each have several subjects; the third could move beside capture/capture.service.ts"
   },
   {
+    "file": "tests/processing/stage-briefs-more.integration.test.ts",
+    "reason": "cross-area",
+    "areas": ["processing", "agents"],
+    "why": "cases seal briefs through currentBrief, replaceSession and startFreshEligibility (processing) and assert readBriefPage, retainBriefView, deliverInstructions and runSessionTurn (agents)"
+  },
+  {
     "file": "tests/processing/stage-briefs.integration.test.ts",
     "reason": "cross-area",
     "areas": ["processing", "agents"],
-    "why": "cases seal briefs with assembleBrief, replaceSession and startFreshEligibility (processing) and assert how sessions read them through readBriefPage/retainBriefView, the MCP tools, deliverInstructions and runSessionTurn (agents)"
+    "why": "cases seal briefs through currentBrief and replaceSession (processing) and assert how sessions read them through the MCP tools, deliverInstructions and runSessionTurn (agents)"
   },
   {
     "file": "tests/processing/stage-outputs-publication.integration.test.ts",

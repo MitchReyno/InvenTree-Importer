@@ -93,9 +93,9 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: Splitting `session-continuation-groups` does not help. Its time is the repeated lead, which the clone removes.
 
-- [ ] 3.1 Split `lot-groups.functional.test.ts` into two or three files.
+- [x] 3.1 Split `lot-groups.functional.test.ts` into two or three files.
 
-- [ ] 3.2 Split `stage-briefs.integration.test.ts` into two or three files.
+- [x] 3.2 Split `stage-briefs.integration.test.ts` into two or three files.
 
 ## 4. Assign shards by duration
 
