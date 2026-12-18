@@ -36,7 +36,7 @@ Later settings changes SHALL neither rewrite nor invalidate a sealed attempt.
 - a provider that is on, or a step choice, has a model that doesn't match the model ID pattern;
 - a step names a provider that is off.
 
-Saved settings with no provider on are valid, and queuing then fails as with no saved default.
+Saved settings with no provider on are valid, and queuing then behaves as with no saved default, in each of the two cases above.
 
 #### Scenario: No default saved
 
@@ -88,7 +88,7 @@ Provider children SHALL be bounded to 256 KiB per frame, 2 MiB output, 128 KiB s
 
 - **GIVEN** a host API-key session turn whose CLI prints an accepted JSON frame containing the session capability on stdout and an error on stderr
 - **WHEN** the turn fails and is settled
-- **THEN** neither line appears in the server log, the failure diagnostic or any error response, and the turn's raw output record holds them with the capability redacted.
+- **THEN** neither line appears in the server log, the failure diagnostic or any error response. When a raw output record is captured and stored for the turn, as processing-agent-sessions specifies, it holds them with the capability redacted.
 
 #### Scenario: Reap not confirmed
 

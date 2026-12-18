@@ -54,6 +54,10 @@ Bar: a finding blocks when the plan, followed as written, would break the build 
 
 - **Impact check before round 4:** read `supersede.service.ts:24-46` (a lot with peers leaves its group; only a whole group's attempt is superseded; open questions are superseded either way) and `lot-claim.service.ts:205-222` (no selection returns `waiting`) before writing the two deltas. Checked that the requirements now pointed to exist by name in `processing-agent-sessions` ("Research and Images sessions serve lot groups", "Lots leave a group individually"). Re-read every other MODIFIED block for a restated session behaviour: the start command's `/7` paragraph matches `jobs.service.ts:104-135` and `match/start.service.ts:25-60`; the held-capacity and launcher blocks only delete the lane, drain and switch.
 
+- **Round 4 (`c79eede00`), 2 blocking, both accepted:** both are sentences that `main` already has, inside requirement blocks this change must copy whole. "Saved settings with no provider on … queuing then fails" is not true of a `/7` start, and the "Raw output stays out of logs" scenario promised a stored record unconditionally. Fixed in the copied blocks. Non-blocking, fixed: the fixture's route default is already `bridge` (`/6`), so the plan says it stays; task 1 names three re-queue scenarios.
+
+- **Impact check before round 5:** both edits narrow a claim and add none. Re-read the two requirement blocks whole after the edit. The fixture default was read at `tests/support/processing.ts:165-172`; the `/7` part of the new start test sets the `local` route.
+
 ## Open items
 
 - File the known issue for Auto tags having no session producer (task 1).
