@@ -422,7 +422,6 @@ intake-server/src/agents/instructions.service.ts unit-test
 intake-server/src/agents/locks.repository.ts integration-test
 intake-server/src/agents/locks.repository.ts unit-test
 intake-server/src/agents/model-catalog/cli-readers.ts unit-test
-intake-server/src/agents/model-catalog/model-catalog.repository.ts integration-test
 intake-server/src/agents/model-catalog/model-catalog.repository.ts unit-test
 intake-server/src/agents/model-catalog/model-catalog.service.ts integration-test
 intake-server/src/agents/model-catalog/model-catalog.service.ts unit-test

@@ -2,10 +2,11 @@ import { modelCatalogWorker } from './worker.service.ts'
 import { assert, describe, test } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
 import { processingFixture } from '#test/support/processing.ts'
-import { markListStale } from '#test/support/catalog-mark.ts'
 import { observeDefault } from '../credentials/credential-default.service.ts'
 import { readModelCatalog, refreshModelCatalog } from './api.service.ts'
-import { useSystemClock } from '#test/support/clocks.ts'
+import { useClock, useSystemClock } from '#test/support/clocks.ts'
+import { systemClock } from '#/time/clock.ts'
+import { CATALOG_RETRY_MS } from './model-catalog.service.ts'
 import { CatalogReadError } from './normalise.ts'
 
 useSystemClock()
@@ -26,7 +27,6 @@ const listed = {
 }
 const EVENTS = [
   'refresh',
-  'invalidate',
   'sign_in',
   'sign_out',
   'busy',
@@ -45,10 +45,10 @@ let order = 0n
 /**
  * One operator's refreshes and sign-in changes against a guest that is healthy, busy or outdated,
  * with refreshes also landing while the worker waits on the guest. Checks the scope-request rule:
- * a stored list never reads as current while an invalidation is unconfirmed, and a healthy guest
- * settles it with no further request.
+ * the scope's row only carries requests, never a sign-in mark, and a healthy guest answers every
+ * request with no further one.
  */
-async function run(fixture: Fixture, seed: number, trace: string[]) {
+async function run(fixture: Fixture, seed: number, trace: string[], wait: (ms: number) => void) {
   let random = seed
   const index = (length: number) => {
     random = (Math.imul(1664525, random) + 1013904223) >>> 0
@@ -58,24 +58,12 @@ async function run(fixture: Fixture, seed: number, trace: string[]) {
   const pool = fixture.runner.pool
   const epoch = seed.toString(16).padStart(32, 'e')
   const guest = { version: null as string | null, generation: 0, mode: 'healthy', readable: true }
-  // Whether an invalidation is waiting for a discovery that started after it and succeeded.
-  let unconfirmed = false
-  let invalidations = 0
   let quiet = false
   const fact = () => ({ epoch, generation: guest.generation, version_id: guest.version })
-  const refresh = async (invalidate: boolean) => {
-    // No route marks a list; the stored function still can, and the worker acts on the mark.
-    if (!invalidate) {
-      await refreshModelCatalog(fixture.api.pool, fixture.config, { provider: kind.provider })
-      return
-    }
-    await markListStale(fixture, kind)
-    unconfirmed = true
-    invalidations++
-  }
+  const refresh = () =>
+    refreshModelCatalog(fixture.api.pool, fixture.config, { provider: kind.provider })
   const worker = modelCatalogWorker({
     versioned: true,
-    generationPollMs: 0,
     pool,
     scope: fixture.config,
     providers: async () => assert.fail('scope settings were read'),
@@ -84,11 +72,9 @@ async function run(fixture: Fixture, seed: number, trace: string[]) {
       source: 'cli',
       fenced: true,
       async generation() {
-        const startedAt = invalidations
         if (!quiet && index(4) === 0) {
-          const invalidate = index(2) === 0
-          trace.push(invalidate ? '(invalidate mid-discovery)' : '(refresh mid-discovery)')
-          await refresh(invalidate)
+          trace.push('(refresh mid-discovery)')
+          await refresh()
         }
         if (guest.mode === 'busy') {
           throw new CatalogReadError('unavailable')
@@ -97,9 +83,6 @@ async function run(fixture: Fixture, seed: number, trace: string[]) {
           throw new CatalogReadError('guest_outdated')
         }
         await observeDefault(pool, kind, fact(), ++order)
-        if (invalidations === startedAt) {
-          unconfirmed = false
-        }
 
         return guest.version
       },
@@ -118,10 +101,10 @@ async function run(fixture: Fixture, seed: number, trace: string[]) {
     await worker.idle()
   }
   const check = async () => {
-    const shown = await view()
-    if (unconfirmed && !shown.builtin) {
-      assert.strictEqual(shown.state, 'stale_sign_in', 'a list read as confirmed')
-    }
+    const marked = await fixture.db.pool.query(
+      'SELECT 1 FROM agent_model_catalog WHERE stale_sign_in',
+    )
+    assert.strictEqual(marked.rowCount, 0, 'the scope row was marked')
   }
   try {
     // A new guest, seen signed out: nothing is left of the seed before.
@@ -129,8 +112,8 @@ async function run(fixture: Fixture, seed: number, trace: string[]) {
     for (let step = 0; step < STEPS; step++) {
       const event = EVENTS[index(EVENTS.length)]!
       trace.push(event)
-      if (event === 'refresh' || event === 'invalidate') {
-        await refresh(event === 'invalidate')
+      if (event === 'refresh') {
+        await refresh()
       } else if (event === 'sign_in' || event === 'sign_out') {
         guest.generation++
         guest.version =
@@ -148,23 +131,23 @@ async function run(fixture: Fixture, seed: number, trace: string[]) {
       }
       await check()
     }
-    // The guest recovers; nobody clicks anything.
+    // The guest recovers and a failed read's retry comes due; nobody clicks anything.
     trace.push('recover')
     quiet = true
     guest.mode = 'healthy'
     guest.readable = true
+    wait(CATALOG_RETRY_MS)
     await observeDefault(pool, kind, fact(), ++order)
     for (let round = 0; round < 3; round++) {
       await pass()
       await check()
     }
-    assert.strictEqual(unconfirmed, false, 'an invalidation was never retried')
     // A signed-out kind keeps showing its earlier list as from an earlier sign-in.
     if (guest.version) {
       assert.notStrictEqual((await view()).state, 'stale_sign_in')
     }
     trace.push('final refresh')
-    await refresh(false)
+    await refresh()
     await pass()
     await pass()
     const settled = await view()
@@ -196,10 +179,18 @@ describe('vm-catalog-sequence', () => {
   test('seeded sequences of refreshes, sign-in changes and guest failures keep the scope-request rule', async (t) => {
     const fixture = await processingFixture({ profileId: 'shared-vm-agent/3', autoStart: false })
     testCleanup(t).after(() => fixture.dispose())
+    let waited = 0
+    useClock(t, {
+      ...systemClock,
+      wallNow: () => new Date(systemClock.wallNow().getTime() + waited),
+    })
+    const wait = (ms: number) => {
+      waited += ms
+    }
     for (let seed = FIRST; seed < FIRST + SEEDS; seed++) {
       const trace: string[] = []
       try {
-        await run(fixture, seed, trace)
+        await run(fixture, seed, trace, wait)
       } catch (cause) {
         throw new Error('seed ' + seed + ': ' + trace.join(', '), { cause })
       }

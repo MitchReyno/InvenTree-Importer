@@ -28,10 +28,10 @@ export function selectCatalogRows(
   )
 }
 
-export function selectCatalogRefreshRequest(pool: Pool, keyParams: string[], invalidate: boolean) {
+export function selectCatalogRefreshRequest(pool: Pool, keyParams: string[]) {
   return pool.query<{ stale: boolean }>(
-    'SELECT request_model_catalog_refresh($1,$2,$3,$4,$5,$6) AS stale',
-    [...keyParams, invalidate],
+    'SELECT request_model_catalog_refresh($1,$2,$3,$4,$5) AS stale',
+    keyParams,
   )
 }
 
@@ -43,7 +43,6 @@ export function upsertCatalogReading(
 ) {
   return pool.query<{
     refresh_seq: string
-    invalidation_seq: string
     generation_seq: string
   }>(
     `INSERT INTO agent_model_catalog AS c
@@ -51,7 +50,7 @@ export function upsertCatalogReading(
       VALUES ($1,$2,$3,$4,$5,$6,$7)
       ON CONFLICT (actor_id,target_id,target_context_id,provider,authentication)
         DO UPDATE SET reading_since=$6, reading_in=$7
-      RETURNING c.refresh_seq, c.invalidation_seq, c.generation_seq`,
+      RETURNING c.refresh_seq, c.generation_seq`,
     [...keyParams, now, readIn],
   )
 }
@@ -97,9 +96,9 @@ export function updateCatalogGeneration(
   )
 }
 
-export function lockCatalogSeqs(client: PoolClient, keyParams: string[]) {
-  return client.query<{ invalidation_seq: string; generation_seq: string }>(
-    `SELECT invalidation_seq, generation_seq FROM agent_model_catalog WHERE ${KEY_SQL} FOR UPDATE`,
+export function lockCatalogGenerationSeq(client: PoolClient, keyParams: string[]) {
+  return client.query<{ generation_seq: string }>(
+    `SELECT generation_seq FROM agent_model_catalog WHERE ${KEY_SQL} FOR UPDATE`,
     keyParams,
   )
 }
@@ -111,16 +110,15 @@ export function updateCatalogNotListed(
   now: Date,
   readIn: 'host' | 'vm',
   generation: string | null,
-  startedInvalidationSeq: string,
   failure: AgentCatalogFailure,
 ) {
   return client.query(
-    `UPDATE agent_model_catalog SET attempted_at=$7, failure=$11, attempt_in=$8,
+    `UPDATE agent_model_catalog SET attempted_at=$7, failure=$10, attempt_in=$8,
             reading_in=NULL, reading_since=NULL, latest_generation=coalesce($9, latest_generation),
             ${CLEAR_ANSWERED_REQUEST}
-          WHERE ${KEY_SQL} AND invalidation_seq=$10
+          WHERE ${KEY_SQL}
             AND latest_generation IS NOT DISTINCT FROM coalesce($9, latest_generation)`,
-    [...keyParams, startedRefreshSeq, now, readIn, generation, startedInvalidationSeq, failure],
+    [...keyParams, startedRefreshSeq, now, readIn, generation, failure],
   )
 }
 
@@ -134,15 +132,14 @@ export function updateCatalogRead(
   readIn: 'host' | 'vm',
   now: Date,
   generation: string | null,
-  startedInvalidationSeq: string,
   staleSignIn: boolean,
 ) {
   return client.query(
     `UPDATE agent_model_catalog SET
           models=$7::jsonb, cli_version=$8, source=$9, read_in=$10, read_at=$11, attempted_at=$11,
           failure=NULL, attempt_in=$10, reading_in=NULL, sign_in_generation=$12, latest_generation=coalesce($12, latest_generation),
-          stale_sign_in=$14, reading_since=NULL, ${CLEAR_ANSWERED_REQUEST}
-        WHERE ${KEY_SQL} AND invalidation_seq=$13
+          stale_sign_in=$13, reading_since=NULL, ${CLEAR_ANSWERED_REQUEST}
+        WHERE ${KEY_SQL}
           AND latest_generation IS NOT DISTINCT FROM coalesce($12, latest_generation)`,
     [
       ...keyParams,
@@ -153,7 +150,6 @@ export function updateCatalogRead(
       readIn,
       now,
       generation,
-      startedInvalidationSeq,
       staleSignIn,
     ],
   )
@@ -182,22 +178,19 @@ export function updateCatalogFailure(
   )
 }
 
-/**
- * Ends a read that stored nothing and did not fail. It answers only the request it started from,
- * and settles the sign-in mark only when no invalidation came after it started.
- */
+/** Ends a read that stored nothing and did not fail. It answers only the request it started from. */
 export function updateCatalogReadEnded(
   pool: Pool,
   keyParams: string[],
-  started: { refreshSeq: string; invalidationSeq: string },
+  startedRefreshSeq: string,
   staleSignIn: boolean,
 ) {
   return pool.query(
     `UPDATE agent_model_catalog SET reading_since=NULL, reading_in=NULL, failure=NULL,
-        stale_sign_in=CASE WHEN invalidation_seq=$7 THEN $8 ELSE stale_sign_in END,
+        stale_sign_in=$7,
         ${CLEAR_ANSWERED_REQUEST}
       WHERE ${KEY_SQL}`,
-    [...keyParams, started.refreshSeq, started.invalidationSeq, staleSignIn],
+    [...keyParams, startedRefreshSeq, staleSignIn],
   )
 }
 

@@ -20,7 +20,7 @@ describe('model catalogue API service', () => {
     ])
   }
 
-  test('a refresh on a host profile asks for a read of the provider’s method and marks nothing', async () => {
+  test('a refresh on a host profile asks for a read of the provider’s method', async () => {
     const scope = scopeAnswering(false)
 
     const receipt = await refreshModelCatalog(scope.pool as unknown as Pool, config, {
@@ -37,7 +37,7 @@ describe('model catalogue API service', () => {
     )
     assert.deepEqual(
       asked.map((query) => query.values),
-      [[config.actorId, config.targetId, config.targetContextId, 'codex', 'subscription', false]],
+      [[config.actorId, config.targetId, config.targetContextId, 'codex', 'subscription']],
     )
     assert.deepEqual(scope.unknown, [])
   })

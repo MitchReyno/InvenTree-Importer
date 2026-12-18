@@ -225,7 +225,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: the VM image and the server must agree on the status contract; follow `catch-version-skew-early`'s rule for the client and manifest level if it has merged. Update the state table row in `design.md` if the migration differs.
 
-- [ ] 7.1 Confirm all three are still unused.
+- [x] 7.1 Confirm all three are still unused.
 
 - [ ] 7.2 RED: the migration and store tests.
 

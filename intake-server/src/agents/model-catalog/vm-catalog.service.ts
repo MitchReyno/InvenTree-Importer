@@ -52,9 +52,8 @@ export function projectVersion(choice: CredentialResolution, rows: VersionRow[])
 }
 
 /**
- * On a VM profile the scope's row carries only default discovery: its request, its outcome, and
- * the mark of a sign-in change no discovery has confirmed yet. That mark leaves a stored list
- * unconfirmed. A discovery still outstanding shows as a read in progress. A failed discovery, which
+ * On a VM profile the scope's row carries only default discovery: its request and its outcome.
+ * A discovery still outstanding shows as a read in progress. A failed discovery, which
  * a successful one clears, shows until a list read of the chosen version is attempted after it;
  * observing the default is not such an attempt. What another route left on the row is not shown.
  */
@@ -62,21 +61,17 @@ export function withDiscovery(version: CatalogRow, scope: CatalogRow | undefined
   if (!scope) {
     return version
   }
-  const merged = {
-    ...version,
-    staleSignIn: version.staleSignIn || (scope.staleSignIn && version.models !== null),
-  }
   const reading = scope.readingIn === 'vm' ? scope.readingSince : null
   const outstanding = scope.refreshRequestedAt ?? reading
   if (outstanding) {
-    return { ...merged, refreshRequestedAt: version.refreshRequestedAt ?? outstanding }
+    return { ...version, refreshRequestedAt: version.refreshRequestedAt ?? outstanding }
   }
   const failedAt = scope.failure && scope.attemptIn === 'vm' ? scope.attemptedAt : null
   const readAttempt = version.latestGeneration ? (version.attemptedAt?.getTime() ?? 0) : 0
   if (failedAt && failedAt.getTime() > readAttempt) {
-    return { ...merged, failure: scope.failure, attemptedAt: failedAt }
+    return { ...version, failure: scope.failure, attemptedAt: failedAt }
   }
-  return merged
+  return version
 }
 
 export async function vmCatalogRows(pool: Pool) {
