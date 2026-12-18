@@ -195,6 +195,8 @@ Bar: a finding blocks when the plan, followed as written, would break the build 
 
 - **PR-D, the two rebuilt simulated servers.** `BatchRevision.test.tsx` loses the test of the removed accept control with the fixtures only it used; its other two tests keep their assertions on Research session jobs. `App.restore-boundary.feature.test.tsx` models a Research session just claimed. Both seal `/6`: a `/7` batch would need a lead, Match rows and group claims the tests do not exercise. Each modelled behaviour cites the server function it follows, and every citation was checked by script against the tree.
 
+- **PR-D, round 1 (`bed1856e0`): no blocking findings.** One non-blocking note, accepted: three fixtures in `contracts/src/records-projection.contract.test.ts` kept the removed `identifying` stage or a `/5` proposal without its required fields. They are now built by one helper that validates each against `ProcessingProposalV5`, on an Examine job. Impact check: one test file; searched the contracts tests for other `/5` proposals written by hand (`sessions.contract.test.ts`, `processing.suggestions.contract.test.ts`, `client-processing.integration.test.ts`): each is already validated.
+
 ## Open items
 
 - [#1042](https://github.com/MitchReyno/InvenTree-Importer/issues/1042): Auto tags has no effect on session profiles (found in task 1; the setting and its requirement stay).
