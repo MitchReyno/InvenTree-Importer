@@ -73,6 +73,10 @@ Bar: a finding blocks when the plan, followed as written, would break the build 
 
 - **Impact check before round 7:** searched every main spec requirement for the removed names (lane, `/1` worker, the one-shot and `/2`, `/3` profiles, drain, the two switches, `reading`, `identifying`) and compared against the deltas. Left uncovered on purpose: `app-settings` (shared with BI-040, task 10.3), the `header-workflow-status` lane wording (still true; BI-011), and relay "lanes" in `shared-vm-execution`, which are a different thing.
 
+- **Round 7 (`6d3d5959d`), 1 blocking, accepted:** task 9 named no test for `processing-examine`, whose lead-resume behaviour the drain removal changes. Fixed: `stage-briefs.functional` and `examine-lead.integration`. Another case of round 6's rule, so the rule was applied to every task this time: tasks 4 and 9 now list their flow tests by flow. Non-blocking, fixed: two frontend fixtures that name `shared-vm-agent/3`. Five reviewer runs before this one returned no review and were not counted.
+
+- **Impact check before round 8:** went through the flow table row by row and checked that each task named in a row lists that flow's tests in its Verification line: tasks 1, 2, 3, 4, 6, 7, 8 and 9 do.
+
 ## Open items
 
 - File the known issue for Auto tags having no session producer (task 1).
