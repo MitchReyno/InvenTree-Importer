@@ -11,11 +11,9 @@ const INTERFACE_LINES = Object.freeze([
   'DEV_UI_READY',
   'DEV_MEDIA_READY',
   'DEV_FAKE_READY',
-  'DEV_PROCESSING_READY',
   'DEV_TAILNET_READY',
   'FIGURE_RENDER_READY',
   'Bench Intake session supervisor ready. No session starts until a queued command is claimed.',
-  'Bench Intake native agent supervisor ready. No inference starts until a queued command is claimed.',
 ])
 
 /** `runnerReadyLine` in intake-server/src/review/runner/runner-config.ts, for each runner profile. */

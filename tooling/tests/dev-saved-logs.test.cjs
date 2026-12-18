@@ -275,9 +275,7 @@ test('every interface line the launcher passes unchanged is one a service writes
     [
       'intake-server/src/dev/fake-main.ts',
       'intake-server/src/dev/media-main.ts',
-      'intake-server/src/dev/processing-main.ts',
       'intake-server/src/media/render-worker-main.ts',
-      'intake-server/src/agents/worker-main.ts',
       'intake-server/src/agents/session/session-worker-main.ts',
       'tooling/dev/ui.cjs',
       'tooling/dev/tailnet.cjs',
