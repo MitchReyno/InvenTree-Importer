@@ -2,13 +2,17 @@
 
 ### Requirement: Every agent value carries a confidence level
 
-Every value an agent gives SHALL carry one confidence level, High, Medium or Low: an observation's readings, each candidate, the maker and the NSN of Examine's identity, each Examine fact that has a value, and each catalogue value of a Research proposal. The server SHALL refuse an agent's value with no level or with any other uncertainty label. A reading the operator entered or corrected SHALL carry none. Whether a value's sources conflict SHALL NOT be a level.
+Every value an agent gives SHALL carry one confidence level, High, Medium or Low: an observation's readings, each candidate, the maker and the NSN of Examine's identity, each Examine fact that has a value, each catalogue value of a Research proposal, and each identity value of Research's identity amendment. The server SHALL refuse an agent's value with no level or with any other uncertainty label.
 
 #### Scenario: A reading without a level
 
 - **GIVEN** an Examine session recording an observation
 - **WHEN** it gives the markings with no confidence level, and then again with Medium
 - **THEN** the first call is refused with a correctable validation result naming the missing level, and the second is recorded.
+
+### Requirement: Confidence says nothing about sources
+
+Whether a value's sources conflict SHALL NOT be a confidence level, and a reading the operator entered or corrected SHALL carry no level.
 
 #### Scenario: Sure of a value whose sources conflict
 
@@ -41,6 +45,32 @@ A Research value MAY cite a web page that its proposal lists among its own sourc
 - **GIVEN** a Research session that read a manufacturer's datasheet page and lists it among its proposal's sources
 - **WHEN** it proposes a frequency citing that page, and a tolerance citing a page the proposal does not list
 - **THEN** the frequency's source is accepted, and the proposal is refused naming the tolerance's source.
+
+### Requirement: Value sources are relied on
+
+Every source a value cites SHALL also be among its proposal's relied-on sources, so it is checked and kept current as they are. The server SHALL refuse a proposal with a value source it does not rely on.
+
+#### Scenario: A source cited but not relied on
+
+- **GIVEN** an Examine session publishing a lot's date code
+- **WHEN** the fact's value cites an observation that the fact does not list among its relied-on sources, and then again with the observation listed
+- **THEN** the first is refused with a correctable validation result naming the source, and the second is accepted.
+
+#### Scenario: An outdated observation revision
+
+- **GIVEN** an observation the operator has edited since the session read it
+- **WHEN** the session publishes a fact citing the observation at its earlier revision
+- **THEN** the fact is refused as stale and nothing is stored.
+
+### Requirement: Examine's facts fit a batch
+
+The limit on a lead session's proposals SHALL be counted for each lot, over proposals that are not superseded. A superseded fact or retired identity SHALL NOT count and SHALL NOT appear in the job's proposal list.
+
+#### Scenario: Thirty-three lots
+
+- **GIVEN** a batch of 33 lots whose lead has published an identity and five facts for each
+- **WHEN** it publishes each fact once more with a corrected value
+- **THEN** every publish is accepted, and the batch's processing snapshot is read within its size limit and lists one fact for each lot and field.
 
 ### Requirement: A field an agent could not determine
 

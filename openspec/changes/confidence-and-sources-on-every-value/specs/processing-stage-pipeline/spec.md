@@ -2,7 +2,7 @@
 
 ### Requirement: One current fact for each lot and field
 
-For each lot and field, the latest `examine-fact/1` that is not stale SHALL be the lot's current fact. Publishing a fact SHALL make the lot's earlier fact for that field stale as superseded. A fact SHALL rely on its lot's observation set and on what it cites, and SHALL become stale when any of them changes or is removed. A quantity fact that is current SHALL set the lot's estimate, and one that says the quantity could not be determined SHALL clear an estimate an earlier fact set.
+For each lot and field, the latest `examine-fact/1` that is not stale SHALL be the lot's current fact. Publishing a fact SHALL make the lot's earlier fact for that field stale as superseded. A fact SHALL rely on its lot's observation set and on what it cites, and SHALL become stale when any of them changes or is removed. The lot's estimate SHALL stand only while the quantity fact that gave it is current.
 
 #### Scenario: A corrected date code
 
@@ -14,13 +14,29 @@ For each lot and field, the latest `examine-fact/1` that is not stale SHALL be t
 
 - **GIVEN** a lot whose estimate of 500 came from a quantity fact
 - **WHEN** Examine publishes that it could not determine the quantity
-- **THEN** the lot has no estimate, and Review shows the quantity as not determined.
+- **THEN** the lot's estimate is withdrawn, and Review shows the quantity as not determined.
 
 #### Scenario: The lot is regrouped
 
 - **GIVEN** a lot with current quantity and condition facts
 - **WHEN** an observation is moved out of the lot
 - **THEN** both facts are stale, and the lead session is told to examine the lot again.
+
+### Requirement: Facts and identities do not rely on each other
+
+An `examine-fact/1` SHALL NOT rely on a proposal, and an `examine-identity/2` SHALL NOT rely on a fact. The server SHALL refuse either. A fact whose reliance is not current when it is published SHALL be refused as stale: it SHALL NOT be stored, supersede the earlier fact or change the lot's estimate.
+
+#### Scenario: An identity resting on a fact
+
+- **GIVEN** a lead session that has published a lot's quantity fact
+- **WHEN** it publishes the lot's identity naming that fact among its relied-on sources
+- **THEN** the identity is refused with a correctable validation result naming the source.
+
+#### Scenario: A fact published after a regroup
+
+- **GIVEN** a lot whose quantity fact says 500, and whose observation set the operator has changed since the lead last read it
+- **WHEN** the lead publishes a quantity fact of 400 citing the observation set it read
+- **THEN** the publish is refused as stale, no fact of 400 is stored, and the session is told to read its brief again.
 
 ### Requirement: A changed fact leaves the identity alone
 
