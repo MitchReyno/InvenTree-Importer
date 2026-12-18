@@ -24,8 +24,7 @@ const RETIRED_SETTINGS = [
   },
   {
     name: 'INTAKE_PROCESSING_PROFILE',
-    replacement:
-      'INTAKE_USE_MOCK_AI_AGENTS, INTAKE_USE_AGENT_SESSIONS, INTAKE_RUN_AGENTS_IN_VM, INTAKE_VM_AGENT_TOOLS',
+    replacement: 'INTAKE_USE_MOCK_AI_AGENTS, INTAKE_RUN_AGENTS_IN_VM, INTAKE_VM_AGENT_TOOLS',
   },
   {
     name: 'INTAKE_READ_ORIGIN',
@@ -34,6 +33,8 @@ const RETIRED_SETTINGS = [
   { name: 'INTAKE_DEV_API_KEY', replacement: 'INTAKE_INVENTREE_TOKEN' },
   // Provider sign-in goes through the intake API, so there is no credential proxy to turn on.
   { name: 'INTAKE_PERSONAL_MANAGEMENT', hint: 'unused; remove it' },
+  // Every profile runs agent sessions.
+  { name: 'INTAKE_USE_AGENT_SESSIONS', hint: 'unused; remove it' },
 ]
 
 /** The credential-reference length limit `developmentTarget` and the API enforce. */
@@ -177,16 +178,12 @@ function resolveReadOnly(settings, targetKind) {
 
 function resolveProcessing(settings) {
   const mockAgents = switchValue(settings, 'INTAKE_USE_MOCK_AI_AGENTS') ?? true
-  const sessions = switchValue(settings, 'INTAKE_USE_AGENT_SESSIONS') ?? true
   const agentsInVm = switchValue(settings, 'INTAKE_RUN_AGENTS_IN_VM') ?? false
   const vmTools = switchValue(settings, 'INTAKE_VM_AGENT_TOOLS') ?? true
 
-  if (agentsInVm && !sessions) {
-    throw new DevelopmentSettingsError('unsupported_agent_settings')
-  }
   if (mockAgents) {
     return {
-      profile: sessions ? 'synthetic-session/1' : 'synthetic-research/2',
+      profile: 'synthetic-session/1',
       mockAgents,
       agentsInVm,
       vmTools,
@@ -205,7 +202,7 @@ function resolveProcessing(settings) {
     }
   }
   return {
-    profile: sessions ? 'native-agent/2' : 'native-agent/1',
+    profile: 'native-agent/2',
     mockAgents,
     agentsInVm,
     vmTools,

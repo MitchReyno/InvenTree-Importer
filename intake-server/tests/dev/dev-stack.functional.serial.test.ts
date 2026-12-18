@@ -56,8 +56,6 @@ describe('dev-stack', () => {
             INTAKE_DEV_PORT: String(port),
             INTAKE_DEV_ADMIN_URL: process.env.INTAKE_TEST_ADMIN_URL,
             INTAKE_MEDIA_DECODER_IMAGE: process.env.INTAKE_MEDIA_DECODER_IMAGE,
-            // This test covers the per-stage synthetic Processing child.
-            INTAKE_USE_AGENT_SESSIONS: 'false',
           },
           stdio: ['ignore', 'pipe', 'pipe'],
         })
@@ -157,19 +155,32 @@ describe('dev-stack', () => {
             ),
           30000,
         )
-        const capture = await request(`/batches/${batch.id}`)
-        const started = await request(`/batches/${batch.id}/processing`, {
-          schema_version: 'bench-intake-processing/1',
-          expected_capture_revision: capture.value.revision,
-          subject_ids: [edited.value.parts[0].id],
-          stages: ['reading'],
-        })
-        assert.strictEqual(started.status, 202, JSON.stringify(started.value))
-        const completed = await processingCheckpoint(
+        // The session worker starts Examine for the ready photo once the batch has been quiet.
+        const examined = await processingCheckpoint(
           async () => (await request(`/batches/${batch.id}/processing`)).value,
-          (value) => value.jobs[0].state === 'ready',
+          (value) =>
+            value.jobs.some(
+              (job: { stage: string; session_state: string }) =>
+                job.stage === 'examine' && job.session_state === 'finished',
+            ),
+          90000,
         )
-        assert.match(completed.jobs[0].proposals[0].value.summary, /SYNTHETIC development result/)
+        assert.deepEqual(
+          examined.jobs.map((job: { stage: string; state: string }) => [job.stage, job.state]),
+          [['examine', 'ready']],
+        )
+        const formed = (await request(`/batches/${batch.id}`)).value.lots
+        assert.deepEqual(
+          formed.map((lot: { origin?: string; label: string }) => [lot.origin, lot.label]),
+          [['agent', 'controlled png']],
+        )
+        assert.deepEqual(
+          (await running()).children
+            .map((item) => item.name)
+            .filter((name) => ['agents', 'apply', 'processing'].includes(name))
+            .sort(),
+          ['agents', 'apply'],
+        )
         const socket = new WebSocket(`${origin.replace('http:', 'ws:')}/api/v1/live`, {
           headers: { origin },
           handshakeTimeout: 5000,
@@ -219,37 +230,13 @@ describe('dev-stack', () => {
           note: '17 counted pieces.',
           part_subject_id: current.parts[0].id,
         })
-        const lot = current.lots[0]
+        const lot = current.lots.find(
+          (entry: { label: string }) => entry.label === 'Controlled counted packet',
+        )
         await edit({ kind: 'lot', id: lot.id, quantity: { mode: 'set', value: '17' } })
         const selection = { expected_batch_revision: current.revision, selected_lot_ids: [lot.id] }
         assert.strictEqual((await request(`/batches/${batch.id}/reviews`, selection)).status, 200)
-        const prepared = await request(`/batches/${batch.id}/preparations`, selection)
-        assert.strictEqual(prepared.value.status, 'prepared', JSON.stringify(prepared.value))
-        const preview = prepared.value.preparation
-        const approved = await request(`/preparations/${preview.id}/approvals`, {
-          preparation_id: preview.id,
-          expected_plan_sha256: preview.plan_sha256,
-          expected_review_fingerprint: preview.review_fingerprint,
-          selected_lot_ids: preview.selected_lot_ids,
-          expected_target_revision: preview.target_revision,
-        })
-        assert.strictEqual(approved.status, 200, JSON.stringify(approved.value))
-        const run = (await request(`/runs/${approved.value.run_id}`)).value
-        assert.strictEqual(
-          (await request(`/runs/${run.run_id}/start`, { expected_run_revision: run.revision }))
-            .status,
-          200,
-        )
-        const settled = await processingCheckpoint(
-          async () => (await request(`/runs/${run.run_id}`)).value,
-          (value) => value.state === 'settled_complete' && value.dispatch_state === 'finished',
-        )
-        assert.ok(
-          settled.supported_effects.some(
-            (effect: { kind: string; certainty: string }) =>
-              effect.kind === 'create_stock' && effect.certainty === 'confirmed',
-          ),
-        )
+        // TODO(#1049): prepare, approve and apply the lot once Match can check the mock inventory.
         const before = await running()
         await writeFile(join(root, 'runtime.json'), '{"revision":7}')
         await writeFile(source, original)

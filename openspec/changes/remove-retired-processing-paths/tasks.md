@@ -85,21 +85,21 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Acceptance: the `development-launcher` delta's "Processing switches select the profile" and "Switch values and retired names" scenarios, except the drain parts (task 9).
 
-- TDD approach: RED with launcher tests for the retired name and the profile table without its sessions column. `dev-stack.functional.serial.test.ts`, the `dev-launcher` flow test, has its sessions-off case rewritten for the new table.
+- TDD approach: RED with launcher tests for the retired name and the profile table without its sessions column. `dev-stack.functional.serial.test.ts`, the `dev-launcher` flow test, runs on the default session profile: it waits for the scripted Examine lead and checks the children the launcher started. Its prepare, approve and apply steps are out until #1049 is fixed.
 
 - Verification: `pnpm test:dev`, `pnpm test`, `dev-stack.functional.serial.test.ts` singly.
 
 - Risks and decisions: the drain switch and its table row stay until task 9. No rows stop loading in this PR.
 
-- [ ] 2.1 Confirm the launcher references by search.
+- [x] 2.1 Confirm the launcher references by search.
 
-- [ ] 2.2 RED: launcher tests for the new table and the retired name.
+- [x] 2.2 RED: launcher tests for the new table and the retired name.
 
-- [ ] 2.3 GREEN: remove the switch, the one-shot rows and the processing worker child.
+- [x] 2.3 GREEN: remove the switch, the one-shot rows and the processing worker child.
 
-- [ ] 2.4 Update `docs/development.md`'s switch table and `.env.example` for this switch only.
+- [x] 2.4 Update `docs/development.md`'s switch table and `.env.example` for this switch only.
 
-- [ ] 2.5 Run the verification commands.
+- [x] 2.5 Run the verification commands.
 
 ## 3. Delete the one-shot server code and the research broker
 

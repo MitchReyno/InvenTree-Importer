@@ -60,38 +60,37 @@ Standalone `dev:intake` takes the server's own variable names instead (`INTAKE_T
 
 Each setting below is independent, and its name says what it controls. Switches take `true` or `false` (`1` and `0` also work); an empty value counts as unset.
 
-| Setting | Default | What it does |
-|---|---|---|
-| `INTAKE_USE_MOCK_INVENTREE` | unset | `true` uses the built-in mock inventory even when the two settings below are set. Unset uses the mock only when neither is set; `false` requires one of them. |
-| `INTAKE_USE_LOCAL_INVENTREE` | `false` | `true` reads the [local development InvenTree](#local-development-inventree). |
-| `INTAKE_INVENTREE_URL`, `INTAKE_INVENTREE_TOKEN` | unset | Read an external InvenTree server with this API token. |
-| `INTAKE_INVENTREE_READ_ONLY` | `false` for the mock, `true` otherwise | `true` never writes, and no apply worker starts, so Apply cannot run. `false` with the local switch makes the [local development InvenTree writable](#writing-to-the-local-development-inventree). `false` with an external server is refused (`inventree_writes_need_designation`): see [Designating a writable InvenTree](../tooling/deployment/README.md#designating-a-writable-inventree). |
-| `INTAKE_USE_MOCK_AI_AGENTS` | `true` | `false` uses real Claude or Codex agents. |
-| `INTAKE_USE_AGENT_SESSIONS` | `true` | `false` produces one result per stage instead of Examine sessions. |
-| `INTAKE_RUN_AGENTS_IN_VM` | `false` | `true` runs agents through the shared VM, with the pairing in `INTAKE_VM_PAIR` (default `vm-pair` in the development state directory) on `INTAKE_VM_PORT` (default 14313), and serves the VM's credential management. |
-| `INTAKE_VM_EVIDENCE_IMAGE` | `preview` | Set `original` to deliver exact stored JPEG or PNG bytes, including embedded metadata, for whole photos. Inline delivery still stops at the remaining 8 MiB run budget. File delivery does not apply that budget, and the VM relay sets no frame limit on an original, which the 20 MiB upload limit bounds; in `preview` mode every evidence reply keeps the 12 MiB frame. Crops and PDF pages use previews. Restart the coordinator after changing. |
-| `INTAKE_VM_EVIDENCE_DELIVERY` | `file` | `file` returns a temporary image path and citation metadata without inline image bytes to tool-capable VM agents. They must open the path with their image/file tool, and are told not to load it into scripts, which can exhaust the worker's memory. The 8 MiB run budget does not withhold those images. Restart the launcher after changing. Set `inline` to include the image in the tool response and keep the budget. Direct and tool-less sessions are unaffected. |
-| `INTAKE_TEST_CATALOGUE_CREATION` | unset | `owned_test` lets Review offer and create catalogue drafts before any deployment admits catalogue creation, for tests and demos. Only the mock inventory takes it; with any other inventory, or any other value, the app refuses to start. |
-| `INTAKE_VM_AGENT_TOOLS` | `true` | With real agents in the VM, `false` selects `shared-vm-agent/1`, which has no tool worker and no web access. It has no effect on scripted agents or agents on the host. |
+| Setting                                          | Default                                | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| ------------------------------------------------ | -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `INTAKE_USE_MOCK_INVENTREE`                      | unset                                  | `true` uses the built-in mock inventory even when the two settings below are set. Unset uses the mock only when neither is set; `false` requires one of them.                                                                                                                                                                                                                                                                                                              |
+| `INTAKE_USE_LOCAL_INVENTREE`                     | `false`                                | `true` reads the [local development InvenTree](#local-development-inventree).                                                                                                                                                                                                                                                                                                                                                                                              |
+| `INTAKE_INVENTREE_URL`, `INTAKE_INVENTREE_TOKEN` | unset                                  | Read an external InvenTree server with this API token.                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `INTAKE_INVENTREE_READ_ONLY`                     | `false` for the mock, `true` otherwise | `true` never writes, and no apply worker starts, so Apply cannot run. `false` with the local switch makes the [local development InvenTree writable](#writing-to-the-local-development-inventree). `false` with an external server is refused (`inventree_writes_need_designation`): see [Designating a writable InvenTree](../tooling/deployment/README.md#designating-a-writable-inventree).                                                                             |
+| `INTAKE_USE_MOCK_AI_AGENTS`                      | `true`                                 | `false` uses real Claude or Codex agents.                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `INTAKE_RUN_AGENTS_IN_VM`                        | `false`                                | `true` runs agents through the shared VM, with the pairing in `INTAKE_VM_PAIR` (default `vm-pair` in the development state directory) on `INTAKE_VM_PORT` (default 14313), and serves the VM's credential management.                                                                                                                                                                                                                                                      |
+| `INTAKE_VM_EVIDENCE_IMAGE`                       | `preview`                              | Set `original` to deliver exact stored JPEG or PNG bytes, including embedded metadata, for whole photos. Inline delivery still stops at the remaining 8 MiB run budget. File delivery does not apply that budget, and the VM relay sets no frame limit on an original, which the 20 MiB upload limit bounds; in `preview` mode every evidence reply keeps the 12 MiB frame. Crops and PDF pages use previews. Restart the coordinator after changing.                      |
+| `INTAKE_VM_EVIDENCE_DELIVERY`                    | `file`                                 | `file` returns a temporary image path and citation metadata without inline image bytes to tool-capable VM agents. They must open the path with their image/file tool, and are told not to load it into scripts, which can exhaust the worker's memory. The 8 MiB run budget does not withhold those images. Restart the launcher after changing. Set `inline` to include the image in the tool response and keep the budget. Direct and tool-less sessions are unaffected. |
+| `INTAKE_TEST_CATALOGUE_CREATION`                 | unset                                  | `owned_test` lets Review offer and create catalogue drafts before any deployment admits catalogue creation, for tests and demos. Only the mock inventory takes it; with any other inventory, or any other value, the app refuses to start.                                                                                                                                                                                                                                 |
+| `INTAKE_VM_AGENT_TOOLS`                          | `true`                                 | With real agents in the VM, `false` selects `shared-vm-agent/1`, which has no tool worker and no web access. It has no effect on scripted agents or agents on the host.                                                                                                                                                                                                                                                                                                    |
 
 The processing switches select one of the existing profiles, which the startup output names:
 
-| Mock agents | Sessions | In the VM | Profile |
-|---|---|---|---|
-| `true` | `true` | `false` | `synthetic-session/1`, a local scripted Examine lead with `/7` inputs |
-| `true` | `true` | `true` | `synthetic-session/1` through the VM bridge with `/6` inputs |
-| `true` | `false` | `false` | `synthetic-research/2`, scripted per-stage results |
-| `false` | `true` | `false` | `native-agent/2` |
-| `false` | `false` | `false` | `native-agent/1` |
-| `false` | `true` | `true` | `shared-vm-agent/4`, or `shared-vm-agent/1` without VM tools |
+| Mock agents | In the VM | Profile                                                               |
+| ----------- | --------- | --------------------------------------------------------------------- |
+| `true`      | `false`   | `synthetic-session/1`, a local scripted Examine lead with `/7` inputs |
+| `true`      | `true`    | `synthetic-session/1` through the VM bridge with `/6` inputs          |
+| `false`     | `false`   | `native-agent/2`                                                      |
+| `false`     | `true`    | `shared-vm-agent/4`, or `shared-vm-agent/1` without VM tools          |
+
+Every profile runs agent sessions.
 
 To drain an earlier tool-capable VM deployment, start the launcher with `INTAKE_VM_AGENT_DRAIN=true`. It serves `shared-vm-agent/3` and keeps the earlier effects configuration. The worker reports `vm_agent_drain_complete` at `info`, so leave `INTAKE_LOG_LEVEL` at its default (or `debug`) for the drain: at `warn` or `error` the record is not written. When the worker reports it, stop the launcher, set the drain setting to `false` and start again. The switch launch prepares the fake inventory's stage effects runner and its verify-only predecessor before starting the API and worker. Fresh batches use the stage profile. Start a new batch for new work after the switch.
 
 The launcher passes the same `INTAKE_SYNTHETIC_ROUTE` to both children. It resolves `local` for scripted host sessions and `bridge` for scripted VM sessions. A direct API or worker defaults to the local synthetic session profile. Set `INTAKE_SYNTHETIC_ROUTE=bridge` on both children when using a paired synthetic guest.
 
-The app refuses to start, before any setup, when settings conflict. Examples are the local switch together with a URL; read-only `false` with a real server, because writes to a real InvenTree are not supported; VM agents without sessions; and a switch set to anything other than true or false. Errors never include a value; invalid, retired and conflicting settings are also named.
+The app refuses to start, before any setup, when settings conflict. Examples are the local switch together with a URL; read-only `false` with a real server, because writes to a real InvenTree are not supported; and a switch set to anything other than true or false. Errors never include a value; invalid, retired and conflicting settings are also named.
 
-The earlier `INTAKE_TARGET_PROFILE`, `INTAKE_PROCESSING_PROFILE`, `INTAKE_READ_ORIGIN` and `INTAKE_DEV_API_KEY` settings are refused, and the message names each replacement. `INTAKE_PERSONAL_MANAGEMENT` is refused too, as unused: remove it. The internal profile values are unchanged, so renaming the settings keeps your retained app data. For an external server, keep the `INTAKE_CREDENTIAL_REF` you used before, or the derived reference selects a new, empty namespace.
+The earlier `INTAKE_TARGET_PROFILE`, `INTAKE_PROCESSING_PROFILE`, `INTAKE_READ_ORIGIN` and `INTAKE_DEV_API_KEY` settings are refused, and the message names each replacement. `INTAKE_PERSONAL_MANAGEMENT` and `INTAKE_USE_AGENT_SESSIONS` are refused too, as unused: remove them. The internal profile values are unchanged, so renaming the settings keeps your retained app data. For an external server, keep the `INTAKE_CREDENTIAL_REF` you used before, or the derived reference selects a new, empty namespace.
 
 ### External InvenTree server
 
@@ -113,15 +112,15 @@ INTAKE_USE_MOCK_AI_AGENTS=false
 INTAKE_RUN_AGENTS_IN_VM=true
 ```
 
-| Setting | Default | What it names |
-|---|---|---|
-| `INTAKE_VM_MANAGED` | on for real VM agents | Switch. `false` leaves the VM side to you; `true` with scripted agents is refused. |
-| `INTAKE_VM_NAME` | `bench-agent` | The Lima instance. |
-| `INTAKE_VM_PAIR` | `vm-pair` in the development state directory | The host side of the pairing `pnpm vm:setup` makes. |
-| `INTAKE_VM_PORT` | `14313` | The loopback port the session worker listens on. |
-| `INTAKE_VM_GUEST_DIR` | `bench-intake-guest` in the guest user's home, looked up after boot | The guest side of the pairing; an explicit value is an absolute path. |
-| `INTAKE_VM_RUNNER_IMAGE` | `bench-intake-runner:personal` | The personal runner image loaded into the VM's Docker. |
-| `INTAKE_VM_KEEP_RUNNING` | `false` | Switch. `true` leaves a VM this run booted running after the app stops. |
+| Setting                  | Default                                                             | What it names                                                                      |
+| ------------------------ | ------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `INTAKE_VM_MANAGED`      | on for real VM agents                                               | Switch. `false` leaves the VM side to you; `true` with scripted agents is refused. |
+| `INTAKE_VM_NAME`         | `bench-agent`                                                       | The Lima instance.                                                                 |
+| `INTAKE_VM_PAIR`         | `vm-pair` in the development state directory                        | The host side of the pairing `pnpm vm:setup` makes.                                |
+| `INTAKE_VM_PORT`         | `14313`                                                             | The loopback port the session worker listens on.                                   |
+| `INTAKE_VM_GUEST_DIR`    | `bench-intake-guest` in the guest user's home, looked up after boot | The guest side of the pairing; an explicit value is an absolute path.              |
+| `INTAKE_VM_RUNNER_IMAGE` | `bench-intake-runner:personal`                                      | The personal runner image loaded into the VM's Docker.                             |
+| `INTAKE_VM_KEEP_RUNNING` | `false`                                                             | Switch. `true` leaves a VM this run booted running after the app stops.            |
 
 Explicit values always win. The startup summary names the VM and lists each value it filled in, for example `Defaults used: INTAKE_VM_NAME=bench-agent, …`. A non-default Lima home is taken from `LIMA_HOME` in the shell that runs `pnpm dev`, not from the env file.
 
@@ -229,14 +228,14 @@ A hard kill can still leave the lock behind. The next `pnpm dev` takes it over w
 
 A turn still running when the app stops normally settles once its removal is confirmed, which frees its agent slot. If that confirmation doesn't come in time, or the run was killed, the slot stays held. The next start checks each held slot and releases those whose turn is confirmed gone, logging `held_capacity_released`, so the app starts normally. A slot it can't confirm stays held and startup stops with `agent_reap_confirmation_required`, after one `agent_reap_unconfirmed` line per attempt with its reason:
 
-| Reason | Meaning |
-| --- | --- |
-| `vm_reap_unconfirmed` | The VM guest gave no removal proof for the turn's command within 45 s. Check the VM and its relays are up, then try again. |
-| `vm_bridge_unavailable` | The worker has no VM bridge, so it cannot ask. |
-| `host_child_unverifiable` | A native host turn: its process group isn't recorded. |
-| `turn_child_unrecorded` | The slot was claimed by a build that recorded no turn. |
-| `held_by_other_scope` | The turn belongs to another target or context; its own app releases it. |
-| `lane_child_unverifiable` | The single-result lane is held; its holder records no child. |
+| Reason                    | Meaning                                                                                                                    |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `vm_reap_unconfirmed`     | The VM guest gave no removal proof for the turn's command within 45 s. Check the VM and its relays are up, then try again. |
+| `vm_bridge_unavailable`   | The worker has no VM bridge, so it cannot ask.                                                                             |
+| `host_child_unverifiable` | A native host turn: its process group isn't recorded.                                                                      |
+| `turn_child_unrecorded`   | The slot was claimed by a build that recorded no turn.                                                                     |
+| `held_by_other_scope`     | The turn belongs to another target or context; its own app releases it.                                                    |
+| `lane_child_unverifiable` | The single-result lane is held; its holder records no child.                                                               |
 
 To run the same check without starting the app, stop `pnpm dev` and run:
 
@@ -250,13 +249,12 @@ A partial first setup without `app.json` fails closed; inspect its retained `ini
 
 ## Processing and native agents
 
-By default, scripted agents produce visibly **synthetic** source-bound proposals with any inventory. A scripted Examine lead reads the batch notes and forms lots, then Research, Images and Inventory run per lot as they do for real agents. With `INTAKE_USE_AGENT_SESSIONS=false`, the scripted per-stage pipeline runs instead. Neither performs inference, image inspection or inventory research. The mock inventory supports local lookup and supervised apply; it is not a connection to a real inventory server.
+By default, scripted agents produce visibly **synthetic** source-bound proposals with any inventory. A scripted Examine lead reads the batch notes and forms lots, then Research, Images and Inventory run per lot as they do for real agents. They perform no inference, image inspection or inventory research. The mock inventory supports local lookup and supervised apply; it is not a connection to a real inventory server.
 
 To use real agents for new work:
 
 ```bash
-INTAKE_USE_MOCK_AI_AGENTS=false pnpm dev                                   # sessions; Examine proposes lots from photos
-INTAKE_USE_MOCK_AI_AGENTS=false INTAKE_USE_AGENT_SESSIONS=false pnpm dev   # one queued result for a saved lot or part
+INTAKE_USE_MOCK_AI_AGENTS=false pnpm dev   # Examine proposes lots from photos
 ```
 
 Sessions, scripted or real, start the session supervisor. Setup provisions a dedicated, namespace-bound writer for intake capture changes and stores its credentials privately in `agent-writer.json`. Reuse verifies the server endpoint, role binding and login before reapplying grants; an unbound legacy or misplaced credential file is refused rather than upgrading another role. This grants no inventory-target write access. With real agents, ready photos queue one Examine session for the batch once a provider, authentication route and model are saved; scripted sessions need no provider. Without sessions, real agents start the single-result supervisor and wait for a queued attempt.

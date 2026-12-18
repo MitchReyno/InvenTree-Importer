@@ -17,7 +17,6 @@ const SERVICE_COLOR = {
   media: '35',
   agents: '32',
   inventory: '33',
-  processing: '34',
   apply: '32',
   tailnet: '36',
   'tailscale-serve': '36',
@@ -31,7 +30,6 @@ const READY_MESSAGE = new Map([
   ['DEV_UI_READY', 'ready'],
   ['DEV_MEDIA_READY', 'ready'],
   ['DEV_FAKE_READY', 'ready'],
-  ['DEV_PROCESSING_READY', 'ready'],
   ['DEV_TAILNET_READY', 'ready'],
   ['FIGURE_RENDER_READY', 'figure render ready'],
 ])
