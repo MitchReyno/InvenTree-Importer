@@ -4,13 +4,19 @@
 
 ### Requirement: Processing job and attempt identity
 
-A Processing job SHALL be unique per batch, subject and stage, and every attempt SHALL bind exactly one immutable canonical input with its SHA-256, one command and one profile. Queuing a stage again SHALL create the next numbered attempt, supersede the job's nonterminal attempts and open questions, and leave earlier inputs, messages, proposals and answers unchanged.
+A Processing job SHALL be unique per batch, subject and stage, and every attempt SHALL bind exactly one immutable canonical input with its SHA-256, one command and one profile. Queuing a stage again SHALL supersede the job's nonterminal attempts and open questions, and leave earlier inputs, messages, proposals and answers unchanged. In a batch on an input earlier than `/7`, and for a lead job, it SHALL create the next numbered attempt at once. A `/7` Research or Images job SHALL instead become unclaimed under a new queue generation, naming no current attempt, and its next numbered attempt SHALL be sealed when a lot group claims it.
 
 #### Scenario: Re-queue a stage
 
 - **GIVEN** a Research job, in a batch on an input earlier than `/7`, whose attempt 1 is waiting for an answer
 - **WHEN** the operator starts Research for that lot again
 - **THEN** attempt 2 is queued with a new input whose parent is attempt 1's input, attempt 1 and its open question become superseded, and attempt 1's retained messages and proposals stay readable.
+
+#### Scenario: Re-queue a `/7` lot stage
+
+- **GIVEN** a `/7` Research job whose attempt is waiting for an answer
+- **WHEN** the operator starts Research for that lot again and Match allows it
+- **THEN** the attempt and its open question become superseded, the job names no current attempt and waits unclaimed under a new queue generation, and no new attempt exists until a lot group claims the job.
 
 #### Scenario: Retained authority cannot be rewritten
 

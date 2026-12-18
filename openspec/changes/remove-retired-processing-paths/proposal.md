@@ -117,13 +117,19 @@ None.
 Decided by the owner on 2026-12-18:
 
 1. **Name.** The change is `remove-retired-processing-paths`, renamed from `remove-one-shot-processing` once it covered groups 2 and 3.
+
 2. **Retired switch names.** `INTAKE_USE_AGENT_SESSIONS` and `INTAKE_VM_AGENT_DRAIN` are refused as retired names instead of being ignored, so a leftover `INTAKE_USE_AGENT_SESSIONS=false` cannot silently do nothing. This adds two entries to the retired-name guard, which is otherwise out of scope.
+
 3. **Unused tables.** `processing_dependency`, `research_receipt` and the drain tables stay in the schema, unwritten, for BI-011. This change needs no migration that depends on rows having been removed.
+
 4. **Pre-0065 retained-deployment readers.** Task 8 removes them only if BI-042 has no open work on the same files; otherwise they move to BI-011.
+
 5. **Priority** of BI-069 stays Unassessed.
+
 6. **Processing candidates panel.** `ProcessingSuggestions` and its test are deleted. It renders only for proposal `/4` and returns nothing for the session versions `/5` and `/6`. `mergeTags`, which `SharedTagsChoice.tsx` uses, moves to its own file. A session's estimated quantity reaches Review by its own path. The same task removes the "Processing candidates" block in `LotEvidence.tsx:160-190` if nothing is left to show in it.
+
+7. **`/6` with VM web tools.** `shared-vm-agent/3` is removed entirely, not kept as a plain profile without its drain. VM web tools then run on `shared-vm-agent/4` and the `/7` pipeline only; `shared-vm-agent/1` keeps `/6` without web tools.
 
 Open, with the plan's default:
 
 - **Auto tags.** The one-shot runner is the only producer of tag suggestions and the only check of the Auto tags setting; no session tool reads it. Sessions already run without it, so the gap is in merged code today. Default in this plan: remove the one-shot producer, leave the setting, the Auto checkbox and the `capture-inference-preferences` requirement as they are, and file a known issue in task 1. The alternatives are to remove the setting and requirement here, or to build a session producer first.
-- **`/6` with VM web tools.** Removing `shared-vm-agent/3` leaves VM web tools on the `/7` pipeline only. This follows from group 3 and is stated here so it is not a surprise.

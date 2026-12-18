@@ -70,13 +70,13 @@ Saved settings with no provider on are valid, and queuing then fails as with no 
 
 ### Requirement: Provider bounded supervision and reap
 
-Provider children SHALL be bounded to 256 KiB per frame, 2 MiB output, 128 KiB stderr and 5 minutes, and SHALL be aborted when the attempt's durable state, polled every 500 ms, stops being running. An aborted child's process group SHALL be killed and confirmed absent before settlement, with no inference retry and no retained raw output. Session turns are the exception: they keep their profile's byte limits and the session runner's deadline, and their raw output is retained only as the bounded, redacted record that `processing-agent-sessions` defines. Raw output SHALL NOT reach application logs or error messages.
+Provider children SHALL be bounded to 256 KiB per frame, 2 MiB output, 128 KiB stderr and 5 minutes, except a session turn, which keeps its profile's byte limits and the session runner's deadline. A session turn SHALL be aborted when its attempt's durable state, polled every 500 ms, stops being running. An aborted child's process group SHALL be killed and confirmed absent before settlement, with no inference retry. A session turn's raw output SHALL be retained only as the bounded, redacted record that `processing-agent-sessions` defines. Raw output SHALL NOT reach application logs or error messages.
 
 #### Scenario: Outcome mapping
 
-- **GIVEN** a native attempt that is aborted, hits a login failure, or fails otherwise
-- **WHEN** the runner settles it
-- **THEN** it settles `interrupted`, `waiting_for_login` or `failed` respectively, the DBOS step is not retried, and raw stdout, stderr and credentials are neither retained nor published.
+- **GIVEN** a session turn that is aborted, hits a login failure, or fails otherwise
+- **WHEN** the session runner settles it
+- **THEN** it settles `interrupted`, `waiting_for_login` or `failed` respectively, the turn is not retried, raw stdout and stderr are kept only as that redacted record, and credentials are neither retained nor published.
 
 #### Scenario: Raw output stays out of logs
 

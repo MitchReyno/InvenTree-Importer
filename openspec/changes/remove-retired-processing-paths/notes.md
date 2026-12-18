@@ -1,0 +1,45 @@
+# Implementation notes
+
+Planning only so far: the plan is on draft PR #1037 and no task has started.
+
+## Changes to the plan
+
+None since delivery began. Changes made during plan review are under "Plan review rounds".
+
+## Unexpected challenges
+
+- **2026-12-18T16:45+11:00, plan:** The OpenSpec validator refuses a MODIFIED requirement that drops a scenario the main spec has. Retired scenarios keep their heading and state the behaviour after the removal.
+
+## Decisions made during implementation
+
+None yet. The owner's planning decisions are in `proposal.md`.
+
+## Plan review rounds
+
+Bar: a finding blocks when the plan, followed as written, would break the build or a delivery PR's own checks, delete or change code sessions use, state in a delta a session behaviour the code does not have, miss a dependency that makes a task impossible in its order, or break a repository rule. Wording-only findings do not block. Reviewer: GPT-6.2 Sol through Codex, read-only.
+
+- **Adversarial pass before round 1 (`c9b779694`):** tried to break the delivery order. Found that task 2 refused one-shot profile IDs in the server while one-shot process tests still start workers with one; moved the refusal to task 3. Added the `agents:run` script and the reap check's lane lines to task 3. Noted that tasks 4 and 9 both edit the contracts.
+- **Round 1 (`c9b779694`), 7 blocking, all accepted:**
+  1. The search check could not pass in task order. Fixed: staged scope with allowed places.
+  2. The start-command test used a pipeline that does not queue attempts at once. Fixed: a `/6` route part and a `/7` route part.
+  3. The start requirement omitted Match gating. Fixed: stated per pipeline version.
+  4. Requiring `web` would reject new synthetic inputs. Fixed: both writers seal it off first.
+  5. The flow inventory missed `agent-turn`, `agent-web-tools` and others. Fixed, then replaced by a rule in round 2.
+  6. The capture proposal tests cannot move by a fixture change. Fixed: rewritten on the session route. Found with it: tag suggestions have no session producer; recorded as a known issue to file in task 1.
+  7. The channel secret is not checked at a `/7` start. Fixed: the delta states what the code does; task 3 checks the claim path.
+- **Impact check before round 2 (`05a2bc808`):** the `/6` route rests on `configuredInputVersion` (`stage-policy.service.ts:66-73`), read directly; sealing `web` is ordered before requiring it; the Examine estimate route exists (`handlers.service.ts:2920`); searched `agents/tools` and `review` for tag handling and the Auto setting and found none. Restored two start-command scenarios dropped while rewriting.
+- **Round 2 (`05a2bc808`), 6 blocking, all accepted:**
+  1. Task 3's search still covered Markdown that task 5 owns. Fixed: Markdown waits for task 5.
+  2. `dev-saved-logs.test.cjs` reads the worker files task 3 deletes. Fixed, with a reader rule for every deleted file.
+  3. Job identity still promised an attempt at once on a `/7` re-queue. Fixed: both routes stated, with a `/7` scenario.
+  4. "Provider bounded supervision and reap" kept the one-turn runner's outcome contract. Fixed: restated for session turns; task 3 confirms the mapping.
+  5. The flow inventory missed `capture-references`. Fixed by a rule and a searched table.
+  6. No review record. Fixed: this file.
+- **Not converging by cases:** rounds 1 and 2 both found inventory gaps (flows, files that read deleted files) and pipeline-version gaps. The plan now states the three rules those cases share (`design.md`, "Inventory gaps") and the flow table is a search result, not a hand list.
+- **Impact check before round 3:** ran the flow search over every registered test (19 flows match, one a false match) and the reader search over tooling, configuration and tests for each file the plan deletes; both results are in `design.md`. Checked the limits the rewritten provider requirement names: `DEFAULT_LIMITS` in `agents/child.ts` still bounds admission, catalogue and sign-in children, and the session cancel poll is 500 ms (`session-runner.service.ts:160`). The session outcome mapping in that requirement was not read line by line; task 3 confirms it.
+
+## Open items
+
+- File the known issue for Auto tags having no session producer (task 1).
+- Check what a `/7` group claim does when the channel secret is missing (task 3).
+- Deferred limits owned by BI-011 are listed in `design.md`.
