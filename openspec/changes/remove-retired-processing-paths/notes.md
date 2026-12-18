@@ -286,6 +286,8 @@ Bar: a finding blocks when the plan, followed as written, would break the build 
 
 - **PR-G, round 1 (`29c4d076d`), 0 blocking, 1 non-blocking:** the reviewer confirmed the migration keeps the function's false-case behaviour, the generation fence and `complete_login` recovery. The note: the catalogue service reads a credential's secret without decoding `store.json`, so a store holding a recorded removal fails the credential process and the rollback conversion, not a catalogue read. That is the boundary the acceptance means by "fails to open": the store's own readers. No code change. The loop stops here.
 
+- **PR-G, CI on `10ecab64f`:** one failure, in a test task 6 added. `BatchCaptureProof.dom.test.ts`'s warm-up hook, which loads the page and compiles the contract validators, passed the 10-second hook default under coverage. It and the Records page's warm-up now take 30 seconds, as the feature tests' warm-ups do. Test files only.
+
 ## Open items
 
 - [#1042](https://github.com/MitchReyno/InvenTree-Importer/issues/1042): Auto tags has no effect on session profiles (found in task 1; the setting and its requirement stay).
