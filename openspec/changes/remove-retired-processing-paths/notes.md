@@ -19,6 +19,7 @@ None yet. The owner's planning decisions are in `proposal.md`.
 Bar: a finding blocks when the plan, followed as written, would break the build or a delivery PR's own checks, delete or change code sessions use, state in a delta a session behaviour the code does not have, miss a dependency that makes a task impossible in its order, or break a repository rule. Wording-only findings do not block. Reviewer: GPT-6.2 Sol through Codex, read-only.
 
 - **Adversarial pass before round 1 (`c9b779694`):** tried to break the delivery order. Found that task 2 refused one-shot profile IDs in the server while one-shot process tests still start workers with one; moved the refusal to task 3. Added the `agents:run` script and the reap check's lane lines to task 3. Noted that tasks 4 and 9 both edit the contracts.
+
 - **Round 1 (`c9b779694`), 7 blocking, all accepted:**
   1. The search check could not pass in task order. Fixed: staged scope with allowed places.
   2. The start-command test used a pipeline that does not queue attempts at once. Fixed: a `/6` route part and a `/7` route part.
@@ -27,7 +28,9 @@ Bar: a finding blocks when the plan, followed as written, would break the build 
   5. The flow inventory missed `agent-turn`, `agent-web-tools` and others. Fixed, then replaced by a rule in round 2.
   6. The capture proposal tests cannot move by a fixture change. Fixed: rewritten on the session route. Found with it: tag suggestions have no session producer; recorded as a known issue to file in task 1.
   7. The channel secret is not checked at a `/7` start. Fixed: the delta states what the code does; task 3 checks the claim path.
+
 - **Impact check before round 2 (`05a2bc808`):** the `/6` route rests on `configuredInputVersion` (`stage-policy.service.ts:66-73`), read directly; sealing `web` is ordered before requiring it; the Examine estimate route exists (`handlers.service.ts:2920`); searched `agents/tools` and `review` for tag handling and the Auto setting and found none. Restored two start-command scenarios dropped while rewriting.
+
 - **Round 2 (`05a2bc808`), 6 blocking, all accepted:**
   1. Task 3's search still covered Markdown that task 5 owns. Fixed: Markdown waits for task 5.
   2. `dev-saved-logs.test.cjs` reads the worker files task 3 deletes. Fixed, with a reader rule for every deleted file.
@@ -35,11 +38,25 @@ Bar: a finding blocks when the plan, followed as written, would break the build 
   4. "Provider bounded supervision and reap" kept the one-turn runner's outcome contract. Fixed: restated for session turns; task 3 confirms the mapping.
   5. The flow inventory missed `capture-references`. Fixed by a rule and a searched table.
   6. No review record. Fixed: this file.
+
 - **Not converging by cases:** rounds 1 and 2 both found inventory gaps (flows, files that read deleted files) and pipeline-version gaps. The plan now states the three rules those cases share (`design.md`, "Inventory gaps") and the flow table is a search result, not a hand list.
+
 - **Impact check before round 3:** ran the flow search over every registered test (19 flows match, one a false match) and the reader search over tooling, configuration and tests for each file the plan deletes; both results are in `design.md`. Checked the limits the rewritten provider requirement names: `DEFAULT_LIMITS` in `agents/child.ts` still bounds admission, catalogue and sign-in children, and the session cancel poll is 500 ms (`session-runner.service.ts:160`). The session outcome mapping in that requirement was not read line by line; task 3 confirms it.
+
+- **Round 3 (`f11869a39`), 3 blocking, all accepted:**
+  1. Job identity assumed one attempt per `/7` lot; a lot leaving a larger group leaves the group's attempt running. Fixed: the delta states only the job's side and points to the lot-group requirements.
+  2. The provider outcome mapping listed three states where sessions have more. Fixed: the mapping is no longer restated; the requirement points to processing-agent-sessions.
+  3. A `/7` start queues without resolving a provider; the claimer waits (`lot-claim.service.ts:215-218`). Fixed: both cases stated, with a `/7` scenario.
+  - Non-blocking, fixed: the manual-process fixture takes the `/6` bridge route; four more e2e flows listed; the switch's second reader named.
+  - Out of scope, pre-existing: `processing-lot-forming` says a lead needs a saved agent default, which synthetic sessions do not. Added to BI-011's candidates.
+
+- **Design change after round 3:** all three blocking findings were one class, a rewritten requirement describing sessions inexactly, for the third round running. The plan no longer restates session behaviour: a modified requirement says what the removal changes and what was read in the code, and points to the owning session requirement for the rest (`design.md`, "Inventory gaps").
+
+- **Impact check before round 4:** read `supersede.service.ts:24-46` (a lot with peers leaves its group; only a whole group's attempt is superseded; open questions are superseded either way) and `lot-claim.service.ts:205-222` (no selection returns `waiting`) before writing the two deltas. Checked that the requirements now pointed to exist by name in `processing-agent-sessions` ("Research and Images sessions serve lot groups", "Lots leave a group individually"). Re-read every other MODIFIED block for a restated session behaviour: the start command's `/7` paragraph matches `jobs.service.ts:104-135` and `match/start.service.ts:25-60`; the held-capacity and launcher blocks only delete the lane, drain and switch.
 
 ## Open items
 
 - File the known issue for Auto tags having no session producer (task 1).
 - Check what a `/7` group claim does when the channel secret is missing (task 3).
 - Deferred limits owned by BI-011 are listed in `design.md`.
+- Out of scope, pre-existing: the `processing-lot-forming` wording on a saved agent default (BI-011 candidates).

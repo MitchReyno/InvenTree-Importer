@@ -49,7 +49,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Outcome: No test outside the one-shot files depends on a one-shot profile, and the `processing-start` flow has session evidence before its one-shot tests are deleted.
 
-- Scope and approach: `intake-server/tests/support/processing.ts` (default profile at :40 and :175), `tests/support/manual-process.ts:46`, and the files that use the default: `operator-retirement`, `drizzle-processing-bigint`, `header-work`, `session-questions`, `answered-questions`, `drizzle-domain`, `step-instructions`, `header-stage-counts`, `session-tools`, `evidence-observations`, `agent-settings`, `agent-effort`, `read.query-counts`, `batch-settings-journey`, `inbox.functional`, `batch-defaults`, `processing-suggestions.functional` and the functional suites on the e2e server. No file under `src/` that is not a test changes.
+- Scope and approach: `intake-server/tests/support/processing.ts` (default profile at :40 and :175), `tests/support/manual-process.ts:46` (moved to `synthetic-session/1` on the bridge route, so the e2e server keeps the `/6` pipeline), and the files that use the default: `operator-retirement`, `drizzle-processing-bigint`, `header-work`, `session-questions`, `answered-questions`, `drizzle-domain`, `step-instructions`, `header-stage-counts`, `session-tools`, `evidence-observations`, `agent-settings`, `agent-effort`, `read.query-counts`, `batch-settings-journey`, `inbox.functional`, `batch-defaults`, `processing-suggestions.functional` and the functional suites on the e2e server. No file under `src/` that is not a test changes.
 
 - Prerequisites: None. If `provision-grants-once` has an open PR on the two support files, rebase on it.
 

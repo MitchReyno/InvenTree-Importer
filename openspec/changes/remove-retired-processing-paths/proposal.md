@@ -21,7 +21,7 @@ Line numbers are from `main` at `6fa8e251e`, checked 2026-12-18.
 
 One-shot pipeline:
 
-- `tooling/dev/settings.cjs:180-208` reads `INTAKE_USE_AGENT_SESSIONS` and selects `synthetic-research/2` or `native-agent/1` when it is false. Nothing else reads the switch.
+- `tooling/dev/settings.cjs:180-208` reads `INTAKE_USE_AGENT_SESSIONS` and selects `synthetic-research/2` or `native-agent/1` when it is false. It is the only reader that selects a profile from it; `tooling/dev/environment.cjs:24` passes it through.
 - The server accepts one-shot profile IDs for `INTAKE_PROCESSING_PROFILE` (`intake-server/src/config.ts:148-157`); its default when the variable is unset is `synthetic-session/1`. Separately, services given a configuration object with no profile fall back to `synthetic-research/2` (`processing/attempts/attempts.service.ts:83`, `processing/jobs/job-queue.service.ts:65`); task 3 removes those fallbacks.
 - `POST /processing` serves both modes in one function (`processing/jobs/jobs.service.ts:60-160`). Only the one-shot branch chains attempts through dependencies (`dependencies = sessions ? [] : [attemptId]`) and accepts the `reading` and `identifying` stages.
 - Runner envelopes, the lane holder and predecessor lineage have one-shot callers only: `processing/messages.service.ts` holds every `runner_*` error, and `updateLaneAttempt` (`processing/lanes.repository.ts:76`) is called only from `processing/runner.service.ts:131`.

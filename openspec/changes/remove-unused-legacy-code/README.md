@@ -14,3 +14,4 @@ From the search behind `remove-retired-processing-paths`, each left out of that 
 - Tables and CHECK values nothing writes once that change merges: `processing_dependency`, `research_receipt`, the drain tables of migration `0075`, and the removed `processing_profile` and `stage` values.
 - Wording in `review-records` ("Steering routed to the proposing step") and `review-workspace` ("Review map") that hides a control "when agent sessions don't exist", a state that change makes unreachable.
 - The pre-0065 retained-deployment readers, if that change's task 8 hands them over.
+- Wording in `processing-lot-forming` ("One Examine lead session per batch") that says a lead cannot start when no agent default is saved. Synthetic sessions need none (`examine-trigger.service.ts:133-139`); the saved-default condition applies to provider sessions only. Found in that plan's review round 3; it predates the change.

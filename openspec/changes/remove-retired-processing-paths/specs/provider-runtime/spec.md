@@ -20,7 +20,7 @@ An agent worker SHALL hold a per-actor PostgreSQL advisory lock for its whole ru
 
 ### Requirement: Provider default sealed at queue time
 
-No provider or model SHALL be selected implicitly: sealing a provider session attempt whose stage resolves to no provider and model MUST fail with `agent_settings_required` (409). The saved default is a default provider that is on. A `synthetic-session/1` attempt seals no selection and needs no default.
+No provider or model SHALL be selected implicitly: sealing a provider session attempt whose stage resolves to no provider and model MUST fail with `agent_settings_required` (409). A start that seals its attempt at once SHALL be refused with that error. A `/7` lot stage, which is queued unclaimed and sealed only when a lot group claims it, SHALL stay unclaimed while its stage resolves to no provider and model, and no attempt is sealed for it. The saved default is a default provider that is on. A `synthetic-session/1` attempt seals no selection and needs no default.
 
 **Resolution.** Each attempt SHALL seal the provider, authentication mode and model resolved for its stage, plus the settings revision it read:
 
@@ -43,6 +43,12 @@ Saved settings with no provider on are valid, and queuing then fails as with no 
 - **GIVEN** the `native-agent/2` profile and no saved Agent settings
 - **WHEN** the operator starts Research for a lot
 - **THEN** the start fails with `agent_settings_required` and nothing is queued.
+
+#### Scenario: A `/7` lot waits for settings
+
+- **GIVEN** the `shared-vm-agent/4` profile, a `/7` lot whose Research was started, and saved settings in which Research resolves to no provider and model
+- **WHEN** the session worker looks for lots to claim
+- **THEN** the lot stays unclaimed and no attempt is sealed, and it is claimed once the settings resolve.
 
 #### Scenario: Default changed after queuing
 
@@ -70,13 +76,13 @@ Saved settings with no provider on are valid, and queuing then fails as with no 
 
 ### Requirement: Provider bounded supervision and reap
 
-Provider children SHALL be bounded to 256 KiB per frame, 2 MiB output, 128 KiB stderr and 5 minutes, except a session turn, which keeps its profile's byte limits and the session runner's deadline. A session turn SHALL be aborted when its attempt's durable state, polled every 500 ms, stops being running. An aborted child's process group SHALL be killed and confirmed absent before settlement, with no inference retry. A session turn's raw output SHALL be retained only as the bounded, redacted record that `processing-agent-sessions` defines. Raw output SHALL NOT reach application logs or error messages.
+Provider children SHALL be bounded to 256 KiB per frame, 2 MiB output, 128 KiB stderr and 5 minutes, except a session turn, which keeps its profile's byte limits and the session runner's deadline. A session turn SHALL be aborted when its attempt's durable state, polled every 500 ms, stops being running. An aborted child's process group SHALL be killed and confirmed absent before settlement. A turn that reached inference SHALL NOT be run again as a retry; requeueing a session before its turn starts, as processing-agent-sessions allows, is not a retry. Which state a turn settles in, and when its raw output is kept, are specified by processing-agent-sessions and are not restated here; raw output SHALL be retained only as the bounded, redacted record defined there. Raw output SHALL NOT reach application logs or error messages.
 
 #### Scenario: Outcome mapping
 
-- **GIVEN** a session turn that is aborted, hits a login failure, or fails otherwise
+- **GIVEN** a session turn that is aborted after its child started
 - **WHEN** the session runner settles it
-- **THEN** it settles `interrupted`, `waiting_for_login` or `failed` respectively, the turn is not retried, raw stdout and stderr are kept only as that redacted record, and credentials are neither retained nor published.
+- **THEN** the child's process group is confirmed absent first, the turn is not run again as a retry, the state it settles in is the one processing-agent-sessions specifies for that cause, and credentials are neither retained nor published.
 
 #### Scenario: Raw output stays out of logs
 
