@@ -22,7 +22,7 @@ Line numbers are from `main` at `6fa8e251e`, checked 2026-12-18.
 One-shot pipeline:
 
 - `tooling/dev/settings.cjs:180-208` reads `INTAKE_USE_AGENT_SESSIONS` and selects `synthetic-research/2` or `native-agent/1` when it is false. Nothing else reads the switch.
-- The server accepts one-shot profile IDs for `INTAKE_PROCESSING_PROFILE` (`intake-server/src/config.ts:148-157`) and falls back to `synthetic-research/2` when none is set (`processing/attempts/attempts.service.ts:83`, `processing/jobs/job-queue.service.ts:65`).
+- The server accepts one-shot profile IDs for `INTAKE_PROCESSING_PROFILE` (`intake-server/src/config.ts:148-157`); its default when the variable is unset is `synthetic-session/1`. Separately, services given a configuration object with no profile fall back to `synthetic-research/2` (`processing/attempts/attempts.service.ts:83`, `processing/jobs/job-queue.service.ts:65`); task 3 removes those fallbacks.
 - `POST /processing` serves both modes in one function (`processing/jobs/jobs.service.ts:60-160`). Only the one-shot branch chains attempts through dependencies (`dependencies = sessions ? [] : [attemptId]`) and accepts the `reading` and `identifying` stages.
 - Runner envelopes, the lane holder and predecessor lineage have one-shot callers only: `processing/messages.service.ts` holds every `runner_*` error, and `updateLaneAttempt` (`processing/lanes.repository.ts:76`) is called only from `processing/runner.service.ts:131`.
 - The research broker (`intake-server/src/research/`) serves only `restricted-research-stub/1`, a `fixture_only` profile.
@@ -121,4 +121,9 @@ Decided by the owner on 2026-12-18:
 3. **Unused tables.** `processing_dependency`, `research_receipt` and the drain tables stay in the schema, unwritten, for BI-011. This change needs no migration that depends on rows having been removed.
 4. **Pre-0065 retained-deployment readers.** Task 8 removes them only if BI-042 has no open work on the same files; otherwise they move to BI-011.
 5. **Priority** of BI-069 stays Unassessed.
-6. **Processing candidates panel.** `ProcessingSuggestions` and its test are deleted. It renders only for proposal `/4` and returns nothing for the session versions `/5` and `/6`. `mergeTags`, which `SharedTagsChoice.tsx` uses, moves to its own file. Task 4 checks whether a session's estimated quantity and suggested tags reach Capture and Review by their own path, and records a gap as a finding instead of keeping the panel. The same task removes the "Processing candidates" block in `LotEvidence.tsx:160-190` if nothing is left to show in it.
+6. **Processing candidates panel.** `ProcessingSuggestions` and its test are deleted. It renders only for proposal `/4` and returns nothing for the session versions `/5` and `/6`. `mergeTags`, which `SharedTagsChoice.tsx` uses, moves to its own file. A session's estimated quantity reaches Review by its own path. The same task removes the "Processing candidates" block in `LotEvidence.tsx:160-190` if nothing is left to show in it.
+
+Open, with the plan's default:
+
+- **Auto tags.** The one-shot runner is the only producer of tag suggestions and the only check of the Auto tags setting; no session tool reads it. Sessions already run without it, so the gap is in merged code today. Default in this plan: remove the one-shot producer, leave the setting, the Auto checkbox and the `capture-inference-preferences` requirement as they are, and file a known issue in task 1. The alternatives are to remove the setting and requirement here, or to build a session producer first.
+- **`/6` with VM web tools.** Removing `shared-vm-agent/3` leaves VM web tools on the `/7` pipeline only. This follows from group 3 and is stated here so it is not a surprise.

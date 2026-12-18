@@ -53,13 +53,13 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Prerequisites: None. If `provision-grants-once` has an open PR on the two support files, rebase on it.
 
-- Acceptance: `processingFixture()` with no profile gives `synthetic-session/1`. The one-shot test files still pass by naming their profile. A new integration test covers "Processing start command" on sessions: queue Research and Images, refuse a retired lot, refuse a start with no stage the pipeline starts, replay with the same key.
+- Acceptance: `processingFixture()` with no profile gives `synthetic-session/1`. The one-shot test files still pass by naming their profile. A new integration test covers every scenario of the delta's "Processing start command" except "Removed stage name" (task 3): the `/6` route for two attempts queued at once, the retired lot, `inventory_waiting`, the missing channel secret and replay; the `/7` route for "Start under `/7`", "Match holds every selected lot" and "No stage the pipeline starts". The two `capture-proposed-values` tests are rewritten on the session route as `design.md` describes and remain process tests: an Examine estimate published through the session tools reaches Review as an estimated quantity, stays a suggestion until accepted, and never replaces a human count.
 
 - TDD approach: change the default, run the affected files, and fix each failure as a test matter. The new start-command test is written against current behaviour and must pass without a source change; a failure is a finding for `notes.md`.
 
 - Verification: `pnpm test`; each changed PostgreSQL or process file run singly; `pnpm test:obligations`; `pnpm lint:tests`. Flow test: the new start-command integration test, with `intake-server/tests/agents/session-worker.functional.test.ts` for the process side.
 
-- Risks and decisions: a test that asserted one-shot behaviour through the default is rewritten or deleted, and listed in the PR body.
+- Risks and decisions: a test that asserted one-shot behaviour through the default is rewritten or deleted, and listed in the PR body. No case of a registered flow test is deleted without a session case that keeps its guarantee, except the tag-suggestion cases, which have no session producer. The default session fixture runs `/7`; each moved file chooses `/6` (the bridge route) or `/7` on purpose.
 
 - [ ] 1.1 Confirm the list of files that use the default fixture or the e2e server's pinned profile, by search, and record the search and matches in `notes.md`.
 
@@ -69,7 +69,9 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 1.4 Add the session start-command integration test and add it to the `processing-start` flow in `tooling/test-obligations/register.json`.
 
-- [ ] 1.5 Run the verification commands and record results for the PR body.
+- [ ] 1.5 Rewrite the two `capture-proposed-values` tests on the session route. Confirm by search that no session tool publishes tag suggestions or reads the Auto tags setting, and file the known issue for it with its Priority and Effort.
+
+- [ ] 1.6 Run the verification commands and record results for the PR body.
 
 ## 2. Remove the sessions switch from the launcher
 
@@ -83,7 +85,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Acceptance: the `development-launcher` delta's "Processing switches select the profile" and "Switch values and retired names" scenarios, except the drain parts (task 9).
 
-- TDD approach: RED with launcher tests for the retired name and the profile table without its sessions column.
+- TDD approach: RED with launcher tests for the retired name and the profile table without its sessions column. `dev-stack.functional.serial.test.ts`, the `dev-launcher` flow test, has its sessions-off case rewritten for the new table.
 
 - Verification: `pnpm test:dev`, `pnpm test`, `dev-stack.functional.serial.test.ts` singly.
 
@@ -109,13 +111,13 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Prerequisites: Task 2.
 
-- Acceptance: the REMOVED requirements of `processing-coordination`, `research-broker` and `provider-runtime`; the MODIFIED "Processing start command" scenarios "No stage the pipeline starts" and "Removed stage name"; the MODIFIED "Startup confirms held capacity before releasing it", "Unconfirmed held capacity keeps refusing" and "Operator reap check". No source file names a removed profile ID or the `bench-research` queue. A sealed document with a deleted version fails as a typed, logged validation error.
+- Acceptance: the REMOVED requirements of `processing-coordination`, `research-broker` and `provider-runtime`; the MODIFIED "Processing start command" scenario "Removed stage name"; the MODIFIED "Startup confirms held capacity before releasing it", "Unconfirmed held capacity keeps refusing" and "Operator reap check". `intake-server/src`, `intake-server/tests` and `tooling/` name no one-shot profile ID or the `bench-research` queue, outside the places `design.md` allows. A sealed document with a deleted version fails as a typed, logged validation error.
 
 - TDD approach: RED with a config test that a one-shot profile ID is refused and a start test that `reading` is refused. The deletion itself has no RED. Before deleting, add one test that opening an attempt whose input names an unknown schema version fails typed; it must pass before and after.
 
-- Verification: `pnpm test`, `pnpm lint:unused`, `pnpm test:obligations`, `pnpm lint:tests`, `pnpm typecheck`, `stale-slots.functional.test.ts` and `session-worker.functional.test.ts` singly, the search check.
+- Verification: `pnpm test`, `pnpm lint:unused`, `pnpm test:obligations`, `pnpm lint:tests`, `pnpm typecheck`, `stale-slots.functional.test.ts` and `session-worker.functional.test.ts` singly, the search check at its task 3 scope in `design.md`.
 
-- Risks and decisions: `agents.functional` (`decodeNativeResult`) and `supervisor-fence.service.integration.test.ts:257` may be part one-shot; decide per case and record it. Confirm no client shows text keyed on `agent_default_required`. The PR body names the rows that stop loading (one-shot batches).
+- Risks and decisions: `agents.functional` (`decodeNativeResult`) and `supervisor-fence.service.integration.test.ts:257` may be part one-shot; decide per case and record it. Confirm no client shows text keyed on `agent_default_required`. Check what a `/7` group claim does when the channel secret is missing, and file a known issue if it is not a clean, visible refusal. The PR body names the rows that stop loading (one-shot batches).
 
 - [ ] 3.1 Confirm the deletion and edit lists; for each shared file, list its session callers.
 
@@ -123,7 +125,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 3.3 Delete the one-shot files, then simplify the shared files until typecheck passes.
 
-- [ ] 3.4 Delete the one-shot tests and support, and update the registers, including the `processing-research` `retiredFlows` entry and the `research-broker` `specsWithoutFlow` entry.
+- [ ] 3.4 Delete the one-shot tests and support, and update the registers, including the `processing-research` `retiredFlows` entry, the `research-broker` `specsWithoutFlow` entry and the new names of the `processing-start` and `capture-proposed-values` flows.
 
 - [ ] 3.5 Run the verification commands and the search check.
 
@@ -141,9 +143,9 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - TDD approach: RED is the schema-equality test, added first and failing if a rebased version changes a field. It is deleted at the end of the task.
 
-- Verification: `pnpm --filter @invimport/contracts test` and `check:generated`; frontend typecheck, lint, tests and build; `pnpm test`.
+- Verification: `pnpm --filter @invimport/contracts test` and `check:generated`; frontend typecheck, lint, tests and build; `pnpm test`; the search check at its task 4 scope.
 
-- Risks and decisions: `ProcessingSuggestions.tsx` and its test are deleted (decision 6 in the proposal). `mergeTags` moves to its own file first, because `SharedTagsChoice.tsx` imports it. Check whether a session's estimated quantity and suggested tags reach Capture and Review by their own path; a gap is recorded in `notes.md` as a finding, not fixed by keeping the panel. Remove the "Processing candidates" block in `LotEvidence.tsx:160-190` if nothing is left to show in it.
+- Risks and decisions: `ProcessingSuggestions.tsx` and its test are deleted (decision 6 in the proposal). `mergeTags` moves to its own file first, because `SharedTagsChoice.tsx` imports it. A session's estimated quantity reaches Review by its own path (`handlers.service.ts:2920`); tag suggestions have no session producer, which task 1 records as a known issue. Remove the "Processing candidates" block in `LotEvidence.tsx:160-190` if nothing is left to show in it.
 
 - [ ] 4.1 Confirm the version dependencies and the frontend consumers.
 
@@ -165,7 +167,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Prerequisites: Task 4.
 
-- Acceptance: the search check finds no removed profile ID, switch or queue name outside `openspec/changes/archive/` and this change.
+- Acceptance: the search check at its task 5 scope in `design.md`: no doc names a removed profile ID, switch or queue outside the allowed places. `openspec/specs/` is synced in task 10 and is not part of this check.
 
 - TDD approach: none; a docs change verified by search and lint.
 
@@ -183,13 +185,13 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Outcome: Each stored shape has one reader, for the version written today.
 
-- Scope and approach: unversioned session questions (`retained.service.ts:174`, `brief.service.ts:227`, `read.service.ts:716`), answer `/1`, `LEGACY_QUESTION_STEP_ID` and `legacy_kind` (`contracts/src/questions.ts:8-65`), `SingleAnswerForm.tsx` and `answer-outcomes.ts:68-74`; required `match` on `/7` inputs (`stage-input.ts:26-28`, `stage-outputs.ts:166`, `synthetic-turn.ts:226`) and required `web` (`session-runner.service.ts:647`); the synthetic-lead checkpoint upgrade (`synthetic-lead-state.ts:352-405`); the nil-UUID history cursor (`history.service.ts:322-333`); `dev/scheduler-owner.ts`; unused exports (`stageOrderFor`, `hasSettingsIntent`, `mediaStoreIdentity`, `agentSessionRawOutput`, `SERVER_ENV_FILE`, `MAX_INVENTORY_READ_BYTES`, `CREDENTIAL_CLIENT_MARGIN_MS`, `TEMPLATE_CHOICES_MAX_CHARACTERS`, unused DTO aliases); frontend `records/useBatchRecords.ts` `existing` fallback and `capture/context.ts` `batchContext`; launcher `vm-provision.cjs:97-98,1116-1127` and `run-test-files.cjs` legacy mode.
+- Scope and approach: unversioned session questions (`retained.service.ts:174`, `brief.service.ts:227`, `read.service.ts:716`), answer `/1`, `LEGACY_QUESTION_STEP_ID` and `legacy_kind` (`contracts/src/questions.ts:8-65`), `SingleAnswerForm.tsx` and `answer-outcomes.ts:68-74`; required `match` on `/7` inputs (`stage-input.ts:26-28`, `stage-outputs.ts:166`, `synthetic-turn.ts:226`) and required `web` (`contracts/src/processing.ts:139-145`, `session-runner.service.ts:647`), with both manifest writers in `processing/session-input.ts` (:88 and :288) changed to seal `web` with both fields off for `synthetic-session/1`, which omits it today; the synthetic-lead checkpoint upgrade (`synthetic-lead-state.ts:352-405`); the nil-UUID history cursor (`history.service.ts:322-333`); `dev/scheduler-owner.ts`; unused exports (`stageOrderFor`, `hasSettingsIntent`, `mediaStoreIdentity`, `agentSessionRawOutput`, `SERVER_ENV_FILE`, `MAX_INVENTORY_READ_BYTES`, `CREDENTIAL_CLIENT_MARGIN_MS`, `TEMPLATE_CHOICES_MAX_CHARACTERS`, unused DTO aliases); frontend `records/useBatchRecords.ts` `existing` fallback and `capture/context.ts` `batchContext`; launcher `vm-provision.cjs:97-98,1116-1127` and `run-test-files.cjs` legacy mode.
 
 - Prerequisites: Task 4.
 
 - Acceptance: the `processing-agent-sessions` delta's "Web settings sealed per attempt" and "Answered questions report their answer and delivery"; `processing-workspace` "Answer kinds in the drawer" scenario "Earlier question format"; `processing-stage-pipeline` "Non-blocking questions with assumptions". An input without `match` or `web` is refused as invalid.
 
-- TDD approach: RED with contract tests that a `/7` input without `match` and a session input without `web` fail validation, and that a `/1` answer is refused.
+- TDD approach: RED with contract tests that a `/7` input without `match` and a session input without `web` fail validation, that a `/1` answer is refused, and that a newly sealed `synthetic-session/1` lead input and lot input each validate against the revised contract.
 
 - Verification: `pnpm test`, frontend typecheck, lint, tests and build, `pnpm lint:unused` (its baseline shrinks), `pnpm test:dev`.
 
@@ -199,7 +201,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 6.2 RED: the contract tests above.
 
-- [ ] 6.3 GREEN: make the fields required and delete the fallbacks, question and answer leftovers.
+- [ ] 6.3 GREEN: seal `web` for synthetic sessions in both writers, make the fields required and delete the fallbacks, question and answer leftovers.
 
 - [ ] 6.4 Delete the checkpoint upgrade, the cursor form, the unused exports and the frontend and launcher fallbacks.
 
@@ -259,7 +261,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Outcome: `shared-vm-agent/4` is the only VM web profile, and no start sets or reads a drain.
 
-- Scope and approach: delete `agents/vm-drain.service.ts`, `vm-drain.repository.ts`, `drain-build.ts`; remove `config.ts:196-232`, the drain in `main.ts:194-220` and `session-worker-main.ts`, and the fence checks in `examine-trigger.service.ts`, `stable-identity.service.ts`, `session-attempts.service.ts`, `slots.service.ts`, `session-execution.service.ts`, `session-runner.service.ts` and `handlers.service.ts`; remove `requireDrainComplete` from `effects-activation.service.ts:138`, `effects-activation-main.ts:42` and `dev/effects-migration.ts:39`. Profiles: `session-policy.ts`, `worker-profiles.ts`, `session-input.ts`, `model.ts`, `read.service.ts`, `contracts/src/processing.ts:179,261`, `contracts/src/testing/session.ts:19`. Launcher: `settings.cjs:197-230`, `stack.cjs`, `environment.cjs`, `dev.cjs:400,402`, `dev/setup.ts:188-198`, the two compose files, `.env.example:103-104`; add `INTAKE_VM_AGENT_DRAIN` to the retired names. Delete the five drain test files and the drain cases in the tooling tests.
+- Scope and approach: delete `agents/vm-drain.service.ts`, `vm-drain.repository.ts`, `drain-build.ts`; remove `config.ts:196-232`, the drain in `main.ts:194-220` and `session-worker-main.ts`, and the fence checks in `examine-trigger.service.ts`, `stable-identity.service.ts`, `session-attempts.service.ts`, `slots.service.ts`, `session-execution.service.ts`, `session-runner.service.ts` and `handlers.service.ts`; remove `requireDrainComplete` from `effects-activation.service.ts:138`, `effects-activation-main.ts:42` and `dev/effects-migration.ts:39`. Profiles: `session-policy.ts`, `worker-profiles.ts`, `session-input.ts`, `model.ts`, `read.service.ts`, `contracts/src/processing.ts:179,261`, `contracts/src/testing/session.ts:19`. Launcher: `settings.cjs:197-230`, `stack.cjs`, `environment.cjs`, `dev.cjs:400,402`, `dev/setup.ts:188-198`, the two compose files, `.env.example:103-104`; add `INTAKE_VM_AGENT_DRAIN` to the retired names. Delete the five drain test files and the drain cases in the tooling tests. Port the tests that run on `shared-vm-agent/3` for another reason to `shared-vm-agent/4` with `/7` inputs, keeping what they assert: `tests/agents/shared-vm-tools.functional.test.ts` and `src/agents/concurrent-relay-turns.functional.test.ts` (flow tests of `agent-web-tools` and `agent-turn`), and any other the search in 9.1 finds.
 
 - Prerequisites: Task 3. Tasks 4 and 9 both edit `contracts/src/processing.ts` and the generated files; whichever merges second rebases and regenerates.
 
@@ -267,9 +269,9 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - TDD approach: RED with a config test that `shared-vm-agent/2` and `/3` are refused, and a launcher test for the retired name. Effects activation tests must pass with only their drain setup removed.
 
-- Verification: `pnpm test:dev`, `pnpm test`, the effects activation and session-runner PostgreSQL files singly, `pnpm lint:unused`, the search check.
+- Verification: `pnpm test:dev`, `pnpm test`, the effects activation and session-runner PostgreSQL files singly, `pnpm lint:unused`, `shared-vm-tools.functional.test.ts` and `concurrent-relay-turns.functional.test.ts` singly, the search check at its task 9 scope.
 
-- Risks and decisions: `handlers.service.ts:427-433` defers citations for `/3` only; confirm `/4` never took that path. The PR body names the rows that stop loading (`/2` and `/3` sessions).
+- Risks and decisions: after this task, VM web tools exist only on the `/7` pipeline. A ported test whose guarantee holds only for `/6` with web tools is deleted with that reason in the PR body. `handlers.service.ts:427-433` defers citations for `/3` only; confirm `/4` never took that path. The PR body names the rows that stop loading (`/2` and `/3` sessions).
 
 - [ ] 9.1 Confirm the fence checks and profile references by search, and list the callers of `requireDrainComplete`.
 
@@ -277,7 +279,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 9.3 GREEN: delete the drain, the fence checks and the two profiles, and regenerate contracts.
 
-- [ ] 9.4 Delete the drain tests and update the registers and docs that name the drain.
+- [ ] 9.4 Delete the drain tests, port the other `/3` tests to `/4`, and update the registers and docs that name the drain.
 
 - [ ] 9.5 Run the verification commands and the search check.
 

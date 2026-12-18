@@ -84,7 +84,7 @@ Within the budget of "Answer summaries fit the snapshot", the Processing read SH
 
 ### Requirement: Sessions run at the sealed effort
 
-A provider session's attempt SHALL seal its step's effort with its model: the step's own pair, or the provider's default pair when the step uses the provider's default model. With an effort, a Claude turn SHALL pass `--effort <level>` and a Codex turn SHALL send it as `effort` on each `turn/start`. With none, nothing SHALL be sent. A later save SHALL NOT change a sealed attempt. Inputs that seal no selection, and the one-turn `/4` input, SHALL carry no effort.
+A provider session's attempt SHALL seal its step's effort with its model: the step's own pair, or the provider's default pair when the step uses the provider's default model. With an effort, a Claude turn SHALL pass `--effort <level>` and a Codex turn SHALL send it as `effort` on each `turn/start`. With none, nothing SHALL be sent. A later save SHALL NOT change a sealed attempt. Inputs that seal no selection SHALL carry no effort.
 
 #### Scenario: Claude at High
 
@@ -180,7 +180,7 @@ VM tool sessions with the web tool surface SHALL run under `shared-vm-agent/4`, 
 
 #### Scenario: Retired VM profile configured
 
-- **GIVEN** `INTAKE_PROCESSING_PROFILE` set to `shared-vm-agent/2` or `shared-vm-agent/3`
+- **GIVEN** `INTAKE_PROCESSING_PROFILE` set to `shared-vm-agent/3`, or to `shared-vm-agent/2` as today
 - **WHEN** the web process or the session worker starts
 - **THEN** it refuses the profile as unsupported and serves no request and claims no work.
 

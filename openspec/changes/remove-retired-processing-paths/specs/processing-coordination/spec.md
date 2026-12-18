@@ -26,19 +26,37 @@ A Processing job SHALL be unique per batch, subject and stage, and every attempt
 
 ### Requirement: Processing start command
 
-Starting Processing SHALL require an idempotency key and the expected capture revision, refuse an archived batch, a retired lot, or a selection that names no stage the batch's pipeline starts. The stages a start can name SHALL be Research, Images and Inventory. Each selected stage SHALL be queued as session work that does not depend on another stage's attempt: Research and Images for each lot, and Inventory only in a batch on an input earlier than `/7`, for a lot whose Research and Images results are current. New starts and answers MUST be refused unless a private processing-channel secret is configured.
+Starting Processing SHALL require an idempotency key and the expected capture revision, and SHALL refuse an archived batch, a retired lot, or a selection that names no stage the batch's pipeline starts. A start can name Research, Images and Inventory.
+
+In a batch whose pipeline version is `/7`, a start SHALL start only Research and Images, and only the lot stages Match allows, in the mode Match's outcome sets, as processing-match specifies. A lot stage Match holds SHALL be skipped, and when no selected lot stage qualifies the start SHALL fail with `match_waiting` (409). The accepted lot stages SHALL wait unclaimed for a lot group, and the receipt SHALL name their jobs with no attempt IDs.
+
+In a batch on an earlier input, each selected stage SHALL be queued with its own attempt, which does not depend on another stage's attempt. Inventory SHALL be refused with `inventory_waiting` (409) until the lot's Research and Images results are current.
+
+An attempt MUST NOT be sealed unless a private processing-channel secret is configured, and a start that would seal one SHALL fail with `processing_channel_unconfigured` (503).
 
 #### Scenario: Channel secret missing
 
-- **GIVEN** no processing-channel secret of at least 32 bytes is configured
-- **WHEN** the operator starts Processing or answers a question
-- **THEN** the request fails with `processing_channel_unconfigured` (503), while retained reads and cancellation still work.
+- **GIVEN** no processing-channel secret of at least 32 bytes is configured, and a batch on an input earlier than `/7`
+- **WHEN** the operator starts Research for a lot
+- **THEN** the request fails with `processing_channel_unconfigured` (503) and nothing is queued, while retained reads and cancellation still work.
 
 #### Scenario: Start several stages
 
-- **GIVEN** a lot with a stable identity, in a batch on an input earlier than `/7`
+- **GIVEN** a lot in a batch on an input earlier than `/7`
 - **WHEN** the operator starts Research and Images for it
 - **THEN** two jobs are queued, neither depends on the other's attempt, and the receipt lists the job and attempt IDs.
+
+#### Scenario: Start under `/7`
+
+- **GIVEN** a `/7` batch with one lot whose Match outcome allows Research and Images, and one lot Match holds
+- **WHEN** the operator starts Research and Images for both
+- **THEN** the first lot's two jobs wait unclaimed for a lot group, the held lot is skipped, and the receipt names the two jobs with no attempt IDs.
+
+#### Scenario: Match holds every selected lot
+
+- **GIVEN** a `/7` batch whose selected lots Match all holds
+- **WHEN** the operator starts Research for them
+- **THEN** the start fails with `match_waiting` (409) and nothing is queued.
 
 #### Scenario: No stage the pipeline starts
 
