@@ -171,19 +171,6 @@ jobs:
           - { label: '2/4', script: 'test:pg', shard: '2/4', group: 'pg', level: 'integration', part: 'shard-2' }
           - { label: '3/4', script: 'test:pg', shard: '3/4', group: 'pg', level: 'integration', part: 'shard-3' }
           - { label: '4/4', script: 'test:pg', shard: '4/4', group: 'pg', level: 'integration', part: 'shard-4' }
-    services: &intake-shard-services
-      postgres:
-        image: postgres:17
-        env:
-          POSTGRES_PASSWORD: ci-owned-disposable-only
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-          --cpus 1 --memory 512m --pids-limit 128
     env: &intake-shard-env
       INTAKE_TEST_ADMIN_URL: postgresql://postgres:ci-owned-disposable-only@127.0.0.1:5432/postgres
       INTAKE_TEST_ALLOW_CREATE_DATABASE: owned-sandbox
@@ -192,6 +179,8 @@ jobs:
       - uses: actions/checkout@v5
         with:
           ref: ${{ inputs.ref }}
+      - name: Start the disposable test database
+        run: sh tooling/intake-test-pg/start-ci.sh
       - uses: actions/setup-node@v6
         with:
           node-version-file: .node-version
@@ -252,7 +241,6 @@ jobs:
       - name: Run ${{ matrix.tier.script }} ${{ matrix.tier.shard }}
         id: tests
         env:
-          INTAKE_TEST_PG_CONTAINER: ${{ job.services.postgres.id }}
           INTAKE_TEST_SHARD: ${{ matrix.tier.shard }}
           # Every run lists its cases, so tier_reports.py can reuse a run instead of repeating it.
           # Each report is named for both runners: a tier reads the pair of the runner it is on.
@@ -312,7 +300,6 @@ jobs:
           - { label: '3/4', script: 'test:process:parallel', shard: '3/4', group: 'process', level: 'functional', part: 'shard-3' }
           - { label: '4/4', script: 'test:process:parallel', shard: '4/4', group: 'process', level: 'functional', part: 'shard-4' }
           - { label: 'serial', script: 'test:process:serial', shard: '', group: 'process', level: 'functional', part: 'serial' }
-    services: *intake-shard-services
     env: *intake-shard-env
     steps: *intake-shard-steps
 

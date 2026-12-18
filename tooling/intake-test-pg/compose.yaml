@@ -1,6 +1,8 @@
 # Disposable PostgreSQL for the intake PG and process test tiers. Drive it with
 # `pnpm db:intake test` or `test:process`, which start it and choose its secret.
 # Data lives on tmpfs and durability is off: nothing here survives a restart.
+# CI starts the same server through start-ci.sh. Keep the two together;
+# tooling/tests/intake-test-pg.test.mjs checks that they are.
 name: bench-intake-test
 
 services:
