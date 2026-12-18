@@ -26,7 +26,7 @@ import { grantFoundation } from '#/operations/grants.ts'
 import { grantCapture } from '#/capture/grants.ts'
 import { DEFAULT_POOL_CONNECTIONS, database } from '#/db/database.ts'
 import { PROCESSING_CONNECTION_LIMIT } from '../../src/agents/raw-output/storage.service.ts'
-import { isolatedDatabase, seedAuthority } from './database.ts'
+import { cloneFormedTemplate, isolatedDatabase, seedAuthority } from './database.ts'
 import { requestProcessingFixtureJson } from './processing-http.ts'
 import { clientLevel } from './client-level.ts'
 
@@ -36,11 +36,29 @@ export interface ProcessingFixtureAllocation {
   readonly origin: string | null
 }
 
+export interface FormedBatchSource {
+  /** A sealed database with no sessions. The fixture clones it and creates its own roles. */
+  databaseName: string
+  identity: { actor: string; target: string; context: string }
+  config: {
+    actorId: string
+    targetId: string
+    targetContextId: string
+    channelSecret: string
+    profileId: import('#/processing/model.ts').SelectedProcessingProfile | undefined
+    credentialRef: string
+    apiKey: string
+    syntheticRoute?: 'local' | 'bridge'
+  }
+}
+
 export interface ProcessingFixtureOptions {
   profileId?: import('#/processing/model.ts').SelectedProcessingProfile
   autoStart?: boolean
   onAllocation?: (allocation: ProcessingFixtureAllocation) => void
   bootstrapFault?: 'close_socket'
+  /** Clone this sealed batch instead of migrating and seeding a new one. */
+  source?: FormedBatchSource
 }
 
 export interface ProcessingWebOptions {
@@ -55,12 +73,15 @@ export interface ProcessingWebOptions {
 
 /** Owned synthetic roles and manual evidence only; no target/provider transport is constructed. */
 export async function processingFixture(options: ProcessingFixtureOptions = {}) {
-  const db = await isolatedDatabase()
+  const db = options.source
+    ? await cloneFormedTemplate(options.source.databaseName)
+    : await isolatedDatabase()
   const runtimeRoles: string[] = []
   const connections: ReturnType<typeof database>[] = []
   let origin: string | null = null
   let stopWeb = async () => {}
   let disposal: Promise<void> | undefined
+  let retained = false
 
   function notifyAllocation() {
     options.onAllocation?.(
@@ -106,13 +127,37 @@ export async function processingFixture(options: ProcessingFixtureOptions = {}) 
   }
 
   function dispose(): Promise<void> {
+    if (retained) {
+      return Promise.resolve()
+    }
     disposal ??= disposeAllocated()
     return disposal
   }
 
+  /**
+   * Keeps this database, renamed and with no sessions, for a later fixture to clone. The roles stay
+   * with it: dropping them revokes its grants, and `DROP OWNED` removes objects the lead created.
+   * The clone creates and grants its own roles.
+   */
+  async function retainAsTemplate(templateName: string) {
+    if (retained || disposal) {
+      throw new Error('processing_fixture_already_closed')
+    }
+    await stopWeb()
+    for (const connection of connections) {
+      await connection.close()
+    }
+    // The sealed database keeps these roles. Dropping them revokes the grants the copy needs
+    // until its own roles are granted, and DROP OWNED would remove objects the lead created.
+    // Each copy grants its own roles. These are dropped with the sealed database.
+    await db.retainAsTemplate(templateName, runtimeRoles)
+    runtimeRoles.length = 0
+    retained = true
+  }
+
   try {
     notifyAllocation()
-    const identity = await seedAuthority(db.pool)
+    const identity = options.source ? { ...options.source.identity } : await seedAuthority(db.pool)
 
     async function createRole(purpose: 'api' | 'runner' | 'scheduler' | 'agent_writer') {
       const name = `intake_${randomUUID().replaceAll('-', '')}`
@@ -165,17 +210,19 @@ export async function processingFixture(options: ProcessingFixtureOptions = {}) 
       apiKey: string
       /** The test-only switch; a test turns it on to seal `/7` for new leads. */
       syntheticRoute?: 'local' | 'bridge'
-    } = {
-      syntheticRoute: 'bridge',
-      origin: 'http://127.0.0.1:1',
-      actorId: identity.actor,
-      targetId: identity.target,
-      targetContextId: identity.context,
-      channelSecret: `synthetic-channel-${randomUUID()}`,
-      profileId: options.profileId,
-      credentialRef: 'processing_fixture',
-      apiKey: 'synthetic-unused-no-target-transport',
-    }
+    } = options.source
+      ? { ...options.source.config, origin: 'http://127.0.0.1:1' }
+      : {
+          syntheticRoute: 'bridge',
+          origin: 'http://127.0.0.1:1',
+          actorId: identity.actor,
+          targetId: identity.target,
+          targetContextId: identity.context,
+          channelSecret: `synthetic-channel-${randomUUID()}`,
+          profileId: options.profileId,
+          credentialRef: 'processing_fixture',
+          apiKey: 'synthetic-unused-no-target-transport',
+        }
     let app: ReturnType<typeof createServer> | undefined
     let csrfToken = ''
     let historyId = ''
@@ -338,6 +385,7 @@ export async function processingFixture(options: ProcessingFixtureOptions = {}) 
       stop,
       seedCapture,
       dispose,
+      retainAsTemplate,
     }
   } catch (cause) {
     try {

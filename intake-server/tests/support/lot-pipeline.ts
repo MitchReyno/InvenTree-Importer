@@ -5,11 +5,12 @@ import { driftMemory } from '#/processing/match/drift-memory.ts'
 import { systemClock } from '#/time/clock.ts'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { mkdtemp, realpath, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
-import { processingFixture } from './processing.ts'
+import { takeFormedTemplate } from './formed-batch-template.ts'
+import { processingFixture, type FormedBatchSource } from './processing.ts'
 import { seedPhoto } from './sessions.ts'
 import { triggerExamine } from '#/processing/examine-trigger.service.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
@@ -120,71 +121,157 @@ export interface Successor {
   input_digest: Buffer
 }
 
+interface FormedBatchOptions {
+  stageInputs?: boolean
+  images?: boolean
+  /**
+   * Settles the lead's searches as Match would, so Examine's weak-key lots are identified
+   * first. Without it each search settles as one that found nothing in InvenTree, so Research
+   * and Images queue in full.
+   */
+  identify?: boolean
+  /** The photo's note, which scripts what the synthetic sessions find. */
+  note?: string
+  profileId?: 'synthetic-session/1' | 'shared-vm-agent/3' | 'shared-vm-agent/4'
+  /** Runs after the batch is created and before its lead seals, such as to observe records. */
+  beforeExamine?: (fixture: Fixture, batchId: string) => Promise<void>
+  /** Runs after the lead is queued and before its first turn, such as to set the drain fence. */
+  beforeLeadTurn?: (fixture: Fixture, batchId: string) => Promise<void>
+  /** Runs after the lead seals its identities and before Match queues successors. */
+  beforeMatch?: (fixture: Fixture, batchId: string) => Promise<void>
+  /** Each stage's lots per session; one by default. */
+  lotsPerSession?: { research: number; images: number }
+  /** A fixture to form the batch on instead of a new Processing one; it is disposed after. */
+  fixture?: Fixture
+  /** The blob store the photo's bytes go to, instead of a new one under `images`. */
+  store?: BlobStore
+}
+
+/** Options that change the sealed batch. A hook, a blob or a given fixture is formed every time. */
+function formedBatchReuseKey(options: FormedBatchOptions): string | undefined {
+  if (
+    options.images ||
+    options.fixture ||
+    options.store ||
+    options.beforeExamine ||
+    options.beforeLeadTurn ||
+    options.beforeMatch
+  ) {
+    return undefined
+  }
+  const lots = options.lotsPerSession ?? { research: 1, images: 1 }
+  return JSON.stringify({
+    stageInputs: options.stageInputs === true,
+    identify: options.identify === true,
+    note: options.note ?? '16 MHz crystal; LED 0603 red ×500',
+    profileId: options.profileId ?? 'synthetic-session/1',
+    researchLots: lots.research,
+    imageLots: lots.images,
+  })
+}
+
+function sealedSource(fixture: Fixture, databaseName: string): FormedBatchSource {
+  return {
+    databaseName,
+    identity: {
+      actor: fixture.identity.actor,
+      target: fixture.identity.target,
+      context: fixture.identity.context,
+    },
+    config: {
+      actorId: fixture.config.actorId,
+      targetId: fixture.config.targetId,
+      targetContextId: fixture.config.targetContextId,
+      channelSecret: fixture.config.channelSecret,
+      profileId: fixture.config.profileId,
+      credentialRef: fixture.config.credentialRef,
+      apiKey: fixture.config.apiKey,
+      syntheticRoute: fixture.config.syntheticRoute,
+    },
+  }
+}
+
 /**
  * A batch whose lead session has formed lots, with the tool server and runner wired up. With
  * `stageInputs`, the test-only switch is on from the start, so the lead and its successors seal
  * `/7`. A `shared-vm-agent/3` or `/4` batch runs its sessions with the synthetic driver. With `images`,
  * the photo has real bytes in a blob store the tool server reads, so a fetch gives the session
  * its image.
+ *
+ * A call with the same options as an earlier one in this process clones that sealed batch instead
+ * of running the lead again. A hook, real image bytes, a given fixture or a given store still forms
+ * its own database, because those change the lead or keep bytes outside it.
  */
-export async function formedBatch(
-  t: TestHooks,
-  {
-    stageInputs = false,
-    images = false,
-    identify = false,
-    note = '16 MHz crystal; LED 0603 red ×500',
-    profileId = 'synthetic-session/1',
-    beforeExamine,
-    beforeLeadTurn,
-    beforeMatch,
-    lotsPerSession = { research: 1, images: 1 },
-    fixture: given,
-    store: givenStore,
-  }: {
-    stageInputs?: boolean
-    images?: boolean
-    /**
-     * Settles the lead's searches as Match would, so Examine's weak-key lots are identified
-     * first. Without it each search settles as one that found nothing in InvenTree, so Research
-     * and Images queue in full.
-     */
-    identify?: boolean
-    /** The photo's note, which scripts what the synthetic sessions find. */
-    note?: string
-    profileId?: 'synthetic-session/1' | 'shared-vm-agent/3' | 'shared-vm-agent/4'
-    /** Runs after the batch is created and before its lead seals, such as to observe records. */
-    beforeExamine?: (fixture: Fixture, batchId: string) => Promise<void>
-    /** Runs after the lead is queued and before its first turn, such as to set the drain fence. */
-    beforeLeadTurn?: (fixture: Fixture, batchId: string) => Promise<void>
-    /** Runs after the lead seals its identities and before Match queues successors. */
-    beforeMatch?: (fixture: Fixture, batchId: string) => Promise<void>
-    /** Each stage's lots per session; one by default. */
-    lotsPerSession?: { research: number; images: number }
-    /** A fixture to form the batch on instead of a new Processing one; it is disposed after. */
-    fixture?: Fixture
-    /** The blob store the photo's bytes go to, instead of a new one under `images`. */
-    store?: BlobStore
-  } = {},
-) {
-  const fixture = given ?? (await processingFixture({ profileId }))
-  if (stageInputs) {
-    fixture.config.syntheticRoute = 'local'
+export async function formedBatch(t: TestHooks, options: FormedBatchOptions = {}) {
+  const key = formedBatchReuseKey(options)
+  if (key) {
+    const template = await takeFormedTemplate(key, (templateName) =>
+      sealFormedBatch(templateName, options),
+    )
+    return openSealedBatch(t, template.source, template, options.profileId ?? 'synthetic-session/1')
   }
+  return formFreshBatch(t, options)
+}
+
+async function sealFormedBatch(templateName: string, options: FormedBatchOptions) {
+  const fixture = await processingFixture({
+    profileId: options.profileId ?? 'synthetic-session/1',
+  })
+  try {
+    const formed = await runLead(fixture, options)
+    const source = sealedSource(fixture, templateName)
+    const leadCheckpoint = await readFile(
+      join(formed.stateRoot, 'sessions', formed.leadJob, 'synthetic-lead.json'),
+    )
+    await formed.server.close()
+    await rm(formed.stateRoot, { recursive: true, force: true })
+    await fixture.retainAsTemplate(templateName)
+    return {
+      source,
+      batchId: formed.batchId,
+      leadJob: formed.leadJob,
+      leadAttempt: formed.leadAttempt,
+      leadCheckpoint,
+    }
+  } catch (error) {
+    await fixture.dispose().catch((cleanup: unknown) => {
+      throw new AggregateError([error, cleanup], 'formed_batch_seal_failed')
+    })
+    throw error
+  }
+}
+
+async function openSealedBatch(
+  t: TestHooks,
+  source: FormedBatchSource,
+  sealed: {
+    batchId: string
+    leadJob: string
+    leadAttempt: string
+    leadCheckpoint: Buffer
+  },
+  profileId: NonNullable<FormedBatchOptions['profileId']>,
+) {
+  const fixture = await processingFixture({ source, profileId })
   const stateRoot = await realpath(await mkdtemp(join(tmpdir(), 'stable-identity-')))
-  const store = givenStore
-    ? givenStore
-    : images
-      ? await BlobStore.initialize(
-          join(stateRoot, 'blobs'),
-          await readMediaStoreIdentity(fixture.db.pool),
-        )
-      : undefined
+  try {
+    // The lead's checkpoint is not in the database. A resumed turn continues from it, so a clone
+    // that starts empty treats the lead as new and does not extend the lots the seal already formed.
+    const sessionDir = join(stateRoot, 'sessions', sealed.leadJob)
+    await mkdir(sessionDir, { recursive: true, mode: 0o700 })
+    await writeFile(join(sessionDir, 'synthetic-lead.json'), sealed.leadCheckpoint, { mode: 0o600 })
+  } catch (error) {
+    await fixture.dispose().catch((cleanup: unknown) => {
+      throw new AggregateError([error, cleanup], 'formed_batch_clone_failed')
+    })
+    await rm(stateRoot, { recursive: true, force: true })
+    throw error
+  }
   const serverOptions = {
     pool: fixture.runner.pool,
     writerPool: fixture.writer.pool,
     config: fixture.config,
-    store,
+    store: undefined,
     statusIntervalMs: 0,
     clock: systemClock,
   }
@@ -194,56 +281,160 @@ export async function formedBatch(
     await fixture.dispose()
     await rm(stateRoot, { recursive: true, force: true })
   })
-  const deps = {
+  return {
+    fixture,
+    deps: sessionDeps(fixture, stateRoot, server.url, profileId),
+    server,
+    serverOptions,
+    store: undefined,
+    batchId: sealed.batchId,
+    leadJob: sealed.leadJob,
+    leadAttempt: sealed.leadAttempt,
+    ...batchReaders(fixture, sealed.batchId),
+  }
+}
+
+async function formFreshBatch(t: TestHooks, options: FormedBatchOptions) {
+  const fixture =
+    options.fixture ??
+    (await processingFixture({ profileId: options.profileId ?? 'synthetic-session/1' }))
+  let formed: Awaited<ReturnType<typeof runLead>>
+  try {
+    formed = await runLead(fixture, options)
+  } catch (error) {
+    await fixture.dispose().catch((cleanup: unknown) => {
+      throw new AggregateError([error, cleanup], 'formed_batch_failed')
+    })
+    throw error
+  }
+  testCleanup(t).after(async () => {
+    await formed.server.close()
+    await fixture.dispose()
+    await rm(formed.stateRoot, { recursive: true, force: true })
+  })
+  return {
+    fixture,
+    deps: formed.deps,
+    server: formed.server,
+    serverOptions: formed.serverOptions,
+    store: formed.store,
+    batchId: formed.batchId,
+    leadJob: formed.leadJob,
+    leadAttempt: formed.leadAttempt,
+    ...batchReaders(fixture, formed.batchId),
+  }
+}
+
+function sessionDeps(
+  fixture: Fixture,
+  stateRoot: string,
+  toolUrl: string,
+  profileId: NonNullable<FormedBatchOptions['profileId']>,
+) {
+  return {
     pool: fixture.runner.pool,
     config: fixture.config,
     host: { codexExecutable: 'unused', claudeExecutable: 'unused', stateRoot, env: {} },
-    toolUrl: server.url,
+    toolUrl,
     drivers: { [profileId]: syntheticSessionDriver },
   }
-  // Room for the lead session and both lots' successors at once; queue order is tested elsewhere.
-  const settings = await fixture.http('/agent-settings')
-  await saveAgentSettings(
-    fixture.api.pool,
-    fixture.config,
-    singleProvider({
-      expected_revision: (settings.value as { revision: string }).revision,
-      selection: { provider: 'claude', authentication: 'api_key', model: 'claude-sonnet-5-5' },
-      session_concurrency: 8,
-      // One lot per session, as these tests were written for; lot groups have tests of their own.
-      lots_per_session: lotsPerSession,
-    }),
-  )
-  const capture = await fixture.seedCapture()
-  const batchId = capture.batch.id
-  await photoWithNote(fixture, batchId, 'Tray', note, store)
-  await beforeExamine?.(fixture, batchId)
-  await triggerExamine(fixture.writer.pool, fixture.config, {
-    quietMs: 0,
-  })
-  const lead = await fixture.db.pool.query<{ id: string; current_attempt_id: string }>(
-    "SELECT id,current_attempt_id FROM processing_job WHERE batch_id=$1 AND stage='examine'",
-    [batchId],
-  )
-  const leadAttempt = lead.rows[0].current_attempt_id
-  await beforeLeadTurn?.(fixture, batchId)
-  const leadTurn = await runSessionTurn(deps, leadAttempt, new AbortController().signal)
-  if (leadTurn !== 'finished') {
-    const failures = await fixture.db.pool.query(
-      'SELECT diagnostic FROM agent_session_failure WHERE attempt_id=$1',
-      [leadAttempt],
-    )
-    assert.fail(`lead turn ${leadTurn}: ${JSON.stringify(failures.rows)}`)
-  }
-  // Under `/7` the lead's identities request Match searches, which the API settles.
+}
+
+async function runLead(fixture: Fixture, options: FormedBatchOptions) {
+  const stageInputs = options.stageInputs === true
+  const images = options.images === true
+  const identify = options.identify === true
+  const note = options.note ?? '16 MHz crystal; LED 0603 red ×500'
+  const profileId = options.profileId ?? 'synthetic-session/1'
+  const lotsPerSession = options.lotsPerSession ?? { research: 1, images: 1 }
   if (stageInputs) {
-    await beforeMatch?.(fixture, batchId)
-    if (identify) {
-      await settleMatch(fixture)
-    } else {
-      await settleClear(fixture)
-    }
+    fixture.config.syntheticRoute = 'local'
   }
+  const stateRoot = await realpath(await mkdtemp(join(tmpdir(), 'stable-identity-')))
+  let server: Awaited<ReturnType<typeof startSessionToolServer>> | undefined
+  try {
+    const store = options.store
+      ? options.store
+      : images
+        ? await BlobStore.initialize(
+            join(stateRoot, 'blobs'),
+            await readMediaStoreIdentity(fixture.db.pool),
+          )
+        : undefined
+    const serverOptions = {
+      pool: fixture.runner.pool,
+      writerPool: fixture.writer.pool,
+      config: fixture.config,
+      store,
+      statusIntervalMs: 0,
+      clock: systemClock,
+    }
+    server = await startSessionToolServer(serverOptions)
+    const deps = sessionDeps(fixture, stateRoot, server.url, profileId)
+    // Room for the lead session and both lots' successors at once; queue order is tested elsewhere.
+    const settings = await fixture.http('/agent-settings')
+    await saveAgentSettings(
+      fixture.api.pool,
+      fixture.config,
+      singleProvider({
+        expected_revision: (settings.value as { revision: string }).revision,
+        selection: { provider: 'claude', authentication: 'api_key', model: 'claude-sonnet-5-5' },
+        session_concurrency: 8,
+        // One lot per session, as these tests were written for; lot groups have tests of their own.
+        lots_per_session: lotsPerSession,
+      }),
+    )
+    const capture = await fixture.seedCapture()
+    const batchId = capture.batch.id
+    await photoWithNote(fixture, batchId, 'Tray', note, store)
+    await options.beforeExamine?.(fixture, batchId)
+    await triggerExamine(fixture.writer.pool, fixture.config, {
+      quietMs: 0,
+    })
+    const lead = await fixture.db.pool.query<{ id: string; current_attempt_id: string }>(
+      "SELECT id,current_attempt_id FROM processing_job WHERE batch_id=$1 AND stage='examine'",
+      [batchId],
+    )
+    const leadAttempt = lead.rows[0].current_attempt_id
+    await options.beforeLeadTurn?.(fixture, batchId)
+    const leadTurn = await runSessionTurn(deps, leadAttempt, new AbortController().signal)
+    if (leadTurn !== 'finished') {
+      const failures = await fixture.db.pool.query(
+        'SELECT diagnostic FROM agent_session_failure WHERE attempt_id=$1',
+        [leadAttempt],
+      )
+      assert.fail(`lead turn ${leadTurn}: ${JSON.stringify(failures.rows)}`)
+    }
+    // Under `/7` the lead's identities request Match searches, which the API settles.
+    if (stageInputs) {
+      await options.beforeMatch?.(fixture, batchId)
+      if (identify) {
+        await settleMatch(fixture)
+      } else {
+        await settleClear(fixture)
+      }
+    }
+    return {
+      stateRoot,
+      store,
+      server,
+      serverOptions,
+      deps,
+      batchId,
+      leadJob: lead.rows[0].id,
+      leadAttempt,
+    }
+  } catch (error) {
+    try {
+      await server?.close()
+    } finally {
+      await rm(stateRoot, { recursive: true, force: true })
+    }
+    throw error
+  }
+}
+
+function batchReaders(fixture: Fixture, batchId: string) {
   const read = async () => (await fixture.http(`/batches/${batchId}`)).value as CaptureSnapshotDto
   const lot = async (label: string) => (await read()).lots.find((item) => item.label === label)!
   const successors = async (lotId: string) => {
@@ -276,19 +467,5 @@ export async function formedBatch(
     ).rows
   const pinned = (row: Successor) =>
     decodeSessionInput(row.input_bytes, row.input_digest).pinned_proposal_ids
-  return {
-    fixture,
-    deps,
-    server,
-    serverOptions,
-    store,
-    batchId,
-    leadJob: lead.rows[0].id,
-    leadAttempt,
-    read,
-    lot,
-    successors,
-    identities,
-    pinned,
-  }
+  return { read, lot, successors, identities, pinned }
 }

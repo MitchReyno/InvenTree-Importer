@@ -2,7 +2,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { appendFileSync, readFileSync } from 'node:fs'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { readdir, readFile } from 'node:fs/promises'
-import { DatabaseError, escapeIdentifier, Pool, type PoolClient } from 'pg'
+import { DatabaseError, escapeIdentifier, escapeLiteral, Pool, type PoolClient } from 'pg'
 import { database, transaction } from '#/db/database.ts'
 import { migrate } from '#/operations/migrate.service.ts'
 import { MIGRATION_FILE_NAME } from '#/operations/migration-files.ts'
@@ -22,6 +22,11 @@ const ADMIN_CONNECT_TIMEOUT_MS = 60_000
 const INVALID_DATABASE_CONNECTION_LIMIT = -2
 /** `CREATE DATABASE` refusals for a missing template or one an interrupted drop left invalid. */
 const TEMPLATE_UNUSABLE_CODES = ['3D000', '55000']
+/** Another session still has the database open, so a rename or a template copy has to wait. */
+const DATABASE_IN_USE = '55006'
+const FORMED_TEMPLATE_NAME = /^intake_formed_[0-9]+_[0-9a-f]{16}$/
+const FORMED_ROLE_NAME = /^intake_[a-z0-9_]{1,55}$/
+const FORMED_TEMPLATE_LOCK = "hashtextextended('bench-intake-formed-batch', 0)"
 const MIGRATIONS = new URL('../../migrations/', import.meta.url)
 // Read alongside the `migrate` import above, so the digest names the runner this process executes.
 const MIGRATION_RUNNER_BYTES = Buffer.concat(
@@ -357,6 +362,152 @@ async function regenerateMediaStoreIdentity(url: URL) {
 
 type Provisioning = 'empty' | 'migrated' | 'cloned'
 
+function formedTemplateName(name: string) {
+  if (!FORMED_TEMPLATE_NAME.test(name)) {
+    throw new Error('invalid_formed_template_name')
+  }
+  return escapeIdentifier(name)
+}
+
+/** Runs `statement` once a session on `databaseName` is gone. One retry, after those sessions end. */
+async function statementWithoutOtherSessions(admin: Pool, databaseName: string, statement: string) {
+  try {
+    await admin.query(statement)
+  } catch (error) {
+    if (!(error instanceof DatabaseError) || error.code !== DATABASE_IN_USE) {
+      throw error
+    }
+    await admin.query(
+      'SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1 AND pid <> pg_backend_pid()',
+      [databaseName],
+    )
+    await admin.query(statement)
+  }
+}
+
+function rolesFromComment(comment: string | null) {
+  if (!comment?.startsWith('roles:')) {
+    return []
+  }
+  const names = comment
+    .slice('roles:'.length)
+    .split(',')
+    .filter((name) => name.length > 0)
+  if (names.some((name) => !FORMED_ROLE_NAME.test(name))) {
+    return []
+  }
+  return names
+}
+
+function pidAlive(pid: number) {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (error) {
+    return error instanceof Error && 'code' in error && error.code === 'EPERM'
+  }
+}
+
+/**
+ * Clones a sealed `formedBatch` database. Unlike `isolatedDatabase`, this keeps the source's media
+ * store identity: the copy is the same batch, and that path does not write blobs.
+ */
+export async function cloneFormedTemplate(templateName: string) {
+  const template = formedTemplateName(templateName)
+  const parsed = testAdminUrl()
+  const name = `intake_test_${randomUUID().replaceAll('-', '')}`
+  const admin = adminPool(parsed)
+  try {
+    await statementWithoutOtherSessions(
+      admin,
+      templateName,
+      `CREATE DATABASE ${escapeIdentifier(name)} TEMPLATE ${template}`,
+    )
+  } catch (error) {
+    await rethrowAfter(error, () => admin.end())
+  }
+
+  const url = new URL(parsed)
+  url.pathname = `/${name}`
+  const db = database(url.toString())
+
+  async function dispose() {
+    try {
+      await db.close()
+      await statementWithoutOtherSessions(admin, name, `DROP DATABASE ${escapeIdentifier(name)}`)
+    } finally {
+      await admin.end()
+    }
+  }
+
+  logDatabase(name)
+
+  function retainAsTemplate(_templateName: string, _roleNames: readonly string[]): Promise<void> {
+    throw new Error('formed_clone_cannot_be_retained')
+  }
+
+  return { ...db, url: url.toString(), name, dispose, retainAsTemplate }
+}
+
+/**
+ * Drops sealed `formedBatch` databases this process no longer has in `keep`, and ones whose
+ * process id is gone. A database another session still has open is left. The lock is not waited
+ * on: another process is already doing this pass.
+ */
+export async function dropAbandonedFormedTemplates(pid: number, keep: ReadonlySet<string>) {
+  const admin = adminPool(testAdminUrl())
+  const session = await admin.connect()
+  session.on('error', () => {})
+  try {
+    const attempt = await session.query<{ acquired: boolean }>(
+      `SELECT pg_try_advisory_lock(${FORMED_TEMPLATE_LOCK}) AS acquired`,
+    )
+    if (!attempt.rows[0].acquired) {
+      return
+    }
+    try {
+      const found = await session.query<{ datname: string; comment: string | null }>(
+        `SELECT datname, shobj_description(oid, 'pg_database') AS comment
+         FROM pg_database
+         WHERE datname ~ '^intake_formed_[0-9]+_[0-9a-f]{16}$'`,
+      )
+      for (const row of found.rows) {
+        if (keep.has(row.datname)) {
+          continue
+        }
+        const owner = Number(/^intake_formed_(\d+)_/.exec(row.datname)?.[1])
+        const ours = owner === pid
+        if (!ours && pidAlive(owner)) {
+          continue
+        }
+        const open = await session.query(
+          'SELECT 1 FROM pg_stat_activity WHERE datname = $1 LIMIT 1',
+          [row.datname],
+        )
+        if (open.rowCount) {
+          continue
+        }
+        await session.query(`DROP DATABASE ${escapeIdentifier(row.datname)}`)
+        for (const role of rolesFromComment(row.comment)) {
+          try {
+            await session.query(`DROP ROLE ${role}`)
+          } catch (error) {
+            // A copy still grants this role. The role goes when that database does.
+            if (!(error instanceof DatabaseError) || error.code !== '2BP01') {
+              throw error
+            }
+          }
+        }
+      }
+    } finally {
+      await session.query(`SELECT pg_advisory_unlock(${FORMED_TEMPLATE_LOCK})`)
+    }
+  } finally {
+    session.release()
+    await admin.end()
+  }
+}
+
 function provisioningFor(options: { migrate?: boolean; retainedDev?: true }): Provisioning {
   if (options.migrate === false) {
     return 'empty'
@@ -417,6 +568,31 @@ export async function isolatedDatabase(
     }
   }
 
+  /**
+   * Closes this database and keeps it, under `templateName`, with no sessions. `roleNames` are the
+   * roles its grants name; they stay until the database is dropped. Later `cloneFormedTemplate`
+   * copies it, and the copy grants its own roles.
+   */
+  async function retainAsTemplate(templateName: string, roleNames: readonly string[]) {
+    const template = formedTemplateName(templateName)
+    const roles = roleNames.map((role) => {
+      if (!FORMED_ROLE_NAME.test(role)) {
+        throw new Error('invalid_runtime_role')
+      }
+      return role
+    })
+    await db.close()
+    await statementWithoutOtherSessions(
+      admin,
+      name,
+      `ALTER DATABASE ${escapeIdentifier(name)} RENAME TO ${template}`,
+    )
+    await admin.query(
+      `COMMENT ON DATABASE ${template} IS ${escapeLiteral(`roles:${roles.join(',')}`)}`,
+    )
+    await admin.end()
+  }
+
   try {
     logDatabase(name)
     if (provisioning === 'migrated') {
@@ -427,7 +603,7 @@ export async function isolatedDatabase(
   } catch (error) {
     await rethrowAfter(error, dispose)
   }
-  return { ...db, url: url.toString(), name, dispose }
+  return { ...db, url: url.toString(), name, dispose, retainAsTemplate }
 }
 
 export async function seedAuthority(
