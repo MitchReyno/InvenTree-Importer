@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { strictJson } from '@invimport/contracts/json'
 import type { CaptureSnapshotDto, ProcessingSnapshotDto } from '@invimport/contracts'
 import { formedBatch, type Fixture } from '#test/support/lot-pipeline.ts'
+import { UNPACED } from '#test/support/claim-pacing.ts'
 import { processingFixture } from '#test/support/processing.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import { readSessionHistory } from '#/agents/tools/history.service.ts'
@@ -104,7 +105,7 @@ describe('the Processing start command on a session profile', () => {
 
   /** The lot group claim the session worker runs every pass. */
   async function claim(fixture: Fixture) {
-    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns())
+    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(), UNPACED)
   }
 
   /** Runs the stage session until it waits on the question its script asks. */
@@ -210,6 +211,17 @@ describe('the Processing start command on a session profile', () => {
 
         const active = await start(fixture, batchId, [seeded.packetB.id], ['research'])
         assert.strictEqual(active.status, 202, JSON.stringify(active.value))
+        const queued = await jobs(fixture, batchId, seeded.packetB.id)
+        assert.deepEqual(
+          queued.map((job) => [job.stage, job.state]),
+          [['research', 'queued']],
+        )
+        assert.deepEqual((active.value as Receipt).job_ids, [queued[0].id])
+        assert.deepEqual((active.value as Receipt).attempt_ids, [queued[0].attempt])
+        assert.deepEqual(
+          (await attempts(fixture, queued[0].id)).map((attempt) => [attempt.id, attempt.state]),
+          [[queued[0].attempt, 'queued']],
+        )
         assert.deepEqual(await jobs(fixture, batchId, seeded.packetA.id), [])
       } finally {
         await fixture.dispose()
@@ -301,6 +313,7 @@ describe('the Processing start command on a session profile', () => {
         ],
       )
       assert.strictEqual(sealed[1].parent_id, sealed[0].input_id)
+      assert.notStrictEqual(sealed[1].input_id, sealed[0].input_id)
       assert.deepEqual((again.value as Receipt).attempt_ids, [sealed[1].id])
       assert.deepEqual(await questions(fixture, first.job_id), [
         { attempt_id: first.attempt_id, state: 'superseded' },
@@ -352,10 +365,12 @@ describe('the Processing start command on a session profile', () => {
       }
       assert.deepEqual(await jobs(fixture, batchId, held.id), heldBefore)
 
+      const attemptsAfterClaim = await attemptCount(fixture, batchId)
       const everyLotHeld = await start(fixture, batchId, [held.id], ['research'])
       assert.strictEqual(everyLotHeld.status, 409, JSON.stringify(everyLotHeld.value))
       assert.strictEqual((everyLotHeld.value as { code: string }).code, 'match_waiting')
       assert.deepEqual(await jobs(fixture, batchId, held.id), heldBefore)
+      assert.strictEqual(await attemptCount(fixture, batchId), attemptsAfterClaim)
       assert.deepEqual(await jobs(fixture, batchId, allowed.id), allowedAfter)
     })
 

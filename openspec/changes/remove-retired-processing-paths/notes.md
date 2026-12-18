@@ -100,6 +100,12 @@ Bar: a finding blocks when the plan, followed as written, would break the build 
 
 - **PR-A, impact check before round 3:** test-only edits to two files. Searched the start test for every pre-claim block (three) and checked each has the four assertions; the group attempt's own state stays asserted as `queued`.
 
+- **PR-A, round 3 (`6ae0ba35e`), 1 blocking, accepted:** the retired-lot case's control checked only the 202 for the active lot. It now asserts the queued job, its attempt and the receipt's IDs. A first run of this round reviewed staged changes, because the commit had been stopped by a hook, and is not counted.
+
+- **PR-A, not converging by cases:** rounds 1 to 3 each found a start-test case asserting less than its scenario states. The shared rule is that each THEN clause of a scenario has its own assertion. Went through the eleven scenarios clause by clause against the test and added the two still missing: the re-queued attempt's input is a new one, and a start Match refuses creates no attempt.
+
+- **PR-A, impact check before round 4:** `main` was merged twice (`6ae4ec1c9`, and again for #1041). The second merge conflicted in `tests/support/processing.ts`, where #1041 added the claim's pacing argument on the line this change guards with `beforeClaim`; both are kept. Searched `claimLotGroups(` under `src` and `tests`: every test call passes `UNPACED`, including the start test's own. The 23 changed or dependent test files pass on the merged tree.
+
 ## Open items
 
 - [#1042](https://github.com/MitchReyno/InvenTree-Importer/issues/1042): Auto tags has no effect on session profiles (found in task 1; the setting and its requirement stay).
