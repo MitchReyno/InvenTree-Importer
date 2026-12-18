@@ -553,6 +553,11 @@ None yet.
 
 - **2026-12-18T12:08+11:00, the owner's approval for task 6.5.** The owner approved adding `Lint / Test obligations` to the required checks on `main` and merging this pull request on or after Tuesday 2026-12-22. The check keeps its name. The run on `main` that a later push cancels stays as it is, and is filed as a Low known issue when this pull request merges. The steps of 6.5 are still to do on the day. `main` was merged in at `2475477e9`, which holds PR-F; the two conflicts were this file, where both sections are kept, and the status line in `TESTING.md`, which now carries both jobs' new state.
 
+- **2026-12-18T13:50+11:00, task 6.5: the required check, a change to the plan.** The owner waived the two working days' notice in task 6's prerequisites and approved the step for today, since the job already runs on `main`. The sessions told of 2026-12-22 were told of the new date.
+  - Survey repeated with `main` at `2475477e9`: #1032 (`352b3b87b`) and #1009 (`97957d44d`) merge and have no violation, and each has a successful `Lint / Test obligations` result on that head. #989 (`72264fca1`), #886 (`43b5ff716`), #822 (`f77c7c96f`) and #576 (`85aa04a69`) still do not merge with `main`, so none can merge on an old result. #1014 has merged.
+  - `Lint / Test obligations` was added to the required checks of ruleset 26298509, "Require CI checks to pass". Read back: active, 15 required checks, the new one among them, and its name, target, conditions and bypass list unchanged. The job on `main` still only reports until this pull request merges, so the check passes on every pull request in between.
+  - Task 6.5 stays unticked here because its merge has not happened when this is written. The next pull request of the change ticks it and records the merge.
+
 ### PR-F: the Coverage job fails on a violation (task 7)
 
 - **2026-12-18T02:20+11:00, tasks 7.1, 7.2 and 7.4.**
@@ -590,7 +595,7 @@ None yet.
 
 ## Open items
 
-- Task 6.5 (PR-E) is approved for on or after 2026-12-22 and is not done yet. When it merges, file the cancelled run on `main` as a Low known issue; the owner chose to leave it, and to keep the check's name. Both are in `design.md`'s risks.
+- Task 6.5's tick and the record of PR-E's merge go in the change's next pull request. When PR-E merges, file the cancelled run on `main` as a Low known issue; the owner chose to leave it, and to keep the check's name. Both are in `design.md`'s risks.
 
 - The drafted core-flow list in the design is for the owner to edit before task 5.
 
