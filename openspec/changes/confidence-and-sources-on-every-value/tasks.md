@@ -1,0 +1,255 @@
+# Implementation and delivery tasks
+
+## Plan context
+
+- Change name: `confidence-and-sources-on-every-value` (appears in every delivering branch and commit/PR subject).
+- Linked items: [BI-070 — Confidence and sources on every value](../../../docs/PLANNED_FUNCTIONALITY.md#bi-070--confidence-and-sources-on-every-value).
+- Artifacts: [proposal.md](proposal.md), [design.md](design.md) and the deltas under [specs/](specs/) for `processing-agent-sessions`, `processing-stage-pipeline`, `processing-lot-forming`, `review-records`, `processing-workspace` and `ui-design-system`.
+- Reuse decision: no package. Facts are proposals of a new kind, an Examine value cites observations for its regions, and the display extends the existing source chip.
+- Open before delivery: CS-2, the display's look, before PR-C. CS-1 and CS-3 to CS-6 were decided on 2026-12-18 and are recorded in [design.md](design.md#risks-and-open-decisions).
+
+## Completion and commit ordering
+
+Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-ordering`: verify each checkbox action, mark it complete and stage the `tasks.md` update in the same commit as its work. Never pre-check review, publication, CI or merge outcomes.
+
+## Task map and dependencies
+
+| Task | Type                  | Outcome                                                                           | Prerequisites         |
+| ---- | --------------------- | --------------------------------------------------------------------------------- | --------------------- |
+| 1    | Contract              | The confidence scale, value sources and the new kinds exist beside the old ones   | None                  |
+| 2    | Contract              | Projections read the new kinds and compute the sources summary                    | 1                     |
+| 3    | Server behaviour      | Sessions publish the new kinds; facts supersede per lot and field; readers follow | 2                     |
+| 4    | Migration and cutover | Packs and guides ask for the new outputs; old kinds and their readers are removed | 3                     |
+| 5    | Test                  | Seeded sequence test of facts, identity and rework                                | 3                     |
+| 6    | Design                | The display's look is approved                                                    | CS-2                  |
+| 7    | Interface             | Confidence and sources are shown in Review, Processing and Capture                | 4, 6                  |
+| 8    | Manual check          | One batch on the real VM agents                                                   | 7                     |
+| 9    | Sync and archive      | Specs synced and change archived                                                  | Every other PR merged |
+
+## PR delivery map
+
+| Bundle | Outcome and included work                                                                                                 | Task/checklist coverage | Why this boundary is sensible                                                                               | Prerequisites and merge order | Base, branch and subject                                                                                                                                                                            | Verification and merge gates                                                                                                                            |
+| ------ | ------------------------------------------------------------------------------------------------------------------------- | ----------------------- | ----------------------------------------------------------------------------------------------------------- | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| PR-A   | New contract shapes and projections, added beside the old ones; nothing publishes them yet                                | 1, 2                    | Additive and reviewable as schema and pure functions; every package still builds                            | None                          | Base `main`; branch `feat/confidence-and-sources-on-every-value-contracts`; subject `feat(confidence-and-sources-on-every-value): add confidence, value sources and Examine facts to the contracts` | `pnpm contracts:check`, `pnpm test:intake`, `pnpm typecheck`, review, CI green                                                                          |
+| PR-B   | The server and the frontend switch to the new kinds together; packs replaced; old kinds removed; existing batches removed | 3, 4, 5                 | The one point where stored shapes change, so the cutover, its migration and its sequence test land together | PR-A merged                   | Base `main`; branch `feat/confidence-and-sources-on-every-value-server`; subject `feat(confidence-and-sources-on-every-value): publish Examine facts and one confidence level`                      | The named integration and functional files locally, the sequence test at `TEST_PROFILE=deep`, full PostgreSQL and process tiers in CI, review, CI green |
+| PR-C   | The approved display in Review, Processing › Examine and observation readings, with a demo recording                      | 6, 7                    | Interface work with its own review and visual evidence                                                      | PR-B merged; CS-2 approved    | Base `main`; branch `feat/confidence-and-sources-on-every-value-display`; subject `feat(confidence-and-sources-on-every-value): show confidence and sources on every value`                         | `pnpm lint:frontend`, `pnpm test:frontend`, `pnpm build`, the end-to-end journey touched, review, CI green                                              |
+| PR-D   | The live VM check's findings and any pack wording fix they call for                                                       | 8                       | Needs a real VM run and Mitch's go-ahead; must not hold PR-C                                                | PR-C merged                   | Base `main`; branch `docs/confidence-and-sources-on-every-value-vm-check`; subject `docs(confidence-and-sources-on-every-value): record the live VM check`                                          | Evidence on the PR, review, CI green                                                                                                                    |
+| PR-Z   | Sync delta specs into main specs and archive the change. Fully archived only after merge and post-merge checkout cleanup. | 9                       | Closes the change once all delivered work has merged                                                        | Every other bundle merged     | Base `main`; branch `docs/confidence-and-sources-on-every-value-archive`; subject `docs(confidence-and-sources-on-every-value): sync specs and archive`                                             | Overlap check, strict validation, no unchecked box in `tasks.md`, review, CI green; post-merge checkout cleanup after merge                             |
+
+## 1. Contract shapes
+
+- PR delivery: PR-A.
+
+- Outcome: `contracts` defines the confidence scale, per-value sources and the kinds `examine-identity/2` and `examine-fact/1`, beside the existing kinds and field.
+
+- Scope and approach: `contracts/src/value-evidence.ts` (`Confidence`, with agent-visible descriptions of each level), `processing.ts` (the kinds, `ProcessingField`'s new members, value sources that accept an observation and, for Research, a listed web page, `alternatives` on Research's sourced values and on facts), `evidence-observations.ts` (a second readings shape with `confidence`), `brief.ts` (a `fact` entry), `records.ts` (`confidence` and `sources` on proposed values and step origins), the schema registry in `index.ts`, and the contract builders in `contracts/testing`. Design D1 to D5.
+
+- Prerequisites: None.
+
+- Acceptance: the `processing-agent-sessions` scenarios "A reading without a level", "Quantity with no source", "Illegible date code" and "A fact for an identity field", as schema refusals with a valid control beside each.
+
+- TDD approach: RED with contract tests of each kind's accepted and refused vectors, failing because the schemas do not exist.
+
+- Verification: `pnpm --filter @invimport/contracts test`, `pnpm contracts:check`, `pnpm typecheck`.
+
+- Risks and decisions: `examine-identity/1` and `agreement` stay exported until task 4, so nothing else changes in this task.
+
+- [ ] 1.1 Confirm the fields and readers in [proposal.md](proposal.md#current-behavior-and-evidence) against current source, and start `notes.md`.
+
+- [ ] 1.2 RED: contract tests for the scale, value sources, each new kind and the `fact` brief entry.
+
+- [ ] 1.3 GREEN: the schemas, registry entries, builders and generated files.
+
+- [ ] 1.4 Run the checks above.
+
+## 2. Projections and the sources summary
+
+- PR delivery: PR-A.
+
+- Outcome: the records projections read the new kinds, and each proposed value carries its confidence and a sources summary with both conflict rules.
+
+- Scope and approach: `contracts/src/records-proposed.ts`, `records-projection.ts` and `records-stock.ts` take the identity group and the lot's current facts; a shared function builds `{ count, kinds, conflict }` (design D2 and D7). The projections accept both generations of kinds until task 4.
+
+- Prerequisites: task 1.
+
+- Acceptance: the `review-records` scenarios "A value with no sources", "Two stages disagree", "A refinement is not a conflict" and "Sources counted by kind".
+
+- TDD approach: RED with projection vectors whose expected summaries are written out by hand.
+
+- Verification: `pnpm --filter @invimport/contracts test`, `pnpm typecheck`.
+
+- Risks and decisions: the cross-stage rule compares Research's amended identity fields with Examine's under identifier normalisation, with the extension rule of design D2; any field with no normalisation is compared as trimmed text and the limit is recorded in `notes.md`.
+
+- [ ] 2.1 RED: projection tests for the summary, a declared conflict, a cross-stage conflict, an operator value and an undetermined fact.
+
+- [ ] 2.2 GREEN: the summary function and the projections.
+
+- [ ] 2.3 Run the checks above.
+
+## 3. Publishing, currentness and readers
+
+- PR delivery: PR-B.
+
+- Outcome: Examine publishes `examine-identity/2` and `examine-fact/1`, every agent value carries a level, and every server reader follows.
+
+- Scope and approach: `agents/tools/stage-outputs.ts` (`STAGE_KINDS`, `VALUE_FIELDS`), `agents/tools/handlers.service.ts` (the publish checks, value sources, the fact path that supersedes and does not call `onLeadIdentity`, the estimate from a quantity fact), `processing/attempts/attempt-currentness.repository.ts` and `proposals.repository.ts` (the current fact per lot and field), `processing/match/identity.service.ts` and `keys.ts`, `processing/brief/brief.service.ts` (`fact` entries), `capture/evidence-observations.service.ts`, the synthetic lead and turn. The frontend takes the renamed fields in the same PR so it still builds: `operator/value-evidence.ts` words the level, with no new display. Design D3, D4 and D8.
+
+- Prerequisites: task 2.
+
+- Acceptance: the `processing-stage-pipeline` scenarios "A corrected date code", "Quantity no longer determined", "The lot is regrouped", "Quantity corrected while Research runs" and "The identity is republished"; the `processing-lot-forming` scenario "Estimate from the typed output"; the `processing-agent-sessions` scenarios "Another lot's observation", "A web page behind one value" and "Sure of a value whose sources conflict".
+
+- TDD approach: RED with integration tests of publishing a fact and reading the lot's current facts, failing because the kind is refused.
+
+- Verification: `pnpm typecheck`, `pnpm test:intake`, `pnpm lint`, and through `pnpm db:intake test:files`: `src/agents/session/examine-lead.integration.test.ts`, `tests/processing/stable-identity.integration.test.ts`, `tests/processing/match.integration.test.ts`, `tests/processing/stage-briefs.functional.test.ts`, `tests/records/record-edits.integration.test.ts` and the new files. The full tiers run in CI.
+
+- Risks and decisions: every read that assumed one Examine proposal per lot is found by search and listed in `notes.md` with whether it filters by kind or by `relies_on`.
+
+- [ ] 3.1 Search for every reader of an Examine proposal and of `agreement`, and record the list and each reader's change in `notes.md`.
+
+- [ ] 3.2 RED: integration tests for the acceptance scenarios above.
+
+- [ ] 3.3 GREEN: the publish path, fact supersession, the estimate and the readers.
+
+- [ ] 3.4 Update the synthetic lead and turn, and the frontend's wording of the level.
+
+- [ ] 3.5 Run the checks above.
+
+## 4. Packs, old kinds and the cutover
+
+- PR delivery: PR-B.
+
+- Outcome: the Examine and Research packs and guide sections ask for the new outputs, `examine-identity/1` and `agreement` are gone, and the PR says which rows are removed.
+
+- Scope and approach: one migration that replaces the `shared-vm-agent/4` pack rows and affected guide sections (design D6), the digests in `processing/stage-policy.service.ts`, removal of the old schema and field, new wording for `LEAD_INSTRUCTIONS` and `CATALOGUE_GUIDANCE`, which earlier pipelines still send, fixtures and tests that named the old kinds.
+
+- Prerequisites: task 3.
+
+- Acceptance: a session sealed after the migration reads a pack that names `examine-identity/2`, `examine-fact/1` and the confidence levels and never `agreement`; the stored digests equal the pinned ones; no source file names a removed kind.
+
+- TDD approach: the existing pack-digest tests fail first on the new text; a policy test refuses the removed names in `src`.
+
+- Verification: `pnpm test:intake`, `pnpm lint`, and through `pnpm db:intake test:files` the stage-policy and stage-profile test files that check pack digests. The PR body names the removed rows and the command that removes them.
+
+- Risks and decisions: the pack text is agent-facing prose; task 8 checks that real agents follow it.
+
+- [ ] 4.1 Confirm no migration since `0044` has replaced a pack or guide row, so this is the first.
+
+- [ ] 4.2 Write the pack and guide text and the migration, and pin the digests.
+
+- [ ] 4.3 Remove `examine-identity/1`, `agreement` and their readers, and update fixtures.
+
+- [ ] 4.4 Run the checks above and write the cutover statement in the PR body.
+
+## 5. Sequence test of facts and identity
+
+- PR delivery: PR-B.
+
+- Outcome: a seeded sequence test holds the invariants in [design.md](design.md#verification-strategy) over random orders of fact and identity publishes, observation edits, regroups, evidence removal and restore, and successor claims and turns.
+
+- Scope and approach: a new test beside the publish path, built on the test kit's sequence check and registered in the run profiles; its generator injects operator events between the lead's tool calls as well as between turns; its simulated pieces cite the server code they follow. It becomes the `processing-rework` flow's server test in the register.
+
+- Prerequisites: task 3.
+
+- Acceptance: the three invariants hold after every step at `TEST_PROFILE=deep`; a hand-written regression exists for each defect the search finds.
+
+- TDD approach: the harness is written against task 3's behaviour; each invariant is shown to fail once under a deliberate fault, restored from a copy.
+
+- Verification: the test file through `pnpm db:intake test:files`, at the default profile and at `TEST_PROFILE=deep`; `pnpm test:obligations`.
+
+- Risks and decisions: none.
+
+- [ ] 5.1 Write the generator, the invariants and the register entry.
+
+- [ ] 5.2 Prove each invariant detects its fault, and run the seed search at `deep`.
+
+- [ ] 5.3 Fold in fixes and regressions for anything found.
+
+## 6. Approve the display
+
+- PR delivery: PR-C.
+
+- Outcome: Mitch has approved how confidence and the sources summary look on the chip, in its popover and in the Examine field list.
+
+- Scope and approach: two or three options on the design canvas, each showing every state (the three levels, a count with kinds, no sources, conflict, operator edit, could not determine), in both themes. The approved option and any departures from [design.md](design.md#d9-the-display-extends-the-source-chip) go in `notes.md`.
+
+- Prerequisites: none; it can run beside PR-A and PR-B.
+
+- Acceptance: a recorded approval naming the option.
+
+- TDD approach: not applicable; this is a design decision.
+
+- Verification: the approval in `notes.md`.
+
+- Risks and decisions: CS-2.
+
+- [ ] 6.1 Draw the options and put them to Mitch.
+
+- [ ] 6.2 Record the approved option in `notes.md`.
+
+## 7. Show confidence and sources
+
+- PR delivery: PR-C.
+
+- Outcome: every place that shows an agent's value shows its level and sources summary in the approved look, and Processing › Examine lists each lot's fields.
+
+- Scope and approach: `frontend/src/components/ui/SourceChip.tsx` and `SourceChipPopover.tsx`, `operator/value-evidence.ts`, Review's `FieldSourceChip`, `ProposedValues`, `ParameterMatrix` and `records/parameter-matrix.ts`, `components/processing/ExamineView.tsx`, `ObservationReading.tsx`, `ProposalDetails.tsx`, `components/operator/LotObservations.tsx`, and the fixtures and proof pages. Each source in the popover opens its evidence, with the observation's crop where it has one.
+
+- Prerequisites: tasks 4 and 6.
+
+- Acceptance: the `ui-design-system` scenarios "Read why a value is trusted", "Attention survives without colour" and "No sources"; the `processing-workspace` scenario "A lot's fields"; the three `review-records` scenarios as rendered.
+
+- TDD approach: RED with component tests of the chip's states and the Examine field list.
+
+- Verification: `pnpm lint:frontend`, `pnpm test:frontend`, `pnpm typecheck`, `pnpm build`, the Review journey under `e2e/` if it reads a changed label, and a demo recording attached to the PR.
+
+- Risks and decisions: warning noise; if most fixture values show "No sources", revisit CS-3 before merging.
+
+- [ ] 7.1 RED: component tests for the chip, the popover and the Examine field list.
+
+- [ ] 7.2 GREEN: the components and their fixtures.
+
+- [ ] 7.3 Run the checks above and record the demo.
+
+## 8. Live VM check
+
+- PR delivery: PR-D.
+
+- Outcome: one batch run on the real VM agents shows Examine and Research giving a level on every value, citing sources on the required ones and using "could not determine" where it applies.
+
+- Scope and approach: a small batch with a legible label, a partly legible one and an item with no markings, run on the personal VM after Mitch agrees to the run. Findings and any pack wording fix go in this PR.
+
+- Prerequisites: task 7.
+
+- Acceptance: every published value has a level; required sources are present; refusals the agents hit are listed with whether the pack or the contract should change.
+
+- TDD approach: not applicable; manual evidence.
+
+- Verification: screenshots and the proposals' values attached to the PR.
+
+- Risks and decisions: a pack wording fix is a new migration with new digests.
+
+- [ ] 8.1 Get Mitch's go-ahead and run the batch.
+
+- [ ] 8.2 Record the findings in `notes.md` and on the PR, and make any pack fix.
+
+## 9. Sync specs and archive
+
+- PR delivery: PR-Z, the change's final PR.
+
+- Outcome: Delta specs are merged into main specs, every `tasks.md` box is checked, and the change is moved to `openspec/changes/archive/`. The change is fully archived only after PR-Z merges into `main` and post-merge checkout cleanup completes.
+
+- Prerequisites: Every other task is complete and every other PR bundle has merged.
+
+- Verification: `pnpm openspec:overlap --change confidence-and-sources-on-every-value`, strict validation, no unchecked box in the PR head's `tasks.md`, then post-merge checkout cleanup after PR-Z merges into `main`.
+
+- [ ] 9.1 Reconcile `tasks.md` so every box outside this task is checked (check already-done lines in this PR; never check undone work).
+
+- [ ] 9.2 Run `pnpm openspec:overlap --change confidence-and-sources-on-every-value`, then sync the delta specs into the main specs.
+
+- [ ] 9.3 Record final open items in `notes.md`, archive the change and update any functionality index links to the archived path.
+
+After PR-Z merges into `main`, read and follow `openspec/schemas/bench-intake/guides/archive.md#post-merge-checkout-cleanup` to remove this change's safe worktrees and local branches and report any unsafe or ambiguous checkout. Do not add a checkbox for this removal; the change is fully archived only once every belonging checkout is removed or the user says to leave it.
+
+## Delivery evidence and lifecycle follow-up
+
+Follow `openspec/schemas/bench-intake/guides/apply.md#pr-delivery-review-and-index-updates` and `openspec/schemas/bench-intake/guides/archive.md`. Record each bundle's reviewed commit, checks and merge state only after they occur, attach evidence to PR descriptions rather than committing it, and keep `notes.md` current as departures happen.

@@ -62,6 +62,46 @@ Adopt the Bench Intake Design System (tokens, light and dark themes, components,
 - Prerequisites: None to start. Agent-backed panels (sessions, live lots, region-level Map) arrive with BI-006 and fall back to retained jobs until then.
 - OpenSpec: [redesign-batch-workspace](../openspec/changes/archive/2026-11-09-redesign-batch-workspace/)
 
+#### BI-070 — Confidence and sources on every value
+
+Every value an agent gives carries one confidence level, High, Medium or Low, in place of today's three unrelated labels. Each value shows its sources apart from its confidence: how many and of what kind, a warning when it has none and a warning when they conflict. Examine records a lot's fields individually, with the fields Match searches kept together as the identity, so correcting a quantity or a date code no longer republishes the identity or releases the lot from its sessions. An agent can also say it could not determine a field. It is the first of four changes agreed on 2026-12-18 and changes no acceptance or hold behaviour.
+
+- Change: `confidence-and-sources-on-every-value`
+- Status: Planned — plan in review; CS-2, the display's look, awaits Mitch before the interface PR.
+- Size: XL — new output kinds and their readers, replaced stage packs with a cutover that removes existing batches, a sequence test, the display in Review and Processing, and a live VM check, in four delivery PRs.
+- Prerequisites: None.
+- OpenSpec: [confidence-and-sources-on-every-value](../openspec/changes/confidence-and-sources-on-every-value/)
+
+#### BI-071 — Decide fields from confidence
+
+The app decides from each value's confidence, sources, importance and the operator's settings whether it is accepted, provisional, asked about or holding. A hold says what it holds: later stages, approval or both, so a doubtful quantity holds approval and not Research. Agents write the question's prompt, alternatives and figures; the app adds its standard options and decides whether anything waits. Provisional values are confirmed before approval.
+
+- Change: `decide-fields-from-confidence`
+- Status: Idea — brief recorded; not yet planned.
+- Size: Unknown.
+- Prerequisites: [BI-070](#bi-070--confidence-and-sources-on-every-value) (`confidence-and-sources-on-every-value`). [BI-050](#bi-050--match-provisional-answers) should build on this change's provisional mechanism.
+- OpenSpec: [decide-fields-from-confidence](../openspec/changes/decide-fields-from-confidence/)
+
+#### BI-072 — Notify sessions of overrides
+
+When the operator overturns an agent's value, or an answer makes a different value the accepted one, the session that gave the value is told, and then every session that used it. Reliance is recorded per value, for identity and quantity first, so a changed quantity reaches a running session as a notice and release is left for real identity changes.
+
+- Change: `notify-sessions-of-overrides`
+- Status: Idea — brief recorded; not yet planned.
+- Size: Unknown.
+- Prerequisites: [BI-070](#bi-070--confidence-and-sources-on-every-value) (`confidence-and-sources-on-every-value`) and [BI-071](#bi-071--decide-fields-from-confidence) (`decide-fields-from-confidence`).
+- OpenSpec: [notify-sessions-of-overrides](../openspec/changes/notify-sessions-of-overrides/)
+
+#### BI-068 — Join ready lots to an existing session
+
+A Research or Images lot that becomes ready after a session was formed joins an existing session of its batch and stage when the mode and step text match and the session has room, instead of starting a new one. A direct fix already groups lots that arrive seconds apart; this covers a lot that arrives minutes later, after an operator's answer. An earlier full plan (#1009) did not converge in review and is superseded by the brief, which keeps its findings.
+
+- Change: `join-running-lot-group-sessions`
+- Status: Idea — brief recorded; not yet planned.
+- Size: Unknown.
+- Prerequisites: [BI-072](#bi-072--notify-sessions-of-overrides) (`notify-sessions-of-overrides`), whose notice delivery it builds on.
+- OpenSpec: [join-running-lot-group-sessions](../openspec/changes/join-running-lot-group-sessions/)
+
 ### Unassessed
 
 #### BI-004 — Automatic supplier logos
