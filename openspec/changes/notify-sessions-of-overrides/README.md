@@ -38,9 +38,9 @@ Paths are under `intake-server/src` unless they start with another package. Chec
 
 ## Relation to other work
 
-- Needs `confidence-and-sources-on-every-value` (facts as separate records) and [`decide-fields-from-confidence`](../decide-fields-from-confidence/) (answers that set an accepted value).
+- Needs `confidence-and-sources-on-every-value` (a lot's facts recorded apart from its identity) and [`decide-fields-from-confidence`](../decide-fields-from-confidence/) (answers that set an accepted value).
 - Its notice delivery is what [`join-running-lot-group-sessions`](../join-running-lot-group-sessions/) builds on: a notice that carries new work to a running or finished session and wakes it.
-- A fuller version of per-value reliance was discussed as a "fact ledger": every fact its own record with value, level, sources, origin session and state, and every later stage recording the fact revisions it read. `confidence-and-sources-on-every-value` delivers the records for Examine's fields; this change adds the reading side.
+- A fuller version of per-value reliance was discussed as a "fact ledger": every fact its own record with value, level, sources, origin session and state, and every later stage recording the fact revisions it read. `confidence-and-sources-on-every-value` records Examine's fields with their own levels and sources, as one facts record for each lot; this change adds the reading side.
 
 ## Open decisions
 

@@ -90,7 +90,7 @@ Paths are under `intake-server/src` unless they start with another package. Chec
 
 ## Relation to other work
 
-- Needs `confidence-and-sources-on-every-value`: the levels, the sources summary, per-field facts, optional `why` and `alternatives` on a fact, and "could not determine".
+- Needs `confidence-and-sources-on-every-value`: the levels, the sources summary, a lot's facts apart from its identity, optional `why` and `alternatives` on each field, and "could not determine".
 - [`match-provisional-answers`](../match-provisional-answers/) (BI-050) plans a provisional answer and a confirm gate in Review › Ready for Match questions only. It should be built on this change's mechanism, so there is one. Whether it folds into this change is open.
 - [`match-with-examine`](../match-with-examine/) (BI-048) has Examine mark one option of a Match question "Examine suggests" with its reasons. That is the same idea as a Low value with alternatives, for one kind of question. It is independent and can go ahead.
 - Every field that holds later stages makes its lot ready later than the rest of its batch. That is the case [`join-running-lot-group-sessions`](../join-running-lot-group-sessions/) exists for.

@@ -64,7 +64,7 @@ Adopt the Bench Intake Design System (tokens, light and dark themes, components,
 
 #### BI-070 — Confidence and sources on every value
 
-Every value an agent gives carries one confidence level, High, Medium or Low, in place of today's three unrelated labels. Each value shows its sources apart from its confidence: how many and of what kind, a warning when it has none and a warning when they conflict. Examine records a lot's fields individually, with the fields Match searches kept together as the identity, so correcting a quantity or a date code no longer republishes the identity or releases the lot from its sessions. An agent can also say it could not determine a field. It is the first of four changes agreed on 2026-12-18 and changes no acceptance or hold behaviour.
+Every value an agent gives carries one confidence level, High, Medium or Low, in place of today's three unrelated labels. Each value shows its sources apart from its confidence: how many and of what kind, a warning when it has none and a warning when they conflict. Examine records a lot's quantity, packaging, date code, condition and NOS signals apart from the identity Match searches, so correcting one of them no longer republishes the identity or releases the lot from its sessions. An agent can also say it could not determine a field. It is the first of four changes agreed on 2026-12-18 and changes no acceptance or hold behaviour.
 
 - Change: `confidence-and-sources-on-every-value`
 - Status: Planned — plan in review; CS-2, the display's look, awaits Mitch before the interface PR.

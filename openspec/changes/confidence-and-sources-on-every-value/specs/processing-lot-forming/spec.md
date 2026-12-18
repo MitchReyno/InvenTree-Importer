@@ -18,7 +18,7 @@ The lead session SHALL record each item it sees as an observation. An observatio
 
 ### Requirement: Quantity without double counting
 
-A lot's quantity proposal SHALL state its basis: the observations or document lines it counted, and any observations it treated as the same physical items. Observations of the same items SHALL NOT be added together. The proposal SHALL remain an estimate, attributed to the session, until the operator accepts or replaces it. In `/7` work it SHALL be the lot's quantity fact, with a confidence level and the observations or document lines it counted as its sources.
+A lot's quantity proposal SHALL state its basis: the observations or document lines it counted, and any observations it treated as the same physical items. Observations of the same items SHALL NOT be added together. The proposal SHALL remain an estimate, attributed to the session, until the operator accepts or replaces it. In `/7` work it SHALL be the quantity in the lot's facts, with its basis, a confidence level and the observations or document lines it counted as its sources.
 
 #### Scenario: Bag seen in two photos
 
@@ -39,5 +39,5 @@ The system SHALL record each agent-created observation, lot, observation link an
 #### Scenario: Estimate from the typed output
 
 - **GIVEN** a `/7` Examine session
-- **WHEN** it proposes a lot with a count, retries without the count, and then publishes a quantity fact of 50 for the created lot
+- **WHEN** it proposes a lot with a count, retries without the count, and then publishes the created lot's facts with a quantity of 50
 - **THEN** the first call is refused naming the count argument, the retry creates the lot, and the estimate of 50 reaches Review as an estimated suggestion attributed to the session that the operator must accept or replace before approval.
