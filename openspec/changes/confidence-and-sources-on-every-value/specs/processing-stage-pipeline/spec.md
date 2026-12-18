@@ -2,7 +2,7 @@
 
 ### Requirement: One current facts record for each lot
 
-For each lot, the latest `examine-facts/1` that is not stale SHALL be the lot's current facts. Publishing one SHALL make the lot's earlier one stale as superseded. It SHALL rely on its lot's observation set and on the sources its values name, and SHALL become stale when any of them changes or is removed. The estimate Review shows for the lot SHALL stand only while the facts record that gave it is current.
+For each lot, the latest `examine-facts/1` that is not stale SHALL be the lot's current facts. Publishing one SHALL make the lot's earlier one stale as superseded. It SHALL rely on its lot's observation set and on the sources its values name, and SHALL become stale when any of them changes or is removed. The estimate Review › Records shows SHALL stand only while the facts record that gave it is current; the lot's stored estimate, shown elsewhere, SHALL be kept.
 
 #### Scenario: A corrected date code
 
@@ -14,7 +14,7 @@ For each lot, the latest `examine-facts/1` that is not stale SHALL be the lot's 
 
 - **GIVEN** a lot whose estimate of 500 came from its facts
 - **WHEN** Examine publishes the lot's facts saying the quantity could not be determined
-- **THEN** the lot's estimate is withdrawn, and Review shows the quantity as not determined.
+- **THEN** Review › Records shows the lot's estimate as withdrawn and the quantity as not determined.
 
 #### Scenario: The lot is regrouped
 
