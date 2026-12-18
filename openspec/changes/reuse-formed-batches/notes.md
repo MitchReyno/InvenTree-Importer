@@ -44,4 +44,10 @@ Blocking. The new test created its databases before it held the sweep lock, so a
 
 Below the bar, same class as round 1: a failed release still skipped a later one. A test's formed batches now share one cleanup. A failed lead keeps its error and still closes the server and removes the directory. A failed database close still attempts the drop, and one sealed database's drop failing does not skip the next. `testCleanup` itself still stops at the first hook that throws. That is the kit's rule.
 
+## Review round 3, commit ddcc89e61
+
+Read-only review of [#1040](https://github.com/MitchReyno/InvenTree-Importer/pull/1040). Verdict: approve. Not posted. The overlap test holds the sweep lock before it creates databases, and a database of another pid must stay. No production wait moved.
+
+Left below the bar. One owner drop rejecting lets the fallback unlock run while the other drop is still going, and a failed drop of the control database is swallowed. A failed `pg_stat_activity` probe skips later sealed databases. A Vitest retry keeps the old formed-batch release list and does not register a new hook. That is the same release class as the two rounds before it, plus the retry. Left here. `testCleanup` still stops at the first hook that throws.
+
 Round 1 fixes, reviewed on `54167b3cc`. A stopping worker drops only its own sealed databases and does not take the sweep lock. The sweep still bails when that lock is busy, and the new test holds the lock, checks both databases stay, then drops them together. Putting that bail back into the owner drop left both databases, and the test failed on that. Restored, the file passed, and no `intake_formed_*` database remained. A failed seal, clone or fresh-batch cleanup runs every release and reports each failure. The protected-host case ends the removal proof in a `finally`, so a failed assertion does too. That case still passed.
