@@ -11,7 +11,7 @@ import type {
   SessionDriver,
   SessionDriverContext,
 } from '#/agents/session/session-runner.service.ts'
-import { ResearchReapPendingError } from '#/research/errors.ts'
+import { ResearchReapPendingError } from '#/agents/reap-pending.ts'
 import { coordinatorEvidenceReplyLimit, Frames, protocol, readBounded } from './frames.ts'
 import { SessionCapacityUnavailable, type SessionTurn } from '#/agents/session/session-adapters.ts'
 import { MAX_SESSION_SLOTS } from '#/agents/session/slots.service.ts'

@@ -243,6 +243,31 @@ describe('the Processing start command on a session profile', () => {
       }
     })
 
+    test('a start that names a removed stage is refused whole, even beside a stage that runs', async () => {
+      const fixture = await processingFixture()
+      try {
+        const seeded = await fixture.seedCapture()
+        const batchId = seeded.batch.id
+
+        for (const stages of [['reading'], ['identifying'], ['reading', 'research']]) {
+          const refused = await start(fixture, batchId, [seeded.packetA.id], stages)
+
+          assert.strictEqual(refused.status, 422, JSON.stringify(refused.value))
+          assert.strictEqual(
+            (refused.value as { code: string }).code,
+            'unsupported_processing_stage',
+            stages.join(),
+          )
+          assert.deepEqual(await jobs(fixture, batchId, seeded.packetA.id), [], stages.join())
+        }
+
+        const allowed = await start(fixture, batchId, [seeded.packetA.id], ['research'])
+        assert.strictEqual(allowed.status, 202, JSON.stringify(allowed.value))
+      } finally {
+        await fixture.dispose()
+      }
+    })
+
     test('without a channel secret nothing is sealed, while reads and cancellation still work', async () => {
       const fixture = await processingFixture()
       try {

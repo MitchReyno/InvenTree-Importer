@@ -11,10 +11,6 @@
       "test": "intake-server/src/agents/shared-vm/guest-main.functional.test.ts"
     },
     {
-      "file": "intake-server/src/agents/worker-main.ts",
-      "test": "intake-server/src/agents/worker-main.functional.test.ts"
-    },
-    {
       "file": "intake-server/src/dev/media-main.ts",
       "test": "intake-server/src/media/figure-renders.functional.test.ts"
     },
@@ -106,8 +102,7 @@
       "process": true,
       "server": [
         "intake-server/src/agents/session/sessions.service.functional.test.ts",
-        "intake-server/tests/agents/session-worker.functional.test.ts",
-        "intake-server/tests/processing/processing-worker.functional.test.ts"
+        "intake-server/tests/agents/session-worker.functional.test.ts"
       ],
       "ui": []
     },
@@ -269,7 +264,7 @@
     },
     {
       "id": "capture-proposed-values",
-      "name": "An agent proposes a quantity or tags from evidence, and the value stays a proposal until a person reviews it",
+      "name": "An agent proposes a quantity from evidence, and the value stays a proposal until a person reviews it",
       "specs": ["capture-inference-preferences", "review-records"],
       "process": true,
       "server": ["intake-server/src/processing/processing-suggestions.functional.test.ts"],
@@ -366,16 +361,6 @@
       "ui": []
     },
     {
-      "id": "processing-research",
-      "name": "A research session reads sources through the broker within its budget, leaving receipts",
-      "specs": ["research-broker"],
-      "process": true,
-      "server": [
-        "intake-server/tests/research/research-processing.functional.test.ts",
-        "intake-server/tests/research/research.integration.test.ts"
-      ]
-    },
-    {
       "id": "processing-rework",
       "name": "An answer, an edit or removed evidence supersedes values and reworks only what relied on them",
       "specs": ["processing-lot-forming", "processing-stage-pipeline"],
@@ -393,14 +378,12 @@
     },
     {
       "id": "processing-start",
-      "name": "Start processing: the job, its attempt and its lane, with the command dispatched durably",
+      "name": "Start processing: the job and its attempt, with the command dispatched durably",
       "specs": ["processing-coordination"],
       "process": true,
       "server": [
         "intake-server/src/processing/routes.start.integration.test.ts",
-        "intake-server/tests/agents/session-worker.functional.test.ts",
-        "intake-server/tests/processing/processing-worker.functional.test.ts",
-        "intake-server/tests/processing/processing.integration.test.ts"
+        "intake-server/tests/agents/session-worker.functional.test.ts"
       ],
       "ui": []
     },
@@ -496,7 +479,13 @@
       "ui": ["frontend/src/ProcessingShell.feature.test.tsx"]
     }
   ],
-  "retiredFlows": [],
+  "retiredFlows": [
+    {
+      "id": "processing-research",
+      "reason": "The research broker and the one-shot runner that used it are removed; a session reads the web through its own tools, inside an agent turn.",
+      "replacedBy": "agent-turn"
+    }
+  ],
   "specsWithoutFlow": [
     {
       "spec": "debug-mode",
@@ -529,6 +518,10 @@
     {
       "spec": "photo-framing",
       "reason": "Rules of appearance, which component and screenshot tests own."
+    },
+    {
+      "spec": "research-broker",
+      "reason": "Every requirement is removed with the broker; the spec directory goes when the change is archived."
     },
     {
       "spec": "ui-design-system",

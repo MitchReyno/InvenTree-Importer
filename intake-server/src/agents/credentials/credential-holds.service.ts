@@ -38,7 +38,7 @@ const MAX_HELD_PER_KIND = 4
 
 function requireGuest(context: CredentialCommandContext) {
   requireSessions(context.config)
-  if (!context.config.profileId?.startsWith('shared-vm-agent/')) {
+  if (!context.config.profileId.startsWith('shared-vm-agent/')) {
     throw new ProcessingError('credential_not_configured', 503)
   }
 }

@@ -86,25 +86,15 @@ function effectsDeployment(options: {
   return undefined
 }
 
-/** The Processing profile a fixture's server runs, and its synthetic route. */
-function processingProfile(options: {
-  match?: boolean
-  processing?: boolean
-  oneShotProcessing?: boolean
-}): {
-  profileId?: 'synthetic-session/1' | 'synthetic-research/2'
-  syntheticRoute?: 'local' | 'bridge'
+/**
+ * The Processing profile a fixture's server runs, and its synthetic route: the bridge route,
+ * which starts stage sessions without Match, unless the fixture serves Match.
+ */
+function processingProfile(options: { match?: boolean }): {
+  profileId: 'synthetic-session/1'
+  syntheticRoute: 'local' | 'bridge'
 } {
-  if (options.match) {
-    return { profileId: 'synthetic-session/1', syntheticRoute: 'local' }
-  }
-  if (options.oneShotProcessing) {
-    return { profileId: 'synthetic-research/2' }
-  }
-  if (options.processing) {
-    return { profileId: 'synthetic-session/1', syntheticRoute: 'bridge' }
-  }
-  return {}
+  return { profileId: 'synthetic-session/1', syntheticRoute: options.match ? 'local' : 'bridge' }
 }
 
 /** Only fresh synthetic roles/credentials and random isolated databases on the shared owned PG. */
@@ -126,8 +116,6 @@ export async function manualFixture(
      * `synthetic-session/1` on the bridge route, which starts stage sessions without Match.
      */
     processing?: boolean
-    /** With `processing`, serves the one-shot `synthetic-research/2` profile instead. */
-    oneShotProcessing?: boolean
     /**
      * Serves Match on the same database as a `/7` batch's pipeline: `synthetic-session/1` with
      * the test-only switch on, Capture's Match hooks, and Match's reads over the fake for both
@@ -254,7 +242,11 @@ export async function manualFixture(
     if (purpose === 'api') {
       await grantFoundation(db.pool, name)
       await grantCapture(db.pool, name)
-      await db.pool.query(`GRANT SELECT ON processing_job,processing_question TO ${name}`)
+      // What the web's reads take without Processing served: a batch's jobs and questions, and
+      // its lead's sealed input, which says whether the Match gate applies.
+      await db.pool.query(
+        `GRANT SELECT ON processing_job,processing_question,processing_attempt,processing_input TO ${name}`,
+      )
       if (options.media) {
         await grantMedia(db.pool, name, 'api')
       }
@@ -366,7 +358,7 @@ export async function manualFixture(
             input,
           ),
       },
-      options.match ? (config as never) : undefined,
+      options.match ? (config as never) : { ...config, channelSecret: '' },
       options.match ? { reader: (options.wrapMatchReader ?? ((value) => value))(matchReads) } : {},
     )
     if (store) {

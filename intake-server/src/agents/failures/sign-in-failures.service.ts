@@ -5,7 +5,7 @@ import {
   type SessionFailureDto,
 } from '@invimport/contracts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
-import { decodeJobInput } from '#/processing/session-input.ts'
+import { decodeSessionInput } from '#/processing/session-input.ts'
 import type { StatusProvider } from '#/agents/shared-vm/provider-status.ts'
 import { selectLatestSignInSessions } from './failures.repository.ts'
 import { LatestSessionRow } from '#/agents/model.ts'
@@ -33,9 +33,8 @@ async function latestSessions(pool: Pool, binding: ProcessingConfig) {
 
 /** Whether this session used the subscription and its current turn's provider refused sign-in. */
 function refusedSignIn(provider: StatusProvider, row: LatestSessionRow) {
-  const manifest = decodeJobInput(row.manifest_bytes, row.manifest_digest)
-  // Only session inputs (`/4` and `/6`) seal an agent selection.
-  const agent = 'agent' in manifest ? manifest.agent : undefined
+  const manifest = decodeSessionInput(row.manifest_bytes, row.manifest_digest)
+  const agent = manifest.agent
   if (agent?.provider !== provider || agent.authentication !== 'subscription') {
     return false
   }

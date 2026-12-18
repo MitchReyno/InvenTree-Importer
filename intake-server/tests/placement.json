@@ -384,7 +384,7 @@
     "file": "tests/media/media-removal-processing.integration.test.ts",
     "reason": "cross-area",
     "areas": ["media", "processing", "agents"],
-    "why": "cases remove and restore photos and assert what follows in other areas: stale processing proposals, session inbox notices, the Examine trigger, tool publication refusals and native prompt staging"
+    "why": "cases remove and restore photos and assert what follows in other areas: stale processing proposals, session inbox notices, the Examine trigger and tool publication refusals"
   },
   {
     "file": "tests/media/media-removal-upgrade.integration.test.ts",
@@ -420,7 +420,7 @@
     "file": "tests/processing/drizzle-domain.integration.test.ts",
     "reason": "cross-area",
     "areas": ["processing", "execution", "capture"],
-    "why": "the first case asserts processing job revisions and releaseProcessingLane/lockLane; the second calls execution's retainOriginalSource and asserts its conflict, then asserts capture edit history, so it has two subjects and the file is not split"
+    "why": "the first case starts a session job twice through the start route and asserts its revision and its replaced attempt; the second calls execution's retainOriginalSource and asserts its conflict, then asserts capture edit history, so it has two subjects and the file is not split"
   },
   {
     "file": "tests/processing/identify.integration.test.ts",
@@ -451,18 +451,6 @@
     "reason": "outside-src",
     "subject": "intake-server/tests/support/processing-http.ts",
     "why": "every case calls requestProcessingFixtureJson against a local server and asserts ProcessingFixtureHttpError's phase and that the POST is sent once"
-  },
-  {
-    "file": "tests/processing/processing-worker.functional.test.ts",
-    "reason": "cross-area",
-    "areas": ["processing", "workers"],
-    "why": "cases start the real DBOS processing worker child and assert questions, lanes, supersession and continuation over the processing routes, and the second also asserts deliverCommand's acked and conflict results for the original workflow"
-  },
-  {
-    "file": "tests/processing/processing.integration.test.ts",
-    "reason": "cross-area",
-    "areas": ["processing", "capture"],
-    "why": "two cases assert claimProcessingCommand, acceptEnvelope, answerQuestion and the processing routes; the third ('capture lock/apply/publish\u2026') calls only lockCaptureForEdit and captureService().edit and asserts their refusals and rollback. Not split because the first two cases each have several subjects; the third could move beside capture/capture.service.ts"
   },
   {
     "file": "tests/processing/stage-briefs.integration.test.ts",
@@ -541,18 +529,6 @@
     "reason": "cross-area",
     "areas": ["processing", "records", "review"],
     "why": "cases run a Research turn, then assert applyPendingIdentityWork, requestDriftedSearches, pinnedValidationRefusal and proposalCurrentnessFacts (processing), the Match checks and preparation/approval replies over HTTP (review), and the last asserts recordsReader's scoped read (records)"
-  },
-  {
-    "file": "tests/research/research-processing.functional.test.ts",
-    "reason": "cross-area",
-    "areas": ["processing", "research", "media"],
-    "why": "the one case uploads media, starts processing over public HTTP with the real DBOS worker and a controlled research child, and asserts the retained PNG/PDF bytes, the question, the human continuation and the state after restart"
-  },
-  {
-    "file": "tests/research/research.integration.test.ts",
-    "reason": "cross-area",
-    "areas": ["research", "processing"],
-    "why": "cases assert researchBroker and researchReceiptStore budgets, adoption and corruption refusals (research) and claimProcessingCommand, acceptEnvelope, researchAttemptAccess, executeProcessingCommand, continuations and lane retention (processing)"
   },
   {
     "file": "tests/resources/owned-resources.functional.test.ts",

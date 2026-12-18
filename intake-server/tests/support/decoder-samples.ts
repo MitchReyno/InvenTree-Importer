@@ -3,18 +3,41 @@ import { readFile } from 'node:fs/promises'
 import type { MediaViewRecipeDto } from '@invimport/contracts/media'
 import { sha256Hex } from '@invimport/test-kit'
 import { decodeIsolated, renderIsolated, renderViewIsolated } from '#/media/decoder-runner.ts'
-import { literalResearchPdf } from './research-input.ts'
 
 const BENCH_PHOTO = new URL(
   '../../../media-decoder/tests/fixtures/parity/bench-photo.png',
   import.meta.url,
 )
 
-/** The decoder package's bench photo and the Research PDF: an image and a document page. */
+/** A one-page PDF built byte by byte, so the test owns its exact content. */
+function literalPdf() {
+  const content = '1 0 0 rg 0 0 40 60 re f 0 0 1 rg 40 0 40 60 re f\n'
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 80 60] /Resources << >> /Contents 4 0 R >>',
+    `<< /Length ${Buffer.byteLength(content)} >>\nstream\n${content}endstream`,
+  ]
+  let bytes = '%PDF-1.4\n'
+  const offsets: number[] = []
+  for (const [index, object] of objects.entries()) {
+    offsets.push(Buffer.byteLength(bytes))
+    bytes += `${index + 1} 0 obj\n${object}\nendobj\n`
+  }
+  const xref = Buffer.byteLength(bytes)
+  bytes += 'xref\n0 5\n0000000000 65535 f \n'
+  for (const offset of offsets) {
+    bytes += `${String(offset).padStart(10, '0')} 00000 n \n`
+  }
+  bytes += `trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`
+  return Buffer.from(bytes)
+}
+
+/** The decoder package's bench photo and a literal PDF: an image and a document page. */
 export async function decoderSamples() {
   return {
     photo: await readFile(BENCH_PHOTO),
-    pdf: literalResearchPdf(),
+    pdf: literalPdf(),
   }
 }
 

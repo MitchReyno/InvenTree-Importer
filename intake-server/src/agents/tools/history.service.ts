@@ -13,7 +13,7 @@ import { transaction } from '#/db/database.ts'
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { fail } from '#/processing/model.ts'
-import { decodeJobInput, isSessionInput } from '#/processing/session-input.ts'
+import { decodeSessionInput } from '#/processing/session-input.ts'
 import { webAccess } from '#/processing/sessions/session-policy.ts'
 import { latestSessionFailures } from '#/agents/failures/failures.service.ts'
 import { startFreshEligibility } from '#/processing/start-fresh-eligibility.service.ts'
@@ -150,10 +150,7 @@ async function historyAttempts(client: PoolClient, config: ProcessingConfig, job
   // TODO(#463): a pinned read takes its brief and divider from the URL's lot, not the session.
   const briefs: AttemptBrief[] = []
   const headers = rows.rows.map((row, index): SessionHistoryAttemptDto => {
-    const manifest = decodeJobInput(row.manifest_bytes, row.manifest_digest)
-    if (!isSessionInput(manifest)) {
-      return fail('agent_session_binding_invalid', 503)
-    }
+    const manifest = decodeSessionInput(row.manifest_bytes, row.manifest_digest)
     if (manifest.schema_version === 'bench-intake-input/7') {
       briefs.push({
         attemptId: row.id,
@@ -416,7 +413,7 @@ export async function readSessionBrief(
     const job = await scopedSessionJob(client, config, batchId, jobId)
     const rows = await selectSessionBrief(client, attemptId, job.id)
     const row = rows.rows[0] ?? fail('session_brief_not_found', 404)
-    const manifest = decodeJobInput(row.manifest_bytes, row.manifest_digest)
+    const manifest = decodeSessionInput(row.manifest_bytes, row.manifest_digest)
     if (manifest.schema_version !== 'bench-intake-input/7') {
       return fail('session_brief_not_found', 404)
     }

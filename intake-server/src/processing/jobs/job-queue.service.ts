@@ -1,13 +1,13 @@
 import { randomUUID } from 'node:crypto'
 import type { PoolClient } from 'pg'
 import type { AgentSettingsDto, CaptureSnapshotDto, SealedMatchDto } from '@invimport/contracts'
-import { createAttempt, type ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
+import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
+import { createSessionAttempt } from '#/processing/sessions/session-attempts.service.ts'
 import { supersedeJobAttempts } from '#/processing/supersede.service.ts'
 import { MAX_JOBS_PER_BATCH } from '#/processing/limits.ts'
-import { fail, mediaProfileId, type Stage } from '#/processing/model.ts'
+import { fail, type Stage } from '#/processing/model.ts'
 import { requireLotJob } from '#/processing/state.service.ts'
 import type { LockedMediaInputs } from '#/media/locked-inputs.service.ts'
-import { isSessionProfile } from '#/processing/sessions/session-policy.ts'
 import type { SessionInputVersion } from '#/processing/stage-policy.service.ts'
 import { instructNewSession } from '#/agents/instructions.service.ts'
 import { queueLotWork } from '#/processing/lot-work.service.ts'
@@ -28,7 +28,6 @@ export async function queueJob(
   snapshot: CaptureSnapshotDto,
   subjectId: string,
   stage: Stage,
-  dependencies: string[],
   media: LockedMediaInputs,
   pinnedProposalIds: readonly string[] = [],
   /** agent_writer reads Agent settings without the row lock it has no privilege for. */
@@ -58,12 +57,7 @@ export async function queueJob(
   const job = priorJob ?? { id: randomUUID(), subject_id: subjectId, stage }
   // A `/7` Research or Images lot waits unclaimed for a lot group, keeping its step text as saved
   // now; its input is sealed at claim.
-  if (
-    !ungrouped &&
-    inputVersion === 'bench-intake-input/7' &&
-    isLotGroupStage(stage) &&
-    isSessionProfile(config.profileId ?? mediaProfileId)
-  ) {
+  if (!ungrouped && inputVersion === 'bench-intake-input/7' && isLotGroupStage(stage)) {
     await queueLotWork(client, config, snapshot.id, job, {
       requeue: priorJob !== undefined,
       step: { settings, lockSettings },
@@ -84,18 +78,16 @@ export async function queueJob(
     attemptNumber = (priorAttempt.number + 1n).toString()
   }
 
-  const attempt = await createAttempt(
+  const attempt = await createSessionAttempt(
     client,
     config,
+    config.profileId,
     snapshot,
     job,
     attemptNumber,
-    dependencies,
     media,
     parentInputId,
-    null,
-    pinnedProposalIds,
-    { lockSettings, settings, inputVersion, match },
+    { pinnedProposalIds, lockSettings, settings, inputVersion, match },
   )
   if (priorJob) {
     await updateJobContinuationAttempt(client, attempt.attemptId, 'queued', job.id)
@@ -110,15 +102,13 @@ export async function queueJob(
     })
   }
   // A session for a new or restarted job starts with the saved batch instructions.
-  if (isSessionProfile(config.profileId ?? mediaProfileId)) {
-    await instructNewSession(
-      client,
-      config,
-      snapshot.id,
-      job.id,
-      priorJob ? attempt.attemptId : undefined,
-    )
-  }
+  await instructNewSession(
+    client,
+    config,
+    snapshot.id,
+    job.id,
+    priorJob ? attempt.attemptId : undefined,
+  )
 
   return { jobId: job.id, attemptId: attempt.attemptId as string | null }
 }

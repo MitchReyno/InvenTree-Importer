@@ -253,12 +253,6 @@ Logical freshness, selected job state and occupied capacity remain distinct. Sta
 
 No actual model/provider test is authorized until Mitch explicitly permits usage. This coordinator does not qualify native authentication, entitlement, tool isolation, media inspection or a real inventory mutation profile.
 
-## Restricted research broker
-
-T07 adds migration0009 and an explicit `restricted-research-stub/1` / `processing/3` authority without widening retained earlier profiles. Version3 inputs seal exact server-admitted source URLs and media/instruction authority. Startup parses explicit profile/admission configuration but constructs no worker or provider transport.
-
-The [owning research module](src/research/ARCHITECTURE.md) limits reads to current attempt evidence, semantic inventory objects and admitted public sources, with bounded immutable PostgreSQL receipts. Broker replay rechecks current authority. Publication waits remain cancellation-aware while child cleanup proceeds independently; unconfirmed reap retains the Processing lane.
-
 ## Live projections and operational recovery
 
 The web-only `live/` owner installs a versioned same-origin WebSocket projection channel with first-frame development authorization, scoped commit-ordered cursor hints, bounded catch-up/reset, heartbeats and connection/buffer limits. It never receives an inventory transport or command closure. Existing repeatable-read snapshots remain truth. `review/events.service.ts` publishes manual dispatch/cancellation decisions last in their domain transaction, including supervised completion; failed publication cannot authorize another physical attempt. The frontend pauses routine polling only while a validated live channel is healthy, reconciles reads on reconnect/focus and preserves drafts and pinned domain identity. HTTP command revisions, keys, acknowledgements and uncertainty semantics are unchanged.

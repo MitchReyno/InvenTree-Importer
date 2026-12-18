@@ -66,14 +66,6 @@ Historical predecessor inputs are not recomputed against the newest capture/medi
 
 A lot split or merged before approval is marked `retired: true` in the capture snapshot. `startProcessing` refuses it with `subject_retired` (409) inside the idempotency closure, so an earlier committed start still adopts its receipt. `processingInputIsCurrent` treats a retired subject as stale, which the existing stale policy then applies everywhere: a queued claim becomes `superseded` without new work, an answer fails with `stale_question`, and reads project the job and open questions as `superseded` while retained proposals stay listed. Retirement never releases a held lane; only its exact terminal settlement or reap does.
 
-## Restricted fixture profile
-
-The additive `bench-intake-input/3` / `processing/3` authority selects `restricted-research-stub/1` with immutable `restricted-research-tools/1` policy. Its manifest seals exact server-admitted source URLs; removal makes a running input noncurrent while preserving its physical lane until command-ending settlement or confirmed reap. Defaults and byte authority for earlier profiles remain unchanged.
-
-The owning research access seam validates current command/input/dependencies/media and held lane in a read-only transaction. Proposal receipt sources are verified against complete retained attempt/command/input scope before publication and retained display. Public projections expose opaque receipt IDs/digests only. See [restricted research](../research/ARCHITECTURE.md) for source isolation, budgets and explicit native qualification limits.
-
-A restricted adapter must reap its controlled child before emitting an application question or terminal. A distinguished unconfirmed-reap error prevents delivery from interrupting/releasing the lane. No native provider process is constructed automatically; all live model usage remains prohibited.
-
 ## Locking-query mapping
 
 Lane, job, attempt and question row locks use Drizzle on the original checked-out transaction client, preserving capture→media→lane→job→attempt→question ordering and exact scope predicates. Explicit PostgreSQL text casts retain revision, attempt number and message sequence strings at the existing domain boundary. Shared job-column selection is a query projection, not state or revision authority. Insert-before-lock lane establishment, compare-and-set updates and publication order remain unchanged.

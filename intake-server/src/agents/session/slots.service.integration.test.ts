@@ -30,7 +30,7 @@ describe('session slots to spare', () => {
     )
   }
 
-  test('the limit, less the held slots and the lane, less the queued sessions waiting for a slot', async () => {
+  test('the limit, less the held slots, less the queued sessions waiting for a slot', async () => {
     const fixture = await processingFixture()
     try {
       const capture = await fixture.seedCapture()
@@ -64,13 +64,6 @@ describe('session slots to spare', () => {
         )
       })
       assert.strictEqual(await spare(fixture), 2)
-
-      // A `/1` lane holder counts as one slot.
-      await fixture.db.pool.query(
-        'INSERT INTO processing_lane(actor_id,attempt_id) VALUES($1,$2)',
-        [fixture.identity.actor, first.attempt],
-      )
-      assert.strictEqual(await spare(fixture), 1)
     } finally {
       await fixture.dispose()
     }

@@ -9,7 +9,6 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core'
 import type {
-  ProcessingInputV1Dto,
   ProcessingQuestionDto,
   ProcessingRelianceDto,
   ProcessingStateDto,
@@ -43,7 +42,7 @@ export const processingJobs = pgTable('processing_job', {
   // with the lead session, so subject jobs keep this narrower row type until then.
   /** Null only for the batch-level Examine lead job. */
   subjectId: uuid('subject_id'),
-  stage: text().$type<ProcessingInputV1Dto['stage'] | 'examine'>().notNull(),
+  stage: text().$type<'examine' | 'research' | 'images' | 'inventory'>().notNull(),
   revision: bigint({ mode: 'bigint' }).notNull().default(1n),
   /** Null only for a `/7` lot job waiting unclaimed, and the ends reached from there. */
   currentAttemptId: uuid('current_attempt_id'),

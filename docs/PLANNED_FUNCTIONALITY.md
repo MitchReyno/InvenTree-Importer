@@ -741,10 +741,10 @@ BI-066 lists the source files and core flows that lack a required test, reports 
 
 #### BI-069 — Sessions are the only processing mode
 
-Bench Intake still builds and tests an older one-shot Processing pipeline beside agent sessions, selectable with `INTAKE_USE_AGENT_SESSIONS=false`, although no instance depends on it. This change removes that pipeline with its worker, runner contracts and research broker, the read paths for stored shapes nothing writes any more, and the `shared-vm-agent/3` cutover drain with the `/2` and `/3` profiles. No fallback is kept: batches holding those rows are cleared with `pnpm dev:wipe-batches` before the app runs, as [database contents](../AGENTS.md#database-contents) allows until real batches exist. It takes over the three leftovers BI-011 listed from BI-040; the effects cutover, the `/6` pipeline and the old-link and old-image guards stay with BI-011.
+Bench Intake built and tested an older one-shot Processing pipeline beside agent sessions, although no instance depended on it. This change removes that pipeline with its worker, runner contracts and research broker, the read paths for stored shapes nothing writes any more, and the `shared-vm-agent/3` cutover drain with the `/2` and `/3` profiles. No fallback is kept: batches holding those rows are cleared with `pnpm dev:wipe-batches` before the app runs, as [database contents](../AGENTS.md#database-contents) allows until real batches exist. It takes over the three leftovers BI-011 listed from BI-040; the effects cutover, the `/6` pipeline and the old-link and old-image guards stay with BI-011.
 
 - Change: `remove-retired-processing-paths`
-- Status: In progress — plan merged in #1037; task 1 of 10 merged in #1045; task 2 (launcher switch) in delivery.
+- Status: In progress — plan merged in #1037; tasks 1 and 2 of 10 merged in #1045 and #1050; task 3 (the server's one-shot code) in delivery.
 - Size: L — mostly deletion across the intake server, contracts, launcher and frontend, with about 30 test files moved to a session profile, in nine PRs after the plan.
 - Prerequisites: None. Coordinates with BI-040 (`save-agent-settings-together`), BI-029 (`capture-agent-raw-output`), BI-042 (`write-to-real-inventree`) and BI-033 (`provision-grants-once`), which touch the same files or requirements: whichever merges second adapts.
 - OpenSpec: [remove-retired-processing-paths](../openspec/changes/remove-retired-processing-paths/)

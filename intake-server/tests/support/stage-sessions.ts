@@ -111,7 +111,6 @@ export async function requeueLot(
       capture.snapshot,
       lotId,
       stage,
-      [],
       media,
       pinnedProposalIds,
       { lockSettings: false, inputVersion: 'bench-intake-input/7', match: sealed, ungrouped: true },

@@ -6,7 +6,7 @@ import { clock, sleep, timeoutSignal } from '#/time/clock.ts'
 import type { Pool } from 'pg'
 import { VERSION_ID_PATTERN } from '#/agents/shared-vm/credentials/credential-versions.ts'
 import type { CaptureBinding } from '#/capture/model.ts'
-import { ResearchReapPendingError } from '#/research/errors.ts'
+import { ResearchReapPendingError } from '#/agents/reap-pending.ts'
 import { CatalogReadError, isProviderAnswer } from './normalise.ts'
 import type { CatalogAuthentication, CatalogProvider, CatalogReader } from './readers.ts'
 import {

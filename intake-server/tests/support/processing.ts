@@ -30,6 +30,7 @@ import { PROCESSING_CONNECTION_LIMIT } from '../../src/agents/raw-output/storage
 import { cloneFormedTemplate, isolatedDatabase, seedAuthority } from './database.ts'
 import { requestProcessingFixtureJson } from './processing-http.ts'
 import { clientLevel } from './client-level.ts'
+import type { SessionProfileId } from '#/processing/sessions/session-policy.ts'
 
 export interface ProcessingFixtureAllocation {
   readonly databaseName: string
@@ -46,7 +47,7 @@ export interface FormedBatchSource {
     targetId: string
     targetContextId: string
     channelSecret: string
-    profileId: import('#/processing/model.ts').SelectedProcessingProfile | undefined
+    profileId: SessionProfileId
     credentialRef: string
     apiKey: string
     syntheticRoute?: 'local' | 'bridge'
@@ -54,7 +55,7 @@ export interface FormedBatchSource {
 }
 
 export interface ProcessingFixtureOptions {
-  profileId?: import('#/processing/model.ts').SelectedProcessingProfile
+  profileId?: SessionProfileId
   autoStart?: boolean
   onAllocation?: (allocation: ProcessingFixtureAllocation) => void
   bootstrapFault?: 'close_socket'
@@ -206,7 +207,7 @@ export async function processingFixture(options: ProcessingFixtureOptions = {}) 
       targetId: string
       targetContextId: string
       channelSecret: string
-      profileId: ProcessingFixtureOptions['profileId']
+      profileId: SessionProfileId
       credentialRef: string
       apiKey: string
       /** The test-only switch; a test turns it on to seal `/7` for new leads. */

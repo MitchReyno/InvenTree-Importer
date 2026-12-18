@@ -1,7 +1,6 @@
 import type { PoolClient } from 'pg'
 import type { HeaderWorkDto } from '@invimport/contracts'
-import { fail } from '#/processing/model.ts'
-import { decodeJobInput, isSessionInput } from '#/processing/session-input.ts'
+import { decodeSessionInput } from '#/processing/session-input.ts'
 import { latestStatuses } from '#/agents/tools/outbox.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { selectActiveSessions } from './active-sessions.repository.ts'
@@ -29,10 +28,7 @@ export async function activeHeaderSessions(
   )
   const sessions: HeaderWorkDto['active_sessions'] = []
   for (const row of rows.slice(0, 50)) {
-    const input = decodeJobInput(row.bytes, row.digest)
-    if (input.schema_version !== 'bench-intake-input/4' && !isSessionInput(input)) {
-      fail('agent_session_binding_invalid', 503)
-    }
+    const input = decodeSessionInput(row.bytes, row.digest)
     sessions.push({
       attempt_id: row.attempt.id,
       batch_id: row.attempt.batchId,

@@ -77,12 +77,6 @@ describe('held-capacity', () => {
       undefined,
       { release: false, reason: 'held_by_other_scope' },
     ],
-    [
-      'the Processing lane',
-      { holds: 'lane', attemptId },
-      'removed',
-      { release: false, reason: 'lane_child_unverifiable' },
-    ],
   ]
 
   for (const [label, held, proof, expected] of cases) {

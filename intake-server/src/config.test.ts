@@ -1,5 +1,5 @@
 import { assert, test, describe } from 'vitest'
-import { catalogueCreationSwitch, devConfig } from '#/config.ts'
+import { catalogueCreationSwitch, devConfig, processingConfig } from '#/config.ts'
 
 describe('config', () => {
   test('the fake development profile is the owned test target; others are configured targets', () => {
@@ -21,6 +21,37 @@ describe('config', () => {
       assert.throws(
         () => catalogueCreationSwitch(env, devConfig(env)),
         /unsupported_catalogue_creation_switch/,
+      )
+    }
+  })
+
+  test('only session profiles are accepted, and an unset profile is the scripted session one', () => {
+    const config = devConfig({ INTAKE_TARGET_PROFILE: 'fake' })
+    assert.strictEqual(processingConfig(config, {}).profileId, 'synthetic-session/1')
+    for (const profile of [
+      'synthetic-session/1',
+      'native-agent/2',
+      'shared-vm-agent/1',
+      'shared-vm-agent/3',
+      'shared-vm-agent/4',
+    ]) {
+      assert.strictEqual(
+        processingConfig(config, { INTAKE_PROCESSING_PROFILE: profile }).profileId,
+        profile,
+      )
+    }
+    for (const profile of [
+      'synthetic-research/1',
+      'synthetic-research/2',
+      'restricted-research-stub/1',
+      'native-agent/1',
+      'shared-vm-agent/2',
+      '',
+    ]) {
+      assert.throws(
+        () => processingConfig(config, { INTAKE_PROCESSING_PROFILE: profile }),
+        /^unsupported_processing_profile$/,
+        profile,
       )
     }
   })

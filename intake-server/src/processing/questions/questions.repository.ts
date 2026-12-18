@@ -62,34 +62,6 @@ export function selectJobOpenCounts(client: PoolClient, batchId: string, map: st
   )
 }
 
-export function selectQuestionJobId(client: PoolClient, batchId: string, id: string) {
-  return executeDatabaseQuery(
-    queryDatabase(client)
-      .select({ jobId: processingQuestions.jobId })
-      .from(processingQuestions)
-      .where(and(eq(processingQuestions.batchId, batchId), eq(processingQuestions.id, id))),
-  )
-}
-
-export function lockBatchQuestion(client: PoolClient, batchId: string, id: string) {
-  return executeDatabaseQuery(
-    queryDatabase(client)
-      .select({
-        id: processingQuestions.id,
-        job_id: processingQuestions.jobId,
-        attempt_id: processingQuestions.attemptId,
-        input_id: processingQuestions.inputId,
-        revision: sql<string>`${processingQuestions.revision}::text`,
-        state: processingQuestions.state,
-        spec_bytes: processingQuestions.specBytes,
-        spec_digest: processingQuestions.specDigest,
-      })
-      .from(processingQuestions)
-      .where(and(eq(processingQuestions.batchId, batchId), eq(processingQuestions.id, id)))
-      .for('update'),
-  )
-}
-
 export function updateMemberOpenQuestions(
   client: PoolClient,
   jobId: string,

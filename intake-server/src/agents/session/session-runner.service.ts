@@ -105,7 +105,7 @@ import {
   SessionResumeUnavailable,
   type SessionTurn,
 } from './session-adapters.ts'
-import { ResearchReapPendingError } from '#/research/errors.ts'
+import { ResearchReapPendingError } from '#/agents/reap-pending.ts'
 import { workerRuns } from './worker-profiles.ts'
 import { log } from '#/events/log.ts'
 import {

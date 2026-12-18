@@ -2,13 +2,10 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, expect, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import type { ProcessingSnapshotDto } from '@invimport/contracts'
-import { canonical, strictJson } from '@invimport/contracts/json'
+import { canonical } from '@invimport/contracts/json'
 import { processingFixture } from '#test/support/processing.ts'
 import { manualFixture } from '#test/support/manual.ts'
 import { transaction } from '#/db/database.ts'
-import { claimProcessingCommand } from '#/processing/runner.service.ts'
-import { releaseProcessingLane } from '#/processing/state.service.ts'
-import { lockLane } from '#/processing/scope.service.ts'
 import { retainOriginalSource } from '#/execution/authority.service.ts'
 import { verifyBytes } from '#/db/authority.ts'
 
@@ -19,8 +16,8 @@ describe('drizzle-domain', () => {
   const NEXT_REVISION = '9007199254740994'
   const REOPENED_REVISION = '9007199254740995'
 
-  test('atomic job increments stay exact and stale lane release/conflict insertion cannot clear a newer claim', async () => {
-    const fixture = await processingFixture({ profileId: 'synthetic-research/2' })
+  test('a restarted job increments its revision exactly above the safe integer range', async () => {
+    const fixture = await processingFixture()
     try {
       const capture = await fixture.seedCapture()
       const start = async () => {
@@ -30,7 +27,7 @@ describe('drizzle-domain', () => {
             schema_version: 'bench-intake-processing/1',
             expected_capture_revision: capture.batch.revision,
             subject_ids: [capture.packetA.id],
-            stages: ['reading'],
+            stages: ['research'],
           },
           randomUUID(),
         )
@@ -48,40 +45,6 @@ describe('drizzle-domain', () => {
       assert.strictEqual(second.id, first.id)
       assert.strictEqual(second.revision, NEXT_REVISION)
       assert.notStrictEqual(second.attempt_id, first.attempt_id)
-      const commands = await fixture.db.pool.query(
-        `SELECT c.workflow_id,c.payload_bytes FROM command c
-       JOIN processing_attempt a ON a.command_id=c.id WHERE a.id=$1`,
-        [second.attempt_id],
-      )
-      const command = commands.rows[0]
-      const claimed = await claimProcessingCommand(
-        fixture.runner.pool,
-        fixture.config,
-        command.workflow_id,
-        strictJson(command.payload_bytes.toString('utf8')),
-        'processing/2',
-      )
-      assert.ok(claimed)
-      await transaction(fixture.runner.pool, (client) =>
-        releaseProcessingLane(client, first.attempt_id!),
-      )
-      const stillHeld = await transaction(fixture.api.pool, (client) =>
-        lockLane(client, fixture.config.actorId),
-      )
-      assert.strictEqual(stillHeld.attempt_id, second.attempt_id)
-      const observed = await fixture.db.pool.query(
-        'SELECT attempt_id FROM processing_lane WHERE actor_id=$1',
-        [fixture.config.actorId],
-      )
-      assert.strictEqual(observed.rows[0].attempt_id, second.attempt_id)
-      await transaction(fixture.runner.pool, (client) =>
-        releaseProcessingLane(client, second.attempt_id!),
-      )
-      const released = await fixture.db.pool.query(
-        'SELECT attempt_id FROM processing_lane WHERE actor_id=$1',
-        [fixture.config.actorId],
-      )
-      assert.strictEqual(released.rows[0].attempt_id, null)
     } finally {
       await fixture.dispose()
     }

@@ -637,11 +637,6 @@ describe('agent-session-rows', () => {
         allowed: false,
         reason: 'processing_channel_unconfigured',
       })
-      const unsupported = await eligibility(f, [allowed.job], { ...f.config, profileId: undefined })
-      assert.deepEqual(unsupported.get(allowed.job), {
-        allowed: false,
-        reason: 'unsupported_processing_profile',
-      })
 
       // The Processing step card's job carries it, with no history open, beyond the Agents page.
       const other = await f.seedCapture()

@@ -15,7 +15,6 @@ import {
   attemptStateForShare,
   groupedCurrentMember,
   jobCurrentAttemptForShare,
-  heldLaneAttempts,
   attemptsNotSealedFor,
   attemptsSealedFor,
 } from '#/processing/reads.service.ts'
@@ -49,7 +48,7 @@ async function sessionLimit(client: PoolClient, config: ProcessingConfig) {
 
 /**
  * The slots no session holds now: the limit, lowered by the turns the agent VM holds when
- * `vmCapacity` is given, less the claimed slots and the `/1` lane holders.
+ * `vmCapacity` is given, less the claimed slots.
  */
 async function unclaimedSlots(
   client: PoolClient,
@@ -57,10 +56,9 @@ async function unclaimedSlots(
   vmCapacity?: () => number,
 ) {
   const occupied = await selectClaimedSlotCount(client, config.actorId)
-  const lane = await heldLaneAttempts(client, config.actorId)
   const settingLimit = await sessionLimit(client, config)
   const limit = vmCapacity === undefined ? settingLimit : Math.min(settingLimit, vmCapacity())
-  return limit - occupied[0].count - lane.length
+  return limit - occupied[0].count
 }
 
 /**
@@ -81,9 +79,9 @@ export async function sessionSlotsToSpare(client: PoolClient, config: Processing
 
 /**
  * Claims a slot for a queued session, or returns false to keep it queued. Claims for one actor
- * are serialized, the limit is read on each claim, a `/1` lane holder counts as one slot, and
- * queued sessions start oldest first, Examine lead sessions before per-lot ones. No session
- * waits behind a queued Inventory, which may be held at its gate. Lowering the limit only stops
+ * are serialized, the limit is read on each claim, and queued sessions start oldest first,
+ * Examine lead sessions before per-lot ones. No session waits behind a queued Inventory, which
+ * may be held at its gate. Lowering the limit only stops
  * new claims. `vmCapacity` reads the turns the agent VM holds, which lower the limit for VM
  * sessions; it is read once the claims are serialized, so a claim never uses an older value.
  */

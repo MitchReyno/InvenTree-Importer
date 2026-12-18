@@ -1,4 +1,3 @@
-import { eq } from 'drizzle-orm'
 import type { PoolClient } from 'pg'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { versionRemovedSql } from '#/media/removal/removals.repository.ts'
@@ -53,19 +52,6 @@ export function selectInputManifests(client: PoolClient, map: string[]) {
   }>(
     `SELECT id, manifest_bytes, manifest_digest FROM public.processing_input WHERE id = ANY($1::uuid[])`,
     [map],
-  )
-}
-
-export function selectInputWithCaptureRevision(client: PoolClient, id: string) {
-  return executeDatabaseQuery(
-    queryDatabase(client)
-      .select({
-        manifestBytes: processingInputs.manifestBytes,
-        manifestDigest: processingInputs.manifestDigest,
-        captureRevision: processingInputs.captureRevision,
-      })
-      .from(processingInputs)
-      .where(eq(processingInputs.id, id)),
   )
 }
 
