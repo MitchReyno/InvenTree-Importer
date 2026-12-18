@@ -6,6 +6,8 @@ import type { CaptureSnapshotDto, ProcessingSnapshotDto } from '@invimport/contr
 import { formedBatch, type Fixture } from '#test/support/lot-pipeline.ts'
 import { processingFixture } from '#test/support/processing.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
+import { readSessionHistory } from '#/agents/tools/history.service.ts'
+import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.service.ts'
 import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
 
 useSystemClock()
@@ -90,6 +92,19 @@ describe('the Processing start command on a session profile', () => {
       [jobId],
     )
     return rows.rows
+  }
+
+  async function attemptCount(fixture: Fixture, batchId: string) {
+    const rows = await fixture.db.pool.query<{ count: string }>(
+      'SELECT count(*)::text AS count FROM processing_attempt WHERE batch_id=$1',
+      [batchId],
+    )
+    return rows.rows[0].count
+  }
+
+  /** The lot group claim the session worker runs every pass. */
+  async function claim(fixture: Fixture) {
+    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns())
   }
 
   /** Runs the stage session until it waits on the question its script asks. */
@@ -258,14 +273,21 @@ describe('the Processing start command on a session profile', () => {
       await askQuestion(batch, first.attempt_id, first.job_id)
       const retained = async () =>
         (
-          await fixture.db.pool.query<{ messages: string; proposals: string }>(
-            `SELECT (SELECT count(*) FROM processing_message WHERE attempt_id=$1)::text AS messages,
-               (SELECT count(*) FROM processing_proposal WHERE attempt_id=$1)::text AS proposals`,
-            [first.attempt_id],
-          )
-        ).rows[0]
+          await readSessionHistory(fixture.api.pool, fixture.config, batchId, first.job_id, {
+            attemptId: first.attempt_id,
+          })
+        ).entries
+      /** What an entry retains: everything but a question's state, which the re-queue changes. */
+      const withoutQuestionState = (entries: Awaited<ReturnType<typeof retained>>) =>
+        entries.map((entry) =>
+          entry.details?.kind === 'question'
+            ? { ...entry, details: { ...entry.details, state: null } }
+            : entry,
+        )
       const before = await retained()
-      assert.notStrictEqual(before.messages, '0')
+      const kinds = before.map((entry) => entry.details?.kind)
+      assert.ok(kinds.includes('question'), JSON.stringify(kinds))
+      assert.ok(kinds.includes('proposal'), JSON.stringify(kinds))
 
       const again = await start(fixture, batchId, [lot.id], ['research'])
 
@@ -283,12 +305,12 @@ describe('the Processing start command on a session profile', () => {
       assert.deepEqual(await questions(fixture, first.job_id), [
         { attempt_id: first.attempt_id, state: 'superseded' },
       ])
-      assert.deepEqual(await retained(), before)
+      assert.deepEqual(withoutQuestionState(await retained()), withoutQuestionState(before))
     })
   })
 
   describe('in a `/7` batch', () => {
-    test('lot stages Match allows wait for a lot group with no attempt in the receipt, and a held lot is skipped', async (t) => {
+    test('lot stages Match allows wait unclaimed with no attempt, and a held lot is skipped', async (t) => {
       const batch = await formedBatch(t, { stageInputs: true })
       const { fixture, batchId } = batch
       const allowed = await batch.lot(LED)
@@ -301,17 +323,29 @@ describe('the Processing start command on a session profile', () => {
       })
       assert.strictEqual(checked.status, 202, JSON.stringify(checked.value))
 
-      const started = await start(fixture, batchId, [allowed.id, held.id], ['research', 'images'])
+      const attemptsBefore = await attemptCount(fixture, batchId)
 
-      assert.strictEqual(started.status, 202, JSON.stringify(started.value))
-      const receipt = started.value as Receipt
-      assert.strictEqual(receipt.schema_version, 'bench-intake-processing-receipt/2')
-      assert.deepEqual([...receipt.job_ids].sort(), allowedBefore.map((job) => job.id).sort())
-      assert.deepEqual(receipt.attempt_ids, [])
-      // The fixture claims lot groups after each command, as the session worker does every pass.
+      await fixture.beforeClaim(async () => {
+        const started = await start(fixture, batchId, [allowed.id, held.id], ['research', 'images'])
+
+        assert.strictEqual(started.status, 202, JSON.stringify(started.value))
+        const receipt = started.value as Receipt
+        assert.strictEqual(receipt.schema_version, 'bench-intake-processing-receipt/2')
+        assert.deepEqual([...receipt.job_ids].sort(), allowedBefore.map((job) => job.id).sort())
+        assert.deepEqual(receipt.attempt_ids, [])
+        const waiting = await jobs(fixture, batchId, allowed.id)
+        for (const [index, job] of waiting.entries()) {
+          assert.strictEqual(job.attempt, null)
+          assert.strictEqual(BigInt(job.generation), BigInt(allowedBefore[index].generation) + 1n)
+        }
+        assert.strictEqual(await attemptCount(fixture, batchId), attemptsBefore)
+        assert.deepEqual(await jobs(fixture, batchId, held.id), heldBefore)
+      })
+
+      // The next claim groups the waiting lot stages and seals their attempts.
+      await claim(fixture)
       const allowedAfter = await jobs(fixture, batchId, allowed.id)
       for (const [index, job] of allowedAfter.entries()) {
-        assert.strictEqual(BigInt(job.generation), BigInt(allowedBefore[index].generation) + 1n)
         assert.ok(job.attempt)
         assert.notStrictEqual(job.attempt, allowedBefore[index].attempt)
       }
@@ -338,7 +372,7 @@ describe('the Processing start command on a session profile', () => {
       assert.deepEqual(await jobs(fixture, batchId, lot.id), before)
     })
 
-    test('starting a group’s only lot again supersedes its question, and a later claim seals the next attempt', async (t) => {
+    test('starting a group’s only lot again supersedes its question and seals no attempt until a claim', async (t) => {
       const batch = await formedBatch(t, { stageInputs: true })
       const { fixture, batchId } = batch
       const lot = await batch.lot(LED)
@@ -348,18 +382,29 @@ describe('the Processing start command on a session profile', () => {
       const before = (await jobs(fixture, batchId, lot.id)).find((job) => job.id === first.job_id)
       assert.ok(before)
 
-      const again = await start(fixture, batchId, [lot.id], ['research'])
+      const attemptsBefore = await attemptCount(fixture, batchId)
 
-      assert.strictEqual(again.status, 202, JSON.stringify(again.value))
-      assert.deepEqual((again.value as Receipt).job_ids, [first.job_id])
-      assert.deepEqual((again.value as Receipt).attempt_ids, [])
-      assert.deepEqual(await questions(fixture, first.job_id), [
-        { attempt_id: first.attempt_id, state: 'superseded' },
-      ])
-      // The receipt names no attempt, so the one the job now names is the claim's.
+      await fixture.beforeClaim(async () => {
+        const again = await start(fixture, batchId, [lot.id], ['research'])
+
+        assert.strictEqual(again.status, 202, JSON.stringify(again.value))
+        assert.deepEqual((again.value as Receipt).job_ids, [first.job_id])
+        assert.deepEqual((again.value as Receipt).attempt_ids, [])
+        assert.deepEqual(await questions(fixture, first.job_id), [
+          { attempt_id: first.attempt_id, state: 'superseded' },
+        ])
+        const waiting = (await jobs(fixture, batchId, lot.id)).find(
+          (job) => job.id === first.job_id,
+        )
+        assert.ok(waiting)
+        assert.strictEqual(waiting.attempt, null)
+        assert.strictEqual(BigInt(waiting.generation), BigInt(before.generation) + 1n)
+        assert.strictEqual(await attemptCount(fixture, batchId), attemptsBefore)
+      })
+
+      await claim(fixture)
       const after = (await jobs(fixture, batchId, lot.id)).find((job) => job.id === first.job_id)
       assert.ok(after?.attempt)
-      assert.strictEqual(BigInt(after.generation), BigInt(before.generation) + 1n)
       assert.notStrictEqual(after.attempt, first.attempt_id)
       const members = await fixture.db.pool.query<{ attempt_id: string; state: string }>(
         'SELECT attempt_id, state FROM processing_attempt_lot WHERE job_id=$1 ORDER BY joined_at',
@@ -389,14 +434,18 @@ describe('the Processing start command on a session profile', () => {
       )
       assert.ok(before)
 
-      const again = await start(fixture, batchId, [leaving.id], ['research'])
+      await fixture.beforeClaim(async () => {
+        const again = await start(fixture, batchId, [leaving.id], ['research'])
 
-      assert.strictEqual(again.status, 202, JSON.stringify(again.value))
-      assert.deepEqual((again.value as Receipt).attempt_ids, [])
-      const left = (await jobs(fixture, batchId, leaving.id)).find((job) => job.id === group.job_id)
-      assert.ok(left)
-      assert.strictEqual(BigInt(left.generation), BigInt(before.generation) + 1n)
-      assert.notStrictEqual(left.attempt, group.attempt_id)
+        assert.strictEqual(again.status, 202, JSON.stringify(again.value))
+        assert.deepEqual((again.value as Receipt).attempt_ids, [])
+        const left = (await jobs(fixture, batchId, leaving.id)).find(
+          (job) => job.id === group.job_id,
+        )
+        assert.ok(left)
+        assert.strictEqual(left.attempt, null)
+        assert.strictEqual(BigInt(left.generation), BigInt(before.generation) + 1n)
+      })
       const stayed = (await jobs(fixture, batchId, staying.id)).find(
         (job) => job.id === other.job_id,
       )

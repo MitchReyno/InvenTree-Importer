@@ -289,6 +289,8 @@ export async function processingFixture(options: ProcessingFixtureOptions = {}) 
     }
 
     /** `level` stands in for another browser build's client-level header; `undefined` omits a header. */
+    let claimAfterCommands = true
+
     async function http(
       path: string,
       body?: unknown,
@@ -316,10 +318,20 @@ export async function processingFixture(options: ProcessingFixtureOptions = {}) 
       })
       // A command that queued `/7` lots leaves them unclaimed; the session worker's claim, which
       // runs every pass, groups them before the test looks.
-      if (body !== undefined) {
+      if (body !== undefined && claimAfterCommands) {
         await claimLotGroups(writer.pool, config, lotClaimRuns())
       }
       return response
+    }
+
+    /** Runs `work` with no claim after its commands, so it reads what a command itself left. */
+    async function beforeClaim<T>(work: () => Promise<T>): Promise<T> {
+      claimAfterCommands = false
+      try {
+        return await work()
+      } finally {
+        claimAfterCommands = true
+      }
     }
 
     async function seedCapture() {
@@ -381,6 +393,7 @@ export async function processingFixture(options: ProcessingFixtureOptions = {}) 
       scheduler,
       config,
       http,
+      beforeClaim,
       start,
       stop,
       seedCapture,
