@@ -124,7 +124,7 @@ None.
 
 ## Open decisions and assumptions
 
-Decided by Mitch on 2026-12-18: the names High, Medium and Low; one scale on every field; sources shown apart from confidence, with count, no-sources and conflict states; kinds shown beside the count; operator-entered values never warn for having no sources; a value derived from other fields cites them; conflicts found by the app count as well as those the agent declares; sources required on the fields other stages depend on; Examine's fields recorded individually with the identity fields together.
+Decided by Mitch on 2026-12-18: the names High, Medium and Low; one scale on every field; sources shown apart from confidence, with count, no-sources and conflict states; kinds shown with the sources (in the popover, since CS-2 on 2026-12-19); operator-entered values never warn for having no sources; a value derived from other fields cites them; conflicts found by the app count as well as those the agent declares; sources required on the fields other stages depend on; Examine's fields recorded individually with the identity fields together.
 
 Also decided by Mitch on 2026-12-18, each as recommended in [design.md](design.md#risks-and-open-decisions):
 
@@ -134,7 +134,7 @@ Also decided by Mitch on 2026-12-18, each as recommended in [design.md](design.m
 - **CS-5.** A Research value may cite a web page its proposal lists.
 - **CS-6.** A later value that only extends an earlier one is not a conflict.
 
-Open:
+Decided by Mitch on 2026-12-19:
 
 - **CS-2 — The look of the confidence and sources display.** Mitch chose on 2026-12-19, from three options on the design canvas: one chip in two halves, confidence on the left and sources on the right, with a compact form for tables whose sources half is an icon and the number. [notes.md](notes.md) has the detail.
 
