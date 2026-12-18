@@ -197,6 +197,8 @@ Bar: a finding blocks when the plan, followed as written, would break the build 
 
 - **PR-D, round 1 (`bed1856e0`): no blocking findings.** One non-blocking note, accepted: three fixtures in `contracts/src/records-projection.contract.test.ts` kept the removed `identifying` stage or a `/5` proposal without its required fields. They are now built by one helper that validates each against `ProcessingProposalV5`, on an Examine job. Impact check: one test file; searched the contracts tests for other `/5` proposals written by hand (`sessions.contract.test.ts`, `processing.suggestions.contract.test.ts`, `client-processing.integration.test.ts`): each is already validated.
 
+- **PR-D, round 2 (`e33df8603`): no blocking findings.** One non-blocking note, accepted: the Examine job in that Records fixture still had a lot as its subject; it is now the lead's null subject, with the lot named on the proposal. One line in one test file, pushed after the round; the loop stops here under the no-blocking-finding rule.
+
 ## Open items
 
 - [#1042](https://github.com/MitchReyno/InvenTree-Importer/issues/1042): Auto tags has no effect on session profiles (found in task 1; the setting and its requirement stay).

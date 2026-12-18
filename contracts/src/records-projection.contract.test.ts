@@ -583,7 +583,8 @@ test('a stock item that takes the batch quantity shows it', () => {
 test('a Part’s field also shows the step when a proposal about one of its lots matches', () => {
   const lotProposal = {
     ...processing.jobs[0],
-    subject_id: id(101),
+    // The Examine lead has no subject; its proposal names the lot.
+    subject_id: null,
     stage: 'examine',
     proposals: [
       proposal(
