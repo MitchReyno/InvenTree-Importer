@@ -77,6 +77,8 @@ Bar: a finding blocks when the plan, followed as written, would break the build 
 
 - **Impact check before round 8:** went through the flow table row by row and checked that each task named in a row lists that flow's tests in its Verification line: tasks 1, 2, 3, 4, 6, 7, 8 and 9 do.
 
+- **Round 8 (`ebd1da2f4`): no blocking findings.** Two non-blocking notes, fixed afterwards without another round because they change wording only: the flow table now names tasks 6, 7 and 8 on the rows whose tests those tasks run, and tests that assert what an applied migration created are exempt from the removed-name search. The reviewer said it did not verify every delta requirement exhaustively against the source in this round.
+
 ## Open items
 
 - File the known issue for Auto tags having no session producer (task 1).
