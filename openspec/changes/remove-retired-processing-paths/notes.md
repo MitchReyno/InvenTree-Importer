@@ -159,6 +159,8 @@ Bar: a finding blocks when the plan, followed as written, would break the build 
   - *A `/7` start with no channel secret.* Accepted, and never claimed: [#1051](https://github.com/MitchReyno/InvenTree-Importer/issues/1051), which predates this change.
   - *Gaps between calls.* The change adds no read-then-write sequence and changes no sequence test's events, so no generator was extended.
 
+- **PR-C, round 1 (`f657362a5`): no blocking findings.** One non-blocking note, accepted: the unknown-input test started its two session turns on bare abort controllers; they now run through `ownedTask` on the fixture's own scope, as the intake testing guide asks. Impact check: one test file; the fixture is registered on the same scope first, so the turns are joined before the database goes.
+
 ## Open items
 
 - [#1042](https://github.com/MitchReyno/InvenTree-Importer/issues/1042): Auto tags has no effect on session profiles (found in task 1; the setting and its requirement stay).

@@ -2,6 +2,7 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, expect, test, describe } from 'vitest'
 import { createHash } from 'node:crypto'
 import { canonicalRecord } from '@invimport/contracts/json'
+import { ownedResources, ownedTask } from '@invimport/test-kit/owned'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
 
@@ -9,7 +10,8 @@ useSystemClock()
 
 describe('session-unknown-input', () => {
   test('a turn whose sealed input names a schema version nothing reads is refused, and the attempt is left as it was', async (t) => {
-    const batch = await formedBatch(t)
+    const own = ownedResources(t)
+    const batch = await formedBatch({ after: own })
     const lot = await batch.lot('led 0603 red')
     const research = (await batch.successors(lot.id)).find((row) => row.stage === 'research')
     assert.ok(research)
@@ -38,7 +40,7 @@ describe('session-unknown-input', () => {
     )
 
     await expect(
-      runSessionTurn(batch.deps, research.attempt_id, new AbortController().signal),
+      ownedTask(own, (signal) => runSessionTurn(batch.deps, research.attempt_id, signal)),
     ).rejects.toThrow(/^invalid_contract$/)
 
     const after = await batch.fixture.db.pool.query<{ state: string; session_state: string }>(
@@ -58,7 +60,7 @@ describe('session-unknown-input', () => {
     // A control: the lot's other session, whose input was not touched, still runs.
     const images = (await batch.successors(lot.id)).find((row) => row.stage === 'images')
     assert.ok(images)
-    await runSessionTurn(batch.deps, images.attempt_id, new AbortController().signal)
+    await ownedTask(own, (signal) => runSessionTurn(batch.deps, images.attempt_id, signal))
     const ran = await batch.fixture.db.pool.query<{ session_state: string }>(
       'SELECT session_state FROM agent_session WHERE attempt_id = $1',
       [images.attempt_id],
