@@ -210,6 +210,12 @@ Bar: a finding blocks when the plan, followed as written, would break the build 
 
 - **PR-E, round 1 (`56a0e4254`), 2 blocking, accepted:** two sentences in `processing/ARCHITECTURE.md` were false. "Suggestions never write capture" ignored Examine's quantity estimate, which `recordLotEstimate` writes as a capture revision; the text now states that one exception and its guard for operator-edited lots. The session-profiles paragraph said every batch can start Inventory by hand; it now separates `/6` from `/7`, where a start queues only Research and Images behind Match and an Inventory-only start is refused (422). Both sentences predate this change in substance, and the sweep kept them in paragraphs it edited. Impact check: searched the changed architecture docs and `docs/agent-sessions.md` for another statement that a proposal or suggestion never writes capture, or that a stage can be started by hand: none.
 
+- **PR-D, after #1052 merged:** merging `main` re-added the removed-stage check in `jobs.service.ts` without a conflict. Restored; the branch tree is identical to `316596e43`, the commit review and CI covered.
+
+- **PR-E, round 2 (`5ba4acd90`), 4 blocking, accepted:** the two round 1 fixes hold. Four more sentences were imprecise: a Research amendment can also write capture (the lot's label, `recordLotLabel`); the retired-lot claim check covers only an ungrouped `/7` lot session (#1043 is the earlier-input case); a lot group's attempt comes from `createLotGroupAttempt` with its own lineage; and the session profiles do not all seal `/6` (the VM stage profile and the local synthetic route seal `/7` and the stage tool profile). All four corrected against the code.
+
+- **PR-E, the loop:** rounds 1 and 2 found the same class: a sentence that was already loose before this change, kept inside a paragraph the sweep edited. The shared rule is that the sweep changed only what the removal made false and did not re-verify the rest of each paragraph. Under the doc-drift rule the bar for round 3 is narrowed: blocking is a sentence this change wrote that is false, a broken link, or a removed name; a loose sentence the change only kept is non-blocking and is batch-fixed.
+
 ## Open items
 
 - [#1042](https://github.com/MitchReyno/InvenTree-Importer/issues/1042): Auto tags has no effect on session profiles (found in task 1; the setting and its requirement stay).
