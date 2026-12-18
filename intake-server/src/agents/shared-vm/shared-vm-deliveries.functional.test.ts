@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import assert from 'node:assert/strict'
-import { test, describe } from 'vitest'
+import { assert, expect, test, describe } from 'vitest'
 import { testCleanup, type TestHooks } from '@invimport/test-kit'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -20,7 +19,7 @@ useSystemClock()
 describe('shared-vm-deliveries', () => {
   test('the guest reports every item the provider accepted, not only the last', () => {
     const accepted = new AcceptedDeliveries()
-    assert.equal(accepted.report(), undefined)
+    assert.strictEqual(accepted.report(), undefined)
     // A lot group's items are numbered per turn across its lots; the provider took 1 and 3.
     accepted.accept(1n)
     accepted.accept(3n)
@@ -134,10 +133,12 @@ describe('shared-vm-deliveries', () => {
     }
     const running = bridge.driver(turn, context)
     const { frames } = await guest
-    await assert.rejects(running, (error: Error) => error.name === 'AbortError')
-    assert.equal(dispatched, false)
+    await expect(running).rejects.toSatisfy(
+      (value) => ((error: Error) => error.name === 'AbortError')(value) === true,
+    )
+    assert.strictEqual(dispatched, false)
     // The guest never receives a command.
-    await assert.rejects(frames.read())
+    await expect(frames.read()).rejects.toThrow()
   })
 
   test('a peer lost while the send waits at the gate fails the turn as the VM being unavailable', async (t) => {
@@ -159,10 +160,11 @@ describe('shared-vm-deliveries', () => {
       await send()
       dispatched = true
     }
-    await assert.rejects(
-      bridge.driver(turn, context),
-      (error: Error) => (error as { code?: string }).code === 'agent_vm_unavailable',
+    await expect(bridge.driver(turn, context)).rejects.toSatisfy(
+      (value) =>
+        ((error: Error) => (error as { code?: string }).code === 'agent_vm_unavailable')(value) ===
+        true,
     )
-    assert.equal(dispatched, false)
+    assert.strictEqual(dispatched, false)
   })
 })

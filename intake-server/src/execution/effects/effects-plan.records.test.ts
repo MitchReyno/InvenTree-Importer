@@ -1,5 +1,4 @@
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { canonical } from '@invimport/contracts/json'
 import { sha256 } from '#/db/authority.ts'
@@ -191,7 +190,7 @@ describe('record-effects-plan', () => {
     const withLogo = { ...company.spec, logo }
     const logoCompany = { ...company, spec: withLogo, specDigest: recordSpecDigest(withLogo) }
     const effects = recordEffects(plan.locations!, [logoCompany])
-    assert.equal(effects[1].input.image, logo.versionId)
+    assert.strictEqual(effects[1].input.image, logo.versionId)
     assert.throws(
       () => decode({ ...plan, companies: [logoCompany], effects }),
       /unconfigured_approved_media/,

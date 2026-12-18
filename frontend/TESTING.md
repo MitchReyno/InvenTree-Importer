@@ -6,14 +6,14 @@ The [root testing guide](../TESTING.md) owns the kinds of test, where a test goe
 
 `vite.config.ts` splits the tests into projects by file name. Each test file is in exactly one project, which CI checks with `tooling/test-placement/vitest-collection.cjs`.
 
-| Project | Files | Except | Environment | Placement guard |
-| --- | --- | --- | --- | --- |
-| `unit` | `src/**/*.test.ts` | `*.dom.test.ts`, `*.policy.test.ts` | Node | Yes |
-| `unit-dom` | `src/**/*.dom.test.ts` | – | jsdom, with `src/test-setup.ts` | Yes |
-| `component` | `src/**/*.test.tsx` | `*.feature.test.tsx` | jsdom, with `src/test-setup.ts` | No |
-| `feature` | `src/**/*.feature.test.tsx` | – | jsdom, with `src/test-setup.ts` | No |
-| `policy` | `src/**/*.policy.test.ts` | – | Node | Yes |
-| `scripts` | `scripts/**/*.test.mjs` | – | Node | No |
+| Project     | Files                       | Except                              | Environment                     | Placement guard |
+| ----------- | --------------------------- | ----------------------------------- | ------------------------------- | --------------- |
+| `unit`      | `src/**/*.test.ts`          | `*.dom.test.ts`, `*.policy.test.ts` | Node                            | Yes             |
+| `unit-dom`  | `src/**/*.dom.test.ts`      | –                                   | jsdom, with `src/test-setup.ts` | Yes             |
+| `component` | `src/**/*.test.tsx`         | `*.feature.test.tsx`                | jsdom, with `src/test-setup.ts` | No              |
+| `feature`   | `src/**/*.feature.test.tsx` | –                                   | jsdom, with `src/test-setup.ts` | No              |
+| `policy`    | `src/**/*.policy.test.ts`   | –                                   | Node                            | Yes             |
+| `scripts`   | `scripts/**/*.test.mjs`     | –                                   | Node                            | No              |
 
 A test that needs a document but renders no component, such as a hook test or one that reads `location`, is `*.dom.test.ts`. A test of the whole app with its providers is `*.feature.test.tsx`. A test that reads source or a page as text and nothing else is `*.policy.test.ts`, even when its subject also has DOM tests, as the theme's pre-paint script does.
 
@@ -28,13 +28,14 @@ A feature file whose first test mounts the App pays for compiling the contract v
 Run from the repository root:
 
 - `pnpm test:frontend` runs every project.
-- `pnpm coverage frontend` runs every project with coverage on, through the `test:coverage` script, and leaves an HTML report at `coverage/frontend/index.html` ([Coverage](../TESTING.md#coverage)).
+- `pnpm coverage frontend` runs each project on its own with coverage on and merges the reports into one for each level, `coverage/frontend/<level>/lcov.info`. CI's `Test / Frontend` job measures the same way as it runs ([Coverage](../TESTING.md#coverage)).
+- A source file with logic has a unit test beside it: a `unit`, `unit-dom` or `component` test named for it. A feature test or a policy audit alone does not count ([What a change ships](../TESTING.md#what-a-change-ships)).
 - `pnpm --filter @invimport/frontend test:unit` runs `unit`, `unit-dom` and `policy`, which finish in seconds.
 - `pnpm --filter @invimport/frontend exec vitest run --project component src/path/File.test.tsx` runs one file. Name the file's own project: `feature` for a `*.feature.test.tsx` file, `unit-dom` for a `*.dom.test.ts` file.
 
 For a frontend behaviour change, also run the checks in the [frontend guidelines](CODE_GUIDELINES.md#tooling-and-tests).
 
-CI runs `unit`, `unit-dom`, `policy` and `scripts` each on its own and `component` with `feature` in one run, through `tooling/test-budgets/vitest-projects.cjs`, which plans from the collection list and fails a project that collects nothing. The job summary shows each kind's spread and the 15 slowest files; every file's and test's time is in the job's `test-speed-frontend` artifact. A unit file over 2.6 s or a component file over 15.9 s, each scaled by the run's speed as the [root guide](../TESTING.md#speed-budgets) describes, fails the job, unless `tooling/test-budgets/allow.json` lists it with its issue. So does a feature test over 4.9 s, a budget that does not scale: wait with fake timers rather than real time. An `allow.json` entry exempts every test in its file.
+CI runs each of the six projects on its own, measuring coverage as it goes, through `tooling/test-budgets/vitest-projects.cjs`, which plans from the collection list and fails a project that collects nothing. The job summary shows each kind's spread and the 15 slowest files; every file's and test's time is in the job's `test-speed-frontend` artifact. A unit file over 2.6 s or a component file over 15.9 s, each scaled by the run's speed as the [root guide](../TESTING.md#speed-budgets) describes, fails the job, unless `tooling/test-budgets/allow.json` lists it with its issue. So does a feature test over 4.9 s, a budget that does not scale: wait with fake timers rather than real time. An `allow.json` entry exempts every test in its file.
 
 ## Helpers
 
@@ -42,11 +43,12 @@ CI runs `unit`, `unit-dom`, `policy` and `scripts` each on its own and `componen
 - `src/test/app-feature.tsx` runs the whole App against `fakeIntake`. `appServer()` serves the shared batch, built with the Capture step builders, with its reads and title saves, and refuses a save naming another history, as the server does. It holds only that batch: a read or save of another batch's Capture is not found, and any other route for another batch fails the test rather than guess the server's reply; `setPhase` restarts it, and `legacy` makes it answer as a build from before database histories. `FakeSocket` is the browser socket: the test accepts it, sends it frames and closes it, and it records how many requests the server had received when the App opened it. With no database its upgrade is refused (`error`, then `close` with 1006), because the server registers its live route only with a database. It checks a subscription as the live route does, in its order (one frame, the protocol, the contract, the token, unique streams), and records the one it accepted as `subscription`. A socket belongs to the server that took its upgrade, so a restart retires it, and an upgrade to anything but the page's own `/api/v1/live` is refused, as a missing route is.
 - Build contract fixtures with `@invimport/contracts/testing` ([root guide](../TESTING.md#contract-shaped-fixtures)). A session's continuation comes from `continuationFor`; `src/test/continuation.ts` keeps only the hand-set lot-group case, `ALL_HELD`.
 - `src/test/render.tsx` renders a component inside the app's providers with a fixture server scope (`fixtureScope`, `fixtureHistory`).
+- `src/test/credential-vm.ts` is the one model of the agent VM's unsaved credentials as the intake server keeps them: holds with their hour and their limit of four per kind, command receipts, the worker's one command a provider, the guest's one device login, which a new start replaces, and what a page save adopts, all or none. Each rule cites the intake-server code it follows, and `credential-vm.test.ts` pins them. Every fake that answers the hold routes or a save's credential changes uses it: the two dialog sequence tests (through `holdRouteReply`), the page sequence test and `agentSettingsServer` when given the model, and the Settings fixture page. Add a server rule there, not in one fake.
 - `src/test/deferred.ts` gives a promise the test resolves when it chooses, for in-flight and out-of-order cases.
 - `src/test/viewport.ts` stubs a phone viewport and `IntersectionObserver`.
 - `src/test/pan-zoom-library.tsx` stands in for `react-zoom-pan-pinch` (`vi.mock`), each behaviour citing the library's source; a test drives its frames and gestures. Tests of the order of events between `PanZoomStage` and the library use the real library instead, in `components/ui/PanZoomStage.library.test.tsx`, with the layout sizes stubbed and fake timers, including `Date`, driving its frames.
 - The other modules in `src/test/` hold fixture data for one area each: agent settings, sessions, the model catalogue, capture history and so on.
-- The seeded sequence tests (the write gate, sign-in, the personal Claude credential, media upload, retained commands and the Settings › Agents page) take their seed or step counts from [`@invimport/test-kit`](../test-kit/README.md)'s run profile. Outside CI the profile is `quick`: about a tenth of CI's counts, at least 5 but never more than CI's. Set `TEST_PROFILE=ci` to run CI's counts.
+- The seeded sequence tests (the write gate, the ChatGPT sign-in dialog, the credential check dialog, media upload, retained commands and the Settings › Agents page) take their seed or step counts from [`@invimport/test-kit`](../test-kit/README.md)'s run profile. Outside CI the profile is `quick`: about a tenth of CI's counts, at least 5 but never more than CI's. Set `TEST_PROFILE=ci` to run CI's counts.
 
 ## Rules
 

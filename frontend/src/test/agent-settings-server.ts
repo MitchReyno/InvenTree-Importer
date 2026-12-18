@@ -1,5 +1,6 @@
 import { vi } from 'vitest'
 import { sessionList } from './agent-sessions'
+import type { CredentialVm } from './credential-vm'
 import { builtinModelCatalog } from './model-catalog'
 import {
   checkAgentSettingsPage,
@@ -37,15 +38,17 @@ const ALL_PRESENT: CredentialFacts = { presence: () => 'present', hold: () => 'h
 
 /**
  * An in-memory agent settings server with save receipts, as the intake server keeps them
- * (`saveAgentPage` in `intake-server/src/agents/settings.service.ts`): a resend of an applied
+ * (`saveAgentSettings` in `intake-server/src/agents/settings.service.ts`): a resend of an applied
  * save answers with its receipt, a resend over a pruned receipt can't be told apart, a stale
  * revision is a conflict, and a page that fails the shared page check is refused with its problems
- * (`validatePage` in `agent-page.service.ts`), after the revision is checked.
+ * (`validatePage` in `agent-page.service.ts`), after the revision is checked. Given the agent VM's
+ * credentials (`vm`), the page check reads them and an applied save adopts the holds it names, in
+ * the one commit every delivery goes through (`applyCredentialChanges`, same file).
  */
-// TODO(#969): payload comparison, pruning and credential saves differ from the server's.
-export function agentSettingsServer(initial: AgentSettingsDto) {
+// TODO(#969): payload comparison and pruning differ from the server's.
+export function agentSettingsServer(initial: AgentSettingsDto, vm?: CredentialVm) {
   let saved = initial
-  let facts = ALL_PRESENT
+  let facts: CredentialFacts = vm?.facts ?? ALL_PRESENT
   let prunedThrough = 0n
   const receipts = new Map<string, Receipt>()
   const deliveries: SaveDelivery[] = []
@@ -77,6 +80,7 @@ export function agentSettingsServer(initial: AgentSettingsDto) {
       credentials: _credentials,
       ...fields
     } = request
+    vm?.apply(request)
     saved = { ...fields, revision: String(BigInt(base) + 1n) }
     receipts.set(saveId, { revision: saved.revision, base, payload: payloadOf(request) })
     return saved

@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import { validate, type MatchLotDto, type MatchQuestionDto } from '@invimport/contracts'
 import {
   matchOwningStage,
@@ -43,21 +42,21 @@ describe('work', () => {
 
   test('a lot’s Match belongs to Examine until its Research has run, then to Research', () => {
     const lot: Lot = { lot_id: lotA, state: 'searching', waits: ['research', 'images'] }
-    assert.equal(matchOwningStage(lot, none), 'examine')
+    assert.strictEqual(matchOwningStage(lot, none), 'examine')
     // Research has run once the lot was claimed into an attempt, which a requeue keeps.
-    assert.equal(matchOwningStage(lot, new Set([lotA])), 'research')
-    assert.equal(matchOwningStage(lot, new Set([lotB])), 'examine')
+    assert.strictEqual(matchOwningStage(lot, new Set([lotA])), 'research')
+    assert.strictEqual(matchOwningStage(lot, new Set([lotB])), 'examine')
     // Identify mode is Research's own work.
-    assert.equal(matchOwningStage({ ...lot, state: 'identifying' }, none), 'research')
+    assert.strictEqual(matchOwningStage({ ...lot, state: 'identifying' }, none), 'research')
   })
 
   test('a Match has settled only with a clear verdict or a decision', () => {
-    assert.equal(matchSettled('clear'), true)
-    assert.equal(matchSettled('decided'), true)
+    assert.strictEqual(matchSettled('clear'), true)
+    assert.strictEqual(matchSettled('decided'), true)
     for (const state of ['searching', 'unavailable', 'question', 'held', 'identifying'] as const) {
-      assert.equal(matchSettled(state), false, state)
+      assert.strictEqual(matchSettled(state), false, state)
     }
-    assert.equal(matchSettled(undefined), false)
+    assert.strictEqual(matchSettled(undefined), false)
   })
 
   test('Match work counts each live lot under its owning stage', () => {
@@ -131,9 +130,9 @@ describe('work', () => {
         researchOwned: none,
         liveLotIds: new Set([lotA]),
       })
-      assert.equal(work.open_questions, 1, state)
-      assert.equal(work.examine.questions, 0, state)
-      assert.equal(work.examine[state], 1, state)
+      assert.strictEqual(work.open_questions, 1, state)
+      assert.strictEqual(work.examine.questions, 0, state)
+      assert.strictEqual(work.examine[state], 1, state)
       // The successors wait for the search, not for a choice.
       assert.deepEqual(work.held.research, { choice: 0, other: 1 }, state)
     }
@@ -149,7 +148,7 @@ describe('work', () => {
       liveLotIds: new Set([lotA]),
     })
     assert.deepEqual(work.examine, { ...zero, waiting_questions: 1, unsettled: 1 })
-    assert.equal(work.open_questions, 1)
+    assert.strictEqual(work.open_questions, 1)
     assert.deepEqual(work.held.research, { choice: 0, other: 1 })
   })
 
@@ -177,7 +176,7 @@ describe('work', () => {
       liveLotIds: live,
     })
     assert.deepEqual(done.held, { research: noHold, images: noHold })
-    assert.equal(done.research.searching, 1)
+    assert.strictEqual(done.research.searching, 1)
     // Identifying holds only Images; a decision still waiting on Images holds only Images.
     for (const lot of [
       { lot_id: lotA, state: 'identifying', waits: [] },
@@ -278,7 +277,7 @@ describe('work', () => {
       const lotById = new Map(lots.map((lot) => [lot.lot_id, lot]))
       const liveRows = [...liveLotIds].map((id) => lotById.get(id))
       const unsettled = liveRows.filter((lot) => !matchSettled(lot?.state)).length
-      assert.equal(work.examine.unsettled + work.research.unsettled, unsettled, sequence)
+      assert.strictEqual(work.examine.unsettled + work.research.unsettled, unsettled, sequence)
       for (const stage of ['examine', 'research'] as const) {
         const own = work[stage]
         assert.ok(own.searching + own.unavailable <= own.unsettled, sequence)
@@ -302,7 +301,7 @@ describe('work', () => {
       // Research having run never hands a lot back to Examine.
       for (const lot of lots) {
         if (matchOwningStage(lot, researchOwned) === 'research') {
-          assert.equal(
+          assert.strictEqual(
             matchOwningStage(lot, new Set([...researchOwned, lot.lot_id])),
             'research',
             sequence,
@@ -310,7 +309,7 @@ describe('work', () => {
         }
       }
       const openQuestions = questions.filter((question) => question.state === 'open').length
-      assert.equal(work.open_questions, openQuestions, sequence)
+      assert.strictEqual(work.open_questions, openQuestions, sequence)
       // Only a question the operator can answer now decides a row; the rest of an asking lot's
       // questions wait on Match.
       const asking = questions.filter(
@@ -318,8 +317,8 @@ describe('work', () => {
           question.state === 'open' && lotById.get(question.lot_id)?.state === 'question',
       )
       const answerable = asking.filter((question) => answerableLots.has(question.lot_id)).length
-      assert.equal(work.examine.questions + work.research.questions, answerable, sequence)
-      assert.equal(
+      assert.strictEqual(work.examine.questions + work.research.questions, answerable, sequence)
+      assert.strictEqual(
         work.examine.waiting_questions + work.research.waiting_questions,
         asking.length - answerable,
         sequence,

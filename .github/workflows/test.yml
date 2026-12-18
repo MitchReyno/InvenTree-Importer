@@ -22,6 +22,20 @@ on:
       draft:
         type: boolean
         required: true
+      # The kinds of test whose runs measure coverage, as a JSON list. A caller that omits it
+      # measures nothing.
+      coverage-kinds:
+        type: string
+        required: false
+        default: '[]'
+    # The Coverage job reads how each job that measures coverage went.
+    outputs:
+      frontend:
+        description: The Frontend job's result
+        value: ${{ jobs.frontend.result }}
+      packages:
+        description: The Packages and tooling job's result
+        value: ${{ jobs.intake-packages.result }}
 
 jobs:
   backend:
@@ -80,9 +94,13 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/test-reports"
           node tooling/test-placement/vitest-collection.cjs --write "$RUNNER_TEMP/test-reports/vitest-projects.json"
-      # Timed per run from the collection list, so its elapsed time can be gated.
+      # Timed per run from the collection list, so its elapsed time can be gated. A run whose
+      # level's kind is switched on also measures coverage into coverage/, which the Coverage job
+      # gathers.
       - name: Test
-        run: node tooling/test-budgets/vitest-projects.cjs "$RUNNER_TEMP/test-reports" "$RUNNER_TEMP/test-reports/vitest-projects.json"
+        env:
+          COVERAGE_KINDS: ${{ inputs.coverage-kinds }}
+        run: node tooling/test-budgets/vitest-projects.cjs "$RUNNER_TEMP/test-reports" "$RUNNER_TEMP/test-reports/vitest-projects.json" coverage "$COVERAGE_KINDS"
       - name: Test speed report
         if: ${{ !cancelled() }}
         run: >-
@@ -99,6 +117,18 @@ jobs:
           name: test-speed-frontend
           path: ${{ runner.temp }}/test-reports/
           if-no-files-found: warn
+          retention-days: 14
+      # Best effort: a failed upload leaves this job's result to its tests, and the Coverage job
+      # then reports the level as missing.
+      - name: Keep the coverage reports
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: actions/upload-artifact@v6
+        with:
+          name: coverage-part-frontend
+          path: coverage/
+          if-no-files-found: warn
+          overwrite: true
           retention-days: 14
       - name: Build
         run: pnpm --filter @invimport/frontend build
@@ -135,10 +165,34 @@ jobs:
         run: pnpm --filter @invimport/test-kit typecheck
       - name: Test report directory
         run: mkdir -p "$RUNNER_TEMP/test-reports"
-      - name: Test contracts
-        run: pnpm --filter @invimport/contracts test
+      # Each package's tests run once, a level at a time. A level whose kind is switched on
+      # measures coverage into coverage/, which the Coverage job gathers; an empty directory name
+      # measures nothing. The unit level is timed whole for its elapsed gate: the reports time
+      # cases only. The test kit keeps one file on the built-in runner, which reports through
+      # TEST_JUNIT.
+      - name: Test each package's unit level
         env:
-          TEST_VITEST_JSON: ${{ runner.temp }}/test-reports/contracts.json
+          UNIT_COVERAGE: ${{ contains(fromJSON(inputs.coverage-kinds), 'unit') && format('{0}/coverage', github.workspace) || '' }}
+        run: >-
+          node tooling/test-budgets/time-runs.cjs "$RUNNER_TEMP/test-reports/elapsed.json"
+          "contracts test:unit=TEST_VITEST_JSON=$RUNNER_TEMP/test-reports/contracts-unit.json TEST_COVERAGE_DIR=${UNIT_COVERAGE:+$UNIT_COVERAGE/contracts/unit/tests} pnpm --filter @invimport/contracts test:unit"
+          "media-decoder test:unit=TEST_VITEST_JSON=$RUNNER_TEMP/test-reports/media-decoder-unit.json TEST_COVERAGE_DIR=${UNIT_COVERAGE:+$UNIT_COVERAGE/media-decoder/unit/tests} pnpm --filter @invimport/media-decoder test:unit"
+          "test-kit test:unit=TEST_VITEST_JSON=$RUNNER_TEMP/test-reports/test-kit-unit.json TEST_JUNIT=$RUNNER_TEMP/test-reports/test-kit.xml TEST_COVERAGE_DIR=${UNIT_COVERAGE:+$UNIT_COVERAGE/test-kit/unit/tests} pnpm --filter @invimport/test-kit test:unit"
+      - name: Test contracts' other level
+        run: pnpm --filter @invimport/contracts test:other
+        env:
+          TEST_VITEST_JSON: ${{ runner.temp }}/test-reports/contracts-other.json
+          TEST_COVERAGE_DIR: ${{ contains(fromJSON(inputs.coverage-kinds), 'other') && format('{0}/coverage/contracts/other/tests', github.workspace) || '' }}
+      - name: Test the test kit's other level
+        run: pnpm --filter @invimport/test-kit test:other
+        env:
+          TEST_VITEST_JSON: ${{ runner.temp }}/test-reports/test-kit-other.json
+          TEST_COVERAGE_DIR: ${{ contains(fromJSON(inputs.coverage-kinds), 'other') && format('{0}/coverage/test-kit/other/tests', github.workspace) || '' }}
+      - name: Test media decoder's other level
+        run: pnpm --filter @invimport/media-decoder test:other
+        env:
+          TEST_VITEST_JSON: ${{ runner.temp }}/test-reports/media-decoder-other.json
+          TEST_COVERAGE_DIR: ${{ contains(fromJSON(inputs.coverage-kinds), 'other') && format('{0}/coverage/media-decoder/other/tests', github.workspace) || '' }}
       - name: Test contracts at depth
         run: pnpm --filter @invimport/contracts test:deep
         env:
@@ -154,31 +208,17 @@ jobs:
       # Every test file runs once, under the runner that owns it; the speed report reads the list.
       - name: Test file collection
         run: node tooling/test-placement/node-collection.cjs --write "$RUNNER_TEMP/test-reports/node-collection.json"
-      # The test kit keeps one file on the built-in runner, so it has a report from each runner.
-      - name: Test the test kit
-        run: pnpm --filter @invimport/test-kit test
-        env:
-          TEST_VITEST_JSON: ${{ runner.temp }}/test-reports/test-kit.json
-          TEST_JUNIT: ${{ runner.temp }}/test-reports/test-kit.xml
-      - name: Test media decoder
-        run: pnpm --filter @invimport/media-decoder test
-        env:
-          TEST_VITEST_JSON: ${{ runner.temp }}/test-reports/media-decoder.json
-      # The reports time cases only; each unit run is timed whole for its elapsed gate.
-      - name: Time each package's unit run
-        run: >-
-          node tooling/test-budgets/time-runs.cjs "$RUNNER_TEMP/test-reports/elapsed.json"
-          "contracts test:unit=pnpm --filter @invimport/contracts test:unit"
-          "media-decoder test:unit=pnpm --filter @invimport/media-decoder test:unit"
-          "test-kit test:unit=pnpm --filter @invimport/test-kit test:unit"
       - name: Test speed report
         if: ${{ !cancelled() }}
         run: >-
           node tooling/test-budgets/report.cjs
-          --vitest "contracts=$RUNNER_TEMP/test-reports/contracts.json"
+          --vitest "contracts=$RUNNER_TEMP/test-reports/contracts-unit.json"
+          --vitest "contracts=$RUNNER_TEMP/test-reports/contracts-other.json"
           --vitest "contracts=$RUNNER_TEMP/test-reports/contracts-deep.json"
-          --vitest "media-decoder=$RUNNER_TEMP/test-reports/media-decoder.json"
-          --vitest "test-kit=$RUNNER_TEMP/test-reports/test-kit.json"
+          --vitest "media-decoder=$RUNNER_TEMP/test-reports/media-decoder-unit.json"
+          --vitest "media-decoder=$RUNNER_TEMP/test-reports/media-decoder-other.json"
+          --vitest "test-kit=$RUNNER_TEMP/test-reports/test-kit-unit.json"
+          --vitest "test-kit=$RUNNER_TEMP/test-reports/test-kit-other.json"
           --junit "test-kit=$RUNNER_TEMP/test-reports/test-kit.xml"
           --collection "$RUNNER_TEMP/test-reports/node-collection.json"
           --package contracts
@@ -195,6 +235,18 @@ jobs:
           path: ${{ runner.temp }}/test-reports/
           if-no-files-found: warn
           retention-days: 14
+      # Best effort: a failed upload leaves this job's result to its tests, and the Coverage job
+      # then reports the level as missing.
+      - name: Keep the coverage reports
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: actions/upload-artifact@v6
+        with:
+          name: coverage-part-packages
+          path: coverage/
+          if-no-files-found: warn
+          overwrite: true
+          retention-days: 14
 
   # Not a required check yet; see e2e/README.md.
   e2e:
@@ -203,23 +255,13 @@ jobs:
     if: ${{ inputs.e2e && !inputs.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    services:
-      postgres:
-        image: postgres:17
-        env:
-          POSTGRES_PASSWORD: ci-owned-disposable-only
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
     env:
       INTAKE_TEST_ADMIN_URL: postgresql://postgres:ci-owned-disposable-only@127.0.0.1:5432/postgres
       INTAKE_TEST_ALLOW_CREATE_DATABASE: owned-sandbox
     steps:
       - uses: actions/checkout@v5
+      - name: Start the disposable test database
+        run: sh tooling/intake-test-pg/start-ci.sh
       - uses: actions/setup-node@v6
         with:
           node-version-file: .node-version
@@ -231,8 +273,6 @@ jobs:
       - name: Install the pinned Chromium headless shell
         run: pnpm --filter @invimport/e2e exec playwright install --with-deps --only-shell chromium
       - name: Journeys and fixture teardown
-        env:
-          INTAKE_TEST_PG_CONTAINER: ${{ job.services.postgres.id }}
         # TODO(#784): a cancel signals this shell only, so the fixture is killed without its shutdown.
         run: pnpm --filter @invimport/e2e test
       - name: Keep the failure traces

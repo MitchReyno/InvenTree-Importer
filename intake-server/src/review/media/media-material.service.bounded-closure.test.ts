@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { requireBoundedClosure } from './media-material.service.ts'
 import type { MediaInputs, MediaInputVersion } from '#/media/inputs.service.ts'
@@ -26,15 +25,23 @@ describe('record-media-closure', () => {
 
   test('a new supplier logo counts toward the 64-version and 256 MiB approved closure', () => {
     const linked = Array.from({ length: 64 }, () => version())
-    assert.equal(requireBoundedClosure(inputs(linked)), true)
-    assert.equal(requireBoundedClosure(inputs(linked), [version()]), false, 'one more version')
-    assert.equal(
+    assert.strictEqual(requireBoundedClosure(inputs(linked)), true)
+    assert.strictEqual(
+      requireBoundedClosure(inputs(linked), [version()]),
+      false,
+      'one more version',
+    )
+    assert.strictEqual(
       requireBoundedClosure(inputs(linked), [linked[0]]),
       true,
       'shared logo counts once',
     )
     const large = [version(String(256 * 1024 * 1024 - 10))]
-    assert.equal(requireBoundedClosure(inputs(large), [version('10')]), true)
-    assert.equal(requireBoundedClosure(inputs(large), [version('11')]), false, 'byte boundary')
+    assert.strictEqual(requireBoundedClosure(inputs(large), [version('10')]), true)
+    assert.strictEqual(
+      requireBoundedClosure(inputs(large), [version('11')]),
+      false,
+      'byte boundary',
+    )
   })
 })

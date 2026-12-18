@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
+import { assert, expect, test, describe } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
-import assert from 'node:assert/strict'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -36,13 +35,13 @@ describe('model-catalog-cli', () => {
     const env = { PATH: process.env.PATH, MODEL_CATALOG_LOG: log }
 
     const claude = await readClaudeCliModels(fakeCli, root, env, AbortSignal.timeout(10_000))
-    assert.equal(claude.cliVersion, '2.1.319')
-    assert.equal(claudeCliModels(claude.raw).length, 13)
+    assert.strictEqual(claude.cliVersion, '2.1.319')
+    assert.strictEqual(claudeCliModels(claude.raw).length, 13)
     const codex = await readCodexCliModels(
       () => new AgentChild(fakeCli, ['app-server'], root, env, AbortSignal.timeout(10_000)),
     )
-    assert.equal(codex.cliVersion, '0.166.0')
-    assert.equal(codexModels(codex.raw as unknown[]).length, 10)
+    assert.strictEqual(codex.cliVersion, '0.166.0')
+    assert.strictEqual(codexModels(codex.raw as unknown[]).length, 10)
 
     const seen = await frames(log)
     const claudeArgs = seen.find((frame) => frame.started === 'claude')?.args
@@ -62,12 +61,14 @@ describe('model-catalog-cli', () => {
     testCleanup(t).after(() => rm(root, { recursive: true, force: true }))
     const log = join(root, 'cli.log')
     const env = { PATH: process.env.PATH, MODEL_CATALOG_LOG: log, MODEL_CATALOG_MODE: 'hang' }
-    await assert.rejects(
+    await expect(
       readClaudeCliModels(fakeCli, root, env, AbortSignal.timeout(500)),
-      (error) => error instanceof CatalogReadError && error.code === 'timeout',
+    ).rejects.toSatisfy(
+      (value) =>
+        ((error) => error instanceof CatalogReadError && error.code === 'timeout')(value) === true,
     )
     const pid = (await frames(log)).find((frame) => 'started' in frame)?.pid as number
-    assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' })
+    expect(() => process.kill(pid, 0)).toThrow(expect.objectContaining({ code: 'ESRCH' }))
   })
 
   test('an oversized models API reply is refused while it streams, and its body cancelled', async () => {
@@ -88,9 +89,10 @@ describe('model-catalog-cli', () => {
         { status: 200 },
       )
     const reader = hostClaudeApiReader('secret', () => 'sk-ant-api-key', fetcher)
-    await assert.rejects(
-      reader.read(AbortSignal.timeout(10_000)),
-      (error) => error instanceof CatalogReadError && error.code === 'malformed',
+    await expect(reader.read(AbortSignal.timeout(10_000))).rejects.toSatisfy(
+      (value) =>
+        ((error) => error instanceof CatalogReadError && error.code === 'malformed')(value) ===
+        true,
     )
     assert.ok(cancelled)
     // About 1 MiB was read: 17 chunks of 64 KiB, not the endless stream.
@@ -115,9 +117,10 @@ describe('model-catalog-cli', () => {
         throw new Error('no models API call is expected')
       },
     )
-    await assert.rejects(
-      reader.read(AbortSignal.timeout(10_000)),
-      (error) => error instanceof CatalogReadError && error.code === 'signed_out',
+    await expect(reader.read(AbortSignal.timeout(10_000))).rejects.toSatisfy(
+      (value) =>
+        ((error) => error instanceof CatalogReadError && error.code === 'signed_out')(value) ===
+        true,
     )
   })
 
@@ -140,6 +143,8 @@ describe('model-catalog-cli', () => {
       },
     })
     const reader = hostCodexApiReader(host, 'secret', () => 'sk-openai-key')
-    await assert.rejects(reader.read(AbortSignal.timeout(10_000)), (error) => error === boom)
+    await expect(reader.read(AbortSignal.timeout(10_000))).rejects.toSatisfy(
+      (value) => ((error) => error === boom)(value) === true,
+    )
   })
 })

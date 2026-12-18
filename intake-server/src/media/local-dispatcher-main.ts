@@ -1,4 +1,5 @@
 import '#/time/install.ts'
+import { every } from '#/time/clock.ts'
 import { createHash } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
 import { chmod, lstat, rm } from 'node:fs/promises'
@@ -63,16 +64,16 @@ async function main() {
       process.once(signal, () => stop.abort())
     }
     // Allow the electing caller time to connect.
-    const untilIdle = setInterval(() => {
+    const stopIdleCheck = every(200, () => {
       if (server.idleFor(900)) {
         stop.abort()
       }
-    }, 200)
+    })
     try {
       await once(stop.signal, 'abort')
       await server.drain()
     } finally {
-      clearInterval(untilIdle)
+      stopIdleCheck()
     }
   } finally {
     lock.close()

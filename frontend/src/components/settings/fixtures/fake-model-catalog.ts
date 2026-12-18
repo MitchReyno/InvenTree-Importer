@@ -12,19 +12,11 @@ import { builtinCatalog, catalogModel, CLAUDE_MODELS, providerCatalog } from '#/
  * The model list states the fixture page can open on, chosen with `?models=` in its address:
  * `current` (the default), `reading` (Codex's first read), `failed` (Claude's read failed after
  * yesterday's), `builtin` (never read), `stale` (Claude's list from an earlier sign-in) and
- * `gone` (a saved model and a saved effort the current list no longer takes), `refused`
- * (the current list, with a sign-in dialog's request to mark it refused) and `setup_token`
+ * `gone` (a saved model and a saved effort the current list no longer takes) and `setup_token`
  * (Claude's built-in list, since its CLI lists no models for a setup token, even when read again).
  */
 export type FixtureListState =
-  | 'current'
-  | 'reading'
-  | 'failed'
-  | 'builtin'
-  | 'stale'
-  | 'gone'
-  | 'refused'
-  | 'setup_token'
+  'current' | 'reading' | 'failed' | 'builtin' | 'stale' | 'gone' | 'setup_token'
 
 const STATES: readonly FixtureListState[] = [
   'current',
@@ -33,7 +25,6 @@ const STATES: readonly FixtureListState[] = [
   'builtin',
   'stale',
   'gone',
-  'refused',
   'setup_token',
 ]
 
@@ -42,7 +33,7 @@ export function fixtureListState(): FixtureListState {
   return STATES.find((state) => state === asked) ?? 'current'
 }
 
-/** How long the fake read takes after Check again, Try again or a sign-in. */
+/** How long the fake read takes after Read again, Try again or a sign-in. */
 const READ_MS = 1800
 
 const CODEX_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra']
@@ -88,7 +79,12 @@ function claudeList(state: FixtureListState): AgentProviderCatalogDto {
     case 'builtin':
       return builtinCatalog([...BUILT_IN_MODEL_CATALOG.claude])
     case 'stale':
-      return providerCatalog(CLAUDE_MODELS, { ...read, state: 'stale_sign_in' })
+      // Marked with a read asked for, as `refreshModelCatalog` marks it on the server.
+      return providerCatalog(CLAUDE_MODELS, {
+        ...read,
+        state: 'stale_sign_in',
+        read_underway: true,
+      })
     case 'setup_token':
       return builtinCatalog([...BUILT_IN_MODEL_CATALOG.claude], {
         state: 'not_listed',
@@ -98,7 +94,6 @@ function claudeList(state: FixtureListState): AgentProviderCatalogDto {
     case 'current':
     case 'reading':
     case 'gone':
-    case 'refused':
       return providerCatalog(CLAUDE_MODELS, read)
   }
 }
@@ -113,7 +108,6 @@ function codexList(state: FixtureListState): AgentProviderCatalogDto {
     case 'failed':
     case 'stale':
     case 'gone':
-    case 'refused':
     case 'setup_token':
       return providerCatalog(CODEX_MODELS, {
         read_at: today(9, 12),
@@ -163,7 +157,7 @@ export function fixtureSettings(state: FixtureListState): AgentSettingsDto {
 }
 
 /**
- * An in-memory catalogue read: the chosen state, and a read requested by Check again, Try again
+ * An in-memory catalogue read: the chosen state, and a read requested by Read again, Try again
  * or a sign-in that runs for a moment and then lands the provider's current list.
  */
 export function fakeModelCatalog(state: FixtureListState) {
@@ -175,6 +169,9 @@ export function fakeModelCatalog(state: FixtureListState) {
   if (state === 'reading') {
     landsAt.codex = Number.POSITIVE_INFINITY
   }
+  if (state === 'stale') {
+    landsAt.claude = Number.POSITIVE_INFINITY
+  }
 
   function land(provider: AgentProviderId) {
     const due = landsAt[provider]
@@ -184,7 +181,11 @@ export function fakeModelCatalog(state: FixtureListState) {
     delete landsAt[provider]
     // A setup token's read answers the same again; every other read lands the current list.
     const landed = state === 'setup_token' ? state : 'current'
-    lists[provider] = (provider === 'claude' ? claudeList : codexList)(landed)
+    const list = (provider === 'claude' ? claudeList : codexList)(landed)
+    const now = new Date().toISOString()
+    // A read that lands a list stamps it, as the server does when it publishes one.
+    // TODO(#1021): a reread that lands no list keeps its first attempt time; the server stamps it.
+    lists[provider] = list.builtin ? list : { ...list, read_at: now, attempted_at: now }
   }
 
   return {
@@ -194,15 +195,19 @@ export function fakeModelCatalog(state: FixtureListState) {
       await new Promise((resolve) => setTimeout(resolve, 120))
       return { claude: lists.claude, codex: lists.codex }
     },
-    refreshModelCatalog: async ({ provider, invalidate }: AgentModelCatalogRefreshDto) => {
-      if (state === 'refused' && invalidate) {
-        throw new Error('fixture_refuses_invalidation')
-      }
+    refreshModelCatalog: async ({ provider }: AgentModelCatalogRefreshDto) => {
       const listed = lists[provider]
-      const stale = invalidate === true && !listed.builtin
-      lists[provider] = { ...listed, state: stale ? 'stale_sign_in' : 'reading' }
+      // As `catalogState` in the server's `model-catalog/api.service.ts`: a list from an earlier
+      // sign-in keeps that state through its reread, and `reading` says the read runs.
+      const keepsMark = listed.state === 'stale_sign_in'
+      lists[provider] = {
+        ...listed,
+        state: keepsMark ? 'stale_sign_in' : 'reading',
+        read_underway: true,
+      }
       landsAt[provider] = Date.now() + READ_MS
-      return { provider, authentication: listed.authentication, stale_sign_in: stale }
+      // As `refreshModelCatalog` there answers: the mark the stored list carries.
+      return { provider, authentication: listed.authentication, stale_sign_in: keepsMark }
     },
   }
 }

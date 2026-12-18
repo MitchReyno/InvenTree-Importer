@@ -12,7 +12,11 @@ import type {
   MatchRecordResult,
   MatchRowsByKind,
 } from '#/inventory/match-reads.ts'
-import type { MatchListKind, MatchListOperation } from '#/inventory/transport.ts'
+import {
+  LIST_MAX_TIMEOUT_MS,
+  type MatchListKind,
+  type MatchListOperation,
+} from '#/inventory/transport.ts'
 import { proveCompleteList } from '#/inventory/complete-list.ts'
 import { PART_PARAMETER_MODEL } from '#/inventory/match-reads.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
@@ -188,11 +192,11 @@ export function journalledReader(
     let result: T = unavailable
     let receipt: { outcome: JournalOutcome; receipt: Record<string, unknown> } = refused
     // A read once the budget is spent is refused without being sent.
-    const remainingMs = deadline - clock.epochMs()
-    if (remainingMs > 0) {
-      let timer: ReturnType<typeof setTimeout> | undefined
+    const remainingMs = Math.floor(deadline - clock.now())
+    if (remainingMs >= 1) {
+      let cancelTimer: (() => void) | undefined
       const budget = new Promise<'budget'>((resolve) => {
-        timer = setTimeout(() => resolve('budget'), remainingMs)
+        cancelTimer = clock.after(remainingMs, () => resolve('budget'))
       })
       try {
         const raced = await Promise.race([read(remainingMs), budget])
@@ -201,7 +205,7 @@ export function journalledReader(
           receipt = receiptOf(raced)
         }
       } finally {
-        clearTimeout(timer)
+        cancelTimer?.()
       }
     }
     if (receipt.outcome === 'unavailable') {
@@ -239,7 +243,8 @@ export function journalledReader(
       return tracked(
         journal(
           listIntent(operation),
-          (remainingMs) => reader.list(operation, Math.min(timeoutMs ?? remainingMs, remainingMs)),
+          (remainingMs) =>
+            reader.list(operation, Math.min(timeoutMs ?? LIST_MAX_TIMEOUT_MS, remainingMs)),
           (result) => listReceipt(result as MatchListResult<{ pk: string }>),
           unavailableList as MatchListResult<MatchRowsByKind[K]>,
         ),
@@ -309,8 +314,8 @@ const PARAMETER_PAGE = 100
  * (`proveCompleteList`), or undefined when the read fails, the budget is spent or the list can't
  * be proved complete.
  */
-async function parameterRows(reader: MatchReader, part: string, deadline: number) {
-  const left = deadline - clock.epochMs()
+export async function parameterRows(reader: MatchReader, part: string, deadline: number) {
+  const left = Math.floor(deadline - clock.now())
   if (left < 1) {
     return undefined
   }

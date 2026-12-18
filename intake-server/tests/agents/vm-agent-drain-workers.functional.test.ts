@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
+import { assert, expect, test, describe } from 'vitest'
 import { testCleanup, type TestHooks } from '@invimport/test-kit'
-import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { randomUUID } from 'node:crypto'
@@ -329,10 +328,10 @@ describe('vm-agent-drain-workers', () => {
       const api = await startApi(own, fixture, env, false)
       const worker = startWorker(own, fixture, root, port, env, false)
       const [[apiCode], [workerCode]] = await Promise.all([api.exited, worker.exited])
-      assert.equal(apiCode, 1, api.output())
+      assert.strictEqual(apiCode, 1, api.output())
       assert.match(api.output(), /"code":"vm_agent_drain_disabled"/)
-      assert.equal(webReady(api), false)
-      assert.equal(workerCode, 1, worker.output())
+      assert.strictEqual(webReady(api), false)
+      assert.strictEqual(workerCode, 1, worker.output())
       assert.match(worker.output(), /"code":"vm_agent_drain_disabled"/)
       assert.deepEqual(await fenceRows(fixture), [])
       // The same children start as today with the setting off.
@@ -391,18 +390,18 @@ describe('vm-agent-drain-workers', () => {
         false,
       )
       const [[apiCode], [workerCode]] = await Promise.all([api.exited, worker.exited])
-      assert.equal(apiCode, 1, api.output())
+      assert.strictEqual(apiCode, 1, api.output())
       assert.match(api.output(), /"code":"vm_agent_drain_fence_unsupported"/)
-      assert.equal(webReady(api), false)
-      assert.equal(workerCode, 1, worker.output())
+      assert.strictEqual(webReady(api), false)
+      assert.strictEqual(workerCode, 1, worker.output())
       assert.match(worker.output(), /"code":"vm_agent_drain_fence_unsupported"/)
       assert.deepEqual(await drainState(fixture), before)
-      assert.equal((await sessionOf(fixture, queued.attempt)).session_state, 'queued')
+      assert.strictEqual((await sessionOf(fixture, queued.attempt)).session_state, 'queued')
       assert.deepEqual(await readdir(secrets), [])
-      assert.equal((await stat(secrets)).mtimeMs, secretsBefore.mtimeMs)
+      assert.strictEqual((await stat(secrets)).mtimeMs, secretsBefore.mtimeMs)
       assert.deepEqual(await readdir(blobs), [])
-      assert.equal((await stat(blobs)).mtimeMs, blobsBefore.mtimeMs)
-      assert.equal(existsSync(state), false)
+      assert.strictEqual((await stat(blobs)).mtimeMs, blobsBefore.mtimeMs)
+      assert.strictEqual(existsSync(state), false)
     },
   )
 
@@ -431,7 +430,7 @@ describe('vm-agent-drain-workers', () => {
         true,
       )
       const [checkerCode] = await checker.exited
-      assert.equal(checkerCode, 0, checker.output())
+      assert.strictEqual(checkerCode, 0, checker.output())
       assert.match(checker.output(), /"event":"held_capacity_checked","released":0/)
       assert.deepEqual(await fenceRows(fixture), [])
 
@@ -443,10 +442,10 @@ describe('vm-agent-drain-workers', () => {
       const before = await drainState(fixture)
       const refused = startWorker(own, fixture, root, port, recover, false)
       const [refusedCode] = await refused.exited
-      assert.equal(refusedCode, 1, refused.output())
+      assert.strictEqual(refusedCode, 1, refused.output())
       assert.match(refused.output(), /"code":"vm_agent_drain_fence_unsupported"/)
       assert.deepEqual(await drainState(fixture), before)
-      assert.equal((await sessionOf(fixture, queued.attempt)).session_state, 'queued')
+      assert.strictEqual((await sessionOf(fixture, queued.attempt)).session_state, 'queued')
     },
   )
 
@@ -488,8 +487,8 @@ describe('vm-agent-drain-workers', () => {
         'paused command workflow ended',
       )
       await before.stop()
-      assert.equal((await sessionOf(fixture, stranded.attempt)).session_state, 'queued')
-      assert.equal((await sessionOf(fixture, stranded.attempt)).parked, null)
+      assert.strictEqual((await sessionOf(fixture, stranded.attempt)).session_state, 'queued')
+      assert.strictEqual((await sessionOf(fixture, stranded.attempt)).parked, null)
 
       const retained = await lotSession(fixture, capture, capture.packetA, {
         state: 'queued',
@@ -514,7 +513,7 @@ describe('vm-agent-drain-workers', () => {
       const { frames: guest } = await within(offered.greeted, 'guest started', worker)
       // The retained turn runs: the drain finishes it.
       const command = await within(guest.read(), 'retained turn sent', worker)
-      assert.equal(command.attemptId, retained.attempt)
+      assert.strictEqual(command.attemptId, retained.attempt)
       await submitSessionInbox(fixture.api.pool, {
         binding: fixture.config,
         lineageId: retained.job,
@@ -544,12 +543,12 @@ describe('vm-agent-drain-workers', () => {
       const pending = await transaction(fixture.db.pool, (client) =>
         pendingSessionInbox(client, retained.job),
       )
-      assert.equal(pending, 1)
+      assert.strictEqual(pending, 1)
       const pause = await fixture.db.pool.query(
         'SELECT 1 FROM agent_batch_pause WHERE batch_id=$1',
         [pausedBatch.batch.id],
       )
-      assert.equal(pause.rowCount, 1)
+      assert.strictEqual(pause.rowCount, 1)
       await worker.stop()
       await api.stop()
 
@@ -564,7 +563,7 @@ describe('vm-agent-drain-workers', () => {
       )
       // Several supervisor passes.
       await delay(3_000)
-      assert.equal((await sessionOf(fixture, retained.attempt)).session_state, 'finished')
+      assert.strictEqual((await sessionOf(fixture, retained.attempt)).session_state, 'finished')
       assert.deepEqual(await fenceRows(fixture), [{ set_by: 'api', completed: false }])
       await restarted.stop()
     },
@@ -601,10 +600,10 @@ describe('vm-agent-drain-workers', () => {
       const offered = await guestPeer(t, root, port)
       const { frames: guest } = await within(offered.greeted, 'guest started', worker)
       const command = await within(guest.read(), 'first turn sent', worker)
-      assert.equal(command.attemptId, first.attempt)
+      assert.strictEqual(command.attemptId, first.attempt)
       // The worker wrote the fence, and before it claimed: the claim found it and withheld the inbox.
       assert.deepEqual(await fenceRows(fixture), [{ set_by: 'worker', completed: false }])
-      assert.equal(await claimedUnderFence(fixture, first.attempt), true)
+      assert.strictEqual(await claimedUnderFence(fixture, first.attempt), true)
       await guest.send({ provider: { providerSessionId: 'fixture-session', actualModel: 'haiku' } })
       await within(guest.read(), 'provider acknowledged', worker)
       await guest.send({ done: true })
@@ -622,13 +621,15 @@ describe('vm-agent-drain-workers', () => {
       // Stopped mid-drain: the second attempt is still queued, unparked, and the drain incomplete.
       await worker.stop()
       await barrier.release()
-      assert.doesNotMatch(worker.output(), /"vm_agent_drain_complete"/)
+      assert.notMatch(worker.output(), /"vm_agent_drain_complete"/)
       assert.deepEqual(await sessionOf(fixture, retained.attempt), {
         session_state: 'queued',
         parked: null,
       })
-      assert.equal(await claimedUnderFence(fixture, retained.attempt), false)
-      await assert.rejects(requireDrainComplete(fixture.db.pool, fixture.config.actorId), {
+      assert.strictEqual(await claimedUnderFence(fixture, retained.attempt), false)
+      await expect(
+        requireDrainComplete(fixture.db.pool, fixture.config.actorId),
+      ).rejects.toMatchObject({
         message: 'vm_agent_drain_incomplete',
       })
 
@@ -645,8 +646,8 @@ describe('vm-agent-drain-workers', () => {
         180_000,
       )
       const resent = await within(again.read(), 'retained turn sent', restarted, 180_000)
-      assert.equal(resent.attemptId, retained.attempt)
-      assert.equal(await claimedUnderFence(fixture, retained.attempt), true)
+      assert.strictEqual(resent.attemptId, retained.attempt)
+      assert.strictEqual(await claimedUnderFence(fixture, retained.attempt), true)
       await submitSessionInbox(fixture.api.pool, {
         binding: fixture.config,
         lineageId: first.job,
@@ -667,11 +668,11 @@ describe('vm-agent-drain-workers', () => {
       )
       // Several supervisor passes: the chat queued no turn, and the fence is the worker's still.
       await delay(3_000)
-      assert.equal((await sessionOf(fixture, first.attempt)).session_state, 'finished')
+      assert.strictEqual((await sessionOf(fixture, first.attempt)).session_state, 'finished')
       const pending = await transaction(fixture.db.pool, (client) =>
         pendingSessionInbox(client, first.job),
       )
-      assert.equal(pending, 1)
+      assert.strictEqual(pending, 1)
       assert.deepEqual(await fenceRows(fixture), [{ set_by: 'worker', completed: false }])
       await requireDrainComplete(fixture.db.pool, fixture.config.actorId)
       await restarted.stop()
@@ -694,10 +695,10 @@ describe('vm-agent-drain-workers', () => {
       // No fence was ever set: the retained work alone refuses the start.
       const refused = await startApi(own, fixture, switched, true)
       const [code] = await refused.exited
-      assert.equal(code, 1, refused.output())
+      assert.strictEqual(code, 1, refused.output())
       assert.match(refused.output(), /"code":"vm_agent_drain_incomplete"/)
-      assert.equal(webReady(refused), false)
-      await assert.rejects(fetch(`${refused.origin}/api/v1/health`))
+      assert.strictEqual(webReady(refused), false)
+      await expect(fetch(`${refused.origin}/api/v1/health`)).rejects.toThrow()
 
       await fixture.db.pool.query(
         "UPDATE agent_session SET session_state='finished', turn_count=1 WHERE attempt_id=$1",
@@ -705,7 +706,7 @@ describe('vm-agent-drain-workers', () => {
       )
       const admitted = await startApi(own, fixture, switched, true)
       await until(async () => webReady(admitted), Boolean, 'switched API web_ready')
-      assert.equal((await fenceRows(fixture)).length, 1)
+      assert.strictEqual((await fenceRows(fixture)).length, 1)
       await admitted.stop()
     },
   )
@@ -729,16 +730,16 @@ describe('vm-agent-drain-workers', () => {
       }
       const refusedApi = await startApi(own, fixture, switched, true)
       const [apiCode] = await within(refusedApi.exited, 'switched API refused', refusedApi)
-      assert.equal(apiCode, 1, refusedApi.output())
+      assert.strictEqual(apiCode, 1, refusedApi.output())
       assert.match(refusedApi.output(), /"code":"vm_agent_drain_incomplete"/)
-      assert.equal(webReady(refusedApi), false)
+      assert.strictEqual(webReady(refusedApi), false)
       const refused = startWorker(own, fixture, root, port, switched, true)
       const [code] = await within(refused.exited, 'switched worker refused', refused)
-      assert.equal(code, 1, refused.output())
+      assert.strictEqual(code, 1, refused.output())
       assert.match(refused.output(), /"code":"vm_agent_drain_incomplete"/)
       assert.deepEqual(await fenceRows(fixture), [{ set_by: 'worker', completed: false }])
       // It claimed nothing: the retained attempt is still queued for a `/3` worker.
-      assert.equal((await sessionOf(fixture, retained.attempt)).session_state, 'queued')
+      assert.strictEqual((await sessionOf(fixture, retained.attempt)).session_state, 'queued')
 
       await fixture.db.pool.query(
         "UPDATE agent_session SET session_state='finished', turn_count=1 WHERE attempt_id=$1",
@@ -795,7 +796,7 @@ describe('vm-agent-drain-workers', () => {
       throw new ResearchReapPendingError()
     }
     try {
-      await assert.rejects(
+      await expect(
         runSessionTurn(
           {
             pool: fixture.runner.pool,
@@ -812,8 +813,7 @@ describe('vm-agent-drain-workers', () => {
           earlier.attempt,
           AbortSignal.timeout(60_000),
         ),
-        ResearchReapPendingError,
-      )
+      ).rejects.toThrow(ResearchReapPendingError)
     } finally {
       await tools.close()
     }
@@ -836,15 +836,15 @@ describe('vm-agent-drain-workers', () => {
   ) {
     const api = await startApi(own, fixture, SWITCHED, true)
     const [apiCode] = await within(api.exited, 'switched API refused', api)
-    assert.equal(apiCode, 1, api.output())
+    assert.strictEqual(apiCode, 1, api.output())
     assert.match(api.output(), /"code":"vm_agent_drain_incomplete"/)
-    assert.equal(webReady(api), false)
-    await assert.rejects(fetch(`${api.origin}/api/v1/health`))
+    assert.strictEqual(webReady(api), false)
+    await expect(fetch(`${api.origin}/api/v1/health`)).rejects.toThrow()
     const worker = startWorker(own, fixture, root, port, SWITCHED, true)
     const [workerCode] = await within(worker.exited, 'switched worker refused', worker)
-    assert.equal(workerCode, 1, worker.output())
+    assert.strictEqual(workerCode, 1, worker.output())
     assert.ok(worker.output().includes(`"code":"${refusal}"`), worker.output())
-    assert.doesNotMatch(worker.output(), /session supervisor ready/)
+    assert.notMatch(worker.output(), /session supervisor ready/)
     // Neither set or stamped a fence.
     assert.deepEqual(await fenceRows(fixture), [])
   }
@@ -876,7 +876,7 @@ describe('vm-agent-drain-workers', () => {
       await requeuedAfterTurn(fixture, retained.attempt)
 
       await switchedStartsRefuse(own, fixture, root, port)
-      assert.equal((await sessionOf(fixture, retained.attempt)).session_state, 'queued')
+      assert.strictEqual((await sessionOf(fixture, retained.attempt)).session_state, 'queued')
 
       // An ordinary `/3` worker, with the drain setting off, runs the retained turn.
       const vm3 = startWorker(
@@ -890,7 +890,7 @@ describe('vm-agent-drain-workers', () => {
       const offered = await guestPeer(t, root, port)
       const { frames: guest } = await within(offered.greeted, 'guest started', vm3)
       const command = await within(guest.read(), 'retained turn sent', vm3)
-      assert.equal(command.attemptId, retained.attempt)
+      assert.strictEqual(command.attemptId, retained.attempt)
       await guest.send({ provider: { providerSessionId: 'fixture-session', actualModel: 'haiku' } })
       await within(guest.read(), 'provider acknowledged', vm3)
       await guest.send({ done: true })

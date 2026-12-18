@@ -1,12 +1,11 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import assert from 'node:assert/strict'
 import { fork, spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { once } from 'node:events'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { test, describe } from 'vitest'
+import { assert, test, describe } from 'vitest'
 import { fileURLToPath } from 'node:url'
 import { errorRecord } from '#/events/error-record.ts'
 import { log } from '#/events/log.ts'
@@ -42,7 +41,7 @@ describe('stop-report', () => {
       code: 'ECONNRESET',
       stack: 'Error: socket hang up\n    at reserve',
     })
-    assert.equal(JSON.stringify(report).includes('secret'), false)
+    assert.strictEqual(JSON.stringify(report).includes('secret'), false)
   })
 
   test('a non-error stop has a fixed unknown report', () => {
@@ -55,22 +54,22 @@ describe('stop-report', () => {
       path: 'private-owner-file',
     })
     const message = ownerFailureMessage(error)
-    assert.equal(message.failed, true)
-    assert.equal(message.errcode, 11)
-    assert.equal('path' in message, false)
+    assert.strictEqual(message.failed, true)
+    assert.strictEqual(message.errcode, 11)
+    assert.strictEqual('path' in message, false)
 
     const failure = errorRecord(ownerFailure(message), 'test')
-    assert.equal(failure.code, 'local_decoder_owner_failed')
-    assert.equal(failure.cause?.message, 'database disk image is malformed')
-    assert.equal(failure.cause?.errcode, 11)
-    assert.equal(JSON.stringify(failure).includes('private-owner-file'), false)
+    assert.strictEqual(failure.code, 'local_decoder_owner_failed')
+    assert.strictEqual(failure.cause?.message, 'database disk image is malformed')
+    assert.strictEqual(failure.cause?.errcode, 11)
+    assert.strictEqual(JSON.stringify(failure).includes('private-owner-file'), false)
   })
 
   test('an owner message that is not a failure report is not logged', () => {
-    assert.equal(ownerFailure('ready'), undefined)
-    assert.equal(ownerFailure('failed'), undefined)
-    assert.equal(ownerFailure({ failed: true, password: 'secret' }), undefined)
-    assert.equal(ownerFailure(null), undefined)
+    assert.strictEqual(ownerFailure('ready'), undefined)
+    assert.strictEqual(ownerFailure('failed'), undefined)
+    assert.strictEqual(ownerFailure({ failed: true, password: 'secret' }), undefined)
+    assert.strictEqual(ownerFailure(null), undefined)
   })
 
   test('a summary names the code and message of the error that stopped the decoder', () => {
@@ -81,17 +80,17 @@ describe('stop-report', () => {
     error.stack = 'Error: socket hang up\n    at reserve (private-frame.ts:1:1)'
 
     const summary = stopSummary(stopReport(error))
-    assert.equal(
+    assert.strictEqual(
       summary,
       'Development decoder stopped: ECONNRESET: socket hang up. Inspect retained commands.',
     )
-    assert.equal(summary.includes('private-frame'), false)
+    assert.strictEqual(summary.includes('private-frame'), false)
   })
 
   test('a summary names the errcode when the error has no code', () => {
     const error = Object.assign(new Error('database disk image is malformed'), { errcode: 11 })
 
-    assert.equal(
+    assert.strictEqual(
       stopSummary(stopReport(error)),
       'Development decoder stopped: 11: database disk image is malformed. Inspect retained commands.',
     )
@@ -100,14 +99,14 @@ describe('stop-report', () => {
   test('a summary names the error name when there is no code or errcode', () => {
     const error = new TypeError('immutable_decoder_required')
 
-    assert.equal(
+    assert.strictEqual(
       stopSummary(stopReport(error)),
       'Development decoder stopped: TypeError: immutable_decoder_required. Inspect retained commands.',
     )
   })
 
   test('a summary for a thrown non-error gives an unknown reason', () => {
-    assert.equal(
+    assert.strictEqual(
       stopSummary(stopReport('decoder_interrupted')),
       'Development decoder stopped for an unknown reason. Inspect retained commands.',
     )
@@ -119,11 +118,11 @@ describe('stop-report', () => {
     })
 
     const summary = stopSummary(stopReport(error))
-    assert.equal(
+    assert.strictEqual(
       summary,
       'Development decoder stopped: E\\u0009CODE: first\\u000asecond\\u000d\\u001b[2J third\\u0085 fourth\\u007f. Inspect retained commands.',
     )
-    assert.doesNotMatch(summary, RAW_CONTROL)
+    assert.notMatch(summary, RAW_CONTROL)
   })
 
   /** Every C0 control, DEL and every C1 control, each with its escaped form written out. */
@@ -196,11 +195,11 @@ describe('stop-report', () => {
   ]
 
   test('a summary escapes every C0, DEL and C1 control character', () => {
-    assert.equal(CONTROL_ESCAPES.length, 65)
+    assert.strictEqual(CONTROL_ESCAPES.length, 65)
     for (const [control, escaped] of CONTROL_ESCAPES) {
       const error = Object.assign(new Error(`before${control}after`), { code: `E${control}` })
 
-      assert.equal(
+      assert.strictEqual(
         stopSummary(stopReport(error)),
         `Development decoder stopped: E${escaped}: before${escaped}after. Inspect retained commands.`,
       )
@@ -210,7 +209,7 @@ describe('stop-report', () => {
   test('a summary keeps the printable neighbours of the control ranges', () => {
     const error = new Error(' ~\u00a0')
 
-    assert.equal(
+    assert.strictEqual(
       stopSummary(stopReport(error)),
       'Development decoder stopped: Error:  ~\u00a0. Inspect retained commands.',
     )
@@ -230,19 +229,19 @@ describe('stop-report', () => {
     })
 
     const report = stopReport(error)
-    assert.equal(report.code, 'ECONNRESET')
-    assert.equal(
+    assert.strictEqual(report.code, 'ECONNRESET')
+    assert.strictEqual(
       stopSummary(report),
       'Development decoder stopped: ECONNRESET: socket hang up. Inspect retained commands.',
     )
-    assert.equal(reads, 1)
+    assert.strictEqual(reads, 1)
   })
 
   test('an escaped control character in a name is kept when the name is the label', () => {
     const error = new Error('stopped')
     error.name = 'Bad\u009bName'
 
-    assert.equal(
+    assert.strictEqual(
       stopSummary(stopReport(error)),
       'Development decoder stopped: Bad\\u009bName: stopped. Inspect retained commands.',
     )
@@ -256,7 +255,7 @@ describe('stop-report', () => {
       errcode: 1.5,
     } as unknown as StopReport
 
-    assert.equal(
+    assert.strictEqual(
       stopSummary(report),
       'Development decoder stopped: unreadable error name: unreadable message. Inspect retained commands.',
     )
@@ -308,21 +307,21 @@ describe('stop-report', () => {
 
   /** Standard error must be one stop record followed by exactly one summary line. */
   function stopLines(run: DecoderRun) {
-    assert.equal(run.code, 1)
-    assert.equal(run.stdout, '')
+    assert.strictEqual(run.code, 1)
+    assert.strictEqual(run.stdout, '')
     const lines = run.stderr.split('\n')
-    assert.equal(lines.length, 3, run.stderr)
-    assert.equal(lines[2], '')
+    assert.strictEqual(lines.length, 3, run.stderr)
+    assert.strictEqual(lines[2], '')
     const record = JSON.parse(lines[0] ?? '') as Record<string, unknown>
     assert.deepEqual(Object.keys(record).sort(), ['error', 'event', 'level', 'role', 'time'])
-    assert.equal(record.event, 'development_decoder_stopped')
-    assert.equal(record.level, 'error')
-    assert.equal(record.role, 'dev-media')
+    assert.strictEqual(record.event, 'development_decoder_stopped')
+    assert.strictEqual(record.level, 'error')
+    assert.strictEqual(record.role, 'dev-media')
     const error = record.error as Record<string, unknown>
-    assert.equal(error.type, 'UnexpectedError')
-    assert.equal(error.caught_by, 'development_decoder_stopped')
+    assert.strictEqual(error.type, 'UnexpectedError')
+    assert.strictEqual(error.caught_by, 'development_decoder_stopped')
     const summary = lines[1] ?? ''
-    assert.doesNotMatch(summary, RAW_CONTROL)
+    assert.notMatch(summary, RAW_CONTROL)
     return { cause: error.cause as Record<string, unknown>, summary }
   }
 
@@ -333,10 +332,10 @@ describe('stop-report', () => {
       const { cause, summary } = stopLines(await runDevelopmentDecoder({}))
 
       assert.deepEqual(Object.keys(cause).sort(), ['code', 'message', 'stack', 'type'])
-      assert.equal(cause.type, 'TypeError')
-      assert.equal(cause.code, 'ERR_INVALID_ARG_TYPE')
-      assert.equal(typeof cause.message, 'string')
-      assert.notEqual(cause.message, '')
+      assert.strictEqual(cause.type, 'TypeError')
+      assert.strictEqual(cause.code, 'ERR_INVALID_ARG_TYPE')
+      assert.strictEqual(typeof cause.message, 'string')
+      assert.notStrictEqual(cause.message, '')
       assert.match(String(cause.stack), STACK_WITH_FRAME)
       assert.match(
         summary,
@@ -353,15 +352,15 @@ describe('stop-report', () => {
 
       const { cause, summary } = stopLines(await runDevelopmentDecoder({ INTAKE_APP_STATE: root }))
 
-      assert.equal(cause.type, 'Error')
-      assert.equal(cause.code, 'ENOENT')
-      assert.equal(cause.message, `ENOENT: no such file or directory, realpath '${root}'`)
+      assert.strictEqual(cause.type, 'Error')
+      assert.strictEqual(cause.code, 'ENOENT')
+      assert.strictEqual(cause.message, `ENOENT: no such file or directory, realpath '${root}'`)
       assert.match(String(cause.stack), STACK_WITH_FRAME)
       const escapedRoot = join(
         tmpdir(),
         'missing-decoder-state\\u000asecond line\\u000d\\u001b[31m\\u0085',
       )
-      assert.equal(
+      assert.strictEqual(
         summary,
         `Development decoder stopped: ENOENT: ENOENT: no such file or directory, realpath '${escapedRoot}'. Inspect retained commands.`,
       )
@@ -455,7 +454,7 @@ describe('stop-report', () => {
 
         const { cause, summary } = stopLines(run)
         assert.deepEqual(cause, expected.cause)
-        assert.equal(summary, expected.summary)
+        assert.strictEqual(summary, expected.summary)
       },
     )
   }
@@ -482,9 +481,9 @@ describe('stop-report', () => {
       try {
         const [message] = await once(child, 'message')
         const failure = errorRecord(ownerFailure(message), 'test')
-        assert.equal(failure.code, 'local_decoder_owner_failed')
-        assert.equal(failure.cause?.message, 'local_owner_configuration_required')
-        assert.equal(stderr.includes('local_owner_configuration_required'), false)
+        assert.strictEqual(failure.code, 'local_decoder_owner_failed')
+        assert.strictEqual(failure.cause?.message, 'local_owner_configuration_required')
+        assert.strictEqual(stderr.includes('local_owner_configuration_required'), false)
       } finally {
         clearTimeout(timer)
         if (child.exitCode === null && child.signalCode === null) {
@@ -504,11 +503,11 @@ describe('stop-report', () => {
       errcode: 1.5,
     })
     const report = errorRecord(failure, 'test').cause as unknown as Record<string, unknown>
-    assert.equal(report.name, 'n'.repeat(80))
-    assert.equal(report.message, 'm'.repeat(500))
-    assert.equal(report.code, 'c'.repeat(80))
-    assert.equal(report.stack, 's'.repeat(4_000))
-    assert.equal('errcode' in report, false)
+    assert.strictEqual(report.name, 'n'.repeat(80))
+    assert.strictEqual(report.message, 'm'.repeat(500))
+    assert.strictEqual(report.code, 'c'.repeat(80))
+    assert.strictEqual(report.stack, 's'.repeat(4_000))
+    assert.strictEqual('errcode' in report, false)
   })
 
   /** A credential the redactor knows by its shape, long enough to straddle a clip boundary. */
@@ -519,9 +518,9 @@ describe('stop-report', () => {
     const message = `${'m'.repeat(495)} ${SYNTHETIC_KEY} after`
     const report = ownerFailureMessage(new Error(message))
 
-    assert.equal(report.message.length <= 500, true)
-    assert.equal(report.message.startsWith(`${'m'.repeat(495)} `), true)
-    assert.equal(report.message.includes('sk-a'), false, report.message)
+    assert.strictEqual(report.message.length <= 500, true)
+    assert.strictEqual(report.message.startsWith(`${'m'.repeat(495)} `), true)
+    assert.strictEqual(report.message.includes('sk-a'), false, report.message)
   })
 
   const IMAGE = `sha256:${'a'.repeat(64)}`
@@ -536,7 +535,7 @@ describe('stop-report', () => {
       '-e',
       `require('net').createServer().listen(${JSON.stringify(socket)}, () => process.kill(process.pid, 'SIGKILL'))`,
     ])
-    assert.equal(listener.signal, 'SIGKILL')
+    assert.strictEqual(listener.signal, 'SIGKILL')
     return { work, directory }
   }
 
@@ -576,13 +575,13 @@ describe('stop-report', () => {
       try {
         const { line, record } = await electionFailure(directory)
 
-        assert.equal(record.code, 'local_decoder_owner_failed')
+        assert.strictEqual(record.code, 'local_decoder_owner_failed')
         const cause = record.cause as Record<string, unknown>
         assert.match(String(cause.message), /^Command failed: docker container ls /)
         // The redaction marker replaced the key before the clip, which may cut the marker itself.
         assert.match(String(cause.message), /p \[red/)
-        assert.equal(String(cause.message).length, 500)
-        assert.equal(line.includes('sk-a'), false, line)
+        assert.strictEqual(String(cause.message).length, 500)
+        assert.strictEqual(line.includes('sk-a'), false, line)
       } finally {
         process.env.PATH = path
         await rm(work, { recursive: true, force: true })
@@ -601,9 +600,9 @@ describe('stop-report', () => {
         const { record } = await electionFailure(directory)
 
         const cause = record.cause as Record<string, unknown>
-        assert.equal(cause.message, 'unable to open database file')
-        assert.equal(cause.errcode, 14)
-        assert.equal(cause.code, 'ERR_SQLITE_ERROR')
+        assert.strictEqual(cause.message, 'unable to open database file')
+        assert.strictEqual(cause.errcode, 14)
+        assert.strictEqual(cause.code, 'ERR_SQLITE_ERROR')
       } finally {
         await rm(work, { recursive: true, force: true })
       }
@@ -616,14 +615,14 @@ describe('stop-report', () => {
       Object.defineProperty(error, 'message', { value: message })
       const report = stopReport(error)
 
-      assert.equal(report.message, 'unreadable message')
-      assert.equal(
+      assert.strictEqual(report.message, 'unreadable message')
+      assert.strictEqual(
         stopSummary(report),
         'Development decoder stopped: Error: unreadable message. Inspect retained commands.',
       )
       // The owner sends the same report, and the elector accepts it as a cause.
       const failure = errorRecord(ownerFailure(ownerFailureMessage(error)), 'test')
-      assert.equal(failure.cause?.message, 'unreadable message')
+      assert.strictEqual(failure.cause?.message, 'unreadable message')
     }
   })
 })

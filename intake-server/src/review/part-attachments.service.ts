@@ -136,12 +136,12 @@ export function plannedPartTransfers(transfers: PartTransfer[], fills: GapsFill[
 }
 
 async function boundedResponse(send: () => Promise<Response>, deadline: number) {
-  const remaining = Math.min(5000, deadline - clock.epochMs())
+  const remaining = Math.min(5000, deadline - clock.now())
   if (remaining <= 0) {
     throw new Error('preparation_read_budget_exceeded')
   }
   let expired = false
-  let timer: ReturnType<typeof setTimeout> | undefined
+  let cancelTimer: (() => void) | undefined
   try {
     return await Promise.race([
       send().then((response) => {
@@ -152,14 +152,14 @@ async function boundedResponse(send: () => Promise<Response>, deadline: number) 
         return response
       }),
       new Promise<never>((_resolve, reject) => {
-        timer = setTimeout(() => {
+        cancelTimer = clock.after(remaining, () => {
           expired = true
           reject(new Error('preparation_read_budget_exceeded'))
-        }, remaining)
+        })
       }),
     ])
   } finally {
-    clearTimeout(timer)
+    cancelTimer?.()
   }
 }
 
@@ -238,12 +238,17 @@ export async function observePartTransfers(
           deadline,
         )
         status = response.status
+        const bodyBudget = Math.floor(Math.min(5000, deadline - clock.now()))
+        if (bodyBudget < 1) {
+          await response.body?.cancel().catch(() => undefined)
+          throw new Error('preparation_read_budget_exceeded')
+        }
         responseBytes = await inventoryBody(
           response,
           kind === 'file' ? 20971520 : 65536,
-          Math.max(1, Math.min(5000, deadline - clock.epochMs())),
+          bodyBudget,
         )
-        if (status !== 200 || clock.epochMs() > deadline) {
+        if (status !== 200 || clock.now() > deadline) {
           throw new Error('known_attachment_read_unavailable')
         }
         if (kind === 'metadata') {

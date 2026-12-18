@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import {
   validate,
@@ -290,23 +289,23 @@ describe('agent-session-rows', () => {
       await enteredAt(f, fillers[0].attempts[0], 'running', fillerStart)
 
       const everything = await list(f)
-      assert.equal(everything.filter, 'all')
-      assert.equal(everything.sessions.length, 50)
+      assert.strictEqual(everything.filter, 'all')
+      assert.strictEqual(everything.sessions.length, 50)
       assert.ok(everything.next_before)
-      assert.equal(everything.sessions[0].job_id, research.job)
+      assert.strictEqual(everything.sessions[0].job_id, research.job)
       for (const hidden of [stuck, failed, queued]) {
         assert.ok(!everything.sessions.some((row) => row.job_id === hidden.job))
       }
       const all = await allPages(f, {})
-      assert.equal(all.length, 60)
-      assert.equal(new Set(all.map((row) => row.job_id)).size, 60)
+      assert.strictEqual(all.length, 60)
+      assert.strictEqual(new Set(all.map((row) => row.job_id)).size, 60)
 
       const attention = await list(f, { filter: 'needs_attention' })
       assert.deepEqual(
         new Set(attention.sessions.map((row) => row.job_id)),
         new Set([waiting.job, stuck.job, signIn.job, failed.job]),
       )
-      assert.equal(attention.next_before, null)
+      assert.strictEqual(attention.next_before, null)
       assert.deepEqual(attention.counts, {
         needs_attention: 4,
         working: 1,
@@ -320,13 +319,13 @@ describe('agent-session-rows', () => {
       const held = await list(f, { filter: 'needs_attention' })
       assert.deepEqual(held.totals, { slots_in_use: 1, queued: 1, waiting: 1 })
       const summary = new Map(held.batches.map((batch) => [batch.batch_id, batch]))
-      assert.equal(summary.has(archived.batch.id), false)
-      assert.equal(summary.get(heyyy.batch.id)!.matching, 1)
-      assert.equal(summary.get(heyyy.batch.id)!.sessions, 4)
-      assert.equal(summary.get(heyyy.batch.id)!.first_started_at, firstStart)
-      assert.equal(summary.get(spill.batch.id)!.matching, 3)
-      assert.equal(summary.get(filler.batch.id)!.matching, 0)
-      assert.equal(summary.get(filler.batch.id)!.first_started_at, fillerStart)
+      assert.strictEqual(summary.has(archived.batch.id), false)
+      assert.strictEqual(summary.get(heyyy.batch.id)!.matching, 1)
+      assert.strictEqual(summary.get(heyyy.batch.id)!.sessions, 4)
+      assert.strictEqual(summary.get(heyyy.batch.id)!.first_started_at, firstStart)
+      assert.strictEqual(summary.get(spill.batch.id)!.matching, 3)
+      assert.strictEqual(summary.get(filler.batch.id)!.matching, 0)
+      assert.strictEqual(summary.get(filler.batch.id)!.first_started_at, fillerStart)
 
       // A resumed turn runs again later; the batch's first start doesn't move.
       await f.db.pool.query("UPDATE processing_attempt SET state='waiting_for_user' WHERE id=$1", [
@@ -336,14 +335,14 @@ describe('agent-session-rows', () => {
         research.current,
       ])
       const resumed = await list(f, { filter: 'working', batch_id: heyyy.batch.id })
-      assert.equal(resumed.batches[0].first_started_at, firstStart)
+      assert.strictEqual(resumed.batches[0].first_started_at, firstStart)
 
       const row = everything.sessions.find((session) => session.job_id === research.job)
       const retried = row ?? all.find((session) => session.job_id === research.job)!
-      assert.equal(retried.attempt_id, research.current)
-      assert.equal(retried.attempt_number, 3)
-      assert.equal(retried.latest_on_job, true)
-      assert.equal(retried.earlier_attempt_count, 2)
+      assert.strictEqual(retried.attempt_id, research.current)
+      assert.strictEqual(retried.attempt_number, 3)
+      assert.strictEqual(retried.latest_on_job, true)
+      assert.strictEqual(retried.earlier_attempt_count, 2)
       assert.deepEqual(
         retried.earlier_attempts.map((attempt) => [attempt.number, attempt.state]),
         [
@@ -352,17 +351,17 @@ describe('agent-session-rows', () => {
         ],
       )
       assert.ok(retried.earlier_attempts.every((attempt) => attempt.ended_at))
-      assert.equal(retried.runs_on, 'fixture')
-      assert.equal(retried.web, null)
-      assert.equal(retried.archived, false)
+      assert.strictEqual(retried.runs_on, 'fixture')
+      assert.strictEqual(retried.web, null)
+      assert.strictEqual(retried.archived, false)
 
       // A failure followed by a successful retry no longer needs attention.
       assert.ok(!attention.sessions.some((session) => session.job_id === recovered.job))
       // Archived batches only under All.
       const archivedRow = all.find((session) => session.job_id === old.job)!
-      assert.equal(archivedRow.archived, true)
+      assert.strictEqual(archivedRow.archived, true)
       const allBatches = await list(f)
-      assert.equal(
+      assert.strictEqual(
         allBatches.batches.find((batch) => batch.batch_id === archived.batch.id)?.archived,
         true,
       )
@@ -387,20 +386,22 @@ describe('agent-session-rows', () => {
       const first = await list(f)
       assert.ok(!first.sessions.some((row) => row.job_id === retried.job))
       const scoped = await list(f, { batch_id: heyyy.batch.id })
-      assert.equal(scoped.sessions.length, 1)
-      assert.equal(scoped.sessions[0].earlier_attempt_count, 2)
-      assert.equal(scoped.counts.all, 1)
+      assert.strictEqual(scoped.sessions.length, 1)
+      assert.strictEqual(scoped.sessions[0].earlier_attempt_count, 2)
+      assert.strictEqual(scoped.counts.all, 1)
       assert.deepEqual(
         scoped.batches.map((batch) => batch.batch_id),
         [heyyy.batch.id],
       )
-      await assert.rejects(list(f, { before: 'bm90LWEtY3Vyc29y' }), {
+      await expect(list(f, { before: 'bm90LWEtY3Vyc29y' })).rejects.toMatchObject({
         message: 'invalid_session_cursor',
       })
       const yearZero = Buffer.from(
         JSON.stringify(['0000-01-01T00:00:00.000Z', heyyy.batch.id]),
       ).toString('base64url')
-      await assert.rejects(list(f, { before: yearZero }), { message: 'invalid_session_cursor' })
+      await expect(list(f, { before: yearZero })).rejects.toMatchObject({
+        message: 'invalid_session_cursor',
+      })
     } finally {
       await f.dispose()
     }
@@ -440,18 +441,18 @@ describe('agent-session-rows', () => {
         new Set(done.sessions.map((row) => row.job_id)),
         new Set([cancelled.job, stopping.job]),
       )
-      assert.equal(done.counts.done_today, 2)
+      assert.strictEqual(done.counts.done_today, 2)
       const working = await list(f, { filter: 'working', ...LOCAL_DAY })
-      assert.equal(working.sessions.length, 0)
-      assert.equal(working.counts.working, 0)
+      assert.strictEqual(working.sessions.length, 0)
+      assert.strictEqual(working.counts.working, 0)
       // The Done today count is the same while another chip is selected.
-      assert.equal(working.counts.done_today, 2)
-      assert.equal(working.totals.slots_in_use, 1)
+      assert.strictEqual(working.counts.done_today, 2)
+      assert.strictEqual(working.totals.slots_in_use, 1)
       const stoppingRow = (await list(f, LOCAL_DAY)).sessions.find(
         (row) => row.job_id === stopping.job,
       )!
-      assert.equal(stoppingRow.occupies_lane, true)
-      assert.equal(stoppingRow.state_since, '2026-11-24T01:00:00.000Z')
+      assert.strictEqual(stoppingRow.occupies_lane, true)
+      assert.strictEqual(stoppingRow.state_since, '2026-11-24T01:00:00.000Z')
       // A UTC day would count differently, so the bounds the browser sent decide.
       const utc = await list(f, {
         filter: 'done_today',
@@ -462,17 +463,18 @@ describe('agent-session-rows', () => {
         utc.sessions.map((row) => row.job_id),
         [stopping.job],
       )
-      assert.equal((await list(f)).counts.done_today, undefined)
-      await assert.rejects(list(f, { filter: 'done_today' }), { message: 'invalid_session_query' })
-      await assert.rejects(list(f, { day_start: LOCAL_DAY.day_start }), {
+      assert.strictEqual((await list(f)).counts.done_today, undefined)
+      await expect(list(f, { filter: 'done_today' })).rejects.toMatchObject({
         message: 'invalid_session_query',
       })
-      await assert.rejects(
+      await expect(list(f, { day_start: LOCAL_DAY.day_start })).rejects.toMatchObject({
+        message: 'invalid_session_query',
+      })
+      await expect(
         list(f, { day_start: LOCAL_DAY.day_end, day_end: LOCAL_DAY.day_start }),
-        {
-          message: 'invalid_session_query',
-        },
-      )
+      ).rejects.toMatchObject({
+        message: 'invalid_session_query',
+      })
     } finally {
       await f.dispose()
     }
@@ -485,15 +487,15 @@ describe('agent-session-rows', () => {
       await sessionChain(f, capture, capture.packetA, [failedStep])
       const query = new URLSearchParams({ filter: 'needs_attention', batch_id: capture.batch.id })
       const listed = await f.http(`/agent-sessions?${query}`)
-      assert.equal(listed.status, 200)
-      assert.equal((listed.value as AgentSessionListDto).counts.needs_attention, 1)
+      assert.strictEqual(listed.status, 200)
+      assert.strictEqual((listed.value as AgentSessionListDto).counts.needs_attention, 1)
       const unknown = await f.http('/agent-sessions?filter=running')
-      assert.equal(unknown.status, 400)
-      assert.equal(unknown.value.code, 'invalid_session_query')
+      assert.strictEqual(unknown.status, 400)
+      assert.strictEqual(unknown.value.code, 'invalid_session_query')
       const extra = await f.http('/agent-sessions?page=2')
-      assert.equal(extra.status, 400)
+      assert.strictEqual(extra.status, 400)
       const cursor = await f.http('/agent-sessions?before=!!')
-      assert.equal(cursor.value.code, 'invalid_session_cursor')
+      assert.strictEqual(cursor.value.code, 'invalid_session_cursor')
     } finally {
       await f.dispose()
     }
@@ -573,8 +575,8 @@ describe('agent-session-rows', () => {
         code: 'agent_protocol_invalid',
         provider: 'claude',
       })
-      assert.equal(rows.get(legacy.job)!.failure!.cause, undefined)
-      assert.equal(rows.get(legacy.job)!.failure!.failed_at, legacyDiagnostic.timestamp)
+      assert.strictEqual(rows.get(legacy.job)!.failure!.cause, undefined)
+      assert.strictEqual(rows.get(legacy.job)!.failure!.failed_at, legacyDiagnostic.timestamp)
 
       const history = await readSessionHistory(
         f.api.pool,
@@ -589,7 +591,7 @@ describe('agent-session-rows', () => {
         text: 'Reading the batch and fetching photos',
         at: statusAt,
       })
-      assert.equal(attempt.failure!.cause!.provider_error!.http_status, 529)
+      assert.strictEqual(attempt.failure!.cause!.provider_error!.http_status, 529)
     } finally {
       await f.dispose()
     }
@@ -756,7 +758,7 @@ describe('agent-session-rows', () => {
       try {
         // A tab that still shows Start fresh as allowed is refused with the same code, before the
         // command supersedes anything.
-        await assert.rejects(
+        await expect(
           replaceSession(
             f.api.pool,
             native,
@@ -765,10 +767,9 @@ describe('agent-session-rows', () => {
             randomUUID(),
             replacement,
           ),
-          { code: 'agent_settings_required' },
-        )
+        ).rejects.toMatchObject({ code: 'agent_settings_required' })
         // Control: an accepted replacement does reach the supersession.
-        await assert.rejects(
+        await expect(
           replaceSession(
             f.api.pool,
             f.config,
@@ -777,8 +778,7 @@ describe('agent-session-rows', () => {
             randomUUID(),
             replacement,
           ),
-          /superseded_before_refusal/,
-        )
+        ).rejects.toThrow(/superseded_before_refusal/)
       } finally {
         await f.db.pool.query(
           'DROP TRIGGER refuse_supersede ON processing_attempt; DROP FUNCTION pg_temp_refuse_supersede()',
@@ -787,7 +787,7 @@ describe('agent-session-rows', () => {
       const prior = await f.db.pool.query('SELECT state FROM processing_attempt WHERE id=$1', [
         session.current,
       ])
-      assert.equal(prior.rows[0].state, 'interrupted')
+      assert.strictEqual(prior.rows[0].state, 'interrupted')
     } finally {
       await f.dispose()
     }
@@ -876,13 +876,13 @@ describe('agent-session-rows', () => {
       const media = mediaEditor(f.api.pool, f.config, capture.batch.id)
       // A bare batch: no note anywhere, so its lot's only evidence is one photo.
       const created = await f.http('/batches', { title: 'Bare', note: '' })
-      assert.equal(created.status, 201)
+      assert.strictEqual(created.status, 201)
       const bare = created.value as Capture['batch']
       const added = await f.http(`/batches/${bare.id}/edits`, {
         expected_revision: bare.revision,
         change: { kind: 'add_lot', label: 'Bare lot', note: '', part_subject_id: null },
       })
-      assert.equal(added.status, 200)
+      assert.strictEqual(added.status, 200)
       const bareBatch = added.value as Capture['batch']
       const bareLot = bareBatch.lots[0]
       const photo = await seedPhoto(f, bare.id, { width: 10, height: 10 }, 'Only photo')
@@ -953,23 +953,21 @@ describe('agent-session-rows', () => {
 
       // The command refuses the same way.
       const current = await f.http(`/batches/${bare.id}`)
-      await assert.rejects(
+      await expect(
         replaceSession(f.api.pool, f.config, bare.id, evidenceless.job, randomUUID(), {
           expected_capture_revision: (current.value as Capture['batch']).revision,
           expected_revision: '1',
           attempt_id: evidenceless.current,
         }),
-        { code: 'retained_evidence_required' },
-      )
+      ).rejects.toMatchObject({ code: 'retained_evidence_required' })
       const partCapture = await f.http(`/batches/${capture.batch.id}`)
-      await assert.rejects(
+      await expect(
         replaceSession(f.api.pool, f.config, capture.batch.id, attached.job, randomUUID(), {
           expected_capture_revision: (partCapture.value as Capture['batch']).revision,
           expected_revision: '1',
           attempt_id: attached.current,
         }),
-        { code: 'unsupported_processing_input' },
-      )
+      ).rejects.toMatchObject({ code: 'unsupported_processing_input' })
     } finally {
       await f.dispose()
     }
@@ -992,24 +990,24 @@ describe('agent-session-rows', () => {
 
       const legacy = await list(f, { filter: 'all' })
       validate('AgentSessionList', legacy)
-      assert.equal('title' in legacy.batches[0]!, false)
-      assert.equal('batch_title' in legacy.sessions[0]!, false)
+      assert.strictEqual('title' in legacy.batches[0]!, false)
+      assert.strictEqual('batch_title' in legacy.sessions[0]!, false)
 
       const enriched = await list(f, { filter: 'all', include_display: 'true' })
       validate('AgentSessionList', enriched)
-      assert.equal(
+      assert.strictEqual(
         enriched.batches.find((item) => item.batch_id === capture.batch.id)?.title,
         'Synthetic manual processing',
       )
       const liveRow = enriched.sessions.find((row) => row.job_id === live.job)!
-      assert.equal(liveRow.batch_title, 'Synthetic manual processing')
-      assert.equal(liveRow.subject_live_lot, true)
-      assert.equal(liveRow.subject_label, 'Packet A')
+      assert.strictEqual(liveRow.batch_title, 'Synthetic manual processing')
+      assert.strictEqual(liveRow.subject_live_lot, true)
+      assert.strictEqual(liveRow.subject_label, 'Packet A')
 
       const retiredRow = enriched.sessions.find((row) => row.job_id === retired.job)!
-      assert.equal(retiredRow.batch_title, 'Synthetic manual processing')
-      assert.equal(retiredRow.subject_live_lot, false)
-      assert.equal(retiredRow.subject_label, 'Packet B')
+      assert.strictEqual(retiredRow.batch_title, 'Synthetic manual processing')
+      assert.strictEqual(retiredRow.subject_live_lot, false)
+      assert.strictEqual(retiredRow.subject_label, 'Packet B')
     } finally {
       await f.dispose()
     }

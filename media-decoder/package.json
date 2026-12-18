@@ -8,9 +8,10 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "vitest run ${COVERAGE_DIR:+--coverage --coverage.reportsDirectory=$COVERAGE_DIR/media-decoder}",
+    "test": "vitest run",
     "test:policy": "vitest run --project policy",
-    "test:unit": "vitest run --project unit --project policy"
+    "test:unit": "vitest run --project unit",
+    "test:other": "vitest run --project policy --project functional"
   },
   "dependencies": {
     "@invimport/contracts": "workspace:*",

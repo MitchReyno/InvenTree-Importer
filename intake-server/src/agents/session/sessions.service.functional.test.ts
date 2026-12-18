@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import { writeFileSync } from 'node:fs'
 import { mkdtemp, mkdir, readFile, writeFile, readdir, unlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -149,7 +148,7 @@ describe('sessions', () => {
           guest.session.attempt,
           new AbortController().signal,
         )
-        assert.equal(outcome, 'finished', JSON.stringify(await guest.events()))
+        assert.strictEqual(outcome, 'finished', JSON.stringify(await guest.events()))
       } finally {
         await guest.dispose()
       }
@@ -160,12 +159,12 @@ describe('sessions', () => {
           host.session.attempt,
           new AbortController().signal,
         )
-        assert.equal(outcome, 'failed')
+        assert.strictEqual(outcome, 'failed')
         const retained = await host.fixture.db.pool.query(
           'SELECT diagnostic FROM agent_session_failure WHERE attempt_id=$1',
           [host.session.attempt],
         )
-        assert.equal(retained.rows[0].diagnostic.code, 'agent_frame_capacity')
+        assert.strictEqual(retained.rows[0].diagnostic.code, 'agent_frame_capacity')
       } finally {
         await host.dispose()
       }
@@ -183,7 +182,7 @@ describe('sessions', () => {
           admitted.session.attempt,
           new AbortController().signal,
         )
-        assert.equal(outcome, 'finished', JSON.stringify(await admitted.events()))
+        assert.strictEqual(outcome, 'finished', JSON.stringify(await admitted.events()))
         const started = (await admitted.events()).find((event) => event.event === 'builtins')
         assert.deepEqual(started?.tools, [
           'Bash',
@@ -205,7 +204,7 @@ describe('sessions', () => {
           widened.session.attempt,
           new AbortController().signal,
         )
-        assert.equal(outcome, 'failed', JSON.stringify(await widened.events()))
+        assert.strictEqual(outcome, 'failed', JSON.stringify(await widened.events()))
       } finally {
         await widened.dispose()
       }
@@ -224,10 +223,10 @@ describe('sessions', () => {
             h.session.attempt,
             new AbortController().signal,
           )
-          assert.equal(outcome, 'failed', JSON.stringify(await h.events()))
+          assert.strictEqual(outcome, 'failed', JSON.stringify(await h.events()))
           const current = await h.state()
-          assert.equal(current.session_state, 'failed')
-          assert.equal(current.capability_sha256, null)
+          assert.strictEqual(current.session_state, 'failed')
+          assert.strictEqual(current.capability_sha256, null)
         } finally {
           await h.dispose()
         }
@@ -250,7 +249,7 @@ describe('sessions', () => {
             await delay(50)
           }
           const receipt = await h.chat('chat-1', 'The reel is 1k ohm.')
-          assert.equal(await running, 'finished')
+          assert.strictEqual(await running, 'finished')
           const events = await h.events()
           const delivered = events.find((event) => event.event === 'delivered')
           assert.match(String(delivered?.text), new RegExp(receipt.item_id))
@@ -258,13 +257,13 @@ describe('sessions', () => {
             'SELECT acked_seq FROM agent_session_cursor WHERE session_lineage_id=$1',
             [h.session.job],
           )
-          assert.equal(cursor.rows[0].acked_seq, receipt.seq)
+          assert.strictEqual(cursor.rows[0].acked_seq, receipt.seq)
           const config = events.find((event) => event.event === 'mcp-config')
           if (provider === 'claude') {
-            assert.equal(config?.contains_capability, false)
+            assert.strictEqual(config?.contains_capability, false)
           }
           const capability = String(events.find((event) => event.event === 'capability')?.value)
-          assert.equal(await h.toolStatus(capability), 401)
+          assert.strictEqual(await h.toolStatus(capability), 401)
         } finally {
           await h.dispose()
         }
@@ -277,7 +276,7 @@ describe('sessions', () => {
       async () => {
         const h = await sessionHarness(provider)
         try {
-          assert.equal(
+          assert.strictEqual(
             await runSessionTurn(h.deps('normal'), h.session.attempt, new AbortController().signal),
             'finished',
           )
@@ -288,8 +287,8 @@ describe('sessions', () => {
           const woken = await transaction(h.fixture.runner.pool, (client) =>
             queueSessionResume(client, h.session.job),
           )
-          assert.equal(woken, h.session.attempt)
-          assert.equal(
+          assert.strictEqual(woken, h.session.attempt)
+          assert.strictEqual(
             await runSessionTurn(h.deps('reply'), h.session.attempt, new AbortController().signal),
             'finished',
           )
@@ -302,8 +301,8 @@ describe('sessions', () => {
             "SELECT 1 FROM agent_session_outbox WHERE session_id=$1 AND kind='reply'",
             [h.session.attempt],
           )
-          assert.equal(replies.rowCount, 1)
-          assert.equal(await h.toolStatus(first), 401)
+          assert.strictEqual(replies.rowCount, 1)
+          assert.strictEqual(await h.toolStatus(first), 401)
         } finally {
           await h.dispose()
         }
@@ -318,7 +317,7 @@ describe('sessions', () => {
         try {
           await runSessionTurn(h.deps('ask-steps'), h.session.attempt, new AbortController().signal)
           const asked = (await h.events()).find((event) => event.event === 'asked')
-          assert.equal(asked?.ok, true, JSON.stringify(await h.events()))
+          assert.strictEqual(asked?.ok, true, JSON.stringify(await h.events()))
           // The opening this provider's CLI received carries the one-question guidance.
           const opening = (await h.events()).find((event) => event.event === 'opening')
           const instructions = (JSON.parse(String(opening?.text)) as { instructions: string })
@@ -342,7 +341,7 @@ describe('sessions', () => {
               ],
             },
           )
-          assert.equal(answered.status, 200, JSON.stringify(answered.value))
+          assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
           await transaction(h.fixture.runner.pool, (client) =>
             queueSessionResume(client, h.session.job),
           )
@@ -367,13 +366,16 @@ describe('sessions', () => {
           const read = await h.fixture.http(
             `/batches/${h.session.manifest.batch_id}/processing/${h.session.job}/history`,
           )
-          assert.equal(read.status, 200, JSON.stringify(read.value))
+          assert.strictEqual(read.status, 200, JSON.stringify(read.value))
           validate('SessionHistory', read.value)
           const history = read.value as SessionHistoryDto
           const question = history.entries.find((entry) => entry.details.kind === 'question')
-          assert.equal(question?.who, 'agent')
+          assert.strictEqual(question?.who, 'agent')
           const answer = history.entries.find((entry) => entry.details.kind === 'answer')
-          assert.equal(answer?.summary, 'You answered: Yes, same Part · 380 estimated · Drawer R4')
+          assert.strictEqual(
+            answer?.summary,
+            'You answered: Yes, same Part · 380 estimated · Drawer R4',
+          )
           assert.ok(answer?.who === 'operator' && answer.read)
           const lotId = h.session.manifest.subject_id!
           assert.deepEqual(answer.details.kind === 'answer' && answer.details.effects, [
@@ -397,7 +399,7 @@ describe('sessions', () => {
       async () => {
         const h = await sessionHarness(provider)
         try {
-          assert.equal(
+          assert.strictEqual(
             await runSessionTurn(h.deps('normal'), h.session.attempt, new AbortController().signal),
             'finished',
           )
@@ -405,7 +407,7 @@ describe('sessions', () => {
           await transaction(h.fixture.runner.pool, (client) =>
             queueSessionResume(client, h.session.job),
           )
-          assert.equal(
+          assert.strictEqual(
             await runSessionTurn(
               h.deps('resume-missing'),
               h.session.attempt,
@@ -418,7 +420,7 @@ describe('sessions', () => {
          WHERE i.session_lineage_id=$1 AND i.seq > COALESCE((SELECT acked_seq FROM agent_session_cursor c WHERE c.session_lineage_id=$1),0)`,
             [h.session.job],
           )
-          assert.equal(pending.rows[0].count, '1')
+          assert.strictEqual(pending.rows[0].count, '1')
         } finally {
           await h.dispose()
         }
@@ -431,7 +433,7 @@ describe('sessions', () => {
       async () => {
         const h = await sessionHarness(provider)
         try {
-          assert.equal(
+          assert.strictEqual(
             await runSessionTurn(h.deps('crash'), h.session.attempt, new AbortController().signal),
             'interrupted',
           )
@@ -445,12 +447,11 @@ describe('sessions', () => {
             [h.session.attempt],
           )
           const current = await h.state()
-          assert.equal(current.session_state, 'interrupted')
-          assert.equal(current.capability_sha256, null)
-          await assert.rejects(
+          assert.strictEqual(current.session_state, 'interrupted')
+          assert.strictEqual(current.capability_sha256, null)
+          await expect(
             runSessionTurn(h.deps('normal'), h.session.attempt, new AbortController().signal),
-            /session_not_queued/,
-          )
+          ).rejects.toThrow(/session_not_queued/)
         } finally {
           await h.dispose()
         }
@@ -477,10 +478,10 @@ describe('sessions', () => {
             await delay(50)
           }
           shutdown.abort()
-          assert.equal(await running, 'interrupted')
+          assert.strictEqual(await running, 'interrupted')
           const current = await h.state()
-          assert.equal(current.session_state, 'interrupted')
-          assert.equal(current.capability_sha256, null)
+          assert.strictEqual(current.session_state, 'interrupted')
+          assert.strictEqual(current.capability_sha256, null)
         } finally {
           await h.dispose()
         }
@@ -515,20 +516,20 @@ describe('sessions', () => {
             `/batches/${h.session.manifest.batch_id}/processing/${h.session.job}/cancellation`,
             { expected_revision: job.rows[0].revision, attempt_id: h.session.attempt },
           )
-          assert.equal(cancelled.status, 200, JSON.stringify(cancelled.value))
-          assert.equal(await running, 'cancelled')
+          assert.strictEqual(cancelled.status, 200, JSON.stringify(cancelled.value))
+          assert.strictEqual(await running, 'cancelled')
           const current = await h.state()
-          assert.equal(current.session_state, 'cancelled')
-          assert.equal(current.capability_sha256, null)
+          assert.strictEqual(current.session_state, 'cancelled')
+          assert.strictEqual(current.capability_sha256, null)
           const slots = await h.fixture.db.pool.query(
             'SELECT 1 FROM agent_slot WHERE attempt_id IS NOT NULL',
           )
-          assert.equal(slots.rowCount, 0)
+          assert.strictEqual(slots.rowCount, 0)
           const attempt = await h.fixture.db.pool.query<{ state: string }>(
             'SELECT state FROM processing_attempt WHERE id=$1',
             [h.session.attempt],
           )
-          assert.equal(attempt.rows[0].state, 'cancelled')
+          assert.strictEqual(attempt.rows[0].state, 'cancelled')
         } finally {
           await h.dispose()
         }
@@ -542,12 +543,12 @@ describe('sessions', () => {
       await h.fixture.db.pool.query("UPDATE processing_attempt SET state='cancelled' WHERE id=$1", [
         h.session.attempt,
       ])
-      assert.equal(
+      assert.strictEqual(
         await runSessionTurn(h.deps('normal'), h.session.attempt, new AbortController().signal),
         'cancelled',
       )
-      assert.equal((await h.state()).session_state, 'cancelled')
-      assert.equal((await h.events()).length, 0)
+      assert.strictEqual((await h.state()).session_state, 'cancelled')
+      assert.strictEqual((await h.events()).length, 0)
     } finally {
       await h.dispose()
     }
@@ -563,11 +564,11 @@ describe('sessions', () => {
         const home = join(h.stateRoot, 'codex-api')
         await makeDir(home, { recursive: true, mode: 0o700 })
         await write(join(home, 'config.toml'), 'model = "other"\n')
-        assert.equal(
+        assert.strictEqual(
           await runSessionTurn(h.deps('normal'), h.session.attempt, new AbortController().signal),
           'failed',
         )
-        assert.equal((await h.events()).length, 0)
+        assert.strictEqual((await h.events()).length, 0)
       } finally {
         await h.dispose()
       }
@@ -578,13 +579,13 @@ describe('sessions', () => {
     test(`codex: ${mode} is refused`, { timeout: 60000 }, async () => {
       const h = await sessionHarness('codex')
       try {
-        assert.equal(
+        assert.strictEqual(
           await runSessionTurn(h.deps(mode), h.session.attempt, new AbortController().signal),
           'failed',
         )
         const current = await h.state()
-        assert.equal(current.session_state, 'failed')
-        assert.equal(current.capability_sha256, null)
+        assert.strictEqual(current.session_state, 'failed')
+        assert.strictEqual(current.capability_sha256, null)
       } finally {
         await h.dispose()
       }
@@ -609,12 +610,12 @@ describe('sessions', () => {
           }
           const receipt = await h.chat('chat-1', 'The reel is 1k ohm.')
           // Without a read_inbox call the turn still settles finished, not queued again.
-          assert.equal(await running, 'finished')
+          assert.strictEqual(await running, 'finished')
           const cursor = await h.fixture.db.pool.query<{ acked_seq: string }>(
             'SELECT acked_seq FROM agent_session_cursor WHERE session_lineage_id=$1',
             [h.session.job],
           )
-          assert.equal(cursor.rows[0].acked_seq, receipt.seq)
+          assert.strictEqual(cursor.rows[0].acked_seq, receipt.seq)
         } finally {
           await h.dispose()
         }
@@ -630,15 +631,15 @@ describe('sessions', () => {
       try {
         const shutdown = new AbortController()
         shutdown.abort()
-        assert.equal(
+        assert.strictEqual(
           await runSessionTurn(h.deps('normal'), h.session.attempt, shutdown.signal),
           'interrupted',
         )
-        assert.equal((await h.events()).length, 0)
+        assert.strictEqual((await h.events()).length, 0)
         const slots = await h.fixture.db.pool.query(
           'SELECT 1 FROM agent_slot WHERE attempt_id IS NOT NULL',
         )
-        assert.equal(slots.rowCount, 0)
+        assert.strictEqual(slots.rowCount, 0)
       } finally {
         await h.dispose()
       }
@@ -670,7 +671,7 @@ describe('sessions', () => {
           'SELECT acked_seq FROM agent_session_cursor WHERE session_lineage_id=$1',
           [h.session.job],
         )
-        assert.equal(cursor.rows[0]?.acked_seq ?? '0', '0')
+        assert.strictEqual(cursor.rows[0]?.acked_seq ?? '0', '0')
       } finally {
         await h.dispose()
       }
@@ -684,7 +685,7 @@ describe('sessions', () => {
       async () => {
         const h = await sessionHarness(provider)
         try {
-          assert.equal(
+          assert.strictEqual(
             await runSessionTurn(
               h.deps('hold', 1500),
               h.session.attempt,
@@ -693,12 +694,12 @@ describe('sessions', () => {
             'failed',
           )
           const current = await h.state()
-          assert.equal(current.session_state, 'failed')
-          assert.equal(current.capability_sha256, null)
+          assert.strictEqual(current.session_state, 'failed')
+          assert.strictEqual(current.capability_sha256, null)
           const slots = await h.fixture.db.pool.query(
             'SELECT 1 FROM agent_slot WHERE attempt_id IS NOT NULL',
           )
-          assert.equal(slots.rowCount, 0)
+          assert.strictEqual(slots.rowCount, 0)
         } finally {
           await h.dispose()
         }
@@ -723,7 +724,7 @@ describe('sessions', () => {
   test('codex: a retried error does not end the turn', { timeout: 60000 }, async () => {
     const h = await sessionHarness('codex')
     try {
-      assert.equal(
+      assert.strictEqual(
         await runSessionTurn(
           h.deps('codex-retry-error'),
           h.session.attempt,
@@ -744,7 +745,7 @@ describe('sessions', () => {
         async () => {
           const h = await sessionHarness(provider)
           try {
-            assert.equal(
+            assert.strictEqual(
               await runSessionTurn(h.deps(mode), h.session.attempt, new AbortController().signal),
               'failed',
             )
@@ -753,10 +754,10 @@ describe('sessions', () => {
               [h.session.attempt],
             )
             const diagnostic = retained.rows[0].diagnostic
-            assert.equal(diagnostic.code, 'agent_turn_failed')
+            assert.strictEqual(diagnostic.code, 'agent_turn_failed')
             assert.deepEqual(diagnostic.provider_error, expected)
             // The provider's own text is never retained.
-            assert.equal(JSON.stringify(diagnostic).includes('secret provider text'), false)
+            assert.strictEqual(JSON.stringify(diagnostic).includes('secret provider text'), false)
           } finally {
             await h.dispose()
           }
@@ -772,7 +773,7 @@ describe('sessions', () => {
       async () => {
         const h = await sessionHarness(provider)
         try {
-          assert.equal(
+          assert.strictEqual(
             await runSessionTurn(
               h.deps('unknown-version'),
               h.session.attempt,
@@ -780,7 +781,7 @@ describe('sessions', () => {
             ),
             'failed',
           )
-          assert.equal(
+          assert.strictEqual(
             (await h.events()).some((event) => event.event === 'opening'),
             false,
           )
@@ -788,13 +789,13 @@ describe('sessions', () => {
             'SELECT diagnostic FROM agent_session_failure WHERE attempt_id=$1',
             [h.session.attempt],
           )
-          assert.equal(retained.rows[0].diagnostic.category, 'configuration')
-          assert.equal(retained.rows[0].diagnostic.code, 'agent_version_unqualified')
-          assert.equal(
+          assert.strictEqual(retained.rows[0].diagnostic.category, 'configuration')
+          assert.strictEqual(retained.rows[0].diagnostic.code, 'agent_version_unqualified')
+          assert.strictEqual(
             retained.rows[0].diagnostic.cli_version,
             provider === 'claude' ? '2.1.320' : '0.166.1',
           )
-          assert.equal(retained.rows[0].diagnostic.stage, 'startup')
+          assert.strictEqual(retained.rows[0].diagnostic.stage, 'startup')
         } finally {
           await h.dispose()
         }
@@ -806,7 +807,7 @@ describe('sessions', () => {
       async () => {
         const h = await sessionHarness(provider)
         try {
-          assert.equal(
+          assert.strictEqual(
             await runSessionTurn(h.deps('normal'), h.session.attempt, new AbortController().signal),
             'finished',
           )
@@ -818,11 +819,11 @@ describe('sessions', () => {
           await transaction(h.fixture.runner.pool, (client) =>
             queueSessionResume(client, h.session.job),
           )
-          assert.equal(
+          assert.strictEqual(
             await runSessionTurn(h.deps('normal'), h.session.attempt, new AbortController().signal),
             'resume_unavailable',
           )
-          assert.equal(
+          assert.strictEqual(
             (await h.events()).some((event) => event.event === 'resume'),
             false,
           )
@@ -841,11 +842,11 @@ describe('sessions', () => {
     test(`codex: ${mode} drift is refused before inference`, { timeout: 60000 }, async () => {
       const h = await sessionHarness('codex')
       try {
-        assert.equal(
+        assert.strictEqual(
           await runSessionTurn(h.deps(mode), h.session.attempt, new AbortController().signal),
           'failed',
         )
-        assert.equal(
+        assert.strictEqual(
           (await h.events()).some((event) => event.event === 'opening'),
           false,
         )
@@ -858,7 +859,7 @@ describe('sessions', () => {
   test('claude: deferred tool calls are refused', { timeout: 60000 }, async () => {
     const h = await sessionHarness('claude')
     try {
-      assert.equal(
+      assert.strictEqual(
         await runSessionTurn(
           h.deps('deferred-call'),
           h.session.attempt,
@@ -877,7 +878,7 @@ describe('sessions', () => {
     async () => {
       const h = await sessionHarness('codex')
       try {
-        assert.equal(
+        assert.strictEqual(
           await runSessionTurn(h.deps('normal'), h.session.attempt, new AbortController().signal),
           'finished',
         )
@@ -885,7 +886,7 @@ describe('sessions', () => {
         await transaction(h.fixture.runner.pool, (client) =>
           queueSessionResume(client, h.session.job),
         )
-        assert.equal(
+        assert.strictEqual(
           await runSessionTurn(
             h.deps('code-mode'),
             h.session.attempt,
@@ -893,7 +894,10 @@ describe('sessions', () => {
           ),
           'failed',
         )
-        assert.equal((await h.events()).filter((event) => event.event === 'opening').length, 1)
+        assert.strictEqual(
+          (await h.events()).filter((event) => event.event === 'opening').length,
+          1,
+        )
         const cursor = await h.fixture.db.pool.query<{ acked_seq: string }>(
           'SELECT acked_seq FROM agent_session_cursor WHERE session_lineage_id=$1',
           [h.session.job],
@@ -908,7 +912,7 @@ describe('sessions', () => {
   test('claude: effective skill injection is refused', { timeout: 60000 }, async () => {
     const h = await sessionHarness('claude')
     try {
-      assert.equal(
+      assert.strictEqual(
         await runSessionTurn(
           h.deps('skills-enabled'),
           h.session.attempt,
@@ -928,7 +932,7 @@ describe('sessions', () => {
       const { setBatchPause } = await import('#/agents/pause.service.ts')
       const h = await sessionHarness('claude')
       try {
-        assert.equal(
+        assert.strictEqual(
           await runSessionTurn(h.deps('normal'), h.session.attempt, new AbortController().signal),
           'finished',
         )
@@ -939,7 +943,7 @@ describe('sessions', () => {
           queueSessionResume(client, h.session.job),
         )
         const seen = (await h.events()).length
-        assert.equal(
+        assert.strictEqual(
           await runSessionTurn(h.deps('reply'), h.session.attempt, new AbortController().signal),
           'queued',
         )
@@ -948,20 +952,20 @@ describe('sessions', () => {
           await interruptRunningSessions(h.fixture.runner.pool, h.fixture.config),
           [],
         )
-        assert.equal(
+        assert.strictEqual(
           await runSessionTurn(h.deps('reply'), h.session.attempt, new AbortController().signal),
           'queued',
         )
-        assert.equal((await h.events()).length, seen)
-        assert.equal((await h.state()).session_state, 'queued')
+        assert.strictEqual((await h.events()).length, seen)
+        assert.strictEqual((await h.state()).session_state, 'queued')
         const inbox = await h.fixture.db.pool.query(
           'SELECT 1 FROM agent_session_inbox WHERE session_lineage_id=$1',
           [h.session.job],
         )
-        assert.equal(inbox.rowCount, 1)
+        assert.strictEqual(inbox.rowCount, 1)
 
         await setBatchPause(h.fixture.api.pool, h.fixture.config, batchId, false)
-        assert.equal(
+        assert.strictEqual(
           await runSessionTurn(h.deps('reply'), h.session.attempt, new AbortController().signal),
           'finished',
         )
@@ -1019,22 +1023,22 @@ describe('sessions', () => {
           h.session.attempt,
           new AbortController().signal,
         )
-        assert.equal(outcome, 'interrupted', JSON.stringify(await h.events()))
-        assert.equal(ending.succeeded, true)
-        assert.equal(ending.refusedWrite, true)
-        assert.equal(ending.lateDelivery, false)
+        assert.strictEqual(outcome, 'interrupted', JSON.stringify(await h.events()))
+        assert.strictEqual(ending.succeeded, true)
+        assert.strictEqual(ending.refusedWrite, true)
+        assert.strictEqual(ending.lateDelivery, false)
         const retained = await h.fixture.db.pool.query(
           'SELECT diagnostic FROM agent_session_failure WHERE attempt_id=$1',
           [h.session.attempt],
         )
-        assert.equal(retained.rows[0].diagnostic.code, 'agent_delivery_failed')
-        assert.equal((await h.state()).session_state, 'interrupted')
+        assert.strictEqual(retained.rows[0].diagnostic.code, 'agent_delivery_failed')
+        assert.strictEqual((await h.state()).session_state, 'interrupted')
         const pending = await h.fixture.db.pool.query<{ count: string }>(
           `SELECT count(*) FROM agent_session_inbox i
          WHERE i.session_lineage_id=$1 AND i.seq > COALESCE((SELECT acked_seq FROM agent_session_cursor c WHERE c.session_lineage_id=$1),0)`,
           [h.session.job],
         )
-        assert.equal(pending.rows[0].count, '1')
+        assert.strictEqual(pending.rows[0].count, '1')
       } finally {
         await h.dispose()
       }

@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { validate, type ProcessingReceiptDto } from '@invimport/contracts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import { processingFixture } from '#test/support/processing.ts'
 import { lotSession } from '#test/support/sessions.ts'
 import { replaceSession } from './sessions/session-replacement.service.ts'
@@ -28,10 +27,9 @@ describe('session-replacement', () => {
           expected_revision: '1',
           attempt_id: prior.attempt,
         }
-        await assert.rejects(
+        await expect(
           replaceSession(f.api.pool, config, capture.batch.id, prior.job, 'active', input),
-          { code: 'session_not_replaceable' },
-        )
+        ).rejects.toMatchObject({ code: 'session_not_replaceable' })
         await f.db.pool.query(
           "UPDATE agent_session SET session_state='resume_unavailable' WHERE attempt_id=$1",
           [prior.attempt],
@@ -40,15 +38,14 @@ describe('session-replacement', () => {
           'INSERT INTO agent_slot(actor_id,slot_index,attempt_id,claimed_at) VALUES($1,0,$2,now())',
           [f.identity.actor, prior.attempt],
         )
-        await assert.rejects(
+        await expect(
           replaceSession(f.api.pool, config, capture.batch.id, prior.job, 'held', input),
-          { code: 'session_reap_pending' },
-        )
+        ).rejects.toMatchObject({ code: 'session_reap_pending' })
         await f.db.pool.query(
           'UPDATE agent_slot SET attempt_id=NULL,claimed_at=NULL WHERE actor_id=$1',
           [f.identity.actor],
         )
-        await assert.rejects(
+        await expect(
           replaceSession(
             f.api.pool,
             { ...config, targetId: '00000000-0000-4000-8000-000000000099' },
@@ -57,7 +54,7 @@ describe('session-replacement', () => {
             'wrong-target',
             input,
           ),
-        )
+        ).rejects.toThrow()
         const message = await submitSessionInbox(f.api.pool, {
           binding: config,
           batchId: capture.batch.id,
@@ -78,20 +75,19 @@ describe('session-replacement', () => {
         validate('ProcessingReceipt', result)
         const receipt = result as ProcessingReceiptDto
         assert.deepEqual(receipt.job_ids, [prior.job])
-        assert.notEqual(receipt.attempt_ids[0], prior.attempt)
+        assert.notStrictEqual(receipt.attempt_ids[0], prior.attempt)
         assert.deepEqual(
           await replaceSession(f.api.pool, config, capture.batch.id, prior.job, 'replace', input),
           receipt,
         )
-        await assert.rejects(
+        await expect(
           replaceSession(f.api.pool, config, capture.batch.id, prior.job, 'stale', input),
-          { code: 'stale_attempt' },
-        )
+        ).rejects.toMatchObject({ code: 'stale_attempt' })
         const history = await f.db.pool.query(
           'SELECT attempt_id, native_session_id FROM agent_session WHERE session_lineage_id=$1',
           [prior.job],
         )
-        assert.equal(history.rowCount, 2)
+        assert.strictEqual(history.rowCount, 2)
         assert.ok(history.rows.every((row) => row.native_session_id === null))
         const pending = await f.db.pool.query(
           'SELECT id FROM agent_session_inbox WHERE session_lineage_id=$1',
@@ -143,7 +139,7 @@ describe('session-replacement', () => {
       "INSERT INTO processing_proposal_stale(proposal_id,reason) VALUES($1,'lot_regrouped')",
       [identity.id],
     )
-    assert.equal(
+    assert.strictEqual(
       await runSessionTurn(deps, replacement.attempt_id, new AbortController().signal),
       'cancelled',
     )

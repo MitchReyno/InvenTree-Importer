@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import type { ChildProcess } from 'node:child_process'
 import { writeFileSync } from 'node:fs'
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
@@ -145,7 +144,7 @@ describe('session-effort', () => {
             signal(),
           )
         : runCodexSession(h.host, codex(), turn, h.cwd, h.env, signal())
-      await assert.rejects(running, { code: 'agent_login_required' })
+      await expect(running).rejects.toMatchObject({ code: 'agent_login_required' })
     })
   }
 
@@ -178,7 +177,7 @@ describe('session-effort', () => {
     const resumed = sessionTurn(h, { resume: fresh.reported.started[0] })
     await runClaudeSession(h.host, claude(), resumed.turn, h.cwd, h.env, signal())
     const args = (await h.events()).filter((event) => event.event === 'claude-args')
-    assert.equal(args.length, 2)
+    assert.strictEqual(args.length, 2)
     assert.ok(args.every((event) => !('effort' in event)))
     assert.deepEqual([...fresh.reported.efforts, ...resumed.reported.efforts], [])
   })
@@ -193,7 +192,7 @@ describe('session-effort', () => {
     await runCodexSession(h.host, codex('xhigh'), resumed.turn, h.cwd, h.env, signal())
     const events = await h.events()
     const starts = events.filter((event) => event.event === 'turn-start')
-    assert.equal(starts.length, 2)
+    assert.strictEqual(starts.length, 2)
     assert.ok(starts.every((event) => event.effort === 'xhigh'))
     const threadStart = events.find((event) => event.event === 'thread-start')
     assert.ok(threadStart && !(threadStart.keys as string[]).includes('effort'))
@@ -214,7 +213,7 @@ describe('session-effort', () => {
     const resumed = sessionTurn(h, { resume: fresh.reported.started[0] })
     await runCodexSession(h.host, codex(), resumed.turn, h.cwd, h.env, signal())
     const starts = (await h.events()).filter((event) => event.event === 'turn-start')
-    assert.equal(starts.length, 2)
+    assert.strictEqual(starts.length, 2)
     assert.ok(starts.every((event) => !(event.keys as string[]).includes('effort')))
     assert.deepEqual([...fresh.reported.efforts, ...resumed.reported.efforts], [])
   })
@@ -227,10 +226,9 @@ describe('session-effort', () => {
       reported.order.push('started')
       throw new Error('start_not_recorded')
     }
-    await assert.rejects(
+    await expect(
       runCodexSession(h.host, codex('high'), turn, h.cwd, h.env, signal()),
-      /start_not_recorded/,
-    )
+    ).rejects.toThrow(/start_not_recorded/)
     assert.ok(!(await h.events()).some((event) => event.event === 'turn-start'))
     assert.deepEqual(reported.order, ['started'])
   })
@@ -239,10 +237,9 @@ describe('session-effort', () => {
     const h = await harness(t)
     await h.useMode('refuse-effort')
     const { turn, reported } = sessionTurn(h)
-    await assert.rejects(
+    await expect(
       runCodexSession(h.host, codex('ultra'), turn, h.cwd, h.env, signal()),
-      /agent_request_refused/,
-    )
+    ).rejects.toThrow(/agent_request_refused/)
     const starts = (await h.events()).filter((event) => event.event === 'turn-start')
     // Sent once, as saved: no retry without it or with another level.
     assert.deepEqual(
@@ -263,16 +260,14 @@ describe('session-effort', () => {
     await h.useMode('oom-kill')
     const oomKills = risingOomKills()
     const host = { ...h.host, containerOomKills: oomKills.read }
-    await assert.rejects(
+    await expect(
       runClaudeSession(host, claude(), sessionTurn(h).turn, h.cwd, h.env, signal()),
-      /agent_memory_exhausted/,
-    )
-    assert.equal(oomKills.reads, 2)
+    ).rejects.toThrow(/agent_memory_exhausted/)
+    assert.strictEqual(oomKills.reads, 2)
     // Without a count, as on a host, the same exit stays a process failure.
-    await assert.rejects(
+    await expect(
       runClaudeSession(h.host, claude(), sessionTurn(h).turn, h.cwd, h.env, signal()),
-      /agent_process_failed/,
-    )
+    ).rejects.toThrow(/agent_process_failed/)
   })
 
   test('a failure the turn already had is kept when the kernel then kills the CLI', async (t) => {
@@ -280,12 +275,11 @@ describe('session-effort', () => {
     await h.useMode('oversize-then-oom')
     const oomKills = risingOomKills()
     const host = { ...h.host, containerOomKills: oomKills.read }
-    await assert.rejects(
+    await expect(
       runClaudeSession(host, claude(), sessionTurn(h).turn, h.cwd, h.env, signal()),
-      /agent_frame_capacity/,
-    )
+    ).rejects.toThrow(/agent_frame_capacity/)
     // The second read is the kernel's kill, at the CLI's exit, not the app's escalation.
-    assert.equal(oomKills.reads, 2)
+    assert.strictEqual(oomKills.reads, 2)
   })
 
   /** A turn whose inbox poll fails once the CLI has closed its input. */
@@ -309,12 +303,11 @@ describe('session-effort', () => {
     await h.useMode('oom-on-delivery')
     const oomKills = risingOomKills()
     const host = { ...h.host, containerOomKills: oomKills.read }
-    await assert.rejects(
+    await expect(
       runClaudeSession(host, claude(), pollFailsAfterInputClosed(h), h.cwd, h.env, signal()),
-      /agent_delivery_failed/,
-    )
+    ).rejects.toThrow(/agent_delivery_failed/)
     // The CLI was killed for memory, so only the poll's origin kept the delivery failure.
-    assert.equal(oomKills.reads, 2)
+    assert.strictEqual(oomKills.reads, 2)
     assert.ok((await h.events()).some((event) => event.event === 'sigterm'))
   })
 
@@ -339,7 +332,7 @@ describe('session-effort', () => {
     // Longer than the loop's poll interval.
     await new Promise((resolve) => setTimeout(resolve, 1200))
     await stop()
-    assert.equal(polls, 1)
+    assert.strictEqual(polls, 1)
   })
 
   /*
@@ -513,15 +506,15 @@ describe('session-effort', () => {
       const held = heldTurn(h)
       const ending = new WatchedEnding()
       ending.onRecord = (source) => {
-        assert.equal(source, 'provider')
+        assert.strictEqual(source, 'provider')
         later(held.reject)
       }
       const error = await run(provider, h, held.turn, ending).then(
         () => assert.fail('the turn failed'),
         (failure: unknown) => failure,
       )
-      assert.equal(code(error), 'agent_turn_failed')
-      assert.equal(
+      assert.strictEqual(code(error), 'agent_turn_failed')
+      assert.strictEqual(
         (error as NativeSessionError).providerError?.kind,
         provider === 'claude' ? 'invalid_request' : 'contextWindowExceeded',
       )
@@ -534,10 +527,10 @@ describe('session-effort', () => {
       void held.polled.then(() => h.release('release-exit'))
       const ending = new WatchedEnding()
       ending.onRecord = (source) => {
-        assert.equal(source, 'body')
+        assert.strictEqual(source, 'body')
         later(held.reject)
       }
-      await assert.rejects(run(provider, h, held.turn, ending), /agent_result_missing/)
+      await expect(run(provider, h, held.turn, ending)).rejects.toThrow(/agent_result_missing/)
     })
 
     test(`${provider}: an inbox read that fails while the success is still unread fails the delivery (characterization)`, async (t) => {
@@ -551,9 +544,9 @@ describe('session-effort', () => {
         throw new Error('inbox_unavailable')
       }
       const ending = new WatchedEnding()
-      await assert.rejects(run(provider, h, turn, ending), /agent_delivery_failed/)
-      assert.equal(ending.first?.source, 'delivery')
-      assert.equal(ending.succeeded, false)
+      await expect(run(provider, h, turn, ending)).rejects.toThrow(/agent_delivery_failed/)
+      assert.strictEqual(ending.first?.source, 'delivery')
+      assert.strictEqual(ending.succeeded, false)
     })
 
     test(`${provider}: a turn cancelled while its inbox read fails ends as cancelled (characterization)`, async (t) => {
@@ -566,12 +559,11 @@ describe('session-effort', () => {
         later(held.reject)
       })
       const ending = new WatchedEnding()
-      await assert.rejects(
-        run(provider, h, held.turn, ending, h.host, cancel.signal),
+      await expect(run(provider, h, held.turn, ending, h.host, cancel.signal)).rejects.toThrow(
         /agent_cancelled/,
       )
       // The runner's cancellation then decides how the session settles.
-      assert.notEqual(ending.first?.source, 'delivery')
+      assert.notStrictEqual(ending.first?.source, 'delivery')
     })
   }
 
@@ -582,8 +574,8 @@ describe('session-effort', () => {
     const ending = new WatchedEnding()
     ending.onSucceed = () => later(held.reject)
     await run('claude', h, held.turn, ending)
-    assert.equal(ending.lateDelivery, true)
-    assert.equal(ending.first, undefined)
+    assert.strictEqual(ending.lateDelivery, true)
+    assert.strictEqual(ending.first, undefined)
     // The item the read would have handed out stays pending.
     assert.deepEqual(held.delivered, [])
   })
@@ -592,8 +584,10 @@ describe('session-effort', () => {
     const h = await harness(t)
     await h.useMode('refuse-after-success')
     const ending = new WatchedEnding()
-    await assert.rejects(run('claude', h, sessionTurn(h).turn, ending), /agent_tool_refused/)
-    assert.equal(ending.first?.source, 'provider')
+    await expect(run('claude', h, sessionTurn(h).turn, ending)).rejects.toThrow(
+      /agent_tool_refused/,
+    )
+    assert.strictEqual(ending.first?.source, 'provider')
   })
 
   test('claude: a refusal after the success is kept when an inbox read fails between them (RED)', async (t) => {
@@ -602,8 +596,8 @@ describe('session-effort', () => {
     const held = heldTurn(h)
     const ending = new WatchedEnding()
     ending.onSucceed = () => later(held.reject)
-    await assert.rejects(run('claude', h, held.turn, ending), /agent_tool_refused/)
-    assert.equal(ending.lateDelivery, true)
+    await expect(run('claude', h, held.turn, ending)).rejects.toThrow(/agent_tool_refused/)
+    assert.strictEqual(ending.lateDelivery, true)
   })
 
   test('claude: output written after a refused write failed the child is lost, and the write fails the delivery (RED)', async (t) => {
@@ -617,11 +611,11 @@ describe('session-effort', () => {
       await logged(h, 'stdin-closed')
       held.item(ITEM)
     })
-    await assert.rejects(run('claude', h, held.turn, ending), /agent_delivery_failed/)
+    await expect(run('claude', h, held.turn, ending)).rejects.toThrow(/agent_delivery_failed/)
     // The CLI did write its success and refusal, after the failure, and the pipe took them.
     await logged(h, 'results-written')
-    assert.equal(ending.refusedWrite, true)
-    assert.equal(ending.succeeded, false)
+    assert.strictEqual(ending.refusedWrite, true)
+    assert.strictEqual(ending.succeeded, false)
     assert.deepEqual(held.delivered, [])
   })
 
@@ -638,11 +632,11 @@ describe('session-effort', () => {
       loggedBlocking(h, 'stdin-closed')
     }
     ending.onRefusedWrite = () => later(() => h.release('release-exit'))
-    await assert.rejects(run('claude', h, held.turn, ending), /agent_delivery_failed/)
+    await expect(run('claude', h, held.turn, ending)).rejects.toThrow(/agent_delivery_failed/)
     // The write settled only after stopping had won: the loop never saw it.
-    assert.equal(ending.lateDelivery, false)
-    assert.equal(ending.refusedWrite, true)
-    assert.equal(ending.succeeded, true)
+    assert.strictEqual(ending.lateDelivery, false)
+    assert.strictEqual(ending.refusedWrite, true)
+    assert.strictEqual(ending.succeeded, true)
     assert.deepEqual(held.delivered, [])
   })
 
@@ -657,7 +651,9 @@ describe('session-effort', () => {
       await logged(h, 'sigterm')
       held.reject()
     })
-    await assert.rejects(run('claude', h, held.turn, new WatchedEnding()), /agent_frame_capacity/)
+    await expect(run('claude', h, held.turn, new WatchedEnding())).rejects.toThrow(
+      /agent_frame_capacity/,
+    )
   })
 
   test('codex: a completion buffered before the start reply never masks it (characterization)', async (t) => {
@@ -670,12 +666,11 @@ describe('session-effort', () => {
         const h = await harness(t)
         await h.useMode('normal', { early, startReply })
         const ending = new WatchedEnding()
-        await assert.rejects(
+        await expect(
           run('codex', h, sessionTurn(h).turn, ending),
-          new RegExp(expected),
           `${early} before a ${startReply} start`,
-        )
-        assert.equal(ending.first?.source, 'provider')
+        ).rejects.toThrow(new RegExp(expected))
+        assert.strictEqual(ending.first?.source, 'provider')
       }
     }
   })
@@ -689,8 +684,8 @@ describe('session-effort', () => {
       held.item('Operator item, sequence 1')
     })
     const ending = new WatchedEnding()
-    await assert.rejects(run('codex', h, held.turn, ending), /agent_delivery_failed/)
-    assert.equal(ending.refusedWrite, true)
+    await expect(run('codex', h, held.turn, ending)).rejects.toThrow(/agent_delivery_failed/)
+    assert.strictEqual(ending.refusedWrite, true)
   })
 
   test('codex: a steer refused during teardown after the success leaves a successful turn (characterization)', async (t) => {
@@ -707,9 +702,9 @@ describe('session-effort', () => {
     }
     await run('codex', h, held.turn, ending)
     await logged(h, 'sigterm')
-    assert.equal(ending.refusedWrite, true)
-    assert.equal(ending.succeeded, true)
-    assert.equal(ending.first, undefined)
+    assert.strictEqual(ending.refusedWrite, true)
+    assert.strictEqual(ending.succeeded, true)
+    assert.strictEqual(ending.first, undefined)
     assert.deepEqual(held.delivered, [])
   })
 
@@ -726,8 +721,8 @@ describe('session-effort', () => {
         held.reject()
       })
     await run('codex', h, held.turn, ending)
-    assert.equal(ending.lateDelivery, true)
-    assert.equal(ending.first, undefined)
+    assert.strictEqual(ending.lateDelivery, true)
+    assert.strictEqual(ending.first, undefined)
   })
 
   test('claude: the drain still reads a child failure after the success when an inbox read fails (RED)', async (t) => {
@@ -741,9 +736,9 @@ describe('session-effort', () => {
         await logged(h, 'sigterm')
         held.reject()
       })
-    await assert.rejects(run('claude', h, held.turn, ending), /agent_frame_capacity/)
-    assert.equal(ending.lateDelivery, true)
-    assert.equal(ending.first?.source, 'child')
+    await expect(run('claude', h, held.turn, ending)).rejects.toThrow(/agent_frame_capacity/)
+    assert.strictEqual(ending.lateDelivery, true)
+    assert.strictEqual(ending.first?.source, 'child')
   })
 
   for (const provider of ['claude', 'codex'] as const) {
@@ -760,8 +755,8 @@ describe('session-effort', () => {
         later(body.release)
       })
       const ending = new WatchedEnding()
-      await assert.rejects(run(provider, h, held.turn, ending), /agent_frame_capacity/)
-      assert.equal(ending.first?.source, 'child')
+      await expect(run(provider, h, held.turn, ending)).rejects.toThrow(/agent_frame_capacity/)
+      assert.strictEqual(ending.first?.source, 'child')
     })
 
     test(`${provider}: a turn callback that rejects with undefined still fails the turn`, async (t) => {
@@ -774,8 +769,8 @@ describe('session-effort', () => {
       await run(provider, h, turn, ending).catch((error: unknown) => {
         settled = error === undefined ? 'rejected with undefined' : String(error)
       })
-      assert.equal(settled, 'rejected with undefined')
-      assert.equal(ending.first?.source, 'body')
+      assert.strictEqual(settled, 'rejected with undefined')
+      assert.strictEqual(ending.first?.source, 'body')
     })
   }
 
@@ -791,12 +786,14 @@ describe('session-effort', () => {
       held.item(ITEM)
     })
     const ending = new WatchedEnding()
-    await assert.rejects(run('claude', h, held.turn, ending, host), /agent_memory_exhausted/)
+    await expect(run('claude', h, held.turn, ending, host)).rejects.toThrow(
+      /agent_memory_exhausted/,
+    )
     // The write was refused first, and the CLI's exit was the kernel's kill.
-    assert.equal(ending.refusedWrite, true)
-    assert.equal(ending.first?.source, 'child')
-    assert.equal(code(ending.first?.error), 'agent_input_closed')
-    assert.equal(oomKills.reads, 2)
+    assert.strictEqual(ending.refusedWrite, true)
+    assert.strictEqual(ending.first?.source, 'child')
+    assert.strictEqual(code(ending.first?.error), 'agent_input_closed')
+    assert.strictEqual(oomKills.reads, 2)
     assert.deepEqual(held.delivered, [])
   })
 
@@ -814,8 +811,8 @@ describe('session-effort', () => {
         body.release()
       })
       const ending = new WatchedEnding()
-      await assert.rejects(run(provider, h, held.turn, ending), /agent_delivery_failed/)
-      assert.equal(ending.refusedWrite, true)
+      await expect(run(provider, h, held.turn, ending)).rejects.toThrow(/agent_delivery_failed/)
+      assert.strictEqual(ending.refusedWrite, true)
     })
   }
 
@@ -824,8 +821,10 @@ describe('session-effort', () => {
     await h.useMode('success-then-crash')
     const ending = new WatchedEnding()
     ending.onSucceed = () => later(() => h.release('release-crash'))
-    await assert.rejects(run('claude', h, sessionTurn(h).turn, ending), /agent_process_failed/)
-    assert.equal(ending.succeeded, true)
+    await expect(run('claude', h, sessionTurn(h).turn, ending)).rejects.toThrow(
+      /agent_process_failed/,
+    )
+    assert.strictEqual(ending.succeeded, true)
   })
 
   test('codex: a non-zero exit after the completion leaves a successful turn (characterization)', async (t) => {
@@ -844,7 +843,7 @@ describe('session-effort', () => {
       })
     await run('codex', h, held.turn, ending)
     assert.deepEqual(exit, { code: 3, signal: null })
-    assert.equal(ending.succeeded, true)
-    assert.equal(ending.first, undefined)
+    assert.strictEqual(ending.succeeded, true)
+    assert.strictEqual(ending.first, undefined)
   })
 })

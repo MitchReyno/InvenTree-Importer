@@ -36,6 +36,7 @@ export function requestTargetsApi() {
     model: 'sonnet',
   })
   const checkedAt = '2026-11-24T05:00:00.000Z'
+  const noKey = { state: 'not_saved', version_id: null, saved_at: null, checked_at: null } as const
 
   /** The inbox, identity and batch lists, each empty for an accepted capture-list query. */
   function emptyCaptureList({ query }: { query: URLSearchParams }) {
@@ -110,7 +111,18 @@ export function requestTargetsApi() {
     .on('GET /api/v1/agent-settings', () => settings)
     .on('GET /api/v1/agents/models', () => builtinModelCatalog(settings))
     // TODO(#786): the query is not checked against `ProviderStatusQuery`, as the route checks it.
-    .on('GET /api/v1/agents/provider-status', () => ({
+    // Asked for them, a VM profile adds its credential records under the settings revision
+    // (`credentialStatus` in agents/credentials/credential-status.service.ts): none chosen here.
+    .on('GET /api/v1/agents/provider-status', ({ query }) => ({
+      ...(query.get('credentials') === 'true'
+        ? {
+            credentials: {
+              settings_revision: settings.revision,
+              claude: { api_key: noKey },
+              codex: { api_key: noKey },
+            },
+          }
+        : {}),
       claude: { state: 'not_saved', checked_at: checkedAt, last_sign_in_failure: null },
       codex: {
         state: 'signed_out',
@@ -121,6 +133,13 @@ export function requestTargetsApi() {
       read_at: checkedAt,
     }))
     .on('GET /api/v1/agents/sign-in-failures', () => ({ claude: null, codex: null }))
+    // `readReadiness` (agents/agent-readiness.service.ts) on a profile with no agent VM and no host
+    // keys: only a provider that is off can't run, and a default provider that is off is not reported.
+    .on('GET /api/v1/agents/readiness', () =>
+      settings.providers.claude.enabled || settings.providers.codex.enabled
+        ? { state: 'ready' }
+        : { state: 'no_provider_can_run', reasons: { claude: 'off', codex: 'off' } },
+    )
     // `sessionQuery` (agents/routes.ts) checks the query; `listAgentSessions`
     // (agents/session/sessions.service.ts) refuses day bounds that are not both given in order, and
     // echoes the filter asked for, `all` by default.

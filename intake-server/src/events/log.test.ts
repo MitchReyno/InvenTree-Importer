@@ -1,6 +1,5 @@
-import { describe, test } from 'vitest'
+import { assert, describe, test } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
-import assert from 'node:assert/strict'
 import { MANUAL_WALL_START, manualClock, useClock } from '#test/support/clocks.ts'
 import type { ErrorRecord } from '#/events/error-record.ts'
 import { captureLogs, startLogCapture } from '#test/support/logs.ts'
@@ -28,7 +27,7 @@ describe('log', () => {
   const TOKEN = 'inv-0123456789abcdef-20301231'
 
   function single(captured: { records: LogRecord[] }) {
-    assert.equal(captured.records.length, 1)
+    assert.strictEqual(captured.records.length, 1)
     return captured.records[0]!
   }
 
@@ -64,7 +63,7 @@ describe('log', () => {
     testCleanup(t).after(restore)
     const captured = captureLogs(t)
     log.info('captured')
-    assert.equal(single(captured).time, new Date(MANUAL_WALL_START).toISOString())
+    assert.strictEqual(single(captured).time, new Date(MANUAL_WALL_START).toISOString())
     assert.deepEqual(outer, [])
   })
 
@@ -91,10 +90,10 @@ describe('log', () => {
     const line = captured.lines[0]!
     assert.ok(Buffer.byteLength(line, 'utf8') <= MAX_RECORD_BYTES)
     const record = single(captured)
-    assert.equal(record.kept, 1)
-    assert.equal('truncated_bytes' in record, false)
+    assert.strictEqual(record.kept, 1)
+    assert.strictEqual('truncated_bytes' in record, false)
     const leading = record.error as { message: string; cause: { type: string; cause: unknown } }
-    assert.equal(leading.message, 'leading')
+    assert.strictEqual(leading.message, 'leading')
     const identity = { type: 'TestFailure', name: 'Error', code: 'test_failure' }
     assert.deepEqual(leading.cause, { ...identity, cause: { ...identity, cause: identity } })
   })
@@ -133,7 +132,7 @@ describe('log', () => {
     assert.deepEqual(Object.keys(cutError as object), ['type', 'code'])
     const marker = `…[${4096 - MAX_IDENTITY_CHARS} more]`
     for (const key of ['event', 'message', 'route', ...BINDINGS]) {
-      assert.equal(kept[key], `${'\u0001'.repeat(MAX_IDENTITY_CHARS)}${marker}`, key)
+      assert.strictEqual(kept[key], `${'\u0001'.repeat(MAX_IDENTITY_CHARS)}${marker}`, key)
     }
     assert.ok((truncatedBytes as number) > MAX_RECORD_BYTES)
   })
@@ -153,7 +152,7 @@ describe('log', () => {
       'time',
       'truncated_bytes',
     ])
-    assert.equal(
+    assert.strictEqual(
       record.message,
       `${'m'.repeat(MAX_IDENTITY_CHARS)}…[${1000 - MAX_IDENTITY_CHARS} more]`,
     )
@@ -170,7 +169,7 @@ describe('log', () => {
       },
       `sent ${TOKEN}`,
     )
-    assert.equal(captured.lines[0]!.includes(TOKEN), false)
+    assert.strictEqual(captured.lines[0]!.includes(TOKEN), false)
     const record = single(captured)
     assert.match(String(record.message), /^sent \[redacted/)
     assert.match(String(record.url), /^https:\/\/host\/\?t=\[redacted/)
@@ -184,13 +183,16 @@ describe('log', () => {
     error.stack = 's'.repeat(20000)
     log.info({ event: 'thing_seen', detail: 'd'.repeat(10000), error })
     const record = single(captured)
-    assert.equal(record.detail, `${'d'.repeat(4096)}…[5904 more]`)
-    assert.equal((record.error as { stack: string }).stack, `${'s'.repeat(16384)}…[3616 more]`)
+    assert.strictEqual(record.detail, `${'d'.repeat(4096)}…[5904 more]`)
+    assert.strictEqual(
+      (record.error as { stack: string }).stack,
+      `${'s'.repeat(16384)}…[3616 more]`,
+    )
   })
 
   test('INTAKE_LOG_LEVEL names one of the four levels, never a Pino-only one', () => {
-    assert.equal(parseLogLevel(undefined), 'info')
-    assert.equal(parseLogLevel('debug'), 'debug')
+    assert.strictEqual(parseLogLevel(undefined), 'info')
+    assert.strictEqual(parseLogLevel('debug'), 'debug')
     for (const refused of ['trace', 'fatal', 'silent', 'verbose', '']) {
       assert.throws(() => parseLogLevel(refused), InvalidLogLevel)
     }
@@ -211,13 +213,13 @@ describe('log', () => {
     configureLog({ role: 'test', level: 'info' })
     log.trace('hidden')
     log.debug('hidden')
-    assert.equal(captured.records.length, 2)
+    assert.strictEqual(captured.records.length, 2)
   })
 
   test('formatRecord yields the line without writing it, and nothing below the minimum', (t) => {
     useClock(t, manualClock().clock)
     const captured = captureLogs(t, { role: 'session-worker', level: 'warn' })
-    assert.equal(formatRecord('info', { event: 'raw_output_stored' }), undefined)
+    assert.strictEqual(formatRecord('info', { event: 'raw_output_stored' }), undefined)
     const line = formatRecord('warn', { event: 'raw_output_dropped', count: 2 })
     assert.deepEqual(JSON.parse(line!), {
       time: new Date(MANUAL_WALL_START).toISOString(),
@@ -226,9 +228,9 @@ describe('log', () => {
       event: 'raw_output_dropped',
       count: 2,
     })
-    assert.equal(line!.endsWith('\n'), true)
+    assert.strictEqual(line!.endsWith('\n'), true)
     configureLog({ role: 'session-worker', level: 'info' })
-    assert.notEqual(formatRecord('info', { event: 'raw_output_stored' }), undefined)
+    assert.notStrictEqual(formatRecord('info', { event: 'raw_output_stored' }), undefined)
     assert.deepEqual(captured.lines, [])
   })
 
@@ -265,8 +267,8 @@ describe('log', () => {
     const captured = captureLogs(t)
     withLogContext({ batch_id: 'b' }, () => withLogContext({ lot_id: 'l' }, () => log.info('in')))
     const record = single(captured)
-    assert.equal(record.batch_id, 'b')
-    assert.equal(record.lot_id, 'l')
+    assert.strictEqual(record.batch_id, 'b')
+    assert.strictEqual(record.lot_id, 'l')
   })
 
   test('a field with no value is left out, and a value that refers to itself is still written', (t) => {
@@ -276,7 +278,7 @@ describe('log', () => {
     circular.self = circular
     log.info({ event: 'thing_seen', absent: undefined, circular })
     const record = single(captured)
-    assert.equal('absent' in record, false)
+    assert.strictEqual('absent' in record, false)
     assert.deepEqual(record.circular, { name: 'loop', self: '[Circular]' })
   })
   test('fields shaped like a request or a reply keep the record’s event and other fields', (t) => {
@@ -319,8 +321,8 @@ describe('log', () => {
       ['request_failed', 'r-1', 'kept'],
     )
     const error = second!.error as ErrorRecord
-    assert.equal(error.cause?.type, 'non_error')
-    assert.equal(error.cause?.message, 'null')
+    assert.strictEqual(error.cause?.type, 'non_error')
+    assert.strictEqual(error.cause?.message, 'null')
   })
 
   test('a cut-down record of an unmatched request keeps its null route', (t) => {
@@ -331,8 +333,8 @@ describe('log', () => {
     )
     log.info({ event: 'request_completed', route: null, ...filler })
     const record = single(captured)
-    assert.equal(record.route, null)
-    assert.equal(typeof record.truncated_bytes, 'number')
+    assert.strictEqual(record.route, null)
+    assert.strictEqual(typeof record.truncated_bytes, 'number')
   })
   test('an oversized record whose error only resembles an error record is still cut down', (t) => {
     useClock(t, manualClock().clock)
@@ -343,7 +345,7 @@ describe('log', () => {
     const child = log.child({ ...filler, error: { type: 'upstream', errors: { first: 'nested' } } })
     child.info({ event: 'payload_seen' })
     const record = single(captured)
-    assert.equal(record.event, 'payload_seen')
-    assert.equal(typeof record.truncated_bytes, 'number')
+    assert.strictEqual(record.event, 'payload_seen')
+    assert.strictEqual(typeof record.truncated_bytes, 'number')
   })
 })

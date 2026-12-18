@@ -1,5 +1,6 @@
 // The status-only endpoint of a guest credential process, and the protocol the coordinator reads
 // it with. It offers one read and no action, and needs no management key.
+import { clock, timeoutSignal } from '#/time/clock.ts'
 import { mkdir, rm } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { once } from 'node:events'
@@ -160,12 +161,11 @@ function codexGuestStatus(
 }
 
 /**
- * One status request: how long the guest may take, whether Check again asked for it, and the
- * version it is about (the kind's default when none is named).
+ * One status request: how long the guest may take, and the version it is about (the kind's
+ * default when none is named).
  */
 export interface StatusRequest {
   withinMs: number
-  refresh: boolean
   versionId?: string
 }
 
@@ -173,9 +173,6 @@ function statusRequest(request: Record<string, unknown>): StatusRequest {
   const withinMs = request.within_ms
   const versionId = request.version_id
   const keys = ['status', 'within_ms']
-  if (request.refresh === true) {
-    keys.push('refresh')
-  }
   if (versionId !== undefined) {
     keys.push('version_id')
   }
@@ -193,21 +190,15 @@ function statusRequest(request: Record<string, unknown>): StatusRequest {
   }
   return {
     withinMs,
-    refresh: request.refresh === true,
     ...(versionId === undefined ? {} : { versionId: versionId as string }),
   }
 }
 
 /**
  * Reads the status of one version, or the kind's default when `versionId` is undefined; it must
- * stop its work when `signal` aborts. `refresh` asks it to start a fresh check where it answers
- * from an earlier one.
+ * stop its work when `signal` aborts.
  */
-export type StatusReader = (
-  signal: AbortSignal,
-  refresh: boolean,
-  versionId?: string,
-) => Promise<GuestProviderStatus>
+export type StatusReader = (signal: AbortSignal, versionId?: string) => Promise<GuestProviderStatus>
 
 type StatusReadRun = FailureRun
 
@@ -287,44 +278,51 @@ async function readWithin(
   if (withinMs < MIN_STATUS_WITHIN_MS) {
     return { provider: options.provider, state: 'timeout' }
   }
-  const deadline = AbortSignal.timeout(withinMs - STATUS_CLEANUP_MS)
-  const signal = AbortSignal.any([closed, deadline])
-  const reading = options.read(signal, request.refresh, request.versionId).then(
-    (status) => {
-      reads.succeeded()
-      return { status, reaped: true }
-    },
-    (error: unknown) => {
-      const reaped = !(error instanceof ResearchReapPendingError)
-      // TODO(#841): a read past the deadline, or an unconfirmed reap, loses its cause here.
-      // An abandoned read's error is its abort; any other is kept before it becomes a code.
-      if (!signal.aborted) {
-        reads.failed({ error })
-      }
-      return { status: undefined, reaped }
-    },
-  )
-  const abandoned = new Promise<undefined>((resolve) => {
-    signal.addEventListener('abort', () => resolve(undefined), { once: true })
-  })
-  const first = await Promise.race([reading, abandoned])
-  if (first?.status) {
-    return first.status
+  const deadline = timeoutSignal(withinMs - STATUS_CLEANUP_MS, { signal: closed })
+  const signal = deadline.signal
+  try {
+    const reading = options.read(signal, request.versionId).then(
+      (status) => {
+        reads.succeeded()
+        return { status, reaped: true }
+      },
+      (error: unknown) => {
+        const reaped = !(error instanceof ResearchReapPendingError)
+        // TODO(#841): a read past the deadline, or an unconfirmed reap, loses its cause here.
+        // An abandoned read's error is its abort; any other is kept before it becomes a code.
+        if (!signal.aborted) {
+          reads.failed({ error })
+        }
+        return { status: undefined, reaped }
+      },
+    )
+    const abandoned = new Promise<undefined>((resolve) => {
+      signal.addEventListener('abort', () => resolve(undefined), { once: true })
+    })
+    const first = await Promise.race([reading, abandoned])
+    if (first?.status) {
+      return first.status
+    }
+    closed.throwIfAborted()
+    if (first && first.reaped && !signal.aborted) {
+      return { provider: options.provider, state: 'unavailable' }
+    }
+    // Let the abandoned read release what it holds before saying it timed out.
+    let cancelCleanup: (() => void) | undefined
+    const cleanup = new Promise<undefined>((resolve) => {
+      cancelCleanup = clock.after(STATUS_CLEANUP_MS, () => resolve(undefined), { unref: true })
+    })
+    let settled: { status: GuestProviderStatus | undefined; reaped: boolean } | undefined
+    try {
+      settled = await Promise.race([reading, cleanup])
+    } finally {
+      cancelCleanup?.()
+    }
+    if (!settled?.reaped) {
+      throw new Error('status_cleanup_unconfirmed')
+    }
+    return { provider: options.provider, state: 'timeout' }
+  } finally {
+    deadline.cancel()
   }
-  closed.throwIfAborted()
-  if (first && first.reaped && !deadline.aborted) {
-    return { provider: options.provider, state: 'unavailable' }
-  }
-  // Let the abandoned read release what it holds before saying it timed out.
-  const settled = await Promise.race([reading, delayed(STATUS_CLEANUP_MS, undefined)])
-  if (!settled?.reaped) {
-    throw new Error('status_cleanup_unconfirmed')
-  }
-  return { provider: options.provider, state: 'timeout' }
-}
-
-function delayed<T>(ms: number, value: T) {
-  return new Promise<T>((resolve) => {
-    setTimeout(() => resolve(value), ms).unref()
-  })
 }

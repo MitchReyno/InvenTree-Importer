@@ -1,4 +1,4 @@
-import { clock } from '#/time/clock.ts'
+import { clock, sleep, timeoutSignal } from '#/time/clock.ts'
 import { Agent, request, type IncomingMessage } from 'node:http'
 import { MEDIA_DECODER_HEADER_MAX_BYTES } from '@invimport/contracts/media'
 import { MEDIA_LIMITS } from '@invimport/media-decoder/protocol'
@@ -33,73 +33,78 @@ export async function requestDecode(
   packet: Buffer,
   busyWaitMs: number = DISPATCH_BUSY_WAIT_MS,
 ): Promise<Buffer> {
-  const deadline = clock.epochMs() + busyWaitMs
+  const deadline = clock.now() + busyWaitMs
   for (;;) {
     try {
       return await requestDecodeOnce(socketPath, image, packet)
     } catch (error) {
-      const waitLonger = error instanceof DecoderDispatcherBusyError && clock.epochMs() < deadline
+      const waitLonger = error instanceof DecoderDispatcherBusyError && clock.now() < deadline
       if (!waitLonger) {
         throw error
       }
     }
-    await new Promise((resolve) => setTimeout(resolve, DISPATCH_BUSY_RETRY_MS))
+    await sleep(DISPATCH_BUSY_RETRY_MS)
   }
 }
 
-function requestDecodeOnce(
+async function requestDecodeOnce(
   socketPath: string,
   image: string,
   packet: Buffer,
   reservation?: { agent: Agent; token: string },
 ): Promise<Buffer> {
-  return new Promise((resolve, reject) => {
-    const req = request(
-      {
-        socketPath,
-        path: '/decode',
-        method: 'POST',
-        agent: reservation?.agent ?? false,
-        signal: AbortSignal.timeout(MEDIA_LIMITS.wallMilliseconds + 10000),
-        headers: {
-          'content-length': packet.length,
-          'x-decoder-image': image,
-          ...(reservation ? { 'x-decoder-reservation': reservation.token } : {}),
+  const timeout = timeoutSignal(MEDIA_LIMITS.wallMilliseconds + 10000)
+  try {
+    return await new Promise<Buffer>((resolve, reject) => {
+      const req = request(
+        {
+          socketPath,
+          path: '/decode',
+          method: 'POST',
+          agent: reservation?.agent ?? false,
+          signal: timeout.signal,
+          headers: {
+            'content-length': packet.length,
+            'x-decoder-image': image,
+            ...(reservation ? { 'x-decoder-reservation': reservation.token } : {}),
+          },
         },
-      },
-      settled(
-        async (res: IncomingMessage) => {
-          try {
-            if (res.statusCode === 503) {
-              throw new DecoderDispatcherBusyError()
-            }
-            if (res.statusCode !== 200) {
-              throw new Error('decoder_dispatch_refused')
-            }
-            const chunks: Buffer[] = []
-            let size = 0
-            for await (const chunk of res) {
-              size += chunk.length
-              if (size > MEDIA_LIMITS.totalOutputBytes + MEDIA_DECODER_HEADER_MAX_BYTES) {
-                throw new Error('decoder_output_limit')
+        settled(
+          async (res: IncomingMessage) => {
+            try {
+              if (res.statusCode === 503) {
+                throw new DecoderDispatcherBusyError()
               }
-              chunks.push(chunk)
+              if (res.statusCode !== 200) {
+                throw new Error('decoder_dispatch_refused')
+              }
+              const chunks: Buffer[] = []
+              let size = 0
+              for await (const chunk of res) {
+                size += chunk.length
+                if (size > MEDIA_LIMITS.totalOutputBytes + MEDIA_DECODER_HEADER_MAX_BYTES) {
+                  throw new Error('decoder_output_limit')
+                }
+                chunks.push(chunk)
+              }
+              resolve(Buffer.concat(chunks))
+            } catch (error) {
+              res.destroy()
+              reject(error)
             }
-            resolve(Buffer.concat(chunks))
-          } catch (error) {
+          },
+          (error, res) => {
             res.destroy()
             reject(error)
-          }
-        },
-        (error, res) => {
-          res.destroy()
-          reject(error)
-        },
-      ),
-    )
-    req.on('error', reject)
-    req.end(packet)
-  })
+          },
+        ),
+      )
+      req.on('error', reject)
+      req.end(packet)
+    })
+  } finally {
+    timeout.cancel()
+  }
 }
 
 export type DecoderWork = 'decode' | 'figure' | 'backfill'
@@ -112,67 +117,78 @@ export async function reserveDispatcher(
 ) {
   const agent = new Agent({ keepAlive: true, maxSockets: 1 })
   try {
-    const token = await new Promise<string | null>((resolve, reject) => {
-      const req = request(
-        {
-          socketPath,
-          agent,
-          method: 'POST',
-          path: '/reserve',
-          signal: AbortSignal.timeout(10000),
-          headers: { 'content-length': 0, 'x-decoder-image': image, 'x-decoder-work': kind },
-        },
-        (res) => {
-          res.on('error', reject)
-          res.resume()
-          res.once('end', () => {
-            const token = res.headers['x-decoder-reservation']
-            if (res.statusCode === 503) {
-              resolve(null)
-            } else if (
-              res.statusCode === 200 &&
-              typeof token === 'string' &&
-              /^[0-9a-f-]{36}$/.test(token)
-            ) {
-              resolve(token)
-            } else {
-              reject(new Error('decoder_reservation_refused'))
-            }
-          })
-        },
-      )
-      req.once('error', reject)
-      req.end()
-    })
+    const reserveTimeout = timeoutSignal(10000)
+    let token: string | null
+    try {
+      token = await new Promise<string | null>((resolve, reject) => {
+        const req = request(
+          {
+            socketPath,
+            agent,
+            method: 'POST',
+            path: '/reserve',
+            signal: reserveTimeout.signal,
+            headers: { 'content-length': 0, 'x-decoder-image': image, 'x-decoder-work': kind },
+          },
+          (res) => {
+            res.on('error', reject)
+            res.resume()
+            res.once('end', () => {
+              const token = res.headers['x-decoder-reservation']
+              if (res.statusCode === 503) {
+                resolve(null)
+              } else if (
+                res.statusCode === 200 &&
+                typeof token === 'string' &&
+                /^[0-9a-f-]{36}$/.test(token)
+              ) {
+                resolve(token)
+              } else {
+                reject(new Error('decoder_reservation_refused'))
+              }
+            })
+          },
+        )
+        req.once('error', reject)
+        req.end()
+      })
+    } finally {
+      reserveTimeout.cancel()
+    }
     if (!token) {
       agent.destroy()
       return null
     }
-    await new Promise<void>((resolve, reject) => {
-      const req = request(
-        {
-          socketPath,
-          agent,
-          path: '/activate',
-          method: 'POST',
-          signal: AbortSignal.timeout(10000),
-          headers: {
-            'content-length': 0,
-            'x-decoder-image': image,
-            'x-decoder-reservation': token,
+    const activateTimeout = timeoutSignal(10000)
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const req = request(
+          {
+            socketPath,
+            agent,
+            path: '/activate',
+            method: 'POST',
+            signal: activateTimeout.signal,
+            headers: {
+              'content-length': 0,
+              'x-decoder-image': image,
+              'x-decoder-reservation': token,
+            },
           },
-        },
-        (res) => {
-          res.once('error', reject)
-          res.resume()
-          res.once('end', () =>
-            res.statusCode === 204 ? resolve() : reject(new Error('decoder_activation_refused')),
-          )
-        },
-      )
-      req.once('error', reject)
-      req.end()
-    })
+          (res) => {
+            res.once('error', reject)
+            res.resume()
+            res.once('end', () =>
+              res.statusCode === 204 ? resolve() : reject(new Error('decoder_activation_refused')),
+            )
+          },
+        )
+        req.once('error', reject)
+        req.end()
+      })
+    } finally {
+      activateTimeout.cancel()
+    }
     return {
       run: (packet: Buffer) => requestDecodeOnce(socketPath, image, packet, { agent, token }),
       release: () => agent.destroy(),

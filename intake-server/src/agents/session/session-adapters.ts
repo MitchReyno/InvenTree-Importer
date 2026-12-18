@@ -7,6 +7,7 @@ import type { AgentEffortDto, AgentSelectionDto } from '@invimport/contracts'
 import { AgentChild, DEFAULT_LIMITS, record, TOOL_SESSION_LIMITS } from '#/agents/child/child.ts'
 import type { NativeAgentHost } from '#/agents/environment.ts'
 import type { RawOutputSink } from '#/agents/raw-output/raw-output.ts'
+import type { RawOutputCutoff } from '#/agents/raw-output/raw-output.ts'
 import { sessionRawOutputRecorder } from './session-raw-output.ts'
 import { admitClaudeSession } from './claude-session-admission.ts'
 import {
@@ -26,6 +27,7 @@ import {
   requireClaudeSessionConfig,
 } from './session-admission.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
+import { sleep } from '#/time/clock.ts'
 
 /** The MCP server name both providers see; tool names are `mcp__intake__<tool>`. */
 export const SESSION_MCP_SERVER = 'intake'
@@ -97,7 +99,7 @@ export function deliveryLoop(
           }
           continue
         }
-        await new Promise((resolve) => setTimeout(resolve, DELIVERY_POLL_MS))
+        await sleep(DELIVERY_POLL_MS, { signal }).catch(() => undefined)
       }
     } catch (error) {
       fail(error)
@@ -399,7 +401,7 @@ function turnRecorder(
   selection: AgentSelectionDto,
   childEnv: NodeJS.ProcessEnv,
   capability: string,
-  cutoff: number,
+  cutoff: RawOutputCutoff,
 ) {
   return sessionRawOutputRecorder(
     host,

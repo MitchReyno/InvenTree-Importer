@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { describe, test, type TestContext } from 'vitest'
+import { assert, expect, describe, test, type TestContext } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
-import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -20,6 +19,7 @@ describe('shared-vm-codex-catalog', async () => {
     verificationUrl: 'https://auth.openai.com/codex/device',
     userCode: 'ABCD-1234',
   }
+  const owner = '11111111-1111-4111-8111-111111111111'
   const page = JSON.parse(
     await readFile(
       new URL(
@@ -101,30 +101,29 @@ describe('shared-vm-codex-catalog', async () => {
     const account = new CodexAccount(store, recordingRpc(events))
     // A version that doesn't exist reads as signed out, and starts no app-server.
     const missing = 'f'.repeat(32)
-    await assert.rejects(account.readModels(AbortSignal.timeout(5000), missing), (error) => {
-      return error instanceof CatalogReadError && error.code === 'signed_out'
-    })
+    await expect(account.readModels(AbortSignal.timeout(5000), missing)).rejects.toSatisfy(
+      (value) =>
+        ((error) => {
+          return error instanceof CatalogReadError && error.code === 'signed_out'
+        })(value) === true,
+    )
     assert.deepEqual(events, [])
-    assert.equal(await defaultVersion(store), null)
+    assert.strictEqual(await defaultVersion(store), null)
 
-    await account.action('start')
-    // A pending sign-in refuses a read; none starts beside it.
-    await assert.rejects(account.readModels(AbortSignal.timeout(5000), missing), CatalogReadError)
-    assert.deepEqual(await account.action('status', id), { state: 'connected' })
-    const promoted = await defaultVersion(store)
-    assert.match(promoted ?? '', /^[0-9a-f]{32}$/)
+    await account.action('start_sign_in_hold', undefined, owner)
+    const held = await account.action('poll_sign_in_hold', id, owner)
+    assert.ok(held.state === 'held', JSON.stringify(held))
+    assert.match(held.versionId, /^[0-9a-f]{32}$/)
+    // A held sign-in is not in use, and its models can still be read.
+    assert.strictEqual(await defaultVersion(store), null)
 
     events.length = 0
-    const read = await account.readModels(AbortSignal.timeout(5000), promoted!)
-    assert.equal(read.versionId, promoted)
-    assert.equal(read.source, 'cli')
-    assert.equal(read.cliVersion, '0.166.0')
-    assert.equal(codexModels(read.raw as unknown[]).length, 10)
+    const read = await account.readModels(AbortSignal.timeout(5000), held.versionId)
+    assert.strictEqual(read.versionId, held.versionId)
+    assert.strictEqual(read.source, 'cli')
+    assert.strictEqual(read.cliVersion, '0.166.0')
+    assert.strictEqual(codexModels(read.raw as unknown[]).length, 10)
     assert.deepEqual(events, ['#2 open', '#2 model/list', '#2 closed'])
-
-    // Logging out leaves no default, so the list read before belongs to another sign-in.
-    await account.action('disconnect')
-    assert.equal(await defaultVersion(store), null)
   })
 
   test('a sign-in change waits for a running catalogue read to stop and reap', async (t) => {
@@ -137,32 +136,33 @@ describe('shared-vm-codex-catalog', async () => {
     const reading = account.readModels(AbortSignal.timeout(5000), version)
     await new Promise((resolve) => setTimeout(resolve, 20))
     assert.deepEqual(events, ['#1 open', '#1 model/list'])
-    const disconnecting = account.action('disconnect')
+    const starting = account.action('start_sign_in_hold', undefined, owner)
     const failed = await reading.then(
       () => undefined,
       (error: unknown) => error,
     )
     assert.ok(failed instanceof CatalogReadError)
-    await disconnecting
+    await starting
     release()
     // The read's process was reaped before the sign-in change opened its own.
     assert.ok(events.indexOf('#1 closed') < events.indexOf('#2 open'), events.join(', '))
-    assert.ok(events.includes('#2 account/logout'))
-    assert.equal(await defaultVersion(store), null)
+    assert.ok(events.includes('#2 account/login/start'), events.join(', '))
+    assert.strictEqual(await defaultVersion(store), version)
+    await account.action('cancel_sign_in_hold', id, owner)
   })
 
-  test('an interrupted promotion makes no version and leaves the catalogue identity as it was', async (t) => {
+  test('an interrupted completion makes no version and leaves the catalogue identity as it was', async (t) => {
     const store = await signins(t, 'codex-catalog-order-')
     const account = new CodexAccount(store, recordingRpc([]))
-    await account.action('start')
+    await account.action('start_sign_in_hold', undefined, owner)
     const staging = (await readdir(store.directory)).filter((name) => name.startsWith('.incoming-'))
-    assert.equal(staging.length, 1)
-    // The promotion's rename fails, as a stop between the two steps would leave it.
+    assert.strictEqual(staging.length, 1)
+    // The version's rename fails, as a stop between the two steps would leave it.
     const reserved = staging[0]!.slice('.incoming-'.length)
     await mkdir(join(store.path(reserved), 'in-the-way'), { recursive: true })
     const before = await defaultVersion(store)
-    await assert.rejects(account.action('status', id))
-    assert.equal(await defaultVersion(store), before)
+    await expect(account.action('poll_sign_in_hold', id, owner)).rejects.toThrow()
+    assert.strictEqual(await defaultVersion(store), before)
     assert.deepEqual((await store.list()).versions, [])
   })
 
@@ -171,20 +171,21 @@ describe('shared-vm-codex-catalog', async () => {
     const version = await signedIn(store)
     const events: string[] = []
     const account = new CodexAccount(store, recordingRpc(events))
-    await assert.rejects(account.readModels(AbortSignal.abort(), version), CatalogReadError)
-    assert.equal(events.length, 0)
+    await expect(account.readModels(AbortSignal.abort(), version)).rejects.toThrow(CatalogReadError)
+    assert.strictEqual(events.length, 0)
 
-    // The disconnect starts while the read is still checking that its version exists.
+    // The sign-in starts while the read is still checking that its version exists.
     const reading = account.readModels(AbortSignal.timeout(5000), version)
-    const disconnecting = account.action('disconnect')
-    await assert.rejects(reading, CatalogReadError)
-    await disconnecting
+    const starting = account.action('start_sign_in_hold', undefined, owner)
+    await expect(reading).rejects.toThrow(CatalogReadError)
+    await starting
     assert.ok(!events.some((event) => event.endsWith('model/list')), events.join(', '))
-    // The only app-server opened was the disconnect's.
+    // The only app-server opened was the sign-in's.
     assert.deepEqual(
       events.filter((event) => event.endsWith(' open')),
       ['#1 open'],
     )
-    assert.ok(events.includes('#1 account/logout'))
+    assert.ok(events.includes('#1 account/login/start'), events.join(', '))
+    await account.action('cancel_sign_in_hold', id, owner)
   })
 })

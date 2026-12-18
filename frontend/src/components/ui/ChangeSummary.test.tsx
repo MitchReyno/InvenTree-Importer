@@ -82,6 +82,35 @@ describe('StickyFooter', () => {
     expect(document.documentElement.style.getPropertyValue('--sticky-footer-height')).toBe('')
   })
 
+  it('spans the window on the page’s margins when asked, keeping its room in the page', () => {
+    render(
+      <StickyFooter
+        label="Unsaved changes"
+        span="window"
+        summary="1 unsaved change"
+        primary={<Button>Save changes</Button>}
+      />,
+    )
+    const footer = screen.getByRole('region', { name: 'Unsaved changes' })
+
+    expect(footer).toHaveStyle({ position: 'fixed', left: '0px', right: '0px', bottom: '0px' })
+    const margins = screen.getByText('1 unsaved change').parentElement
+    expect(margins).toHaveStyle({ 'max-width': 'var(--width-content)', margin: '0px auto' })
+    expect(margins).toContainElement(screen.getByRole('button', { name: 'Save changes' }))
+    // The spacer the page scrolls past, as tall as the bar.
+    expect(footer.previousElementSibling).toHaveStyle({
+      height: 'var(--sticky-footer-height, 0px)',
+    })
+  })
+
+  it('stays in its column by default', () => {
+    render(<StickyFooter label="Ready to add" summary="6 items" primary={<Button>Add</Button>} />)
+
+    expect(screen.getByRole('region', { name: 'Ready to add' })).toHaveStyle({
+      position: 'sticky',
+    })
+  })
+
   it('holds the summary and the primary action', () => {
     render(
       <StickyFooter

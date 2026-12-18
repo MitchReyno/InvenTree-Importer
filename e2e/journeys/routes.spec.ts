@@ -53,9 +53,9 @@ function routes(batch: string): Route[] {
       shows: (page) => page.getByText('Agent sessions are not available for this setup'),
     },
     {
-      // Only the loaded settings form renders this card; a failed read shows the subsections only.
+      // Only the loaded settings form renders this control; a failed read shows the subsections only.
       path: 'settings/agents',
-      shows: (page) => page.getByRole('region', { name: 'Default provider', exact: true }),
+      shows: (page) => page.getByRole('group', { name: 'Default provider', exact: true }),
     },
     ...(
       [

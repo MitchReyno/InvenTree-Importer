@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { mkdtemp, mkdir } from 'node:fs/promises'
@@ -115,7 +114,7 @@ describe('media-removal-session', () => {
         "SELECT 1 FROM agent_session_inbox WHERE kind='evidence' AND payload->>'version_id'=$1",
         [removed.version],
       )
-      assert.equal(notices.rowCount, 0, 'no evidence notice names the removed photo')
+      assert.strictEqual(notices.rowCount, 0, 'no evidence notice names the removed photo')
 
       // Restored, it reaches the lead as new evidence, which the wake sweep examines.
       await media.applied({ kind: 'restore', evidence_ids: [removed.evidence] })

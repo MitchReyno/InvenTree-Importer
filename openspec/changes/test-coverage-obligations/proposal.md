@@ -134,7 +134,7 @@ None. The change declares `skip_specs: true`: it adds test tooling, guides and p
 
 - New `tooling/test-obligations/` with its tests under `tooling/tests/`, a root `test:obligations` script, and a gap list and registers it reads.
 - The five packages' coverage configs read their include and exclude from one shared module, which the checker also reads. In the four Node packages an unloaded source file then counts as uncovered.
-- `lint.yml` gains a job that runs on every pull request, and the coverage workflow gains a rollup job. `tooling/test-coverage/run.cjs` runs each suite by level, writes each outcome to a file, retries a failed suite once and gives each attempt a deadline. The test that holds Coveralls' flags equal to the runner's suites changes with it. `ci_paths.py` learns the new paths.
+- `lint.yml` gains a job that runs on every pull request. The test jobs measure coverage as they run, by level, and one `Coverage` job gathers their reports and holds the written-lines rule; the separate coverage workflows go ([design](design.md#coverage-in-the-test-jobs), added after task 2 merged at the owner's request). The test that holds Coveralls' flags equal to the measured levels changes with it. `ci_paths.py` learns the new paths.
 - `tooling/test-placement/` learns suffix kinds for `contracts`, `test-kit` and `media-decoder`. About 67 test files move, with their import paths.
 - [TESTING.md](../../../TESTING.md), each package's `TESTING.md` and [AGENTS.md](../../../AGENTS.md) gain the rule.
 - `openspec/schemas/bench-intake/`: the planning and apply guides, the design and tasks templates and the schema's instructions gain the flow rule.
@@ -146,6 +146,6 @@ None. The change declares `skip_specs: true`: it adds test tooling, guides and p
 
 - Assumption: the written-lines rule asks for 80 percent, with up to two uncovered lines allowed in a change of fewer than ten. The under-covered report uses 80 percent of lines and 70 percent of branches.
 - Assumption: a file that runs SQL, is a route module or defines workflow steps is left out of the written-lines rule, because the integration level is not measured yet. It is held by its test files, and task 9 reports its figures.
-- Assumption: the check reports first. The static job becomes required after the active sessions are told. The coverage rollup becomes required after it is qualified on at least 20 runs from at least five pull requests.
+- Assumption: the check reports first. The static job becomes required after the active sessions are told. The `Coverage` job becomes required after it is qualified on at least 20 runs from at least five pull requests.
 - Assumption: the drafted flow list in the design stands until the owner edits it. Task 5 builds the register from whatever the list then says.
 - Open: whether the integration tier is measured while this change is active. If `add-test-coverage` task 4 has not merged when every other bundle has, task 9 moves to BI-067 before the archive.

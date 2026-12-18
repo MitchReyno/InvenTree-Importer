@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import type { PoolClient } from 'pg'
 import type { RawOutputCaptureDto } from '@invimport/contracts'
 import { startRawOutputWriter, type PendingRawOutput } from './storage.service.ts'
@@ -47,6 +46,6 @@ describe('raw-output-storage.raw-output-writer', () => {
       discarded.sort((a, b) => Number(a - b)),
       [1n, 2n],
     )
-    assert.equal(writer.running(), false)
+    assert.strictEqual(writer.running(), false)
   })
 })

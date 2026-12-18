@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import {
   validate,
@@ -152,10 +151,10 @@ describe('capture-locations', () => {
     const s = await setup()
     try {
       const legacy = s.batch
-      assert.equal('group_locations' in legacy, false)
+      assert.strictEqual('group_locations' in legacy, false)
       await s.edit({ kind: 'add_part', label: 'Shared' })
       const partId = s.batch.parts[0].id
-      assert.equal('location' in s.batch.parts[0], false)
+      assert.strictEqual('location' in s.batch.parts[0], false)
 
       const drawer = await s.observe('41')
       await s.edit({ kind: 'part', id: partId, location: drawer })
@@ -163,7 +162,7 @@ describe('capture-locations', () => {
       await s.edit({ kind: 'part', id: partId, location: { mode: 'clear' } })
       assert.deepEqual(s.batch.parts[0].location, { mode: 'clear' })
       await s.edit({ kind: 'part', id: partId, location: { mode: 'unset' } })
-      assert.equal('location' in s.batch.parts[0], false)
+      assert.strictEqual('location' in s.batch.parts[0], false)
 
       const grouped = await s.media({ kind: 'group', label: 'Packet' })
       const groupId = grouped.groups[0].id
@@ -172,31 +171,27 @@ describe('capture-locations', () => {
         { group_id: groupId, version: s.batch.revision, location: drawer },
       ])
       await s.edit({ kind: 'group_location', group_id: groupId, location: { mode: 'unset' } })
-      assert.equal('group_locations' in s.batch, false)
+      assert.strictEqual('group_locations' in s.batch, false)
 
-      await assert.rejects(
+      await expect(
         s.edit({ kind: 'group_location', group_id: randomUUID(), location: drawer }),
-        /group_not_found/,
-      )
-      await assert.rejects(
+      ).rejects.toThrow(/group_not_found/)
+      await expect(
         s.edit({
           kind: 'group_location',
           group_id: groupId,
           location: { mode: 'set', value: { ...drawer.value, observation_id: randomUUID() } },
         }),
-        /invalid_reference/,
-      )
+      ).rejects.toThrow(/invalid_reference/)
       await s.edit({ kind: 'group_location', group_id: groupId, location: { mode: 'clear' } })
       await s.media({ kind: 'ungroup', group_id: groupId })
-      assert.equal('group_locations' in s.batch, false, 'a retired group no longer assigns')
-      await assert.rejects(
+      assert.strictEqual('group_locations' in s.batch, false, 'a retired group no longer assigns')
+      await expect(
         s.edit({ kind: 'group_location', group_id: groupId, location: drawer }),
-        /group_not_found/,
-      )
-      await assert.rejects(
+      ).rejects.toThrow(/group_not_found/)
+      await expect(
         s.fixture.pool.query('UPDATE capture_group_location SET version=version+1'),
-        /immutable|authority/,
-      )
+      ).rejects.toThrow(/immutable|authority/)
     } finally {
       await dispose(s.fixture)
     }
@@ -230,8 +225,8 @@ describe('capture-locations', () => {
       }
 
       let material = await s.material([firstLotId, secondLotId, emptyLotId])
-      assert.equal(effectLocation(material, firstLotId), '41', 'one group')
-      assert.equal(effectLocation(material, emptyLotId), '40', 'batch default')
+      assert.strictEqual(effectLocation(material, firstLotId), '41', 'one group')
+      assert.strictEqual(effectLocation(material, emptyLotId), '40', 'batch default')
       assert.deepEqual(
         material.issues.filter((value) => value.code === 'location_conflict').map((v) => v.lot_id),
         [secondLotId],
@@ -240,11 +235,11 @@ describe('capture-locations', () => {
       // A shared-Part assignment outranks the conflicting groups; the lots stay distinct.
       await s.edit({ kind: 'part', id: parts.get(secondLotId)!, location: await s.observe('43') })
       material = await s.material([firstLotId, secondLotId, emptyLotId])
-      assert.equal(
+      assert.strictEqual(
         material.issues.some((value) => value.code === 'location_conflict'),
         false,
       )
-      assert.equal(effectLocation(material, secondLotId), '43')
+      assert.strictEqual(effectLocation(material, secondLotId), '43')
 
       // Changing the batch default moves only the fallback lot and never a quantity.
       const before = new Map(
@@ -256,23 +251,23 @@ describe('capture-locations', () => {
         .filter((value) => before.get(value.subjectId) !== value.digest.toString('hex'))
         .map((value) => value.subjectId)
       assert.deepEqual(changed, [emptyLotId])
-      assert.equal(effectLocation(material, emptyLotId), '44')
+      assert.strictEqual(effectLocation(material, emptyLotId), '44')
       assert.deepEqual(
         s.batch.lots.map((value) => value.quantity),
-        [firstLotId, secondLotId, emptyLotId].map(() => ({ mode: 'set', value: '5' })),
+        [firstLotId, secondLotId, emptyLotId].map(() => ({ mode: 'set' as const, value: '5' })),
       )
 
       // A group clear suppresses the batch default; a lot value outranks every group.
       await s.edit({ kind: 'group_location', group_id: x, location: { mode: 'clear' } })
       material = await s.material([firstLotId])
-      assert.equal(effectLocation(material, firstLotId), null)
-      assert.equal(
+      assert.strictEqual(effectLocation(material, firstLotId), null)
+      assert.strictEqual(
         material.issues.some((value) => value.lot_id === firstLotId),
         false,
       )
       await s.edit({ kind: 'lot', id: firstLotId, location: await s.observe('45') })
       material = await s.material([firstLotId])
-      assert.equal(effectLocation(material, firstLotId), '45')
+      assert.strictEqual(effectLocation(material, firstLotId), '45')
     } finally {
       await dispose(s.fixture)
     }
@@ -292,18 +287,18 @@ describe('capture-locations', () => {
         await s.edit({ kind: 'lot', id: lotId, quantity: { mode: 'set', value: '3' } })
       }
       let material = await s.material([firstLotId, secondLotId])
-      assert.equal(effectLocation(material, firstLotId), '40')
+      assert.strictEqual(effectLocation(material, firstLotId), '40')
       const before = new Map(
         material.subjects.map((value) => [value.subjectId, value.digest.toString('hex')]),
       )
       await s.media({ kind: 'move_many', evidence_ids: [first.evidenceId], group_id: x })
       material = await s.material([firstLotId, secondLotId])
-      assert.equal(effectLocation(material, firstLotId), '41')
-      assert.notEqual(
+      assert.strictEqual(effectLocation(material, firstLotId), '41')
+      assert.notStrictEqual(
         material.subjects.find((v) => v.subjectId === firstLotId)!.digest.toString('hex'),
         before.get(firstLotId),
       )
-      assert.equal(
+      assert.strictEqual(
         material.subjects.find((v) => v.subjectId === secondLotId)!.digest.toString('hex'),
         before.get(secondLotId),
       )

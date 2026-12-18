@@ -1,9 +1,8 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { createServer as httpServer } from 'node:http'
 import { evidenceFormatHeader } from './evidence/evidence-release.ts'
-import { test, describe } from 'vitest'
+import { assert, expect, test, describe } from 'vitest'
 import { testCleanup, testStep, type TestHooks } from '@invimport/test-kit'
-import assert from 'node:assert/strict'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { EventEmitter, once } from 'node:events'
@@ -194,7 +193,7 @@ describe('shared-vm-policy', () => {
                   params: { name, arguments: args },
                 }),
               })
-              assert.equal(response.status, 200)
+              assert.strictEqual(response.status, 200)
               return (await response.json()).result
             }
             const source = {
@@ -216,16 +215,16 @@ describe('shared-vm-policy', () => {
                 })
               ).structuredContent
             try {
-              const failed = assert.rejects(call('fetch_evidence', evidence))
+              const failed = expect(call('fetch_evidence', evidence)).rejects.toThrow()
               await prepared
               await proxy.close()
               await failed
               proxy = await startMcpProxy(request, true, 'file')
               provider.emit('disconnected')
-              assert.equal((await propose()).error, 'source_not_delivered')
+              assert.strictEqual((await propose()).error, 'source_not_delivered')
               const result = await call('fetch_evidence', evidence)
               assert.deepEqual(await readFile(result.structuredContent.local_file.path), original)
-              assert.equal((await propose()).ok, true)
+              assert.strictEqual((await propose()).ok, true)
             } finally {
               provider.emit('disconnected')
               await proxy.close()
@@ -263,7 +262,7 @@ describe('shared-vm-policy', () => {
           })
         },
       )
-      assert.equal(outcome, 'done')
+      assert.strictEqual(outcome, 'done')
     },
   )
 
@@ -293,11 +292,11 @@ describe('shared-vm-policy', () => {
                     params: { name: 'fetch_evidence', arguments: {} },
                   }),
                 })
-              assert.equal((await fetchPhoto()).status, 502)
-              assert.equal(grants, 0)
+              assert.strictEqual((await fetchPhoto()).status, 502)
+              assert.strictEqual(grants, 0)
               format = 'legacy'
               const response = await fetchPhoto()
-              assert.equal(response.status, 200)
+              assert.strictEqual(response.status, 200)
               const result = (await response.json()).result
               assert.deepEqual(await readFile(result.structuredContent.local_file.path), bytes)
               await proxy.flush()
@@ -339,7 +338,7 @@ describe('shared-vm-policy', () => {
           return {
             url: 'http://127.0.0.1:' + (encoder.address() as AddressInfo).port + '/mcp',
             confirmEvidence: (_job, v) => {
-              assert.equal(v, version)
+              assert.strictEqual(v, version)
               grants++
             },
             close: async () => {
@@ -348,8 +347,8 @@ describe('shared-vm-policy', () => {
           }
         },
       )
-      assert.equal(outcome, 'done')
-      assert.equal(grants, 1)
+      assert.strictEqual(outcome, 'done')
+      assert.strictEqual(grants, 1)
     },
   )
 
@@ -370,7 +369,7 @@ describe('shared-vm-policy', () => {
       assert.deepEqual(seen, [
         { version: 2, route: 'claude', public_pages: false, protected_hosts: protectedHosts },
       ])
-      assert.equal(outcome, 'done')
+      assert.strictEqual(outcome, 'done')
     },
   )
 
@@ -383,8 +382,8 @@ describe('shared-vm-policy', () => {
             throw new NativeSessionError(code)
           },
         }))
-        assert.equal(outcome, code)
-        assert.equal(result, 'failed')
+        assert.strictEqual(outcome, code)
+        assert.strictEqual(result, 'failed')
         assert.deepEqual(failureCodes, [code])
       })
     }
@@ -401,12 +400,12 @@ describe('shared-vm-policy', () => {
           starts++
         },
       }))
-      assert.equal(starts, 0)
-      assert.equal(outcome, 'agent_turn_failed')
+      assert.strictEqual(starts, 0)
+      assert.strictEqual(outcome, 'agent_turn_failed')
       // The coordinator settles the attempt as failed and gives its slot back.
-      assert.equal(result, 'failed')
-      assert.equal(sessionState, 'failed')
-      assert.equal(slotHeld, false)
+      assert.strictEqual(result, 'failed')
+      assert.strictEqual(sessionState, 'failed')
+      assert.strictEqual(slotHeld, false)
     },
   )
 
@@ -458,9 +457,9 @@ describe('shared-vm-policy', () => {
          FROM agent_session s WHERE s.attempt_id = $1`,
         [attempt],
       )
-      assert.equal(result, 'failed')
-      assert.equal(retained.session_state, 'failed')
-      assert.equal(retained.slots, '0')
+      assert.strictEqual(result, 'failed')
+      assert.strictEqual(retained.session_state, 'failed')
+      assert.strictEqual(retained.slots, '0')
     },
   )
 
@@ -520,7 +519,7 @@ describe('shared-vm-policy', () => {
         socket.destroy()
       })
       let starts = 0
-      await assert.rejects(
+      await expect(
         serveGuestTurn(socket, {
           lane,
           provider: 'claude',
@@ -533,12 +532,11 @@ describe('shared-vm-policy', () => {
             starts++
           },
         }),
-        /invalid_turn/,
-      )
-      assert.equal(starts, 0)
+      ).rejects.toThrow(/invalid_turn/)
+      assert.strictEqual(starts, 0)
       assert.deepEqual(await readdir(join(root, 'policy')), [])
       assert.deepEqual(await readdir(join(root, 'reap')), [])
-      assert.equal(await readdir(sessionsRoot).catch(() => 'absent'), 'absent')
+      assert.strictEqual(await readdir(sessionsRoot).catch(() => 'absent'), 'absent')
       // The guest side is what this test checks; stop the coordinator's wait for a reconnect.
       stop.abort()
       await session.catch(() => undefined)
@@ -608,7 +606,7 @@ describe('shared-vm-policy', () => {
             })
           })()
           let starts = 0
-          await assert.rejects(
+          await expect(
             serveGuestTurn(guest as unknown as TLSSocket, {
               lane: { ...GUEST_LANE, route: 'claude', version_id: 'f'.repeat(32) },
               provider: 'claude',
@@ -621,15 +619,16 @@ describe('shared-vm-policy', () => {
                 starts++
               },
             }),
+          ).rejects.toThrow(
             label === 'missing evidence confirmation'
               ? /runner_evidence_release_unsupported/
               : /invalid_opening/,
           )
           await coordinatorSide
-          assert.equal(starts, 0)
+          assert.strictEqual(starts, 0)
           assert.deepEqual(await readdir(join(turnRoot, 'policy')), [])
           assert.deepEqual(await readdir(join(turnRoot, 'reap')), [])
-          assert.equal(await readdir(sessionsRoot).catch(() => 'absent'), 'absent')
+          assert.strictEqual(await readdir(sessionsRoot).catch(() => 'absent'), 'absent')
         })
       }
     },
@@ -954,12 +953,16 @@ describe('shared-vm-policy', () => {
           finished,
           delay(WORKER_EXIT_TIMEOUT_MS).then(() => 'still running' as const),
         ])
-        assert.notEqual(outcome, 'still running', 'the worker did not refuse within its deadline')
+        assert.notStrictEqual(
+          outcome,
+          'still running',
+          'the worker did not refuse within its deadline',
+        )
         assert.ok(typeof outcome === 'object' && 'code' in outcome, 'the worker did not start')
-        assert.equal(outcome.code, 1)
+        assert.strictEqual(outcome.code, 1)
         assert.match(output, new RegExp(`"code":"${misconfiguration.code}"`))
-        assert.equal(before, 'running')
-        assert.equal(await stateOf(), before)
+        assert.strictEqual(before, 'running')
+        assert.strictEqual(await stateOf(), before)
       },
     )
   }
@@ -985,7 +988,7 @@ describe('shared-vm-policy', () => {
       [attempt],
     )
     const manifest = decodeSessionInput(retained.manifest_bytes, retained.manifest_digest)
-    assert.equal(manifest.web, undefined)
+    assert.strictEqual(manifest.web, undefined)
     const web = { public_pages: true, prefer_datasheets: false }
     const withWeb = sealed({ ...manifest, web })
     assert.deepEqual(decodeSessionInput(withWeb.bytes, withWeb.digest).web, web)
@@ -995,7 +998,12 @@ describe('shared-vm-policy', () => {
       { public_pages: true, prefer_datasheets: false, extra: 'x' },
     ]) {
       const input = sealed({ ...manifest, web: malformed })
-      assert.throws(() => decodeSessionInput(input.bytes, input.digest), JSON.stringify(malformed))
+      assert.throws(
+        () => decodeSessionInput(input.bytes, input.digest),
+        undefined,
+        undefined,
+        JSON.stringify(malformed),
+      )
     }
   })
 })

@@ -2,11 +2,10 @@ import { singleProvider } from '#test/support/agent-settings.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { readReadiness } from './agent-readiness.service.ts'
 import { observeDefault } from './credentials/credential-default.service.ts'
-import { saveAgentSettings, saveAgentPage } from './settings.service.ts'
+import { saveAgentSettings } from './settings.service.ts'
 import type { PoolClient } from 'pg'
-import { test, describe } from 'vitest'
+import { assert, test, describe } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
-import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -23,6 +22,7 @@ import { NativeSessionError, type ProviderErrorDto } from './failures/failure-mo
 import {
   requestProviderStatus,
   serveProviderStatusRequests,
+  type DisplayProviderStatuses,
   STATUS_REPLY_CHANNEL,
   STATUS_REQUEST_CHANNEL,
 } from './providers/provider-status-channel.ts'
@@ -44,7 +44,7 @@ describe('provider-status', () => {
       )
       const selection = { provider: 'claude', authentication: 'api_key', model: 'sonnet' } as const
       const page = singleProvider({ expected_revision: id === version_id ? '0' : '1', selection })
-      await saveAgentPage(fixture.api.pool, fixture.config, {
+      await saveAgentSettings(fixture.api.pool, fixture.config, {
         ...page,
         page_save: 1,
         credentials: { claude: { api_key: { hold_id: id } } },
@@ -57,7 +57,6 @@ describe('provider-status', () => {
         fixture.api.pool,
         fixture.config,
         async () => ({ statuses: undefined, readAt: new Date() }),
-        false,
         {
           worker: {
             async send(command) {
@@ -89,13 +88,18 @@ describe('provider-status', () => {
       checked_at: checkedAt,
       saved_at: checkedAt,
     })
+    // The first save made revision 1: the answer says which settings its credentials describe.
+    assert.equal(status.credentials?.settings_revision, '1')
     rotate = true
-    assert.deepEqual((await read()).credentials?.claude.api_key, {
+    const rotated = await read()
+    assert.deepEqual(rotated.credentials?.claude.api_key, {
       version_id: replacement,
       state: 'unknown',
       checked_at: null,
       saved_at: null,
     })
+    // The save that landed during the read is in both: its credential and its revision.
+    assert.equal(rotated.credentials?.settings_revision, '2')
     // shared-vm/credentials/api-key.ts returns missing when a reset has lost the selected version.
     const missing = await readReadiness(
       fixture.api.pool,
@@ -144,7 +148,7 @@ describe('provider-status', () => {
   type Selection = { provider: 'claude' | 'codex'; authentication: 'subscription' | 'api_key' }
 
   /** What the worker sends the API: the same statuses without Claude's revision. */
-  const display = {
+  const display: DisplayProviderStatuses = {
     claude: { state: 'saved', saved_at: '2026-11-23T22:00:00.000Z', checked_at: checkedAt },
     codex: { state: 'signing_in', checked_at: checkedAt, refreshing: false },
   }
@@ -210,8 +214,8 @@ describe('provider-status', () => {
     host = false
     const next = await read()
     assert.ok(next && next.claude.state === 'not_saved' && next.codex.state === 'signed_out')
-    assert.equal(next.claude.version_id, version)
-    assert.equal(next.codex.version_id, null)
+    assert.strictEqual(next.claude.version_id, version)
+    assert.strictEqual(next.codex.version_id, null)
     assert.ok(!('revision' in next.claude))
   })
 
@@ -229,7 +233,10 @@ describe('provider-status', () => {
 
       // No worker: the request ends at its deadline and returns its connection.
       let started = Date.now()
-      assert.equal(await requestProviderStatus(fixture.api.pool, fixture.config, 300), undefined)
+      assert.strictEqual(
+        await requestProviderStatus(fixture.api.pool, fixture.config, 300),
+        undefined,
+      )
       assert.ok(Date.now() - started < 1500)
 
       // A reply forged for the request in flight, with a wrong MAC, is ignored.
@@ -242,7 +249,7 @@ describe('provider-status', () => {
           '.' +
           JSON.stringify({ id: bodyOf(requests.payloads[0]).id, status: display }),
       ])
-      assert.equal(await forged, undefined)
+      assert.strictEqual(await forged, undefined)
 
       // Taking a connection counts against the deadline too.
       const held: PoolClient[] = []
@@ -252,7 +259,10 @@ describe('provider-status', () => {
           held.push(await fixture.api.pool.connect())
         }
         started = Date.now()
-        assert.equal(await requestProviderStatus(fixture.api.pool, fixture.config, 300), undefined)
+        assert.strictEqual(
+          await requestProviderStatus(fixture.api.pool, fixture.config, 300),
+          undefined,
+        )
         assert.ok(Date.now() - started < 1000)
       } finally {
         // Released either way, so a failure here never leaves the fixture's pool unable to end.
@@ -302,15 +312,18 @@ describe('provider-status', () => {
         { ...fixture.config, channelSecret: 'another-channel-secret-of-enough-length' },
         { ...fixture.config, targetContextId: '00000000-0000-4000-8000-0000000000aa' },
       ]) {
-        assert.equal(await requestProviderStatus(fixture.api.pool, other, 300), undefined)
+        assert.strictEqual(await requestProviderStatus(fixture.api.pool, other, 300), undefined)
       }
-      assert.equal(reads, before)
+      assert.strictEqual(reads, before)
 
       // A worker that answers after the deadline is not waited for, and sends nothing late.
       slow = true
       replies.payloads.length = 0
       started = Date.now()
-      assert.equal(await requestProviderStatus(fixture.api.pool, fixture.config, 300), undefined)
+      assert.strictEqual(
+        await requestProviderStatus(fixture.api.pool, fixture.config, 300),
+        undefined,
+      )
       assert.ok(Date.now() - started < 700)
       await new Promise((resolve) => setTimeout(resolve, 900))
       assert.deepEqual(replies.payloads, [])
@@ -326,24 +339,24 @@ describe('provider-status', () => {
       WHERE datname = current_database() AND usename = $1 AND query LIKE '%pg_notify%'`,
         [fixture.api.name],
       )
-      assert.equal(killed.rowCount, 1)
+      assert.strictEqual(killed.rowCount, 1)
       started = Date.now()
-      assert.equal(await waiting, undefined)
+      assert.strictEqual(await waiting, undefined)
       assert.ok(Date.now() - started < 1400)
       slow = false
       assert.deepEqual(await requestProviderStatus(fixture.api.pool, fixture.config), display)
-      assert.equal(fixture.api.pool.waitingCount, 0)
+      assert.strictEqual(fixture.api.pool.waitingCount, 0)
     },
   )
 
   test(
-    'the provider status route reads the worker, with no revision, token or account, and Check again asks afresh',
+    'the provider status route reads the worker, with no revision, token or account, and a read after a credential change shares none in flight',
     { timeout: 90000 },
     async (t) => {
       const own = ownedResources(t)
       const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
       own(() => fixture.dispose())
-      const refreshes: boolean[] = []
+      const alones: boolean[] = []
       // Holds the worker's answers when a test step needs a read to stay in flight.
       let held: Promise<void> = Promise.resolve()
       let release = () => {}
@@ -351,8 +364,8 @@ describe('provider-status', () => {
       const worker = serveProviderStatusRequests(
         fixture.runner.pool,
         fixture.config,
-        async (_budgetMs, refresh) => {
-          refreshes.push(refresh)
+        async (_budgetMs, alone) => {
+          alones.push(alone)
           const answer = { ...statuses, codex }
           await held
           return answer
@@ -367,7 +380,7 @@ describe('provider-status', () => {
       let body: ProviderStatusDto | undefined
       for (let i = 0; i < 50; i++) {
         const response = await fixture.http('/agents/provider-status')
-        assert.equal(response.status, 200)
+        assert.strictEqual(response.status, 200)
         body = response.value as ProviderStatusDto
         if (body.claude.state !== 'unknown') {
           break
@@ -389,56 +402,51 @@ describe('provider-status', () => {
         last_sign_in_failure: null,
       })
       assert.ok(!JSON.stringify(body).includes(revision))
-      assert.ok(refreshes.every((refresh) => !refresh))
+      assert.ok(alones.every((alone) => !alone))
 
       // An answer whose Codex check hasn't finished is never reused, so a client waiting for the
       // check reads the worker each time; a settled one is reused within the window.
       codex = { state: 'signed_in', checked_at: checkedAt, refreshing: true }
-      const asked = refreshes.length
+      const asked = alones.length
       const waiting = (await fixture.http('/agents/provider-status')).value as ProviderStatusDto
       assert.ok(waiting.codex.state === 'signed_in' && waiting.codex.refreshing)
-      assert.equal(refreshes.length, asked + 1)
+      assert.strictEqual(alones.length, asked + 1)
       codex = { state: 'signed_in', checked_at: checkedAt, refreshing: false }
       const settled = (await fixture.http('/agents/provider-status')).value as ProviderStatusDto
       assert.ok(settled.codex.state === 'signed_in' && !settled.codex.refreshing)
-      assert.equal(refreshes.length, asked + 2)
+      assert.strictEqual(alones.length, asked + 2)
       codex = { state: 'signed_out', checked_at: checkedAt, refreshing: false }
       const reused = (await fixture.http('/agents/provider-status')).value as ProviderStatusDto
-      assert.equal(reused.codex.state, 'signed_in')
-      assert.equal(refreshes.length, asked + 2)
+      assert.strictEqual(reused.codex.state, 'signed_in')
+      assert.strictEqual(alones.length, asked + 2)
 
-      // Check again does reach the worker, and its answer is reused by the next plain read.
-      codex = { state: 'signed_in', checked_at: checkedAt, refreshing: true }
-      const forced = await fixture.http('/agents/provider-status?refresh=true')
-      assert.equal(forced.status, 200)
-      assert.deepEqual((forced.value as ProviderStatusDto).codex, {
-        state: 'signed_in',
-        checked_at: checkedAt,
-        refreshing: true,
-        last_sign_in_failure: null,
-      })
-      assert.deepEqual(refreshes.slice(asked), [false, false, true])
-
-      // A Check again in flight, read before a sign-in change, is never joined by the one after it.
+      // A read in flight when a credential changes is never joined by the read after the change,
+      // in the API or in the worker.
+      const source = workerStatusSource(fixture.api.pool, fixture.config)
       held = new Promise<void>((resolve) => (release = resolve))
       codex = { state: 'signed_in', checked_at: checkedAt, refreshing: false }
-      const before = fixture.http('/agents/provider-status?refresh=true')
-      let after: ReturnType<typeof fixture.http>
+      const before = source()
+      let after: ReturnType<typeof source>
       try {
-        await waitUntil(() => refreshes.length === asked + 4, 'the first Check again')
+        await waitUntil(() => alones.length === asked + 3, 'the read before the change')
+        source.invalidate?.()
         codex = { state: 'signed_out', checked_at: checkedAt, refreshing: false }
-        after = fixture.http('/agents/provider-status?refresh=true')
-        await waitUntil(() => refreshes.length === asked + 5, 'the second Check again')
+        after = source()
+        await waitUntil(() => alones.length === asked + 4, 'the read after the change')
       } finally {
         // Released either way, so a failure here never leaves the worker's read held.
         release()
         held = Promise.resolve()
       }
-      assert.equal(((await after).value as ProviderStatusDto).codex.state, 'signed_out')
-      assert.equal(((await before).value as ProviderStatusDto).codex.state, 'signed_in')
+      assert.strictEqual((await after).statuses?.codex.state, 'signed_out')
+      assert.strictEqual((await before).statuses?.codex.state, 'signed_in')
+      assert.deepEqual(alones.slice(asked + 2), [false, true])
+      // Its answer is reused like any other, and the read after that one is plain again.
+      assert.strictEqual(await source(), await after)
+      assert.strictEqual(alones.length, asked + 4)
 
-      // Anything else in the query is refused.
-      assert.equal((await fixture.http('/agents/provider-status?refresh=1')).status, 400)
+      // A status read takes no request for a check: that is the check route's.
+      assert.strictEqual((await fixture.http('/agents/provider-status?refresh=true')).status, 400)
       assert.ok(!JSON.stringify(body).includes(revision))
     },
   )
@@ -805,7 +813,7 @@ describe('provider-status', () => {
       for (const [i, outcome] of notRefusals.entries()) {
         const attempt = await settledSession(own, fixture, slots, root, claudeSubscription, outcome)
         await queuedAt(fixture, attempt, `2026-11-24T00:0${i}:00.000Z`)
-        assert.equal((await lines(fixture)).claude, null)
+        assert.strictEqual((await lines(fixture)).claude, null)
       }
 
       // Claude's refusal of the subscription, on the latest session.
@@ -823,7 +831,7 @@ describe('provider-status', () => {
       )
       await queuedAt(fixture, claudeRefusal, '2026-11-24T00:10:00.000Z')
       const shown = (await lines(fixture)).claude
-      assert.equal(shown?.attempt_id, claudeRefusal)
+      assert.strictEqual(shown?.attempt_id, claudeRefusal)
       const failure = await fixture.db.pool.query(
         'SELECT id, diagnostic FROM agent_session_failure WHERE attempt_id=$1',
         [claudeRefusal],
@@ -849,15 +857,15 @@ describe('provider-status', () => {
         }),
       )
       await queuedAt(fixture, tie, '2026-11-24T00:10:00.000Z')
-      assert.equal((await lines(fixture)).claude, null)
+      assert.strictEqual((await lines(fixture)).claude, null)
       await queuedAt(fixture, tie, '2026-11-24T00:09:00.000Z')
-      assert.equal((await lines(fixture)).claude?.attempt_id, claudeRefusal)
+      assert.strictEqual((await lines(fixture)).claude?.attempt_id, claudeRefusal)
       const newer = await settledSession(own, fixture, slots, root, claudeSubscription, finishes)
       await queuedAt(fixture, newer, '2026-11-24T00:11:00.000Z')
-      assert.equal((await lines(fixture)).claude, null)
+      assert.strictEqual((await lines(fixture)).claude, null)
 
       // Codex: an HTTP 401 counts; a newer refusal of another kind hides it.
-      assert.equal((await lines(fixture)).codex, null)
+      assert.strictEqual((await lines(fixture)).codex, null)
       const codexRefusal = await settledSession(
         own,
         fixture,
@@ -867,9 +875,9 @@ describe('provider-status', () => {
         refused('agent_turn_failed', { kind: 'other', result: null, http_status: 401 }),
       )
       await queuedAt(fixture, codexRefusal, '2026-11-24T00:12:00.000Z')
-      assert.equal((await lines(fixture)).codex?.attempt_id, codexRefusal)
+      assert.strictEqual((await lines(fixture)).codex?.attempt_id, codexRefusal)
       // Claude's latest session is unaffected by Codex's.
-      assert.equal((await lines(fixture)).claude, null)
+      assert.strictEqual((await lines(fixture)).claude, null)
       // Codex's own refusal kind counts without an HTTP status, and shows through the route.
       const unauthorized = await settledSession(
         own,
@@ -881,8 +889,8 @@ describe('provider-status', () => {
       )
       await queuedAt(fixture, unauthorized, '2026-11-24T00:12:30.000Z')
       const route = (await fixture.http('/agents/provider-status')).value as ProviderStatusDto
-      assert.equal(route.codex.last_sign_in_failure?.attempt_id, unauthorized)
-      assert.equal(route.claude.last_sign_in_failure, null)
+      assert.strictEqual(route.codex.last_sign_in_failure?.attempt_id, unauthorized)
+      assert.strictEqual(route.claude.last_sign_in_failure, null)
       // The status response is unchanged, so a tab from before the summary read still decodes it.
       validate('ProviderStatus', route)
       // The summary read gives the same lines from stored state alone, without the status read.
@@ -905,7 +913,7 @@ describe('provider-status', () => {
         }),
       )
       await queuedAt(fixture, rateLimited, '2026-11-24T00:13:00.000Z')
-      assert.equal((await lines(fixture)).codex, null)
+      assert.strictEqual((await lines(fixture)).codex, null)
 
       // Another scope sees none of these sessions.
       const other = await readProviderStatus(
@@ -913,8 +921,8 @@ describe('provider-status', () => {
         { ...fixture.config, targetContextId: '00000000-0000-4000-8000-0000000000bb' },
         async () => ({ statuses, readAt: new Date() }),
       )
-      assert.equal(other.claude.last_sign_in_failure, null)
-      assert.equal(other.codex.last_sign_in_failure, null)
+      assert.strictEqual(other.claude.last_sign_in_failure, null)
+      assert.strictEqual(other.codex.last_sign_in_failure, null)
     },
   )
 })

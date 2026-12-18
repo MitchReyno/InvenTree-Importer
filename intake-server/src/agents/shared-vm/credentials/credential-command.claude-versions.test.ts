@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, type TestContext, describe } from 'vitest'
+import { assert, test, type TestContext, describe } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
-import assert from 'node:assert/strict'
 import { mkdtemp, readdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -82,12 +81,12 @@ describe('shared-vm-claude-versions-command', () => {
       assert.fail(JSON.stringify(answer))
     }
     assert.match(answer.version_id, /^[0-9a-f]{32}$/)
-    assert.equal(answer.model_count, 14)
-    assert.equal(answer.checked, 'provider')
+    assert.strictEqual(answer.model_count, 14)
+    assert.strictEqual(answer.checked, 'provider')
     assert.deepEqual(seen, [token])
-    assert.doesNotMatch(JSON.stringify(answer), /sentinel/)
+    assert.notMatch(JSON.stringify(answer), /sentinel/)
     // Held, not chosen: the default doesn't move.
-    assert.equal((await versions.list()).default, null)
+    assert.strictEqual((await versions.list()).default, null)
     assert.deepEqual(guestCommandAnswer('claude', answer), answer)
   })
 
@@ -98,7 +97,12 @@ describe('shared-vm-claude-versions-command', () => {
       const answer = await run(
         command({ provider: 'claude', action: 'check', kind: 'token', token, owner_id: owner }),
       )
-      assert.deepEqual(answer, { provider: 'claude', outcome })
+      assert.deepEqual(
+        answer,
+        outcome === 'refused'
+          ? { provider: 'claude', outcome: 'refused' }
+          : { provider: 'claude', outcome: 'unavailable' },
+      )
       assert.deepEqual((await versions.list()).versions, [])
     }
   })
@@ -125,18 +129,18 @@ describe('shared-vm-claude-versions-command', () => {
     const answer = await runner(versions)(
       command({ provider: 'claude', action: 'list', kind: 'token' }),
     )
-    assert.equal(answer.outcome, 'versions')
+    assert.strictEqual(answer.outcome, 'versions')
     assert.ok(answer.outcome === 'versions')
     assert.deepEqual(answer.default, {
       version_id: id,
       epoch: state.epoch,
       generation: state.generation,
     })
-    assert.equal(answer.versions.length, 1)
-    assert.equal(answer.versions[0]!.version_id, id)
-    assert.equal(answer.versions[0]!.checked, 'provider')
+    assert.strictEqual(answer.versions.length, 1)
+    assert.strictEqual(answer.versions[0]!.version_id, id)
+    assert.strictEqual(answer.versions[0]!.checked, 'provider')
     assert.ok(answer.versions[0]!.age_ms >= 0)
-    assert.doesNotMatch(JSON.stringify(answer), /sentinel/)
+    assert.notMatch(JSON.stringify(answer), /sentinel/)
     assert.deepEqual(guestCommandAnswer('claude', answer), answer)
   })
 
@@ -214,74 +218,7 @@ describe('shared-vm-claude-versions-command', () => {
     assert.ok(!turnKeeper.retired.has(chosen))
     assert.ok(!turnKeeper.retired.has(foreign))
     assert.ok(!turnKeeper.retired.has(unowned))
-    assert.equal((await versions.list()).default, chosen)
-  })
-
-  test("today's read, save and remove create versions and move the default, at a revision", async (t) => {
-    const versions = await store(t)
-    const turnKeeper = keeper()
-    const run = runner(versions, { keeper: turnKeeper.client })
-    const read = await run(command({ provider: 'claude', action: 'read' }))
-    assert.ok(read.outcome === 'read')
-    assert.equal(read.saved, false)
-    assert.equal(read.default.version_id, null)
-
-    const saved = await run(
-      command({ provider: 'claude', action: 'save', revision: read.revision, token }),
-    )
-    assert.ok(saved.outcome === 'saved')
-    assert.notEqual(saved.revision, read.revision)
-    const first = (await versions.list()).default
-    assert.match(first ?? '', /^[0-9a-f]{32}$/)
-    assert.equal(saved.default.version_id, first)
-
-    // A save at the old revision is stale and changes nothing.
-    const stale = await run(
-      command({ provider: 'claude', action: 'save', revision: read.revision, token: other }),
-    )
-    assert.deepEqual(stale, { provider: 'claude', outcome: 'stale' })
-    assert.equal((await versions.list()).default, first)
-
-    // A replacement deletes the version it replaces once the keeper grants it.
-    const replaced = await run(
-      command({ provider: 'claude', action: 'save', revision: saved.revision, token: other }),
-    )
-    assert.ok(replaced.outcome === 'saved')
-    const listed = await versions.list()
-    assert.notEqual(listed.default, first)
-    assert.deepEqual(
-      listed.versions.map((version) => version.version_id),
-      [listed.default],
-    )
-
-    const removed = await run(
-      command({ provider: 'claude', action: 'remove', revision: replaced.revision }),
-    )
-    assert.ok(removed.outcome === 'removed')
-    assert.equal((await versions.list()).default, null)
-    assert.deepEqual((await versions.list()).versions, [])
-    const after = await run(command({ provider: 'claude', action: 'read' }))
-    assert.ok(after.outcome === 'read')
-    assert.equal(after.saved, false)
-    assert.equal(after.revision, removed.revision)
-  })
-
-  test('a replaced version a turn still holds is kept for the clean-up, not deleted', async (t) => {
-    const versions = await store(t)
-    const first = await versions.createSecret({
-      secret: token,
-      checked: 'provider',
-      modelCount: 14,
-    })
-    await versions.setDefault(first)
-    const run = runner(versions, { keeper: keeper(new Set([first])).client })
-    const read = await run(command({ provider: 'claude', action: 'read' }))
-    assert.ok(read.outcome === 'read')
-    const saved = await run(
-      command({ provider: 'claude', action: 'save', revision: read.revision, token: other }),
-    )
-    assert.ok(saved.outcome === 'saved')
-    assert.equal((await versions.list()).versions.length, 2)
+    assert.strictEqual((await versions.list()).default, chosen)
   })
 
   test('commands are decoded with exact keys, and a malformed one is refused', () => {

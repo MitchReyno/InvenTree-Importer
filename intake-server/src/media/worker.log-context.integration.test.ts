@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { log } from '#/events/log.ts'
-import { describe, test } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, describe, test } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { captureLogs } from '#test/support/logs.ts'
 import { manualFixture } from '#test/support/manual.ts'
@@ -44,8 +43,8 @@ describe('worker log context', () => {
 
         const pass = () => processMediaCommand(fixture.db.pool, store, fixture.config, image, {})
 
-        assert.equal(await pass(), true)
-        assert.equal(await pass(), false)
+        assert.strictEqual(await pass(), true)
+        assert.strictEqual(await pass(), false)
         log.info({ event: 'media_pass_idle' })
 
         assert.deepEqual(
@@ -55,7 +54,7 @@ describe('worker log context', () => {
             ['media_pass_idle', undefined, undefined],
           ],
         )
-        assert.equal(captured.records[0]!.level, 'warn')
+        assert.strictEqual(captured.records[0]!.level, 'warn')
       } finally {
         await fixture.dispose()
       }

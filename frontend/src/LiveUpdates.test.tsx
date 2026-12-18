@@ -8,6 +8,7 @@ import { ServerStateProvider } from './components/query/ServerStateProvider'
 import { createServerQueryClient } from './queries/client'
 import { serverQueryKey } from './queries/scope'
 import { fixtureScope } from './test/render'
+import { deferred } from './test/deferred'
 import { LiveUpdates } from './components/operations/LiveUpdates'
 import { useRetainedPollInterval, useUpdateHealth, WriteGateContext } from './context'
 import { createWriteGate } from './lifecycle/write-gate'
@@ -267,6 +268,111 @@ function progressFrame(sequence: string, overrides: Record<string, unknown> = {}
     ...overrides,
   }
 }
+
+/** A page holding one ordinary read and one that follows the agent settings. */
+function setupSettingsRead(settingsRead: () => Promise<string>) {
+  vi.useFakeTimers()
+  vi.stubGlobal('WebSocket', Socket)
+  const client = createServerQueryClient()
+  const batchRead = vi.fn(async () => 'Batch state')
+  const shown: string[] = []
+
+  function Probe() {
+    useQuery({ queryKey: serverQueryKey(fixtureScope, 'manual', batch), queryFn: batchRead })
+    const settings = useQuery({
+      queryKey: serverQueryKey(fixtureScope, 'follows-settings'),
+      queryFn: settingsRead,
+      meta: { liveReconcile: 'agent-settings' },
+    })
+    if (settings.data !== undefined && shown.at(-1) !== settings.data) {
+      shown.push(settings.data)
+    }
+    return <span>{settings.data}</span>
+  }
+
+  const view = render(
+    <ServerStateProvider scope={fixtureScope} client={client}>
+      <LiveUpdates csrfToken={'a'.repeat(64)} refreshBootstrap={refreshBootstrap}>
+        <Probe />
+      </LiveUpdates>
+    </ServerStateProvider>,
+  )
+  return { batchRead, shown, view, socket: Socket.instances[0] }
+}
+
+async function settleFrames() {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(200)
+  })
+}
+
+function readyFrame() {
+  return {
+    type: 'ready',
+    protocol: LIVE_PROTOCOL,
+    cursors: [{ stream_id: stream, sequence: '1', batch_id: batch }],
+    truncated: false,
+  }
+}
+
+test('a read that follows the agent settings is refreshed by a new connection and a settings frame, not by a batch update', async () => {
+  const settingsRead = vi.fn(async () => 'Settings state')
+  const { batchRead, view, socket } = setupSettingsRead(settingsRead)
+  await settleFrames()
+  expect(settingsRead).toHaveBeenCalledTimes(1)
+
+  act(() => {
+    socket.onopen?.()
+    socket.frame(readyFrame())
+  })
+  await settleFrames()
+  expect(settingsRead).toHaveBeenCalledTimes(2)
+  const batchReads = batchRead.mock.calls.length
+
+  act(() => socket.frame(changedFrame('2')))
+  await settleFrames()
+  expect(batchRead).toHaveBeenCalledTimes(batchReads + 1)
+  expect(settingsRead).toHaveBeenCalledTimes(2)
+
+  act(() => socket.frame(liveAgentSettings('2')))
+  await settleFrames()
+  expect(settingsRead).toHaveBeenCalledTimes(3)
+  view.unmount()
+})
+
+test('a settings frame drops a read that follows the settings and is already out, so its answer is never shown', async () => {
+  const beforeSave = deferred<string>()
+  const afterSave = deferred<string>()
+  const settingsRead = vi
+    .fn<() => Promise<string>>()
+    .mockResolvedValueOnce('First')
+    .mockResolvedValueOnce('After ready')
+    .mockImplementationOnce(() => beforeSave.promise)
+    .mockImplementationOnce(() => afterSave.promise)
+  const { shown, view, socket } = setupSettingsRead(settingsRead)
+  await settleFrames()
+  act(() => {
+    socket.onopen?.()
+    socket.frame(readyFrame())
+  })
+  await settleFrames()
+
+  // One settings change starts a read; a second arrives while that read is still out.
+  act(() => socket.frame(liveAgentSettings('2')))
+  await settleFrames()
+  expect(settingsRead).toHaveBeenCalledTimes(3)
+  act(() => socket.frame(liveAgentSettings('3')))
+  await settleFrames()
+  // The earlier read answers while the read after the second change is still out.
+  beforeSave.resolve('Before the save')
+  await settleFrames()
+  expect(shown).toEqual(['First', 'After ready'])
+  afterSave.resolve('After the save')
+  await settleFrames()
+
+  expect(shown).toEqual(['First', 'After ready', 'After the save'])
+  view.unmount()
+})
 
 const entry = (index: number) => ({
   id: `outbox:${session}:${index + 1}`,

@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import { NativeSessionError, providerError } from '#/agents/failures/failure-model.ts'
 import { ClaudeEndedBeforeAdmission } from '#/agents/session/claude-session-admission.ts'
 import { deliveryLoop } from '#/agents/session/session-adapters.ts'
@@ -76,9 +75,15 @@ describe('turn-error', () => {
     const facts = FACTS[provider]
 
     test(`${provider}: row 1, a success with nothing recorded has no failure, late delivery or refused write aside`, () => {
-      assert.equal(turnError(ending({ succeed: true }), facts), SUCCESS)
-      assert.equal(turnError(ending({ succeed: true }, { lateDelivery: true }), facts), SUCCESS)
-      assert.equal(turnError(ending({ succeed: true }, { refusedWrite: true }), facts), SUCCESS)
+      assert.strictEqual(turnError(ending({ succeed: true }), facts), SUCCESS)
+      assert.strictEqual(
+        turnError(ending({ succeed: true }, { lateDelivery: true }), facts),
+        SUCCESS,
+      )
+      assert.strictEqual(
+        turnError(ending({ succeed: true }, { refusedWrite: true }), facts),
+        SUCCESS,
+      )
     })
 
     test(`${provider}: row 2, the provider's failure keeps its provider error`, () => {
@@ -92,7 +97,7 @@ describe('turn-error', () => {
         ),
         facts,
       )
-      assert.equal(result, failed)
+      assert.strictEqual(result, failed)
     })
 
     test(`${provider}: a success never turns a failure recorded after it into success`, () => {
@@ -101,7 +106,7 @@ describe('turn-error', () => {
         ending({ succeed: true }, { lateDelivery: true }, { record: ['provider', refused] }),
         facts,
       )
-      assert.equal(result, refused)
+      assert.strictEqual(result, refused)
     })
 
     test(`${provider}: row 3, a delivery recorded first is agent_delivery_failed whatever the body threw after`, () => {
@@ -113,7 +118,7 @@ describe('turn-error', () => {
         ),
         facts,
       )
-      assert.equal(codeOf(result), 'agent_delivery_failed')
+      assert.strictEqual(codeOf(result), 'agent_delivery_failed')
     })
 
     test(`${provider}: row 4, the CLI's input closed by a refused delivery write is agent_delivery_failed`, () => {
@@ -121,24 +126,24 @@ describe('turn-error', () => {
         ending({ refusedWrite: true }, { record: ['child', failure('agent_input_closed')] }),
         facts,
       )
-      assert.equal(codeOf(result), 'agent_delivery_failed')
+      assert.strictEqual(codeOf(result), 'agent_delivery_failed')
       // Also when the refusal is known only after the child's failure was recorded.
       const later = turnError(
         ending({ record: ['child', failure('agent_input_closed')] }, { refusedWrite: true }),
         facts,
       )
-      assert.equal(codeOf(later), 'agent_delivery_failed')
+      assert.strictEqual(codeOf(later), 'agent_delivery_failed')
     })
 
     test(`${provider}: row 5, any other child failure is the child's`, () => {
       const capacity = failure('agent_frame_capacity')
-      assert.equal(
+      assert.strictEqual(
         turnError(ending({ refusedWrite: true }, { record: ['child', capacity] }), facts),
         capacity,
       )
       // A closed input with no refused write stays a closed input.
       const closed = failure('agent_input_closed')
-      assert.equal(turnError(ending({ record: ['child', closed] }), facts), closed)
+      assert.strictEqual(turnError(ending({ record: ['child', closed] }), facts), closed)
     })
 
     test(`${provider}: row 6, the body's error is kept over a delivery that fails after it`, () => {
@@ -150,7 +155,7 @@ describe('turn-error', () => {
         ),
         facts,
       )
-      assert.equal(result, missing)
+      assert.strictEqual(result, missing)
     })
   }
 
@@ -160,16 +165,16 @@ describe('turn-error', () => {
       ending({ succeed: true }, { record: ['body', undefined] }),
     ]) {
       const result = turnResult(turn, FACTS.claude)
-      assert.equal(result.ok, false)
-      assert.equal(result.ok ? 'success' : result.error, undefined)
+      assert.strictEqual(result.ok, false)
+      assert.strictEqual(result.ok ? 'success' : result.error, undefined)
     }
   })
 
   test('codex: rows 7 and 8 never apply, as it passes neither fact', () => {
     const closed = failure('agent_input_closed')
-    assert.equal(turnError(ending({ record: ['child', closed] }), FACTS.codex), closed)
+    assert.strictEqual(turnError(ending({ record: ['child', closed] }), FACTS.codex), closed)
     const exited = failure('agent_process_failed')
-    assert.equal(turnError(ending({ record: ['body', exited] }), FACTS.codex), exited)
+    assert.strictEqual(turnError(ending({ record: ['body', exited] }), FACTS.codex), exited)
   })
 
   test('claude: row 7, a resumed CLI that ended before its init is an unavailable resume', () => {
@@ -184,25 +189,25 @@ describe('turn-error', () => {
     }
     // Not for a refusal, not without the resume fact, and not when the CLI was killed for memory.
     const refused = failure('agent_tool_refused')
-    assert.equal(turnError(ending({ record: ['provider', refused] }), resume), refused)
+    assert.strictEqual(turnError(ending({ record: ['provider', refused] }), resume), refused)
     const exited = failure('agent_process_failed')
-    assert.equal(turnError(ending({ record: ['body', exited] }), FACTS.claude), exited)
+    assert.strictEqual(turnError(ending({ record: ['body', exited] }), FACTS.claude), exited)
     const killed = turnError(ending({ record: ['child', failure('agent_input_closed')] }), {
       resumeBeforeInit: true,
       killedForMemory: true,
     })
-    assert.equal(codeOf(killed), 'agent_memory_exhausted')
+    assert.strictEqual(codeOf(killed), 'agent_memory_exhausted')
   })
 
   test('claude: row 8, only a write the dying CLI refused becomes its memory kill', () => {
     const killed = { resumeBeforeInit: false, killedForMemory: true }
     const alive = FACTS.claude
     // The CLI's input closing, or an operator item's write it refused (rows 3 and 4).
-    assert.equal(
+    assert.strictEqual(
       codeOf(turnError(ending({ record: ['child', failure('agent_input_closed')] }), killed)),
       'agent_memory_exhausted',
     )
-    assert.equal(
+    assert.strictEqual(
       codeOf(
         turnError(
           ending({ refusedWrite: true }, { record: ['delivery', failure('agent_input_closed')] }),
@@ -211,7 +216,7 @@ describe('turn-error', () => {
       ),
       'agent_memory_exhausted',
     )
-    assert.equal(
+    assert.strictEqual(
       codeOf(
         turnError(
           ending({ refusedWrite: true }, { record: ['child', failure('agent_input_closed')] }),
@@ -221,11 +226,11 @@ describe('turn-error', () => {
       'agent_memory_exhausted',
     )
     // A failed inbox poll, an earlier independent failure, or no memory kill keep their codes.
-    assert.equal(
+    assert.strictEqual(
       codeOf(turnError(ending({ record: ['delivery', new Error('inbox_unavailable')] }), killed)),
       'agent_delivery_failed',
     )
-    assert.equal(
+    assert.strictEqual(
       codeOf(
         turnError(
           ending({ refusedWrite: true }, { record: ['child', failure('agent_frame_capacity')] }),
@@ -234,15 +239,15 @@ describe('turn-error', () => {
       ),
       'agent_frame_capacity',
     )
-    assert.equal(
+    assert.strictEqual(
       codeOf(turnError(ending({ record: ['provider', failure('agent_login_required')] }), killed)),
       'agent_login_required',
     )
-    assert.equal(
+    assert.strictEqual(
       codeOf(turnError(ending({ record: ['child', failure('agent_input_closed')] }), alive)),
       'agent_input_closed',
     )
-    assert.equal(
+    assert.strictEqual(
       codeOf(
         turnError(
           ending({ refusedWrite: true }, { record: ['delivery', failure('agent_input_closed')] }),
@@ -301,24 +306,24 @@ describe('turn-error', () => {
     const { turn, aborted } = await runLoop(child, () => {
       child.failure = failure('agent_frame_capacity')
     })
-    assert.equal(turn.first?.source, 'child')
-    assert.equal(codeOf(turn.first?.error), 'agent_frame_capacity')
-    assert.equal(codeOf(turnError(turn, FACTS.claude)), 'agent_frame_capacity')
-    assert.equal(aborted, 1)
+    assert.strictEqual(turn.first?.source, 'child')
+    assert.strictEqual(codeOf(turn.first?.error), 'agent_frame_capacity')
+    assert.strictEqual(codeOf(turnError(turn, FACTS.claude)), 'agent_frame_capacity')
+    assert.strictEqual(aborted, 1)
   })
 
   test('a child failure recorded before the inbox read began is the child failure', async () => {
     const child = stubChild()
     child.failure = failure('agent_frame_capacity')
     const { turn } = await runLoop(child, () => {})
-    assert.equal(codeOf(turnError(turn, FACTS.codex)), 'agent_frame_capacity')
+    assert.strictEqual(codeOf(turnError(turn, FACTS.codex)), 'agent_frame_capacity')
   })
 
   test('an inbox read that fails while the child has no failure is the delivery failure', async () => {
     const { turn, aborted } = await runLoop(stubChild(), () => {})
-    assert.equal(turn.first?.source, 'delivery')
-    assert.equal(codeOf(turnError(turn, FACTS.claude)), 'agent_delivery_failed')
-    assert.equal(aborted, 1)
+    assert.strictEqual(turn.first?.source, 'delivery')
+    assert.strictEqual(codeOf(turnError(turn, FACTS.claude)), 'agent_delivery_failed')
+    assert.strictEqual(aborted, 1)
   })
 
   test('an inbox read that fails after the success is only a late delivery, and aborts nothing', () => {
@@ -329,9 +334,9 @@ describe('turn-error', () => {
     const handler = deliveryFailureHandler(turn, child, () => assert.fail('no abort'))
     handler(new Error('inbox_unavailable'))
     // The child isn't looked at: a failure only the delivery would have read isn't recorded.
-    assert.equal(turn.first, undefined)
-    assert.equal(turn.lateDelivery, true)
-    assert.equal(turnError(turn, FACTS.claude), SUCCESS)
+    assert.strictEqual(turn.first, undefined)
+    assert.strictEqual(turn.lateDelivery, true)
+    assert.strictEqual(turnError(turn, FACTS.claude), SUCCESS)
   })
 
   /** A small seeded generator, so a failing sequence can be replayed from its seed. */
@@ -444,19 +449,27 @@ describe('turn-error', () => {
 
         // The latch holds the first event that records, as the independent model below finds it.
         const firstRecording = firstRecordingEvent(events)
-        assert.equal(turn.first?.source, firstRecording?.source, `${context}: wrong first source`)
+        assert.strictEqual(
+          turn.first?.source,
+          firstRecording?.source,
+          `${context}: wrong first source`,
+        )
 
         // A success with nothing recorded is never a failure; a recorded failure is never a success.
         if (firstRecording === undefined && successAt >= 0) {
-          assert.equal(result, SUCCESS, `${context}: a success failed`)
+          assert.strictEqual(result, SUCCESS, `${context}: a success failed`)
         }
         if (firstRecording !== undefined) {
-          assert.notEqual(result, SUCCESS, `${context}: a recorded failure succeeded`)
+          assert.notStrictEqual(result, SUCCESS, `${context}: a recorded failure succeeded`)
         }
         // A CLI input the delivery's refused write closed is never reported as a closed input,
         // whichever of the body and the delivery read it first.
         if (turn.refusedWrite && turn.first?.source === 'child') {
-          assert.notEqual(codeOf(result), 'agent_input_closed', `${context}: refused write lost`)
+          assert.notStrictEqual(
+            codeOf(result),
+            'agent_input_closed',
+            `${context}: refused write lost`,
+          )
         }
         // Only a provider, body or child failure reaches the result as itself, rows 4, 7 and 8 aside.
         if (firstRecording?.source === 'delivery') {
@@ -464,7 +477,7 @@ describe('turn-error', () => {
             facts.killedForMemory && turn.refusedWrite
               ? 'agent_memory_exhausted'
               : 'agent_delivery_failed'
-          assert.equal(codeOf(result), expected, context)
+          assert.strictEqual(codeOf(result), expected, context)
         }
       }
     } finally {

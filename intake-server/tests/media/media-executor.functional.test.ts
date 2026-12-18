@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { afterAll, beforeAll, test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, afterAll, beforeAll, test, describe } from 'vitest'
 import { createHash, randomUUID } from 'node:crypto'
 import {
   validate,
@@ -66,7 +65,7 @@ describe('media-executor', () => {
     const receipt = uploaded as MediaReceiptDto
     await decodeQueuedMedia(fixture.db.pool, fixture.store, fixture.config, image)
     let snapshot = await repository.snapshot(capture.batch.id)
-    assert.equal(snapshot.evidence[0].versions[0].state, 'ready')
+    assert.strictEqual(snapshot.evidence[0].versions[0].state, 'ready')
     for (const change of [
       {
         kind: 'link' as const,
@@ -100,14 +99,17 @@ describe('media-executor', () => {
       selected_lot_ids: [capture.a.id],
     }
     const reviewed = await fixture.http(`/batches/${capture.batch.id}/reviews`, scope)
-    assert.equal(reviewed.status, 200, JSON.stringify(reviewed.value))
+    assert.strictEqual(reviewed.status, 200, JSON.stringify(reviewed.value))
     const result = await fixture.http(`/batches/${capture.batch.id}/preparations`, scope)
-    assert.equal(result.status, 200, JSON.stringify(result.value))
-    assert.equal(result.value.status, 'prepared', JSON.stringify(result.value))
+    assert.strictEqual(result.status, 200, JSON.stringify(result.value))
+    assert.strictEqual(result.value.status, 'prepared', JSON.stringify(result.value))
     const preview = result.value.preparation as ManualPreviewDto
-    assert.equal(preview.capability, 'owned-fake-media/1')
-    assert.equal(preview.attachments?.length, 1)
-    assert.equal(preview.attachments[0].blob_sha256, createHash('sha256').update(png).digest('hex'))
+    assert.strictEqual(preview.capability, 'owned-fake-media/1')
+    assert(preview.attachments?.length === 1)
+    assert.strictEqual(
+      preview.attachments[0].blob_sha256,
+      createHash('sha256').update(png).digest('hex'),
+    )
     const accepted = await fixture.http(`/preparations/${preview.id}/approvals`, {
       preparation_id: preview.id,
       expected_plan_sha256: preview.plan_sha256,
@@ -115,7 +117,7 @@ describe('media-executor', () => {
       selected_lot_ids: preview.selected_lot_ids,
       expected_target_revision: preview.target_revision,
     })
-    assert.equal(accepted.status, 200, JSON.stringify(accepted.value))
+    assert.strictEqual(accepted.status, 200, JSON.stringify(accepted.value))
     const runId: string = accepted.value.run_id
     return { capture, preview, runId }
   }
@@ -125,18 +127,18 @@ describe('media-executor', () => {
     const start = await fixture.http(`/runs/${runId}/start`, {
       expected_run_revision: run.revision,
     })
-    assert.equal(start.status, 200, JSON.stringify(start.value))
+    assert.strictEqual(start.status, 200, JSON.stringify(start.value))
     return latestDispatch(fixture, runId)
   }
 
   async function requestRecovery(fixture: Fixture, runId: string) {
     const run = (await fixture.http(`/runs/${runId}`)).value as ManualRunDto
-    assert.equal(run.attachments?.length, 1)
+    assert(run.attachments?.length === 1)
     const accepted = await fixture.http(`/runs/${runId}/recover`, {
       expected_run_revision: run.revision,
       attachment_keys: [run.attachments[0].artifact_key],
     })
-    assert.equal(accepted.status, 200, JSON.stringify(accepted.value))
+    assert.strictEqual(accepted.status, 200, JSON.stringify(accepted.value))
     return latestDispatch(fixture, runId)
   }
 
@@ -148,16 +150,19 @@ describe('media-executor', () => {
       await fixture.fake.fault('attachment_no_effect')
       const incomplete = await requestStart(fixture, runId)
       assert.deepEqual(incomplete.confirmedStockIds, ['7101'])
-      assert.equal(incomplete.state, 'settled_incomplete')
-      assert.equal(incomplete.attachments[0].certainty, 'none')
+      assert.strictEqual(incomplete.state, 'settled_incomplete')
+      assert.strictEqual(incomplete.attachments[0].certainty, 'none')
       await fixture.fake.fault('none')
       const repaired = await requestRecovery(fixture, runId)
-      assert.equal(repaired.state, 'settled_complete')
-      assert.equal(repaired.attachments[0].certainty, 'confirmed')
-      assert.equal(repaired.attachments[0].remotePk, '8101')
+      assert.strictEqual(repaired.state, 'settled_complete')
+      assert.strictEqual(repaired.attachments[0].certainty, 'confirmed')
+      assert.strictEqual(repaired.attachments[0].remotePk, '8101')
       const posts = (await fixture.fake.records()).filter((request) => request.method === 'POST')
-      assert.equal(posts.filter((request) => request.path === '/api/stock/').length, 1)
-      assert.equal(posts.filter((request) => request.path === '/api/stock/attachment/').length, 2)
+      assert.strictEqual(posts.filter((request) => request.path === '/api/stock/').length, 1)
+      assert.strictEqual(
+        posts.filter((request) => request.path === '/api/stock/attachment/').length,
+        2,
+      )
       assert.deepEqual(
         posts
           .filter((request) => request.path === '/api/stock/attachment/')
@@ -168,7 +173,7 @@ describe('media-executor', () => {
         'SELECT bytes,stock FROM fake_attachment',
       )
       assert.deepEqual(stored.rows, [{ bytes: png, stock: '7101' }])
-      assert.equal(
+      assert.strictEqual(
         (await fixture.db.pool.query('SELECT count(*)::int AS count FROM executor_approval'))
           .rows[0].count,
         1,
@@ -176,9 +181,9 @@ describe('media-executor', () => {
 
       await fixture.db.pool.query('DELETE FROM fake_attachment WHERE pk=8101')
       const removed = await requestRecovery(fixture, runId)
-      assert.equal(removed.attachments[0].certainty, 'confirmed')
-      assert.equal(removed.attachments[0].verification, 'missing_or_changed')
-      assert.equal(
+      assert.strictEqual(removed.attachments[0].certainty, 'confirmed')
+      assert.strictEqual(removed.attachments[0].verification, 'missing_or_changed')
+      assert.strictEqual(
         (await fixture.fake.records()).filter((request) => request.method === 'POST').length,
         posts.length,
       )
@@ -194,14 +199,14 @@ describe('media-executor', () => {
       const { runId } = await preparedAttachment(fixture, image)
       await fixture.fake.fault('attachment_drop_response')
       const unknown = await requestStart(fixture, runId)
-      assert.equal(unknown.state, 'recovery_required')
-      assert.equal(unknown.attachments[0].certainty, 'unknown')
+      assert.strictEqual(unknown.state, 'recovery_required')
+      assert.strictEqual(unknown.attachments[0].certainty, 'unknown')
       await fixture.fake.fault('attachment_wrong_destination')
       const wrong = await requestRecovery(fixture, runId)
-      assert.equal(wrong.attachments[0].certainty, 'unknown')
+      assert.strictEqual(wrong.attachments[0].certainty, 'unknown')
       await fixture.fake.fault('attachment_changed_content')
       const corrupt = await requestRecovery(fixture, runId)
-      assert.equal(corrupt.attachments[0].certainty, 'unknown')
+      assert.strictEqual(corrupt.attachments[0].certainty, 'unknown')
       const verification = await fixture.db.pool.query<{
         outcome: string
         verified_digest: Buffer | null
@@ -214,8 +219,8 @@ describe('media-executor', () => {
       ])
       await fixture.fake.fault('none')
       const verified = await requestRecovery(fixture, runId)
-      assert.equal(verified.state, 'settled_complete')
-      assert.equal(verified.attachments[0].certainty, 'confirmed')
+      assert.strictEqual(verified.state, 'settled_complete')
+      assert.strictEqual(verified.attachments[0].certainty, 'confirmed')
       const posts = (await fixture.fake.records()).filter((request) => request.method === 'POST')
       assert.deepEqual(
         posts.map((request) => request.path),

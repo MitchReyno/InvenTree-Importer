@@ -10,17 +10,7 @@ import {
 } from '@invimport/contracts'
 import type { agentsClient } from '@invimport/contracts/client'
 import { eventTimeText } from '#/components/ui'
-import { POLL_MS, resetCodexQueue } from '#/components/agents/useChatGPTSignIn'
-import {
-  claudeChanged,
-  claudeRead,
-  codexPending,
-  codexStarted,
-  codexState,
-  credentialClient,
-  revision,
-  sentCalls,
-} from '#/test/credential-api'
+import { credentialClient, held } from '#/test/credential-api'
 import { deferred } from '#/test/deferred'
 import { render } from '#/test/render'
 import { agentSettings } from '#/test/agent-settings'
@@ -30,7 +20,7 @@ import { Settings } from './Settings'
 vi.mock('#/debug/useReadiness', () => ({ useReadiness: () => ({ data: { web: 'available' } }) }))
 
 const NOW = new Date(2026, 10, 26, 10, 0)
-const TOKEN = 'sk-ant-oat01-abcdefghijklmnop'
+const TOKEN = `sk-ant-oat01-${'a'.repeat(24)}`
 const READ_0912 = new Date(2026, 10, 26, 9, 12).toISOString()
 
 /** Both providers on; Research on Codex GPT-6.2-Sol, Images on Claude Opus 5.5 at Max. */
@@ -58,7 +48,9 @@ const receipt: AgentModelCatalogRefreshReceiptDto = {
   stale_sign_in: false,
 }
 
-/** The sign-in dialogs' replies, through a real agents client that checks each against the contract. */
+const NO_KEY = { state: 'not_saved', version_id: null, saved_at: null, checked_at: null } as const
+
+/** The credential dialogs' replies, through a real agents client that checks each against the contract. */
 let send = vi.fn<typeof fetch>()
 
 function client(saved = settings(), catalog = modelCatalog()) {
@@ -81,6 +73,13 @@ function client(saved = settings(), catalog = modelCatalog()) {
     })),
     pauseAll: vi.fn(),
     providerStatus: vi.fn(async (): Promise<ProviderStatusDto> => ({
+      // A VM profile's status carries the server's credential records, stamped with the settings
+      // revision (`intake-server/src/agents/credentials/credential-status.service.ts`).
+      credentials: {
+        settings_revision: saved.revision,
+        claude: { api_key: NO_KEY },
+        codex: { api_key: NO_KEY },
+      },
       claude: { state: 'saved', saved_at: null, checked_at: READ_0912, last_sign_in_failure: null },
       codex: {
         state: 'signed_in',
@@ -92,10 +91,10 @@ function client(saved = settings(), catalog = modelCatalog()) {
     })),
     modelCatalog: vi.fn(async (): Promise<AgentModelCatalogDto> => catalog),
     refreshModelCatalog: vi.fn(async () => receipt),
-    claudeCredential: credentials.claudeCredential,
-    changeClaudeCredential: credentials.changeClaudeCredential,
-    codexSignIn: credentials.codexSignIn,
-    codexSignInStatus: credentials.codexSignInStatus,
+    checkCredential: credentials.checkCredential,
+    releaseCredential: credentials.releaseCredential,
+    codexHoldCommand: credentials.codexHoldCommand,
+    codexHoldStatus: credentials.codexHoldStatus,
   }
 }
 
@@ -149,7 +148,6 @@ beforeEach(() => {
 })
 
 afterEach(() => {
-  resetCodexQueue()
   vi.unstubAllGlobals()
   vi.useRealTimers()
 })
@@ -371,23 +369,23 @@ test('rereading after a setup token’s answer keeps the built-in list and Effor
   expect(screen.getByRole('option', { name: /Fable 5\.2/ })).toBeVisible()
 })
 
-test('Check again on a card asks for that provider’s list to be read again', async () => {
+test('Check again on a card with no version to check asks for no read of the list', async () => {
   const api = client()
-  // Check again is offered where the status couldn't be read.
+  // Check again is offered where the status couldn't be read; the list has its own Read again.
   api.providerStatus.mockResolvedValue({
     claude: { state: 'saved', saved_at: null, checked_at: READ_0912, last_sign_in_failure: null },
     codex: { state: 'unknown', reason: 'vm_unreachable', last_sign_in_failure: null },
     read_at: READ_0912,
   })
   await renderAgents(api)
+  const reads = api.providerStatus.mock.calls.length
   fireEvent.click(
     await within(screen.getByRole('group', { name: 'Codex' })).findByRole('button', {
       name: 'Check again',
     }),
   )
-  await waitFor(() =>
-    expect(api.refreshModelCatalog).toHaveBeenCalledExactlyOnceWith({ provider: 'codex' }),
-  )
+  await waitFor(() => expect(api.providerStatus.mock.calls.length).toBeGreaterThan(reads))
+  expect(api.refreshModelCatalog).not.toHaveBeenCalled()
 })
 
 test('no warning while the list is from an earlier sign-in, and the view recovers when the new one lands', async () => {
@@ -422,44 +420,28 @@ test('no warning while the list is from an earlier sign-in, and the view recover
   expect(screen.getAllByText('Not offered')).not.toHaveLength(0)
 })
 
-test('the token dialog confirms only once the list is marked stale, and the card shows it at once', async () => {
+test('a token put in use by Save marks Claude’s list as from an earlier sign-in until the new one lands', async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true })
   vi.setSystemTime(NOW)
   const api = client()
-  send.mockResolvedValueOnce(claudeRead(true, 1)).mockResolvedValueOnce(claudeChanged('saved', 2))
+  send.mockResolvedValueOnce(held(1))
   await renderAgents(api)
-  const ack = deferred<AgentModelCatalogRefreshReceiptDto>()
-  const held = deferred<AgentModelCatalogDto>()
-  api.refreshModelCatalog.mockReturnValue(ack.promise)
   fireEvent.click(screen.getByRole('button', { name: 'Subscription token…' }))
   fireEvent.change(screen.getByLabelText('Subscription token'), { target: { value: TOKEN } })
-  fireEvent.click(await screen.findByRole('button', { name: 'Replace token' }))
-  await waitFor(() =>
-    expect(api.refreshModelCatalog).toHaveBeenCalledWith({
-      provider: 'claude',
-      authentication: 'subscription',
-      invalidate: true,
-    }),
-  )
-  // The dialog waits for the server to mark the list.
-  expect(screen.getByRole('dialog')).toBeVisible()
-  expect(sentCalls(send).at(-1)).toEqual({
-    method: 'POST',
-    path: '/api/v1/agents/credentials/claude',
-    body: {
-      idempotency_key: expect.any(String),
-      action: 'save',
-      revision: revision(1),
-      token: TOKEN,
-    },
-  })
-  api.modelCatalog.mockReturnValue(held.promise)
-  ack.resolve({ ...receipt, stale_sign_in: true })
-  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-  expect(
-    within(screen.getByRole('group', { name: 'Claude' })).getByText(/from an earlier sign-in/),
-  ).toBeVisible()
-  held.resolve(modelCatalog())
+  fireEvent.click(screen.getByRole('button', { name: 'Check token' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Use this token' }))
+  const claude = within(screen.getByRole('group', { name: 'Claude' }))
+  // Checked but unsaved, the token changes no list.
+  expect(claude.queryByText(/from an earlier sign-in/)).not.toBeInTheDocument()
+
+  const next = deferred<AgentModelCatalogDto>()
+  api.modelCatalog.mockReturnValue(next.promise)
+  await saved(() => expect(api.saveSettings).toHaveBeenCalledTimes(1))
+  expect(await claude.findByText(/from an earlier sign-in/)).toBeVisible()
+  // The server marks the list with the save, so the page asks it for no mark of its own.
+  expect(api.refreshModelCatalog).not.toHaveBeenCalled()
+  await act(async () => next.resolve(modelCatalog()))
+  await waitFor(() => expect(claude.queryByText(/from an earlier sign-in/)).not.toBeInTheDocument())
 })
 
 test('picking the model already chosen changes nothing, its effort included', async () => {
@@ -497,49 +479,147 @@ test('a list from an earlier sign-in never resets the effort of a model picked f
   })
 })
 
-test('a token saved while the server can’t mark the model list says it may be out of date', async () => {
-  vi.useFakeTimers({ shouldAdvanceTime: true })
-  vi.setSystemTime(NOW)
+/** Opens a card's list help and returns its panel. */
+async function listHelp(provider: 'Claude' | 'Codex') {
+  const card = within(screen.getByRole('group', { name: provider }))
+  fireEvent.click(card.getByRole('button', { name: `About ${provider}’s model list` }))
+
+  return within(await screen.findByRole('dialog', { name: `About ${provider}’s model list` }))
+}
+
+const infoTone = (provider: 'Claude' | 'Codex') =>
+  within(screen.getByRole('group', { name: provider }))
+    .getByRole('button', { name: `About ${provider}’s model list` })
+    .getAttribute('data-tone')
+
+test('the card’s list help offers Read again, which reads only that provider’s list and is no change to save', async () => {
   const api = client()
-  send.mockResolvedValueOnce(claudeRead(true, 1)).mockResolvedValueOnce(claudeChanged('saved', 2))
+  const asked = deferred<AgentModelCatalogRefreshReceiptDto>()
+  api.refreshModelCatalog.mockReturnValue(asked.promise)
   await renderAgents(api)
-  api.refreshModelCatalog.mockRejectedValue(new Error('offline'))
-  fireEvent.click(screen.getByRole('button', { name: 'Subscription token…' }))
-  fireEvent.change(screen.getByLabelText('Subscription token'), { target: { value: TOKEN } })
-  fireEvent.click(await screen.findByRole('button', { name: 'Replace token' }))
-  expect(
-    await screen.findByText(
-      'Token saved. Claude’s model list may be out of date for up to a minute.',
-    ),
-  ).toBeVisible()
-  expect(api.refreshModelCatalog).toHaveBeenCalledTimes(1)
-  expect(screen.getByRole('dialog')).toBeVisible()
-  expect(sentCalls(send).map(({ method }) => method)).toEqual(['GET', 'POST'])
+  expect(infoTone('Claude')).toBeNull()
+  const help = await listHelp('Claude')
+  fireEvent.click(help.getByRole('button', { name: 'Read again' }))
+
+  // One read at a time: the action says it is reading and a second press starts no other.
+  const reading = await help.findByRole('button', { name: 'Reading…' })
+  expect(reading).toHaveAttribute('aria-disabled', 'true')
+  fireEvent.click(reading)
+  expect(api.refreshModelCatalog).toHaveBeenCalledExactlyOnceWith({ provider: 'claude' })
+  expect(screen.queryByRole('region', { name: 'Unsaved changes' })).not.toBeInTheDocument()
+
+  asked.resolve(receipt)
+  expect(await help.findByRole('button', { name: 'Read again' })).not.toHaveAttribute(
+    'aria-disabled',
+  )
+  expect(api.saveSettings).not.toHaveBeenCalled()
 })
 
-test('a ChatGPT sign-in confirmed while the server can’t mark Codex’s list says it may be out of date', async () => {
-  vi.useFakeTimers({ shouldAdvanceTime: true })
-  vi.setSystemTime(NOW)
+test('Read again works with unsaved changes and leaves the drafted model as it is', async () => {
   const api = client()
-  send
-    .mockResolvedValueOnce(codexState('disconnected'))
-    .mockResolvedValueOnce(codexStarted(1))
-    .mockResolvedValueOnce(codexPending(1))
-    .mockResolvedValueOnce(codexState('connected'))
   await renderAgents(api)
-  api.refreshModelCatalog.mockRejectedValue(new Error('offline'))
-  fireEvent.click(screen.getByRole('button', { name: 'Sign in to ChatGPT…' }))
-  fireEvent.click(await screen.findByRole('button', { name: 'Sign in with ChatGPT' }))
-  expect(await screen.findByText('TEST-CODE')).toBeVisible()
-  await act(() => vi.advanceTimersByTimeAsync(POLL_MS))
-  expect(
-    await screen.findByText('Codex’s model list may be out of date for up to a minute.'),
-  ).toBeVisible()
-  expect(screen.getByRole('dialog')).toBeVisible()
-  // The start and the confirmed account each ask once; a refused request is not sent again.
-  const marks = api.refreshModelCatalog.mock.calls.length
-  await act(() => vi.advanceTimersByTimeAsync(POLL_MS * 3))
-  expect(api.refreshModelCatalog).toHaveBeenCalledTimes(marks)
-  const codexMark = { provider: 'codex', authentication: 'subscription', invalidate: true }
-  expect(api.refreshModelCatalog.mock.calls).toEqual(Array(marks).fill([codexMark]))
+  const model = within(screen.getByRole('group', { name: 'Claude' })).getByRole('combobox', {
+    name: 'Default model',
+  })
+  pick(model, 'Sonnet 5.5 claude-sonnet-5-5', 'sonnet 5.5')
+  const bar = within(await screen.findByRole('region', { name: 'Unsaved changes' }))
+  expect(bar.getByText('1 unsaved change')).toBeVisible()
+
+  // The new list no longer holds the drafted model.
+  api.modelCatalog.mockResolvedValue(
+    modelCatalog({
+      claude: providerCatalog(
+        CLAUDE_MODELS.filter((listed) => listed.id !== 'claude-sonnet-5-5'),
+        { read_at: READ_0912 },
+      ),
+    }),
+  )
+  const help = await listHelp('Claude')
+  fireEvent.click(help.getByRole('button', { name: 'Read again' }))
+  await waitFor(() => expect(api.refreshModelCatalog).toHaveBeenCalledTimes(1))
+  const card = within(screen.getByRole('group', { name: 'Claude' }))
+  expect(await card.findByText('Not offered')).toBeVisible()
+  expect(card.getByText('Sonnet 5.5')).toBeVisible()
+  expect(bar.getByText('1 unsaved change')).toBeVisible()
+  expect(api.saveSettings).not.toHaveBeenCalled()
+})
+
+test('after a failed read the list help is amber, says what is shown and offers Try again', async () => {
+  const api = client(
+    settings(),
+    modelCatalog({
+      claude: providerCatalog(CLAUDE_MODELS, {
+        state: 'failed',
+        failure: 'timeout',
+        read_at: READ_0912,
+      }),
+    }),
+  )
+  await renderAgents(api)
+  const time = eventTimeText(READ_0912, Date.now())!.replace('Today', 'today')
+  expect(listLine('Claude')).toBe(
+    `Couldn’t read Claude’s models just now. Showing the list from ${time}.`,
+  )
+  expect(infoTone('Claude')).toBe('warn')
+  expect(infoTone('Codex')).toBeNull()
+  const help = await listHelp('Claude')
+  fireEvent.click(help.getByRole('button', { name: 'Try again' }))
+  await waitFor(() =>
+    expect(api.refreshModelCatalog).toHaveBeenCalledExactlyOnceWith({ provider: 'claude' }),
+  )
+})
+
+test('a built-in list whose read failed offers Try again from the list help', async () => {
+  const api = client(
+    settings(),
+    modelCatalog({
+      codex: builtinCatalog([...BUILT_IN_MODEL_CATALOG.codex], { failure: 'timeout' }),
+    }),
+  )
+  await renderAgents(api)
+  expect(listLine('Codex')).toBe(
+    'Couldn’t read Codex’s models. Showing the built-in list, which may be out of date. Effort offers Default only.',
+  )
+  expect(infoTone('Codex')).toBe('warn')
+  const help = await listHelp('Codex')
+  fireEvent.click(help.getByRole('button', { name: 'Try again' }))
+  await waitFor(() =>
+    expect(api.refreshModelCatalog).toHaveBeenCalledExactlyOnceWith({ provider: 'codex' }),
+  )
+})
+
+test('while the server reads a list the card’s action says Reading… and can’t be pressed', async () => {
+  const api = client(
+    settings(),
+    modelCatalog({ claude: providerCatalog(CLAUDE_MODELS, { state: 'reading' }) }),
+  )
+  await renderAgents(api)
+  const help = await listHelp('Claude')
+  const reading = help.getByRole('button', { name: 'Reading…' })
+  expect(reading).toHaveAttribute('aria-disabled', 'true')
+  fireEvent.click(reading)
+  expect(api.refreshModelCatalog).not.toHaveBeenCalled()
+})
+
+test('a step’s open list reads its provider’s list again without going to the card', async () => {
+  const api = client()
+  await renderAgents(api)
+  const research = screen.getByRole('combobox', { name: 'Research' })
+  fireEvent.focus(research)
+  fireEvent.keyDown(research, { key: 'ArrowDown' })
+  const footers = await screen.findAllByRole('option', { name: /Read again$/ })
+  fireEvent.click(footers[1]!)
+  await waitFor(() =>
+    expect(api.refreshModelCatalog).toHaveBeenCalledExactlyOnceWith({ provider: 'codex' }),
+  )
+  expect(screen.queryByRole('region', { name: 'Unsaved changes' })).not.toBeInTheDocument()
+})
+
+test('a card does not clip what reaches past it, so an open model list shows whole', async () => {
+  await renderAgents(client())
+  for (const provider of ['Claude', 'Codex']) {
+    expect(getComputedStyle(screen.getByRole('group', { name: provider })).overflow).not.toBe(
+      'hidden',
+    )
+  }
 })

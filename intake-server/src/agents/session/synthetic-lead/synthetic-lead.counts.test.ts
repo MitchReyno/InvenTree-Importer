@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 // The synthetic lead's counts and /6 estimates when the operator edits a reading or note.
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { syntheticLeadTurn } from './synthetic-lead.ts'
 import {
@@ -46,8 +45,8 @@ describe('synthetic-lead.counts', () => {
 
       await syntheticLeadTurn(call, leadInput([PHOTO], 6), cwd, [])
 
-      assert.equal(lotCalls[0].estimated_quantity, '5')
-      assert.equal(lotCalls[1].estimated_quantity, undefined)
+      assert.strictEqual(lotCalls[0].estimated_quantity, '5')
+      assert.strictEqual(lotCalls[1].estimated_quantity, undefined)
     })
   })
 
@@ -67,14 +66,13 @@ describe('synthetic-lead.counts', () => {
           lotReplies: [TOOL_FAILED],
         },
       )
-      await assert.rejects(
-        syntheticLeadTurn(call, leadInput([PHOTO], 6), cwd, []),
+      await expect(syntheticLeadTurn(call, leadInput([PHOTO], 6), cwd, [])).rejects.toThrow(
         /synthetic_examination_incomplete/,
       )
 
       await syntheticLeadTurn(call, leadInput([PHOTO], 6), cwd, [])
 
-      assert.equal(lotCalls[1].estimated_quantity, undefined)
+      assert.strictEqual(lotCalls[1].estimated_quantity, undefined)
     })
   })
 
@@ -95,20 +93,19 @@ describe('synthetic-lead.counts', () => {
         [{ ok: true }, TOOL_FAILED],
         { recordReplies: [{ ok: true, id: counted, revision: '2' }] },
       )
-      await assert.rejects(
-        syntheticLeadTurn(call, leadInput([PHOTO], 6), cwd, []),
+      await expect(syntheticLeadTurn(call, leadInput([PHOTO], 6), cwd, [])).rejects.toThrow(
         /synthetic_estimate_refused/,
       )
 
       await syntheticLeadTurn(call, leadInput([PHOTO], 6), cwd, [])
 
-      assert.equal(proposals.length, 1)
-      assert.equal('quantity' in proposals[0], false)
+      assert.strictEqual(proposals.length, 1)
+      assert.strictEqual('quantity' in proposals[0], false)
       // The lot settles; the identity it stated is kept, so a later call that changes nothing
       // states nothing.
       const checkpoint = await saved(cwd)
       assert.deepEqual(checkpoint.pending, [])
-      assert.equal(checkpoint.identityPublished.length, 1)
+      assert.strictEqual(checkpoint.identityPublished.length, 1)
     })
   })
 
@@ -141,8 +138,8 @@ describe('synthetic-lead.counts', () => {
 
       await syntheticLeadTurn(call, leadInput([first, second], 6), cwd, [])
 
-      assert.equal(lotCalls[0].estimated_quantity, undefined)
-      assert.equal(lotCalls[0].base_revision, '6')
+      assert.strictEqual(lotCalls[0].estimated_quantity, undefined)
+      assert.strictEqual(lotCalls[0].base_revision, '6')
     })
   })
 
@@ -154,16 +151,15 @@ describe('synthetic-lead.counts', () => {
         [],
         { lotReplies: [STALE, STALE, STALE] },
       )
-      await assert.rejects(
-        syntheticLeadTurn(call, leadInput([PHOTO], 6), cwd, []),
+      await expect(syntheticLeadTurn(call, leadInput([PHOTO], 6), cwd, [])).rejects.toThrow(
         /synthetic_examination_incomplete/,
       )
 
       // The replacement attempt seals the corrected note.
       await syntheticLeadTurn(call, leadInput([{ ...PHOTO, note: 'LED 0603 red ×9' }], 6), cwd, [])
 
-      assert.equal(lotCalls.length, 4)
-      assert.equal(lotCalls[3].estimated_quantity, undefined)
+      assert.strictEqual(lotCalls.length, 4)
+      assert.strictEqual(lotCalls[3].estimated_quantity, undefined)
     })
   })
 
@@ -188,9 +184,9 @@ describe('synthetic-lead.counts', () => {
 
       await syntheticLeadTurn(call, leadInput([PHOTO], 6), cwd, [])
 
-      assert.equal(lotCalls.length, 1)
-      assert.equal(lotCalls[0].estimated_quantity, undefined)
-      assert.equal(proposals.length, 0)
+      assert.strictEqual(lotCalls.length, 1)
+      assert.strictEqual(lotCalls[0].estimated_quantity, undefined)
+      assert.strictEqual(proposals.length, 0)
       assert.deepEqual((await saved(cwd)).pending, [])
     })
   })
@@ -217,9 +213,9 @@ describe('synthetic-lead.counts', () => {
 
       await syntheticLeadTurn(call, leadInput([PHOTO], 6), cwd, [])
 
-      assert.equal(lotCalls[0].estimated_quantity, '5')
-      assert.equal(lotCalls[1].estimated_quantity, undefined)
-      assert.equal(proposals.length, 0)
+      assert.strictEqual(lotCalls[0].estimated_quantity, '5')
+      assert.strictEqual(lotCalls[1].estimated_quantity, undefined)
+      assert.strictEqual(proposals.length, 0)
       assert.deepEqual((await saved(cwd)).pending, [])
     })
   })
@@ -254,8 +250,8 @@ describe('synthetic-lead.counts', () => {
       await syntheticLeadTurn(call, leadInput([PHOTO, second], 6), cwd, [])
 
       const crystal = lotCalls.find((lot) => String(lot.label).includes('crystal'))
-      assert.equal(crystal?.estimated_quantity, '3')
-      assert.equal(proposals.length, 4)
+      assert.strictEqual(crystal?.estimated_quantity, '3')
+      assert.strictEqual(proposals.length, 4)
     })
   })
 
@@ -281,8 +277,8 @@ describe('synthetic-lead.counts', () => {
 
       await syntheticLeadTurn(call, leadInput([PHOTO], 6), cwd, [])
 
-      assert.equal(proposals.length, 1)
-      assert.equal('quantity' in proposals[0], false)
+      assert.strictEqual(proposals.length, 1)
+      assert.strictEqual('quantity' in proposals[0], false)
       assert.deepEqual((await saved(cwd)).pending, [])
     })
   })
@@ -309,8 +305,8 @@ describe('synthetic-lead.counts', () => {
 
       await syntheticLeadTurn(call, leadInput([PHOTO], 6), cwd, [])
 
-      assert.equal(proposals.length, 1)
-      assert.equal('quantity' in proposals[0], false)
+      assert.strictEqual(proposals.length, 1)
+      assert.strictEqual('quantity' in proposals[0], false)
       assert.deepEqual((await saved(cwd)).pending, [])
     })
   })
@@ -389,16 +385,16 @@ describe('synthetic-lead.counts', () => {
       )
       const counted = (index: number) => (proposals[index].quantity as { value: string }).value
       await syntheticLeadTurn(call, leadInput(), cwd, [])
-      assert.equal(counted(0), '5')
+      assert.strictEqual(counted(0), '5')
 
       await syntheticLeadTurn(call, leadInput(), cwd, [deliveredNotice(later)])
-      assert.equal(counted(1), '7')
+      assert.strictEqual(counted(1), '7')
 
       // A photo with no count replaces the identity, which keeps the count it last stated.
       await syntheticLeadTurn(call, leadInput(), cwd, [deliveredNotice(last)])
 
-      assert.equal(proposals.length, 3)
-      assert.equal(counted(2), '7')
+      assert.strictEqual(proposals.length, 3)
+      assert.strictEqual(counted(2), '7')
     })
   })
 
@@ -412,12 +408,12 @@ describe('synthetic-lead.counts', () => {
         { labels: { [later.versionId]: 'Photo 2: LED 0603 red' } },
       )
       await syntheticLeadTurn(call, leadInput([PHOTO], 6), cwd, [])
-      assert.equal(proposals.length, 2)
+      assert.strictEqual(proposals.length, 2)
 
       await syntheticLeadTurn(call, leadInput([PHOTO], 6), cwd, [deliveredNotice(later)])
 
-      assert.equal(proposals.length, 3)
-      assert.equal('quantity' in proposals[2], false)
+      assert.strictEqual(proposals.length, 3)
+      assert.strictEqual('quantity' in proposals[2], false)
     })
   })
 
@@ -432,8 +428,8 @@ describe('synthetic-lead.counts', () => {
 
       await syntheticLeadTurn(call, leadInput(), cwd, [deliveredNotice(later)])
 
-      assert.equal(proposals.length, 2)
-      assert.equal((proposals[1].quantity as { value: string }).value, '5')
+      assert.strictEqual(proposals.length, 2)
+      assert.strictEqual((proposals[1].quantity as { value: string }).value, '5')
     })
   })
 
@@ -461,13 +457,13 @@ describe('synthetic-lead.counts', () => {
         server,
         () => page('5', [{ kind: 'lot', lot_id: lotId, observation_set_version: version }]),
       )
-      await assert.rejects(syntheticLeadTurn(call, leadInput(), cwd, []), /stopped/)
-      assert.equal((proposals[0].quantity as { value: string }).value, '5')
+      await expect(syntheticLeadTurn(call, leadInput(), cwd, [])).rejects.toThrow(/stopped/)
+      assert.strictEqual((proposals[0].quantity as { value: string }).value, '5')
 
       version = '2'
       await syntheticLeadTurn(call, leadInput(), cwd, [deliveredNotice(later)])
 
-      assert.equal((proposals.at(-1)!.quantity as { value: string }).value, '7')
+      assert.strictEqual((proposals.at(-1)!.quantity as { value: string }).value, '7')
     })
   })
 
@@ -499,7 +495,7 @@ describe('synthetic-lead.counts', () => {
 
       await syntheticLeadTurn(call, leadInput([counted], 6), cwd, [])
 
-      assert.equal(lotCalls.length, 2)
+      assert.strictEqual(lotCalls.length, 2)
       assert.ok(lotCalls.every((args) => !('estimated_quantity' in args)))
     })
   })
@@ -555,10 +551,9 @@ describe('synthetic-lead.counts', () => {
       assert.deepEqual(quantities(), ['5'])
 
       stage = 'extended'
-      await assert.rejects(
+      await expect(
         syntheticLeadTurn(call, leadInput([fewer], 6), cwd, [deliveredNotice(later)]),
-        /synthetic_estimate_refused/,
-      )
+      ).rejects.toThrow(/synthetic_estimate_refused/)
 
       stage = 'corrected'
       await syntheticLeadTurn(call, leadInput([fewer], 6), cwd, [])

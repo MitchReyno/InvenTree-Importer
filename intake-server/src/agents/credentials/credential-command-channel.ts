@@ -3,11 +3,10 @@
 // a notification, so each message is sealed with AES-256-GCM under a key of its own, derived from
 // the Processing channel secret. The cleartext header is the associated data, so a sealed body
 // cannot be moved to another scope, request, dispatch key or deadline.
-import { clock } from '#/time/clock.ts'
+import { armDeadline, clock, sleep } from '#/time/clock.ts'
 import { createCipheriv, createDecipheriv, createHmac, randomBytes, randomUUID } from 'node:crypto'
 import type { Notification, Pool, PoolClient } from 'pg'
 import { CREDENTIAL_COMMAND_BUDGET_MS } from '@invimport/contracts'
-import { setTimeout as delay } from 'node:timers/promises'
 import {
   processingChannelConfigured,
   type ProcessingConfig,
@@ -215,10 +214,11 @@ export function nondecreasingClock() {
   }
 }
 
-/** Runs one command on the guest within `budgetMs`; the session bridge, or a stand-in. */
+/** Runs one command on the guest within `budgetMs` (bounded by `workDeadline`); the session bridge, or a stand-in. */
 export type CommandRunner = (
   command: CredentialCommand,
   budgetMs: number,
+  workDeadline?: number,
 ) => Promise<WorkerCommandAnswer>
 
 /**
@@ -245,7 +245,7 @@ export function credentialCommandServer(pool: Pool, binding: Binding, run: Comma
   const admit = (header: CommandHeader) => {
     const now = liveTime()
     if (!live(header, now)) {
-      return false
+      return undefined
     }
     for (const [id, expiresAt] of accepted) {
       if (expiresAt <= now) {
@@ -253,10 +253,10 @@ export function credentialCommandServer(pool: Pool, binding: Binding, run: Comma
       }
     }
     if (accepted.has(header.id) || accepted.size >= MAX_LIVE_COMMANDS) {
-      return false
+      return undefined
     }
     accepted.set(header.id, header.expires_at)
-    return true
+    return clock.now() + (header.expires_at - now)
   }
 
   /** Runs the command unless it is busy or its key was dispatched; the key is kept either way. */
@@ -264,8 +264,10 @@ export function credentialCommandServer(pool: Pool, binding: Binding, run: Comma
     header: CommandHeader,
     command: CredentialCommand,
     budgetMs: number,
+    workDeadline: number,
   ): Promise<WorkerCommandAnswer> => {
     const provider = command.provider
+    // TODO(#1028): a check is refused while a status read looks at this provider's key.
     if (running.has(provider)) {
       return { provider, outcome: 'busy' }
     }
@@ -278,30 +280,43 @@ export function credentialCommandServer(pool: Pool, binding: Binding, run: Comma
       dispatched.add(guard)
     }
     try {
-      return await run(command, budgetMs)
+      return await run(command, budgetMs, workDeadline)
     } finally {
       running.delete(provider)
     }
   }
 
-  const answer = async (header: CommandHeader, command: CredentialCommand) => {
-    const budgetMs = header.expires_at - liveTime() - REPLY_MARGIN_MS
-    if (budgetMs <= 0) {
+  const answer = async (
+    header: CommandHeader,
+    command: CredentialCommand,
+    replyDeadline: number,
+  ) => {
+    const workDeadline = replyDeadline - REPLY_MARGIN_MS
+    const budgetMs = Math.floor(workDeadline - clock.now())
+    // TODO(#998): a request with no work budget left gets no reply, so the API reads it as unknown.
+    if (budgetMs < 1) {
       return
     }
-    const result = await perform(header, command, budgetMs)
+    const result = await perform(header, command, budgetMs, workDeadline)
+    if (clock.now() >= replyDeadline) {
+      return
+    }
     const reply = sealMessage(binding, { ...header, kind: 'reply' }, { answer: result })
-    await notifyBefore(pool, COMMAND_REPLY_CHANNEL, reply, header.expires_at)
+    await notifyBefore(pool, COMMAND_REPLY_CHANNEL, reply, replyDeadline, header.expires_at)
   }
 
   const receive = (payload: string | undefined) => {
     const opened = openMessage(binding, 'request', payload)
     const command = opened ? requestCommand(opened.body) : undefined
-    if (!opened || !command || !admit(opened.header)) {
+    if (!opened || !command) {
+      return
+    }
+    const replyDeadline = admit(opened.header)
+    if (replyDeadline === undefined) {
       return
     }
     // A reply that can't be sent leaves the API to report the outcome unknown.
-    const work = answer(opened.header, command).catch(() => {})
+    const work = answer(opened.header, command, replyDeadline).catch(() => {})
     sending.add(work)
     void work.finally(() => sending.delete(work))
   }
@@ -396,7 +411,7 @@ export function credentialCommandClient(listenPool: Pool, sendPool: Pool, bindin
         // The error listener stays: the destroyed client may still report its error.
         client?.release(true)
       }
-      await delay(RELISTEN_MS, undefined, { signal: stopping.signal }).catch(() => {})
+      await sleep(RELISTEN_MS, { signal: stopping.signal }).catch(() => {})
     }
   }
 
@@ -423,15 +438,23 @@ export function credentialCommandClient(listenPool: Pool, sendPool: Pool, bindin
     const expiresAt = clock.epochMs() + budgetMs
     const deadline = clock.now() + budgetMs
     const expiry = new AbortController()
-    const timer = setTimeout(() => expiry.abort(), budgetMs)
+    const cancelTimer = armDeadline(deadline, () => expiry.abort(), false)
     const expired = abortedAt(expiry.signal)
     const id = randomUUID()
     try {
       if ((await Promise.race([start().then(() => true), expired])) !== true) {
         return notSent
       }
+      let received: WorkerCommandAnswer | undefined
       const answered = new Promise<WorkerCommandAnswer>((resolve) => {
-        waiters.set(id, { provider: command.provider, resolve, deadline })
+        waiters.set(id, {
+          provider: command.provider,
+          resolve: (answer) => {
+            received = answer
+            resolve(answer)
+          },
+          deadline,
+        })
       })
       const header: CommandHeader = {
         protocol: PROTOCOL,
@@ -448,16 +471,23 @@ export function credentialCommandClient(listenPool: Pool, sendPool: Pool, bindin
         sendPool,
         COMMAND_REQUEST_CHANNEL,
         sealed,
+        deadline,
         expiresAt,
         () => clock.now() < deadline && proceed(),
       )
       if (!published) {
         return notSent
       }
+      if (received !== undefined) {
+        return received
+      }
+      if (clock.now() >= deadline) {
+        return undefined
+      }
       return await Promise.race([answered, expired])
     } finally {
       waiters.delete(id)
-      clearTimeout(timer)
+      cancelTimer()
     }
   }
 

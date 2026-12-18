@@ -1,8 +1,7 @@
 import { captureLogs } from '#test/support/logs.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, type TestContext, describe } from 'vitest'
+import { assert, expect, test, type TestContext, describe } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
-import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -194,20 +193,22 @@ describe('supervisor-fence', () => {
     const oldDeps = await sessionDeps(fixture, old, drive)
     defer(() => rm(oldDeps.host.stateRoot, { recursive: true, force: true }))
 
-    await assert.rejects(runSessionTurn(oldDeps, session.attempt, new AbortController().signal), {
+    await expect(
+      runSessionTurn(oldDeps, session.attempt, new AbortController().signal),
+    ).rejects.toMatchObject({
       message: 'agent_supervisor_lock_lost',
     })
-    assert.equal(driven, 0)
-    assert.equal(await slotOf(fixture, session.attempt), undefined)
-    assert.equal(await sessionState(fixture, session.attempt), 'queued')
+    assert.strictEqual(driven, 0)
+    assert.strictEqual(await slotOf(fixture, session.attempt), undefined)
+    assert.strictEqual(await sessionState(fixture, session.attempt), 'queued')
 
     const ownDeps = { ...oldDeps, fence: replacement.fence }
-    assert.equal(
+    assert.strictEqual(
       await runSessionTurn(ownDeps, session.attempt, new AbortController().signal),
       'finished',
     )
-    assert.equal(driven, 1)
-    assert.equal(await slotOf(fixture, session.attempt), undefined)
+    assert.strictEqual(driven, 1)
+    assert.strictEqual(await slotOf(fixture, session.attempt), undefined)
   })
 
   test("a worker that lost its lock records no child during a replacement's check", async (t) => {
@@ -243,9 +244,9 @@ describe('supervisor-fence', () => {
     )
     replacement.owner.release(true)
     assert.ok(recordOutcome instanceof Error, String(recordOutcome))
-    assert.equal(recordOutcome.message, 'agent_supervisor_lock_lost')
-    assert.equal(await slotOf(fixture, recorded.attempt), undefined)
-    assert.equal(await sessionState(fixture, recorded.attempt), 'interrupted')
+    assert.strictEqual(recordOutcome.message, 'agent_supervisor_lock_lost')
+    assert.strictEqual(await slotOf(fixture, recorded.attempt), undefined)
+    assert.strictEqual(await sessionState(fixture, recorded.attempt), 'interrupted')
   })
 
   function receipt(value: unknown): ProcessingReceiptDto {
@@ -283,7 +284,7 @@ describe('supervisor-fence', () => {
     )
     defer(() => replacement.owner.release(true))
 
-    await assert.rejects(
+    await expect(
       claimProcessingCommand(
         fixture.runner.pool,
         fixture.config,
@@ -292,18 +293,17 @@ describe('supervisor-fence', () => {
         'processing/4',
         old.fence,
       ),
-      { message: 'agent_supervisor_lock_lost' },
-    )
+    ).rejects.toMatchObject({ message: 'agent_supervisor_lock_lost' })
     const lane = await fixture.db.pool.query(
       'SELECT attempt_id FROM processing_lane WHERE actor_id=$1 AND attempt_id IS NOT NULL',
       [fixture.identity.actor],
     )
-    assert.equal(lane.rowCount, 0)
+    assert.strictEqual(lane.rowCount, 0)
     const attempt = await fixture.db.pool.query<{ state: string }>(
       'SELECT state FROM processing_attempt WHERE id=$1',
       [queued.attempt_ids[0]],
     )
-    assert.equal(attempt.rows[0].state, 'queued')
+    assert.strictEqual(attempt.rows[0].state, 'queued')
 
     const claimed = await claimProcessingCommand(
       fixture.runner.pool,
@@ -358,10 +358,10 @@ describe('supervisor-fence', () => {
     await turn
 
     assert.ok(barrierWaited, "the replacement's barrier never waited for the claim")
-    assert.equal(checkedBeforeClaim, false)
+    assert.strictEqual(checkedBeforeClaim, false)
     // Only the replacement's check releases a slot and interrupts its session.
-    assert.equal(await slotOf(fixture, session.attempt), undefined)
-    assert.equal(await sessionState(fixture, session.attempt), 'interrupted')
+    assert.strictEqual(await slotOf(fixture, session.attempt), undefined)
+    assert.strictEqual(await sessionState(fixture, session.attempt), 'interrupted')
   })
 
   test("a new supervisor's barrier outlasts the pool's statement timeout", async (t) => {
@@ -406,7 +406,7 @@ describe('supervisor-fence', () => {
       (error: unknown) => error,
     )
     assert.ok(refused instanceof Error, 'the new supervisor started')
-    assert.equal(refused.message, 'agent_supervisor_writes_in_flight')
+    assert.strictEqual(refused.message, 'agent_supervisor_writes_in_flight')
     await open.query('ROLLBACK')
     const next = await lockAgentSupervisor(fixture.runner.pool, fixture.config)
     next.owner.release(true)
@@ -437,9 +437,9 @@ describe('supervisor-fence', () => {
     defer(() => replacement.owner.release(true))
     proceed()
 
-    await assert.rejects(turn, { message: 'agent_supervisor_lock_lost' })
+    await expect(turn).rejects.toMatchObject({ message: 'agent_supervisor_lock_lost' })
     assert.deepEqual(await slotOf(fixture, session.attempt), { turn: '1', turn_child: 'none' })
-    assert.equal(await sessionState(fixture, session.attempt), 'running')
+    assert.strictEqual(await sessionState(fixture, session.attempt), 'running')
   })
 
   test('a requeue refused by the fence leaves the slot and turn for the replacement', async (t) => {
@@ -467,10 +467,10 @@ describe('supervisor-fence', () => {
     defer(() => replacement.owner.release(true))
     proceed()
 
-    await assert.rejects(turn, { message: 'agent_supervisor_lock_lost' })
+    await expect(turn).rejects.toMatchObject({ message: 'agent_supervisor_lock_lost' })
     // Nothing was sent, so the replacement's check can release this `none` slot itself.
     assert.deepEqual(await slotOf(fixture, session.attempt), { turn: '1', turn_child: 'none' })
-    assert.equal(await sessionState(fixture, session.attempt), 'running')
+    assert.strictEqual(await sessionState(fixture, session.attempt), 'running')
   })
 
   test('a worker that lost its lock still settles while no worker holds it', async (t) => {
@@ -492,8 +492,8 @@ describe('supervisor-fence', () => {
     await loseLock(fixture, old)
     proceed()
 
-    assert.equal(await turn, 'finished')
-    assert.equal(await slotOf(fixture, session.attempt), undefined)
+    assert.strictEqual(await turn, 'finished')
+    assert.strictEqual(await slotOf(fixture, session.attempt), undefined)
   })
 
   test('a settlement refused behind a replacement that then refuses to start still releases its slot', async (t) => {
@@ -543,9 +543,9 @@ describe('supervisor-fence', () => {
 
     assert.ok(refusedEvent, 'the settlement was never refused')
     assert.ok(started instanceof Error)
-    assert.equal(started.message, 'agent_reap_confirmation_required')
-    assert.equal(await turn, 'finished')
-    assert.equal(await slotOf(fixture, session.attempt), undefined)
+    assert.strictEqual(started.message, 'agent_reap_confirmation_required')
+    assert.strictEqual(await turn, 'finished')
+    assert.strictEqual(await slotOf(fixture, session.attempt), undefined)
   })
 
   test('a new supervisor whose connection ends at the barrier refuses with lock loss', async (t) => {
@@ -572,7 +572,7 @@ describe('supervisor-fence', () => {
     await inFlight.query('ROLLBACK')
 
     assert.ok(outcome instanceof Error, 'the new supervisor started')
-    assert.equal(outcome.message, 'agent_supervisor_lock_lost')
+    assert.strictEqual(outcome.message, 'agent_supervisor_lock_lost')
   })
 
   test('a worker that lost its lock interrupts nothing after a replacement took it', async (t) => {
@@ -584,10 +584,12 @@ describe('supervisor-fence', () => {
     const replacement = await lockAgentSupervisor(fixture.runner.pool, fixture.config)
     defer(() => replacement.owner.release(true))
 
-    await assert.rejects(interruptRunningSessions(fixture.runner.pool, fixture.config, old.fence), {
+    await expect(
+      interruptRunningSessions(fixture.runner.pool, fixture.config, old.fence),
+    ).rejects.toMatchObject({
       message: 'agent_supervisor_lock_lost',
     })
-    assert.equal(await sessionState(fixture, session.attempt), 'running')
+    assert.strictEqual(await sessionState(fixture, session.attempt), 'running')
     assert.deepEqual(
       await interruptRunningSessions(fixture.runner.pool, fixture.config, replacement.fence),
       [session.attempt],

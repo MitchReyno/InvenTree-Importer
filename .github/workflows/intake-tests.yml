@@ -19,6 +19,26 @@ on:
         type: boolean
         required: false
         default: false
+      # The kinds of test whose runs measure coverage, as a JSON list. A caller that omits it
+      # measures nothing.
+      coverage-kinds:
+        type: string
+        required: false
+        default: '[]'
+    # The Coverage job reads how each job that measures coverage went.
+    outputs:
+      unit:
+        description: The Unit job's result
+        value: ${{ jobs.unit.result }}
+      policy:
+        description: The Policy job's result
+        value: ${{ jobs.policy.result }}
+      integration:
+        description: The Integration shards' result
+        value: ${{ jobs.integration.result }}
+      functional:
+        description: The Functional shards' result
+        value: ${{ jobs.functional.result }}
 
 # One job per kind of test. Checks read "Intake Tests / <kind>"; a kind too slow for one job
 # runs as shards named "<kind> (n/m)" under a rollup named for the kind.
@@ -45,8 +65,11 @@ jobs:
         run: mkdir -p "$RUNNER_TEMP/test-reports"
       - name: Run intake unit tests
         run: node tooling/test-budgets/time-runs.cjs "$RUNNER_TEMP/test-reports/elapsed.json" "intake-server test:unit=pnpm --filter @invimport/intake-server test:unit"
+        # With its kind switched on, the run also measures coverage into coverage/, which the
+        # Coverage job gathers. An empty directory name measures nothing.
         env:
           TEST_VITEST_JSON: ${{ runner.temp }}/test-reports/intake-unit.json
+          TEST_COVERAGE_DIR: ${{ contains(fromJSON(inputs.coverage-kinds), 'unit') && format('{0}/coverage/intake-server/unit/tests', github.workspace) || '' }}
       - name: Test speed report
         if: ${{ !cancelled() }}
         run: >-
@@ -62,6 +85,18 @@ jobs:
           name: test-speed-intake-unit
           path: ${{ runner.temp }}/test-reports/
           if-no-files-found: warn
+          retention-days: 14
+      # Best effort: a failed upload leaves this job's result to its tests, and the Coverage job
+      # then reports the level as missing.
+      - name: Keep the coverage reports
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: actions/upload-artifact@v6
+        with:
+          name: coverage-part-intake-unit
+          path: coverage/
+          if-no-files-found: warn
+          overwrite: true
           retention-days: 14
 
   policy:
@@ -86,8 +121,11 @@ jobs:
         run: mkdir -p "$RUNNER_TEMP/test-reports"
       - name: Run intake policy tests
         run: pnpm --filter @invimport/intake-server test:policy
+        # With its kind switched on, the run also measures coverage into coverage/, which the
+        # Coverage job gathers. An empty directory name measures nothing.
         env:
           TEST_VITEST_JSON: ${{ runner.temp }}/test-reports/intake-policy.json
+          TEST_COVERAGE_DIR: ${{ contains(fromJSON(inputs.coverage-kinds), 'other') && format('{0}/coverage/intake-server/other/tests', github.workspace) || '' }}
       - name: Test speed report
         if: ${{ !cancelled() }}
         run: >-
@@ -103,6 +141,18 @@ jobs:
           path: ${{ runner.temp }}/test-reports/
           if-no-files-found: warn
           retention-days: 14
+      # Best effort: a failed upload leaves this job's result to its tests, and the Coverage job
+      # then reports the level as missing.
+      - name: Keep the coverage reports
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: actions/upload-artifact@v6
+        with:
+          name: coverage-part-intake-policy
+          path: coverage/
+          if-no-files-found: warn
+          overwrite: true
+          retention-days: 14
 
   # Integration files, four shards. Integration is the stable check for the group.
   # A draft pull request skips every shard. Marking it ready runs them.
@@ -117,23 +167,10 @@ jobs:
       fail-fast: false
       matrix:
         tier:
-          - { label: '1/4', script: 'test:pg', shard: '1/4', group: 'pg' }
-          - { label: '2/4', script: 'test:pg', shard: '2/4', group: 'pg' }
-          - { label: '3/4', script: 'test:pg', shard: '3/4', group: 'pg' }
-          - { label: '4/4', script: 'test:pg', shard: '4/4', group: 'pg' }
-    services: &intake-shard-services
-      postgres:
-        image: postgres:17
-        env:
-          POSTGRES_PASSWORD: ci-owned-disposable-only
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-          --cpus 1 --memory 512m --pids-limit 128
+          - { label: '1/4', script: 'test:pg', shard: '1/4', group: 'pg', level: 'integration', part: 'shard-1' }
+          - { label: '2/4', script: 'test:pg', shard: '2/4', group: 'pg', level: 'integration', part: 'shard-2' }
+          - { label: '3/4', script: 'test:pg', shard: '3/4', group: 'pg', level: 'integration', part: 'shard-3' }
+          - { label: '4/4', script: 'test:pg', shard: '4/4', group: 'pg', level: 'integration', part: 'shard-4' }
     env: &intake-shard-env
       INTAKE_TEST_ADMIN_URL: postgresql://postgres:ci-owned-disposable-only@127.0.0.1:5432/postgres
       INTAKE_TEST_ALLOW_CREATE_DATABASE: owned-sandbox
@@ -142,6 +179,8 @@ jobs:
       - uses: actions/checkout@v5
         with:
           ref: ${{ inputs.ref }}
+      - name: Start the disposable test database
+        run: sh tooling/intake-test-pg/start-ci.sh
       - uses: actions/setup-node@v6
         with:
           node-version-file: .node-version
@@ -202,7 +241,6 @@ jobs:
       - name: Run ${{ matrix.tier.script }} ${{ matrix.tier.shard }}
         id: tests
         env:
-          INTAKE_TEST_PG_CONTAINER: ${{ job.services.postgres.id }}
           INTAKE_TEST_SHARD: ${{ matrix.tier.shard }}
           # Every run lists its cases, so tier_reports.py can reuse a run instead of repeating it.
           # Each report is named for both runners: a tier reads the pair of the runner it is on.
@@ -211,6 +249,9 @@ jobs:
           TEST_INVENTORY: ${{ github.workspace }}/.temp/ci-shard-reports/inventory.jsonl
           TEST_VITEST_JUNIT: ${{ github.workspace }}/.temp/ci-shard-reports/junit.xml
           TEST_VITEST_JSON: ${{ github.workspace }}/.temp/ci-shard-reports/vitest.json
+          # With its tier's kind switched on, the shard measures coverage into its own part of
+          # the tier's level. A tier baseline measures another commit, so it never does.
+          TEST_COVERAGE_DIR: ${{ !inputs.baseline && contains(fromJSON(inputs.coverage-kinds), matrix.tier.level) && format('{0}/coverage/intake-server/{1}/{2}', github.workspace, matrix.tier.level, matrix.tier.part) || '' }}
           TIER_SCRIPT: ${{ matrix.tier.script }}
         run: pnpm --filter @invimport/intake-server run "$TIER_SCRIPT"
       # The serial job also runs the files kept on the built-in runner, which report beside
@@ -231,6 +272,17 @@ jobs:
           path: .temp/ci-shard-reports/
           if-no-files-found: error
           retention-days: 14
+      # Best effort, as in the jobs above. Only a shard that measured has a report to keep.
+      - name: Keep the coverage reports
+        if: ${{ !cancelled() && hashFiles('coverage/**') != '' }}
+        continue-on-error: true
+        uses: actions/upload-artifact@v6
+        with:
+          name: coverage-part-intake-${{ matrix.tier.level }}-${{ matrix.tier.part }}
+          path: coverage/
+          if-no-files-found: warn
+          overwrite: true
+          retention-days: 14
 
   # Parallel functional files in four shards, plus the serial job: the serial functional files
   # and then the files kept on the built-in runner.
@@ -243,12 +295,11 @@ jobs:
       fail-fast: false
       matrix:
         tier:
-          - { label: '1/4', script: 'test:process:parallel', shard: '1/4', group: 'process' }
-          - { label: '2/4', script: 'test:process:parallel', shard: '2/4', group: 'process' }
-          - { label: '3/4', script: 'test:process:parallel', shard: '3/4', group: 'process' }
-          - { label: '4/4', script: 'test:process:parallel', shard: '4/4', group: 'process' }
-          - { label: 'serial', script: 'test:process:serial', shard: '', group: 'process' }
-    services: *intake-shard-services
+          - { label: '1/4', script: 'test:process:parallel', shard: '1/4', group: 'process', level: 'functional', part: 'shard-1' }
+          - { label: '2/4', script: 'test:process:parallel', shard: '2/4', group: 'process', level: 'functional', part: 'shard-2' }
+          - { label: '3/4', script: 'test:process:parallel', shard: '3/4', group: 'process', level: 'functional', part: 'shard-3' }
+          - { label: '4/4', script: 'test:process:parallel', shard: '4/4', group: 'process', level: 'functional', part: 'shard-4' }
+          - { label: 'serial', script: 'test:process:serial', shard: '', group: 'process', level: 'functional', part: 'serial' }
     env: *intake-shard-env
     steps: *intake-shard-steps
 

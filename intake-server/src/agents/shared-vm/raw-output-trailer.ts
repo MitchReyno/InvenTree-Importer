@@ -4,11 +4,15 @@
 import { clock } from '#/time/clock.ts'
 import type { Duplex } from 'node:stream'
 import { assertRawOutputCapture, type RawOutputCaptureDto } from '@invimport/contracts'
-import type { RawOutputSource } from '#/agents/raw-output/raw-output.ts'
-import type { RawOutputProvider } from '#/agents/raw-output/raw-output.ts'
+import {
+  nextCaptureUnit,
+  rawOutputCutoff,
+  type RawOutputCutoff,
+  type RawOutputProvider,
+  type RawOutputSource,
+} from '#/agents/raw-output/raw-output.ts'
 import { Frames, frameLimit, parseFrame } from './frames.ts'
 import { rawOutputEvents } from '#/agents/raw-output/events.ts'
-import { nextCaptureUnit } from '#/agents/raw-output/raw-output.ts'
 
 /** How long a receiver waits for the trailer after the terminal frame. */
 export const RAW_OUTPUT_TRAILER_WAIT_MS = 500
@@ -99,7 +103,7 @@ export interface TrailerWait {
   route: TrailerRoute
   hop: TrailerHop
   /** The capture cutoff, a `clock.now()` reading. */
-  cutoff: number
+  cutoff: RawOutputCutoff
   /** Worker shutdown; drops the record alone. */
   signal?: AbortSignal
   waitMs?: number
@@ -120,7 +124,7 @@ export async function awaitTrailer(wait: TrailerWait): Promise<RawOutputCaptureD
     reportTrailerDrop(wait.hop, 'late')
     return undefined
   }
-  let timer: ReturnType<typeof setTimeout> | undefined
+  let cancelTimer: (() => void) | undefined
   let onAbort: (() => void) | undefined
   let expired = false
   // At the deadline or on abort the socket closes at once, whatever this reader is waiting for.
@@ -131,7 +135,7 @@ export async function awaitTrailer(wait: TrailerWait): Promise<RawOutputCaptureD
       resolve('late')
     }
 
-    timer = setTimeout(expire, limit)
+    cancelTimer = clock.after(limit, expire)
     onAbort = expire
     wait.signal?.addEventListener('abort', onAbort, { once: true })
   })
@@ -187,7 +191,7 @@ export async function awaitTrailer(wait: TrailerWait): Promise<RawOutputCaptureD
     }
     return record
   } finally {
-    clearTimeout(timer)
+    cancelTimer?.()
     if (onAbort) {
       wait.signal?.removeEventListener('abort', onAbort)
     }
@@ -206,13 +210,13 @@ export function trailerSource(
   socket: { destroy(): void },
   discarded: AbortSignal,
   /** The capture cutoff, a `clock.now()` reading; a socket still unread then is closed. */
-  cutoff: number,
+  cutoff: RawOutputCutoff,
 ): RawOutputSource {
   let started = false
-  let expiry: ReturnType<typeof setTimeout> | undefined
+  let cancelExpiry: (() => void) | undefined
 
   const close = () => {
-    clearTimeout(expiry)
+    cancelExpiry?.()
     discarded.removeEventListener('abort', close)
     if (!started) {
       started = true
@@ -225,8 +229,7 @@ export function trailerSource(
   } else {
     discarded.addEventListener('abort', close, { once: true })
     // A settlement that runs past the cutoff can no longer use the record: nothing waits for it.
-    expiry = setTimeout(close, Math.max(0, cutoff - clock.now()))
-    expiry.unref()
+    cancelExpiry = clock.after(Math.max(0, cutoff - clock.now()), close, { unref: true })
   }
   return {
     provider,
@@ -235,7 +238,7 @@ export function trailerSource(
         return Promise.resolve(undefined)
       }
       started = true
-      clearTimeout(expiry)
+      cancelExpiry?.()
       discarded.removeEventListener('abort', close)
       return read()
     },
@@ -243,7 +246,7 @@ export function trailerSource(
 }
 
 /** The milliseconds left before `cutoff`, as sent to the next hop. */
-export function remainingMs(cutoff: number) {
+export function remainingMs(cutoff: RawOutputCutoff) {
   return Math.max(0, Math.floor(cutoff - clock.now()))
 }
 
@@ -251,7 +254,7 @@ export function remainingMs(cutoff: number) {
  * The local cutoff from a hop's `raw_output` field, which carries the milliseconds left when it
  * was sent, or undefined when the field is absent or malformed.
  */
-export function receivedCutoff(field: unknown, receivedAt: number): number | undefined {
+export function receivedCutoff(field: unknown, receivedAt: number): RawOutputCutoff | undefined {
   if (!field || typeof field !== 'object' || Array.isArray(field)) {
     return undefined
   }
@@ -259,5 +262,5 @@ export function receivedCutoff(field: unknown, receivedAt: number): number | und
   if (typeof left !== 'number' || !Number.isSafeInteger(left) || left < 0) {
     return undefined
   }
-  return receivedAt + left
+  return rawOutputCutoff(receivedAt + left)
 }

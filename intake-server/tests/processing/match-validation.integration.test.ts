@@ -1,7 +1,7 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import assert from 'node:assert/strict'
+import { clock } from '#/time/clock.ts'
 import { createHash, randomUUID } from 'node:crypto'
-import { test, type TestContext, describe } from 'vitest'
+import { assert, test, type TestContext, describe } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
 import type {
   BatchMatchDto,
@@ -91,7 +91,7 @@ describe('match-validation', () => {
     pk: string,
   ) {
     const response = await fixture.http(`/batches/${batchId}/observations`, { model, pk })
-    assert.equal(response.status, 201, JSON.stringify(response.value))
+    assert.strictEqual(response.status, 201, JSON.stringify(response.value))
     const observed = response.value as CaptureObservationDto
     return {
       observation_id: observed.id,
@@ -141,7 +141,7 @@ describe('match-validation', () => {
 
   async function matchOf(fixture: Fixture, batchId: string) {
     const read = await fixture.http(`/batches/${batchId}/match`)
-    assert.equal(read.status, 200, JSON.stringify(read.value))
+    assert.strictEqual(read.status, 200, JSON.stringify(read.value))
     return read.value as BatchMatchDto
   }
 
@@ -160,7 +160,7 @@ describe('match-validation', () => {
         steps: [{ step_id: 'decision', value: { kind: 'choice', option_id: option } }],
       },
     )
-    assert.equal(answered.status, 200, JSON.stringify(answered.value))
+    assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
   }
 
   async function review(fixture: Fixture, batchId: string, lotIds: string[]) {
@@ -169,7 +169,7 @@ describe('match-validation', () => {
       selected_lot_ids: lotIds,
     }
     const reviewed = await fixture.http(`/batches/${batchId}/reviews`, scope)
-    assert.equal(reviewed.status, 200, JSON.stringify(reviewed.value))
+    assert.strictEqual(reviewed.status, 200, JSON.stringify(reviewed.value))
   }
 
   async function prepare(fixture: Fixture, batchId: string, lotIds: string[]) {
@@ -178,7 +178,7 @@ describe('match-validation', () => {
       selected_lot_ids: lotIds,
     }
     const prepared = await fixture.http(`/batches/${batchId}/preparations`, scope)
-    assert.equal(prepared.status, 200, JSON.stringify(prepared.value))
+    assert.strictEqual(prepared.status, 200, JSON.stringify(prepared.value))
     return prepared.value as
       | { status: 'prepared'; preparation: ManualPreviewDto }
       | { status: 'blocked'; issues: ManualIssueDto[] }
@@ -186,13 +186,13 @@ describe('match-validation', () => {
 
   async function prepared(fixture: Fixture, batchId: string, lotIds: string[]) {
     const result = await prepare(fixture, batchId, lotIds)
-    assert.equal(result.status, 'prepared', JSON.stringify(result))
+    assert.strictEqual(result.status, 'prepared', JSON.stringify(result))
     return (result as { preparation: ManualPreviewDto }).preparation
   }
 
   async function blocked(fixture: Fixture, batchId: string, lotIds: string[]) {
     const result = await prepare(fixture, batchId, lotIds)
-    assert.equal(result.status, 'blocked', JSON.stringify(result))
+    assert.strictEqual(result.status, 'blocked', JSON.stringify(result))
     return (result as { issues: ManualIssueDto[] }).issues
   }
 
@@ -346,18 +346,21 @@ describe('match-validation', () => {
       }
       const legacy = damage === 'older unsealed preparation'
       const tree = await fixture.http(`/preparations/${preview.id}/tree`)
-      assert.equal(tree.status, legacy ? 200 : 409, JSON.stringify(tree.value))
+      assert.strictEqual(tree.status, legacy ? 200 : 409, JSON.stringify(tree.value))
       const rejected = await approve(fixture, preview)
-      assert.equal(rejected.status, 409, JSON.stringify(rejected.value))
-      assert.equal(
+      assert.strictEqual(rejected.status, 409, JSON.stringify(rejected.value))
+      assert.strictEqual(
         rejected.value.code,
         legacy ? 'match_validation_required' : 'retained_preparation_corrupt',
       )
-      assert.equal(
+      assert.strictEqual(
         (await fixture.db.pool.query('SELECT count(*)::int AS n FROM executor_approval')).rows[0].n,
         0,
       )
-      assert.equal((await fixture.fake.records()).filter((row) => row.method === 'POST').length, 0)
+      assert.strictEqual(
+        (await fixture.fake.records()).filter((row) => row.method === 'POST').length,
+        0,
+      )
     })
   }
 
@@ -390,7 +393,7 @@ describe('match-validation', () => {
     assert.ok(reads.length > 0)
     assert.deepEqual([...new Set(reads.map((read) => read.lot_id))], [capture.a.id])
     // Every intent has its result.
-    assert.equal(reads.filter((read) => read.outcome === null).length, 0)
+    assert.strictEqual(reads.filter((read) => read.outcome === null).length, 0)
     const exact = reads.filter(
       (read) => read.intent.read === 'list_manufacturer_parts' && read.intent.filters.mpn === MPN,
     )
@@ -418,20 +421,20 @@ describe('match-validation', () => {
     )
     // The import reference check is recorded beside the reads, as a local result.
     const recorded = await validations(fixture, capture.a.id)
-    assert.equal(recorded.length, 1)
-    assert.equal(recorded[0].kind, 'search')
-    assert.equal(recorded[0].result, 'passed')
-    assert.equal(recorded[0].search_generation, before.generation)
-    assert.equal(recorded[0].outcome_revision, before.outcome?.revision)
+    assert.strictEqual(recorded.length, 1)
+    assert.strictEqual(recorded[0].kind, 'search')
+    assert.strictEqual(recorded[0].result, 'passed')
+    assert.strictEqual(recorded[0].search_generation, before.generation)
+    assert.strictEqual(recorded[0].outcome_revision, before.outcome?.revision)
     assert.deepEqual(recorded[0].local, { kind: 'contribution_history', approvals: [] })
-    assert.equal(
+    assert.strictEqual(
       reads.some((read) => read.intent.read.includes('contribution')),
       false,
     )
     assert.deepEqual(await matchState(fixture, batchId, capture.a.id), before)
 
     const approved = await approve(fixture, preview)
-    assert.equal(approved.status, 200, JSON.stringify(approved.value))
+    assert.strictEqual(approved.status, 200, JSON.stringify(approved.value))
   })
 
   test('a Part appearing after a clear verdict blocks pass 3, and the blocked preparation leaves Match as it was', async (t) => {
@@ -455,7 +458,7 @@ describe('match-validation', () => {
         .map((read) => [read.intent.read, read.intent.filters, read.outcome]),
       [['get_part', { pk: '144' }, 'found']],
     )
-    assert.equal((await validations(fixture, capture.a.id))[0].result, 'blocked')
+    assert.strictEqual((await validations(fixture, capture.a.id))[0].result, 'blocked')
     // Pass 3 is no Match state: the outcome, its stages and proposals are as they were.
     assert.deepEqual(await matchState(fixture, batchId, capture.a.id), before)
   })
@@ -478,13 +481,13 @@ describe('match-validation', () => {
     const batchId = capture.batch.id
     await settle(fixture)
     const question = openQuestion(await matchOf(fixture, batchId), capture.a.id)!
-    assert.equal(question.kind, 'candidates')
+    assert.strictEqual(question.kind, 'candidates')
     await review(fixture, batchId, [capture.a.id, capture.b.id])
     const issues = await blocked(fixture, batchId, [capture.a.id, capture.b.id])
     assert.deepEqual(codes(issues), ['match_question_open'])
-    assert.equal(issues[0].lot_id, capture.a.id)
+    assert.strictEqual(issues[0].lot_id, capture.a.id)
     assert.deepEqual(await listReads(fixture), [])
-    assert.equal(openQuestion(await matchOf(fixture, batchId), capture.a.id)?.id, question.id)
+    assert.strictEqual(openQuestion(await matchOf(fixture, batchId), capture.a.id)?.id, question.id)
 
     // A partial selection leaves the open question out: B alone is validated and prepared.
     await prepared(fixture, batchId, [capture.b.id])
@@ -497,12 +500,12 @@ describe('match-validation', () => {
     const checked = await fixture.http(`/batches/${batchId}/match/checks`, {
       lot_ids: [capture.b.id],
     })
-    assert.equal(checked.status, 202, JSON.stringify(checked.value))
+    assert.strictEqual(checked.status, 202, JSON.stringify(checked.value))
     const reads = (await listReads(fixture)).length
     assert.deepEqual(codes(await blocked(fixture, batchId, [capture.b.id])), [
       'match_search_pending',
     ])
-    assert.equal((await listReads(fixture)).length, reads)
+    assert.strictEqual((await listReads(fixture)).length, reads)
   })
 
   test('a decision covers what its question showed, and the operator moving a lot to an existing Part decides it afresh', async (t) => {
@@ -521,7 +524,7 @@ describe('match-validation', () => {
     assert.deepEqual(codes(await blocked(fixture, batchId, [capture.b.id])), [
       'stock_image_required',
     ])
-    assert.equal((await validations(fixture, capture.b.id))[0].result, 'passed')
+    assert.strictEqual((await validations(fixture, capture.b.id))[0].result, 'passed')
 
     // A moved by the operator to a subject selecting another existing Part is their choice: Match
     // records add stock to that Part in place of New Part, so the target no longer disagrees.
@@ -532,7 +535,7 @@ describe('match-validation', () => {
         expected_revision: latest.revision,
         change,
       })
-      assert.equal(result.status, 200, JSON.stringify(result.value))
+      assert.strictEqual(result.status, 200, JSON.stringify(result.value))
     }
     await edit({ kind: 'add_part', label: 'Existing 29' })
     const existing = (await snapshot(fixture, batchId)).parts.find(
@@ -544,13 +547,13 @@ describe('match-validation', () => {
       choice: { mode: 'set', value: await observe(fixture, batchId, 'part', '29') },
     })
     await edit({ kind: 'lot', id: capture.a.id, part_subject_id: existing.id })
-    assert.notEqual(current.revision, (await snapshot(fixture, batchId)).revision)
+    assert.notStrictEqual(current.revision, (await snapshot(fixture, batchId)).revision)
     const moved = (await matchOf(fixture, batchId)).lots.find((lot) => lot.lot_id === capture.a.id)!
     assert.deepEqual(moved.outcome?.basis, { kind: 'decision', decision: 'add_stock' })
-    assert.equal(moved.target?.part_pk, '29')
+    assert.strictEqual(moved.target?.part_pk, '29')
     assert.deepEqual(moved.candidates, [])
     await review(fixture, batchId, [capture.a.id])
-    assert.equal(
+    assert.strictEqual(
       codes(await blocked(fixture, batchId, [capture.a.id])).includes('match_target_disagrees'),
       false,
     )
@@ -565,7 +568,7 @@ describe('match-validation', () => {
     const decided = (await matchOf(fixture, batchId)).lots.find(
       (lot) => lot.lot_id === capture.a.id,
     )!
-    assert.equal(decided.target?.part_pk, '144')
+    assert.strictEqual(decided.target?.part_pk, '144')
 
     // A Review move, which asks Match nothing, puts A on a subject selecting Part 29 instead.
     const edit = async (change: Record<string, unknown>) => {
@@ -574,7 +577,7 @@ describe('match-validation', () => {
         expected_revision: latest.revision,
         change,
       })
-      assert.equal(result.status, 200, JSON.stringify(result.value))
+      assert.strictEqual(result.status, 200, JSON.stringify(result.value))
     }
     await edit({ kind: 'add_part', label: 'Existing 29' })
     const existing = (await snapshot(fixture, batchId)).parts.find(
@@ -594,12 +597,12 @@ describe('match-validation', () => {
         destination: { kind: 'existing', part_subject_id: existing.id },
       },
     })
-    assert.equal(moved.status, 200, JSON.stringify(moved.value))
+    assert.strictEqual(moved.status, 200, JSON.stringify(moved.value))
     const outcome = await fixture.db.pool.query<{ outcome_revision: string }>(
       'SELECT outcome_revision::text FROM processing_match WHERE lot_id=$1',
       [capture.a.id],
     )
-    assert.equal(outcome.rows[0].outcome_revision, decided.outcome?.revision)
+    assert.strictEqual(outcome.rows[0].outcome_revision, decided.outcome?.revision)
 
     await review(fixture, batchId, [capture.a.id])
     assert.deepEqual(codes(await blocked(fixture, batchId, [capture.a.id])), [
@@ -612,7 +615,7 @@ describe('match-validation', () => {
       'SELECT 1 FROM manual_preparation p JOIN capture_lot l ON l.batch_id=p.batch_id WHERE l.id=$1',
       [capture.a.id],
     )
-    assert.equal(plans.rowCount, 0)
+    assert.strictEqual(plans.rowCount, 0)
   })
 
   test('an unrelated Capture edit leaves a pending Check again of a decided lot pending, and preparation waits for it', async (t) => {
@@ -624,12 +627,12 @@ describe('match-validation', () => {
     const decided = (await matchOf(fixture, batchId)).lots.find(
       (lot) => lot.lot_id === capture.a.id,
     )!
-    assert.equal(decided.target?.part_pk, '144')
+    assert.strictEqual(decided.target?.part_pk, '144')
     // Check again is requested and its search not settled yet.
     const check = await fixture.http(`/batches/${batchId}/match/checks`, {
       lot_ids: [capture.a.id],
     })
-    assert.equal(check.status, 202, JSON.stringify(check.value))
+    assert.strictEqual(check.status, 202, JSON.stringify(check.value))
     const pending = await fixture.db.pool.query<{
       generation: string
       settled: string
@@ -645,7 +648,7 @@ describe('match-validation', () => {
       expected_revision: latest.revision,
       change: { kind: 'lot', id: capture.b.id, label: 'Packet B, renamed' },
     })
-    assert.equal(renamed.status, 200, JSON.stringify(renamed.value))
+    assert.strictEqual(renamed.status, 200, JSON.stringify(renamed.value))
     const after = await fixture.db.pool.query<{
       generation: string
       settled: string
@@ -656,7 +659,7 @@ describe('match-validation', () => {
       [capture.a.id],
     )
     assert.deepEqual(after.rows, pending.rows)
-    assert.equal(BigInt(after.rows[0].generation) > BigInt(after.rows[0].settled), true)
+    assert.strictEqual(BigInt(after.rows[0].generation) > BigInt(after.rows[0].settled), true)
     await review(fixture, batchId, [capture.a.id])
     assert.deepEqual(codes(await blocked(fixture, batchId, [capture.a.id])), [
       'match_search_pending',
@@ -686,9 +689,9 @@ describe('match-validation', () => {
     const issues = await blocked(fixture, batchId, [capture.a.id])
     assert.ok(codes(issues).includes('match_validation_unavailable'), JSON.stringify(issues))
     const reads = await listReads(fixture, capture.a.id)
-    assert.equal(reads.length, 1)
-    assert.equal(reads[0].outcome, 'unavailable')
-    assert.equal((await validations(fixture, capture.a.id))[0].result, 'unavailable')
+    assert.strictEqual(reads.length, 1)
+    assert.strictEqual(reads[0].outcome, 'unavailable')
+    assert.strictEqual((await validations(fixture, capture.a.id))[0].result, 'unavailable')
   })
 
   test('approval refuses a preparation once a newer search is requested, settled or not, and accepts a fresh one', async (t) => {
@@ -701,17 +704,17 @@ describe('match-validation', () => {
     const checked = await fixture.http(`/batches/${batchId}/match/checks`, {
       lot_ids: [capture.a.id],
     })
-    assert.equal(checked.status, 202, JSON.stringify(checked.value))
+    assert.strictEqual(checked.status, 202, JSON.stringify(checked.value))
     const pending = await approve(fixture, preview)
-    assert.equal(pending.status, 409)
-    assert.equal(pending.value.code, 'match_search_newer')
+    assert.strictEqual(pending.status, 409)
+    assert.strictEqual(pending.value.code, 'match_search_newer')
     // The equivalent search settles and keeps the outcome: still a newer search than pass 3's.
     assert.deepEqual(await settle(fixture), ['keep'])
     const settledNewer = await approve(fixture, preview)
-    assert.equal(settledNewer.value.code, 'match_search_newer')
+    assert.strictEqual(settledNewer.value.code, 'match_search_newer')
     const fresh = await prepared(fixture, batchId, [capture.a.id])
     const approved = await approve(fixture, fresh)
-    assert.equal(approved.status, 200, JSON.stringify(approved.value))
+    assert.strictEqual(approved.status, 200, JSON.stringify(approved.value))
     // An approval that committed replays unchanged, whatever Match does next.
     await fixture.http(`/batches/${batchId}/match/checks`, { lot_ids: [capture.a.id] })
     const replay = await fixture.http(
@@ -719,8 +722,8 @@ describe('match-validation', () => {
       approval(fresh),
       // The original command's key is unknown to the helper; a fresh key replays by preparation.
     )
-    assert.equal(replay.status, 200, JSON.stringify(replay.value))
-    assert.equal(replay.value.run_id, approved.value.run_id)
+    assert.strictEqual(replay.status, 200, JSON.stringify(replay.value))
+    assert.strictEqual(replay.value.run_id, approved.value.run_id)
   })
 
   test('an evidence-free batch prepared before its configuration sealed /7 is refused at approval, and accepted after Match', async (t) => {
@@ -734,16 +737,16 @@ describe('match-validation', () => {
     // The configuration now seals `/7`.
     fixture.config.syntheticRoute = 'local'
     const refused = await approve(fixture, early)
-    assert.equal(refused.status, 409)
-    assert.equal(refused.value.code, 'match_validation_required')
+    assert.strictEqual(refused.status, 409)
+    assert.strictEqual(refused.value.code, 'match_validation_required')
     const checked = await fixture.http(`/batches/${batchId}/match/checks`, {
       lot_ids: [capture.a.id],
     })
-    assert.equal(checked.status, 202, JSON.stringify(checked.value))
+    assert.strictEqual(checked.status, 202, JSON.stringify(checked.value))
     await settle(fixture)
     const fresh = await prepared(fixture, batchId, [capture.a.id])
     const approved = await approve(fixture, fresh)
-    assert.equal(approved.status, 200, JSON.stringify(approved.value))
+    assert.strictEqual(approved.status, 200, JSON.stringify(approved.value))
   })
 
   /**
@@ -808,8 +811,8 @@ describe('match-validation', () => {
     // Simulated upgrade of the lead to `/7` (the upgrade action itself is PR-G2's).
     await sealLead(fixture, batchId, 'bench-intake-input/7')
     const refused = await approve(fixture, early)
-    assert.equal(refused.status, 409)
-    assert.equal(refused.value.code, 'match_validation_required')
+    assert.strictEqual(refused.status, 409)
+    assert.strictEqual(refused.value.code, 'match_validation_required')
   })
 
   test('a lot decided as new Part with no strong key gets a no-searchable-key validation, replaced by a search once it has one', async (t) => {
@@ -817,7 +820,10 @@ describe('match-validation', () => {
     const capture = await draftLots(fixture, { a: null, b: null })
     const batchId = capture.batch.id
     await settle(fixture)
-    assert.equal(openQuestion(await matchOf(fixture, batchId), capture.a.id)?.kind, 'unresolved')
+    assert.strictEqual(
+      openQuestion(await matchOf(fixture, batchId), capture.a.id)?.kind,
+      'unresolved',
+    )
     await answer(fixture, batchId, capture.a.id, 'new_part')
     await review(fixture, batchId, [capture.a.id])
     const preview = await prepared(fixture, batchId, [capture.a.id])
@@ -834,7 +840,7 @@ describe('match-validation', () => {
     const part = (await snapshot(fixture, batchId)).parts.find(
       (item) => item.id === lot.part_subject_id,
     )!
-    assert.equal(part.choice.mode, 'create')
+    assert.strictEqual(part.choice.mode, 'create')
     if (part.choice.mode === 'create') {
       const company = await observe(fixture, batchId, 'company', MAKER)
       const latest = await snapshot(fixture, batchId)
@@ -849,10 +855,10 @@ describe('match-validation', () => {
           },
         },
       })
-      assert.equal(edited.status, 200, JSON.stringify(edited.value))
+      assert.strictEqual(edited.status, 200, JSON.stringify(edited.value))
     }
     const refused = await approve(fixture, preview)
-    assert.equal(refused.status, 409)
+    assert.strictEqual(refused.status, 409)
     assert.match(refused.value.code, /^match_(search_newer|identity_changed)$/)
     await settle(fixture)
     await review(fixture, batchId, [capture.a.id])
@@ -865,7 +871,7 @@ describe('match-validation', () => {
       ],
     )
     const approved = await approve(fixture, searched)
-    assert.equal(approved.status, 200, JSON.stringify(approved.value))
+    assert.strictEqual(approved.status, 200, JSON.stringify(approved.value))
   })
 
   /**
@@ -986,7 +992,7 @@ describe('match-validation', () => {
       })
     }
     const result = await prepare(fixture, batchId, lots)
-    assert.equal(result.status, 'blocked', JSON.stringify(result))
+    assert.strictEqual(result.status, 'blocked', JSON.stringify(result))
     const issues = (result as { issues: ManualIssueDto[] }).issues
     const ofLot = (lotId: string) => issues.filter((value) => value.lot_id === lotId)
     assert.deepEqual(codes(ofLot(capture.a.id)), [
@@ -994,7 +1000,7 @@ describe('match-validation', () => {
       'original_contribution_already_approved',
     ])
     for (const value of ofLot(capture.a.id)) {
-      assert.equal(value.run_id, runs.a)
+      assert.strictEqual(value.run_id, runs.a)
     }
     assert.match(
       ofLot(capture.a.id).find((value) => value.code === 'match_contribution_approved')!.message,
@@ -1006,23 +1012,23 @@ describe('match-validation', () => {
         'original_contribution_already_approved',
       ])
       for (const value of ofLot(lotId)) {
-        assert.equal(value.run_id, null)
-        assert.doesNotMatch(value.message, /created|deleted|uncertain|unavailable/)
+        assert.strictEqual(value.run_id, null)
+        assert.notMatch(value.message, /created|deleted|uncertain|unavailable/)
       }
     }
     const text = JSON.stringify(result)
-    assert.equal(text.includes(runs.b), false)
-    assert.equal(text.includes(runs.c), false)
+    assert.strictEqual(text.includes(runs.b), false)
+    assert.strictEqual(text.includes(runs.c), false)
     // Changes' projection of the batch redacts them the same way, and still blocks every lot.
     const workspace = (await fixture.http(`/batches/${batchId}/manual`)).value as ManualWorkspaceDto
     const projected = JSON.stringify(workspace)
-    assert.equal(projected.includes(runs.b), false)
-    assert.equal(projected.includes(runs.c), false)
+    assert.strictEqual(projected.includes(runs.b), false)
+    assert.strictEqual(projected.includes(runs.c), false)
     for (const lotId of lots) {
       const lot = workspace.lots.find((item) => item.lot_id === lotId)!
       assert.ok(lot.issues.some((value) => value.code === 'original_contribution_already_approved'))
     }
-    assert.equal(
+    assert.strictEqual(
       workspace.lots.find((item) => item.lot_id === capture.a.id)!.issues[0].run_id,
       runs.a,
     )
@@ -1094,9 +1100,9 @@ describe('match-validation', () => {
         targetPartPk: null,
         request: requestFor(capture.batch.id, capture.a.id, [{ kind: 'nsn', nsn: NSN }]),
       },
-      Date.now() + 30_000,
+      clock.now() + 30_000,
     )
-    assert.notEqual(found.candidates, 'unavailable')
+    assert.notStrictEqual(found.candidates, 'unavailable')
     const parts = (found.candidates as Exclude<typeof found.candidates, string>).filter(
       (candidate) => candidate.kind === 'part',
     )
@@ -1154,7 +1160,7 @@ describe('match-validation', () => {
         processing(fixture),
         fixture.matchReader,
         standing,
-        Date.now() + 30_000,
+        clock.now() + 30_000,
       )
     assert.deepEqual(validationFindings(decided, await search()), [])
     // More stock with the batch code, and the covered item's quantity changing, both block.
@@ -1192,7 +1198,7 @@ describe('match-validation', () => {
         return fixture.matchReader.list(operation, timeoutMs)
       },
     }
-    const deadline = Date.now() + 50
+    const deadline = clock.now() + 50
     const journal = journalledReader(
       fixture.api.pool,
       slow,
@@ -1213,10 +1219,10 @@ describe('match-validation', () => {
       deadline,
     )
     await journal.settled()
-    assert.equal(found.candidates, 'unavailable')
+    assert.strictEqual(found.candidates, 'unavailable')
     const reads = await listReads(fixture, capture.b.id)
-    assert.equal(reads.length, 1)
-    assert.equal(reads[0].outcome, 'unavailable')
+    assert.strictEqual(reads.length, 1)
+    assert.strictEqual(reads[0].outcome, 'unavailable')
     assert.deepEqual(reads[0].receipt, { outcome: 'unavailable', reason: 'budget' })
   })
 
@@ -1264,7 +1270,7 @@ describe('match-validation', () => {
         targetPartPk: null,
         request: requestFor(capture.batch.id, capture.a.id, keys),
       },
-      Date.now() + 30_000,
+      clock.now() + 30_000,
     )
     // The question still shows five.
     const question = await matchSearch(
@@ -1272,7 +1278,7 @@ describe('match-validation', () => {
       processing(fixture),
       fixture.matchReader,
     )(requestFor(capture.batch.id, capture.a.id, keys))
-    assert.equal(question.candidates.length, 5)
+    assert.strictEqual(question.candidates.length, 5)
     const covered = parts
       .slice(0, 5)
       .map((part): [string, [string, string][]] => [`${part.pk}`, []])
@@ -1303,7 +1309,7 @@ describe('match-validation', () => {
         targetPartPk: null,
         request: requestFor(capture.batch.id, capture.a.id, keys),
       },
-      Date.now() + 30_000,
+      clock.now() + 30_000,
     )
     const question = await matchSearch(
       fixture.api.pool,
@@ -1313,7 +1319,7 @@ describe('match-validation', () => {
     const shownStock = question.candidates.flatMap((item) =>
       item.kind === 'part' ? item.stock : [],
     )
-    assert.equal(shownStock.length, 5)
+    assert.strictEqual(shownStock.length, 5)
     // The decision covered the five stock items its question showed; the sixth is new.
     const shown = stock.slice(0, 5).map((item): [string, string] => [`${item.pk}`, '5'])
     assert.deepEqual(validationFindings(decidedFor(capture.a.id, '144', [['144', shown]]), found), [
@@ -1348,7 +1354,7 @@ describe('match-validation', () => {
     }
     const key = randomUUID()
     const first = await fixture.http(`/batches/${batchId}/preparations`, scope, key)
-    assert.equal(first.status, 200, JSON.stringify(first.value))
+    assert.strictEqual(first.status, 200, JSON.stringify(first.value))
     const issues = (first.value as { status: string; issues: ManualIssueDto[] }).issues
     assert.deepEqual(codes(issues), ['match_part_not_covered'])
     assert.match(issues[0].message, /Resistor 1000/)
@@ -1364,7 +1370,7 @@ describe('match-validation', () => {
       [capture.a.id],
     )
     assert.ok(pages.rows.length > 1)
-    assert.equal(pages.rows.length, manifest.finding_pages)
+    assert.strictEqual(pages.rows.length, manifest.finding_pages)
     for (const page of pages.rows) {
       assert.deepEqual(
         createHash('sha256').update(page.findings_bytes).digest(),
@@ -1372,20 +1378,20 @@ describe('match-validation', () => {
       )
     }
     const all = Buffer.concat(pages.rows.map((page) => page.findings_bytes))
-    assert.equal(createHash('sha256').update(all).digest('hex'), manifest.findings_digest)
+    assert.strictEqual(createHash('sha256').update(all).digest('hex'), manifest.findings_digest)
     const findings = JSON.parse(all.toString('utf8')) as {
       kind: string
       part_pk: string
       name: string
     }[]
-    assert.equal(manifest.finding_count, parts.length)
+    assert.strictEqual(manifest.finding_count, parts.length)
     assert.deepEqual(
       new Map(findings.map((item) => [item.part_pk, item.name])),
       new Map(parts.map((part) => [String(part.pk), part.name])),
     )
     // The same command replays its retained response.
     const replay = await fixture.http(`/batches/${batchId}/preparations`, scope, key)
-    assert.equal(replay.status, 200, JSON.stringify(replay.value))
+    assert.strictEqual(replay.status, 200, JSON.stringify(replay.value))
     assert.deepEqual(replay.value, first.value)
   })
 
@@ -1416,7 +1422,7 @@ describe('match-validation', () => {
       fixture.api.pool,
       counting,
       { batchId, commandId: command, lotId: capture.b.id },
-      Date.now() - 1,
+      clock.now() - 1,
     )
     const read = await journal.reader.list({
       kind: 'search_parts',
@@ -1425,12 +1431,12 @@ describe('match-validation', () => {
       offset: 0,
     })
     await journal.settled()
-    assert.equal(read.kind, 'unavailable')
-    assert.equal(dispatched, 0)
-    assert.equal((await fixture.fake.records()).length, sentBefore)
+    assert.strictEqual(read.kind, 'unavailable')
+    assert.strictEqual(dispatched, 0)
+    assert.strictEqual((await fixture.fake.records()).length, sentBefore)
     const reads = await listReads(fixture, capture.b.id)
-    assert.equal(reads.length, 1)
-    assert.equal(reads[0].outcome, 'unavailable')
+    assert.strictEqual(reads.length, 1)
+    assert.strictEqual(reads[0].outcome, 'unavailable')
     assert.deepEqual(reads[0].receipt, { outcome: 'unavailable', reason: 'budget' })
   })
 
@@ -1465,7 +1471,7 @@ describe('match-validation', () => {
           targetPartPk: '144',
           request: requestFor(capture.batch.id, capture.a.id, keys),
         },
-        Date.now() + 30_000,
+        clock.now() + 30_000,
       )
       const target = (found.candidates as Exclude<typeof found.candidates, string>).find(
         (candidate) => candidate.kind === 'part' && candidate.part.pk === '144',
@@ -1474,13 +1480,13 @@ describe('match-validation', () => {
       return target.missing.some((missing) => missing.kind === 'datasheet')
     }
     // A comment or file name merely mentioning a datasheet isn't one.
-    assert.equal(await missingDatasheet(), true)
+    assert.strictEqual(await missingDatasheet(), true)
     await fixture.fake.seedMatch({
       attachments: [
         { pk: 803, model_type: 'part', model_id: 144, comment: 'datasheet (manufacturer)' },
       ],
     })
-    assert.equal(await missingDatasheet(), false)
+    assert.strictEqual(await missingDatasheet(), false)
   })
 
   test('a search whose pages shift under it at the same total is unavailable, never clear', async (t) => {
@@ -1519,8 +1525,8 @@ describe('match-validation', () => {
         targetPartPk: null,
         request: requestFor(capture.batch.id, capture.a.id, [{ kind: 'ipn', ipn: 'ASM-77' }]),
       },
-      Date.now() + 30_000,
+      clock.now() + 30_000,
     )
-    assert.equal(found.candidates, 'unavailable')
+    assert.strictEqual(found.candidates, 'unavailable')
   })
 })

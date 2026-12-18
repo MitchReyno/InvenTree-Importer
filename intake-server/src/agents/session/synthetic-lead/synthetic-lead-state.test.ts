@@ -1,5 +1,4 @@
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -57,12 +56,12 @@ describe('synthetic-lead-state', () => {
   test("today's checkpoint decodes each observation's flags to one status", () => {
     const state = today()
     assert.deepEqual(statusOf(state, 'v1#0'), { kind: 'settled', lotId: 'lot1' })
-    assert.equal(state.observations['v1#1'], null)
+    assert.strictEqual(state.observations['v1#1'], null)
     assert.deepEqual(statusOf(state, 'v2#0'), { kind: 'placed', lotId: 'lot1' })
     assert.deepEqual(statusOf(state, 'v2#1'), { kind: 'unformed' })
     assert.deepEqual(statusOf(state, 'v2#2'), { kind: 'recorded' })
-    assert.equal(state.observations['v2#1']?.operatorEdited, true)
-    assert.equal(state.observations['v2#2']?.operatorEdited, false)
+    assert.strictEqual(state.observations['v2#1']?.operatorEdited, true)
+    assert.strictEqual(state.observations['v2#2']?.operatorEdited, false)
   })
 
   test("today's checkpoint encodes back to the same file", () => {
@@ -120,7 +119,7 @@ describe('synthetic-lead-state', () => {
     )
     assert.deepEqual(encoded.estimateSent, { lot1: { from: 'o1', key: '' } })
     for (const field of ['estimateFrom', 'estimateDue', 'estimatePending']) {
-      assert.equal(field in encoded, false, field)
+      assert.strictEqual(field in encoded, false, field)
     }
   })
 
@@ -129,7 +128,7 @@ describe('synthetic-lead-state', () => {
       decodeCheckpoint({ ...structuredClone(TODAY), estimateFrom: { lot1: 'o9' } }, OPENING),
     )
     assert.deepEqual(encoded.estimateSent, TODAY.estimateSent)
-    assert.equal('estimateFrom' in encoded, false)
+    assert.strictEqual('estimateFrom' in encoded, false)
   })
 
   test('a count the quantity contract refuses is dropped from items and observations', () => {
@@ -137,9 +136,9 @@ describe('synthetic-lead-state', () => {
     older.items.v1[0].quantity = '05'
     older.observations['v1#0']!.quantity = '0'
     const state = decodeCheckpoint(older, OPENING)
-    assert.equal('quantity' in state.items.v1[0], false)
-    assert.equal('quantity' in state.observations['v1#0']!, false)
-    assert.equal(state.observations['v2#0']?.quantity, '5')
+    assert.strictEqual('quantity' in state.items.v1[0], false)
+    assert.strictEqual('quantity' in state.observations['v1#0']!, false)
+    assert.strictEqual(state.observations['v2#0']?.quantity, '5')
   })
 
   test('older reading and identity forms are kept as they were, and unknown fields pass through', () => {
@@ -163,7 +162,7 @@ describe('synthetic-lead-state', () => {
   }
 
   test('revisionSeen and lotForgotten change only the revision and the marking cache', () => {
-    assert.equal(after({ kind: 'revisionSeen', revision: '12' }).revision, '12')
+    assert.strictEqual(after({ kind: 'revisionSeen', revision: '12' }).revision, '12')
     assert.deepEqual(after({ kind: 'lotForgotten', key: 'led 0603 red' }).lots, {})
   })
 
@@ -176,8 +175,8 @@ describe('synthetic-lead-state', () => {
       fromNote: false,
     })
     assert.deepEqual(state.items.v3, [{ marking: 'Crystal' }])
-    assert.equal(state.itemTexts.v3, 'Crystal')
-    assert.equal(state.itemFromNote.v3, false)
+    assert.strictEqual(state.itemTexts.v3, 'Crystal')
+    assert.strictEqual(state.itemFromNote.v3, false)
   })
 
   test('observationRefused and observationRecorded fill an empty slot', () => {
@@ -185,15 +184,15 @@ describe('synthetic-lead-state', () => {
       { kind: 'observationRefused', at: 'v3#0' },
       { kind: 'observationRecorded', at: 'v3#1', observation: recorded('o9') },
     )
-    assert.equal(state.observations['v3#0'], null)
+    assert.strictEqual(state.observations['v3#0'], null)
     assert.deepEqual(statusOf(state, 'v3#1'), { kind: 'recorded' })
-    assert.equal(state.observations['v3#1']?.operatorEdited, false)
+    assert.strictEqual(state.observations['v3#1']?.operatorEdited, false)
   })
 
   test('operatorEditSeen marks each status it reaches, and leaves the status', () => {
     const state = after({ kind: 'operatorEditSeen', ats: ['v1#0', 'v2#0', 'v2#2'] })
     for (const at of ['v1#0', 'v2#0', 'v2#2']) {
-      assert.equal(state.observations[at]?.operatorEdited, true, at)
+      assert.strictEqual(state.observations[at]?.operatorEdited, true, at)
     }
     assert.deepEqual(statusOf(state, 'v1#0'), { kind: 'settled', lotId: 'lot1' })
     assert.deepEqual(statusOf(state, 'v2#2'), { kind: 'recorded' })
@@ -205,7 +204,7 @@ describe('synthetic-lead-state', () => {
       { kind: 'groupPlaced', key: 'crystal', lotId: 'lot2', ats: ['v2#2'] },
     )
     assert.deepEqual(statusOf(state, 'v2#2'), { kind: 'placed', lotId: 'lot2' })
-    assert.equal(state.lots.crystal, 'lot2')
+    assert.strictEqual(state.lots.crystal, 'lot2')
     assert.deepEqual(state.pending, ['lot1', 'lot2'])
   })
 
@@ -292,7 +291,7 @@ describe('synthetic-lead-state', () => {
       selectedFrom: 'o1,o2',
     })
     assert.deepEqual(state.identityPublished, ['lot1@3@o1,o2@n1:abc'])
-    assert.equal(state.selectedFrom.lot1, 'o1,o2')
+    assert.strictEqual(state.selectedFrom.lot1, 'o1,o2')
     assert.deepEqual(statusOf(state, 'v2#0'), { kind: 'placed', lotId: 'lot1' })
     assert.deepEqual(state.pending, ['lot1'])
   })
@@ -308,7 +307,7 @@ describe('synthetic-lead-state', () => {
     })
     assert.deepEqual(state.proposalLots, { p2: 'lot1' })
     assert.deepEqual(state.identityPublished, ['lot1@3@o1,o2@n1:abc'])
-    assert.equal(state.selectedFrom.lot1, 'o1,o2')
+    assert.strictEqual(state.selectedFrom.lot1, 'o1,o2')
     assert.deepEqual(statusOf(state, 'v2#0'), { kind: 'settled', lotId: 'lot1' })
     assert.deepEqual(state.pending, [])
   })
@@ -346,7 +345,7 @@ describe('synthetic-lead-state', () => {
       'estimateSent',
     ]
     for (const kind of kinds) {
-      assert.equal(savedAtOnce(kind), !later.includes(kind) && kind !== 'estimateSent', kind)
+      assert.strictEqual(savedAtOnce(kind), !later.includes(kind) && kind !== 'estimateSent', kind)
     }
   })
 
@@ -372,9 +371,9 @@ describe('synthetic-lead-state', () => {
         { kind: 'estimateWithdrawn', lotId: 'lot1' },
       )
       const saved = JSON.parse(await readFile(path, 'utf8')) as typeof TODAY
-      assert.equal(saved.revision, '12')
+      assert.strictEqual(saved.revision, '12')
       assert.deepEqual(saved.identityPublished, [])
-      assert.deepEqual(saved.estimateSent, {})
+      assert.deepEqual<Record<string, { from: string; key: string }>>(saved.estimateSent, {})
       // Written beside and renamed over, so no partial file is left.
       assert.deepEqual(await readdir(cwd), ['synthetic-lead.json'])
     })
@@ -385,7 +384,9 @@ describe('synthetic-lead-state', () => {
       const fresh = await LeadCheckpoint.load(join(cwd, 'synthetic-lead.json'), OPENING)
       assert.deepEqual(fresh.state.examined, [])
       await writeFile(join(cwd, 'unreadable.json'), '{')
-      await assert.rejects(LeadCheckpoint.load(join(cwd, 'unreadable.json'), OPENING), SyntaxError)
+      await expect(LeadCheckpoint.load(join(cwd, 'unreadable.json'), OPENING)).rejects.toThrow(
+        SyntaxError,
+      )
     })
   })
 })

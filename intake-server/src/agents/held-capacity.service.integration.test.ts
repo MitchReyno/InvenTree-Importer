@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
+import { assert, expect, test, describe } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
-import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -128,12 +127,12 @@ describe('held-capacity', () => {
       vm_command: '{"turn":"exact bytes"}',
     })
     finish()
-    assert.equal(await turn, 'finished')
-    assert.equal(await slotOf(fixture, session.attempt), undefined)
+    assert.strictEqual(await turn, 'finished')
+    assert.strictEqual(await slotOf(fixture, session.attempt), undefined)
     const free = await fixture.db.pool.query(
       'SELECT 1 FROM agent_slot WHERE turn IS NOT NULL OR turn_child IS NOT NULL OR vm_command IS NOT NULL',
     )
-    assert.equal(free.rowCount, 0)
+    assert.strictEqual(free.rowCount, 0)
   })
 
   test('a slot record exists only on a held slot, and a command only for a VM turn', async (t) => {
@@ -144,26 +143,30 @@ describe('held-capacity', () => {
     await fixture.db.pool.query('INSERT INTO agent_slot(actor_id,slot_index) VALUES($1,0)', [
       fixture.identity.actor,
     ])
-    await assert.rejects(
+    await expect(
       fixture.runner.pool.query(
         "UPDATE agent_slot SET turn=1,turn_child='none' WHERE actor_id=$1 AND slot_index=0",
         [fixture.identity.actor],
       ),
-      pgError('23514'),
+    ).rejects.toSatisfy((value) => pgError('23514')(value) === true)
+    await expect(heldSlot(fixture, 1, session.attempt, 'none', '{}')).rejects.toSatisfy(
+      (value) => pgError('23514')(value) === true,
     )
-    await assert.rejects(heldSlot(fixture, 1, session.attempt, 'none', '{}'), pgError('23514'))
-    await assert.rejects(heldSlot(fixture, 1, session.attempt, 'vm', null), pgError('23514'))
+    await expect(heldSlot(fixture, 1, session.attempt, 'vm', null)).rejects.toSatisfy(
+      (value) => pgError('23514')(value) === true,
+    )
     // A slot claimed before turns were recorded has no record, and can't carry a stray command.
-    await assert.rejects(heldSlot(fixture, 1, session.attempt, null, '{}'), pgError('23514'))
+    await expect(heldSlot(fixture, 1, session.attempt, null, '{}')).rejects.toSatisfy(
+      (value) => pgError('23514')(value) === true,
+    )
     await heldSlot(fixture, 1, session.attempt, 'vm', '{}')
     // A release that left the record behind is refused.
-    await assert.rejects(
+    await expect(
       fixture.runner.pool.query(
         'UPDATE agent_slot SET attempt_id=NULL,claimed_at=NULL WHERE attempt_id=$1',
         [session.attempt],
       ),
-      pgError('23514'),
-    )
+    ).rejects.toSatisfy((value) => pgError('23514')(value) === true)
   })
 
   test('a starting worker releases slots whose turn is confirmed gone, then interrupts their sessions', async (t) => {
@@ -187,8 +190,8 @@ describe('held-capacity', () => {
     // Released now: the fixture's pool waits for its checked-out connections when disposed.
     ;(result as SupervisorLock).owner.release(true)
     assert.deepEqual(asked, ['{"command":"b"}'])
-    assert.equal(await slotOf(fixture, inProcess.attempt), undefined)
-    assert.equal(await slotOf(fixture, vm.attempt), undefined)
+    assert.strictEqual(await slotOf(fixture, inProcess.attempt), undefined)
+    assert.strictEqual(await slotOf(fixture, vm.attempt), undefined)
     assert.deepEqual(
       lines.map((line) => JSON.parse(line)),
       [
@@ -210,7 +213,7 @@ describe('held-capacity', () => {
     const interrupted = await interruptRunningSessions(fixture.runner.pool, fixture.config)
     assert.deepEqual(interrupted, [])
     for (const session of [inProcess, vm]) {
-      assert.equal(await sessionState(fixture, session.attempt), 'interrupted')
+      assert.strictEqual(await sessionState(fixture, session.attempt), 'interrupted')
       const failure = await fixture.db.pool.query<{ code: string }>(
         "SELECT diagnostic->>'code' AS code FROM agent_session_failure WHERE attempt_id=$1",
         [session.attempt],
@@ -223,7 +226,7 @@ describe('held-capacity', () => {
         'SELECT 1 FROM agent_session WHERE attempt_id=$1 AND capability_sha256 IS NOT NULL',
         [session.attempt],
       )
-      assert.equal(capability.rowCount, 0)
+      assert.strictEqual(capability.rowCount, 0)
     }
   })
 
@@ -255,7 +258,7 @@ describe('held-capacity', () => {
       }),
     )
     assert.ok(result instanceof Error)
-    assert.equal(result.message, 'agent_reap_confirmation_required')
+    assert.strictEqual(result.message, 'agent_reap_confirmation_required')
     const kept = lines
       .map((line) => JSON.parse(line))
       .filter((line) => line.event === 'agent_reap_unconfirmed')
@@ -286,16 +289,16 @@ describe('held-capacity', () => {
       },
     ])
     // What could be confirmed was released anyway; the rest stays held with its session as it was.
-    assert.equal(await slotOf(fixture, gone.attempt), undefined)
+    assert.strictEqual(await slotOf(fixture, gone.attempt), undefined)
     for (const session of [unconfirmed, host, unrecorded]) {
       assert.ok(await slotOf(fixture, session.attempt))
-      assert.equal(await sessionState(fixture, session.attempt), 'running')
+      assert.strictEqual(await sessionState(fixture, session.attempt), 'running')
     }
     const laneRow = await fixture.db.pool.query(
       'SELECT 1 FROM processing_lane WHERE attempt_id=$1',
       [lane.attempt],
     )
-    assert.equal(laneRow.rowCount, 1)
+    assert.strictEqual(laneRow.rowCount, 1)
 
     // A worker without the VM bridge cannot ask the guest at all.
     await fixture.db.pool.query(
@@ -306,7 +309,7 @@ describe('held-capacity', () => {
     const withoutBridge = await asSupervisor(fixture, (owner) =>
       recoverHeldCapacity(owner, fixture.config, {}),
     )
-    assert.equal(
+    assert.strictEqual(
       withoutBridge.find((outcome) => outcome.attemptId === noBridge.attempt)?.reason,
       'vm_bridge_unavailable',
     )
@@ -353,7 +356,7 @@ describe('held-capacity', () => {
         reason: 'held_capacity_changed',
       },
     ])
-    assert.equal((await slotOf(fixture, session.attempt))?.turn, '2')
+    assert.strictEqual((await slotOf(fixture, session.attempt))?.turn, '2')
   })
 
   test('a second worker is refused before it checks or releases anything', async (t) => {
@@ -365,19 +368,18 @@ describe('held-capacity', () => {
     const { owner } = await lockAgentSupervisor(fixture.runner.pool, fixture.config)
     let asked = 0
     try {
-      await assert.rejects(
+      await expect(
         acquireAgentSupervisor(fixture.runner.pool, fixture.config, {
           confirmVmReaped: async () => {
             asked++
             return true
           },
         }),
-        /agent_supervisor_already_running/,
-      )
+      ).rejects.toThrow(/agent_supervisor_already_running/)
     } finally {
       owner.release(true)
     }
-    assert.equal(asked, 0)
+    assert.strictEqual(asked, 0)
     assert.ok(await slotOf(fixture, session.attempt))
   })
 
@@ -416,7 +418,7 @@ describe('held-capacity', () => {
       await committed
       recorder.release()
     }
-    assert.equal((await slotOf(fixture, session.attempt))?.vm_command, '{"command":"b"}')
+    assert.strictEqual((await slotOf(fixture, session.attempt))?.vm_command, '{"command":"b"}')
   })
 
   test('a worker that loses its supervisor lock mid-check releases nothing', async (t) => {
@@ -429,7 +431,7 @@ describe('held-capacity', () => {
     owner.on('error', () => undefined)
     try {
       const backend = await owner.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')
-      await assert.rejects(
+      await expect(
         recoverHeldCapacity(owner, fixture.config, {
           confirmVmReaped: async () => {
             // The lock's connection ends while the worker's other connections stay up.
@@ -437,7 +439,7 @@ describe('held-capacity', () => {
             return true
           },
         }),
-      )
+      ).rejects.toThrow()
     } finally {
       owner.release(true)
     }
@@ -470,7 +472,7 @@ describe('held-capacity', () => {
       { holds: 'slot', attemptId: vm.attempt, released: false, reason: 'held_by_other_scope' },
     ])
     // Its command never reaches this worker's guest.
-    assert.equal(asked, 0)
+    assert.strictEqual(asked, 0)
     assert.ok(await slotOf(fixture, session.attempt))
   })
 
@@ -490,10 +492,10 @@ describe('held-capacity', () => {
       acquireAgentSupervisor(fixture.runner.pool, fixture.config, {}),
     )
     assert.ok(result instanceof Error && result.message === 'agent_reap_confirmation_required')
-    assert.equal(await slotOf(fixture, gone.attempt), undefined)
-    assert.equal(await sessionState(fixture, gone.attempt), 'interrupted')
+    assert.strictEqual(await slotOf(fixture, gone.attempt), undefined)
+    assert.strictEqual(await sessionState(fixture, gone.attempt), 'interrupted')
     assert.ok(await slotOf(fixture, host.attempt))
-    assert.equal(await sessionState(fixture, host.attempt), 'running')
+    assert.strictEqual(await sessionState(fixture, host.attempt), 'running')
     const capabilities = await fixture.db.pool.query<{ attempt_id: string }>(
       'SELECT attempt_id FROM agent_session WHERE capability_sha256 IS NOT NULL',
     )
@@ -533,7 +535,7 @@ describe('held-capacity', () => {
       session.attempt,
       new AbortController().signal,
     )
-    assert.equal(state, 'running')
+    assert.strictEqual(state, 'running')
     assert.deepEqual(await slotOf(fixture, session.attempt), {
       turn: '2',
       turn_child: 'none',
@@ -543,7 +545,7 @@ describe('held-capacity', () => {
       'SELECT 1 FROM agent_session WHERE attempt_id=$1 AND capability_sha256 IS NOT NULL',
       [session.attempt],
     )
-    assert.equal(capability.rowCount, 1)
+    assert.strictEqual(capability.rowCount, 1)
   })
 
   test('the start sweep leaves a session that still holds a slot', async (t) => {
@@ -553,7 +555,7 @@ describe('held-capacity', () => {
     const session = await lotSession(fixture, capture, capture.packetA)
     await heldSlot(fixture, 0, session.attempt, 'host')
     assert.deepEqual(await interruptRunningSessions(fixture.runner.pool, fixture.config), [])
-    assert.equal(await sessionState(fixture, session.attempt), 'running')
+    assert.strictEqual(await sessionState(fixture, session.attempt), 'running')
   })
 
   test('a starting worker asks about one held VM turn at a time', async (t) => {
@@ -577,7 +579,7 @@ describe('held-capacity', () => {
         },
       }),
     )
-    assert.equal(most, 1)
+    assert.strictEqual(most, 1)
     assert.deepEqual(
       outcomes.map((outcome) => outcome.released),
       [true, true],
@@ -599,11 +601,14 @@ describe('held-capacity', () => {
         session.attempt,
       ])
       await client.query('BEGIN')
-      await assert.rejects(requireTurnOwned(client, session.attempt, 1n, undefined), (error) => {
-        assert.ok(error instanceof SlotLockBusy, String(error))
-        assert.equal((error.cause as { code?: string }).code, '55P03')
-        return true
-      })
+      await expect(requireTurnOwned(client, session.attempt, 1n, undefined)).rejects.toSatisfy(
+        (value) =>
+          ((error) => {
+            assert.ok(error instanceof SlotLockBusy, String(error))
+            assert.strictEqual((error.cause as { code?: string }).code, '55P03')
+            return true
+          })(value) === true,
+      )
     } finally {
       await client.query('ROLLBACK').catch(() => undefined)
       await holder.query('ROLLBACK').catch(() => undefined)

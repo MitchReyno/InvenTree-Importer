@@ -94,7 +94,7 @@ class ShardRollupTests(unittest.TestCase):
                     rollup,
                 )
                 self.assertNotIn("needs." + shard_job + ".result !=", rollup)
-                rows = shards.count(f"group: '{group}' }}")
+                rows = shards.count(f"group: '{group}', level: '")
                 self.assertGreater(rows, 1)
                 steps = rollup.split("\n      - ")[1:]
                 publish = [step for step in steps if "shard_report.py" in step]
@@ -246,7 +246,8 @@ class ShardRollupTests(unittest.TestCase):
             ],
         )
         labels = re.findall(
-            r"\{ label: '([^']+)', script: '[^']+', shard: '([^']*)', group: '(\w+)' \}",
+            r"\{ label: '([^']+)', script: '[^']+', shard: '([^']*)', group: '(\w+)'"
+            r", level: '\w+', part: '[\w-]+' \}",
             INTAKE_TESTS_WORKFLOW.read_text(encoding="utf-8"),
         )
         quarters = [f"{n}/4" for n in range(1, 5)]

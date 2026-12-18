@@ -1,6 +1,5 @@
-import { test, describe } from 'vitest'
+import { assert, test, describe } from 'vitest'
 import { testCleanup, type TestHooks } from '@invimport/test-kit'
-import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -29,7 +28,7 @@ describe('guest-bundle-imports', () => {
       encoding: 'utf8',
       timeout: BUILD_MS,
     })
-    assert.equal(result.status, 0, result.stderr)
+    assert.strictEqual(result.status, 0, result.stderr)
     return JSON.parse(readFileSync(join(outdir, 'metafile.json'), 'utf8')) as Metafile
   }
 
@@ -85,7 +84,7 @@ describe('guest-bundle-imports', () => {
     )
     const metafile = build(buildOutdir(t, 'control'), '--entry', entry, '--name', 'control')
     const [bundle] = Object.entries(metafile.outputs).filter(([output]) => output.endsWith('.mjs'))
-    assert.equal(
+    assert.strictEqual(
       Object.hasOwn(bundle[1].inputs, 'src/db/storable-text.ts'),
       false,
       'the fixture must leave the database source out of the bundle',

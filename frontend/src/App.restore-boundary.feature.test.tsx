@@ -552,6 +552,12 @@ test('a hard reload shows nothing restored until bootstrap, then the open tab fe
     'GET /api/v1/agent-sessions': () => sessionsReply,
     'GET /api/v1/agent-settings': () => settingsReply,
     'GET /api/v1/agents/models': () => modelsReply,
+    // `projectReadiness` (intake-server `agents/agent-readiness.service.ts`) for `settingsReply`,
+    // which has both providers off.
+    'GET /api/v1/agents/readiness': () => ({
+      state: 'no_provider_can_run',
+      reasons: { claude: 'off', codex: 'off' },
+    }),
   }
 
   // A read of any other batch is a request this page should not make; the fake fails the test.

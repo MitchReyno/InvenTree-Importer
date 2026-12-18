@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import type { Pool } from 'pg'
 import type {
@@ -126,23 +125,23 @@ describe('lot-groups', () => {
     const batch = await groupBatch(t, { research: 2, images: 8 })
     const { fixture, batchId } = batch
     const research = await stageJobs(fixture, batchId, 'research')
-    assert.equal(research.length, 3)
+    assert.strictEqual(research.length, 3)
     // The two oldest share one group; the third waits for the next claim, which takes it alone.
     const attempts = new Set(research.map((row) => row.attempt_id))
-    assert.equal(attempts.size, 2)
+    assert.strictEqual(attempts.size, 2)
     const sizes = [...attempts].map((id) => research.filter((row) => row.attempt_id === id).length)
     const pair = [...attempts].find(
       (id) => research.filter((row) => row.attempt_id === id).length === 2,
     )!
     const group = await transaction(fixture.db.pool, (client) => lotGroupOf(client, pair!))
-    assert.equal(group?.lotsPerSession, 2)
+    assert.strictEqual(group?.lotsPerSession, 2)
     // A claim that finds one lot is a group of one.
     const single = research.find((row) => row.attempt_id !== pair)!
     assert.ok(single.lineage_id)
     assert.deepEqual(sizes.sort(), [1, 2])
     // Images takes all three in one group under its cap of 8.
     const images = await stageJobs(fixture, batchId, 'images')
-    assert.equal(new Set(images.map((row) => row.attempt_id)).size, 1)
+    assert.strictEqual(new Set(images.map((row) => row.attempt_id)).size, 1)
     // Each lot's input names its group, and is the lot's own.
     const inputs = await fixture.db.pool.query<{
       group: { lot_ids: string[]; lots_per_session: number }
@@ -154,9 +153,9 @@ describe('lot-groups', () => {
      WHERE m.attempt_id=$1`,
       [images[0].attempt_id],
     )
-    assert.equal(inputs.rows.length, 3)
+    assert.strictEqual(inputs.rows.length, 3)
     for (const row of inputs.rows) {
-      assert.equal(row.group.lots_per_session, 8)
+      assert.strictEqual(row.group.lots_per_session, 8)
       assert.deepEqual([...row.group.lot_ids].sort(), images.map((job) => job.lot_id).sort())
     }
     assert.deepEqual(
@@ -174,7 +173,7 @@ describe('lot-groups', () => {
       'SELECT count(*)::int AS claimed FROM agent_slot WHERE attempt_id=$1',
       [images[0].attempt_id],
     )
-    assert.equal(slots.rows[0].claimed, 0)
+    assert.strictEqual(slots.rows[0].claimed, 0)
   })
 
   test('Processing lists an unclaimed lot as waiting, and the group’s row and page name its lots', async (t) => {
@@ -194,7 +193,7 @@ describe('lot-groups', () => {
     const checked = await fixture.http(`/batches/${batchId}/match/checks`, {
       lot_ids: [images[1].lot_id, images[2].lot_id],
     })
-    assert.equal(checked.status, 202)
+    assert.strictEqual(checked.status, 202)
     // The group's session holds one slot for all its lots.
     assert.ok(
       await transaction(fixture.runner.pool, (client) =>
@@ -205,24 +204,27 @@ describe('lot-groups', () => {
     const snapshot = (await fixture.http(`/batches/${batchId}/processing`))
       .value as ProcessingSnapshotDto
     const waiting = snapshot.jobs.find((job) => job.id === images[2].job_id)
-    assert.equal(waiting?.state, 'unclaimed')
-    assert.equal(waiting?.attempt_id, undefined)
-    assert.equal(snapshot.jobs.find((job) => job.id === images[0].job_id)?.attempt_id, attemptId)
+    assert.strictEqual(waiting?.state, 'unclaimed')
+    assert.strictEqual(waiting?.attempt_id, undefined)
+    assert.strictEqual(
+      snapshot.jobs.find((job) => job.id === images[0].job_id)?.attempt_id,
+      attemptId,
+    )
 
     const list = (await fixture.http('/agent-sessions?filter=all&include_display=true'))
       .value as AgentSessionListDto
     const rows = list.sessions.filter((row) => row.stage === 'images')
-    assert.equal(rows.length, 1)
-    assert.equal(rows[0].attempt_id, attemptId)
+    assert.strictEqual(rows.length, 1)
+    assert.strictEqual(rows[0].attempt_id, attemptId)
     const lots = new Map(rows[0].lots?.map((lot) => [lot.lot_id, lot]))
     assert.deepEqual([...lots.keys()].sort(), images.map((job) => job.lot_id).sort())
-    assert.equal(lots.get(images[0].lot_id)?.membership, 'active')
-    assert.equal(lots.get(images[0].lot_id)?.held, false)
-    assert.equal(lots.get(images[1].lot_id)?.held, true)
-    assert.equal(lots.get(images[2].lot_id)?.membership, 'released')
-    assert.equal(lots.get(images[2].lot_id)?.state, 'unclaimed')
+    assert.strictEqual(lots.get(images[0].lot_id)?.membership, 'active')
+    assert.strictEqual(lots.get(images[0].lot_id)?.held, false)
+    assert.strictEqual(lots.get(images[1].lot_id)?.held, true)
+    assert.strictEqual(lots.get(images[2].lot_id)?.membership, 'released')
+    assert.strictEqual(lots.get(images[2].lot_id)?.state, 'unclaimed')
     assert.ok(lots.get(images[0].lot_id)?.label)
-    assert.equal(list.totals.slots_in_use, 1)
+    assert.strictEqual(list.totals.slots_in_use, 1)
 
     const history = (
       await fixture.http(`/batches/${batchId}/processing/${images[1].job_id}/history`)
@@ -257,7 +259,7 @@ describe('lot-groups', () => {
     const reclaimed = (await stageJobs(fixture, batchId, 'images')).find(
       (job) => job.job_id === anchorJob.job_id,
     )!
-    assert.notEqual(reclaimed.attempt_id, attemptId)
+    assert.notStrictEqual(reclaimed.attempt_id, attemptId)
 
     const list = (await fixture.http('/agent-sessions?filter=all')).value as AgentSessionListDto
     const rows = list.sessions.filter((row) => row.stage === 'images')
@@ -267,16 +269,19 @@ describe('lot-groups', () => {
     )
     const first = rows.find((row) => row.attempt_id === attemptId)!
     // The first group's row opens a lot it still serves, whose current attempt it is.
-    assert.notEqual(first.job_id, anchorJob.job_id)
-    assert.equal(first.latest_on_job, true)
-    assert.equal(first.lots?.find((lot) => lot.job_id === anchorJob.job_id)?.membership, 'released')
-    assert.equal(first.earlier_attempt_count, 0)
+    assert.notStrictEqual(first.job_id, anchorJob.job_id)
+    assert.strictEqual(first.latest_on_job, true)
+    assert.strictEqual(
+      first.lots?.find((lot) => lot.job_id === anchorJob.job_id)?.membership,
+      'released',
+    )
+    assert.strictEqual(first.earlier_attempt_count, 0)
     // The new group's row doesn't fold the first group, which still has its own row.
-    assert.equal(
+    assert.strictEqual(
       rows.find((row) => row.attempt_id === reclaimed.attempt_id)?.earlier_attempt_count,
       0,
     )
-    assert.equal(list.counts.all, list.sessions.length)
+    assert.strictEqual(list.counts.all, list.sessions.length)
   })
 
   async function anchorOf(fixture: Fixture, attemptId: string) {
@@ -323,14 +328,14 @@ describe('lot-groups', () => {
       ).session
     for (const row of list.sessions) {
       const opened = await page(row.job_id)
-      assert.equal(opened.current_attempt_id, row.attempt_id)
+      assert.strictEqual(opened.current_attempt_id, row.attempt_id)
       // The page names the row's lots, each as the row has it.
       const shown = opened.attempts.find((attempt) => attempt.id === row.attempt_id)
       assert.deepEqual(shown?.lots ?? [], row.lots ?? [], `lots of ${row.attempt_id}`)
       for (const earlier of row.earlier_attempts) {
         const shown = await page(earlier.job_id)
-        assert.equal(shown.current_attempt_id, row.attempt_id)
-        assert.equal(
+        assert.strictEqual(shown.current_attempt_id, row.attempt_id)
+        assert.strictEqual(
           shown.attempts.some((attempt) => attempt.id === earlier.attempt_id),
           earlier.session_state !== null,
           `folded ${earlier.attempt_id}`,
@@ -340,7 +345,11 @@ describe('lot-groups', () => {
     const snapshot = (await fixture.http(`/batches/${batchId}/processing`))
       .value as ProcessingSnapshotDto
     for (const job of snapshot.jobs.filter((item) => item.session_state)) {
-      assert.equal(job.earlier_sessions, (await page(job.id)).attempts.length - 1, `job ${job.id}`)
+      assert.strictEqual(
+        job.earlier_sessions,
+        (await page(job.id)).attempts.length - 1,
+        `job ${job.id}`,
+      )
     }
   }
 
@@ -367,9 +376,9 @@ describe('lot-groups', () => {
         [g3, b],
       ].sort(),
     )
-    assert.equal(new Set(list.sessions.map((row) => row.job_id)).size, list.sessions.length)
-    assert.equal(list.counts.all, list.sessions.length)
-    assert.equal(
+    assert.strictEqual(new Set(list.sessions.map((row) => row.job_id)).size, list.sessions.length)
+    assert.strictEqual(list.counts.all, list.sessions.length)
+    assert.strictEqual(
       list.batches.find((batch) => batch.batch_id === batchId)!.sessions,
       list.sessions.length,
     )
@@ -381,8 +390,8 @@ describe('lot-groups', () => {
       working.sessions.map((row) => row.attempt_id),
       [g1],
     )
-    assert.equal(working.counts.working, 1)
-    assert.equal(working.totals.slots_in_use, 1)
+    assert.strictEqual(working.counts.working, 1)
+    assert.strictEqual(working.totals.slots_in_use, 1)
     // b's item after it left g1 is on b's page only, not on c's, which still shows g1.
     await transaction(fixture.api.pool, (client) =>
       appendSessionInbox(client, {
@@ -402,8 +411,8 @@ describe('lot-groups', () => {
         (entry) =>
           entry.details.kind === 'chat' && entry.details.text === 'Only for the second group.',
       )
-    assert.equal(await chatted(b), true)
-    assert.equal(await chatted(c), false)
+    assert.strictEqual(await chatted(b), true)
+    assert.strictEqual(await chatted(c), false)
   })
 
   test('a folded session names the lot whose page shows it, though another lot keys its row', async (t) => {
@@ -499,11 +508,11 @@ describe('lot-groups', () => {
     ])
 
     const list = await sessionList(fixture)
-    assert.equal(list.totals.slots_in_use, 1)
+    assert.strictEqual(list.totals.slots_in_use, 1)
     const row = list.sessions.find((item) => item.attempt_id === newest)!
-    assert.equal(row.job_id, job)
-    assert.equal(row.earlier_attempt_count, 22)
-    assert.equal(row.earlier_attempts.length, 21)
+    assert.strictEqual(row.job_id, job)
+    assert.strictEqual(row.earlier_attempt_count, 22)
+    assert.strictEqual(row.earlier_attempts.length, 21)
     const held = row.earlier_attempts.at(-1)!
     assert.deepEqual([held.attempt_id, held.job_id, held.occupies_slot], [first, job, true])
     assert.ok(row.earlier_attempts.slice(0, -1).every((attempt) => !attempt.occupies_slot))
@@ -523,7 +532,7 @@ describe('lot-groups', () => {
     assert.deepEqual(await moveOn(fixture, batchId, rest), [null, null])
 
     const list = await sessionList(fixture)
-    assert.equal(list.totals.slots_in_use, 1)
+    assert.strictEqual(list.totals.slots_in_use, 1)
     const row = list.sessions.find((item) => item.attempt_id === g1)!
     assert.ok(rest.includes(row.job_id))
     await assertPagesShowRows(fixture, batchId, list)
@@ -566,7 +575,7 @@ describe('lot-groups', () => {
       "SELECT min(created_at) AS at FROM processing_transition WHERE attempt_id=$1 AND state='running'",
       [native],
     )
-    assert.equal(
+    assert.strictEqual(
       list.batches.find((batch) => batch.batch_id === batchId)!.first_started_at,
       started.rows[0].at.toISOString(),
     )
@@ -578,7 +587,7 @@ describe('lot-groups', () => {
     const history = (
       (await fixture.http(`/batches/${batchId}/processing/${a}/history`)).value as SessionHistoryDto
     ).session
-    assert.equal(history.current_attempt_id, g1)
+    assert.strictEqual(history.current_attempt_id, g1)
     await assertPagesShowRows(fixture, batchId, list)
 
     // Still holding the lane, it folds under the row that counts it.
@@ -594,7 +603,7 @@ describe('lot-groups', () => {
         .map((e) => [e.job_id, e.occupies_slot]),
       [[a, true]],
     )
-    assert.equal(held.totals.slots_in_use, list.totals.slots_in_use + 1)
+    assert.strictEqual(held.totals.slots_in_use, list.totals.slots_in_use + 1)
     await assertPagesShowRows(fixture, batchId, held)
   })
 
@@ -623,7 +632,7 @@ describe('lot-groups', () => {
     await leave(images.map((job) => job.job_id).filter((jobId) => jobId !== anchorJob))
     await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns())
     const next = (await stageJobs(fixture, batchId, 'images'))[0].attempt_id!
-    assert.notEqual(next, first)
+    assert.notStrictEqual(next, first)
 
     const list = (await fixture.http('/agent-sessions?filter=all')).value as AgentSessionListDto
     const rows = list.sessions.filter((row) => row.stage === 'images')
@@ -631,7 +640,7 @@ describe('lot-groups', () => {
       rows.map((row) => [row.attempt_id, row.job_id]),
       [[next, anchorJob]],
     )
-    assert.equal(rows[0].earlier_attempt_count, 1)
+    assert.strictEqual(rows[0].earlier_attempt_count, 1)
     assert.deepEqual(
       rows[0].earlier_attempts.map((attempt) => attempt.attempt_id),
       [first],
@@ -650,10 +659,10 @@ describe('lot-groups', () => {
     const token = await running(fixture, grouped[0].attempt_id!)
     // read_lot serves both of its lots and refuses the third.
     for (const lot of grouped) {
-      assert.equal((await result(session.read_lot(token, { lot_id: lot.lot_id }))).ok, true)
+      assert.strictEqual((await result(session.read_lot(token, { lot_id: lot.lot_id }))).ok, true)
     }
     const outside = await result(session.read_lot(token, { lot_id: alone.lot_id }))
-    assert.equal(outside.error, 'tool_not_allowed')
+    assert.strictEqual(outside.error, 'tool_not_allowed')
     for (const [method, args, path] of [
       ['ask', { subject_id: 42 }, '/subject_id'],
       ['ask', { subject_id: 'not-a-uuid' }, '/subject_id'],
@@ -662,7 +671,7 @@ describe('lot-groups', () => {
       ['propose_images', { proposal: { subject_id: 42 } }, '/proposal/subject_id'],
     ] as const) {
       const invalid = await result(session[method](token, args))
-      assert.equal(invalid.error, 'validation_failed')
+      assert.strictEqual(invalid.error, 'validation_failed')
       assert.ok(
         invalid.issues?.some((issue) => issue.path === path),
         JSON.stringify(invalid),
@@ -680,8 +689,8 @@ describe('lot-groups', () => {
         },
       }),
     )
-    assert.equal(foreign.ok, false)
-    assert.equal(foreign.error, 'validation_failed')
+    assert.strictEqual(foreign.ok, false)
+    assert.strictEqual(foreign.error, 'validation_failed')
   })
 
   test('at concurrency one a queued group with only a stale pin leaves the slot to its peer', async (t) => {
@@ -703,13 +712,13 @@ describe('lot-groups', () => {
       transaction(fixture.runner.pool, (client) =>
         claimSessionSlot(client, fixture.config, next.attempt_id!, () => 1),
       )
-    assert.equal(await claim(), false)
+    assert.strictEqual(await claim(), false)
     await fixture.db.pool.query(
       `UPDATE capture_evidence_observation SET revision=revision+1, visible_count=7 WHERE id IN
        (SELECT evidence_observation_id FROM capture_lot_evidence_observation WHERE lot_id=$1)`,
       [stale.lot_id],
     )
-    assert.equal(await claim(), true)
+    assert.strictEqual(await claim(), true)
   })
 
   test('a fresh group opening gives each member a brief within the shared byte budget', async (t) => {
@@ -744,7 +753,7 @@ describe('lot-groups', () => {
     const batch = await groupBatch(t, { research: 5, images: 8 })
     const { fixture, batchId } = batch
     const research = await stageJobs(fixture, batchId, 'research')
-    assert.equal(new Set(research.map((row) => row.attempt_id)).size, 1)
+    assert.strictEqual(new Set(research.map((row) => row.attempt_id)).size, 1)
     const attemptId = research[0].attempt_id!
     const turn = await runSessionTurn(batch.deps, attemptId, new AbortController().signal)
     assert.ok(['finished', 'waiting_input'].includes(turn), turn)
@@ -810,7 +819,7 @@ describe('lot-groups', () => {
       const page = (await fixture.http(`/batches/${batchId}/processing/${job.job_id}/history`))
         .value as SessionHistoryDto
       const ids = page.entries.map((entry) => entry.id)
-      assert.equal(new Set(ids).size, ids.length, `page of ${job.job_id}`)
+      assert.strictEqual(new Set(ids).size, ids.length, `page of ${job.job_id}`)
       const texts = page.entries.flatMap((entry) =>
         entry.details.kind === 'chat' ? [entry.details.text] : [],
       )
@@ -822,7 +831,7 @@ describe('lot-groups', () => {
     for (const job of research) {
       const page = (await fixture.http(`/batches/${batchId}/processing/${job.job_id}/history`))
         .value as SessionHistoryDto
-      assert.equal(page.session.current_attempt_id, attemptId)
+      assert.strictEqual(page.session.current_attempt_id, attemptId)
       assert.ok(
         page.entries.some(
           (entry) =>
@@ -837,7 +846,7 @@ describe('lot-groups', () => {
       'SELECT session_state FROM agent_session WHERE attempt_id=$1',
       [attemptId],
     )
-    assert.equal(state.rows[0].session_state, 'queued')
+    assert.strictEqual(state.rows[0].session_state, 'queued')
     const resumed = await runSessionTurn(batch.deps, attemptId, new AbortController().signal)
     assert.ok(['finished', 'waiting_input'].includes(resumed), resumed)
     // The reply names the chat, and the lot's own cursor moved past it.
@@ -849,7 +858,7 @@ describe('lot-groups', () => {
       'SELECT max(seq)::text AS seq FROM agent_session_inbox WHERE session_lineage_id=$1',
       [research[1].job_id],
     )
-    assert.equal(cursor.rows[0].acked_seq, newest.rows[0].seq)
+    assert.strictEqual(cursor.rows[0].acked_seq, newest.rows[0].seq)
   })
 
   test('drawer chat waits while Match holds every lot, then arrives when one lot clears', async (t) => {
@@ -871,7 +880,7 @@ describe('lot-groups', () => {
     const checked = await fixture.http(`/batches/${batchId}/match/checks`, {
       lot_ids: jobs.map((job) => job.lot_id),
     })
-    assert.equal(checked.status, 202)
+    assert.strictEqual(checked.status, 202)
     await transaction(fixture.api.pool, (client) =>
       appendSessionInbox(client, {
         binding: fixture.config,
@@ -884,11 +893,11 @@ describe('lot-groups', () => {
     )
     const scheduler = { getWorkflow: async () => null, enqueue: async () => undefined }
     await wakePendingSessions(fixture.db.pool, fixture.config, scheduler as never)
-    assert.equal(await sessionState(), parked)
+    assert.strictEqual(await sessionState(), parked)
     const settled = await settleClear(fixture)
-    assert.equal(settled.length, 1)
+    assert.strictEqual(settled.length, 1)
     await wakePendingSessions(fixture.db.pool, fixture.config, scheduler as never)
-    assert.equal(await sessionState(), 'queued')
+    assert.strictEqual(await sessionState(), 'queued')
     const token = await running(fixture, attemptId)
     const inbox = await result(tools(batch).read_inbox(token, { after_seq: '0' }))
     assert.ok(
@@ -962,11 +971,11 @@ describe('lot-groups', () => {
     // The turn ran: its group's open questions may leave it waiting, but it settles having run.
     const settled = await runSessionTurn(deps as never, attemptId, new AbortController().signal)
     assert.ok(['finished', 'waiting_input'].includes(settled), settled)
-    assert.equal(sent, 1)
+    assert.strictEqual(sent, 1)
     const after = new Map((await owed()).map((row) => [row.lot_id, row.continued]))
-    assert.equal(after.get(held), false)
+    assert.strictEqual(after.get(held), false)
     for (const peer of peers) {
-      assert.equal(after.get(peer), true, peer)
+      assert.strictEqual(after.get(peer), true, peer)
     }
   })
 
@@ -996,15 +1005,15 @@ describe('lot-groups', () => {
         },
       },
     }
-    assert.equal(
+    assert.strictEqual(
       await runSessionTurn(deps as never, attemptId, new AbortController().signal),
       'queued',
     )
     assert.ok(openings[0].includes(departed.lot_id))
-    assert.equal(sent, 0)
+    assert.strictEqual(sent, 0)
     // Claimed again, the opening names only the lots still in the group.
     await runSessionTurn(deps as never, attemptId, new AbortController().signal)
-    assert.equal(sent, 1)
+    assert.strictEqual(sent, 1)
     assert.ok(
       openings[1].length > 0 && !openings[1].includes(departed.lot_id),
       JSON.stringify(openings),
@@ -1031,7 +1040,7 @@ describe('lot-groups', () => {
     const checked = await fixture.http(`/batches/${batchId}/match/checks`, {
       lot_ids: jobs.map((job) => job.lot_id),
     })
-    assert.equal(checked.status, 202)
+    assert.strictEqual(checked.status, 202)
     await transaction(fixture.api.pool, (client) =>
       notifyGroup(client, { lineageId }, randomUUID(), {
         reason: 'Identity check holds this lot.',
@@ -1058,7 +1067,7 @@ describe('lot-groups', () => {
      WHERE i.session_lineage_id=$1 AND i.kind='chat' AND i.seq > coalesce(c.acked_seq,0)`,
       [lineageId],
     )
-    assert.equal(unread.rowCount, 1)
+    assert.strictEqual(unread.rowCount, 1)
   })
 
   /** Earlier terminal jobs leave just one free slot after the lead has been created. */
@@ -1107,7 +1116,7 @@ describe('lot-groups', () => {
       subject_ids: [subject.id],
       stages: ['research'],
     })
-    assert.equal(start.status, 202, JSON.stringify(start.value))
+    assert.strictEqual(start.status, 202, JSON.stringify(start.value))
     await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns())
     const lot = (await stageJobs(fixture, batchId, 'research')).find(
       (job) => job.lot_id === subject.id,
@@ -1119,7 +1128,7 @@ describe('lot-groups', () => {
     const { batch, lot } = await claimedResearchAtCapacity(t)
     const { fixture, batchId } = batch
     const check = await fixture.http(`/batches/${batchId}/match/checks`, { lot_ids: [lot.lot_id] })
-    assert.equal(check.status, 202)
+    assert.strictEqual(check.status, 202)
     const settled = await settlePendingSearches(
       fixture.api.pool,
       fixture.config,
@@ -1159,13 +1168,13 @@ describe('lot-groups', () => {
         steps: [{ step_id: 'decision', value: { kind: 'choice', option_id: 'new_part' } }],
       },
     )
-    assert.equal(answered.status, 200, JSON.stringify(answered.value))
+    assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
     const replacement = (await stageJobs(fixture, batchId, 'research')).find(
       (row) => row.job_id === lot.job_id,
     )!
     assert.ok(replacement.attempt_id)
-    assert.notEqual(replacement.attempt_id, lot.attempt_id)
-    assert.equal(
+    assert.notStrictEqual(replacement.attempt_id, lot.attempt_id)
+    assert.strictEqual(
       (await stageJobs(fixture, batchId, 'images')).some((row) => row.lot_id === lot.lot_id),
       false,
     )
@@ -1251,8 +1260,8 @@ describe('lot-groups', () => {
       const client = await open(batch.server.url, token)
       const fetch = (lot?: string) =>
         call(client, 'fetch_evidence', { ...photo.rows[0], ...(lot && { lot_id: lot }) })
-      assert.equal((await fetch()).error, 'validation_failed')
-      assert.equal((await fetch(randomUUID())).error, 'validation_failed')
+      assert.strictEqual((await fetch()).error, 'validation_failed')
+      assert.strictEqual((await fetch(randomUUID())).error, 'validation_failed')
       for (const job of jobs) {
         assert.ok((await fetch(job.lot_id)).delivered)
       }
@@ -1268,9 +1277,9 @@ describe('lot-groups', () => {
       })
       const { fixture, batchId } = batch
       const jobs = await stageJobs(fixture, batchId, 'images')
-      assert.equal(jobs.length, 2)
+      assert.strictEqual(jobs.length, 2)
       const attempt = jobs[0].attempt_id!
-      assert.equal(jobs[1].attempt_id, attempt)
+      assert.strictEqual(jobs[1].attempt_id, attempt)
       let leaving: (typeof jobs)[number] | undefined
       const decoder = childImageOperations()
       let previews = 0
@@ -1326,9 +1335,9 @@ describe('lot-groups', () => {
                     }
                     if (name === 'preview_images') {
                       const withheld = released && args.lot_id === leaving?.lot_id
-                      assert.equal(reply.image_items, withheld ? 0 : 1)
-                      assert.equal(reply.ok, !withheld)
-                      if (withheld) assert.equal(reply.error, 'capability_refused')
+                      assert.strictEqual(reply.image_items, withheld ? 0 : 1)
+                      assert.strictEqual(reply.ok, !withheld)
+                      if (withheld) assert.strictEqual(reply.error, 'capability_refused')
                     }
                     return reply
                   })
@@ -1340,7 +1349,7 @@ describe('lot-groups', () => {
         )
         assert.ok(released)
         assert.ok(leaving)
-        assert.equal(previews, 2)
+        assert.strictEqual(previews, 2)
         const peer = jobs.find((job) => job !== leaving)!
         assert.ok(['queued', 'waiting_input', 'finished'].includes(state), state)
         assert.ok(
@@ -1365,9 +1374,9 @@ describe('lot-groups', () => {
               const checked = await fixture.http(`/batches/${batchId}/match/checks`, {
                 lot_ids: [lot.lot_id],
               })
-              assert.equal(checked.status, 202)
+              assert.strictEqual(checked.status, 202)
               if (settleBeforeTurnEnds) {
-                assert.equal((await settleClear(fixture)).length, 1)
+                assert.strictEqual((await settleClear(fixture)).length, 1)
               }
             },
           },
@@ -1376,14 +1385,14 @@ describe('lot-groups', () => {
         new AbortController().signal,
       )
       if (settleBeforeTurnEnds) {
-        assert.equal(state, 'queued')
+        assert.strictEqual(state, 'queued')
       } else {
-        assert.equal(state, 'finished')
+        assert.strictEqual(state, 'finished')
         const [held] = (await stageJobs(fixture, batchId, 'research')).filter(
           (job) => job.job_id === lot.job_id,
         )
-        assert.equal(held.state, 'waiting_for_user')
-        assert.equal((await settleClear(fixture)).length, 1)
+        assert.strictEqual(held.state, 'waiting_for_user')
+        assert.strictEqual((await settleClear(fixture)).length, 1)
         // Match cleared, the continuation not yet woken: still queued, never asking the operator.
         const read = await headerWork(
           fixture.db.pool,
@@ -1392,11 +1401,11 @@ describe('lot-groups', () => {
         )
         const research = read.batch_steps?.find((entry) => entry.batch_id === batchId)?.steps
           .research
-        assert.equal(research?.waiting, 0, JSON.stringify(research))
+        assert.strictEqual(research?.waiting, 0, JSON.stringify(research))
         const item = read.work.find(
           (entry) => entry.kind === 'processing' && entry.id === lot.job_id,
         )
-        assert.equal(item?.kind === 'processing' && item.parked, true, JSON.stringify(item))
+        assert.strictEqual(item?.kind === 'processing' && item.parked, true, JSON.stringify(item))
         const scheduler = { getWorkflow: async () => null, enqueue: async () => undefined }
         await wakePendingSessions(fixture.db.pool, fixture.config, scheduler as never)
       }
@@ -1420,24 +1429,24 @@ describe('lot-groups', () => {
             const check = await fixture.http(`/batches/${batchId}/match/checks`, {
               lot_ids: [lot.lot_id],
             })
-            assert.equal(check.status, 202)
+            assert.strictEqual(check.status, 202)
           },
         },
       },
       lot.attempt_id!,
       new AbortController().signal,
     )
-    assert.equal(state, 'finished')
+    assert.strictEqual(state, 'finished')
     const current = await fixture.db.pool.query<{ revision: string; state: string }>(
       'SELECT revision::text,state FROM processing_job WHERE id=$1',
       [lot.job_id],
     )
-    assert.equal(current.rows[0].state, 'waiting_for_user')
+    assert.strictEqual(current.rows[0].state, 'waiting_for_user')
     // The lot waits for its search, not for the operator: its stage counts it behind Match's hold.
     const header = (
       await headerWork(fixture.db.pool, fixture.config as unknown as HeaderReadConfig, batchId)
     ).batch_steps?.find((entry) => entry.batch_id === batchId)
-    assert.equal(header?.steps.research.waiting, 0)
+    assert.strictEqual(header?.steps.research.waiting, 0)
     assert.ok((header?.steps.research.queued ?? 0) >= 1, JSON.stringify(header?.steps.research))
     const cancelled = await fixture.http(
       `/batches/${batchId}/processing/${lot.job_id}/cancellation`,
@@ -1446,10 +1455,10 @@ describe('lot-groups', () => {
         attempt_id: lot.attempt_id!,
       },
     )
-    assert.equal(cancelled.status, 200, JSON.stringify(cancelled.value))
+    assert.strictEqual(cancelled.status, 200, JSON.stringify(cancelled.value))
     const jobs = await stageJobs(fixture, batchId, 'research')
-    assert.equal(jobs.find((row) => row.job_id === lot.job_id)?.membership, 'cancelled')
-    assert.equal(jobs.find((row) => row.job_id === peer.job_id)?.membership, 'active')
+    assert.strictEqual(jobs.find((row) => row.job_id === lot.job_id)?.membership, 'cancelled')
+    assert.strictEqual(jobs.find((row) => row.job_id === peer.job_id)?.membership, 'active')
   })
 
   test('saved and recovered instructions reach each claimed lot, including a held member', async (t) => {
@@ -1459,7 +1468,7 @@ describe('lot-groups', () => {
     const checked = await fixture.http(`/batches/${batchId}/match/checks`, {
       lot_ids: [lots[0].lot_id],
     })
-    assert.equal(checked.status, 202)
+    assert.strictEqual(checked.status, 202)
     for (const recover of [false, true]) {
       const instruction = randomUUID()
       await fixture.db.pool.query(
@@ -1472,7 +1481,7 @@ describe('lot-groups', () => {
         await deliverMissingInstructions(fixture.runner.pool, fixture.config)
       }
       await deliverInstructions(fixture.api.pool, fixture.config, batchId)
-      assert.equal(await deliverMissingInstructions(fixture.runner.pool, fixture.config), 0)
+      assert.strictEqual(await deliverMissingInstructions(fixture.runner.pool, fixture.config), 0)
       const destinations = [lots[0].lineage_id, ...lots.map((lot) => lot.job_id)]
       const given = await fixture.db.pool.query<{ lineage: string }>(
         `SELECT session_lineage_id AS lineage FROM agent_session_inbox
@@ -1500,7 +1509,7 @@ describe('lot-groups', () => {
     const replacement = (await stageJobs(fixture, batchId, 'research')).find(
       (lot) => lot.job_id === moved.job_id,
     )!
-    assert.notEqual(replacement.attempt_id, moved.attempt_id)
+    assert.notStrictEqual(replacement.attempt_id, moved.attempt_id)
     const token = await running(fixture, replacement.attempt_id!)
     const read = await result(tools(batch).read_inbox(token, { after_seq: '0' }))
     const items = read.items!.flatMap((item) =>
@@ -1508,8 +1517,8 @@ describe('lot-groups', () => {
         ? [item.payload.instruction_id]
         : [],
     )
-    assert.equal(items.length, 2)
-    assert.equal(new Set(items).size, 2)
+    assert.strictEqual(items.length, 2)
+    assert.strictEqual(new Set(items).size, 2)
   })
 
   test('a released lot leaves its group, the group is told and goes on, and the lot is claimed again', async (t) => {
@@ -1529,17 +1538,17 @@ describe('lot-groups', () => {
     })
     const after = await stageJobs(fixture, batchId, 'images')
     const released = after.find((row) => row.job_id === images[0].job_id)!
-    assert.equal(released.state, 'unclaimed')
+    assert.strictEqual(released.state, 'unclaimed')
     const attempt = await fixture.db.pool.query<{ state: string }>(
       'SELECT state FROM processing_attempt WHERE id=$1',
       [attemptId],
     )
-    assert.equal(attempt.rows[0].state, 'queued')
+    assert.strictEqual(attempt.rows[0].state, 'queued')
     const membership = await fixture.db.pool.query<{ state: string }>(
       'SELECT state FROM processing_attempt_lot WHERE attempt_id=$1 AND job_id=$2',
       [attemptId, images[0].job_id],
     )
-    assert.equal(membership.rows[0].state, 'released')
+    assert.strictEqual(membership.rows[0].state, 'released')
     const told = await groupItems(fixture, lineageId)
     assert.deepEqual(told.at(-1)?.changes, [
       { kind: 'lot_left', lot_id: images[0].lot_id, why: 'released' },
@@ -1549,9 +1558,9 @@ describe('lot-groups', () => {
     const claimed = (await stageJobs(fixture, batchId, 'images')).find(
       (row) => row.job_id === images[0].job_id,
     )!
-    assert.equal(claimed.state, 'queued')
-    assert.notEqual(claimed.attempt_id, attemptId)
-    assert.notEqual(claimed.lineage_id, lineageId)
+    assert.strictEqual(claimed.state, 'queued')
+    assert.notStrictEqual(claimed.attempt_id, attemptId)
+    assert.notStrictEqual(claimed.lineage_id, lineageId)
   })
 
   /** A pool whose scan reads but whose claim transactions' connections are refused. */
@@ -1598,7 +1607,7 @@ describe('lot-groups', () => {
     const claimed = (await stageJobs(fixture, batchId, 'images')).find(
       (row) => row.job_id === first.job_id,
     )!
-    assert.equal(claimed.state, 'queued')
+    assert.strictEqual(claimed.state, 'queued')
   })
 
   test('a failed claim whose only lot waits on an earlier slot is recovered once the slot frees it', async (t) => {
@@ -1662,7 +1671,7 @@ describe('lot-groups', () => {
       'SELECT state FROM processing_attempt WHERE id=$1',
       [images[1].attempt_id],
     )
-    assert.equal(attempt.rows[0].state, 'queued')
+    assert.strictEqual(attempt.rows[0].state, 'queued')
     // A later Match revision goes to this lot's active Research membership only.
     const research = (await stageJobs(fixture, batchId, 'research')).find(
       (job) => job.lot_id === images[1].lot_id,
@@ -1674,7 +1683,10 @@ describe('lot-groups', () => {
       tellOutcome(client, snapshot, images[1].lot_id, 1n, 2n),
     )
     assert.deepEqual(await groupItems(fixture, images[1].job_id), priorImages)
-    assert.equal((await groupItems(fixture, research.job_id)).length, priorResearch.length + 1)
+    assert.strictEqual(
+      (await groupItems(fixture, research.job_id)).length,
+      priorResearch.length + 1,
+    )
     // An unclaimed lot: requeued, then cancelled before any claim takes it.
     await transaction(fixture.writer.pool, async (client) => {
       await supersedeJobAttempts(client, images[2].job_id)
@@ -1691,7 +1703,7 @@ describe('lot-groups', () => {
     const checked = await fixture.http(`/batches/${batchId}/match/checks`, {
       lot_ids: [images[2].lot_id],
     })
-    assert.equal(checked.status, 202)
+    assert.strictEqual(checked.status, 202)
     const key = randomUUID()
     const cancel = () =>
       cancelProcessing(fixture.api.pool, fixture.config, batchId, images[2].job_id, key, {
@@ -1706,13 +1718,13 @@ describe('lot-groups', () => {
     })
     // A retry of the same command returns the same receipt.
     assert.deepEqual(await cancel(), first)
-    assert.equal((await settleClear(fixture)).length, 1)
+    assert.strictEqual((await settleClear(fixture)).length, 1)
     await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns())
     const cancelled = (await stageJobs(fixture, batchId, 'images')).find(
       (row) => row.job_id === images[2].job_id,
     )!
-    assert.equal(cancelled.state, 'cancelled')
-    assert.equal(cancelled.attempt_id, null)
+    assert.strictEqual(cancelled.state, 'cancelled')
+    assert.strictEqual(cancelled.attempt_id, null)
   })
 
   test('a cancelled non-anchor lot restarts while peers run, and waits if the old group has emptied', async (t) => {
@@ -1760,7 +1772,7 @@ describe('lot-groups', () => {
     assert.ok(moved.attempt_id && moved.attempt_id !== attempt)
     await cancel(anchor.rows[0].job_id)
     await cancel(b.job_id)
-    assert.equal((await restart(b.job_id)).state, 'unclaimed')
+    assert.strictEqual((await restart(b.job_id)).state, 'unclaimed')
     await transaction(fixture.runner.pool, (client) => releaseSessionSlot(client, attempt))
     await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns())
     assert.ok(
@@ -1797,12 +1809,11 @@ describe('lot-groups', () => {
       allowed: false,
       reason: 'processing_channel_unconfigured',
     })
-    await assert.rejects(
+    await expect(
       replaceSession(fixture.api.pool, disabled, batchId, job.job_id, randomUUID(), body),
-      {
-        code: 'processing_channel_unconfigured',
-      },
-    )
+    ).rejects.toMatchObject({
+      code: 'processing_channel_unconfigured',
+    })
     const restart = () =>
       replaceSession(fixture.api.pool, fixture.config, batchId, job.job_id, key, body)
     const accepted = await restart()
@@ -1810,13 +1821,13 @@ describe('lot-groups', () => {
     const state = async () =>
       (await stageJobs(fixture, batchId, 'research')).find((row) => row.job_id === job.job_id)!
     await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns())
-    assert.equal((await state()).state, 'unclaimed')
-    assert.equal((await state()).attempt_id, null)
+    assert.strictEqual((await state()).state, 'unclaimed')
+    assert.strictEqual((await state()).attempt_id, null)
     await transaction(fixture.runner.pool, (client) => releaseSessionSlot(client, attempt))
     await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns())
     const next = await state()
     assert.ok(next.attempt_id)
-    assert.notEqual(next.attempt_id, attempt)
+    assert.notStrictEqual(next.attempt_id, attempt)
   })
 
   test('Start fresh requeues the exact failed preclaim generation and replays its receipt', async (t) => {
@@ -1848,12 +1859,11 @@ describe('lot-groups', () => {
       allowed: false,
       reason: 'processing_channel_unconfigured',
     })
-    await assert.rejects(
+    await expect(
       replaceSession(fixture.api.pool, disabled, batchId, job.job_id, randomUUID(), body),
-      {
-        code: 'processing_channel_unconfigured',
-      },
-    )
+    ).rejects.toMatchObject({
+      code: 'processing_channel_unconfigured',
+    })
     const eligibility = await transaction(fixture.api.pool, (client) =>
       startFreshEligibility(client, fixture.config, [job.job_id]),
     )
@@ -1869,8 +1879,8 @@ describe('lot-groups', () => {
       attempt_ids: [],
     })
     assert.deepEqual(await command(key), first)
-    await assert.rejects(command(randomUUID()), { code: 'stale_attempt' })
-    assert.equal(
+    await expect(command(randomUUID())).rejects.toMatchObject({ code: 'stale_attempt' })
+    assert.strictEqual(
       (await stageJobs(fixture, batchId, 'research')).find((row) => row.job_id === job.job_id)
         ?.state,
       'unclaimed',
@@ -1906,7 +1916,7 @@ describe('lot-groups', () => {
      GROUP BY m.job_id`,
       [jobs.map((job) => job.job_id)],
     )
-    assert.equal(live.rows.length, jobs.length)
+    assert.strictEqual(live.rows.length, jobs.length)
     assert.ok(live.rows.every((row) => row.holders === 1))
   })
 
@@ -1937,7 +1947,7 @@ describe('lot-groups', () => {
       settleFailedGroup(client, fixture.config, attemptId),
     )
     const after = await stageJobs(fixture, batchId, 'research')
-    assert.equal(after.find((row) => row.job_id === jobs[0].job_id)?.state, 'unclaimed')
+    assert.strictEqual(after.find((row) => row.job_id === jobs[0].job_id)?.state, 'unclaimed')
     assert.ok(
       after
         .filter((row) => row.job_id !== jobs[0].job_id)
@@ -2032,14 +2042,14 @@ describe('lot-groups', () => {
       [[research[0].job_id, research[1].job_id]],
     )
     const acked = new Map(cursors.rows.map((row) => [row.lineage, row.acked]))
-    assert.equal(acked.get(research[0].job_id) ?? '0', '0')
-    assert.notEqual(acked.get(research[1].job_id) ?? '0', '0')
+    assert.strictEqual(acked.get(research[0].job_id) ?? '0', '0')
+    assert.notStrictEqual(acked.get(research[1].job_id) ?? '0', '0')
     // A forged token naming more than a read gave is refused.
     const forged = Buffer.from(
       JSON.stringify({ attempt_id: attemptId, given: { [research[1].job_id]: '99' }, mac: 'x' }),
     ).toString('base64url')
     const refused = await result(session.read_inbox(token, { after_seq: '0', read_token: forged }))
-    assert.equal(refused.ok, false)
+    assert.strictEqual(refused.ok, false)
   })
 
   test('a claim takes only the queue entry it read: a requeue since then wins', async (t) => {
@@ -2063,18 +2073,17 @@ describe('lot-groups', () => {
       'UPDATE processing_job SET queue_generation=queue_generation+1 WHERE id=$1',
       [job.job_id],
     )
-    await assert.rejects(
+    await expect(
       transaction(fixture.writer.pool, (client) =>
         claimLotWork(client, job.attempt_id!, [
           { jobId: job.job_id, generation: read.rows[0].generation },
         ]),
       ),
-      /lot_claim_entry_changed/,
-    )
+    ).rejects.toThrow(/lot_claim_entry_changed/)
     // The next pass claims the current entry, as a group of one on its own lineage.
     await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns())
     const [claimed] = await stageJobs(fixture, batchId, 'research')
-    assert.equal(claimed.state, 'queued')
+    assert.strictEqual(claimed.state, 'queued')
     assert.ok(claimed.lineage_id, 'a one-lot claim is a group')
   })
 
@@ -2087,7 +2096,7 @@ describe('lot-groups', () => {
     const unchanged = await transaction(fixture.runner.pool, (client) =>
       claimGroupLots(client, group, 0n),
     )
-    assert.equal(unchanged.changed, false)
+    assert.strictEqual(unchanged.changed, false)
 
     await fixture.db.pool.query(
       `INSERT INTO capture_lot_retirement(batch_id,lot_id,revision,actor_id)
@@ -2097,13 +2106,13 @@ describe('lot-groups', () => {
     const claim = await transaction(fixture.runner.pool, (client) =>
       claimGroupLots(client, group, 0n),
     )
-    assert.equal(claim.changed, true)
-    assert.notEqual(claim.state, 'cancelled')
+    assert.strictEqual(claim.changed, true)
+    assert.notStrictEqual(claim.state, 'cancelled')
     const membership = await fixture.db.pool.query<{ state: string }>(
       'SELECT state FROM processing_attempt_lot WHERE attempt_id=$1 AND job_id=$2',
       [attemptId, research[0].job_id],
     )
-    assert.equal(membership.rows[0].state, 'cancelled')
+    assert.strictEqual(membership.rows[0].state, 'cancelled')
   })
 
   test('a session read pinned to a group session is the same through each of its lots', async (t) => {
@@ -2132,7 +2141,7 @@ describe('lot-groups', () => {
         { step_id: 'packing', value: { kind: 'choice', option_id: 'bag' } },
       ],
     })
-    assert.equal(answered.status, 200, JSON.stringify(answered.value))
+    assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
     const revision = await fixture.db.pool.query<{ revision: string }>(
       'SELECT revision::text FROM processing_job WHERE id=$1',
       [a],
@@ -2146,13 +2155,13 @@ describe('lot-groups', () => {
       text: 'Lot B is on a reel after all.',
       attempt_id: g1,
     })
-    assert.equal(sent.status, 200, JSON.stringify(sent.value))
+    assert.strictEqual(sent.status, 200, JSON.stringify(sent.value))
 
     const through = async (job: string) => {
       const read = await fixture.http(
         `/batches/${batchId}/processing/${job}/history?attempt_id=${g1}`,
       )
-      assert.equal(read.status, 200, JSON.stringify(read.value))
+      assert.strictEqual(read.status, 200, JSON.stringify(read.value))
       const history = read.value as SessionHistoryDto
       // An inbox entry's ID names its lot only when it isn't the opening lot's own.
       const entries = history.entries.map((entry) => ({
@@ -2191,8 +2200,8 @@ describe('lot-groups', () => {
 
     const list = await sessionList(fixture)
     const row = list.sessions.find((session) => session.attempt_id === g1)!
-    assert.notEqual(row.job_id, a)
-    assert.equal(row.lots?.find((lot) => lot.job_id === row.job_id)?.membership, 'active')
+    assert.notStrictEqual(row.job_id, a)
+    assert.strictEqual(row.lots?.find((lot) => lot.job_id === row.job_id)?.membership, 'active')
     await assertPagesShowRows(fixture, batchId, list)
   })
 
@@ -2208,7 +2217,7 @@ describe('lot-groups', () => {
         (await fixture.http(`/batches/${batchId}/processing`)).value as ProcessingSnapshotDto
       ).jobs.find((job) => job.id === lot)!
     const asked = (await read()).questions.find((question) => question.state === 'open')!
-    assert.equal(asked.attempt_id, attemptId)
+    assert.strictEqual(asked.attempt_id, attemptId)
     const capture = (await fixture.http(`/batches/${batchId}`)).value as { revision: string }
     const answered = await fixture.http(`/batches/${batchId}/questions/${asked.id}/answers`, {
       schema_version: 'bench-intake-answer/2',
@@ -2221,17 +2230,17 @@ describe('lot-groups', () => {
         { step_id: 'packing', value: { kind: 'choice', option_id: 'reel' } },
       ],
     })
-    assert.equal(answered.status, 200, JSON.stringify(answered.value))
+    assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
     const before = (await read()).questions.find((question) => question.id === asked.id)!
     await requeueLot(fixture, batchId, lot)
 
     const job = await read()
-    assert.equal(job.state, 'unclaimed')
+    assert.strictEqual(job.state, 'unclaimed')
     const kept = job.questions.find((question) => question.id === asked.id)!
-    assert.equal(kept.state, 'answered')
+    assert.strictEqual(kept.state, 'answered')
     assert.deepEqual(kept.answer, before.answer)
     assert.ok(kept.answer && 'values' in kept.answer)
-    assert.equal(kept.answer.answer_id, (answered.value as { answer_id: string }).answer_id)
+    assert.strictEqual(kept.answer.answer_id, (answered.value as { answer_id: string }).answer_id)
     assert.deepEqual(
       kept.answer.values.map((value) => value.text),
       ['12 · counted', 'On a reel'],
@@ -2246,11 +2255,11 @@ describe('lot-groups', () => {
     const anchor = await anchorOf(fixture, g1)
     const anchorLot = jobs.find((job) => job.job_id === anchor)!.lot_id
     const checked = await fixture.http(`/batches/${batchId}/match/checks`, { lot_ids: [anchorLot] })
-    assert.equal(checked.status, 202)
+    assert.strictEqual(checked.status, 202)
 
     const list = await sessionList(fixture)
     const row = list.sessions.find((session) => session.attempt_id === g1)!
-    assert.equal(row.lots?.find((lot) => lot.job_id === anchor)?.held, true)
+    assert.strictEqual(row.lots?.find((lot) => lot.job_id === anchor)?.held, true)
     const keyed = row.lots?.find((lot) => lot.job_id === row.job_id)
     assert.deepEqual([keyed?.membership, keyed?.held], ['active', false])
     await assertPagesShowRows(fixture, batchId, list)
@@ -2269,13 +2278,13 @@ describe('lot-groups', () => {
       })
     const replayed = randomUUID()
     const first = await send(b, replayed)
-    assert.equal(first.status, 200, JSON.stringify(first.value))
+    assert.strictEqual(first.status, 200, JSON.stringify(first.value))
 
     const lotOf = (job: string) => jobs.find((row) => row.job_id === job)!.lot_id
     const checked = await fixture.http(`/batches/${batchId}/match/checks`, {
       lot_ids: [lotOf(a), lotOf(b)],
     })
-    assert.equal(checked.status, 202)
+    assert.strictEqual(checked.status, 202)
     const held = await send(a)
     assert.deepEqual(
       [held.status, (held.value as { code: string }).code],
@@ -2289,9 +2298,9 @@ describe('lot-groups', () => {
       [elsewhere.status, (elsewhere.value as { code: string }).code],
       [409, 'idempotency_conflict'],
     )
-    assert.equal((await send(a, randomUUID(), null)).status, 200)
-    assert.equal((await send(c)).status, 200)
-    assert.equal((await send(c, randomUUID(), randomUUID())).status, 409)
+    assert.strictEqual((await send(a, randomUUID(), null)).status, 200)
+    assert.strictEqual((await send(c)).status, 200)
+    assert.strictEqual((await send(c, randomUUID(), randomUUID())).status, 409)
 
     const revision = await fixture.db.pool.query<{ revision: string }>(
       'SELECT revision::text FROM processing_job WHERE id=$1',
@@ -2301,7 +2310,7 @@ describe('lot-groups', () => {
       expected_revision: revision.rows[0].revision,
       attempt_id: g1,
     })
-    assert.equal((await send(c)).status, 409)
+    assert.strictEqual((await send(c)).status, 409)
   })
 
   /** Requeues a lot stage as a release does, through the production path. */
@@ -2328,23 +2337,23 @@ describe('lot-groups', () => {
         idempotency_key: randomUUID(),
         text,
       })
-    assert.equal((await chat('While in the first session.')).status, 200)
+    assert.strictEqual((await chat('While in the first session.')).status, 200)
     await requeueLot(fixture, batchId, lot)
-    assert.equal((await chat('While waiting for the next.')).status, 200)
+    assert.strictEqual((await chat('While waiting for the next.')).status, 200)
     await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns())
     const g2 = (await stageJobs(fixture, batchId, 'research')).find(
       (row) => row.job_id === lot,
     )!.attempt_id!
-    assert.notEqual(g2, g1)
+    assert.notStrictEqual(g2, g1)
 
     const read = async (attempt?: string) =>
       fixture.http(
         `/batches/${batchId}/processing/${lot}/history${attempt ? `?attempt_id=${attempt}` : ''}`,
       )
     const latest = (await read()).value as SessionHistoryDto
-    assert.equal(latest.session.current_attempt_id, g2)
+    assert.strictEqual(latest.session.current_attempt_id, g2)
     const pinned = (await read(g1)).value as SessionHistoryDto
-    assert.equal(pinned.session.current_attempt_id, g1)
+    assert.strictEqual(pinned.session.current_attempt_id, g1)
     const chats = pinned.entries.flatMap((entry) =>
       entry.details.kind === 'chat' ? [entry.details.text] : [],
     )
@@ -2360,6 +2369,6 @@ describe('lot-groups', () => {
           entry.details.kind === 'chat' && entry.details.text === 'While waiting for the next.',
       ),
     )
-    assert.equal((await read(randomUUID())).status, 404)
+    assert.strictEqual((await read(randomUUID())).status, 404)
   })
 })

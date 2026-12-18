@@ -28,15 +28,6 @@ const ROOT = join(__dirname, '../..')
 const DEFAULT_BUDGETS = join(__dirname, 'budgets.json')
 const DEFAULT_ALLOW = join(__dirname, 'allow.json')
 
-const NODE_TEST_KINDS = new Set([
-  'unit',
-  'integration',
-  'functional',
-  'system',
-  'policy',
-  'contract',
-])
-
 // A Vitest project's kind. DOM unit tests are unit tests that need a document.
 const PROJECT_KIND = {
   unit: 'unit',
@@ -67,30 +58,17 @@ function repositoryPath(file) {
   return path.split(sep).join('/')
 }
 
-const { intakeKind } = require('../test-placement/intake-kind.cjs')
+const { isPlaced, testKind } = require('../test-placement/test-kind.cjs')
+
+/** The kind a Node package's test file names, or `unclassified` where the layout has no such place. */
 function nodeTestKind(path) {
-  if (path.startsWith('intake-server/') && path.endsWith('.test.ts')) {
-    const file = path.slice('intake-server/'.length)
-    const [root, area, name, nested] = file.split('/')
-    const reserved = [
-      'unit',
-      'policy',
-      'integration',
-      'functional',
-      'system',
-      'local',
-      'pg',
-      'process',
-      'serial',
-    ]
-    if (root === 'src' || (root === 'tests' && name && !nested && !reserved.includes(area))) {
-      const kind = intakeKind(file)
-      return kind === 'serial' ? 'functional' : kind
-    }
+  const [packageName, ...rest] = path.split('/')
+  const file = rest.join('/')
+  if (!placedByPath(packageName) || !file.endsWith('.test.ts') || !isPlaced(file)) {
     return 'unclassified'
   }
-  const match = path.match(/(?:^|\/)tests\/([^/]+)\//)
-  return match && NODE_TEST_KINDS.has(match[1]) ? match[1] : 'unclassified'
+  const kind = testKind(packageName, file)
+  return kind === 'serial' ? 'functional' : kind
 }
 
 // Node writes `>` unescaped inside attribute values, so a tag ends at the first `>` outside

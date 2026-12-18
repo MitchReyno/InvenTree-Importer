@@ -59,6 +59,13 @@ artifacts:
       persisted state. Follow AGENTS.md (Database contents) for pre-change rows
       until real batches exist. Resolve conflicts with the proposal or specs and
       apply the artifact review practice.
+
+      Under "Verification strategy", name each core flow the change touches, by
+      its ID in tooling/test-obligations/register.json: what the change does to
+      it, and the flow test that is the evidence for each side it touches. An
+      existing flow test that already exercises the changed behaviour is
+      evidence; otherwise name the flow test the change adds or extends. Write
+      None with the reason when the change touches no flow.
     requires:
       - proposal
       - specs
@@ -75,6 +82,9 @@ artifacts:
       the work into coherent numbered tasks with native - [ ] checkboxes, TDD or
       justified alternative verification, and an explicit PR delivery map. Assign
       each whole top-level task to exactly one PR; never split subtasks across PRs.
+      A task that builds or changes a core flow names its flow test in its
+      verification, and a task that makes a new flow adds the flow's entry to
+      tooling/test-obligations/register.json.
 
       End every change with the final sync-and-archive task (PR-Z), keeping its
       pointer to openspec/schemas/bench-intake/guides/archive.md for post-merge
@@ -114,6 +124,9 @@ apply:
     dependency order with regression-first verification, and stage each completed
     checkbox update in tasks.md in the same commit as its verified work. Never
     pre-check review, publication, CI or merge outcomes.
+
+    A functional test the plan did not name needs no plan update: add it when
+    it would catch what no lower test can, and say so in the pull request body.
 
     Keep notes.md current as departures, surprises and open decisions happen,
     keep every top-level task wholly within its owning PR, and follow the

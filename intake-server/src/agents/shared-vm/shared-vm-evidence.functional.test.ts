@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import assert from 'node:assert/strict'
-import { test, describe } from 'vitest'
+import { assert, expect, test, describe } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
 import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -18,15 +17,15 @@ describe('shared-vm-evidence', () => {
   test('only fetch_evidence and an ask preview negotiate a larger reply; a fetch stages an 8 MiB delivery', async (t) => {
     const call = { jsonrpc: '2.0', method: 'tools/call', params: { name: 'fetch_evidence' }, id: 1 }
     assert.deepEqual(evidenceRequest(JSON.stringify(call)), { id: 1, kind: 'fetch' })
-    assert.equal(
+    assert.strictEqual(
       evidenceRequest(JSON.stringify({ ...call, params: { name: 'read_batch' } })),
       undefined,
     )
     const ask = (args: object) =>
       JSON.stringify({ ...call, params: { name: 'ask', arguments: args } })
     assert.deepEqual(evidenceRequest(ask({ preview: true })), { id: 1, kind: 'preview' })
-    assert.equal(evidenceRequest(ask({})), undefined)
-    assert.equal(evidenceRequest(ask({ preview: 'true' })), undefined)
+    assert.strictEqual(evidenceRequest(ask({})), undefined)
+    assert.strictEqual(evidenceRequest(ask({ preview: 'true' })), undefined)
     const bytes = Buffer.alloc(8 * 1024 * 1024, 17)
     const source = {
       kind: 'media_version',
@@ -49,7 +48,7 @@ describe('shared-vm-evidence', () => {
     const body = JSON.stringify({ id: 1, result })
     const wire = new PassThrough()
     const frames = new Frames(wire)
-    await assert.rejects(frames.send({ body }), /runner_frame_limit/)
+    await expect(frames.send({ body })).rejects.toThrow(/runner_frame_limit/)
     const [message] = await Promise.all([
       frames.read(evidenceReplyLimit),
       frames.send({ body }, evidenceReplyLimit),
@@ -64,7 +63,7 @@ describe('shared-vm-evidence', () => {
     assert.deepEqual(staged.structuredContent.source, source)
     assert.deepEqual(JSON.parse(staged.content[0].text), staged.structuredContent)
     assert.deepEqual(await readFile(local_file.path), bytes)
-    assert.equal((await stat(local_file.path)).mode & 0o777, 0o600)
+    assert.strictEqual((await stat(local_file.path)).mode & 0o777, 0o600)
   })
 
   test('refusals create no file, and a delivery must match its own stated digest', async (t) => {
@@ -90,15 +89,14 @@ describe('shared-vm-evidence', () => {
       throw Error('unexpected write')
     }
     const otherCall = reply({ delivered }, 2)
-    await assert.rejects(stageEvidence(1, otherCall, unused), /invalid_evidence_file/)
+    await expect(stageEvidence(1, otherCall, unused)).rejects.toThrow(/invalid_evidence_file/)
     const refusal = JSON.stringify({ id: 2, result: { isError: true } })
-    assert.equal(await stageEvidence(2, refusal, unused), refusal)
+    assert.strictEqual(await stageEvidence(2, refusal, unused), refusal)
     // No description of the delivered image, or one whose digest the bytes don't match.
-    await assert.rejects(
-      stageEvidence(2, reply({}), unused, 'file', 'current'),
+    await expect(stageEvidence(2, reply({}), unused, 'file', 'current')).rejects.toThrow(
       /invalid_evidence_file/,
     )
-    await assert.rejects(
+    await expect(
       stageEvidence(
         2,
         reply({ delivered: { ...delivered, sha256: '1'.repeat(64) } }),
@@ -106,8 +104,7 @@ describe('shared-vm-evidence', () => {
         'file',
         'current',
       ),
-      /invalid_evidence_file/,
-    )
+    ).rejects.toThrow(/invalid_evidence_file/)
     const dir = await mkdtemp(join(tmpdir(), 'bench-crop-test-'))
     testCleanup(t).after(() => rm(dir, { recursive: true, force: true }))
     const staged = JSON.parse(
@@ -115,8 +112,8 @@ describe('shared-vm-evidence', () => {
     ).result.structuredContent
     // The scaled delivery is staged as itself and still cites the original version.
     assert.deepEqual(staged.source, source)
-    assert.equal(staged.local_file.sha256, delivered.sha256)
-    assert.equal(staged.local_file.media_type, 'image/jpeg')
+    assert.strictEqual(staged.local_file.sha256, delivered.sha256)
+    assert.strictEqual(staged.local_file.media_type, 'image/jpeg')
     assert.deepEqual(await readFile(staged.local_file.path), bytes)
   })
 
@@ -141,7 +138,7 @@ describe('shared-vm-evidence', () => {
     const whole = JSON.parse(
       await stageEvidence(3, reply({ source: original }), at, undefined, 'legacy'),
     ).result
-    assert.equal(whole.structuredContent.local_file.sha256, original.sha256)
+    assert.strictEqual(whole.structuredContent.local_file.sha256, original.sha256)
     // A preview cut with page sizes, which carried no digest of its own.
     const other = { kind: 'media_version', sha256: '0'.repeat(64) }
     const crop = JSON.parse(
@@ -155,16 +152,14 @@ describe('shared-vm-evidence', () => {
     ).result
     assert.deepEqual(crop.structuredContent.source, other)
     for (const format of ['current', undefined, 'unknown']) {
-      await assert.rejects(
+      await expect(
         stageEvidence(3, reply({ source: other, pages: [] }), at, 'file', format),
-        /invalid_evidence_/,
-      )
+      ).rejects.toThrow(/invalid_evidence_/)
     }
     // An older host's original without a digest is still refused.
-    await assert.rejects(
+    await expect(
       stageEvidence(3, reply({ source: { kind: 'media_version' } }), at, undefined, 'legacy'),
-      /invalid_evidence_file/,
-    )
+    ).rejects.toThrow(/invalid_evidence_file/)
   })
 
   test('file delivery keeps repeated large images out of the bounded provider transport', async (t) => {
@@ -187,7 +182,7 @@ describe('shared-vm-evidence', () => {
       const result = JSON.parse(reply).result
       assert.deepEqual(result.structuredContent.source, source)
       assert.deepEqual(await readFile(result.structuredContent.local_file.path), bytes)
-      assert.equal((await stat(result.structuredContent.local_file.path)).mode & 0o777, 0o600)
+      assert.strictEqual((await stat(result.structuredContent.local_file.path)).mode & 0o777, 0o600)
       assert.ok(result.content.every((item: { type: string }) => item.type === 'text'))
       assert.match(result.content[1].text, /image.*tool/)
       assert.match(result.content[1].text, /fetch.*again/i)
@@ -215,7 +210,7 @@ describe('shared-vm-evidence', () => {
       for (const reply of replies) {
         assert.deepEqual(await child.next(), reply)
       }
-      assert.equal(await child.next(), undefined)
+      assert.strictEqual(await child.next(), undefined)
     } finally {
       await child.close()
     }
@@ -227,7 +222,7 @@ describe('shared-vm-evidence', () => {
     }
     for (const result of [{ isError: true }, { structuredContent: { ok: true }, content: [] }]) {
       const body = JSON.stringify({ id: 1, result })
-      assert.equal(await stageEvidence(1, body, unused, 'file'), body)
+      assert.strictEqual(await stageEvidence(1, body, unused, 'file'), body)
     }
     const bytes = Buffer.from('file')
     const body = JSON.stringify({
@@ -243,8 +238,8 @@ describe('shared-vm-evidence', () => {
         content: [{ type: 'image', mimeType: 'image/png', data: bytes.toString('base64') }],
       },
     })
-    await assert.rejects(stageEvidence(1, body, unused, 'file', 'legacy'), /write_failed/)
-    await assert.rejects(
+    await expect(stageEvidence(1, body, unused, 'file', 'legacy')).rejects.toThrow(/write_failed/)
+    await expect(
       stageEvidence(
         1,
         body.replace(createHash('sha256').update(bytes).digest('hex'), '0'.repeat(64)),
@@ -252,17 +247,28 @@ describe('shared-vm-evidence', () => {
         'file',
         'legacy',
       ),
-      /invalid_evidence_file/,
-    )
+    ).rejects.toThrow(/invalid_evidence_file/)
   })
 
   test('guest evidence delivery accepts only its documented modes', () => {
     for (const value of [undefined, '', 'file']) {
-      assert.equal(evidenceDelivery(value), 'file')
+      assert.strictEqual(evidenceDelivery(value), 'file')
     }
-    assert.equal(evidenceDelivery('inline'), 'inline')
+    assert.strictEqual(evidenceDelivery('inline'), 'inline')
     for (const value of ['File', 'false', ' typo ']) {
-      assert.throws(() => evidenceDelivery(value), /^Error: invalid_evidence_delivery$/)
+      ;(() => {
+        const nodeErrorPattern = /^Error: invalid_evidence_delivery$/
+        let thrown: unknown = undefined
+        let didThrow = false
+        try {
+          ;(() => evidenceDelivery(value))()
+        } catch (error) {
+          didThrow = true
+          thrown = error
+        }
+        assert.strictEqual(didThrow, true)
+        assert.match(String(thrown), nodeErrorPattern)
+      })()
     }
   })
 })

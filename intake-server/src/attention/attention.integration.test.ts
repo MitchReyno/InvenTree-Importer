@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import type {
   BatchAttentionDto,
@@ -26,7 +25,7 @@ describe('attention', () => {
 
   async function read<T>(fixture: Fixture, path: string) {
     const result = await fixture.http(path)
-    assert.equal(result.status, 200, JSON.stringify(result.value))
+    assert.strictEqual(result.status, 200, JSON.stringify(result.value))
     return result.value as T
   }
 
@@ -42,7 +41,7 @@ describe('attention', () => {
         expected_batch_revision: before.revision,
         selected_lot_ids: [a.id, b.id],
       })
-      assert.equal(reviewed.status, 200, JSON.stringify(reviewed.value))
+      assert.strictEqual(reviewed.status, 200, JSON.stringify(reviewed.value))
 
       // Changing a reviewed lot puts it back in front of the operator.
       const current = await read<CaptureSnapshotDto>(fixture, `/batches/${batchId}`)
@@ -52,22 +51,22 @@ describe('attention', () => {
         lot_ids: [b.id],
         change: { quantity: { mode: 'set', value: '24' } },
       })
-      assert.equal(edited.status, 200, JSON.stringify(edited.value))
+      assert.strictEqual(edited.status, 200, JSON.stringify(edited.value))
 
       const attention = await read<BatchAttentionDto>(fixture, `/batches/${batchId}/attention`)
       const review = await read<OperatorReviewDto>(fixture, `/batches/${batchId}/operator-review`)
       const manual = await read<ManualWorkspaceDto>(fixture, `/batches/${batchId}/manual`)
       const records = await read<BatchRecordsDto>(fixture, `/batches/${batchId}/records`)
 
-      assert.equal(attention.batch_id, batchId)
-      assert.equal(attention.revision, review.revision)
-      assert.equal(
+      assert.strictEqual(attention.batch_id, batchId)
+      assert.strictEqual(attention.revision, review.revision)
+      assert.strictEqual(
         attention.review.to_check,
         review.lots.filter((lot) => lot.review_state !== 'reviewed').length,
       )
-      assert.equal(attention.review.changed_after_review, 1)
+      assert.strictEqual(attention.review.changed_after_review, 1)
       // Decisions are the records waiting for a choice, the same count Review › Records shows.
-      assert.equal(
+      assert.strictEqual(
         attention.review.to_decide,
         records.counts.reduce((sum, count) => sum + count.decide, 0),
       )
@@ -77,13 +76,13 @@ describe('attention', () => {
           .filter((record) => record.decision)
           .map((record) => `decision:${record.key}`),
       )
-      assert.equal(
+      assert.strictEqual(
         attention.changes.ready,
         manual.lots.filter((lot) => lot.reviewed && lot.issues.length === 0).length,
       )
       const changed = attention.items.find((item) => item.key === `changed:${b.id}`)
-      assert.equal(changed?.route, `${batchId}/review/lots/${b.id}`)
-      assert.equal(
+      assert.strictEqual(changed?.route, `${batchId}/review/lots/${b.id}`)
+      assert.strictEqual(
         attention.items.some((item) => item.key === `changed:${a.id}`),
         false,
       )
@@ -133,10 +132,10 @@ describe('attention', () => {
             ],
           },
         })
-        assert.equal((lotAsked.structuredContent as { ok: boolean }).ok, true)
+        assert.strictEqual((lotAsked.structuredContent as { ok: boolean }).ok, true)
         // A stepped question about one lot counts against that lot alone.
         const lotOnly = await read<BatchAttentionDto>(fixture, `/batches/${batchId}/attention`)
-        assert.equal(lotOnly.review.needs_answer, 1)
+        assert.strictEqual(lotOnly.review.needs_answer, 1)
 
         const asked = await client.callTool({
           name: 'ask',
@@ -169,13 +168,13 @@ describe('attention', () => {
             ],
           },
         })
-        assert.equal((asked.structuredContent as { ok: boolean }).ok, true)
+        assert.strictEqual((asked.structuredContent as { ok: boolean }).ok, true)
       } finally {
         await client.close()
       }
       // A stepped question about the Part counts against each of its lots.
       const partOnly = await read<BatchAttentionDto>(fixture, `/batches/${batchId}/attention`)
-      assert.equal(partOnly.review.needs_answer, 2)
+      assert.strictEqual(partOnly.review.needs_answer, 2)
 
       const lot = await lotSession(fixture, capture, seeded.a)
       await legacySessionQuestion(fixture, lot, {
@@ -192,7 +191,7 @@ describe('attention', () => {
         subject_ids: [seeded.b.id],
         stages: ['reading'],
       })
-      assert.equal(started.status, 202, JSON.stringify(started.value))
+      assert.strictEqual(started.status, 202, JSON.stringify(started.value))
       const reading = (
         await read<ProcessingSnapshotDto>(fixture, `/batches/${batchId}/processing`)
       ).jobs.find((job) => job.stage === 'reading')!
@@ -209,7 +208,7 @@ describe('attention', () => {
         'processing/2',
       )
       assert.ok(claimed)
-      assert.equal(
+      assert.strictEqual(
         await acceptEnvelope(runnerPool, config, claimed.channelToken, {
           schema_version: 'bench-intake-runner/2',
           job_id: claimed.payload.job_id,
@@ -250,8 +249,8 @@ describe('attention', () => {
       assert.deepEqual(byTitle['How many are in packet B?'], {
         steps: [{ kind: 'number', assumption: null }],
       })
-      assert.equal(attention.processing.questions, 4)
-      assert.equal(attention.review.needs_answer, 2)
+      assert.strictEqual(attention.processing.questions, 4)
+      assert.strictEqual(attention.review.needs_answer, 2)
     } finally {
       await server.close()
       await fixture.dispose()
@@ -295,8 +294,8 @@ describe('attention', () => {
           fixture,
           `/batches/${first.batch.id}/attention`,
         )
-        assert.equal(processingJobReads, 1)
-        assert.equal(attention.batch_id, first.batch.id)
+        assert.strictEqual(processingJobReads, 1)
+        assert.strictEqual(attention.batch_id, first.batch.id)
 
         // Standalone Records still performs its own Processing read when called directly.
         processingJobReads = 0
@@ -304,7 +303,7 @@ describe('attention', () => {
           fixture,
           `/batches/${first.batch.id}/records`,
         )
-        assert.equal(processingJobReads, 1)
+        assert.strictEqual(processingJobReads, 1)
         assert.deepEqual(
           attention.items.filter((item) => item.group === 'decision').map((item) => item.key),
           standaloneRecords.records
@@ -318,9 +317,9 @@ describe('attention', () => {
           read<BatchAttentionDto>(fixture, `/batches/${first.batch.id}/attention`),
           read<BatchAttentionDto>(fixture, `/batches/${second.batch.id}/attention`),
         ])
-        assert.equal(processingJobReads, 2)
-        assert.equal(a1.batch_id, first.batch.id)
-        assert.equal(a2.batch_id, second.batch.id)
+        assert.strictEqual(processingJobReads, 2)
+        assert.strictEqual(a1.batch_id, first.batch.id)
+        assert.strictEqual(a2.batch_id, second.batch.id)
       } finally {
         pool.connect = originalConnect
       }

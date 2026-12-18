@@ -53,8 +53,13 @@ function notListed(row: CatalogRow | undefined) {
   return row !== undefined && lastAttemptFailed(row) && row.failure === 'not_listed'
 }
 
+/** Whether a read of this list is requested or running, whatever the stored list's state. */
+function readUnderway(row: CatalogRow | undefined) {
+  return row?.refreshRequestedAt != null || row?.readingSince != null
+}
+
 function catalogState(row: CatalogRow | undefined): AgentProviderCatalogDto['state'] {
-  const reading = row?.refreshRequestedAt != null || row?.readingSince != null
+  const reading = readUnderway(row)
   // The provider's own answer under the current sign-in, so it stands over any stored list, and a
   // reread shows the built-in list until it lands.
   if (notListed(row)) {
@@ -86,6 +91,7 @@ export function providerCatalog(
   const stored = notListed(row) ? null : (row?.models ?? null)
   return {
     state: catalogState(row),
+    read_underway: readUnderway(row),
     authentication,
     source: stored ? row!.source : null,
     read_in: stored ? row!.readIn : null,
@@ -132,20 +138,14 @@ export async function readModelCatalog(
   return { claude: forProvider('claude'), codex: forProvider('codex') }
 }
 
-/**
- * Requests a read of the provider's list for `authentication`, else its saved authentication.
- * `invalidate`, which the sign-in dialogs send once a change is confirmed, marks the stored list
- * stale in the same statement; a dialog names the sign-in method it changed, which may not be the
- * saved one, so switching back to it later never shows the old sign-in's list as current.
- */
+/** Requests a read of the provider's list for its saved sign-in method. */
 export async function refreshModelCatalog(
   pool: Pool,
   config: ProcessingConfig,
   request: AgentModelCatalogRefreshDto,
 ): Promise<AgentModelCatalogRefreshReceiptDto> {
-  const authentication =
-    request.authentication ??
-    (await readAgentSettings(pool, config)).providers[request.provider].authentication
+  const settings = await readAgentSettings(pool, config)
+  const authentication = settings.providers[request.provider].authentication
   if (vmAgentProfile(config.profileId)) {
     const rows = await vmCatalogRows(pool)
     const current = rows.find(
@@ -158,19 +158,17 @@ export async function refreshModelCatalog(
       )
       // A sign-in change the guest has not confirmed: the worker asks it for its default, and
       // reads the list of whichever version that names. A retry goes the same way.
-      if (request.invalidate === true || scope?.staleSignIn) {
-        await requestCatalogRefresh(pool, config, key, request.invalidate === true)
+      if (scope?.staleSignIn) {
+        await requestCatalogRefresh(pool, config, key)
         return { ...key, stale_sign_in: current.staleSignIn || current.models !== null }
       }
       await requestVersionRead(pool, { ...key, version_id: current.latestGeneration })
       return { ...key, stale_sign_in: current.staleSignIn }
     }
   }
-  const stale = await requestCatalogRefresh(
-    pool,
-    config,
-    { provider: request.provider, authentication },
-    request.invalidate === true,
-  )
+  const stale = await requestCatalogRefresh(pool, config, {
+    provider: request.provider,
+    authentication,
+  })
   return { provider: request.provider, authentication, stale_sign_in: stale }
 }

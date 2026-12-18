@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { afterAll, beforeAll, test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, afterAll, beforeAll, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { DBOSClient } from '@dbos-inc/dbos-sdk'
 import { fork } from 'node:child_process'
@@ -38,9 +37,9 @@ describe('manual-runner', () => {
     lotId: string,
   ) {
     const input = { expected_batch_revision: revision, selected_lot_ids: [lotId] }
-    assert.equal((await fixture.http(`/batches/${batchId}/reviews`, input)).status, 200)
+    assert.strictEqual((await fixture.http(`/batches/${batchId}/reviews`, input)).status, 200)
     const result = await fixture.http(`/batches/${batchId}/preparations`, input)
-    assert.equal(result.value.status, 'prepared', JSON.stringify(result.value))
+    assert.strictEqual(result.value.status, 'prepared', JSON.stringify(result.value))
     return result.value.preparation as ManualPreviewDto
   }
   function approval(preview: ManualPreviewDto) {
@@ -72,16 +71,16 @@ describe('manual-runner', () => {
           `/preparations/${preview.id}/approvals`,
           approval(preview),
         )
-        assert.equal(accepted.status, 200, JSON.stringify(accepted.value))
+        assert.strictEqual(accepted.status, 200, JSON.stringify(accepted.value))
         const runId = accepted.value.run_id as string
         let run = (await fixture.http(`/runs/${runId}`)).value as ManualRunDto
-        assert.equal(run.dispatch_state, 'not_requested')
-        assert.equal(
+        assert.strictEqual(run.dispatch_state, 'not_requested')
+        assert.strictEqual(
           (await fixture.fake.records()).filter((row) => row.method === 'POST').length,
           0,
         )
         await fixture.fake.fault('part_attachment_incomplete')
-        assert.equal(
+        assert.strictEqual(
           (await fixture.http(`/runs/${runId}/start`, { expected_run_revision: run.revision }))
             .status,
           200,
@@ -95,8 +94,8 @@ describe('manual-runner', () => {
         const originalAttachment = run.supported_effects!.find(
           (effect) => effect.kind === 'part_attachment',
         )!
-        assert.equal(originalAttachment.certainty, 'unknown')
-        assert.equal(originalAttachment.recovery_action, 'verify_effect')
+        assert.strictEqual(originalAttachment.certainty, 'unknown')
+        assert.strictEqual(originalAttachment.recovery_action, 'verify_effect')
         assert.deepEqual(originalAttachment.remote_pks, ['13001'])
         await fixture.stopRunner()
         await fixture.stopWeb()
@@ -106,7 +105,7 @@ describe('manual-runner', () => {
         await fixture.startRunner()
         const restored = (await fixture.http(`/runs/${runId}`)).value as ManualRunDto
         assert.deepEqual(restored, run)
-        assert.equal(
+        assert.strictEqual(
           (
             await fixture.http(`/runs/${runId}/recover`, {
               expected_run_revision: restored.revision,
@@ -127,8 +126,8 @@ describe('manual-runner', () => {
             ),
         )
         const stock = run.supported_effects!.find((effect) => effect.kind === 'create_stock')!
-        assert.equal(stock.certainty, 'none')
-        assert.equal(
+        assert.strictEqual(stock.certainty, 'none')
+        assert.strictEqual(
           (
             await fixture.http(`/runs/${runId}/recover`, {
               expected_run_revision: run.revision,
@@ -142,7 +141,7 @@ describe('manual-runner', () => {
           async () => (await fixture.http(`/runs/${runId}`)).value as ManualRunDto,
           (value) => value.state === 'settled_complete' && value.dispatch_state === 'finished',
         )
-        assert.equal(run.approval_id, accepted.value.approval_id)
+        assert.strictEqual(run.approval_id, accepted.value.approval_id)
 
         const next = await prepared(
           fixture,
@@ -151,9 +150,9 @@ describe('manual-runner', () => {
           captured.b.id,
         )
         const second = await fixture.http(`/preparations/${next.id}/approvals`, approval(next))
-        assert.equal(second.status, 200, JSON.stringify(second.value))
+        assert.strictEqual(second.status, 200, JSON.stringify(second.value))
         const nextRun = (await fixture.http(`/runs/${second.value.run_id}`)).value as ManualRunDto
-        assert.equal(
+        assert.strictEqual(
           (
             await fixture.http(`/runs/${nextRun.run_id}/start`, {
               expected_run_revision: nextRun.revision,
@@ -167,14 +166,14 @@ describe('manual-runner', () => {
           (value) => value.state === 'settled_complete' && value.dispatch_state === 'finished',
         )
         const posts = (await fixture.fake.records()).filter((row) => row.method === 'POST')
-        assert.equal(posts.filter((row) => row.path === '/api/part/?tags=true').length, 1)
-        assert.equal(posts.filter((row) => row.path === '/api/attachment/').length, 1)
-        assert.equal(posts.filter((row) => row.path === '/api/stock/').length, 2)
+        assert.strictEqual(posts.filter((row) => row.path === '/api/part/?tags=true').length, 1)
+        assert.strictEqual(posts.filter((row) => row.path === '/api/attachment/').length, 1)
+        assert.strictEqual(posts.filter((row) => row.path === '/api/stock/').length, 2)
         const attachment = await fixture.db.pool.query<{ bytes: Buffer; part: string }>(
           'SELECT bytes,part FROM fake_part_attachment',
         )
-        assert.equal(attachment.rows.length, 1)
-        assert.equal(attachment.rows[0].part, '8101')
+        assert.strictEqual(attachment.rows.length, 1)
+        assert.strictEqual(attachment.rows[0].part, '8101')
         assert.ok(attachment.rows[0].bytes.equals(PART_ATTACHMENT_PNG))
       } finally {
         await fixture.dispose()
@@ -201,8 +200,8 @@ describe('manual-runner', () => {
           `/preparations/${preview.id}/approvals`,
           approval(preview),
         )
-        assert.equal(accepted.status, 200, JSON.stringify(accepted.value))
-        assert.equal(
+        assert.strictEqual(accepted.status, 200, JSON.stringify(accepted.value))
+        assert.strictEqual(
           (
             await fixture.db.pool.query(
               'SELECT count(*)::int AS n FROM outbox WHERE acked_at IS NULL',
@@ -210,7 +209,7 @@ describe('manual-runner', () => {
           ).rows[0].n,
           1,
         )
-        assert.equal(
+        assert.strictEqual(
           (await fixture.fake.records()).filter((value) => value.method === 'POST').length,
           0,
         )
@@ -222,7 +221,7 @@ describe('manual-runner', () => {
           accepted.value,
         )
         let run = (await fixture.http(`/runs/${accepted.value.run_id}`)).value as ManualRunDto
-        assert.equal(
+        assert.strictEqual(
           (await fixture.http(`/runs/${run.run_id}/start`, { expected_run_revision: run.revision }))
             .status,
           200,
@@ -234,7 +233,7 @@ describe('manual-runner', () => {
           (value) => value.state === 'settled_complete' && value.dispatch_state === 'finished',
         )
         assert.deepEqual(run.confirmed_stock_ids, ['7101'])
-        assert.equal(
+        assert.strictEqual(
           (await fixture.fake.records()).filter((value) => value.method === 'POST').length,
           1,
         )
@@ -256,7 +255,7 @@ describe('manual-runner', () => {
             runId: run.run_id,
           },
         ])
-        assert.equal(
+        assert.strictEqual(
           (
             await fixture.db.pool.query('SELECT acked_at FROM outbox WHERE command_id=$1', [
               command.id,
@@ -282,10 +281,10 @@ describe('manual-runner', () => {
           `/preparations/${second.id}/approvals`,
           approval(second),
         )
-        assert.equal(acceptedB.status, 200, JSON.stringify(acceptedB.value))
+        assert.strictEqual(acceptedB.status, 200, JSON.stringify(acceptedB.value))
         const beforeB = (await fixture.http(`/runs/${acceptedB.value.run_id}`))
           .value as ManualRunDto
-        assert.equal(
+        assert.strictEqual(
           (
             await fixture.http(`/runs/${beforeB.run_id}/start`, {
               expected_run_revision: beforeB.revision,
@@ -299,12 +298,12 @@ describe('manual-runner', () => {
           (value) => value.state === 'settled_complete',
         )
         const posts = (await fixture.fake.records()).filter((value) => value.method === 'POST')
-        assert.equal(posts.length, 2)
-        assert.equal(
+        assert.strictEqual(posts.length, 2)
+        assert.strictEqual(
           posts[0].body.toString(),
           `{"barcode":"bi1:${capture.batch.source_id}:${capture.a.contribution_key}","location":"43","part":"29","quantity":"17"}`,
         )
-        assert.equal(
+        assert.strictEqual(
           posts[1].body.toString(),
           `{"barcode":"bi1:${capture.batch.source_id}:${capture.b.contribution_key}","location":"48","part":"29","quantity":"23"}`,
         )
@@ -332,12 +331,11 @@ describe('manual-runner', () => {
         )
         const key = randomUUID()
         proxy.dropNextCommit()
-        await assert.rejects(
+        await expect(
           approvePreparation(proxied.pool, fixture.config, key, approval(preview)),
-          /Connection terminated/,
-        )
-        assert.equal(proxy.losses, 1)
-        assert.equal(
+        ).rejects.toThrow(/Connection terminated/)
+        assert.strictEqual(proxy.losses, 1)
+        assert.strictEqual(
           (await fixture.db.pool.query('SELECT count(*)::int AS n FROM manual_approval')).rows[0].n,
           1,
         )
@@ -351,17 +349,17 @@ describe('manual-runner', () => {
           approval(preview),
           key,
         )
-        assert.equal(adopted.status, 200, JSON.stringify(adopted.value))
+        assert.strictEqual(adopted.status, 200, JSON.stringify(adopted.value))
         const replay = await fixture.http(
           `/preparations/${preview.id}/approvals`,
           approval(preview),
         )
         assert.deepEqual(replay.value, adopted.value)
-        assert.equal(
+        assert.strictEqual(
           (await fixture.db.pool.query('SELECT count(*)::int AS n FROM executor_run')).rows[0].n,
           1,
         )
-        assert.equal(
+        assert.strictEqual(
           (await fixture.fake.records()).filter((value) => value.method === 'POST').length,
           0,
         )
@@ -394,7 +392,7 @@ describe('manual-runner', () => {
           `/preparations/${preview.id}/approvals`,
           approval(preview),
         )
-        assert.equal(accepted.status, 200)
+        assert.strictEqual(accepted.status, 200)
         child = fork(
           fileURLToPath(new URL('../../tests/support/workers/executor-worker.ts', import.meta.url)),
           [],
@@ -430,9 +428,9 @@ describe('manual-runner', () => {
         await claim.releaseAfterReap()
         const original = (await fixture.http(`/runs/${accepted.value.run_id}`))
           .value as ManualRunDto
-        assert.equal(original.state, 'settled_incomplete')
-        assert.equal(original.operations[0].certainty, 'none')
-        assert.equal(
+        assert.strictEqual(original.state, 'settled_incomplete')
+        assert.strictEqual(original.operations[0].certainty, 'none')
+        assert.strictEqual(
           (await fixture.fake.records()).filter((value) => value.method === 'POST').length,
           0,
         )
@@ -440,8 +438,8 @@ describe('manual-runner', () => {
           expected_run_revision: original.revision,
           operation_keys: [capture.a.id],
         })
-        assert.equal(recovered.status, 200, JSON.stringify(recovered.value))
-        assert.equal(recovered.value.run_id, original.run_id)
+        assert.strictEqual(recovered.status, 200, JSON.stringify(recovered.value))
+        assert.strictEqual(recovered.value.run_id, original.run_id)
         const command = (
           await fixture.db.pool.query(
             'SELECT c.workflow_id,c.payload_bytes FROM manual_dispatch d JOIN command c ON c.id=d.command_id WHERE d.run_id=$1',
@@ -454,12 +452,12 @@ describe('manual-runner', () => {
           command.workflow_id,
           JSON.parse(command.payload_bytes.toString()),
         )
-        assert.equal(result.state, 'settled_complete')
-        assert.equal(
+        assert.strictEqual(result.state, 'settled_complete')
+        assert.strictEqual(
           (await fixture.fake.records()).filter((value) => value.method === 'POST').length,
           1,
         )
-        assert.equal(
+        assert.strictEqual(
           (
             await fixture.db.pool.query('SELECT kind FROM executor_recovery WHERE run_id=$1', [
               original.run_id,
@@ -467,11 +465,11 @@ describe('manual-runner', () => {
           ).rows[0].kind,
           'resume_no_effect',
         )
-        assert.equal(
+        assert.strictEqual(
           (await fixture.db.pool.query('SELECT count(*)::int AS n FROM manual_approval')).rows[0].n,
           1,
         )
-        assert.equal(
+        assert.strictEqual(
           (await fixture.db.pool.query('SELECT count(*)::int AS n FROM executor_run')).rows[0].n,
           1,
         )

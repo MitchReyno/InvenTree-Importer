@@ -1,5 +1,4 @@
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { routeIdContext } from '#/errors/foreign.ts'
 
@@ -47,7 +46,7 @@ describe('route-id-context', () => {
       preparation_issue_page_id: 'i-1',
     })
     assert.deepEqual(context('/api/v1/runs/:id', 'r-1'), { run_id: 'r-1' })
-    assert.equal(context('/api/v1/unknown/:id', 'u-1'), undefined)
-    assert.equal(context('/api/v1/inbox', 'x'), undefined)
+    assert.strictEqual(context('/api/v1/unknown/:id', 'u-1'), undefined)
+    assert.strictEqual(context('/api/v1/inbox', 'x'), undefined)
   })
 })

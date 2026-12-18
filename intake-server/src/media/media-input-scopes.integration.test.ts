@@ -1,8 +1,7 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
-import { test, describe } from 'vitest'
+import { assert, expect, test, describe } from 'vitest'
 import type { PoolClient } from 'pg'
 import { assertMediaInputManifest } from '@invimport/contracts/media'
 import { validate, type CaptureSnapshotDto } from '@invimport/contracts'
@@ -113,10 +112,9 @@ describe('media-input-scopes', () => {
         { ...fixture.binding, targetContextId: randomUUID() },
       ]) {
         await readOnly(reader)
-        await assert.rejects(
+        await expect(
           readMediaInputs(reader, wrongBinding, fixture.batch.id, [fixture.firstLotId]),
-          captureFailure('not_found'),
-        )
+        ).rejects.toSatisfy((value) => captureFailure('not_found')(value) === true)
         await rollback(reader)
       }
       const foreignCapture = captureService(fixture.pool, fixture.binding)
@@ -133,18 +131,15 @@ describe('media-input-scopes', () => {
       validate('CaptureSnapshot', otherEdited)
       const otherLotId = (otherEdited as CaptureSnapshotDto).lots[0].id
       await readOnly(reader)
-      await assert.rejects(
+      await expect(
         readMediaInputs(reader, fixture.binding, fixture.batch.id, [otherLotId]),
-        captureFailure('not_found'),
+      ).rejects.toSatisfy((value) => captureFailure('not_found')(value) === true)
+      await expect(readMediaInputs(reader, fixture.binding, randomUUID(), [])).rejects.toSatisfy(
+        (value) => captureFailure('not_found')(value) === true,
       )
-      await assert.rejects(
-        readMediaInputs(reader, fixture.binding, randomUUID(), []),
-        captureFailure('not_found'),
-      )
-      await assert.rejects(
+      await expect(
         readMediaInputs(reader, fixture.binding, fixture.batch.id, [randomUUID()]),
-        captureFailure('not_found'),
-      )
+      ).rejects.toSatisfy((value) => captureFailure('not_found')(value) === true)
     } finally {
       await rollback(reader)
       reader.release()
@@ -166,7 +161,7 @@ describe('media-input-scopes', () => {
         [fixture.emptyLotId],
         [],
       ])
-      assert.equal(results[0].kind, 'ready')
+      assert.strictEqual(results[0].kind, 'ready')
       if (results[0].kind !== 'ready' || results[3].kind !== 'ready') {
         throw new Error('Expected independently ready closures')
       }
@@ -178,33 +173,30 @@ describe('media-input-scopes', () => {
       assert.deepEqual(results[2], { kind: 'blocked', code: 'media_input_capacity' })
       assert.deepEqual(results[3].inputs.versions, [])
       const tooManyScopes = Array.from({ length: 101 }, () => [fixture.firstLotId])
-      await assert.rejects(
+      await expect(
         readMediaInputScopeResults(client, fixture.binding, fixture.batch.id, tooManyScopes),
-        unavailable('capacity'),
-      )
-      await assert.rejects(
+      ).rejects.toSatisfy((value) => unavailable('capacity')(value) === true)
+      await expect(
         readMediaInputScopes(client, fixture.binding, fixture.batch.id, [
           [fixture.firstLotId],
           [fixture.secondLotId],
         ]),
-        unavailable('not_ready'),
-      )
+      ).rejects.toSatisfy((value) => unavailable('not_ready')(value) === true)
       await client.query('COMMIT')
 
       await client.query('BEGIN')
       await lockCaptureForInputs(client, fixture.binding, fixture.batch.id)
-      await assert.rejects(
+      await expect(
         lockMediaInputScopes(client, fixture.binding, fixture.batch.id, [
           [fixture.firstLotId],
           [fixture.emptyLotId],
         ]),
-        unavailable('capacity'),
-      )
+      ).rejects.toSatisfy((value) => unavailable('capacity')(value) === true)
       await rollback(client)
       const retained = await fixture.pool.query(
         'SELECT count(*)::text AS count FROM media_command_binding',
       )
-      assert.equal(retained.rows[0].count, '0')
+      assert.strictEqual(retained.rows[0].count, '0')
     } finally {
       await rollback(client)
       client.release()
@@ -232,23 +224,22 @@ describe('media-input-scopes', () => {
         currentBatch = edited as CaptureSnapshotDto
       }
       const allSubjects = currentBatch.lots.map((lot) => lot.id)
-      assert.equal(allSubjects.length, 100)
+      assert.strictEqual(allSubjects.length, 100)
       await fixture.seedEvidence(allSubjects, 64)
       await readOnly(client)
       const narrow = await readMediaInputs(client, fixture.binding, fixture.batch.id, [
         fixture.firstLotId,
       ])
-      assert.equal(narrow.versions.length, 64)
+      assert.strictEqual(narrow.versions.length, 64)
       assert.ok(narrow.bytes.length < PUBLISHED_INPUT_MAX_BYTES)
-      await assert.rejects(
+      await expect(
         readMediaInputs(client, fixture.binding, fixture.batch.id, allSubjects),
-        unavailable('capacity'),
-      )
+      ).rejects.toSatisfy((value) => unavailable('capacity')(value) === true)
       const results = await readMediaInputScopeResults(client, fixture.binding, fixture.batch.id, [
         [fixture.firstLotId],
         allSubjects,
       ])
-      assert.equal(results[0].kind, 'ready')
+      assert.strictEqual(results[0].kind, 'ready')
       assert.deepEqual(results[1], { kind: 'blocked', code: 'media_input_capacity' })
     } finally {
       await rollback(client)
@@ -301,14 +292,14 @@ describe('media-input-scopes', () => {
           fixture.batch.id,
           commandIds[index],
         )
-        assert.equal(retained.bytes.toString('utf8'), handles[index].manifest)
-        assert.equal(retained.digest.toString('hex'), handles[index].manifestDigest)
+        assert.strictEqual(retained.bytes.toString('utf8'), handles[index].manifest)
+        assert.strictEqual(retained.digest.toString('hex'), handles[index].manifestDigest)
         await caller.query('COMMIT')
       }
       const bindings = await fixture.pool.query(
         'SELECT count(*)::text AS count FROM media_command_binding',
       )
-      assert.equal(
+      assert.strictEqual(
         bindings.rows[0].count,
         '3',
         'An exact-empty scope still has retained command authority',
@@ -355,7 +346,11 @@ describe('media-input-scopes', () => {
         }
         await delay(20)
       }
-      assert.equal(waiting, true, 'The reservation reaches the deliberately blocked high digest')
+      assert.strictEqual(
+        waiting,
+        true,
+        'The reservation reaches the deliberately blocked high digest',
+      )
       const coordinate = blobLockCoordinates(low.evidence.digest)
       const lowerLock = await fixture.pool.query(
         `SELECT 1 FROM pg_catalog.pg_locks
@@ -363,7 +358,7 @@ describe('media-input-scopes', () => {
          AND classid=$2::oid AND objid=$3::oid AND objsubid=1`,
         [pid.rows[0].pid, coordinate.classId, coordinate.objectId],
       )
-      assert.equal(
+      assert.strictEqual(
         lowerLock.rowCount,
         1,
         'The lower digest must be held despite the high-first request order',
@@ -371,10 +366,10 @@ describe('media-input-scopes', () => {
       const noPins = await fixture.pool.query(
         'SELECT count(*)::text AS count FROM media_command_binding',
       )
-      assert.equal(noPins.rows[0].count, '0')
+      assert.strictEqual(noPins.rows[0].count, '0')
       await blocker.query('COMMIT')
       const handles = await reservation
-      assert.equal(Array.isArray(handles), true)
+      assert.strictEqual(Array.isArray(handles), true)
     } finally {
       await rollback(blocker)
       if (reservation) {
@@ -473,45 +468,47 @@ describe('media-input-scopes', () => {
       const otherBatchId = (otherCreated as CaptureSnapshotDto).id
 
       await readOnly(client)
-      await assert.rejects(
+      await expect(
         readCommandMediaInputs(client, fixture.binding, otherBatchId, valid),
-        captureFailure('media_command_binding_missing'),
+      ).rejects.toSatisfy(
+        (value) => captureFailure('media_command_binding_missing')(value) === true,
       )
-      assert.equal(
+      assert.strictEqual(
         (await readCommandMediaInputs(client, fixture.binding, fixture.batch.id, valid)).versions[0]
           .versionId,
         first.versionId,
       )
-      await assert.rejects(
+      await expect(
         readCommandMediaInputs(client, fixture.binding, fixture.batch.id, absent),
-        captureFailure('media_command_binding_missing'),
+      ).rejects.toSatisfy(
+        (value) => captureFailure('media_command_binding_missing')(value) === true,
       )
       for (const commandId of [missingPins, falseFacts, extraPin]) {
-        await assert.rejects(
+        await expect(
           readCommandMediaInputs(client, fixture.binding, fixture.batch.id, commandId),
-          captureFailure('media_command_binding_corrupt'),
+        ).rejects.toSatisfy(
+          (value) => captureFailure('media_command_binding_corrupt')(value) === true,
         )
       }
-      await assert.rejects(
+      await expect(
         readCommandMediaInputs(
           client,
           { ...fixture.binding, actorId: randomUUID() },
           fixture.batch.id,
           valid,
         ),
-        captureFailure('not_found'),
-      )
+      ).rejects.toSatisfy((value) => captureFailure('not_found')(value) === true)
       await client.query('COMMIT')
       const missing = await fixture.pool.query(
         'SELECT count(*)::text AS count FROM media_command_pin WHERE command_id=$1',
         [missingPins],
       )
-      assert.equal(missing.rows[0].count, '0')
+      assert.strictEqual(missing.rows[0].count, '0')
       const noBinding = await fixture.pool.query(
         'SELECT count(*)::text AS count FROM media_command_binding WHERE command_id=$1',
         [absent],
       )
-      assert.equal(noBinding.rows[0].count, '0')
+      assert.strictEqual(noBinding.rows[0].count, '0')
     } finally {
       await rollback(client)
       client.release()
@@ -566,7 +563,7 @@ describe('media-input-scopes', () => {
       const [readHandle] = await lockMediaInputScopes(reader, fixture.binding, fixture.batch.id, [
         [fixture.firstLotId],
       ])
-      await assert.rejects(readHandle.pinCommand(unpinnedCommand), { code: '42501' })
+      await expect(readHandle.pinCommand(unpinnedCommand)).rejects.toMatchObject({ code: '42501' })
       await rollback(reader)
 
       for (const sql of [
@@ -578,28 +575,26 @@ describe('media-input-scopes', () => {
         'UPDATE media_batch SET revision=revision',
         'INSERT INTO media_command_pin SELECT * FROM media_command_pin LIMIT 1',
       ]) {
-        await assert.rejects(reader.query(sql), { code: '42501' })
+        await expect(reader.query(sql)).rejects.toMatchObject({ code: '42501' })
       }
-      await assert.rejects(
+      await expect(
         reader.query('UPDATE capture_subject SET id=$1 WHERE id=$2', [
           randomUUID(),
           fixture.firstLotId,
         ]),
-        { code: '23000' },
-      )
+      ).rejects.toMatchObject({ code: '23000' })
       await captureService(fixture.pool, fixture.binding).edit(fixture.batch.id, randomUUID(), {
         expected_revision: fixture.batch.revision,
         change: { kind: 'batch', archived: true },
       })
       await reader.query('BEGIN')
-      await assert.rejects(
+      await expect(
         lockCaptureForInputs(reader, fixture.binding, fixture.batch.id),
-        captureFailure('batch_archived'),
-      )
+      ).rejects.toSatisfy((value) => captureFailure('batch_archived')(value) === true)
       await rollback(reader)
       await reader.query('BEGIN')
       const settled = await lockCaptureForInputSettlement(reader, fixture.binding, fixture.batch.id)
-      assert.equal(settled.snapshot.archived, true)
+      assert.strictEqual(settled.snapshot.archived, true)
       await reader.query('COMMIT')
     } finally {
       if (reader) {

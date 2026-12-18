@@ -13,10 +13,10 @@ import { log } from '#/events/log.ts'
 
 /**
  * Claude's answer from its token versions: about the version asked for, or the default. The
- * revision is today's app's, so its save and remove still compare against it.
+ * revision is part of the status protocol; no command compares against it.
  */
 export function claudeStatusReader(tokens: VersionStore): StatusReader {
-  return async (_signal, _refresh, versionId): Promise<GuestProviderStatus> => {
+  return async (_signal, versionId): Promise<GuestProviderStatus> => {
     const listed = await tokens.list()
     const about = versionId ?? listed.default
     const version = listed.versions.find((listedVersion) => listedVersion.version_id === about)
@@ -41,13 +41,12 @@ export function claudeStatusReader(tokens: VersionStore): StatusReader {
  * runs apart from the request: the request's signal only keeps an ended request from starting one.
  */
 export function codexStatusReader(account: CodexAccount, signins: VersionStore): StatusReader {
-  return async (signal, refresh, versionId) => {
+  return async (signal, versionId) => {
     const fact = defaultOf(await signins.list())
-    const { status, versionId: about } = await account.readVersionStatus(refresh, signal, versionId)
+    const { status, versionId: about } = await account.readVersionStatus(false, signal, versionId)
     switch (status.state) {
       case 'signed_in':
       case 'signed_out':
-      case 'signing_in':
         return {
           provider: 'codex',
           state: status.state,

@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { afterAll, beforeAll, test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, afterAll, beforeAll, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import type { CaptureSnapshotDto, InboxListDto } from '@invimport/contracts'
 import { manualFixture } from '#test/support/manual.ts'
@@ -27,49 +26,52 @@ describe('inbox', () => {
     const fixture = await manualFixture()
     try {
       const old = await fixture.http('/batches', { title: 'Old 100%_part', note: '' })
-      assert.equal(old.status, 201)
+      assert.strictEqual(old.status, 201)
       for (let index = 0; index < 101; index++) {
-        assert.equal(
+        assert.strictEqual(
           (await fixture.http('/batches', { title: `Recent ${index}`, note: '' })).status,
           201,
         )
       }
       const recent = await fixture.http('/inbox?archived=exclude')
-      assert.equal(recent.status, 200, JSON.stringify(recent.value))
-      assert.equal(list(recent.value).batches.length, 10)
-      assert.equal(list(recent.value).truncated, true)
+      assert.strictEqual(recent.status, 200, JSON.stringify(recent.value))
+      assert.strictEqual(list(recent.value).batches.length, 10)
+      assert.strictEqual(list(recent.value).truncated, true)
       const next = list((await fixture.http('/inbox?archived=exclude&offset=10')).value)
-      assert.equal(next.batches.length, 10)
-      assert.equal(
+      assert.strictEqual(next.batches.length, 10)
+      assert.strictEqual(
         next.batches.some((batch) =>
           list(recent.value).batches.some((previous) => previous.id === batch.id),
         ),
         false,
       )
       const found = await fixture.http('/inbox?q=100%25_')
-      assert.equal(found.status, 200, JSON.stringify(found.value))
+      assert.strictEqual(found.status, 200, JSON.stringify(found.value))
       assert.deepEqual(
         list(found.value).batches.map((batch) => batch.id),
         [(old.value as CaptureSnapshotDto).id],
       )
-      assert.equal(list(found.value).truncated, false)
-      assert.equal(list((await fixture.http('/inbox?q=not-retained')).value).batches.length, 0)
-      assert.equal((await fixture.http('/inbox?offset=-1')).status, 400)
-      assert.equal((await fixture.http('/inbox?unexpected=x')).status, 400)
+      assert.strictEqual(list(found.value).truncated, false)
+      assert.strictEqual(
+        list((await fixture.http('/inbox?q=not-retained')).value).batches.length,
+        0,
+      )
+      assert.strictEqual((await fixture.http('/inbox?offset=-1')).status, 400)
+      assert.strictEqual((await fixture.http('/inbox?unexpected=x')).status, 400)
       const foreign = await seedAuthority(fixture.db.pool)
       await captureService(fixture.db.pool, {
         actorId: foreign.actor,
         targetId: foreign.target,
         targetContextId: foreign.context,
       }).create(randomUUID(), { title: 'Foreign private', note: '' })
-      assert.equal(list((await fixture.http('/inbox?q=Foreign')).value).batches.length, 0)
+      assert.strictEqual(list((await fixture.http('/inbox?q=Foreign')).value).batches.length, 0)
       const sameActorForeignTarget = await captureService(fixture.db.pool, {
         actorId: fixture.identity.actor,
         targetId: foreign.target,
         targetContextId: foreign.context,
       }).create(randomUUID(), { title: 'Other target', note: '' })
       assert.ok(sameActorForeignTarget)
-      assert.equal(list((await fixture.http('/inbox?q=Other')).value).batches.length, 0)
+      assert.strictEqual(list((await fixture.http('/inbox?q=Other')).value).batches.length, 0)
     } finally {
       await fixture.dispose()
     }
@@ -81,16 +83,16 @@ describe('inbox', () => {
       const seeded = await fixture.seedCapture()
       async function current() {
         const result = await fixture.http('/inbox')
-        assert.equal(result.status, 200, JSON.stringify(result.value))
+        assert.strictEqual(result.status, 200, JSON.stringify(result.value))
         return list(result.value).batches.find((batch) => batch.id === seeded.batch.id)!
       }
       let inbox = await current()
-      assert.equal(inbox.workflow.lots, 2)
-      assert.equal(inbox.workflow.ready, 0)
-      assert.equal(inbox.workflow.needs_review, 2)
-      assert.equal(inbox.workflow.thumbnail, null)
-      assert.equal(inbox.workflow.latest_round, null)
-      assert.equal(
+      assert.strictEqual(inbox.workflow.lots, 2)
+      assert.strictEqual(inbox.workflow.ready, 0)
+      assert.strictEqual(inbox.workflow.needs_review, 2)
+      assert.strictEqual(inbox.workflow.thumbnail, null)
+      assert.strictEqual(inbox.workflow.latest_round, null)
+      assert.strictEqual(
         (
           await fixture.http(`/batches/${seeded.batch.id}/reviews`, {
             expected_batch_revision: seeded.batch.revision,
@@ -100,14 +102,14 @@ describe('inbox', () => {
         200,
       )
       inbox = await current()
-      assert.equal(inbox.workflow.ready, 1)
-      assert.equal(inbox.workflow.needs_review, 1)
+      assert.strictEqual(inbox.workflow.ready, 1)
+      assert.strictEqual(inbox.workflow.needs_review, 1)
       const prepared = await fixture.http(`/batches/${seeded.batch.id}/preparations`, {
         expected_batch_revision: seeded.batch.revision,
         selected_lot_ids: [seeded.a.id],
       })
       const preview = prepared.value.preparation
-      assert.equal(prepared.status, 200, JSON.stringify(prepared.value))
+      assert.strictEqual(prepared.status, 200, JSON.stringify(prepared.value))
       const approved = await fixture.http(`/preparations/${preview.id}/approvals`, {
         preparation_id: preview.id,
         expected_plan_sha256: preview.plan_sha256,
@@ -115,15 +117,15 @@ describe('inbox', () => {
         selected_lot_ids: preview.selected_lot_ids,
         expected_target_revision: preview.target_revision,
       })
-      assert.equal(approved.status, 200, JSON.stringify(approved.value))
+      assert.strictEqual(approved.status, 200, JSON.stringify(approved.value))
       inbox = await current()
-      assert.equal(inbox.workflow.approved, 1)
-      assert.equal(inbox.workflow.ready, 0)
-      assert.equal(inbox.workflow.latest_round?.run_id, approved.value.run_id)
-      assert.equal(inbox.workflow.latest_round?.confirmed_stock, 0)
-      assert.equal(inbox.workflow.latest_round?.state, 'queued')
+      assert.strictEqual(inbox.workflow.approved, 1)
+      assert.strictEqual(inbox.workflow.ready, 0)
+      assert.strictEqual(inbox.workflow.latest_round?.run_id, approved.value.run_id)
+      assert.strictEqual(inbox.workflow.latest_round?.confirmed_stock, 0)
+      assert.strictEqual(inbox.workflow.latest_round?.state, 'queued')
       const saved = (await fixture.http(`/batches/${seeded.batch.id}`)).value as CaptureSnapshotDto
-      assert.equal(
+      assert.strictEqual(
         (
           await fixture.http(`/batches/${saved.id}/edits`, {
             expected_revision: saved.revision,
@@ -132,8 +134,11 @@ describe('inbox', () => {
         ).status,
         200,
       )
-      assert.equal(list((await fixture.http('/inbox?archived=exclude')).value).batches.length, 0)
-      assert.equal(
+      assert.strictEqual(
+        list((await fixture.http('/inbox?archived=exclude')).value).batches.length,
+        0,
+      )
+      assert.strictEqual(
         list((await fixture.http('/inbox?archived=include')).value).batches[0].archived,
         true,
       )
@@ -165,7 +170,7 @@ describe('inbox', () => {
         png,
       )
       const before = list((await fixture.http('/inbox')).value).batches[0]
-      assert.equal(before.workflow.thumbnail, null)
+      assert.strictEqual(before.workflow.thumbnail, null)
       await decodeQueuedMedia(fixture.db.pool, fixture.store, fixture.config, hostDecoder.image)
       const media = await repository.snapshot(seeded.batch.id)
       const ready = list((await fixture.http('/inbox')).value).batches[0]
@@ -189,7 +194,7 @@ describe('inbox', () => {
     const fixture = await processingFixture()
     try {
       const capture = await fixture.seedCapture()
-      assert.equal(
+      assert.strictEqual(
         (
           await fixture.http(`/batches/${capture.batch.id}/processing`, {
             schema_version: 'bench-intake-processing/1',
@@ -216,7 +221,7 @@ describe('inbox', () => {
         'processing/2',
       )
       assert.ok(command)
-      assert.equal(
+      assert.strictEqual(
         await acceptEnvelope(fixture.runner.pool, fixture.config, command.channelToken, {
           schema_version: 'bench-intake-runner/2',
           job_id: command.payload.job_id,
@@ -240,13 +245,13 @@ describe('inbox', () => {
         const destination = (await fixture.http(`/batches/${capture.batch.id}/processing`)).value
         const inbox = await inboxProjection(fixture.db.pool, fixture.config, {}, fixture.config)
         const workflow = inbox.batches[0].workflow
-        assert.equal(
+        assert.strictEqual(
           workflow.open_questions,
           destination.jobs
             .flatMap((value: { questions: { state: string }[] }) => value.questions)
             .filter((value: { state: string }) => value.state === 'open').length,
         )
-        assert.equal(
+        assert.strictEqual(
           workflow.active_jobs,
           destination.jobs.filter(
             (value: { state: string }) => value.state === 'queued' || value.state === 'running',
@@ -254,18 +259,18 @@ describe('inbox', () => {
         )
         return workflow
       }
-      assert.equal((await compare()).open_questions, 1)
+      assert.strictEqual((await compare()).open_questions, 1)
       await capture.edit({
         kind: 'lot',
         id: capture.packetA.id,
         quantity: { mode: 'set', value: '19' },
       })
-      assert.equal((await compare()).open_questions, 0)
+      assert.strictEqual((await compare()).open_questions, 0)
       const raw = await fixture.db.pool.query(
         'SELECT state FROM processing_question WHERE job_id=$1',
         [job.id],
       )
-      assert.equal(
+      assert.strictEqual(
         raw.rows[0].state,
         'open',
         'The inbox must apply logical supersession, not count this raw row',
@@ -275,7 +280,7 @@ describe('inbox', () => {
         subject_id: null,
         text: 'New shared human evidence supersedes the old input.',
       })
-      assert.equal((await compare()).active_jobs, 0)
+      assert.strictEqual((await compare()).active_jobs, 0)
     } finally {
       await fixture.dispose()
     }

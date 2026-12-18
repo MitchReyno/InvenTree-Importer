@@ -319,17 +319,38 @@ class SelectionTests(unittest.TestCase):
         self.assert_checks(["tooling/test-placement/README.md"], "markdown")
 
     def test_the_coverage_runner_selects_both_test_jobs(self):
-        # Both coverage jobs call the runner, and its tests run with the tooling suite.
+        # The test jobs of both apps measure through it, and its tests run with the tooling suite.
         self.assert_checks(
             ["tooling/test-coverage/run.cjs"], "frontend", "intake", "formatting"
         )
         self.assert_checks(["tooling/test-coverage/README.md"], "markdown")
 
+    def test_the_obligations_tooling_selects_both_test_jobs(self):
+        # Every coverage config reads the inventory, and the coverage runner reads the levels.
+        for path in (
+            "tooling/test-obligations/inventory.cjs",
+            "tooling/test-obligations/levels.cjs",
+            "tooling/test-obligations/check.cjs",
+            "tooling/test-obligations/triggers.cjs",
+            # The Coverage job runs this one over the test jobs' reports.
+            "tooling/test-obligations/written-lines.cjs",
+            "tooling/tests/test-obligations.test.mjs",
+        ):
+            with self.subTest(path=path):
+                self.assert_checks([path], "frontend", "intake", "formatting")
+        # A tooling test reads the gap list's format, so the list runs it.
+        self.assert_checks(["tooling/test-obligations/gaps.txt"], "frontend", "intake")
+        # The checker's tests read the register too.
+        self.assert_checks(
+            ["tooling/test-obligations/register.json"], "frontend", "intake"
+        )
+        self.assert_checks(["tooling/test-obligations/README.md"], "markdown")
+
     def test_the_test_kit_selects_both_test_jobs(self):
         for path in (
             "test-kit/src/profile.ts",
             "test-kit/package.json",
-            "test-kit/tests/unit/local/profile.test.ts",
+            "test-kit/src/profile.test.ts",
         ):
             with self.subTest(path=path):
                 self.assert_checks([path], "frontend", "intake", "formatting")
@@ -924,6 +945,9 @@ def workflow_inputs(caller: str, selected: dict[str, bool]) -> dict[str, bool]:
             inputs[name] = False
         elif value in ("true", "false", "${{ true }}", "${{ false }}"):
             inputs[name] = "true" in value
+        elif value == "${{ needs.changes.outputs.coverage-kinds }}":
+            # No job's condition reads the kinds: they only say which runs measure coverage.
+            continue
         else:
             raise ValueError(f"unsupported input: {line!r}")
     return inputs
@@ -1049,6 +1073,7 @@ FRONTEND_TYPECHECK = "pnpm --filter @invimport/frontend typecheck"
 FRONTEND_TESTS = (
     "node tooling/test-budgets/vitest-projects.cjs"
     ' "$RUNNER_TEMP/test-reports" "$RUNNER_TEMP/test-reports/vitest-projects.json"'
+    ' coverage "$COVERAGE_KINDS"'
 )
 PLACEMENT_LINT = "pnpm lint:tests"
 INTAKE_UNIT = (
@@ -1117,7 +1142,7 @@ class WorkflowRouteTests(unittest.TestCase):
             )
 
     def test_comment_only_intake_runs_typecheck_lint_audits_and_formatting(self):
-        path = "intake-server/src/agents/child.ts"
+        path = "intake-server/src/agents/child/child.ts"
         self.assert_runs(
             ci_commands([path], [path]),
             [
@@ -1146,7 +1171,7 @@ class WorkflowRouteTests(unittest.TestCase):
         )
 
     def test_mixed_and_code_changes_typecheck_once_in_their_test_jobs(self):
-        comment = "intake-server/src/agents/child.ts"
+        comment = "intake-server/src/agents/child/child.ts"
         code = "intake-server/src/config.ts"
         for paths, comment_only in (([comment, code], [comment]), ([code], [])):
             with self.subTest(paths=paths):

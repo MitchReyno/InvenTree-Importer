@@ -1,8 +1,8 @@
 import { modelCatalogWorker } from './worker.service.ts'
-import { describe, test } from 'vitest'
+import { assert, describe, test } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
-import assert from 'node:assert/strict'
 import { processingFixture } from '#test/support/processing.ts'
+import { markListStale } from '#test/support/catalog-mark.ts'
 import { observeDefault } from '../credentials/credential-default.service.ts'
 import { readModelCatalog, refreshModelCatalog } from './api.service.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
@@ -64,13 +64,14 @@ async function run(fixture: Fixture, seed: number, trace: string[]) {
   let quiet = false
   const fact = () => ({ epoch, generation: guest.generation, version_id: guest.version })
   const refresh = async (invalidate: boolean) => {
-    // The dialog names the method with an invalidation (frontend/src/agents/useModelCatalog.ts).
-    const request = invalidate ? { ...kind, invalidate } : { provider: kind.provider }
-    await refreshModelCatalog(fixture.api.pool, fixture.config, request)
-    if (invalidate) {
-      unconfirmed = true
-      invalidations++
+    // No route marks a list; the stored function still can, and the worker acts on the mark.
+    if (!invalidate) {
+      await refreshModelCatalog(fixture.api.pool, fixture.config, { provider: kind.provider })
+      return
     }
+    await markListStale(fixture, kind)
+    unconfirmed = true
+    invalidations++
   }
   const worker = modelCatalogWorker({
     versioned: true,
@@ -119,7 +120,7 @@ async function run(fixture: Fixture, seed: number, trace: string[]) {
   const check = async () => {
     const shown = await view()
     if (unconfirmed && !shown.builtin) {
-      assert.equal(shown.state, 'stale_sign_in', 'a list read as confirmed')
+      assert.strictEqual(shown.state, 'stale_sign_in', 'a list read as confirmed')
     }
   }
   try {
@@ -157,10 +158,10 @@ async function run(fixture: Fixture, seed: number, trace: string[]) {
       await pass()
       await check()
     }
-    assert.equal(unconfirmed, false, 'an invalidation was never retried')
+    assert.strictEqual(unconfirmed, false, 'an invalidation was never retried')
     // A signed-out kind keeps showing its earlier list as from an earlier sign-in.
     if (guest.version) {
-      assert.notEqual((await view()).state, 'stale_sign_in')
+      assert.notStrictEqual((await view()).state, 'stale_sign_in')
     }
     trace.push('final refresh')
     await refresh(false)
@@ -168,11 +169,11 @@ async function run(fixture: Fixture, seed: number, trace: string[]) {
     await pass()
     const settled = await view()
     if (guest.version) {
-      assert.equal(settled.state, 'current')
-      assert.equal(settled.builtin, false)
+      assert.strictEqual(settled.state, 'current')
+      assert.strictEqual(settled.builtin, false)
     } else {
-      assert.notEqual(settled.state, 'current')
-      assert.notEqual(settled.state, 'reading')
+      assert.notStrictEqual(settled.state, 'current')
+      assert.notStrictEqual(settled.state, 'reading')
     }
     const scope = await fixture.db.pool.query(
       'SELECT refresh_requested_at, reading_since, stale_sign_in FROM agent_model_catalog',

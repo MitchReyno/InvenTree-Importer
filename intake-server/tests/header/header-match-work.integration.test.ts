@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, type TestContext, describe } from 'vitest'
+import { assert, test, type TestContext, describe } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
-import assert from 'node:assert/strict'
 import type {
   BatchAttentionDto,
   BatchMatchDto,
@@ -56,7 +55,7 @@ describe('header-match-work', () => {
     pk: string,
   ) {
     const response = await fixture.http(`/batches/${batchId}/observations`, { model, pk })
-    assert.equal(response.status, 201, JSON.stringify(response.value))
+    assert.strictEqual(response.status, 201, JSON.stringify(response.value))
     const observed = response.value as CaptureObservationDto
     return {
       observation_id: observed.id,
@@ -118,13 +117,13 @@ describe('header-match-work', () => {
 
   async function attentionOf(fixture: Fixture, batchId: string) {
     const read = await fixture.http(`/batches/${batchId}/attention`)
-    assert.equal(read.status, 200, JSON.stringify(read.value))
+    assert.strictEqual(read.status, 200, JSON.stringify(read.value))
     return read.value as BatchAttentionDto
   }
 
   async function matchOf(fixture: Fixture, batchId: string) {
     const read = await fixture.http(`/batches/${batchId}/match`)
-    assert.equal(read.status, 200, JSON.stringify(read.value))
+    assert.strictEqual(read.status, 200, JSON.stringify(read.value))
     return read.value as BatchMatchDto
   }
 
@@ -203,7 +202,7 @@ describe('header-match-work', () => {
       "SELECT id,current_attempt_id FROM processing_job WHERE subject_id=$1 AND stage='research'",
       [capture.b.id],
     )
-    assert.equal(ran.rows.length, 1)
+    assert.strictEqual(ran.rows.length, 1)
     await fixture.api.pool.query("UPDATE processing_attempt SET state='ready' WHERE id=$1", [
       ran.rows[0].current_attempt_id,
     ])
@@ -214,7 +213,7 @@ describe('header-match-work', () => {
     const checked = await fixture.http(`/batches/${batchId}/match/checks`, {
       lot_ids: [capture.b.id],
     })
-    assert.equal(checked.status, 202, JSON.stringify(checked.value))
+    assert.strictEqual(checked.status, 202, JSON.stringify(checked.value))
     await assertMatchWork(
       fixture,
       batchId,
@@ -266,8 +265,11 @@ describe('header-match-work', () => {
     const fixture = await manualFixture({ processing: true })
     testCleanup(t).after(() => fixture.dispose())
     const capture = await fixture.seedCapture()
-    assert.equal((await headerEntry(fixture, capture.batch.id)).match_work, undefined)
-    assert.equal((await attentionOf(fixture, capture.batch.id)).processing.match_work, undefined)
+    assert.strictEqual((await headerEntry(fixture, capture.batch.id)).match_work, undefined)
+    assert.strictEqual(
+      (await attentionOf(fixture, capture.batch.id)).processing.match_work,
+      undefined,
+    )
   })
 
   test('outside its batch, a paused Match batch is counted and listed as going through Match', async (t) => {
@@ -282,8 +284,8 @@ describe('header-match-work', () => {
     assert.deepEqual(header.match_batches, [batchId])
     const entry = header.batch_steps?.find((candidate) => candidate.batch_id === batchId)
     assert.ok(entry, 'a paused batch the popover lists is counted')
-    assert.equal(entry.paused, true)
-    assert.equal(entry.match_work?.open_questions, 1)
+    assert.strictEqual(entry.paused, true)
+    assert.strictEqual(entry.match_work?.open_questions, 1)
   })
 
   test('an archived Match batch’s questions say so in both reads', async (t) => {
@@ -291,19 +293,22 @@ describe('header-match-work', () => {
     const capture = await operatorLots(fixture)
     const batchId = capture.batch.id
     await settle(fixture)
-    assert.equal((await headerEntry(fixture, batchId)).match_work?.archived_batch, undefined)
+    assert.strictEqual((await headerEntry(fixture, batchId)).match_work?.archived_batch, undefined)
     const current = (await fixture.http(`/batches/${batchId}`)).value as { revision: string }
     const archived = await fixture.http(`/batches/${batchId}/edits`, {
       expected_revision: current.revision,
       change: { kind: 'batch', archived: true },
     })
-    assert.equal(archived.status, 200, JSON.stringify(archived.value))
+    assert.strictEqual(archived.status, 200, JSON.stringify(archived.value))
 
     // The answer command refuses in an archived batch, so both reads mark its Match work.
     const header = (await headerEntry(fixture, batchId)).match_work
-    assert.equal(header?.archived_batch, true)
-    assert.equal(header?.open_questions, 1)
-    assert.equal((await attentionOf(fixture, batchId)).processing.match_work?.archived_batch, true)
+    assert.strictEqual(header?.archived_batch, true)
+    assert.strictEqual(header?.open_questions, 1)
+    assert.strictEqual(
+      (await attentionOf(fixture, batchId)).processing.match_work?.archived_batch,
+      true,
+    )
   })
 
   test('a build from before Match work reads the header, attention, Processing and activity reads without it', async (t) => {
@@ -339,8 +344,8 @@ describe('header-match-work', () => {
     for (const [name, path] of reads) {
       const current = await fixture.http(path)
       const old = await fixture.http(path, undefined, undefined, levelOne)
-      assert.equal(current.status, 200, `${name}: ${JSON.stringify(current.value)}`)
-      assert.equal(old.status, 200, name)
+      assert.strictEqual(current.status, 200, `${name}: ${JSON.stringify(current.value)}`)
+      assert.strictEqual(old.status, 200, name)
       assert.deepEqual(
         olderBuildIssues(name, old.value, 1),
         [],

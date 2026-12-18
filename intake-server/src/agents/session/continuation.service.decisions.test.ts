@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import type { SessionContinuationDto, SessionStateDto } from '@invimport/contracts'
 import {
   decideContinuation,
@@ -70,7 +69,7 @@ describe('session-continuation', () => {
   test('a current session in a live batch continues by its state alone', () => {
     for (const state of STATES) {
       const continuation = decideContinuation(facts(state))
-      assert.equal(continuation.action, ACTION[state], state)
+      assert.strictEqual(continuation.action, ACTION[state], state)
       assert.deepEqual(
         continuation.needs,
         state === 'waiting_for_login' ? ['sign_in'] : [],
@@ -88,7 +87,7 @@ describe('session-continuation', () => {
       const archived = decideContinuation(facts(state, { archived: true }))
       const both = decideContinuation(facts(state, { paused: true, archived: true }))
       const signIn = state === 'waiting_for_login' ? (['sign_in'] as const) : []
-      assert.equal(paused.action, action, state)
+      assert.strictEqual(paused.action, action, state)
       assert.deepEqual(paused.needs, [...(waits ? ['resume_agents'] : []), ...signIn], state)
       const unarchive = waits || action === 'fresh' ? ['unarchive'] : []
       assert.deepEqual(archived.needs, [...unarchive, ...signIn], state)
@@ -128,7 +127,7 @@ describe('session-continuation', () => {
       )
     }
     // A running turn still settles first.
-    assert.equal(
+    assert.strictEqual(
       decideContinuation(facts('running', { attemptState: 'cancelled' })).action,
       'running',
     )
@@ -197,7 +196,7 @@ describe('session-continuation', () => {
       { action: 'history', needs: [] },
     )
     // Only a message needs a lot that reads; a stopped group is replaced through any of its lots.
-    assert.equal(decideContinuation(facts('failed', group('b', [held]))).action, 'fresh')
+    assert.strictEqual(decideContinuation(facts('failed', group('b', [held]))).action, 'fresh')
   })
 
   test('Start fresh refused for a reason no step clears says so; an archived batch is a step', () => {

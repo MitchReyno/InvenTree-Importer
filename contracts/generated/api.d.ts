@@ -1738,8 +1738,6 @@ export interface paths {
         get: {
             parameters: {
                 query?: {
-                    /** @description Asks for a fresh check; the answer still comes from the last one. */
-                    refresh?: "true";
                     /** @description Include version identities and API key status. */
                     credentials?: "true";
                 };
@@ -2113,313 +2111,6 @@ export interface paths {
                     };
                     content: {
                         "application/json": components["schemas"]["CodexHoldStatus"];
-                    };
-                };
-                /** @description ErrorDto */
-                400: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ErrorDto"];
-                    };
-                };
-                /** @description ErrorDto */
-                403: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ErrorDto"];
-                    };
-                };
-                /** @description ErrorDto */
-                409: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ErrorDto"];
-                    };
-                };
-                /** @description ErrorDto */
-                412: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ErrorDto"];
-                    };
-                };
-                /** @description ErrorDto */
-                422: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ErrorDto"];
-                    };
-                };
-                /** @description ErrorDto */
-                default: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ErrorDto"];
-                    };
-                };
-            };
-        };
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/agents/credentials/claude": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description ClaudeCredential */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ClaudeCredential"];
-                    };
-                };
-                /** @description ErrorDto */
-                default: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ErrorDto"];
-                    };
-                };
-            };
-        };
-        put?: never;
-        post: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["ClaudeCredentialChange"];
-                };
-            };
-            responses: {
-                /** @description ClaudeCredentialChangeResult */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ClaudeCredentialChangeResult"];
-                    };
-                };
-                /** @description ErrorDto */
-                400: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ErrorDto"];
-                    };
-                };
-                /** @description ErrorDto */
-                403: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ErrorDto"];
-                    };
-                };
-                /** @description ErrorDto */
-                409: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ErrorDto"];
-                    };
-                };
-                /** @description ErrorDto */
-                412: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ErrorDto"];
-                    };
-                };
-                /** @description ErrorDto */
-                422: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ErrorDto"];
-                    };
-                };
-                /** @description ErrorDto */
-                default: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ErrorDto"];
-                    };
-                };
-            };
-        };
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/agents/credentials/codex": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["CodexSignInCommand"];
-                };
-            };
-            responses: {
-                /** @description CodexSignInCommandResult */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["CodexSignInCommandResult"];
-                    };
-                };
-                /** @description ErrorDto */
-                400: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ErrorDto"];
-                    };
-                };
-                /** @description ErrorDto */
-                403: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ErrorDto"];
-                    };
-                };
-                /** @description ErrorDto */
-                409: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ErrorDto"];
-                    };
-                };
-                /** @description ErrorDto */
-                412: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ErrorDto"];
-                    };
-                };
-                /** @description ErrorDto */
-                422: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ErrorDto"];
-                    };
-                };
-                /** @description ErrorDto */
-                default: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ErrorDto"];
-                    };
-                };
-            };
-        };
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/agents/credentials/codex/status": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["CodexSignInPoll"];
-                };
-            };
-            responses: {
-                /** @description CodexSignInStatus */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["CodexSignInStatus"];
                     };
                 };
                 /** @description ErrorDto */
@@ -37780,6 +37471,8 @@ export interface components {
         };
         ProviderStatus: {
             credentials?: {
+                /** Format: int64 */
+                settings_revision: string;
                 claude: {
                     subscription?: string | null;
                     api_key: {
@@ -37852,8 +37545,6 @@ export interface components {
         ProviderStatusQuery: {
             /** @constant */
             credentials?: "true";
-            /** @constant */
-            refresh?: "true";
         };
         ProviderSignInFailures: {
             claude: {
@@ -37931,26 +37622,6 @@ export interface components {
             /** @constant */
             released: true;
         };
-        ClaudeCredential: {
-            saved: boolean;
-            revision: string;
-        };
-        ClaudeCredentialChange: {
-            idempotency_key: string;
-            /** @constant */
-            action: "save";
-            revision: string;
-            token: string;
-        } | {
-            idempotency_key: string;
-            /** @constant */
-            action: "remove";
-            revision: string;
-        };
-        ClaudeCredentialChangeResult: {
-            outcome: "saved" | "removed";
-            revision: string;
-        };
         CodexHoldCommand: {
             /** @constant */
             action: "start";
@@ -37986,20 +37657,6 @@ export interface components {
         } | {
             state: "disconnected" | "denied";
         };
-        CodexSignInCommand: {
-            idempotency_key: string;
-            /** @constant */
-            action: "start";
-        } | {
-            idempotency_key: string;
-            /** @constant */
-            action: "cancel";
-            login_id: string;
-        } | {
-            idempotency_key: string;
-            /** @constant */
-            action: "disconnect";
-        };
         CodexSignInCommandResult: {
             /** @constant */
             state: "pending";
@@ -38009,19 +37666,6 @@ export interface components {
             /** @constant */
             state: "disconnected";
             login_id?: string;
-        };
-        CodexSignInPoll: {
-            idempotency_key: string;
-            login_id?: string;
-        };
-        CodexSignInStatus: {
-            /** @constant */
-            state: "pending";
-            login_id: string;
-            verification_url: string;
-            user_code: string;
-        } | {
-            state: "connected" | "disconnected" | "denied";
         };
         AgentCatalogModel: {
             id: string;
@@ -38034,6 +37678,7 @@ export interface components {
         };
         AgentProviderCatalog: {
             state: "current" | "reading" | "failed" | "stale_sign_in" | "not_listed" | "never_read";
+            read_underway?: boolean;
             authentication: "api_key" | "subscription";
             source: "cli" | "api" | null;
             read_in: "vm" | "host" | null;
@@ -38055,6 +37700,7 @@ export interface components {
         AgentModelCatalog: {
             claude: {
                 state: "current" | "reading" | "failed" | "stale_sign_in" | "not_listed" | "never_read";
+                read_underway?: boolean;
                 authentication: "api_key" | "subscription";
                 source: "cli" | "api" | null;
                 read_in: "vm" | "host" | null;
@@ -38075,6 +37721,7 @@ export interface components {
             };
             codex: {
                 state: "current" | "reading" | "failed" | "stale_sign_in" | "not_listed" | "never_read";
+                read_underway?: boolean;
                 authentication: "api_key" | "subscription";
                 source: "cli" | "api" | null;
                 read_in: "vm" | "host" | null;
@@ -38096,8 +37743,6 @@ export interface components {
         };
         AgentModelCatalogRefresh: {
             provider: "codex" | "claude";
-            authentication?: "api_key" | "subscription";
-            invalidate?: boolean;
         };
         AgentModelCatalogRefreshReceipt: {
             provider: "codex" | "claude";
@@ -74492,16 +74137,10 @@ export type CredentialHold = components['schemas']['CredentialHold']
 export type CredentialHolds = components['schemas']['CredentialHolds']
 export type CredentialRelease = components['schemas']['CredentialRelease']
 export type CredentialReleased = components['schemas']['CredentialReleased']
-export type ClaudeCredential = components['schemas']['ClaudeCredential']
-export type ClaudeCredentialChange = components['schemas']['ClaudeCredentialChange']
-export type ClaudeCredentialChangeResult = components['schemas']['ClaudeCredentialChangeResult']
 export type CodexHoldCommand = components['schemas']['CodexHoldCommand']
 export type CodexHoldPoll = components['schemas']['CodexHoldPoll']
 export type CodexHoldStatus = components['schemas']['CodexHoldStatus']
-export type CodexSignInCommand = components['schemas']['CodexSignInCommand']
 export type CodexSignInCommandResult = components['schemas']['CodexSignInCommandResult']
-export type CodexSignInPoll = components['schemas']['CodexSignInPoll']
-export type CodexSignInStatus = components['schemas']['CodexSignInStatus']
 export type AgentCatalogModel = components['schemas']['AgentCatalogModel']
 export type AgentProviderCatalog = components['schemas']['AgentProviderCatalog']
 export type AgentModelCatalog = components['schemas']['AgentModelCatalog']

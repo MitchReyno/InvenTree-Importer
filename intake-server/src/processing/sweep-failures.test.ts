@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import assert from 'node:assert/strict'
-import { test, describe } from 'vitest'
+import { assert, test, describe } from 'vitest'
 import type { Pool } from 'pg'
 import { log as serverLog, type LogRecord } from '#/events/log.ts'
 import { captureLogs } from '#test/support/logs.ts'
@@ -83,8 +82,8 @@ describe('sweep-failures', () => {
     let failing = true
     const pool = scriptedPool(() => ({ pairs: () => [PAIR], connects: !failing }))
 
-    assert.equal(await claimLotGroups(pool, CONFIG, runs), 0)
-    assert.equal(await claimLotGroups(pool, CONFIG, runs), 0)
+    assert.strictEqual(await claimLotGroups(pool, CONFIG, runs), 0)
+    assert.strictEqual(await claimLotGroups(pool, CONFIG, runs), 0)
     // Another sweep holds the pair: its work only waits, so nothing has recovered.
     failing = false
     await claimLotGroups(pool, CONFIG, runs)
@@ -93,8 +92,8 @@ describe('sweep-failures', () => {
     assert.deepEqual(events(log.records), ['lot_claim_retrying'])
     const [retrying] = log.records
     assert.deepEqual(Object.keys(retrying).sort(), ['error', 'event', 'level', 'role', 'time'])
-    assert.equal(retrying.level, 'warn')
-    assert.equal(retrying.role, 'session-worker')
+    assert.strictEqual(retrying.level, 'warn')
+    assert.strictEqual(retrying.role, 'session-worker')
     assert.deepEqual(retrying.error, {
       type: 'LotClaimFailed',
       name: 'Error',
@@ -166,8 +165,8 @@ describe('sweep-failures', () => {
 
     assert.deepEqual(events(log.records), ['lot_claim_retrying', 'lot_claim_recovered'])
     const error = log.records[0].error as { type: string; cause: { code: string } }
-    assert.equal(error.type, 'LotClaimFailed')
-    assert.equal(error.cause.code, '57P01')
+    assert.strictEqual(error.type, 'LotClaimFailed')
+    assert.strictEqual(error.cause.code, '57P01')
   })
 
   test('a failed group that cannot be settled is retried with its cause, and not recovered when it leaves', async (t) => {
@@ -191,9 +190,9 @@ describe('sweep-failures', () => {
       context: unknown
       cause: { message: string; code: string }
     }
-    assert.equal(error.type, 'FailedGroupSettleFailed')
+    assert.strictEqual(error.type, 'FailedGroupSettleFailed')
     assert.deepEqual(error.context, { batch_id: BATCH, attempt_id: 'attempt-1' })
-    assert.equal(error.cause.code, '57P01')
+    assert.strictEqual(error.cause.code, '57P01')
     assert.match(error.cause.message, /terminating connection/)
   })
 
@@ -225,11 +224,11 @@ describe('sweep-failures', () => {
     await triggerExamine(pool, CONFIG, { quietMs: 0, retrying })
 
     assert.deepEqual(events(log.records), ['examine_trigger_retrying', 'examine_trigger_recovered'])
-    assert.equal(log.records[0].batch_id, BATCH)
+    assert.strictEqual(log.records[0].batch_id, BATCH)
     const recorded = log.records[0].error as { type: string; cause: { code: string } }
-    assert.equal(recorded.type, 'UnexpectedError')
-    assert.equal(recorded.cause.code, '57P01')
-    assert.equal(log.records[1].batch_id, BATCH)
+    assert.strictEqual(recorded.type, 'UnexpectedError')
+    assert.strictEqual(recorded.cause.code, '57P01')
+    assert.strictEqual(log.records[1].batch_id, BATCH)
   })
 
   test('a batch too large for one lead input is skipped with its error', async (t) => {
@@ -242,8 +241,8 @@ describe('sweep-failures', () => {
     assert.deepEqual(events(log.records), ['examine_trigger_skipped'])
     assert.deepEqual(skipped, new Map([[BATCH, '1']]))
     const recorded = log.records[0].error as { type: string; code: string }
-    assert.equal(recorded.type, 'ProcessingError')
-    assert.equal(recorded.code, 'processing_input_capacity')
+    assert.strictEqual(recorded.type, 'ProcessingError')
+    assert.strictEqual(recorded.code, 'processing_input_capacity')
   })
 
   test('every identity work failure of a pass is kept, not only the first', async (t) => {
@@ -265,8 +264,8 @@ describe('sweep-failures', () => {
       type: string
       cause: { type: string; errors: { context: unknown; cause: { code: string } }[] }
     }
-    assert.equal(recorded.type, 'IdentityWorkFailed')
-    assert.equal(recorded.cause.type, 'AggregateError')
+    assert.strictEqual(recorded.type, 'IdentityWorkFailed')
+    assert.strictEqual(recorded.cause.type, 'AggregateError')
     assert.deepEqual(
       recorded.cause.errors.map((failure) => [failure.context, failure.cause.code]),
       [
@@ -343,6 +342,6 @@ describe('sweep-failures', () => {
     assert.deepEqual(await applyPendingIdentityWork(pool, CONFIG, undefined, runs), [])
     await applyPendingIdentityWork(pool, CONFIG, undefined, runs)
     assert.deepEqual(events(log.records), ['identity_work_retrying', 'identity_work_recovered'])
-    assert.equal(log.records[1].proposal_id, undefined)
+    assert.strictEqual(log.records[1].proposal_id, undefined)
   })
 })

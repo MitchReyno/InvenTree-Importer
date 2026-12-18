@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 // The synthetic lead's turns over a saved checkpoint, including one an earlier release wrote.
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -33,9 +32,9 @@ describe('synthetic-lead.checkpoints', () => {
       await writeFile(join(cwd, 'synthetic-lead.json'), '{"revision":')
       const before = tools.length
 
-      await assert.rejects(syntheticLeadTurn(call, leadInput(), cwd, []), SyntaxError)
+      await expect(syntheticLeadTurn(call, leadInput(), cwd, [])).rejects.toThrow(SyntaxError)
 
-      assert.equal(tools.length, before)
+      assert.strictEqual(tools.length, before)
     })
   })
 
@@ -46,8 +45,7 @@ describe('synthetic-lead.checkpoints', () => {
         [batchView(), batchView()],
         [{ ok: true }, TOOL_FAILED],
       )
-      await assert.rejects(
-        syntheticLeadTurn(call, leadInput([PHOTO], 6), cwd, []),
+      await expect(syntheticLeadTurn(call, leadInput([PHOTO], 6), cwd, [])).rejects.toThrow(
         /synthetic_estimate_refused/,
       )
       // Rewritten as the previous release wrote it: identities keyed by lot and set version only,
@@ -66,9 +64,9 @@ describe('synthetic-lead.checkpoints', () => {
       await syntheticLeadTurn(call, leadInput([PHOTO], 6), cwd, [])
 
       // The identity is stated again before the estimate, which a repeat leaves harmless.
-      assert.equal(proposals.length, 3)
-      assert.equal('quantity' in proposals[1], false)
-      assert.equal('quantity' in proposals[2], true)
+      assert.strictEqual(proposals.length, 3)
+      assert.strictEqual('quantity' in proposals[1], false)
+      assert.strictEqual('quantity' in proposals[2], true)
     })
   })
 
@@ -79,8 +77,7 @@ describe('synthetic-lead.checkpoints', () => {
         [batchView(), batchView()],
         [{ ok: true }, TOOL_FAILED],
       )
-      await assert.rejects(
-        syntheticLeadTurn(call, leadInput([PHOTO], 6), cwd, []),
+      await expect(syntheticLeadTurn(call, leadInput([PHOTO], 6), cwd, [])).rejects.toThrow(
         /synthetic_estimate_refused/,
       )
       // A reading from the previous release carries no note text, so the corrected note still
@@ -94,9 +91,9 @@ describe('synthetic-lead.checkpoints', () => {
 
       await syntheticLeadTurn(call, leadInput([{ ...PHOTO, note: 'LED 0603 red ×5 ' }], 6), cwd, [])
 
-      assert.equal(proposals.length, 3)
-      assert.equal('quantity' in proposals[1], false)
-      assert.equal('quantity' in proposals[2], true)
+      assert.strictEqual(proposals.length, 3)
+      assert.strictEqual('quantity' in proposals[1], false)
+      assert.strictEqual('quantity' in proposals[2], true)
     })
   })
 
@@ -116,8 +113,7 @@ describe('synthetic-lead.checkpoints', () => {
         },
       )
       const notice = deliveredNotice(delivered)
-      await assert.rejects(
-        syntheticLeadTurn(call, leadInput([PHOTO]), cwd, [notice]),
+      await expect(syntheticLeadTurn(call, leadInput([PHOTO]), cwd, [notice])).rejects.toThrow(
         /synthetic_batch_read_failed/,
       )
       // Rewritten as the previous release wrote it, with no reading source.
@@ -140,8 +136,7 @@ describe('synthetic-lead.checkpoints', () => {
     await withCwd(async (cwd) => {
       const { call: scripts, proposals, server } = scripted([], [EMPTY_BATCH], [TOOL_FAILED])
       const call = viewing(scripts, server, () => LOT_PAGE)
-      await assert.rejects(
-        syntheticLeadTurn(call, leadInput(), cwd, []),
+      await expect(syntheticLeadTurn(call, leadInput(), cwd, [])).rejects.toThrow(
         /synthetic_identity_refused/,
       )
       // The earlier release's checkpoint kept a leading-zero count.
@@ -155,8 +150,8 @@ describe('synthetic-lead.checkpoints', () => {
 
       await syntheticLeadTurn(call, leadInput(), cwd, [])
 
-      assert.equal(proposals.length, 1)
-      assert.equal('quantity' in proposals[0], false)
+      assert.strictEqual(proposals.length, 1)
+      assert.strictEqual('quantity' in proposals[0], false)
     })
   })
 

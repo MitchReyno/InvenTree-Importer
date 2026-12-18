@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import styled from 'styled-components'
 import { color, radius, size, space, typeVar } from '#/theme/generated/tokens'
-import { HelpIcon } from './icons'
+import { HelpIcon, InfoIcon } from './icons'
 import { hoverTransition } from './motion'
 import { Popover } from './Popover'
 
@@ -12,13 +12,23 @@ type HelpButtonProps = {
   explanation: string
   /** Facts about the thing explained, such as when it was saved, shown under the explanation. */
   detail?: ReactNode
+  /** `info`: a quiet "i" beside a field's label or control, where a filled disc would shout. */
+  variant?: 'help' | 'info'
+  /** `warn`: an amber `info` button, when what it explains may be out of date. */
+  tone?: 'warn'
 }
 
 /**
  * Holds the explanation a heading, legend or shortcut list would otherwise print in grey. Only for
  * "what is this?" and its detail: never a warning or anything a person must read to act.
  */
-export function HelpButton({ label, explanation, detail }: HelpButtonProps) {
+export function HelpButton({
+  label,
+  explanation,
+  detail,
+  variant = 'help',
+  tone,
+}: HelpButtonProps) {
   const [open, setOpen] = useState(false)
 
   return (
@@ -28,9 +38,15 @@ export function HelpButton({ label, explanation, detail }: HelpButtonProps) {
       onOpenChange={setOpen}
       align="start"
       trigger={
-        <Disc type="button" aria-label={label} title={explanation}>
-          <HelpIcon />
-        </Disc>
+        variant === 'info' ? (
+          <Info type="button" aria-label={label} title={explanation} data-tone={tone}>
+            <InfoIcon />
+          </Info>
+        ) : (
+          <Disc type="button" aria-label={label} title={explanation}>
+            <HelpIcon />
+          </Disc>
+        )
       }
     >
       <Explanation>{explanation}</Explanation>
@@ -71,6 +87,28 @@ const Disc = styled.button`
     display: block;
     width: 13px;
     height: 13px;
+  }
+`
+
+// The same hit area, with no ground until it is open or hovered.
+const Info = styled(Disc)`
+  width: 28px;
+  height: 28px;
+  background: transparent;
+  color: ${color.muted};
+  cursor: pointer;
+  &:hover,
+  &[aria-expanded='true'] {
+    border-color: transparent;
+    background: ${color.accentWeak};
+    color: ${color.fg};
+  }
+  &[data-tone='warn'] {
+    color: ${color.warn};
+  }
+  svg {
+    width: 16px;
+    height: 16px;
   }
 `
 

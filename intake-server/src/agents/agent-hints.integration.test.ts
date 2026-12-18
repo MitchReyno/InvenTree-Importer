@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
+import { assert, expect, test, describe } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
-import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { PoolClient } from 'pg'
@@ -53,7 +52,7 @@ describe('agent-hints', () => {
     const before = await streamOf(fixture, batchId)
     await run()
     const after = await streamOf(fixture, batchId, before.head)
-    assert.equal(after.head - before.head, BigInt(after.kinds.length))
+    assert.strictEqual(after.head - before.head, BigInt(after.kinds.length))
     return after.kinds
   }
 
@@ -105,7 +104,7 @@ describe('agent-hints', () => {
     const slot = await fixture.db.pool.query('SELECT 1 FROM agent_slot WHERE attempt_id=$1', [
       session.attempt,
     ])
-    assert.equal(slot.rowCount, 0)
+    assert.strictEqual(slot.rowCount, 0)
   })
 
   test('releasing the slot of a session whose attempt was cancelled publishes a session hint', async (t) => {
@@ -124,7 +123,7 @@ describe('agent-hints', () => {
       'SELECT session_state FROM agent_session WHERE attempt_id=$1',
       [session.attempt],
     )
-    assert.equal(state.rows[0].session_state, 'cancelled')
+    assert.strictEqual(state.rows[0].session_state, 'cancelled')
   })
 
   test('a slot release takes its stream head only after its slot update', async (t) => {
@@ -144,11 +143,12 @@ describe('agent-hints', () => {
       recovering.catch(() => undefined)
       await untilLockWait(fixture)
       // Waiting on the head, the release already holds its slot row: publication came last.
-      await assert.rejects(
+      await expect(
         fixture.db.pool.query(`SELECT 1 FROM agent_slot WHERE attempt_id=$1 FOR UPDATE NOWAIT`, [
           session.attempt,
         ]),
-        (error: { code?: string }) => error.code === '55P03',
+      ).rejects.toSatisfy(
+        (value) => ((error: { code?: string }) => error.code === '55P03')(value) === true,
       )
       await competitor.query('COMMIT')
     } finally {
@@ -160,7 +160,7 @@ describe('agent-hints', () => {
     const slot = await fixture.db.pool.query('SELECT 1 FROM agent_slot WHERE attempt_id=$1', [
       session.attempt,
     ])
-    assert.equal(slot.rowCount, 0)
+    assert.strictEqual(slot.rowCount, 0)
   })
 
   test('a slot release that loses its compare-and-update publishes nothing', async (t) => {
@@ -201,7 +201,7 @@ describe('agent-hints', () => {
     const capture = await fixture.seedCapture()
     const session = await lotSession(fixture, capture, capture.packetA)
     const kinds = await eventsDuring(fixture, capture.batch.id, () =>
-      assert.rejects(
+      expect(
         transaction(fixture.runner.pool, async (client) => {
           const published = await interruptSession(client, {
             attemptId: session.attempt,
@@ -209,18 +209,17 @@ describe('agent-hints', () => {
             batchId: capture.batch.id,
             turnCount: 0n,
           })
-          assert.equal(published, true)
+          assert.strictEqual(published, true)
           throw new Error('rolled_back')
         }),
-        /rolled_back/,
-      ),
+      ).rejects.toThrow(/rolled_back/),
     )
     assert.deepEqual(kinds, [])
     const state = await fixture.db.pool.query<{ state: string }>(
       'SELECT state FROM processing_attempt WHERE id=$1',
       [session.attempt],
     )
-    assert.equal(state.rows[0].state, 'running')
+    assert.strictEqual(state.rows[0].state, 'running')
   })
 
   test('recording the effort a turn sent publishes a session hint', async (t) => {
@@ -246,12 +245,11 @@ describe('agent-hints', () => {
      INSERT INTO capture_part(batch_id,id) SELECT $1,id FROM s`,
       [capture.batch.id],
     )
-    await assert.rejects(
+    await expect(
       transaction(fixture.runner.pool, (client) =>
         captureInTransaction(client, fixture.config, capture.batch.id),
       ),
-      /capture_capacity/,
-    )
+    ).rejects.toThrow(/capture_capacity/)
     const kinds = await eventsDuring(fixture, capture.batch.id, () =>
       recordSentEffort(fixture.runner.pool, fixture.config, session.attempt, 'high'),
     )
@@ -260,7 +258,7 @@ describe('agent-hints', () => {
       'SELECT sent_effort FROM agent_session WHERE attempt_id=$1',
       [session.attempt],
     )
-    assert.equal(sent.rows[0].sent_effort, 'high')
+    assert.strictEqual(sent.rows[0].sent_effort, 'high')
   })
 
   test('recording sent effort refuses an attempt whose batch is outside the binding’s scope', async (t) => {
@@ -294,16 +292,15 @@ describe('agent-hints', () => {
         )
       ).rows[0].head
     const before = await head()
-    await assert.rejects(
+    await expect(
       recordSentEffort(fixture.runner.pool, fixture.config, session.attempt, 'high'),
-      /attempt_not_found/,
-    )
-    assert.equal(await head(), before)
+    ).rejects.toThrow(/attempt_not_found/)
+    assert.strictEqual(await head(), before)
     const sent = await fixture.db.pool.query<{ sent_effort: string | null }>(
       'SELECT sent_effort FROM agent_session WHERE attempt_id=$1',
       [session.attempt],
     )
-    assert.equal(sent.rows[0].sent_effort, null)
+    assert.strictEqual(sent.rows[0].sent_effort, null)
   })
 
   test('the Records read, which a sessions hint leaves alone, reads no session table', async (t) => {
@@ -339,7 +336,7 @@ describe('agent-hints', () => {
       const during = await Promise.race([read, limit])
       await holder.query('ROLLBACK')
       await read
-      assert.notEqual(during, 'blocked')
+      assert.notStrictEqual(during, 'blocked')
       assert.deepEqual(during, before)
     } finally {
       holder.release()
@@ -417,7 +414,7 @@ describe('agent-hints', () => {
     }
     assert.ok(pausing)
     const result = await pausing
-    assert.equal(result.batch_ids.length, 2)
+    assert.strictEqual(result.batch_ids.length, 2)
   })
 
   test('instruction relay takes its stream heads in stream order, whatever the batch order', async (t) => {
@@ -450,7 +447,7 @@ describe('agent-hints', () => {
       competitor.release(true)
     }
     assert.ok(relaying)
-    assert.equal(await relaying, 2)
+    assert.strictEqual(await relaying, 2)
   })
 
   test('an inbox item publishes an inbox hint', async (t) => {
@@ -502,7 +499,7 @@ describe('agent-hints', () => {
       'SELECT session_state FROM agent_session WHERE attempt_id=$1',
       [session.attempt],
     )
-    assert.equal(state.rows[0].session_state, 'cancelled')
+    assert.strictEqual(state.rows[0].session_state, 'cancelled')
   })
 
   async function connect(url: string, token: string) {
@@ -592,7 +589,7 @@ describe('agent-hints', () => {
         'SELECT 1 FROM processing_attempt_mode WHERE attempt_id=$1',
         [session.attempt],
       )
-      assert.equal(modes.rowCount, 1)
+      assert.strictEqual(modes.rowCount, 1)
     } finally {
       await tools.close()
     }

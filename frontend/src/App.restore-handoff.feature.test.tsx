@@ -15,7 +15,6 @@ import {
 import { agentSettings } from '#/test/agent-settings'
 import { builtinModelCatalog } from '#/test/model-catalog'
 import { sessionList } from '#/test/agent-sessions'
-import { revision as credentialRevision } from '#/test/credential-api'
 import { snapshots } from './queries/snapshots'
 import {
   attemptHeader,
@@ -96,6 +95,7 @@ function announceRestore(read: CaptureSnapshotDto) {
 }
 
 const checkedAt = '2026-11-24T05:00:00.000Z'
+const NO_KEY = { state: 'not_saved', version_id: null, saved_at: null, checked_at: null } as const
 
 /** What the agent panes read: saved settings with their models, sign-in status and sessions. */
 function agentRoutes(server: AppServer) {
@@ -104,25 +104,34 @@ function agentRoutes(server: AppServer) {
     authentication: 'subscription',
     model: 'sonnet',
   })
-  return server
-    .on('GET /api/v1/agent-settings', () => settings)
-    .on('GET /api/v1/agents/models', () => builtinModelCatalog(settings))
-    .on('GET /api/v1/agents/provider-status', () => ({
-      claude: { state: 'not_saved', checked_at: checkedAt, last_sign_in_failure: null },
-      codex: {
-        state: 'signed_out',
-        checked_at: checkedAt,
-        refreshing: false,
-        last_sign_in_failure: null,
-      },
-      read_at: checkedAt,
-    }))
-    .on('GET /api/v1/agents/sign-in-failures', () => ({ claude: null, codex: null }))
-    .on('GET /api/v1/agents/credentials/claude', () => ({
-      saved: false,
-      revision: credentialRevision(1),
-    }))
-    .on('GET /api/v1/agent-sessions', () => sessionList())
+  return (
+    server
+      .on('GET /api/v1/agent-settings', () => settings)
+      .on('GET /api/v1/agents/models', () => builtinModelCatalog(settings))
+      // Asked for them, a VM profile adds its credential records under the settings revision
+      // (`credentialStatus` in intake-server/src/agents/credentials/credential-status.service.ts).
+      .on('GET /api/v1/agents/provider-status', ({ query }) => ({
+        ...(query.get('credentials') === 'true'
+          ? {
+              credentials: {
+                settings_revision: settings.revision,
+                claude: { api_key: NO_KEY },
+                codex: { api_key: NO_KEY },
+              },
+            }
+          : {}),
+        claude: { state: 'not_saved', checked_at: checkedAt, last_sign_in_failure: null },
+        codex: {
+          state: 'signed_out',
+          checked_at: checkedAt,
+          refreshing: false,
+          last_sign_in_failure: null,
+        },
+        read_at: checkedAt,
+      }))
+      .on('GET /api/v1/agents/sign-in-failures', () => ({ claude: null, codex: null }))
+      .on('GET /api/v1/agent-sessions', () => sessionList())
+  )
 }
 
 const sessionPage = `#${batchId}/processing/research/sessions/${H.job}`
@@ -487,12 +496,14 @@ test('an open Claude subscription token dialog keeps entered token across a rest
 
   const view = render(<App />)
   try {
-    const trigger = await screen.findByRole('button', { name: 'Subscription token…' })
+    const trigger = await screen.findByRole('button', { name: 'Add subscription token…' })
     await user.click(trigger)
     const dialog = screen.getByRole('dialog', { name: 'Claude subscription token' })
     const tokenInput = within(dialog).getByLabelText('Subscription token')
     await user.type(tokenInput, 'sk-ant-oat01-abcdefghijklmnop')
     expect(tokenInput).toHaveValue('sk-ant-oat01-abcdefghijklmnop')
+    // The typed token alone holds the restore: nothing else on the page is unsaved.
+    expect(hasUnsavedDrafts()).toBe(true)
 
     server.setPhase('online', { history: restoredHistory })
     act(() => {
@@ -504,6 +515,10 @@ test('an open Claude subscription token dialog keeps entered token across a rest
     })
     await waitFor(() => expect(discard).toBeEnabled())
     expect(tokenInput).toHaveValue('sk-ant-oat01-abcdefghijklmnop')
+    // Neither Close nor Cancel drops the pasted token while the restore's notice offers the discard.
+    expect(within(dialog).getByRole('button', { name: 'Close' })).toBeDisabled()
+    expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeDisabled()
+    expect(within(dialog).getByRole('button', { name: 'Check token' })).toBeDisabled()
 
     await user.click(discard)
     await waitFor(() =>

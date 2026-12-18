@@ -1,5 +1,4 @@
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import { execFile } from 'node:child_process'
 import { EventEmitter } from 'node:events'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
@@ -10,6 +9,9 @@ import { promisify } from 'node:util'
 import type { Worker } from 'node:worker_threads'
 import { claudeTokenReader } from './claude-token-reader.ts'
 import { FIXTURES, PACKAGE_ROOT } from '#test/support/paths.ts'
+import { useSystemClock } from '#test/support/clocks.ts'
+
+useSystemClock()
 
 describe('claude-token-reader', () => {
   const TOKEN = 'sk-ant-oat01-storeReaderCanary0123456789'
@@ -18,25 +20,23 @@ describe('claude-token-reader', () => {
     const directory = await mkdtemp(join(tmpdir(), 'claude-token-'))
     try {
       await writeFile(join(directory, 'secret'), TOKEN, { mode: 0o600 })
-      assert.equal(await claudeTokenReader(directory)(2000), TOKEN)
+      assert.strictEqual(await claudeTokenReader(directory)(2000), TOKEN)
     } finally {
       await rm(directory, { recursive: true, force: true })
     }
   })
 
   test('a read that throws is reported as failed', async () => {
-    await assert.rejects(
-      claudeTokenReader('/nonexistent-claude-store')(2000),
+    await expect(claudeTokenReader('/nonexistent-claude-store')(2000)).rejects.toThrow(
       /claude_token_read_failed/,
     )
   })
 
   test('a stalled read is abandoned at its timeout', async () => {
     const started = performance.now()
-    await assert.rejects(
+    await expect(
       claudeTokenReader('/nonexistent', 'setInterval(() => {}, 1000)')(50),
-      /claude_token_read_abandoned/,
-    )
+    ).rejects.toThrow(/claude_token_read_abandoned/)
     assert.ok(performance.now() - started < 1000)
   })
 
@@ -55,8 +55,7 @@ describe('claude-token-reader', () => {
 
   test('a worker error after abandonment is discarded, not unhandled', async () => {
     const { worker, calls, spawn } = fakeWorker()
-    await assert.rejects(
-      claudeTokenReader('/unused', 'unused', spawn)(10),
+    await expect(claudeTokenReader('/unused', 'unused', spawn)(10)).rejects.toThrow(
       /claude_token_read_abandoned/,
     )
     // An 'error' event with no listener would throw here.
@@ -74,10 +73,10 @@ describe('claude-token-reader', () => {
     const discard = new AbortController()
     const reading = claudeTokenReader('/unused', 'unused', spawn)(60_000, discard.signal)
     discard.abort()
-    await assert.rejects(reading, /claude_token_read_abandoned/)
+    await expect(reading).rejects.toThrow(/claude_token_read_abandoned/)
     assert.ok(calls.includes('terminate'))
     const already = claudeTokenReader('/unused', 'unused', spawn)(60_000, discard.signal)
-    await assert.rejects(already, /claude_token_read_abandoned/)
+    await expect(already).rejects.toThrow(/claude_token_read_abandoned/)
   })
 
   test('a process with a stalled read still exits, termination pending', async () => {
@@ -87,7 +86,7 @@ describe('claude-token-reader', () => {
       ['--import', 'tsx', join(FIXTURES, 'claude-store-stall.ts')],
       { cwd: PACKAGE_ROOT, timeout: 10_000 },
     )
-    assert.equal(stdout.trim(), 'claude_token_read_abandoned')
+    assert.strictEqual(stdout.trim(), 'claude_token_read_abandoned')
     assert.ok(performance.now() - started < 10_000)
   })
 })

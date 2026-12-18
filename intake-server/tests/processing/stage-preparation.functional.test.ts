@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
-import { test, describe } from 'vitest'
+import { assert, expect, test, describe } from 'vitest'
 import { testCleanup, type TestHooks } from '@invimport/test-kit'
 import type {
   BatchMatchDto,
@@ -109,7 +108,7 @@ describe('stage-preparation', () => {
     pk: string,
   ) {
     const response = await fixture.http(`/batches/${batchId}/observations`, { model, pk })
-    assert.equal(response.status, 201, JSON.stringify(response.value))
+    assert.strictEqual(response.status, 201, JSON.stringify(response.value))
     const observed = response.value as CaptureObservationDto
     return {
       observation_id: observed.id,
@@ -175,7 +174,7 @@ describe('stage-preparation', () => {
         steps: [{ step_id: 'decision', value: { kind: 'choice', option_id: option } }],
       },
     )
-    assert.equal(answered.status, 200, JSON.stringify(answered.value))
+    assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
   }
 
   async function prepare(fixture: Fixture, batchId: string, lotIds: string[]) {
@@ -184,9 +183,9 @@ describe('stage-preparation', () => {
       selected_lot_ids: lotIds,
     }
     const reviewed = await fixture.http(`/batches/${batchId}/reviews`, scope)
-    assert.equal(reviewed.status, 200, JSON.stringify(reviewed.value))
+    assert.strictEqual(reviewed.status, 200, JSON.stringify(reviewed.value))
     const prepared = await fixture.http(`/batches/${batchId}/preparations`, scope)
-    assert.equal(prepared.status, 200, JSON.stringify(prepared.value))
+    assert.strictEqual(prepared.status, 200, JSON.stringify(prepared.value))
     return prepared.value as
       | { status: 'prepared'; preparation: ManualPreviewDto }
       | { status: 'blocked'; issues: ManualIssueDto[] }
@@ -194,13 +193,13 @@ describe('stage-preparation', () => {
 
   async function prepared(fixture: Fixture, batchId: string, lotIds: string[]) {
     const result = await prepare(fixture, batchId, lotIds)
-    assert.equal(result.status, 'prepared', JSON.stringify(result))
+    assert.strictEqual(result.status, 'prepared', JSON.stringify(result))
     return (result as { preparation: ManualPreviewDto }).preparation
   }
 
   async function blockedCodes(fixture: Fixture, batchId: string, lotIds: string[]) {
     const result = await prepare(fixture, batchId, lotIds)
-    assert.equal(result.status, 'blocked', JSON.stringify(result))
+    assert.strictEqual(result.status, 'blocked', JSON.stringify(result))
     return [
       ...new Set((result as { issues: ManualIssueDto[] }).issues.map((value) => value.code)),
     ].sort()
@@ -218,14 +217,14 @@ describe('stage-preparation', () => {
       selected_lot_ids: preview.selected_lot_ids,
       expected_target_revision: preview.target_revision,
     })
-    assert.equal(approved.status, 200, JSON.stringify(approved.value))
+    assert.strictEqual(approved.status, 200, JSON.stringify(approved.value))
     const runId = approved.value.run_id as string
     await afterApproval?.()
     const before = (await fixture.http(`/runs/${runId}`)).value as ManualRunDto
     const started = await fixture.http(`/runs/${runId}/start`, {
       expected_run_revision: before.revision,
     })
-    assert.equal(started.status, 200, JSON.stringify(started.value))
+    assert.strictEqual(started.status, 200, JSON.stringify(started.value))
     const command = (
       await fixture.db.pool.query(
         'SELECT c.workflow_id,c.payload_bytes FROM manual_dispatch d JOIN command c ON c.id=d.command_id WHERE d.run_id=$1 ORDER BY d.sequence DESC LIMIT 1',
@@ -239,7 +238,7 @@ describe('stage-preparation', () => {
       JSON.parse(command.payload_bytes.toString('utf8')),
     )
     const read = await fixture.http(`/runs/${runId}`)
-    assert.equal(read.status, 200, JSON.stringify(read.value))
+    assert.strictEqual(read.status, 200, JSON.stringify(read.value))
     return read.value as ManualRunDto
   }
 
@@ -266,7 +265,7 @@ describe('stage-preparation', () => {
   /** What Changes › Ready to add shows of the preparation, read over HTTP. */
   async function treeOf(fixture: Fixture, preview: ManualPreviewDto) {
     const read = await fixture.http(`/preparations/${preview.id}/tree`)
-    assert.equal(read.status, 200, JSON.stringify(read.value))
+    assert.strictEqual(read.status, 200, JSON.stringify(read.value))
     return read.value as PreparationTreeDto
   }
 
@@ -303,7 +302,7 @@ describe('stage-preparation', () => {
     const preview = await prepared(fixture, batchId, [a])
     const stored = await plan(fixture, preview)
     assert.deepEqual(stored.partImages, [])
-    assert.equal(stored.attachments.length, 1)
+    assert.strictEqual(stored.attachments.length, 1)
   })
 
   test('an entire /3 add-stock run sets the Part image, then adds the stock with both stock photos attached', async (t) => {
@@ -314,7 +313,7 @@ describe('stage-preparation', () => {
     await confirmImages(fixture, batchId, a, part, [first, second])
     const preview = await prepared(fixture, batchId, [a])
     const stored = await plan(fixture, preview)
-    assert.equal(stored.version, 'bench-effects-plan/3')
+    assert.strictEqual(stored.version, 'bench-effects-plan/3')
     assert.deepEqual(
       stored.partImages.map((image) => [image.part, image.version.versionId]),
       [['144', part]],
@@ -323,10 +322,10 @@ describe('stage-preparation', () => {
       stored.attachments.map((item) => item.versionId).sort(),
       [first, second].sort(),
     )
-    assert.equal(preview.effects[0].part_id, '144')
+    assert.strictEqual(preview.effects[0].part_id, '144')
     // Ready to add shows the Part image as an update to RES-0144, and both stock photos.
     const tree = await treeOf(fixture, preview)
-    assert.equal(tree.complete, true)
+    assert.strictEqual(tree.complete, true)
     const shown = (tree.nodes ?? []).filter(
       (node) => node.kind === 'attachment' || node.key === 'part:pk:144',
     )
@@ -339,9 +338,9 @@ describe('stage-preparation', () => {
         ['attachment', 'new', 'part:pk:144'],
       ],
     )
-    assert.equal(shown[0].changes?.[0].field, 'Image')
+    assert.strictEqual(shown[0].changes?.[0].field, 'Image')
     const run = await approveAndRun(fixture, preview)
-    assert.equal(run.state, 'settled_complete', JSON.stringify(run))
+    assert.strictEqual(run.state, 'settled_complete', JSON.stringify(run))
     const writes = (await fixture.fake.records())
       .filter((record) => record.method !== 'GET')
       .map((record) => `${record.method} ${record.path}`)
@@ -351,7 +350,7 @@ describe('stage-preparation', () => {
       'POST /api/stock/attachment/',
       'POST /api/stock/attachment/',
     ])
-    assert.equal(run.attachments?.length, 2)
+    assert.strictEqual(run.attachments?.length, 2)
   })
 
   test('eight stock photos on a lot are accepted, and its attachment as a ninth is blocked', async (t) => {
@@ -362,7 +361,7 @@ describe('stage-preparation', () => {
     const eight = await crops(fixture, batchId, a, 8)
     await confirmImages(fixture, batchId, a, null, eight)
     const preview = await prepared(fixture, batchId, [a])
-    assert.equal((await plan(fixture, preview)).attachments.length, 8)
+    assert.strictEqual((await plan(fixture, preview)).attachments.length, 8)
     // The lot's own attachment selection makes a ninth stock photo.
     const extra = await seedOriginal(fixture, batchId, 'image/png', [a])
     await fixture.db.pool.query(
@@ -393,11 +392,11 @@ describe('stage-preparation', () => {
       }
       const preview = await prepared(fixture, batchId, lots)
       const stored = await plan(fixture, preview)
-      assert.equal(stored.evidence.length, 64)
-      assert.equal(stored.attachments.length, 32)
+      assert.strictEqual(stored.evidence.length, 64)
+      assert.strictEqual(stored.attachments.length, 32)
       const run = await approveAndRun(fixture, preview)
-      assert.equal(run.state, 'settled_complete', JSON.stringify(run.state))
-      assert.equal(run.attachments?.length, 32)
+      assert.strictEqual(run.state, 'settled_complete', JSON.stringify(run.state))
+      assert.strictEqual(run.attachments?.length, 32)
       assert.ok((run.attachments ?? []).every((item) => item.certainty === 'confirmed'))
       // A Part photo cropped from a photo already counted adds one version: 65.
       const fresh = await draftLots(fixture, 2)
@@ -474,7 +473,7 @@ describe('stage-preparation', () => {
   /** A media command through the public route, at the batch's current media revision. */
   async function mediaCommand(fixture: Fixture, batchId: string, change: Record<string, unknown>) {
     const media = await fixture.http(`/batches/${batchId}/media`)
-    assert.equal(media.status, 200, JSON.stringify(media.value))
+    assert.strictEqual(media.status, 200, JSON.stringify(media.value))
     return fixture.http(`/batches/${batchId}/media/commands`, {
       expected_revision: (media.value as { revision: string }).revision,
       change,
@@ -495,7 +494,7 @@ describe('stage-preparation', () => {
       subject_id: lotId,
       linked: true,
     })
-    assert.equal(linked.status, 200, JSON.stringify(linked.value))
+    assert.strictEqual(linked.status, 200, JSON.stringify(linked.value))
     return {
       evidence: photo.evidence,
       version: photo.version,
@@ -534,16 +533,16 @@ describe('stage-preparation', () => {
       [b, partB, stockB],
     ] as const) {
       const selected = await selectImages(fixture, batchId, lotId, part.recipe, [stock.recipe])
-      assert.equal(selected.status, 200, JSON.stringify(selected.value))
+      assert.strictEqual(selected.status, 200, JSON.stringify(selected.value))
     }
     assert.deepEqual(await blockedCodes(fixture, batchId, [a, b]), ['part_image_choice_required'])
     // A's Part photo isn't B's to confirm.
     const outside = await selectImages(fixture, batchId, b, partA.recipe, [stockB.recipe])
-    assert.equal(outside.status, 409, JSON.stringify(outside.value))
-    assert.equal((outside.value as { code: string }).code, 'image_source_outside_lot')
+    assert.strictEqual(outside.status, 409, JSON.stringify(outside.value))
+    assert.strictEqual((outside.value as { code: string }).code, 'image_source_outside_lot')
     // B clears its competing Part photo and keeps its stock photo: A's sets RES-0144 for both.
     const cleared = await selectImages(fixture, batchId, b, null, [stockB.recipe])
-    assert.equal(cleared.status, 200, JSON.stringify(cleared.value))
+    assert.strictEqual(cleared.status, 200, JSON.stringify(cleared.value))
     const preview = await prepared(fixture, batchId, [a, b])
     const stored = await plan(fixture, preview)
     assert.deepEqual(
@@ -560,9 +559,9 @@ describe('stage-preparation', () => {
       ].sort((x, y) => x[0].localeCompare(y[0])),
     )
     const run = await approveAndRun(fixture, preview)
-    assert.equal(run.state, 'settled_complete', JSON.stringify(run.state))
+    assert.strictEqual(run.state, 'settled_complete', JSON.stringify(run.state))
     const patches = (await fixture.fake.records()).filter((record) => record.method === 'PATCH')
-    assert.equal(patches.length, 1)
+    assert.strictEqual(patches.length, 1)
   })
 
   test('a confirmed photo moved to another lot no longer counts for its old lot, which must confirm again', async (t) => {
@@ -572,7 +571,7 @@ describe('stage-preparation', () => {
     const photo = await lotPhoto(fixture, batchId, a, 51)
     const stock = await seedDecodedCrop(fixture, batchId, photo)
     const selected = await selectImages(fixture, batchId, a, null, [stock.recipe])
-    assert.equal(selected.status, 200, JSON.stringify(selected.value))
+    assert.strictEqual(selected.status, 200, JSON.stringify(selected.value))
     // The photo moves from A to B through the public link edits; A's selection stays as it was.
     for (const [lotId, linked] of [
       [a, false],
@@ -584,10 +583,10 @@ describe('stage-preparation', () => {
         subject_id: lotId,
         linked,
       })
-      assert.equal(moved.status, 200, JSON.stringify(moved.value))
+      assert.strictEqual(moved.status, 200, JSON.stringify(moved.value))
     }
     const result = await prepare(fixture, batchId, [a])
-    assert.equal(result.status, 'blocked', JSON.stringify(result))
+    assert.strictEqual(result.status, 'blocked', JSON.stringify(result))
     const issues = (result as { issues: ManualIssueDto[] }).issues
     assert.deepEqual(
       issues.map((value) => [value.code, value.lot_id]),
@@ -623,7 +622,7 @@ describe('stage-preparation', () => {
           source: { kind: 'operator' },
         },
       })
-      assert.equal(confirmed.status, 200, JSON.stringify(confirmed.value))
+      assert.strictEqual(confirmed.status, 200, JSON.stringify(confirmed.value))
     }
     assert.deepEqual(await blockedCodes(fixture, batchId, [a]), ['gaps_fill_capacity'])
   })
@@ -654,7 +653,7 @@ describe('stage-preparation', () => {
             source: { kind: 'operator' },
           },
         })
-        assert.equal(confirmed.status, 200, JSON.stringify(confirmed.value))
+        assert.strictEqual(confirmed.status, 200, JSON.stringify(confirmed.value))
       }
     }
     const scope = {
@@ -662,10 +661,10 @@ describe('stage-preparation', () => {
       selected_lot_ids: lots,
     }
     const reviewed = await fixture.http(`/batches/${batchId}/reviews`, scope)
-    assert.equal(reviewed.status, 200, JSON.stringify(reviewed.value))
+    assert.strictEqual(reviewed.status, 200, JSON.stringify(reviewed.value))
     const key = randomUUID()
     const first = await fixture.http(`/batches/${batchId}/preparations`, scope, key)
-    assert.equal(first.status, 200, JSON.stringify(first.value))
+    assert.strictEqual(first.status, 200, JSON.stringify(first.value))
     const issues = (first.value as { issues: ManualIssueDto[] }).issues
     assert.deepEqual(
       issues.map((value) => [value.code, value.lot_id]).sort(),
@@ -673,7 +672,7 @@ describe('stage-preparation', () => {
     )
     assert.match(issues[0].message, /201 and 50 more/)
     const replay = await fixture.http(`/batches/${batchId}/preparations`, scope, key)
-    assert.equal(replay.status, 200, JSON.stringify(replay.value))
+    assert.strictEqual(replay.status, 200, JSON.stringify(replay.value))
     assert.deepEqual(replay.value, first.value)
   })
 
@@ -684,7 +683,7 @@ describe('stage-preparation', () => {
     const photo = await lotPhoto(fixture, batchId, a, 61)
     const stock = await seedDecodedCrop(fixture, batchId, photo)
     const confirmed = await selectImages(fixture, batchId, a, null, [stock.recipe])
-    assert.equal(confirmed.status, 200, JSON.stringify(confirmed.value))
+    assert.strictEqual(confirmed.status, 200, JSON.stringify(confirmed.value))
     const attached = await mediaCommand(fixture, batchId, {
       kind: 'select_attachment',
       subject_id: a,
@@ -692,7 +691,7 @@ describe('stage-preparation', () => {
       version_id: stock.derivation,
       destination: 'lot_attachment',
     })
-    assert.equal(attached.status, 200, JSON.stringify(attached.value))
+    assert.strictEqual(attached.status, 200, JSON.stringify(attached.value))
     const preview = await prepared(fixture, batchId, [a])
     const stored = await plan(fixture, preview)
     assert.deepEqual(
@@ -700,11 +699,11 @@ describe('stage-preparation', () => {
       [[a, stock.derivation]],
     )
     const run = await approveAndRun(fixture, preview)
-    assert.equal(run.state, 'settled_complete', JSON.stringify(run.state))
+    assert.strictEqual(run.state, 'settled_complete', JSON.stringify(run.state))
     const uploads = (await fixture.fake.records()).filter(
       (record) => record.method === 'POST' && record.path === '/api/stock/attachment/',
     )
-    assert.equal(uploads.length, 1)
+    assert.strictEqual(uploads.length, 1)
   })
 
   test('a blocked preparation retains every overflow issue by lot and reason and replays the same pages', async (t) => {
@@ -728,22 +727,22 @@ describe('stage-preparation', () => {
       ),
     )) as { issue_groups: string }
     const replay = await fixture.http(`/batches/${batchId}/preparations`, scope, key)
-    assert.equal(replay.status, 200)
+    assert.strictEqual(replay.status, 200)
     assert.deepEqual(replay.value, first)
     const fetchPage = async (id: string) => {
       const res = await fixture.http(`/preparation-issue-pages/${id}`)
-      assert.equal(res.status, 200)
+      assert.strictEqual(res.status, 200)
       return res.value as PreparationIssuePageDto
     }
     const summary = await fetchPage(first.issue_groups)
-    assert.equal(summary.kind, 'groups')
+    assert.strictEqual(summary.kind, 'groups')
     if (summary.kind !== 'groups') assert.fail()
-    assert.equal(summary.groups.length, 4)
+    assert.strictEqual(summary.groups.length, 4)
     for (const group of summary.groups) {
       const expected = issues.filter(
         (item) => item.lot_id === group.lot_id && item.code === group.code,
       )
-      assert.equal(group.count, expected.length)
+      assert.strictEqual(group.count, expected.length)
       let next: string | null = group.details
       const actual: ManualIssueDto[] = []
       while (next) {
@@ -754,14 +753,13 @@ describe('stage-preparation', () => {
       }
       assert.deepEqual(actual, expected)
     }
-    await assert.rejects(
+    await expect(
       readPreparationIssues(
         fixture.api.pool,
         { ...fixture.config, actorId: randomUUID() },
         first.issue_groups,
       ),
-      /preparation_issue_page_missing/,
-    )
+    ).rejects.toThrow(/preparation_issue_page_missing/)
   })
 
   test('old inline preparation receipts redact an inaccessible run on small and overflow replays', async (t) => {
@@ -791,17 +789,17 @@ describe('stage-preparation', () => {
       )
       const replay = () => fixture.http(`/batches/${batchId}/preparations`, scope, key)
       const first = await replay()
-      assert.equal(first.status, 200, JSON.stringify(first.value))
-      assert.equal(JSON.stringify(first.value).includes(hidden), false)
+      assert.strictEqual(first.status, 200, JSON.stringify(first.value))
+      assert.strictEqual(JSON.stringify(first.value).includes(hidden), false)
       assert.deepEqual((await replay()).value, first.value)
       if (length > 100) {
         const summary = await fixture.http(`/preparation-issue-pages/${first.value.issue_groups}`)
         const detail = await fixture.http(
           `/preparation-issue-pages/${summary.value.groups[0].details}`,
         )
-        assert.equal(detail.status, 200)
+        assert.strictEqual(detail.status, 200)
         assert.ok(detail.value.issues.length)
-        assert.equal(JSON.stringify(detail.value).includes(hidden), false)
+        assert.strictEqual(JSON.stringify(detail.value).includes(hidden), false)
       }
     }
   })
@@ -828,17 +826,17 @@ describe('stage-preparation', () => {
           source: { kind: 'operator' },
         },
       })
-      assert.equal(response.status, 200, JSON.stringify(response.value))
+      assert.strictEqual(response.status, 200, JSON.stringify(response.value))
     }
     await confirm('4k7')
     const checked = await fixture.http(`/batches/${batchId}/match/checks`, { lot_ids: [lotId] })
-    assert.equal(checked.status, 202)
+    assert.strictEqual(checked.status, 202)
     await settlePendingSearches(
       fixture.api.pool,
       processing(fixture),
       matchSearch(fixture.api.pool, processing(fixture), undefined),
     )
-    assert.equal(
+    assert.strictEqual(
       (await matchOf(fixture, batchId)).lots.find((lot) => lot.lot_id === lotId)?.state,
       'unavailable',
     )
@@ -884,7 +882,7 @@ describe('stage-preparation', () => {
           source: { kind: 'operator' },
         },
       })
-      assert.equal(refused.status, 422)
+      assert.strictEqual(refused.status, 422)
     }
     const confirmed = await fixture.http(`/batches/${batchId}/edits`, {
       expected_revision: latest.revision,
@@ -897,7 +895,7 @@ describe('stage-preparation', () => {
         source: { kind: 'operator' },
       },
     })
-    assert.equal(confirmed.status, 200, JSON.stringify(confirmed.value))
+    assert.strictEqual(confirmed.status, 200, JSON.stringify(confirmed.value))
     // RES-0144 still names category 90, but its detail read now finds nothing.
     hideCategory = true
     assert.deepEqual(await blockedCodes(fixture, batchId, [a]), ['fill_parameters_unknown'])
@@ -920,11 +918,11 @@ describe('stage-preparation', () => {
     const [a, b] = lots
     // A's run creates the draft's Part.
     const first = await approveAndRun(fixture, await prepared(fixture, batchId, [a]))
-    assert.equal(first.state, 'settled_complete', JSON.stringify(first.state))
+    assert.strictEqual(first.state, 'settled_complete', JSON.stringify(first.state))
     const created = (
       await fixture.db.pool.query<{ pk: string }>('SELECT pk::text FROM fake_part ORDER BY pk')
     ).rows.map((row) => row.pk)
-    assert.equal(created.length, 1)
+    assert.strictEqual(created.length, 1)
     // B, on the same draft with its clear verdict, adds its stock to that Part.
     const reused = await plan(fixture, await prepared(fixture, batchId, [b]))
     assert.deepEqual(reused.effects.length, 0)
@@ -948,7 +946,7 @@ describe('stage-preparation', () => {
       ],
     })
     const checked = await fixture.http(`/batches/${batchId}/match/checks`, { lot_ids: [b] })
-    assert.equal(checked.status, 202, JSON.stringify(checked.value))
+    assert.strictEqual(checked.status, 202, JSON.stringify(checked.value))
     await settle(fixture)
     await answer(fixture, batchId, b, 'new_part')
     // The draft still resolves to the Part the operator declined: B needs a draft of its own.
@@ -968,18 +966,18 @@ describe('stage-preparation', () => {
       const lotOf = async (lotId: string) =>
         (await matchOf(fixture, batchId)).lots.find((item) => item.lot_id === lotId)!
       const first = await lotOf(capture.a.id)
-      assert.equal(first.identity.kind, 'operator')
-      assert.equal(first.state, 'decided')
-      assert.equal(first.target?.part_pk, '29')
+      assert.strictEqual(first.identity.kind, 'operator')
+      assert.strictEqual(first.state, 'decided')
+      assert.strictEqual(first.target?.part_pk, '29')
       // Later edits of the lots' quantity and location don't decide again.
-      assert.equal(first.outcome?.revision, '1')
+      assert.strictEqual(first.outcome?.revision, '1')
 
       // Choosing another existing Part decides again for it, in the edit's own transaction.
       const observed = await fixture.http(`/batches/${batchId}/observations`, {
         model: 'part',
         pk: '144',
       })
-      assert.equal(observed.status, 201, JSON.stringify(observed.value))
+      assert.strictEqual(observed.status, 201, JSON.stringify(observed.value))
       const observation = observed.value as CaptureObservationDto
       await capture.edit({
         kind: 'part',
@@ -996,20 +994,20 @@ describe('stage-preparation', () => {
       })
       for (const lotId of [capture.a.id, capture.b.id]) {
         const lot = await lotOf(lotId)
-        assert.equal(lot.state, 'decided')
-        assert.notEqual(lot.generation, lot.settled_generation)
+        assert.strictEqual(lot.state, 'decided')
+        assert.notStrictEqual(lot.generation, lot.settled_generation)
         assert.deepEqual(lot.outcome?.basis, { kind: 'decision', decision: 'add_stock' })
         assert.deepEqual(lot.outcome?.research, { stage: 'research', mode: 'skipped' })
-        assert.equal(lot.outcome?.images.mode, 'waiting')
-        assert.equal(lot.outcome?.revision, '2')
-        assert.equal(lot.target?.part_pk, '144')
-        assert.equal(lot.identity_revision, first.identity_revision)
+        assert.strictEqual(lot.outcome?.images.mode, 'waiting')
+        assert.strictEqual(lot.outcome?.revision, '2')
+        assert.strictEqual(lot.target?.part_pk, '144')
+        assert.strictEqual(lot.identity_revision, first.identity_revision)
         assert.deepEqual(lot.waits, ['images'])
       }
       await settle(fixture)
       for (const lotId of [capture.a.id, capture.b.id]) {
         const lot = await lotOf(lotId)
-        assert.equal(lot.generation, lot.settled_generation)
+        assert.strictEqual(lot.generation, lot.settled_generation)
         assert.deepEqual(lot.outcome?.images, {
           stage: 'images',
           mode: 'stock',
@@ -1033,7 +1031,7 @@ describe('stage-preparation', () => {
       // Nothing is left for the sweep: no search was requested and Capture's binding is Match's.
       const decidedAt = (await lotOf(capture.a.id)).generation
       await settle(fixture)
-      assert.equal((await lotOf(capture.a.id)).generation, decidedAt)
+      assert.strictEqual((await lotOf(capture.a.id)).generation, decidedAt)
 
       const [stock, part] = await crops(fixture, batchId, capture.a.id, hasImage ? 1 : 2)
       await confirmImages(fixture, batchId, capture.a.id, part ?? null, [stock])
@@ -1059,17 +1057,17 @@ describe('stage-preparation', () => {
         hasImage ? [] : [['144', part]],
       )
       const run = await approveAndRun(fixture, preview)
-      assert.equal(run.preparation_id, preview.id)
+      assert.strictEqual(run.preparation_id, preview.id)
 
       const rebound = await fixture.http(`/batches/${batchId}/edits`, {
         expected_revision: (await snapshot(fixture, batchId)).revision,
         change: { kind: 'part', id: capture.partId, choice: originalChoice },
       })
-      assert.equal(rebound.status, 200, JSON.stringify(rebound.value))
+      assert.strictEqual(rebound.status, 200, JSON.stringify(rebound.value))
       await settle(fixture)
       const match = await matchOf(fixture, batchId)
       const question = match.questions.find((q) => q.lot_id === capture.a.id && q.state === 'open')
-      assert.equal(question?.kind, 'contribution')
+      assert.strictEqual(question?.kind, 'contribution')
       assert.deepEqual((await lotOf(capture.a.id)).waits, ['research', 'images'])
       const gate = await transaction(fixture.db.pool, (client) =>
         matchGate(client, capture.a.id, 'images'),
@@ -1149,7 +1147,7 @@ describe('stage-preparation', () => {
       [['datasheet', '144', pdf.version]],
     )
     const tree = await treeOf(fixture, preview)
-    assert.equal(tree.complete, true)
+    assert.strictEqual(tree.complete, true)
     assert.deepEqual(
       (tree.nodes ?? [])
         .filter((node) => node.key.startsWith('datasheet:'))
@@ -1159,14 +1157,14 @@ describe('stage-preparation', () => {
     // It isn't also planned as an ordinary Part attachment.
     assert.deepEqual((stored as { partAttachments?: unknown[] }).partAttachments, [])
     const run = await approveAndRun(fixture, preview)
-    assert.equal(run.state, 'settled_complete', JSON.stringify(run.state))
+    assert.strictEqual(run.state, 'settled_complete', JSON.stringify(run.state))
     const records = await fixture.fake.records()
     const uploads = records.filter(
       (record) => record.method === 'POST' && record.path === '/api/attachment/',
     )
-    assert.equal(uploads.length, 1)
+    assert.strictEqual(uploads.length, 1)
     assert.match(uploads[0].body.toString('utf8'), /Datasheet/)
-    assert.equal(
+    assert.strictEqual(
       records.some((record) => record.method === 'PATCH'),
       false,
     )
@@ -1183,13 +1181,13 @@ describe('stage-preparation', () => {
     const capture = await snapshot(fixture, batchId)
     const stockSubject = capture.lots.find((lot) => lot.id === stock)!.part_subject_id!
     const fillSubject = capture.lots.find((lot) => lot.id === fill)!.part_subject_id!
-    assert.notEqual(stockSubject, fillSubject)
+    assert.notStrictEqual(stockSubject, fillSubject)
     const choice = capture.parts.find((part) => part.id === fillSubject)!.choice
     const saved = await fixture.http(`/batches/${batchId}/edits`, {
       expected_revision: capture.revision,
       change: { kind: 'part', id: stockSubject, choice },
     })
-    assert.equal(saved.status, 200, JSON.stringify(saved.value))
+    assert.strictEqual(saved.status, 200, JSON.stringify(saved.value))
     await settle(fixture)
   }
 
@@ -1208,7 +1206,7 @@ describe('stage-preparation', () => {
         dependency_digest: warning.dependency_digest,
         reason: 'These two Capture subjects intentionally select the same inventory Part.',
       })
-      assert.equal(dismissed.status, 200, JSON.stringify(dismissed.value))
+      assert.strictEqual(dismissed.status, 200, JSON.stringify(dismissed.value))
     }
   }
 
@@ -1226,7 +1224,7 @@ describe('stage-preparation', () => {
         expected_revision: capture.revision,
         change,
       })
-      assert.equal(saved.status, 200, JSON.stringify(saved.value))
+      assert.strictEqual(saved.status, 200, JSON.stringify(saved.value))
       return saved.value as CaptureSnapshotDto
     }
     const batch = await edit({ kind: 'add_part', label: 'Third subject' })
@@ -1245,15 +1243,15 @@ describe('stage-preparation', () => {
     const bytes = Buffer.from('%PDF-1.7\nidentical selected copies\n%%EOF')
     const pdf = await seedOriginal(fixture, batchId, 'application/pdf', [], bytes)
     const copy = await seedOriginal(fixture, batchId, 'application/pdf', [], bytes)
-    assert.notEqual(pdf.version, copy.version)
-    assert.equal(pdf.digest, copy.digest)
+    assert.notStrictEqual(pdf.version, copy.version)
+    assert.strictEqual(pdf.digest, copy.digest)
     await selectDatasheet(fixture, batchId, first, pdf)
     await selectDatasheet(fixture, batchId, later, copy)
     const another = await seedOriginal(fixture, batchId, 'application/pdf', [], bytes)
     await selectDatasheet(fixture, batchId, third, another)
     await dismissSeparateSubjects(fixture, batchId, [first, later, third])
     const filled = await approveAndRun(fixture, await prepared(fixture, batchId, [first]))
-    assert.equal(filled.state, 'settled_complete')
+    assert.strictEqual(filled.state, 'settled_complete')
     const upload = filled.supported_effects!.find((effect) => effect.kind === 'datasheet_fill')!
     const pk = upload.remote_pks[0]
     const uploaded = (
@@ -1272,21 +1270,21 @@ describe('stage-preparation', () => {
       [copy.version, another.version].sort(),
     )
     for (const transfer of stored.partAttachments) {
-      assert.equal(transfer.prior?.runId, filled.run_id)
-      assert.equal(transfer.prior?.operationKey, upload.operation_key)
+      assert.strictEqual(transfer.prior?.runId, filled.run_id)
+      assert.strictEqual(transfer.prior?.operationKey, upload.operation_key)
     }
     assert.deepEqual((await reads()).slice(before), [...expected, ...expected])
-    assert.equal(
+    assert.strictEqual(
       stored.effects.some((effect) => effect.kind === 'part_attachment'),
       false,
     )
-    assert.equal((await approveAndRun(fixture, next)).state, 'settled_complete')
+    assert.strictEqual((await approveAndRun(fixture, next)).state, 'settled_complete')
     assert.deepEqual((await reads()).slice(before + 4), [...expected, ...expected])
     const uploads = (await fixture.fake.records()).filter(
       (record) => record.method === 'POST' && record.path === '/api/attachment/',
     )
-    assert.equal(uploads.length, 1)
-    assert.equal(
+    assert.strictEqual(uploads.length, 1)
+    assert.strictEqual(
       (await fixture.fake.records()).filter(
         (row) => row.method === 'POST' && row.path === '/api/stock/',
       ).length,
@@ -1305,19 +1303,19 @@ describe('stage-preparation', () => {
     const bytes = Buffer.from('%PDF-1.7\nidentical selected copies\n%%EOF')
     const pdf = await seedOriginal(fixture, batchId, 'application/pdf', [], bytes)
     const copy = await seedOriginal(fixture, batchId, 'application/pdf', [], bytes)
-    assert.notEqual(pdf.version, copy.version)
-    assert.equal(pdf.digest, copy.digest)
+    assert.notStrictEqual(pdf.version, copy.version)
+    assert.strictEqual(pdf.digest, copy.digest)
     for (const lot of [fill, stock]) {
       await confirmImages(fixture, batchId, lot, null, await crops(fixture, batchId, lot, 1))
       await selectDatasheet(fixture, batchId, lot, lot === fill ? pdf : copy)
     }
     await dismissSeparateSubjects(fixture, batchId, [fill, stock])
     const result = await approveAndRun(fixture, await prepared(fixture, batchId, [fill, stock]))
-    assert.equal(result.state, 'settled_complete')
+    assert.strictEqual(result.state, 'settled_complete')
     const uploads = (await fixture.fake.records()).filter(
       (record) => record.method === 'POST' && record.path === '/api/attachment/',
     )
-    assert.equal(uploads.length, 1)
+    assert.strictEqual(uploads.length, 1)
     assert.match(uploads[0].body.toString('utf8'), /Datasheet/)
   })
 
@@ -1335,17 +1333,17 @@ describe('stage-preparation', () => {
     const bytes = Buffer.from('%PDF-1.7\nidentical selected copies\n%%EOF')
     const pdf = await seedOriginal(fixture, batchId, 'application/pdf', [], bytes)
     const copy = await seedOriginal(fixture, batchId, 'application/pdf', [], bytes)
-    assert.notEqual(pdf.version, copy.version)
-    assert.equal(pdf.digest, copy.digest)
+    assert.notStrictEqual(pdf.version, copy.version)
+    assert.strictEqual(pdf.digest, copy.digest)
     await selectDatasheet(fixture, batchId, first, pdf)
     await selectDatasheet(fixture, batchId, later, copy)
     await dismissSeparateSubjects(fixture, batchId, [first, later])
-    assert.equal(
+    assert.strictEqual(
       (await approveAndRun(fixture, await prepared(fixture, batchId, [first]))).state,
       'settled_complete',
     )
     assert.deepEqual(await blockedCodes(fixture, batchId, [later]), ['datasheet_transfer_conflict'])
-    assert.equal(
+    assert.strictEqual(
       (await fixture.fake.records()).filter(
         (r) => r.method === 'POST' && r.path === '/api/attachment/',
       ).length,
@@ -1384,9 +1382,9 @@ describe('stage-preparation', () => {
         })
       },
     )
-    assert.equal(first.state, 'settled_incomplete')
+    assert.strictEqual(first.state, 'settled_incomplete')
     assert.deepEqual(await blockedCodes(fixture, batchId, [stock]), ['datasheet_transfer_conflict'])
-    assert.equal(
+    assert.strictEqual(
       (await fixture.fake.records()).filter(
         (row) => row.method === 'POST' && row.path === '/api/attachment/',
       ).length,
@@ -1442,7 +1440,7 @@ describe('stage-preparation', () => {
           source: { kind: 'operator' },
         },
       })
-      assert.equal(result.status, 200, JSON.stringify(result.value))
+      assert.strictEqual(result.status, 200, JSON.stringify(result.value))
     }
     await confirm(a, '201', '10k')
     await confirm(a, '202', '1%')
@@ -1462,7 +1460,7 @@ describe('stage-preparation', () => {
     )
     // Ready to add shows each fill with its template and value: a new row, and an empty row filled.
     const tree = await treeOf(fixture, preview)
-    assert.equal(tree.complete, true)
+    assert.strictEqual(tree.complete, true)
     assert.deepEqual(
       (tree.nodes ?? [])
         .filter((node) => node.key.startsWith('parameter_fill:'))
@@ -1473,7 +1471,7 @@ describe('stage-preparation', () => {
       ],
     )
     const run = await approveAndRun(fixture, preview)
-    assert.equal(run.state, 'settled_complete', JSON.stringify(run.state))
+    assert.strictEqual(run.state, 'settled_complete', JSON.stringify(run.state))
     const writes = (await fixture.fake.records())
       .filter((record) => record.method !== 'GET' && record.path.includes('/parameter/'))
       .map((record) => `${record.method} ${record.path}`)
@@ -1535,15 +1533,15 @@ describe('stage-preparation', () => {
         source: { kind: 'operator' },
       },
     })
-    assert.equal(confirmed.status, 200, JSON.stringify(confirmed.value))
+    assert.strictEqual(confirmed.status, 200, JSON.stringify(confirmed.value))
     mode = 'unavailable'
     assert.deepEqual(await blockedCodes(fixture, batchId, [a]), ['match_validation_unavailable'])
-    assert.equal(rowReads, 2)
+    assert.strictEqual(rowReads, 2)
     const plans = await fixture.db.pool.query(
       'SELECT count(*)::int AS count FROM manual_preparation WHERE batch_id=$1',
       [batchId],
     )
-    assert.equal(plans.rows[0].count, 0)
+    assert.strictEqual(plans.rows[0].count, 0)
     const recorded = await fixture.db.pool.query<{ result: string }>(
       'SELECT result FROM manual_match_validation WHERE lot_id=$1',
       [a],
@@ -1555,13 +1553,13 @@ describe('stage-preparation', () => {
     rowReads = 0
     mode = 'populated'
     assert.deepEqual(await blockedCodes(fixture, batchId, [a]), ['match_validation_unavailable'])
-    assert.equal(rowReads, 2)
+    assert.strictEqual(rowReads, 2)
   })
 
   /** Each lot's review state in operator review. */
   async function reviewStates(fixture: Fixture, batchId: string, lotIds: string[]) {
     const read = await fixture.http(`/batches/${batchId}/operator-review`)
-    assert.equal(read.status, 200, JSON.stringify(read.value))
+    assert.strictEqual(read.status, 200, JSON.stringify(read.value))
     const lots = (read.value as { lots: { lot_id: string; review_state: string }[] }).lots
     return lotIds.map((lotId) => lots.find((lot) => lot.lot_id === lotId)?.review_state)
   }
@@ -1571,7 +1569,7 @@ describe('stage-preparation', () => {
       expected_batch_revision: (await snapshot(fixture, batchId)).revision,
       selected_lot_ids: lotIds,
     })
-    assert.equal(reviewed.status, 200, JSON.stringify(reviewed.value))
+    assert.strictEqual(reviewed.status, 200, JSON.stringify(reviewed.value))
   }
 
   /** The retained review fact bytes of a subject, latest first. */
@@ -1598,7 +1596,7 @@ describe('stage-preparation', () => {
     assert.deepEqual(await reviewStates(fixture, batchId, [a, b]), ['reviewed', 'reviewed'])
     // The review binds each lot's images as versioned facts.
     const [facts] = await reviewFacts(fixture, a)
-    assert.equal(facts.version, 'manual-lot-review/3')
+    assert.strictEqual(facts.version, 'manual-lot-review/3')
     assert.deepEqual(
       facts.stageInputs.images.map((image: { role: string; version_id: string }) => [
         image.role,
@@ -1618,7 +1616,7 @@ describe('stage-preparation', () => {
       selected_lot_ids: [a],
     }
     const unreviewed = await fixture.http(`/batches/${batchId}/preparations`, scope)
-    assert.equal(unreviewed.status, 200, JSON.stringify(unreviewed.value))
+    assert.strictEqual(unreviewed.status, 200, JSON.stringify(unreviewed.value))
     assert.deepEqual(
       (unreviewed.value as { issues: ManualIssueDto[] }).issues.map((value) => value.code),
       ['current_review_required'],
@@ -1644,7 +1642,7 @@ describe('stage-preparation', () => {
           source: { kind: 'operator' },
         },
       })
-      assert.equal(result.status, 200, JSON.stringify(result.value))
+      assert.strictEqual(result.status, 200, JSON.stringify(result.value))
     }
     await confirm('10k')
     await reviewLots(fixture, batchId, [a])
@@ -1662,7 +1660,7 @@ describe('stage-preparation', () => {
     const [a] = lots
     await reviewLots(fixture, batchId, [a])
     const [facts] = await reviewFacts(fixture, a)
-    assert.equal(facts.stageInputs, undefined)
+    assert.strictEqual(facts.stageInputs, undefined)
     assert.match(facts.version, /^manual-lot-review\/[12]$/)
     assert.deepEqual(await reviewStates(fixture, batchId, [a]), ['reviewed'])
   })
@@ -1753,7 +1751,7 @@ describe('stage-preparation', () => {
     const [part, stock] = await crops(fixture, batchId, a, 2)
     await confirmImages(fixture, batchId, a, part, [stock])
     const stored = await plan(fixture, await prepared(fixture, batchId, [a]))
-    assert.equal(stored.version, 'bench-effects-plan/3')
+    assert.strictEqual(stored.version, 'bench-effects-plan/3')
     assert.deepEqual(stored.partImages, [])
     assert.deepEqual(stored.gapsFills, [])
     assert.deepEqual(
@@ -1770,8 +1768,8 @@ describe('stage-preparation', () => {
     await confirmImages(fixture, batchId, a, null, [stock])
     const preview = await prepared(fixture, batchId, [a])
     const stored = await plan(fixture, preview)
-    assert.equal(stored.version, 'bench-effects-plan/4')
-    assert.equal(preview.capability, 'owned-fake-effects/4')
+    assert.strictEqual(stored.version, 'bench-effects-plan/4')
+    assert.strictEqual(preview.capability, 'owned-fake-effects/4')
     assert.deepEqual(
       preview.supported_effects?.map((effect) => [effect.kind, effect.label]),
       [
@@ -1779,9 +1777,9 @@ describe('stage-preparation', () => {
         ['stock_attachment', 'Attach selected photo to the stock item'],
       ],
     )
-    assert.equal((await treeOf(fixture, preview)).complete, true)
+    assert.strictEqual((await treeOf(fixture, preview)).complete, true)
     const run = await approveAndRun(fixture, preview)
-    assert.equal(run.state, 'settled_complete', JSON.stringify(run))
+    assert.strictEqual(run.state, 'settled_complete', JSON.stringify(run))
     const writes = (await fixture.fake.records())
       .filter((record) => record.method !== 'GET')
       .map((record) => `${record.method} ${record.path}`)
@@ -1812,7 +1810,7 @@ describe('stage-preparation', () => {
     const lost = await approveAndRun(fixture, await prepared(fixture, batchId, [a]), () =>
       fixture.fake.fault('attachment_drop'),
     )
-    assert.equal(lost.state, 'recovery_required', JSON.stringify(lost))
+    assert.strictEqual(lost.state, 'recovery_required', JSON.stringify(lost))
     const [item] = await fixture.fake.items()
     const upload = lost.supported_effects?.find((effect) => effect.kind === 'stock_attachment')
     assert.deepEqual(
@@ -1828,7 +1826,7 @@ describe('stage-preparation', () => {
     const refused = await approveAndRun(taken, await prepared(taken, next.batchId, [b]), () =>
       taken.fake.fault('key_taken'),
     )
-    assert.equal(refused.state, 'settled_incomplete', JSON.stringify(refused))
+    assert.strictEqual(refused.state, 'settled_incomplete', JSON.stringify(refused))
     const keyed = refused.supported_effects?.find((effect) => effect.kind === 'create_stock')
     const [other] = await taken.fake.items()
     assert.deepEqual(
@@ -1859,15 +1857,15 @@ describe('stage-preparation', () => {
       await fixture.db.pool.query('SELECT label FROM media_evidence WHERE id=$1', [large.evidence])
     ).rows[0].label as string
     const result = await prepare(fixture, batchId, [a])
-    assert.equal(result.status, 'blocked', JSON.stringify(result))
+    assert.strictEqual(result.status, 'blocked', JSON.stringify(result))
     const limit = (result as { issues: ManualIssueDto[] }).issues.filter(
       (value) => value.code === 'attachment_exceeds_server_limit',
     )
-    assert.equal(limit.length, 1, JSON.stringify(result))
-    assert.equal(limit[0].lot_id, a)
+    assert.strictEqual(limit.length, 1, JSON.stringify(result))
+    assert.strictEqual(limit[0].lot_id, a)
     assert.match(limit[0].message, new RegExp(`^${label} is 12.0 MiB`))
     const rows = await fixture.db.pool.query('SELECT count(*)::int AS n FROM manual_preparation')
-    assert.equal(rows.rows[0].n, 0, 'no plan is stored')
+    assert.strictEqual(rows.rows[0].n, 0, 'no plan is stored')
   })
 
   test('a /3 lot with a 12 MiB photo still plans, as /3 has no upload limit check', async (t) => {
@@ -1889,7 +1887,7 @@ describe('stage-preparation', () => {
       [randomUUID(), batchId, a, large.version, fixture.identity.actor],
     )
     const stored = await plan(fixture, await prepared(fixture, batchId, [a]))
-    assert.equal(stored.version, 'bench-effects-plan/3')
+    assert.strictEqual(stored.version, 'bench-effects-plan/3')
     assert.ok(stored.attachments.some((item) => item.versionId === large.version))
   })
 
@@ -1939,17 +1937,17 @@ describe('stage-preparation', () => {
         ],
       },
     })
-    assert.equal(edited.status, 200, JSON.stringify(edited.value))
+    assert.strictEqual(edited.status, 200, JSON.stringify(edited.value))
     const label = (
       await fixture.db.pool.query('SELECT label FROM media_evidence WHERE id=$1', [logo.evidence])
     ).rows[0].label as string
     const result = await prepare(fixture, batchId, [a])
-    assert.equal(result.status, 'blocked', JSON.stringify(result))
+    assert.strictEqual(result.status, 'blocked', JSON.stringify(result))
     const limit = (result as { issues: ManualIssueDto[] }).issues.filter(
       (value) => value.code === 'attachment_exceeds_server_limit',
     )
-    assert.equal(limit.length, 1, JSON.stringify(result))
-    assert.equal(limit[0].lot_id, null)
+    assert.strictEqual(limit.length, 1, JSON.stringify(result))
+    assert.strictEqual(limit[0].lot_id, null)
     assert.match(limit[0].message, new RegExp(`^${label} is 12.0 MiB`))
   })
 })

@@ -1,11 +1,10 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import { performance } from 'node:perf_hooks'
 import type { RawOutputCaptureDto } from '@invimport/contracts'
 import { executedTuples, runs } from '@invimport/test-kit'
 import { check, fc } from '@invimport/test-kit/sequence'
-import { RawOutputRecorder, type RawOutputProvider } from './raw-output.ts'
+import { rawOutputCutoff, RawOutputRecorder, type RawOutputProvider } from './raw-output.ts'
 import { decodedFully, decodedWithStarts, LEAK_WINDOW, startOf, unescapeJson } from './redaction.ts'
 
 useSystemClock()
@@ -250,7 +249,10 @@ describe('raw-output-property', () => {
     } else if (ending === 'refused') {
       rec.stderrChunk(Buffer.from(unfinished.slice(half)), false)
     }
-    const record = await rec.finalize(new AbortController().signal, performance.now() + 60_000)
+    const record = await rec.finalize(
+      new AbortController().signal,
+      rawOutputCutoff(performance.now() + 60_000),
+    )
     assert.ok(record, `${name}: no record`)
     return { record, known }
   }
@@ -441,7 +443,10 @@ describe('raw-output-property', () => {
           rec.stderrChunk(Buffer.from(content), true)
           rec.endedEarly()
         }
-        const record = await rec.finalize(new AbortController().signal, performance.now() + 60_000)
+        const record = await rec.finalize(
+          new AbortController().signal,
+          rawOutputCutoff(performance.now() + 60_000),
+        )
         assert.ok(record, `${input}: no record`)
 
         const texts = views(record)
@@ -515,7 +520,7 @@ describe('raw-output-property', () => {
         }
         for (let at = 0; at <= kept.text.length; at += 1) {
           const before = decodedFully(raw.slice(0, startOf(kept, at)))
-          assert.equal(
+          assert.strictEqual(
             before,
             kept.text.slice(0, at),
             `seed ${seed}, ${JSON.stringify(raw)}, at ${at}`,
@@ -705,7 +710,10 @@ describe('raw-output-property', () => {
         const raw = Buffer.from(JSON.stringify(quotingFrame(route, content)))
         rec.stdoutChunk(raw.length + 1)
         rec.stdoutLine(raw, JSON.parse(raw.toString()))
-        const record = await rec.finalize(new AbortController().signal, performance.now() + 60_000)
+        const record = await rec.finalize(
+          new AbortController().signal,
+          rawOutputCutoff(performance.now() + 60_000),
+        )
         assert.ok(record, `${input}: no record`)
 
         // With no secret in it, the text and its reasoning are kept, escapes read in the one form

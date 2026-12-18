@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { eq } from 'drizzle-orm'
 import type { ProcessingEnvelopeDto, ProcessingSnapshotDto } from '@invimport/contracts'
@@ -22,7 +21,7 @@ describe('drizzle-processing-bigint', () => {
 
   async function read(fixture: Fixture, batchId: string): Promise<ProcessingSnapshotDto> {
     const response = await fixture.http(`/batches/${batchId}/processing`)
-    assert.equal(response.status, 200)
+    assert.strictEqual(response.status, 200)
     return response.value
   }
 
@@ -60,13 +59,13 @@ describe('drizzle-processing-bigint', () => {
         },
         randomUUID(),
       )
-      assert.equal(started.status, 202, JSON.stringify(started.value))
+      assert.strictEqual(started.status, 202, JSON.stringify(started.value))
       const first = (await read(fixture, capture.batch.id)).jobs[0]
       const firstAuthority = await transaction(fixture.db.pool, (client) =>
         loadProcessingAuthority(client, fixture.config, first.attempt_id!),
       )
-      assert.equal(firstAuthority.row.captureRevision.toString(), ABOVE_SAFE_INTEGER)
-      assert.equal(firstAuthority.row.number.toString(), '1')
+      assert.strictEqual(firstAuthority.row.captureRevision.toString(), ABOVE_SAFE_INTEGER)
+      assert.strictEqual(firstAuthority.row.number.toString(), '1')
 
       await fixture.db.pool.query('UPDATE processing_attempt SET number=$2 WHERE id=$1', [
         first.attempt_id,
@@ -82,14 +81,14 @@ describe('drizzle-processing-bigint', () => {
         },
         randomUUID(),
       )
-      assert.equal(restarted.status, 202, JSON.stringify(restarted.value))
+      assert.strictEqual(restarted.status, 202, JSON.stringify(restarted.value))
       const current = (await read(fixture, capture.batch.id)).jobs[0]
-      assert.equal(current.attempt_number, NEXT_ATTEMPT)
+      assert.strictEqual(current.attempt_number, NEXT_ATTEMPT)
       const restartedAuthority = await transaction(fixture.db.pool, (client) =>
         loadProcessingAuthority(client, fixture.config, current.attempt_id!),
       )
-      assert.equal(restartedAuthority.row.number.toString(), NEXT_ATTEMPT)
-      assert.equal(restartedAuthority.row.captureRevision.toString(), ABOVE_SAFE_INTEGER)
+      assert.strictEqual(restartedAuthority.row.number.toString(), NEXT_ATTEMPT)
+      assert.strictEqual(restartedAuthority.row.captureRevision.toString(), ABOVE_SAFE_INTEGER)
 
       const command = await claim(fixture, current.attempt_id!)
       assert.ok(command)
@@ -109,11 +108,11 @@ describe('drizzle-processing-bigint', () => {
         kind: 'terminal',
         payload: { state: 'ready' },
       }
-      assert.equal(
+      assert.strictEqual(
         await acceptEnvelope(fixture.runner.pool, fixture.config, command.channelToken, message),
         'accepted',
       )
-      assert.equal(
+      assert.strictEqual(
         await acceptEnvelope(fixture.runner.pool, fixture.config, command.channelToken, message),
         'duplicate',
       )
@@ -127,25 +126,23 @@ describe('drizzle-processing-bigint', () => {
           .innerJoin(processingAttempts, eq(processingAttempts.id, processingMessages.attemptId))
           .where(eq(processingMessages.attemptId, current.attempt_id!)),
       )
-      assert.equal(stored[0]?.sequence.toString(), ABOVE_SAFE_INTEGER)
-      assert.equal(stored[0]?.lastSequence.toString(), ABOVE_SAFE_INTEGER)
+      assert.strictEqual(stored[0]?.sequence.toString(), ABOVE_SAFE_INTEGER)
+      assert.strictEqual(stored[0]?.lastSequence.toString(), ABOVE_SAFE_INTEGER)
 
-      await assert.rejects(
-        () =>
-          executeDatabaseQuery(
-            queryDatabase(fixture.runner.pool)
-              .insert(processingMessages)
-              .values({
-                id: randomUUID(),
-                attemptId: current.attempt_id!,
-                sequence: BigInt(ABOVE_SAFE_INTEGER),
-                envelopeBytes: Buffer.from('x'),
-                envelopeDigest: Buffer.alloc(32),
-                disposition: 'stale',
-              }),
-          ),
-        { code: '23505' },
-      )
+      await expect(() =>
+        executeDatabaseQuery(
+          queryDatabase(fixture.runner.pool)
+            .insert(processingMessages)
+            .values({
+              id: randomUUID(),
+              attemptId: current.attempt_id!,
+              sequence: BigInt(ABOVE_SAFE_INTEGER),
+              envelopeBytes: Buffer.from('x'),
+              envelopeDigest: Buffer.alloc(32),
+              disposition: 'stale',
+            }),
+        ),
+      ).rejects.toMatchObject({ code: '23505' })
     } finally {
       await fixture.dispose()
     }

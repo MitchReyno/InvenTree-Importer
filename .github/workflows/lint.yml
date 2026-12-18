@@ -57,12 +57,10 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Check shared readability rules
         run: pnpm lint:readability
-      # The files in intake-server/clock-rule.json that still schedule timers directly, against the
-      # pull request's base or, on a push, the branch's previous tip.
-      - name: Check the direct timers only shrink
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: node tooling/clock/timer-legacy-shrinks.cjs "$BASE_SHA"
+      # The counted real-time timers and socket timeouts in intake-server/clock-rule.json. Runs
+      # here so a change CI classifies as comment-only, which skips the tooling tests, is still checked.
+      - name: Check the timer audits
+        run: node tooling/clock/timer-audits.cjs
       - name: Check tooling scripts for undefined names
         run: pnpm lint:tooling
       - name: Check test placement
@@ -76,6 +74,27 @@ jobs:
       - name: Lint frontend
         if: ${{ inputs.frontend || inputs.frontend-static }}
         run: pnpm --filter @invimport/frontend lint
+
+  # No condition: it runs on every pull request and push, whatever changed and before the pull
+  # request is marked ready, so a change that only adds a plan or edits the gap list is still
+  # read. It fails on a violation: see TESTING.md, "What a change ships".
+  obligations:
+    name: Test obligations
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # The commit under test and its first parent, which the gap-list rules compare with.
+          fetch-depth: 2
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+      - uses: pnpm/action-setup@v5
+      - name: Frozen workspace install
+        run: pnpm install --frozen-lockfile
+      - name: Check test obligations
+        run: pnpm test:obligations --comparison first-parent --summary-file "$GITHUB_STEP_SUMMARY"
 
   # The Test jobs typecheck and run the source audits, so this runs only where they are skipped.
   typecheck:

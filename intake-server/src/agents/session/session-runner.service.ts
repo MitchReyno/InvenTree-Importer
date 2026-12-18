@@ -1,4 +1,4 @@
-import { clock } from '#/time/clock.ts'
+import { clock, sleep } from '#/time/clock.ts'
 import {
   failureCauseCode,
   NativeSessionError,
@@ -10,7 +10,7 @@ import type {
   RawOutputCaptureDto,
   SessionFailureDto,
 } from '@invimport/contracts'
-import { RawOutputSink } from '#/agents/raw-output/raw-output.ts'
+import { rawOutputCutoff, RawOutputSink } from '#/agents/raw-output/raw-output.ts'
 import type { RawOutputWriter } from '#/agents/raw-output/storage.service.ts'
 import { claimPinnedIdentity } from '#/processing/stable-identity.service.ts'
 import { claimGate } from './claim-gate.service.ts'
@@ -340,9 +340,7 @@ async function retryFenceRefusal<T>(
       }
     }
     const remaining = until - clock.now()
-    await new Promise((resolve) =>
-      setTimeout(resolve, Math.max(0, Math.min(SETTLEMENT_FENCE_RETRY_INTERVAL_MS, remaining))),
-    )
+    await sleep(Math.max(0, Math.min(SETTLEMENT_FENCE_RETRY_INTERVAL_MS, remaining)))
     if (clock.now() >= until) {
       throw new SupervisorLockLostError()
     }
@@ -601,7 +599,7 @@ export async function queueSessionResume(client: PoolClient, given: string) {
 /** Aborts the turn when its attempt is no longer running, for example after a cancel. */
 async function watchAttempt(pool: Pool, attemptId: string, control: AbortController) {
   while (!control.signal.aborted) {
-    await new Promise((resolve) => setTimeout(resolve, CANCEL_POLL_MS))
+    await sleep(CANCEL_POLL_MS, { signal: control.signal }).catch(() => undefined)
     if (control.signal.aborted) {
       return
     }
@@ -1146,11 +1144,11 @@ export async function runSessionTurn(
     })
 
   // A bounded wait: the workflow gives its worker back and the wake sweep starts another.
-  const waitUntil = clock.epochMs() + SLOT_WAIT_LIMIT_MS
+  const waitUntil = clock.now() + SLOT_WAIT_LIMIT_MS
   let claimed = await claim()
   while (!claimed) {
-    await new Promise((resolve) => setTimeout(resolve, SLOT_WAIT_MS))
-    if (signal.aborted || clock.epochMs() > waitUntil) {
+    await sleep(SLOT_WAIT_MS, { signal }).catch(() => undefined)
+    if (signal.aborted || clock.now() > waitUntil) {
       return 'queued' as const
     }
     claimed = await claim()
@@ -1290,16 +1288,18 @@ export async function runSessionTurn(
 
   let expired = false
   const turnDeadlineMs = deps.turnDeadlineMs ?? SESSION_TURN_DEADLINE_MS
-  const deadline = setTimeout(() => {
+  const cancelDeadline = clock.after(turnDeadlineMs, () => {
     expired = true
     turnControl.abort()
-  }, turnDeadlineMs)
+  })
   const rawOutputWriter = deps.rawOutputWriter
   // Decided once, before the driver starts: a turn after raw output stopped installs no tap and
   // asks no VM peer for a record.
   const capturesRawOutput = Boolean(deps.onRawOutput || rawOutputWriter?.running())
   const rawOutput = capturesRawOutput
-    ? new RawOutputSink(clock.now() + turnDeadlineMs - RAW_OUTPUT_CUTOFF_RESERVE_MS)
+    ? new RawOutputSink(
+        rawOutputCutoff(clock.now() + turnDeadlineMs - RAW_OUTPUT_CUTOFF_RESERVE_MS),
+      )
     : undefined
 
   // A shutdown drops the capture; it never waits on it. Registered only with a capture, and
@@ -1445,7 +1445,7 @@ export async function runSessionTurn(
     next = 'finished'
   } catch (error) {
     if (error instanceof ResearchReapPendingError) {
-      clearTimeout(deadline)
+      cancelDeadline()
       signal.removeEventListener('abort', stopTurn)
       // A turn whose child isn't confirmed gone keeps no record.
       signal.removeEventListener('abort', discardRawOutput)
@@ -1515,7 +1515,7 @@ export async function runSessionTurn(
     }
   }
 
-  clearTimeout(deadline)
+  cancelDeadline()
   signal.removeEventListener('abort', stopTurn)
   turnControl.abort()
   await watching
@@ -1856,12 +1856,12 @@ const SYNTHETIC_CLOSE_MS = 5_000
 
 /** Closes an MCP client, giving up after `ms`, so a slow tool server can't hold a turn open. */
 export async function closeWithin(client: Client, ms: number) {
-  let timer: NodeJS.Timeout | undefined
+  let cancelTimer: (() => void) | undefined
   await Promise.race([
     client.close().catch(() => undefined),
     new Promise<void>((resolve) => {
-      timer = setTimeout(resolve, ms)
+      cancelTimer = clock.after(ms, resolve)
     }),
   ])
-  clearTimeout(timer)
+  cancelTimer?.()
 }

@@ -1,21 +1,15 @@
-// The intake API's credential commands: Claude's revision read, saving or removing its token, and
-// starting, polling, cancelling or ending a ChatGPT sign-in. Each reaches the guest through the
-// session worker (`credential-command-channel.ts`). A mutating command keeps a receipt only for
-// the guest's acknowledgement of that action; nothing else is remembered, so a refusal, a timeout
-// or a lost answer is never reported as success.
+// What the intake API's credential commands share: the locks, the deadline, the refusals and the
+// keyed command with its receipt. Each command reaches the guest through the session worker
+// (`credential-command-channel.ts`). A mutating command keeps a receipt only for the guest's
+// acknowledgement of that action; nothing else is remembered, so a refusal, a timeout or a lost
+// answer is never reported as success.
 import { clock } from '#/time/clock.ts'
 import { tryLockCredentialCommand, unlockCredentialCommand } from '#/agents/locks.repository.ts'
-import { createHash } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
 import {
   CREDENTIAL_COMMAND_BUDGET_MS,
-  type ClaudeCredentialChangeDto,
-  type ClaudeCredentialChangeResultDto,
-  type ClaudeCredentialDto,
-  type CodexSignInCommandDto,
+  type CodexHoldCommandDto,
   type CodexSignInCommandResultDto,
-  type CodexSignInPollDto,
-  type CodexSignInStatusDto,
 } from '@invimport/contracts'
 import { canonical } from '@invimport/contracts/json'
 import { discardClient } from '#/db/database.ts'
@@ -271,79 +265,16 @@ export async function mutateCredential<T>(
   )
 }
 
-/** A token's digest for the receipt: it tells two payloads apart, and is never the token. */
-function tokenDigest(token: string) {
-  return createHash('sha256').update(token).digest('hex')
-}
-
-/** Whether a Claude token is saved, and the revision Save and Remove must name. Changes nothing. */
-export async function readClaudeCredential(
-  context: CredentialCommandContext,
-  deadline = commandDeadline('claude'),
-): Promise<ClaudeCredentialDto> {
-  requireSessions(context.config)
-  const answer = await context.worker.send(
-    { provider: 'claude', action: 'read' },
-    null,
-    budgetLeft(deadline),
-  )
-  if (answer?.provider === 'claude' && answer.outcome === 'read') {
-    return { saved: answer.saved, revision: answer.revision }
-  }
-  throw refusedAnswer(answer, false)
-}
-
-function claudeAcknowledgement(
-  action: 'save' | 'remove',
-  answer: WorkerCommandAnswer | undefined,
-): ClaudeCredentialChangeResultDto {
-  const done = action === 'save' ? 'saved' : 'removed'
-  if (answer?.provider === 'claude' && answer.outcome === done) {
-    return { outcome: done, revision: answer.revision }
-  }
-  if (answer?.provider === 'claude' && answer.outcome === 'stale') {
-    return refuse(new ProcessingError('credential_revision_conflict', 409))
-  }
-  return refuse(refusedAnswer(answer, true))
-}
-
 function refuse(error: ProcessingError): never {
   throw error
 }
 
-/** Saves or removes Claude's token at a revision. Only the guest's acknowledgement is kept. */
-export function changeClaudeCredential(
-  context: CredentialCommandContext,
-  body: ClaudeCredentialChangeDto,
-  deadline = commandDeadline('claude'),
-): Promise<ClaudeCredentialChangeResultDto> {
-  const command: CredentialCommand =
-    body.action === 'save'
-      ? { provider: 'claude', action: 'save', revision: body.revision, token: body.token }
-      : { provider: 'claude', action: 'remove', revision: body.revision }
-  const semantic: Record<string, unknown> = { action: body.action, revision: body.revision }
-  if (body.action === 'save') {
-    semantic.token_sha256 = tokenDigest(body.token)
-  }
-  return mutateCredential(
-    context,
-    {
-      provider: 'claude',
-      key: body.idempotency_key,
-      semantic,
-      command,
-      acknowledge: (answer) => claudeAcknowledgement(body.action, answer),
-    },
-    deadline,
-  )
-}
-
 /**
  * Only an answer that this call changed the sign-in as asked counts: a start that only ended an
- * expired attempt, or found the account already signed in, is not a started sign-in.
+ * expired attempt is not a started sign-in.
  */
 export function codexAcknowledgement(
-  body: CodexSignInCommandDto,
+  body: CodexHoldCommandDto,
   answer: WorkerCommandAnswer | undefined,
 ): CodexSignInCommandResultDto {
   if (answer?.provider !== 'codex') {
@@ -362,9 +293,6 @@ export function codexAcknowledgement(
       if (answer.outcome === 'expired' || answer.outcome === 'disconnected') {
         return refuse(new ProcessingError('codex_sign_in_expired', 409))
       }
-      if (answer.outcome === 'connected') {
-        return refuse(new ProcessingError('codex_already_signed_in', 409))
-      }
       break
     case 'cancel':
       // The named attempt has ended either way, which is what Cancel asks.
@@ -372,83 +300,6 @@ export function codexAcknowledgement(
         return { state: 'disconnected', login_id: body.login_id }
       }
       break
-    case 'disconnect':
-      if (answer.outcome === 'disconnected') {
-        return { state: 'disconnected' }
-      }
-      // Only an expired attempt was ended, not the account's sign-in.
-      if (answer.outcome === 'expired') {
-        return refuse(new ProcessingError('codex_sign_in_expired', 409))
-      }
-      break
   }
   return refuse(refusedAnswer(answer, true))
-}
-
-/** Starts, cancels or ends a ChatGPT sign-in. Only the guest's acknowledgement is kept. */
-export function changeCodexSignIn(
-  context: CredentialCommandContext,
-  body: CodexSignInCommandDto,
-  deadline = commandDeadline('codex'),
-): Promise<CodexSignInCommandResultDto> {
-  const loginId = body.action === 'cancel' ? body.login_id : undefined
-  const command: CredentialCommand =
-    loginId === undefined
-      ? { provider: 'codex', action: body.action }
-      : { provider: 'codex', action: body.action, login_id: loginId }
-  const semantic: Record<string, unknown> = { action: body.action }
-  if (loginId !== undefined) {
-    semantic.login_id = loginId
-  }
-  return mutateCredential(
-    context,
-    {
-      provider: 'codex',
-      key: body.idempotency_key,
-      semantic,
-      command,
-      acknowledge: (answer) => codexAcknowledgement(body, answer),
-    },
-    deadline,
-  )
-}
-
-/**
- * One poll of the sign-in dialog. It can complete an approved sign-in or end an expired one, so
- * the worker sends its key to the guest once; it is never stored, and a replay is refused.
- */
-export async function pollCodexSignIn(
-  context: CredentialCommandContext,
-  body: CodexSignInPollDto,
-  deadline = commandDeadline('codex'),
-): Promise<CodexSignInStatusDto> {
-  requireSessions(context.config)
-  const command: CredentialCommand =
-    body.login_id === undefined
-      ? { provider: 'codex', action: 'status' }
-      : { provider: 'codex', action: 'status', login_id: body.login_id }
-  const answer = await context.worker.send(command, body.idempotency_key, budgetLeft(deadline))
-  if (answer?.provider !== 'codex') {
-    throw refusedAnswer(answer, false)
-  }
-  if (answer.outcome === 'pending') {
-    return {
-      state: 'pending',
-      login_id: answer.login_id,
-      verification_url: answer.verification_url,
-      user_code: answer.user_code,
-    }
-  }
-  if (
-    answer.outcome === 'connected' ||
-    answer.outcome === 'disconnected' ||
-    answer.outcome === 'denied'
-  ) {
-    return { state: answer.outcome }
-  }
-  // A poll that ended an expired attempt leaves the account signed out.
-  if (answer.outcome === 'expired') {
-    return { state: 'disconnected' }
-  }
-  throw refusedAnswer(answer, false)
 }

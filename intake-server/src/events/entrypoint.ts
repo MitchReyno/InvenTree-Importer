@@ -1,4 +1,5 @@
 import { configureLog, configureLogFromEnvironment, log } from './log.ts'
+import { clock } from '#/time/clock.ts'
 
 /**
  * The record a process stops with, an error, with what stopped it. An agent
@@ -36,7 +37,7 @@ export function runEntrypoint(
     }
     onStop(error)
     process.exitCode = 1
-    setTimeout(() => process.exit(1), STOP_EXIT_GRACE_MS).unref()
+    clock.after(STOP_EXIT_GRACE_MS, () => process.exit(1), { unref: true })
   }
 
   try {

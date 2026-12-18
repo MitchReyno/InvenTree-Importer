@@ -1,7 +1,9 @@
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { useSystemClock } from '#test/support/clocks.ts'
+import { assert, test, describe } from 'vitest'
 import { createServer } from 'node:http'
 import { inventoryTransport } from '#/inventory/transport.ts'
+
+useSystemClock()
 
 describe('transport.single-send', () => {
   test('one authorized call makes exactly one POST even on HTTP 421 (fetch otherwise implicitly replays POST)', async () => {
@@ -37,7 +39,7 @@ describe('transport.single-send', () => {
       assert.deepEqual(observed, [
         { method: 'POST', path: '/api/stock/', body: '{"part":"29","quantity":"1.000001"}' },
       ])
-      assert.equal(response.status, 421)
+      assert.strictEqual(response.status, 421)
     } finally {
       endpoint.closeAllConnections()
       await new Promise<void>((resolve) => endpoint.close(() => resolve()))

@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import type {
   CaptureObservationDto,
@@ -18,9 +17,9 @@ describe('preparation-tree', () => {
   async function prepare(fixture: Fixture, batch: CaptureSnapshotDto, lotId: string) {
     const scope = { expected_batch_revision: batch.revision, selected_lot_ids: [lotId] }
     const reviewed = await fixture.http(`/batches/${batch.id}/reviews`, scope)
-    assert.equal(reviewed.status, 200, JSON.stringify(reviewed.value))
+    assert.strictEqual(reviewed.status, 200, JSON.stringify(reviewed.value))
     const prepared = await fixture.http(`/batches/${batch.id}/preparations`, scope)
-    assert.equal(prepared.value.status, 'prepared', JSON.stringify(prepared.value))
+    assert.strictEqual(prepared.value.status, 'prepared', JSON.stringify(prepared.value))
     return prepared.value.preparation as ManualPreviewDto
   }
 
@@ -40,7 +39,7 @@ describe('preparation-tree', () => {
 
   async function tree(fixture: Fixture, id: string) {
     const result = await fixture.http(`/preparations/${id}/tree`)
-    assert.equal(result.status, 200, JSON.stringify(result.value))
+    assert.strictEqual(result.status, 200, JSON.stringify(result.value))
     return result.value as PreparationTreeDto
   }
 
@@ -62,8 +61,8 @@ describe('preparation-tree', () => {
       const before = await stored(fixture, preview.id)
 
       const read = await tree(fixture, preview.id)
-      assert.equal(read.plan_version, 'bench-stock-plan/1')
-      assert.equal(read.complete, true)
+      assert.strictEqual(read.plan_version, 'bench-stock-plan/1')
+      assert.strictEqual(read.complete, true)
       assert.deepEqual(
         read.nodes?.map((node) => [node.kind, node.state, node.parent_key, node.location_key]),
         [
@@ -73,7 +72,7 @@ describe('preparation-tree', () => {
           ['stock_item', 'not_ticked', null, null],
         ],
       )
-      assert.equal(read.nodes?.[2].lot_id, capture.a.id)
+      assert.strictEqual(read.nodes?.[2].lot_id, capture.a.id)
       // The lot left out stays in the tree with why it was not ticked.
       assert.deepEqual(
         [read.nodes?.[3].lot_id, read.nodes?.[3].label, read.nodes?.[3].detail],
@@ -86,8 +85,8 @@ describe('preparation-tree', () => {
         approval(preview),
         randomUUID(),
       )
-      assert.equal(accepted.status, 200, JSON.stringify(accepted.value))
-      assert.equal((await fixture.http(`/preparations/${randomUUID()}/tree`)).status, 404)
+      assert.strictEqual(accepted.status, 200, JSON.stringify(accepted.value))
+      assert.strictEqual((await fixture.http(`/preparations/${randomUUID()}/tree`)).status, 404)
     } finally {
       await fixture.dispose()
     }
@@ -103,7 +102,7 @@ describe('preparation-tree', () => {
         pk: string,
       ) => {
         const response = await fixture.http(`/batches/${batch.id}/observations`, { model, pk })
-        assert.equal(response.status, 201, JSON.stringify(response.value))
+        assert.strictEqual(response.status, 201, JSON.stringify(response.value))
         const observed = response.value as CaptureObservationDto
         return {
           observation_id: observed.id,
@@ -133,13 +132,13 @@ describe('preparation-tree', () => {
           },
         },
       })
-      assert.equal(changed.status, 200, JSON.stringify(changed.value))
+      assert.strictEqual(changed.status, 200, JSON.stringify(changed.value))
       batch = changed.value as CaptureSnapshotDto
       const preview = await prepare(fixture, batch, captured.a.id)
       const before = await stored(fixture, preview.id)
 
       const read = await tree(fixture, preview.id)
-      assert.equal(read.complete, true)
+      assert.strictEqual(read.complete, true)
       const labels = new Map(
         (
           await fixture.db.pool.query(

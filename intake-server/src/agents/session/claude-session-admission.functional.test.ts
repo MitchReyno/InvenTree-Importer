@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -42,12 +41,11 @@ describe('claude-session-admission', () => {
         if (mode === 'normal' || mode === 'web-fetch-agent') {
           await admitClaudeSession(child, tools, signal)
         } else {
-          await assert.rejects(
-            admitClaudeSession(child, tools, signal),
+          await expect(admitClaudeSession(child, tools, signal)).rejects.toThrow(
             /agent_(policy|tool)_refused/,
           )
         }
-        assert.equal(
+        assert.strictEqual(
           await readFile(log, 'utf8').catch(() => ''),
           '',
           'no user message or tool invocation preceded admission',
@@ -72,7 +70,9 @@ describe('claude-session-admission', () => {
     // No transcript was kept for this session, so the CLI can't resume it.
     const child = new AgentChild(process.execPath, [path, '--resume', 'missing'], root, {}, signal)
     try {
-      await assert.rejects(admitClaudeSession(child, [], signal), ClaudeEndedBeforeAdmission)
+      await expect(admitClaudeSession(child, [], signal)).rejects.toThrow(
+        ClaudeEndedBeforeAdmission,
+      )
     } finally {
       child.endInput()
       await child.close().catch(() => {})

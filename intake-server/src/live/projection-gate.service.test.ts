@@ -1,6 +1,5 @@
-import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { manualClock, useClock, useSystemClock } from '#test/support/clocks.ts'
+import { assert, expect, test, describe } from 'vitest'
 import { EventEmitter } from 'node:events'
 import type { Pool, PoolClient } from 'pg'
 import { deferred } from '@invimport/test-kit'
@@ -60,17 +59,19 @@ describe('projection-gate', () => {
     const queued = new AbortController()
     const waiting = gate.pass(queued.signal, async () => 'never')
     const third = gate.pass(new AbortController().signal, async () => 'third')
-    assert.equal(gate.waiting(), 2)
+    assert.strictEqual(gate.waiting(), 2)
     await new Promise((resolve) => setImmediate(resolve))
     // Only the running pass has asked the pool for a connection.
-    assert.equal(fake.connects(), 1)
+    assert.strictEqual(fake.connects(), 1)
     queued.abort(new ProjectionAborted('closed'))
-    await assert.rejects(waiting, (error) => error instanceof ProjectionAborted)
-    assert.equal(gate.waiting(), 1)
+    await expect(waiting).rejects.toSatisfy(
+      (value) => ((error) => error instanceof ProjectionAborted)(value) === true,
+    )
+    assert.strictEqual(gate.waiting(), 1)
     first.resolve()
     await running
-    assert.equal(await third, 'third')
-    assert.equal(fake.connects(), 2)
+    assert.strictEqual(await third, 'third')
+    assert.strictEqual(fake.connects(), 2)
     assert.deepEqual(fake.releases, [false, false])
   })
 
@@ -87,16 +88,17 @@ describe('projection-gate', () => {
     await new Promise((resolve) => setImmediate(resolve))
     pass.abort(new ProjectionAborted('deadline'))
     connected.resolve()
-    await assert.rejects(
-      result,
-      (error) => error instanceof ProjectionAborted && error.reason === 'deadline',
+    await expect(result).rejects.toSatisfy(
+      (value) =>
+        ((error) => error instanceof ProjectionAborted && error.reason === 'deadline')(value) ===
+        true,
     )
-    assert.equal(worked, false)
+    assert.strictEqual(worked, false)
     assert.deepEqual(fake.statements, [])
     assert.deepEqual(fake.releases, [false])
     // The gate's place was returned, so the next pass runs.
     fake.holdConnect(Promise.resolve())
-    assert.equal(await gate.pass(new AbortController().signal, async () => 'next'), 'next')
+    assert.strictEqual(await gate.pass(new AbortController().signal, async () => 'next'), 'next')
   })
 
   test('an aborted pass rolls back and returns its connection when cancellation settles', async () => {
@@ -111,29 +113,49 @@ describe('projection-gate', () => {
       signal.throwIfAborted()
       await client.query('SELECT never')
     })
-    await assert.rejects(
-      result,
-      (error) => error instanceof ProjectionAborted && error.reason === 'deadline',
+    await expect(result).rejects.toSatisfy(
+      (value) =>
+        ((error) => error instanceof ProjectionAborted && error.reason === 'deadline')(value) ===
+        true,
     )
     assert.deepEqual(fake.statements, ['BEGIN', 'ROLLBACK'])
     assert.deepEqual(fake.releases, [false])
   })
 
-  test('a pass whose cancelled statement has not settled within the bound discards its connection', async () => {
+  test('a pass whose cancelled statement has not settled within the bound discards its connection', async (t) => {
+    const manual = manualClock()
+    useClock(t, manual.clock)
     const fake = fakePool(1)
     const gate = projectionGate(fake.pool)
     const pass = new AbortController()
     const never = new Promise<void>(() => undefined)
-    fake.holdStatements((text) => (text === 'SELECT stuck' ? never : undefined))
-    const started = Date.now()
+    const stuckStarted = deferred()
+    fake.holdStatements((text) => {
+      if (text === 'SELECT stuck') {
+        stuckStarted.resolve()
+        return never
+      }
+      return undefined
+    })
+    let settled = false
     const result = gate.pass(pass.signal, async (client) => {
-      setImmediate(() => pass.abort(new ProjectionAborted('deadline')))
       await client.query('SELECT stuck')
     })
-    await assert.rejects(result, (error) => error instanceof ProjectionAborted)
-    const elapsed = Date.now() - started
-    // TODO(#926): the upper bound is real elapsed time, so a loaded machine fails it.
-    assert.ok(elapsed >= CANCEL_SETTLE_MS - 50 && elapsed < CANCEL_SETTLE_MS + 500, `${elapsed} ms`)
+    void result.then(
+      () => {
+        settled = true
+      },
+      () => {
+        settled = true
+      },
+    )
+    await stuckStarted.promise
+    pass.abort(new ProjectionAborted('deadline'))
+    manual.advance(CANCEL_SETTLE_MS - 1)
+    await new Promise((resolve) => setImmediate(resolve))
+    assert.strictEqual(settled, false)
+    manual.advance(1)
+    await expect(result).rejects.toSatisfy((error) => error instanceof ProjectionAborted)
     assert.deepEqual(fake.statements, ['BEGIN', 'SELECT stuck'])
     assert.deepEqual(fake.releases, [true])
   })
@@ -141,12 +163,11 @@ describe('projection-gate', () => {
   test('a failed pass rolls back and rethrows its own error', async () => {
     const fake = fakePool(1)
     const gate = projectionGate(fake.pool)
-    await assert.rejects(
+    await expect(
       gate.pass(new AbortController().signal, async () => {
         throw new Error('live_context_changed')
       }),
-      /live_context_changed/,
-    )
+    ).rejects.toThrow(/live_context_changed/)
     assert.deepEqual(fake.statements, ['BEGIN', 'ROLLBACK'])
     assert.deepEqual(fake.releases, [false])
   })
@@ -159,7 +180,9 @@ describe('projection-gate', () => {
       pass.abort(new ProjectionAborted('deadline'))
       signal.throwIfAborted()
     })
-    await assert.rejects(result, (error) => error instanceof ProjectionAborted)
+    await expect(result).rejects.toSatisfy(
+      (value) => ((error) => error instanceof ProjectionAborted)(value) === true,
+    )
     // The cancel could still reach the next statement on that session, so it is never reused.
     assert.deepEqual(fake.statements, ['BEGIN'])
     assert.deepEqual(fake.releases, [true])
@@ -173,50 +196,97 @@ describe('projection-gate', () => {
       pass.abort(new ProjectionAborted('deadline'))
       return 'late'
     })
-    await assert.rejects(
-      result,
-      (error) => error instanceof ProjectionAborted && error.reason === 'deadline',
+    await expect(result).rejects.toSatisfy(
+      (value) =>
+        ((error) => error instanceof ProjectionAborted && error.reason === 'deadline')(value) ===
+        true,
     )
     assert.deepEqual(fake.statements, ['BEGIN', 'ROLLBACK'])
     assert.deepEqual(fake.releases, [false])
   })
 
-  test('a stalled BEGIN is bounded by the same budget and discards its connection', async () => {
+  test('a stalled BEGIN is bounded by the same budget and discards its connection', async (t) => {
+    const manual = manualClock()
+    useClock(t, manual.clock)
     const fake = fakePool(1)
     const never = new Promise<void>(() => undefined)
-    fake.holdStatements((text) => (text === 'BEGIN' ? never : undefined))
+    const beginStarted = deferred()
+    fake.holdStatements((text) => {
+      if (text === 'BEGIN') {
+        beginStarted.resolve()
+        return never
+      }
+      return undefined
+    })
     const gate = projectionGate(fake.pool, () => true)
     const pass = new AbortController()
     let worked = false
+    let settled = false
     const result = gate.pass(pass.signal, async () => {
       worked = true
     })
-    const started = Date.now()
-    setImmediate(() => pass.abort(new ProjectionAborted('deadline')))
-    await assert.rejects(result, (error) => error instanceof ProjectionAborted)
-    const elapsed = Date.now() - started
-    // TODO(#926): the upper bound is real elapsed time, so a loaded machine fails it.
-    assert.ok(elapsed >= CANCEL_SETTLE_MS - 50 && elapsed < CANCEL_SETTLE_MS + 500, `${elapsed} ms`)
-    assert.equal(worked, false)
+    void result.then(
+      () => {
+        settled = true
+      },
+      () => {
+        settled = true
+      },
+    )
+    await beginStarted.promise
+    pass.abort(new ProjectionAborted('deadline'))
+    manual.advance(CANCEL_SETTLE_MS - 1)
+    await new Promise((resolve) => setImmediate(resolve))
+    assert.strictEqual(settled, false)
+    manual.advance(1)
+    await expect(result).rejects.toSatisfy((error) => error instanceof ProjectionAborted)
+    assert.strictEqual(worked, false)
     assert.deepEqual(fake.releases, [true])
   })
 
-  test('cancellation and rollback share one budget from the abort', async () => {
+  test('cancellation and rollback share one budget from the abort', async (t) => {
+    const manual = manualClock()
+    useClock(t, manual.clock)
     const fake = fakePool(1)
     const never = new Promise<void>(() => undefined)
-    fake.holdStatements((text) => (text === 'ROLLBACK' ? never : undefined))
+    const rollbackStarted = deferred()
+    fake.holdStatements((text) => {
+      if (text === 'ROLLBACK') {
+        rollbackStarted.resolve()
+        return never
+      }
+      return undefined
+    })
     const gate = projectionGate(fake.pool, () => false)
     const pass = new AbortController()
-    const started = Date.now()
+    const workStarted = deferred()
+    const workFinish = deferred()
+    let settled = false
     const result = gate.pass(pass.signal, async (_client, signal) => {
       pass.abort(new ProjectionAborted('deadline'))
+      workStarted.resolve()
       // The work takes most of the budget to stop; the rollback gets only what is left.
-      await new Promise((resolve) => setTimeout(resolve, CANCEL_SETTLE_MS * 0.7))
+      await workFinish.promise
       signal.throwIfAborted()
     })
-    await assert.rejects(result, (error) => error instanceof ProjectionAborted)
-    const elapsed = Date.now() - started
-    assert.ok(elapsed < CANCEL_SETTLE_MS + 300, `${elapsed} ms`)
+    void result.then(
+      () => {
+        settled = true
+      },
+      () => {
+        settled = true
+      },
+    )
+    await workStarted.promise
+    const workDuration = Math.floor(CANCEL_SETTLE_MS * 0.7)
+    manual.advance(workDuration)
+    workFinish.resolve()
+    await rollbackStarted.promise
+    manual.advance(CANCEL_SETTLE_MS - workDuration - 1)
+    await new Promise((resolve) => setImmediate(resolve))
+    assert.strictEqual(settled, false)
+    manual.advance(1)
+    await expect(result).rejects.toSatisfy((error) => error instanceof ProjectionAborted)
     assert.deepEqual(fake.statements, ['BEGIN', 'ROLLBACK'])
     assert.deepEqual(fake.releases, [true])
   })
@@ -235,7 +305,7 @@ describe('projection-gate', () => {
     // The socket closes while the rollback runs; the rollback then succeeds.
     pass.abort(new ProjectionAborted('closed'))
     rollback.resolve()
-    await assert.rejects(result, /live_context_changed/)
+    await expect(result).rejects.toThrow(/live_context_changed/)
     assert.deepEqual(fake.releases, [true])
   })
 })

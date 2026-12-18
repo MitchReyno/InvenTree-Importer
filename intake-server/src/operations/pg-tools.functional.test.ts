@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -41,35 +40,32 @@ printf 'owned subprocess output'
           'postgresql://synthetic-operator:synthetic-password@127.0.0.1:55432/intake_fixture'
         const output = join(root, 'dump')
         await nativePgTools.dump(url, 'synthetic-snapshot', output)
-        assert.equal((await readFile(output)).toString(), 'owned subprocess output')
-        await assert.rejects(
-          nativePgTools.restore(url, output),
-          (error) =>
-            error instanceof Error &&
-            error.message === 'postgres_tool_failed' &&
-            !error.message.includes('synthetic-password'),
+        assert.strictEqual((await readFile(output)).toString(), 'owned subprocess output')
+        await expect(nativePgTools.restore(url, output)).rejects.toSatisfy(
+          (value) =>
+            ((error) =>
+              error instanceof Error &&
+              error.message === 'postgres_tool_failed' &&
+              !error.message.includes('synthetic-password'))(value) === true,
         )
-        await assert.rejects(
+        await expect(
           nativePgTools.dump(
             'postgresql://operator@127.0.0.1/intake_fixture',
             'snapshot',
             join(root, 'no-auth'),
           ),
-          /explicit_local_operational_database_required/,
-        )
-        await assert.rejects(
+        ).rejects.toThrow(/explicit_local_operational_database_required/)
+        await expect(
           nativePgTools.dump(
             'postgresql://operator:synthetic-password@127.0.0.1/host=example.invalid',
             'snapshot',
             join(root, 'invalid-name'),
           ),
-          /explicit_local_operational_database_required/,
-        )
+        ).rejects.toThrow(/explicit_local_operational_database_required/)
         process.env.PATH = join(root, 'missing-bin')
-        await assert.rejects(
+        await expect(
           nativePgTools.dump(url, 'snapshot', join(root, 'missing-output')),
-          /postgres_tool_failed/,
-        )
+        ).rejects.toThrow(/postgres_tool_failed/)
       } finally {
         process.env.PATH = path
         delete process.env.INTAKE_SHOULD_NOT_REACH_CHILD

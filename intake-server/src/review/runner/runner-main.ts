@@ -1,4 +1,5 @@
 import '#/time/install.ts'
+import { sleep } from '#/time/clock.ts'
 import { DISPATCH_QUEUE } from '#/review/recovery-command.ts'
 import { DESIGNATED_EFFECTS_BUILD, effectsBuildFor } from '#/execution/effects/effects-plan.ts'
 import { bindDesignatedProfile } from '#/execution/designation.service.ts'
@@ -89,7 +90,7 @@ async function main() {
   try {
     while (!stopping) {
       await dispatchManualCommands(db.pool, scheduler, config)
-      await new Promise((resolve) => setTimeout(resolve, 500))
+      await sleep(500)
     }
   } finally {
     await scheduler.destroy()

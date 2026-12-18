@@ -1,18 +1,23 @@
 import { captureLogs } from '#test/support/logs.ts'
 import { systemClock } from '#/time/clock.ts'
 import { useClock, useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
+import { assert, expect, test, describe } from 'vitest'
 import { testCleanup, type TestHooks } from '@invimport/test-kit'
-import assert from 'node:assert/strict'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { BUILT_IN_MODEL_CATALOG, type AgentCatalogModelDto } from '@invimport/contracts'
+import {
+  BUILT_IN_MODEL_CATALOG,
+  READ_LEVEL_HEADER,
+  type AgentCatalogModelDto,
+} from '@invimport/contracts'
+import { clientLevel } from '#test/support/client-level.ts'
 import { ownedResources, settlesWithin } from '@invimport/test-kit/owned'
 import { processingFixture } from '#test/support/processing.ts'
+import { markListStale } from '#test/support/catalog-mark.ts'
 import { singleProvider } from '#test/support/agent-settings.ts'
-import { readAgentSettings, saveAgentSettings } from '#/agents/settings.service.ts'
+import { saveAgentSettings } from '#/agents/settings.service.ts'
 import { readModelCatalog, refreshModelCatalog } from '#/agents/model-catalog/api.service.ts'
 import { CatalogReadError } from '#/agents/model-catalog/normalise.ts'
 import {
@@ -43,6 +48,8 @@ useSystemClock()
 describe('model-catalog', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>
 
+  const CLAUDE_TOKEN = { provider: 'claude', authentication: 'subscription' } as const
+
   const fakeCli = resolve(import.meta.dirname, '../../../tests/fixtures/model-catalog-cli.cjs')
 
   const opus: AgentCatalogModelDto = {
@@ -61,13 +68,23 @@ describe('model-catalog', () => {
     default: false,
   }
 
-  /** Installs a wall clock the test moves by hand, for the rest of the test. */
+  /** Installs a clock the test moves by hand, for the rest of the test. */
   function clock(t: TestHooks, start = '2026-11-25T22:12:00.000Z') {
     let time = new Date(start).getTime()
-    useClock(t, { ...systemClock, wallNow: () => new Date(time) })
+    let monotonic = 0
+    useClock(t, {
+      ...systemClock,
+      wallNow: () => new Date(time),
+      epochMs: () => time,
+      now: () => monotonic,
+    })
     return {
       now: () => new Date(time),
       advance(ms: number) {
+        time += ms
+        monotonic += ms
+      },
+      stepWall(ms: number) {
         time += ms
       },
     }
@@ -168,7 +185,7 @@ describe('model-catalog', () => {
     for (let i = 0; i < 250 && state.reads < count; i++) {
       await new Promise((resolve) => setTimeout(resolve, 20))
     }
-    assert.equal(state.reads, count)
+    assert.strictEqual(state.reads, count)
   }
 
   async function round(catalog: ReturnType<typeof modelCatalogWorker>) {
@@ -193,20 +210,21 @@ describe('model-catalog', () => {
 
     // Before any read, the API answers the built-in list.
     const before = await readModelCatalog(fixture.api.pool, fixture.config)
-    assert.equal(before.claude.state, 'never_read')
-    assert.equal(before.claude.builtin, true)
+    assert.strictEqual(before.claude.state, 'never_read')
+    assert.strictEqual(before.claude.builtin, true)
     assert.deepEqual(before.claude.models, [...BUILT_IN_MODEL_CATALOG.claude])
 
     await round(catalog)
-    assert.equal(state.reads, 1)
+    assert.strictEqual(state.reads, 1)
     const row = await claudeRow(fixture)
     assert.deepEqual(row?.models, [opus])
-    assert.equal(row?.cliVersion, '2.1.319')
-    assert.equal(row?.signInGeneration, 'rev-a')
-    assert.equal(row?.readAt?.toISOString(), '2026-11-25T22:12:00.000Z')
+    assert.strictEqual(row?.cliVersion, '2.1.319')
+    assert.strictEqual(row?.signInGeneration, 'rev-a')
+    assert.strictEqual(row?.readAt?.toISOString(), '2026-11-25T22:12:00.000Z')
     const answer = await readModelCatalog(fixture.api.pool, fixture.config)
     assert.deepEqual(answer.claude, {
       state: 'current',
+      read_underway: false,
       authentication: 'subscription',
       source: 'cli',
       read_in: 'vm',
@@ -218,15 +236,15 @@ describe('model-catalog', () => {
       models: [opus],
     })
     // A disabled provider isn't read, and keeps the built-in list.
-    assert.equal(answer.codex.state, 'never_read')
+    assert.strictEqual(answer.codex.state, 'never_read')
 
     // Not due again until 12 hours after the read.
     time.advance(CATALOG_MAX_AGE_MS - 1)
     await round(catalog)
-    assert.equal(state.reads, 1)
+    assert.strictEqual(state.reads, 1)
     time.advance(1)
     await round(catalog)
-    assert.equal(state.reads, 2)
+    assert.strictEqual(state.reads, 2)
   })
 
   test('a failed read keeps the last list and records a fixed code; it is retried after 5 minutes', async (t) => {
@@ -245,19 +263,19 @@ describe('model-catalog', () => {
     state.answers.push(new CatalogReadError('timeout'))
     await round(catalog)
     const failed = await readModelCatalog(fixture.api.pool, fixture.config)
-    assert.equal(failed.claude.state, 'failed')
-    assert.equal(failed.claude.failure, 'timeout')
+    assert.strictEqual(failed.claude.state, 'failed')
+    assert.strictEqual(failed.claude.failure, 'timeout')
     assert.deepEqual(failed.claude.models, [opus])
-    assert.equal(failed.claude.read_at, '2026-11-25T22:12:00.000Z')
-    assert.notEqual(failed.claude.attempted_at, failed.claude.read_at)
+    assert.strictEqual(failed.claude.read_at, '2026-11-25T22:12:00.000Z')
+    assert.notStrictEqual(failed.claude.attempted_at, failed.claude.read_at)
 
     time.advance(CATALOG_RETRY_MS - 1)
     await round(catalog)
-    assert.equal(state.reads, 2)
+    assert.strictEqual(state.reads, 2)
     // The failure is logged once with its error; a pass that reads nothing is no recovery.
     const runs = () =>
       log.records.filter((record) => String(record.event).startsWith('model_catalog_read_'))
-    assert.partialDeepStrictEqual(runs(), [
+    assert.containSubset(runs(), [
       {
         event: 'model_catalog_read_retrying',
         provider: 'claude',
@@ -267,14 +285,17 @@ describe('model-catalog', () => {
     ])
     time.advance(1)
     await round(catalog)
-    assert.equal(state.reads, 3)
-    assert.equal((await readModelCatalog(fixture.api.pool, fixture.config)).claude.state, 'current')
-    assert.partialDeepStrictEqual(runs()[1], {
+    assert.strictEqual(state.reads, 3)
+    assert.strictEqual(
+      (await readModelCatalog(fixture.api.pool, fixture.config)).claude.state,
+      'current',
+    )
+    assert.containSubset(runs()[1], {
       event: 'model_catalog_read_recovered',
       provider: 'claude',
       authentication: 'subscription',
     })
-    assert.equal(runs().length, 2)
+    assert.strictEqual(runs().length, 2)
   })
 
   test("a provider's own answer opens no failure run, so the next real failure is still logged", async (t) => {
@@ -289,7 +310,7 @@ describe('model-catalog', () => {
     own(() => closed(catalog))
     state.answers.push(new CatalogReadError('signed_out'))
     await round(catalog)
-    assert.equal(
+    assert.strictEqual(
       (await readModelCatalog(fixture.api.pool, fixture.config)).claude.failure,
       'signed_out',
     )
@@ -299,15 +320,18 @@ describe('model-catalog', () => {
     await round(catalog)
     time.advance(CATALOG_RETRY_MS)
     await round(catalog)
-    assert.equal(state.reads, 3)
+    assert.strictEqual(state.reads, 3)
     const runs = log.records.filter((record) =>
       String(record.event).startsWith('model_catalog_read_'),
     )
-    assert.partialDeepStrictEqual(runs, [
+    const reads = [
       { event: 'model_catalog_read_retrying', error: { cause: { message: 'ECONNRESET' } } },
       { event: 'model_catalog_read_recovered', provider: 'claude' },
-    ])
-    assert.equal(runs.length, 2)
+    ]
+    assert.strictEqual(runs.length, reads.length)
+    for (const [index, expected] of reads.entries()) {
+      assert.containSubset(runs[index], expected)
+    }
   })
 
   function recordedClaude(name: string) {
@@ -380,17 +404,17 @@ describe('model-catalog', () => {
       'claude',
     )
     // The reader's own source is the CLI's; the read says where this list came from.
-    assert.equal(reader.source, 'cli')
+    assert.strictEqual(reader.source, 'cli')
     clock(t)
     const catalog = worker(fixture, () => reader)
     own(() => closed(catalog))
     await round(catalog)
 
     const row = await claudeRow(fixture)
-    assert.equal(row?.source, 'api')
-    assert.equal(row?.readIn, 'vm')
-    assert.equal(row?.signInGeneration, GUEST_VERSION)
-    assert.equal(row?.failure, null)
+    assert.strictEqual(row?.source, 'api')
+    assert.strictEqual(row?.readIn, 'vm')
+    assert.strictEqual(row?.signInGeneration, GUEST_VERSION)
+    assert.strictEqual(row?.failure, null)
     assert.deepEqual(
       row?.models?.map((model) => [model.id, model.efforts]),
       [
@@ -399,9 +423,9 @@ describe('model-catalog', () => {
       ],
     )
     const answer = await readModelCatalog(fixture.api.pool, fixture.config)
-    assert.equal(answer.claude.state, 'current')
-    assert.equal(answer.claude.source, 'api')
-    assert.equal(answer.claude.cli_version, null)
+    assert.strictEqual(answer.claude.state, 'current')
+    assert.strictEqual(answer.claude.source, 'api')
+    assert.strictEqual(answer.claude.cli_version, null)
   })
 
   test("a guest setup token's alias-only reply is the built-in list with its reason, read again on the 12-hour schedule", async (t) => {
@@ -425,33 +449,33 @@ describe('model-catalog', () => {
     await round(catalog)
 
     const answer = await readModelCatalog(fixture.api.pool, fixture.config)
-    assert.equal(answer.claude.state, 'not_listed')
-    assert.equal(answer.claude.failure, 'not_listed')
-    assert.equal(answer.claude.builtin, true)
+    assert.strictEqual(answer.claude.state, 'not_listed')
+    assert.strictEqual(answer.claude.failure, 'not_listed')
+    assert.strictEqual(answer.claude.builtin, true)
     assert.deepEqual(answer.claude.models, [...BUILT_IN_MODEL_CATALOG.claude])
-    assert.equal((await claudeRow(fixture))?.models, null)
+    assert.strictEqual((await claudeRow(fixture))?.models, null)
 
     // Not the 5-minute retry a failed read gets: the CLI would answer the same.
     time.advance(CATALOG_RETRY_MS)
     await round(catalog)
-    assert.equal(reads, 1)
+    assert.strictEqual(reads, 1)
     time.advance(CATALOG_MAX_AGE_MS - CATALOG_RETRY_MS - 1)
     await round(catalog)
-    assert.equal(reads, 1)
+    assert.strictEqual(reads, 1)
     time.advance(1)
     await round(catalog)
-    assert.equal(reads, 2)
+    assert.strictEqual(reads, 2)
 
     // Check again still reads at once, and a full list is stored as usual.
     reply.current = 'claude-initialize-2.1.319.json'
     await refreshModelCatalog(fixture.api.pool, fixture.config, { provider: 'claude' })
     await round(catalog)
-    assert.equal(reads, 3)
+    assert.strictEqual(reads, 3)
     const full = await readModelCatalog(fixture.api.pool, fixture.config)
-    assert.equal(full.claude.state, 'current')
-    assert.equal(full.claude.failure, null)
-    assert.equal(full.claude.builtin, false)
-    assert.equal(full.claude.models.length, 13)
+    assert.strictEqual(full.claude.state, 'current')
+    assert.strictEqual(full.claude.failure, null)
+    assert.strictEqual(full.claude.builtin, false)
+    assert.strictEqual(full.claude.models.length, 13)
   })
 
   test('an alias-only guest reply after a stored list shows the built-in list and keeps the row', async (t) => {
@@ -464,31 +488,28 @@ describe('model-catalog', () => {
     const catalog = worker(fixture, () => recordedGuest(reply))
     own(() => closed(catalog))
     await round(catalog)
-    assert.equal((await claudeRow(fixture))?.models?.length, 13)
+    assert.strictEqual((await claudeRow(fixture))?.models?.length, 13)
 
     // A sign-in change marks the list; the reread under it answers only aliases.
     reply.current = 'claude-initialize-offline-2.1.319.json'
-    await refreshModelCatalog(fixture.api.pool, fixture.config, {
-      provider: 'claude',
-      invalidate: true,
-    })
+    await markListStale(fixture, CLAUDE_TOKEN)
     // The same millisecond as the stored read: the recorded outcome, not the time, decides.
     await round(catalog)
     const answer = await readModelCatalog(fixture.api.pool, fixture.config)
-    assert.equal(answer.claude.state, 'not_listed')
-    assert.equal(answer.claude.builtin, true)
+    assert.strictEqual(answer.claude.state, 'not_listed')
+    assert.strictEqual(answer.claude.builtin, true)
     assert.deepEqual(answer.claude.models, [...BUILT_IN_MODEL_CATALOG.claude])
-    assert.equal(answer.claude.source, null)
-    assert.equal(answer.claude.read_in, null)
+    assert.strictEqual(answer.claude.source, null)
+    assert.strictEqual(answer.claude.read_in, null)
     const row = await claudeRow(fixture)
-    assert.equal(row?.models?.length, 13)
-    assert.equal(row?.failure, 'not_listed')
+    assert.strictEqual(row?.models?.length, 13)
+    assert.strictEqual(row?.failure, 'not_listed')
 
     // Check again shows the built-in list as reading, never the superseded list as current.
     await refreshModelCatalog(fixture.api.pool, fixture.config, { provider: 'claude' })
     const reading = await readModelCatalog(fixture.api.pool, fixture.config)
-    assert.equal(reading.claude.state, 'reading')
-    assert.equal(reading.claude.builtin, true)
+    assert.strictEqual(reading.claude.state, 'reading')
+    assert.strictEqual(reading.claude.builtin, true)
     assert.deepEqual(reading.claude.models, [...BUILT_IN_MODEL_CATALOG.claude])
   })
 
@@ -505,16 +526,16 @@ describe('model-catalog', () => {
     state.answers.push({ generation: 'rev-a', cliVersion: '2.1.319', models: [], notListed: true })
     await refreshModelCatalog(fixture.api.pool, fixture.config, { provider: 'claude' })
     await round(catalog)
-    assert.equal(
+    assert.strictEqual(
       (await readModelCatalog(fixture.api.pool, fixture.config)).claude.state,
       'not_listed',
     )
 
     await refreshModelCatalog(fixture.api.pool, fixture.config, { provider: 'claude' })
     const reading = await readModelCatalog(fixture.api.pool, fixture.config)
-    assert.equal(reading.claude.state, 'reading')
-    assert.equal(reading.claude.builtin, true)
-    assert.equal(reading.claude.failure, 'not_listed')
+    assert.strictEqual(reading.claude.state, 'reading')
+    assert.strictEqual(reading.claude.builtin, true)
+    assert.strictEqual(reading.claude.failure, 'not_listed')
     assert.deepEqual(reading.claude.models, [...BUILT_IN_MODEL_CATALOG.claude])
   })
 
@@ -531,13 +552,13 @@ describe('model-catalog', () => {
     own(() => closed(catalog))
     await round(catalog)
     const row = await claudeRow(fixture)
-    assert.equal(row?.failure, 'not_listed')
-    assert.equal(row?.latestGeneration, 'rev-a')
+    assert.strictEqual(row?.failure, 'not_listed')
+    assert.strictEqual(row?.latestGeneration, 'rev-a')
 
     state.generation = 'rev-b'
     time.advance(60_000)
     await round(catalog)
-    assert.equal(state.reads, 2)
+    assert.strictEqual(state.reads, 2)
   })
 
   test('a not-listed answer passes the sign-in fence: one from an old token is read again', async (t) => {
@@ -553,15 +574,15 @@ describe('model-catalog', () => {
     const catalog = worker(fixture, () => reader)
     own(() => closed(catalog))
     await round(catalog)
-    assert.equal(state.reads, 2)
+    assert.strictEqual(state.reads, 2)
     const row = await claudeRow(fixture)
-    assert.equal(row?.failure, 'not_listed')
+    assert.strictEqual(row?.failure, 'not_listed')
     // It sets the baseline, so a later token is a sign-in change that asks for a read at once.
-    assert.equal(row?.latestGeneration, 'rev-b')
+    assert.strictEqual(row?.latestGeneration, 'rev-b')
     state.generation = 'rev-c'
     time.advance(60_000)
     await round(catalog)
-    assert.equal(state.reads, 3)
+    assert.strictEqual(state.reads, 3)
   })
 
   test("another route's setup-token answer doesn't defer this route's retry", async (t) => {
@@ -574,7 +595,7 @@ describe('model-catalog', () => {
     const catalog = worker(fixture, () => reader)
     own(() => closed(catalog))
     await round(catalog)
-    assert.equal(state.reads, 1)
+    assert.strictEqual(state.reads, 1)
 
     // The shared VM's last attempt on this key, from before a profile change.
     await fixture.db.pool.query(
@@ -584,10 +605,10 @@ describe('model-catalog', () => {
     )
     time.advance(CATALOG_RETRY_MS)
     await round(catalog)
-    assert.equal(state.reads, 2)
+    assert.strictEqual(state.reads, 2)
   })
 
-  test('the API may only read the table and request a refresh, which can invalidate at once', async (t) => {
+  test('the API may only read the table and call the refresh function, which can mark a list at once', async (t) => {
     const own = ownedResources(t)
     const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
     own(() => fixture.dispose())
@@ -598,24 +619,16 @@ describe('model-catalog', () => {
     own(() => closed(catalog))
     await round(catalog)
 
-    const receipt = await refreshModelCatalog(fixture.api.pool, fixture.config, {
-      provider: 'claude',
-      invalidate: true,
-    })
-    assert.deepEqual(receipt, {
-      provider: 'claude',
-      authentication: 'subscription',
-      stale_sign_in: true,
-    })
+    assert.strictEqual(await markListStale(fixture, CLAUDE_TOKEN), true)
     const marked = await fixture.db.pool.query(
       'SELECT stale_sign_in, invalidation_seq, refresh_requested_at FROM agent_model_catalog WHERE provider=$1',
       ['claude'],
     )
-    assert.equal(marked.rows[0].stale_sign_in, true)
-    assert.equal(marked.rows[0].invalidation_seq, '1')
+    assert.strictEqual(marked.rows[0].stale_sign_in, true)
+    assert.strictEqual(marked.rows[0].invalidation_seq, '1')
     assert.ok(marked.rows[0].refresh_requested_at)
     const stale = await readModelCatalog(fixture.api.pool, fixture.config)
-    assert.equal(stale.claude.state, 'stale_sign_in')
+    assert.strictEqual(stale.claude.state, 'stale_sign_in')
     assert.deepEqual(stale.claude.models, [opus])
 
     const refused = [
@@ -626,10 +639,12 @@ describe('model-catalog', () => {
       VALUES ('${fixture.config.actorId}','${fixture.config.targetId}','${fixture.config.targetContextId}','codex','api_key')`,
     ]
     for (const statement of refused) {
-      await assert.rejects(fixture.api.pool.query(statement), { code: '42501' }, statement)
+      await expect(fixture.api.pool.query(statement), statement).rejects.toMatchObject({
+        code: '42501',
+      })
     }
     // The runner, which writes the table, can't call the API's function.
-    await assert.rejects(
+    await expect(
       fixture.runner.pool.query('SELECT request_model_catalog_refresh($1,$2,$3,$4,$5,$6)', [
         fixture.config.actorId,
         fixture.config.targetId,
@@ -638,58 +653,7 @@ describe('model-catalog', () => {
         'subscription',
         true,
       ]),
-      { code: '42501' },
-    )
-  })
-
-  test('a sign-in dialog’s invalidation marks the sign-in method it changed, not the one saved', async (t) => {
-    const own = ownedResources(t)
-    const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
-    own(() => fixture.dispose())
-    await claudeOnly(fixture)
-    const { reader } = fakeReader('rev-a')
-    clock(t)
-    const catalog = worker(fixture, () => reader)
-    own(() => closed(catalog))
-    await round(catalog)
-
-    async function useAuthentication(authentication: 'subscription' | 'api_key') {
-      const saved = await readAgentSettings(fixture.api.pool, fixture.config)
-      await saveAgentSettings(
-        fixture.api.pool,
-        fixture.config,
-        singleProvider({
-          expected_revision: saved.revision,
-          selection: { provider: 'claude', authentication, model: 'claude-opus-5-5' },
-        }),
-      )
-    }
-
-    // The subscription token is replaced while the API key is the saved method.
-    await useAuthentication('api_key')
-    const receipt = await refreshModelCatalog(fixture.api.pool, fixture.config, {
-      provider: 'claude',
-      authentication: 'subscription',
-      invalidate: true,
-    })
-    assert.deepEqual(receipt, {
-      provider: 'claude',
-      authentication: 'subscription',
-      stale_sign_in: true,
-    })
-    const rows = await fixture.db.pool.query<{ authentication: string; stale_sign_in: boolean }>(
-      'SELECT authentication, stale_sign_in FROM agent_model_catalog WHERE provider=$1',
-      ['claude'],
-    )
-    assert.deepEqual(
-      rows.rows.filter((row) => row.stale_sign_in).map((row) => row.authentication),
-      ['subscription'],
-    )
-
-    // Switching back never shows the old token's list as current.
-    await useAuthentication('subscription')
-    const answer = await readModelCatalog(fixture.api.pool, fixture.config)
-    assert.equal(answer.claude.state, 'stale_sign_in')
+    ).rejects.toMatchObject({ code: '42501' })
   })
 
   test('a refresh request is read and cleared, and one made during the read stays', async (t) => {
@@ -704,7 +668,10 @@ describe('model-catalog', () => {
     await round(catalog)
 
     await refreshModelCatalog(fixture.api.pool, fixture.config, { provider: 'claude' })
-    assert.equal((await readModelCatalog(fixture.api.pool, fixture.config)).claude.state, 'reading')
+    assert.strictEqual(
+      (await readModelCatalog(fixture.api.pool, fixture.config)).claude.state,
+      'reading',
+    )
     let release!: (read: CatalogRead) => void
     state.answers.push(new Promise((resolve) => (release = resolve)))
     await catalog.pass()
@@ -715,10 +682,13 @@ describe('model-catalog', () => {
     await catalog.idle()
     assert.ok((await claudeRow(fixture))?.refreshRequestedAt)
     await round(catalog)
-    assert.equal(state.reads, 3)
+    assert.strictEqual(state.reads, 3)
     const row = await claudeRow(fixture)
-    assert.equal(row?.refreshRequestedAt, null)
-    assert.equal((await readModelCatalog(fixture.api.pool, fixture.config)).claude.state, 'current')
+    assert.strictEqual(row?.refreshRequestedAt, null)
+    assert.strictEqual(
+      (await readModelCatalog(fixture.api.pool, fixture.config)).claude.state,
+      'current',
+    )
   })
 
   test('a reply read before a guest sign-in change is discarded by the generation check and read again', async (t) => {
@@ -741,11 +711,11 @@ describe('model-catalog', () => {
     state.generation = 'rev-b'
     release({ generation: 'rev-a', cliVersion: '2.1.319', models: [sonnet] })
     await catalog.idle()
-    assert.equal(state.reads, 3)
+    assert.strictEqual(state.reads, 3)
     const row = await claudeRow(fixture)
-    assert.equal(row?.signInGeneration, 'rev-b')
+    assert.strictEqual(row?.signInGeneration, 'rev-b')
     assert.deepEqual(row?.models, [opus])
-    assert.equal(row?.staleSignIn, false)
+    assert.strictEqual(row?.staleSignIn, false)
   })
 
   test('a delayed reply from before an invalidation is discarded and read again', async (t) => {
@@ -764,19 +734,16 @@ describe('model-catalog', () => {
     await refreshModelCatalog(fixture.api.pool, fixture.config, { provider: 'claude' })
     await catalog.pass()
     await readStarted(state, 2)
-    // The dialog confirms a new token; the old generation's reply arrives after.
+    // The list is marked for a new token; the old generation's reply arrives after.
     state.generation = 'rev-b'
-    await refreshModelCatalog(fixture.api.pool, fixture.config, {
-      provider: 'claude',
-      invalidate: true,
-    })
+    await markListStale(fixture, CLAUDE_TOKEN)
     release({ generation: 'rev-a', cliVersion: '2.1.319', models: [sonnet] })
     await catalog.idle()
-    assert.equal(state.reads, 3)
+    assert.strictEqual(state.reads, 3)
     const row = await claudeRow(fixture)
     assert.deepEqual(row?.models, [opus])
-    assert.equal(row?.signInGeneration, 'rev-b')
-    assert.equal(row?.staleSignIn, false)
+    assert.strictEqual(row?.signInGeneration, 'rev-b')
+    assert.strictEqual(row?.staleSignIn, false)
   })
 
   test('an invalidation during a read discards its reply even before the generation moves', async (t) => {
@@ -795,14 +762,11 @@ describe('model-catalog', () => {
     await refreshModelCatalog(fixture.api.pool, fixture.config, { provider: 'claude' })
     await catalog.pass()
     await readStarted(state, 2)
-    // The dialog's invalidation lands while the guest still reports the old generation.
-    await refreshModelCatalog(fixture.api.pool, fixture.config, {
-      provider: 'claude',
-      invalidate: true,
-    })
+    // The mark lands while the guest still reports the old generation.
+    await markListStale(fixture, CLAUDE_TOKEN)
     release({ generation: 'rev-a', cliVersion: '2.1.319', models: [sonnet] })
     await catalog.idle()
-    assert.equal(state.reads, 3)
+    assert.strictEqual(state.reads, 3)
     assert.deepEqual((await claudeRow(fixture))?.models, [opus])
   })
 
@@ -820,24 +784,32 @@ describe('model-catalog', () => {
     // Changed through the guest's management service, without the app's dialog.
     state.generation = 'rev-b'
     state.answers.push(new CatalogReadError('timeout'))
-    time.advance(59_999)
+    // A forward wall jump alone does not advance the monotonic generation-poll cadence.
+    time.stepWall(120_000)
     await round(catalog)
     assert.equal(state.reads, 1)
+    time.advance(59_999)
+    await round(catalog)
+    assert.strictEqual(state.reads, 1)
+    // A backward wall jump does not delay the poll once 60,000 monotonic ms elapse.
+    time.stepWall(-120_000)
     time.advance(1)
     await round(catalog)
     // The poll saw it, marked the list and read again; that reread failed.
-    assert.equal(state.reads, 2)
+    assert.strictEqual(state.reads, 2)
     const failed = await readModelCatalog(fixture.api.pool, fixture.config)
-    assert.equal(failed.claude.state, 'stale_sign_in')
+    assert.strictEqual(failed.claude.state, 'stale_sign_in')
+    // The reread ended, so nothing runs: the list may be read again.
+    assert.strictEqual(failed.claude.read_underway, false)
     assert.deepEqual(failed.claude.models, [opus])
-    assert.equal((await claudeRow(fixture))?.staleSignIn, true)
+    assert.strictEqual((await claudeRow(fixture))?.staleSignIn, true)
 
     // Still stale until a list read under rev-b is published.
     time.advance(CATALOG_RETRY_MS)
     await round(catalog)
     const current = await readModelCatalog(fixture.api.pool, fixture.config)
-    assert.equal(current.claude.state, 'current')
-    assert.equal((await claudeRow(fixture))?.signInGeneration, 'rev-b')
+    assert.strictEqual(current.claude.state, 'current')
+    assert.strictEqual((await claudeRow(fixture))?.signInGeneration, 'rev-b')
   })
 
   test('a CLI version a turn reports that differs from the stored list asks for a read', async (t) => {
@@ -852,11 +824,11 @@ describe('model-catalog', () => {
     await round(catalog)
 
     await catalog.cliVersionReported('claude', 'subscription', '2.1.319')
-    assert.equal((await claudeRow(fixture))?.refreshRequestedAt, null)
+    assert.strictEqual((await claudeRow(fixture))?.refreshRequestedAt, null)
     await catalog.cliVersionReported('claude', 'subscription', '2.1.320')
     assert.ok((await claudeRow(fixture))?.refreshRequestedAt)
     await round(catalog)
-    assert.equal(state.reads, 2)
+    assert.strictEqual(state.reads, 2)
   })
 
   test('a mode with no route to its key keeps the built-in list and clears its requests', async (t) => {
@@ -881,13 +853,17 @@ describe('model-catalog', () => {
         JSON.stringify([sonnet]),
       ],
     )
-    await refreshModelCatalog(fixture.api.pool, fixture.config, { provider: 'claude' })
+    const receipt = await refreshModelCatalog(fixture.api.pool, fixture.config, {
+      provider: 'claude',
+    })
+    // The read asked for is the saved method's, not a default one.
+    assert.strictEqual(receipt.authentication, 'api_key')
     await round(catalog)
     const answer = await readModelCatalog(fixture.api.pool, fixture.config)
     assert.deepEqual(answer.claude.models, [...BUILT_IN_MODEL_CATALOG.claude])
-    assert.equal(answer.claude.authentication, 'api_key')
-    assert.equal(answer.claude.state, 'never_read')
-    assert.equal(answer.claude.builtin, true)
+    assert.strictEqual(answer.claude.authentication, 'api_key')
+    assert.strictEqual(answer.claude.state, 'never_read')
+    assert.strictEqual(answer.claude.builtin, true)
   })
 
   test('on a host profile, an API-key reply is discarded when the key changed during the read', async (t) => {
@@ -926,14 +902,17 @@ describe('model-catalog', () => {
       row?.models?.map((model) => model.id),
       ['claude-opus-5-5'],
     )
-    assert.equal(row?.signInGeneration, apiKeyGeneration(secret, 'claude', 'sk-ant-api-second'))
+    assert.strictEqual(
+      row?.signInGeneration,
+      apiKeyGeneration(secret, 'claude', 'sk-ant-api-second'),
+    )
     // The generation is an HMAC: the key itself is stored nowhere.
     const stored = await fixture.db.pool.query(
       'SELECT row_to_json(c)::text AS text FROM agent_model_catalog c',
     )
     assert.ok(stored.rows.every((value) => !value.text.includes('sk-ant-api')))
-    assert.equal(row?.source, 'api')
-    assert.equal(row?.readIn, 'host')
+    assert.strictEqual(row?.source, 'api')
+    assert.strictEqual(row?.readIn, 'host')
   })
 
   test('a host subscription read uses only the CLI and is stored with no generation or fence', async (t) => {
@@ -965,18 +944,18 @@ describe('model-catalog', () => {
     own(() => closed(catalog))
     await round(catalog)
     const row = await claudeRow(fixture)
-    assert.equal(row?.models?.length, 13)
-    assert.equal(row?.signInGeneration, null)
-    assert.equal(row?.latestGeneration, null)
-    assert.equal(row?.readIn, 'host')
-    assert.equal(fetched, 0)
+    assert.strictEqual(row?.models?.length, 13)
+    assert.strictEqual(row?.signInGeneration, null)
+    assert.strictEqual(row?.latestGeneration, null)
+    assert.strictEqual(row?.readIn, 'host')
+    assert.strictEqual(fetched, 0)
     const frames = (await readFile(log, 'utf8'))
       .trim()
       .split('\n')
       .map((line) => JSON.parse(line) as Record<string, unknown>)
     const received = frames.filter((frame) => 'received' in frame).map((frame) => frame.received)
     // Only `initialize`: no user message, so no turn.
-    assert.equal(received.length, 1)
+    assert.strictEqual(received.length, 1)
     assert.deepEqual((received[0] as { request: unknown }).request, { subtype: 'initialize' })
     const started = frames.find((frame) => 'started' in frame) as { args: string[] }
     assert.ok(started.args.includes('--setting-sources'))
@@ -988,22 +967,33 @@ describe('model-catalog', () => {
     testCleanup(t).after(() => fixture.dispose())
     await claudeOnly(fixture)
     const read = await fixture.http('/agents/models')
-    assert.equal(read.status, 200)
-    assert.equal((read.value as { claude: { state: string } }).claude.state, 'never_read')
-    const refreshed = await fixture.http('/agents/models/refresh', {
-      provider: 'codex',
-      invalidate: true,
-    })
-    assert.equal(refreshed.status, 202)
+    assert.strictEqual(read.status, 200)
+    assert.strictEqual((read.value as { claude: { state: string } }).claude.state, 'never_read')
+    const refreshed = await fixture.http('/agents/models/refresh', { provider: 'codex' })
+    assert.strictEqual(refreshed.status, 202)
     assert.deepEqual(refreshed.value, {
       provider: 'codex',
       authentication: 'subscription',
-      stale_sign_in: true,
+      stale_sign_in: false,
     })
     const reading = await fixture.http('/agents/models')
-    assert.equal((reading.value as { codex: { state: string } }).codex.state, 'reading')
-    const refused = await fixture.http('/agents/models/refresh', { provider: 'codex', token: 'x' })
-    assert.equal(refused.status, 400)
+    type Read = { codex: { state: string; read_underway?: boolean } }
+    assert.strictEqual((reading.value as Read).codex.state, 'reading')
+    assert.strictEqual((reading.value as Read).codex.read_underway, true)
+    // A tab from before read level 3 refuses a field it doesn't know, so it gets none.
+    const older = await fixture.http('/agents/models', undefined, undefined, {
+      ...clientLevel,
+      [READ_LEVEL_HEADER]: '2',
+    })
+    assert.strictEqual(older.status, 200)
+    assert.strictEqual((older.value as Read).codex.state, 'reading')
+    assert.ok(!('read_underway' in (older.value as Read).codex))
+    // The request names a provider and nothing else.
+    const extras = [{ token: 'x' }, { invalidate: true }, { authentication: 'api_key' }]
+    for (const extra of extras) {
+      const refused = await fixture.http('/agents/models/refresh', { provider: 'codex', ...extra })
+      assert.strictEqual(refused.status, 400, JSON.stringify(extra))
+    }
   })
 
   test('a list read on another route is never served, in either direction, even when the new read fails', async (t) => {
@@ -1028,7 +1018,7 @@ describe('model-catalog', () => {
         ],
       )
       const before = await readModelCatalog(fixture.api.pool, fixture.config)
-      assert.equal(before.claude.builtin, true, profileId)
+      assert.strictEqual(before.claude.builtin, true, profileId)
       const { state, reader } = fakeReader('rev-a', storedIn === 'vm' ? 'host' : 'vm')
       let fail!: (error: CatalogReadError) => void
       state.answers.push(
@@ -1043,17 +1033,17 @@ describe('model-catalog', () => {
       await readStarted(state, 1)
       // This route's read is running: it says so over the built-in list.
       const reading = await readModelCatalog(fixture.api.pool, fixture.config)
-      assert.equal(reading.claude.state, 'reading', profileId)
-      assert.equal(reading.claude.builtin, true, profileId)
+      assert.strictEqual(reading.claude.state, 'reading', profileId)
+      assert.strictEqual(reading.claude.builtin, true, profileId)
       fail(new CatalogReadError('timeout'))
       await catalog.idle()
       await catalog.close()
       const after = await readModelCatalog(fixture.api.pool, fixture.config)
-      assert.equal(after.claude.builtin, true, profileId)
+      assert.strictEqual(after.claude.builtin, true, profileId)
       assert.deepEqual(after.claude.models, [...BUILT_IN_MODEL_CATALOG.claude])
-      assert.equal(after.claude.state, 'never_read', profileId)
-      assert.equal(after.claude.failure, 'timeout', profileId)
-      assert.equal(after.claude.read_at, null, profileId)
+      assert.strictEqual(after.claude.state, 'never_read', profileId)
+      assert.strictEqual(after.claude.failure, 'timeout', profileId)
+      assert.strictEqual(after.claude.read_at, null, profileId)
     }
   })
 
@@ -1080,13 +1070,13 @@ describe('model-catalog', () => {
     for (let i = 0; i < 100 && !(await claudeRow(fixture))?.staleSignIn; i++) {
       await new Promise((resolve) => setTimeout(resolve, 20))
     }
-    assert.equal((await claudeRow(fixture))?.staleSignIn, true)
-    assert.equal((await claudeRow(fixture))?.latestGeneration, 'rev-b')
+    assert.strictEqual((await claudeRow(fixture))?.staleSignIn, true)
+    assert.strictEqual((await claudeRow(fixture))?.latestGeneration, 'rev-b')
     release({ generation: 'rev-a', cliVersion: '2.1.319', models: [sonnet] })
     await catalog.idle()
     await round(catalog)
     const row = await claudeRow(fixture)
-    assert.equal(row?.signInGeneration, 'rev-b')
+    assert.strictEqual(row?.signInGeneration, 'rev-b')
     assert.deepEqual(row?.models, [opus])
   })
 
@@ -1112,8 +1102,8 @@ describe('model-catalog', () => {
     // The read the poll requests fails, so the list stays marked as from the earlier sign-in.
     state.answers.push(new CatalogReadError('timeout'))
     await round(catalog)
-    assert.equal(state.reads, 2)
-    assert.equal(
+    assert.strictEqual(state.reads, 2)
+    assert.strictEqual(
       (await readModelCatalog(fixture.api.pool, fixture.config)).claude.state,
       'stale_sign_in',
     )
@@ -1149,7 +1139,7 @@ describe('model-catalog', () => {
     for (let i = 0; i < 3; i++) {
       await catalog.cliVersionReported('claude', 'api_key', '2.1.319')
     }
-    assert.equal((await claudeRow(fixture, 'api_key'))?.refreshRequestedAt, null)
+    assert.strictEqual((await claudeRow(fixture, 'api_key'))?.refreshRequestedAt, null)
 
     // A CLI list: the first admission of a new version requests one read, the repeats none.
     const cli = fakeReader('rev-a')
@@ -1158,10 +1148,10 @@ describe('model-catalog', () => {
     await round(other)
     await other.cliVersionReported('claude', 'subscription', '2.1.320')
     await round(other)
-    assert.equal(cli.state.reads, 2)
+    assert.strictEqual(cli.state.reads, 2)
     await other.cliVersionReported('claude', 'subscription', '2.1.320')
     await round(other)
-    assert.equal(cli.state.reads, 2)
+    assert.strictEqual(cli.state.reads, 2)
   })
 
   test('removing a host API key marks its list stale until a read under a key lands', async (t) => {
@@ -1182,19 +1172,25 @@ describe('model-catalog', () => {
     ])
     own(() => closed(catalog))
     await round(catalog)
-    assert.equal((await readModelCatalog(fixture.api.pool, fixture.config)).claude.state, 'current')
+    assert.strictEqual(
+      (await readModelCatalog(fixture.api.pool, fixture.config)).claude.state,
+      'current',
+    )
 
     key = undefined
     time.advance(60_000)
     await round(catalog)
     const removed = await readModelCatalog(fixture.api.pool, fixture.config)
-    assert.equal(removed.claude.state, 'stale_sign_in')
-    assert.equal(removed.claude.models[0].id, 'claude-opus-5-5')
+    assert.strictEqual(removed.claude.state, 'stale_sign_in')
+    assert.strictEqual(removed.claude.models[0].id, 'claude-opus-5-5')
 
     key = 'sk-ant-api-second'
     time.advance(60_000)
     await round(catalog)
-    assert.equal((await readModelCatalog(fixture.api.pool, fixture.config)).claude.state, 'current')
+    assert.strictEqual(
+      (await readModelCatalog(fixture.api.pool, fixture.config)).claude.state,
+      'current',
+    )
   })
 
   test('a read that sampled a sign-in before a poll observed another never makes it current', async (t) => {
@@ -1220,12 +1216,12 @@ describe('model-catalog', () => {
     for (let i = 0; i < 100 && (await claudeRow(fixture))?.latestGeneration !== 'rev-b'; i++) {
       await new Promise((resolve) => setTimeout(resolve, 20))
     }
-    assert.equal((await claudeRow(fixture))?.staleSignIn, true)
+    assert.strictEqual((await claudeRow(fixture))?.staleSignIn, true)
     state.generation = 'rev-a'
     release({ generation: 'rev-a', cliVersion: '2.1.319', models: [sonnet] })
     await catalog.idle()
     // The held reply was discarded; the list is the one read after the observation.
-    assert.equal(state.reads, 3)
+    assert.strictEqual(state.reads, 3)
     assert.deepEqual((await claudeRow(fixture))?.models, [opus])
   })
 
@@ -1266,8 +1262,8 @@ describe('model-catalog', () => {
     own(() => closed(catalog))
     await round(catalog)
     failNextUpdate = true
-    await assert.rejects(catalog.cliVersionReported('claude', 'subscription', '2.1.320'))
-    assert.equal((await claudeRow(fixture))?.refreshRequestedAt, null)
+    await expect(catalog.cliVersionReported('claude', 'subscription', '2.1.320')).rejects.toThrow()
+    assert.strictEqual((await claudeRow(fixture))?.refreshRequestedAt, null)
     await catalog.cliVersionReported('claude', 'subscription', '2.1.320')
     assert.ok((await claudeRow(fixture))?.refreshRequestedAt)
   })
@@ -1307,20 +1303,23 @@ describe('model-catalog', () => {
     own(() => closed(catalog))
     await round(catalog)
     const read = await readModelCatalog(fixture.api.pool, fixture.config)
-    assert.equal(read.codex.state, 'current')
-    assert.equal(read.codex.models.find((model) => model.id === 'gpt-6.2-sol')?.usable, true)
+    assert.strictEqual(read.codex.state, 'current')
+    assert.strictEqual(read.codex.models.find((model) => model.id === 'gpt-6.2-sol')?.usable, true)
 
     host.env = { ...host.env, OPENAI_API_KEY: undefined }
     time.advance(60_000)
     await round(catalog)
     const removed = await readModelCatalog(fixture.api.pool, fixture.config)
-    assert.equal(removed.codex.state, 'stale_sign_in')
-    assert.equal(removed.codex.models.length, 10)
+    assert.strictEqual(removed.codex.state, 'stale_sign_in')
+    assert.strictEqual(removed.codex.models.length, 10)
 
     host.env = { ...host.env, OPENAI_API_KEY: 'sk-openai-second' }
     time.advance(60_000)
     await round(catalog)
-    assert.equal((await readModelCatalog(fixture.api.pool, fixture.config)).codex.state, 'current')
+    assert.strictEqual(
+      (await readModelCatalog(fixture.api.pool, fixture.config)).codex.state,
+      'current',
+    )
   })
 
   test("a poll's first observation, landing while the first read is out, fences that read too", async (t) => {
@@ -1349,7 +1348,7 @@ describe('model-catalog', () => {
     await catalog.idle()
     const row = await claudeRow(fixture)
     assert.deepEqual(row?.models, [opus])
-    assert.equal(row?.signInGeneration, 'rev-b')
+    assert.strictEqual(row?.signInGeneration, 'rev-b')
   })
 
   test("another route's attempts and reads aren't shown as this route's", async (t) => {
@@ -1383,15 +1382,15 @@ describe('model-catalog', () => {
     // A VM attempt that failed before any list was stored.
     await insert(null, null)
     let answer = await readModelCatalog(fixture.api.pool, fixture.config)
-    assert.equal(answer.claude.state, 'never_read')
-    assert.equal(answer.claude.failure, null)
-    assert.equal(answer.claude.attempted_at, null)
+    assert.strictEqual(answer.claude.state, 'never_read')
+    assert.strictEqual(answer.claude.failure, null)
+    assert.strictEqual(answer.claude.attempted_at, null)
 
     // A host list kept from before, with the VM's later failed attempt.
     await insert([sonnet], 'host')
     answer = await readModelCatalog(fixture.api.pool, fixture.config)
-    assert.equal(answer.claude.state, 'current')
-    assert.equal(answer.claude.failure, null)
+    assert.strictEqual(answer.claude.state, 'current')
+    assert.strictEqual(answer.claude.failure, null)
     assert.deepEqual(answer.claude.models, [sonnet])
 
     // A VM read still marked as running, with nothing requested, isn't this route's read.
@@ -1399,7 +1398,10 @@ describe('model-catalog', () => {
       `UPDATE agent_model_catalog SET reading_since=$1, reading_in='vm' WHERE provider='claude'`,
       [new Date('2026-11-25T21:40:00.000Z')],
     )
-    assert.equal((await readModelCatalog(fixture.api.pool, fixture.config)).claude.state, 'current')
+    assert.strictEqual(
+      (await readModelCatalog(fixture.api.pool, fixture.config)).claude.state,
+      'current',
+    )
     await fixture.db.pool.query(
       `UPDATE agent_model_catalog SET reading_since=NULL, reading_in=NULL WHERE provider='claude'`,
     )
@@ -1418,13 +1420,13 @@ describe('model-catalog', () => {
     await catalog.pass()
     await readStarted(state, 1)
     answer = await readModelCatalog(fixture.api.pool, fixture.config)
-    assert.equal(answer.claude.state, 'reading')
-    assert.equal(answer.claude.failure, null)
+    assert.strictEqual(answer.claude.state, 'reading')
+    assert.strictEqual(answer.claude.failure, null)
     fail(new CatalogReadError('malformed'))
     await catalog.idle()
     answer = await readModelCatalog(fixture.api.pool, fixture.config)
-    assert.equal(answer.claude.state, 'failed')
-    assert.equal(answer.claude.failure, 'malformed')
+    assert.strictEqual(answer.claude.state, 'failed')
+    assert.strictEqual(answer.claude.failure, 'malformed')
   })
 
   test('an observation waiting on the row lock compares with the generation committed ahead of it', async (t) => {
@@ -1472,7 +1474,7 @@ describe('model-catalog', () => {
       await competitor.query('COMMIT')
       committed = true
       // rev-x is what the committed row says, so seeing it again is no sign-in change.
-      assert.equal(await observing, false)
+      assert.strictEqual(await observing, false)
     } finally {
       // A client whose rollback failed may still hold the lock, so it is discarded.
       const released =
@@ -1485,8 +1487,8 @@ describe('model-catalog', () => {
       await observing?.catch(() => undefined)
     }
     const row = await claudeRow(fixture)
-    assert.equal(row?.latestGeneration, 'rev-x')
-    assert.equal(row?.staleSignIn, false)
+    assert.strictEqual(row?.latestGeneration, 'rev-x')
+    assert.strictEqual(row?.staleSignIn, false)
   })
 
   test('overlapping admissions of one new CLI version write one refresh request', async (t) => {
@@ -1555,13 +1557,13 @@ describe('model-catalog', () => {
       for (let i = 0; i < 150 && (await blockedWrites()) === 0; i++) {
         await new Promise((resolve) => setTimeout(resolve, 20))
       }
-      assert.equal(await blockedWrites(), 1)
+      assert.strictEqual(await blockedWrites(), 1)
       // A report starts reading the rows as it is called, so a follower that decided for itself,
       // rather than joining the request in flight, shows here at once.
       const readsBefore = rowReads
       report()
       report()
-      assert.equal(rowReads, readsBefore)
+      assert.strictEqual(rowReads, readsBefore)
       await holder.query('COMMIT')
       committed = true
       await Promise.all(reports)
@@ -1575,6 +1577,6 @@ describe('model-catalog', () => {
       holder.release(!released)
       await Promise.allSettled(reports)
     }
-    assert.equal(BigInt(await seq()) - before, 1n)
+    assert.strictEqual(BigInt(await seq()) - before, 1n)
   })
 })

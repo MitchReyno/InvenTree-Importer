@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { test, describe } from 'vitest'
+import { assert, test, describe } from 'vitest'
 import sharp from 'sharp'
 import { mediaService } from '#/media/media.service.ts'
 import { manualFixture } from '#test/support/manual.ts'
@@ -44,14 +43,14 @@ describe('host-decoder', () => {
 
   test('a host decode is stored ready and names the host test image', async () => {
     const version = await decodeUpload()
-    assert.equal(version.state, 'ready')
-    assert.equal(version.pages.length, 1)
+    assert.strictEqual(version.state, 'ready')
+    assert.strictEqual(version.pages.length, 1)
     assert.match(version.decoder_build ?? '', new RegExp(`;${HOST_TEST_DECODER_IMAGE}$`))
   })
 
   test('a host decode that fails is stored as interrupted', async () => {
     const version = await decodeUpload(hostLauncher({ program: ['-e', 'process.exit(1)'] }))
-    assert.equal(version.state, 'interrupted')
+    assert.strictEqual(version.state, 'interrupted')
     assert.deepEqual(version.pages, [])
   })
 })

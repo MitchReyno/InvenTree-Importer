@@ -1,5 +1,5 @@
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { useSystemClock } from '#test/support/clocks.ts'
+import { assert, expect, test, describe } from 'vitest'
 import { readFileSync } from 'node:fs'
 import {
   CATEGORY_PARAMETERS_MAX,
@@ -8,7 +8,9 @@ import {
   type MatchListOperation,
   type ReadOperation,
 } from '#/inventory/transport.ts'
-import { decimalText, matchReader } from '#/inventory/match-reads.ts'
+import { decimalText, matchReader, type MatchUnavailableReason } from '#/inventory/match-reads.ts'
+
+useSystemClock()
 
 describe('inventory-match-reads', () => {
   const CONTEXT = '7d2e5b3f-0c4a-4f6e-9b8c-1d2e3f4a5b6c'
@@ -110,7 +112,7 @@ describe('inventory-match-reads', () => {
       sent,
       EXPECTED.map(([, path]) => ({ method: 'GET', url: `${ORIGIN}${path}` })),
     )
-    assert.equal(CATEGORY_PARAMETERS_MAX, 100)
+    assert.strictEqual(CATEGORY_PARAMETERS_MAX, 100)
   })
 
   test('every parameter a Match read sends is one the pinned 1.5.0 schema names for its path', async () => {
@@ -118,7 +120,7 @@ describe('inventory-match-reads', () => {
     for (const [operation] of EXPECTED) {
       await transport.matchList(BINDING, operation)
     }
-    assert.equal(Object.keys(PINNED.paths).length, 7)
+    assert.strictEqual(Object.keys(PINNED.paths).length, 7)
     for (const { url } of sent) {
       const parsed = new URL(url)
       const declared = PINNED.paths[parsed.pathname]
@@ -147,22 +149,22 @@ describe('inventory-match-reads', () => {
       offset: 0,
     })
     const queries = sent.map(({ url }) => new URL(url).searchParams)
-    assert.equal(queries[0].get('include_variants'), 'false')
-    assert.equal(queries[1].get('include_variants'), 'false')
+    assert.strictEqual(queries[0].get('include_variants'), 'false')
+    assert.strictEqual(queries[1].get('include_variants'), 'false')
     for (const query of queries.slice(2)) {
-      assert.equal(query.get('model_type'), 'part')
-      assert.equal(query.get('model_id'), '12')
+      assert.strictEqual(query.get('model_type'), 'part')
+      assert.strictEqual(query.get('model_id'), '12')
     }
   })
 
   test('category mappings are read in one bounded request without a caller page', async () => {
     const { transport, sent } = recordingTransport()
     await transport.matchList(BINDING, { kind: 'list_category_parameters', category: '81' })
-    assert.equal(sent.length, 1)
+    assert.strictEqual(sent.length, 1)
     const query = new URL(sent[0].url).searchParams
-    assert.equal(query.get('limit'), '100')
-    assert.equal(query.get('offset'), '0')
-    assert.equal(query.get('ordering'), null)
+    assert.strictEqual(query.get('limit'), '100')
+    assert.strictEqual(query.get('offset'), '0')
+    assert.strictEqual(query.get('ordering'), null)
   })
 
   test('unknown kinds, unnamed filters and out-of-bound values are refused before sending', async () => {
@@ -215,32 +217,29 @@ describe('inventory-match-reads', () => {
       { kind: 'list_category_parameters', category: '81', offset: 100 },
     ]
     for (const operation of refused) {
-      await assert.rejects(
+      await expect(
         transport.matchList(BINDING, operation as MatchListOperation),
-        /list_operation_refused/,
         JSON.stringify(operation),
-      )
+      ).rejects.toThrow(/list_operation_refused/)
     }
     for (const timeoutMs of [0, 5001, 1.5]) {
-      await assert.rejects(
+      await expect(
         transport.matchList(
           BINDING,
           { kind: 'list_category_parameters', category: '81' },
           timeoutMs,
         ),
-        /list_operation_refused/,
-      )
+      ).rejects.toThrow(/list_operation_refused/)
     }
-    await assert.rejects(
+    await expect(
       transport.matchList(
         { targetId: 'other', contextId: BINDING.contextId },
         { kind: 'list_category_parameters', category: '81' },
       ),
-      /target_binding_mismatch/,
-    )
-    assert.equal(sent.length, 0)
+    ).rejects.toThrow(/target_binding_mismatch/)
+    assert.strictEqual(sent.length, 0)
     await transport.matchList(BINDING, { kind: 'list_category_parameters', category: '81' }, 1)
-    assert.equal(sent.length, 1, 'a nearby valid read with a shortened timeout is sent')
+    assert.strictEqual(sent.length, 1, 'a nearby valid read with a shortened timeout is sent')
   })
 
   function brief(pk: number, name: string) {
@@ -417,7 +416,7 @@ describe('inventory-match-reads', () => {
       count: 1,
       rows: [{ pk: '311', category: '81', template: '201', default_value: '' }],
     })
-    assert.equal(reader.targetContextId, CONTEXT)
+    assert.strictEqual(reader.targetContextId, CONTEXT)
   })
 
   test('stock quantities keep their decimal value as text', async () => {
@@ -432,12 +431,12 @@ describe('inventory-match-reads', () => {
           ),
       )
       const result = await reader.list({ kind: 'list_stock', part: '2', limit: 1, offset: 0 })
-      assert.equal(result.kind, 'found')
+      assert.strictEqual(result.kind, 'found')
       rendered.push(result.kind === 'found' ? result.rows[0].quantity : '')
     }
     assert.deepEqual(rendered, ['500', '0.5', '0.000001', '9999999999.99999', '0.0000001', '12'])
-    assert.equal(decimalText(-0), '0')
-    assert.equal(decimalText(1.5e-10), '0.00000000015')
+    assert.strictEqual(decimalText(-0), '0')
+    assert.strictEqual(decimalText(1.5e-10), '0.00000000015')
     assert.throws(() => decimalText(Number.NaN), /decimal_not_finite/)
     const stringQuantity = stubReader(async () =>
       page([{ pk: 1, part: 2, batch: null, quantity: '500' }]),
@@ -550,7 +549,7 @@ describe('inventory-match-reads', () => {
 
   test('reader reports status, redirect, transport and oversized answers as unavailable', async () => {
     const operation = { kind: 'search_parts', search: 'R', limit: 5, offset: 0 } as const
-    const outcomes: [() => Promise<Response>, string][] = [
+    const outcomes: [() => Promise<Response>, MatchUnavailableReason][] = [
       [async () => json({}, 503), 'status'],
       [async () => json(page([]), 201), 'status'],
       [async () => json({ detail: 'Not found.' }, 404), 'status'],
@@ -614,11 +613,11 @@ describe('inventory-match-reads', () => {
       kind: 'unavailable',
       reason: 'over_bound',
     })
-    assert.equal(sent.length, 2, 'one request each; no further page is read')
+    assert.strictEqual(sent.length, 2, 'one request each; no further page is read')
     const exact = stubReader(async () => page(full, CATEGORY_PARAMETERS_MAX))
     const result = await exact.list({ kind: 'list_category_parameters', category: '81' })
-    assert.equal(result.kind, 'found')
-    assert.equal(result.kind === 'found' ? result.rows.length : 0, CATEGORY_PARAMETERS_MAX)
+    assert.strictEqual(result.kind, 'found')
+    assert.strictEqual(result.kind === 'found' ? result.rows.length : 0, CATEGORY_PARAMETERS_MAX)
   })
 
   test('single reads return found, not_found or unavailable, and refuse an invalid PK unsent', async () => {
@@ -675,12 +674,11 @@ describe('inventory-match-reads', () => {
       { kind: 'get_stock', pk: '9001' },
     ])
     for (const pk of ['0', '-1', '01', '1.0', '9223372036854775808', '']) {
-      await assert.rejects(reader.part(pk), /read_operation_refused/)
+      await expect(reader.part(pk)).rejects.toThrow(/read_operation_refused/)
     }
-    await assert.rejects(
-      reader.list({ kind: 'list_stock', limit: 1, offset: 0 }),
+    await expect(reader.list({ kind: 'list_stock', limit: 1, offset: 0 })).rejects.toThrow(
       /list_operation_refused/,
     )
-    assert.equal(reads.length, 6)
+    assert.strictEqual(reads.length, 6)
   })
 })

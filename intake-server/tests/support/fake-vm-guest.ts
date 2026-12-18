@@ -5,7 +5,7 @@
 // It greets with the lane its launch arguments name, as the keeper resolves it with a default
 // version always held.
 import '#/time/install.ts'
-import { appendFile } from 'node:fs/promises'
+import { access, appendFile } from 'node:fs/promises'
 import { once } from 'node:events'
 import { join } from 'node:path'
 import { Duplex } from 'node:stream'
@@ -19,6 +19,8 @@ const pair = process.env.FAKE_GUEST_PAIR!
 const log = process.env.FAKE_GUEST_LOG!
 const holdMs = Number(process.env.FAKE_GUEST_HOLD_MS ?? '0')
 const admitMs = Number(process.env.FAKE_GUEST_ADMIT_MS ?? '0')
+const holdRelease = process.env.FAKE_GUEST_HOLD_RELEASE
+const admitRelease = process.env.FAKE_GUEST_ADMIT_RELEASE
 const memoryMib = process.env.FAKE_GUEST_MEMORY_MIB
 
 // `bench-turn launch <run> <route> <kind> <delivery> <directory> <image> <selector>`, as
@@ -37,6 +39,28 @@ async function record(line: string) {
   await appendFile(join(log, 'turns.log'), `${line} ${Date.now()}\n`)
 }
 
+/** Waits for an explicit barrier file when configured, or falls back to a fixed delay. */
+async function waitBarrier(
+  releasePath: string | undefined,
+  fallbackMs: number,
+  signal: AbortSignal,
+) {
+  if (releasePath) {
+    while (!signal.aborted) {
+      try {
+        await access(releasePath)
+        return
+      } catch {
+        await delay(25, undefined, { signal }).catch(() => undefined)
+      }
+    }
+    return
+  }
+  if (fallbackMs > 0) {
+    await delay(fallbackMs, undefined, { signal }).catch(() => undefined)
+  }
+}
+
 await record(`launch ${process.pid}`)
 const socket = connect({
   ...(await pairing(pair)),
@@ -44,6 +68,12 @@ const socket = connect({
   socket: Duplex.from({ readable: process.stdin, writable: process.stdout }),
 })
 await once(socket, 'secureConnect')
+const closed = new AbortController()
+// One promise for the whole run, so a close during a barrier is not waited for again at the end.
+const socketClosed = once(socket, 'close').then(
+  () => closed.abort(),
+  () => closed.abort(),
+)
 const frames = new Frames(socket)
 await frames.send({
   ready: protocol,
@@ -67,13 +97,19 @@ if ('inspectTerminal' in packet) {
 } else {
   const identity = packet.attemptId as string
   await record(`start ${identity}`)
-  await delay(admitMs)
-  await record(`admitted ${identity}`)
-  await frames.send({ provider: { providerSessionId: 'fake-' + identity, actualModel: 'haiku' } })
-  await frames.read()
-  await delay(holdMs)
-  await record(`end ${identity}`)
-  await frames.send({ done: true })
+  await waitBarrier(admitRelease, admitMs, closed.signal)
+  if (!closed.signal.aborted) {
+    await record(`admitted ${identity}`)
+    await frames.send({
+      provider: { providerSessionId: 'fake-' + identity, actualModel: 'haiku' },
+    })
+    await frames.read()
+    await waitBarrier(holdRelease, holdMs, closed.signal)
+    if (!closed.signal.aborted) {
+      await record(`end ${identity}`)
+      await frames.send({ done: true })
+    }
+  }
 }
 socket.end()
-await once(socket, 'close').catch(() => undefined)
+await socketClosed

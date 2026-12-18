@@ -65,6 +65,11 @@ async function main() {
       await cp(join(repository, relative), destination, { recursive: true })
     }
     await cp(join(repository, 'intake-server/media-image/Dockerfile'), join(context, 'Dockerfile'))
+    // Docker reads the ignore file that sits beside the Dockerfile it is given.
+    await cp(
+      join(repository, 'intake-server/media-image/Dockerfile.dockerignore'),
+      join(context, 'Dockerfile.dockerignore'),
+    )
     await build(context, outputFile)
   } finally {
     await rm(context, { recursive: true, force: true })

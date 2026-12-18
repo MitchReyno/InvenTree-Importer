@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { describe, test } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, describe, test } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { transaction } from '#/db/database.ts'
 import { manualFixture } from '#test/support/manual.ts'
@@ -33,7 +32,7 @@ describe('repository', () => {
         capture.batch.id,
         EXACT_REVISION,
       )
-      assert.equal(locked.snapshot.revision, EXACT_REVISION)
+      assert.strictEqual(locked.snapshot.revision, EXACT_REVISION)
 
       update = waiter.query('UPDATE capture_batch SET title=$2 WHERE id=$1', [
         capture.batch.id,
@@ -44,8 +43,8 @@ describe('repository', () => {
       const observed = await transaction(fixture.api.pool, (client) =>
         captureInTransaction(client, fixture.config, capture.batch.id),
       )
-      assert.equal(observed.snapshot.revision, EXACT_REVISION)
-      assert.equal(observed.snapshot.title, 'Two physical packets')
+      assert.strictEqual(observed.snapshot.revision, EXACT_REVISION)
+      assert.strictEqual(observed.snapshot.title, 'Two physical packets')
 
       await holder.query('COMMIT')
       await update
@@ -54,8 +53,8 @@ describe('repository', () => {
         'SELECT title,revision FROM capture_batch WHERE id=$1',
         [capture.batch.id],
       )
-      assert.equal(retained.rows[0].title, 'Competing edit')
-      assert.equal(retained.rows[0].revision, EXACT_REVISION)
+      assert.strictEqual(retained.rows[0].title, 'Competing edit')
+      assert.strictEqual(retained.rows[0].revision, EXACT_REVISION)
     } finally {
       await release(holder)
       await update?.catch(() => undefined)
@@ -73,23 +72,21 @@ describe('repository', () => {
       await reader.query('BEGIN')
       await captureInTransaction(reader, fixture.config, capture.batch.id)
       for (const key of ['actorId', 'targetId', 'targetContextId'] as const) {
-        await assert.rejects(
-          () =>
-            captureInTransaction(
-              reader,
-              { ...fixture.config, [key]: randomUUID() },
-              capture.batch.id,
-              true,
-            ),
-          { code: 'not_found', statusCode: 404 },
-        )
+        await expect(() =>
+          captureInTransaction(
+            reader,
+            { ...fixture.config, [key]: randomUUID() },
+            capture.batch.id,
+            true,
+          ),
+        ).rejects.toMatchObject({ code: 'not_found', statusCode: 404 })
       }
       await probe.query('BEGIN')
       const result = await probe.query(
         'SELECT id FROM capture_batch WHERE id=$1 FOR UPDATE NOWAIT',
         [capture.batch.id],
       )
-      assert.equal(result.rowCount, 1)
+      assert.strictEqual(result.rowCount, 1)
     } finally {
       await release(reader)
       await release(probe)
@@ -115,13 +112,12 @@ describe('repository', () => {
       await observeBlocked(fixture.db.pool, waiterPid, await backendPid(middleHolder))
 
       await probe.query('BEGIN')
-      await assert.rejects(
-        () => probe.query('SELECT id FROM capture_subject WHERE id=$1 FOR UPDATE NOWAIT', [ids[0]]),
-        { code: '55P03' },
-      )
+      await expect(() =>
+        probe.query('SELECT id FROM capture_subject WHERE id=$1 FOR UPDATE NOWAIT', [ids[0]]),
+      ).rejects.toMatchObject({ code: '55P03' })
       await probe.query('ROLLBACK')
       await probe.query('BEGIN')
-      assert.equal(
+      assert.strictEqual(
         (
           await probe.query('SELECT id FROM capture_subject WHERE id=$1 FOR UPDATE NOWAIT', [
             ids[2],
@@ -135,7 +131,7 @@ describe('repository', () => {
       await locking
       await waiter.query('ROLLBACK')
       await probe.query('BEGIN')
-      assert.equal(
+      assert.strictEqual(
         (
           await probe.query(
             'SELECT id FROM capture_subject WHERE batch_id=$1 ORDER BY id FOR UPDATE NOWAIT',

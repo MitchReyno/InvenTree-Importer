@@ -1,5 +1,4 @@
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import type { CaptureObservationDto } from '@invimport/contracts'
 import { catalogueVocabulary } from '#/processing/vocabulary.ts'
 

@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import assert from 'node:assert/strict'
-import { test, describe } from 'vitest'
+import { assert, test, describe } from 'vitest'
 import type {
   ExamineIdentityV1Dto,
   MatchPartCandidateDto,
@@ -89,24 +88,24 @@ describe('match-rules', () => {
   }
 
   test('part numbers compare without case or spaces, keeping punctuation', () => {
-    assert.equal(mpnKey(' rc0603fr-0710kl '), mpnKey('RC0603FR-0710KL'))
-    assert.notEqual(mpnKey('1N4148W-7-F'), mpnKey('1N4148W7F'))
+    assert.strictEqual(mpnKey(' rc0603fr-0710kl '), mpnKey('RC0603FR-0710KL'))
+    assert.notStrictEqual(mpnKey('1N4148W-7-F'), mpnKey('1N4148W7F'))
   })
 
   test('company names agree without their legal suffixes, or as one starting the other', () => {
-    assert.equal(companiesAgree('Yageo Corporation', 'YAGEO'), true)
-    assert.equal(companiesAgree('Diodes Incorporated', 'Diodes Inc.'), true)
-    assert.equal(companiesAgree('Texas Instruments', 'Texas'), true)
-    assert.equal(companiesAgree('TI', 'Texas Instruments'), false)
-    assert.equal(companiesAgree('Vishay', 'Yageo'), false)
+    assert.strictEqual(companiesAgree('Yageo Corporation', 'YAGEO'), true)
+    assert.strictEqual(companiesAgree('Diodes Incorporated', 'Diodes Inc.'), true)
+    assert.strictEqual(companiesAgree('Texas Instruments', 'Texas'), true)
+    assert.strictEqual(companiesAgree('TI', 'Texas Instruments'), false)
+    assert.strictEqual(companiesAgree('Vishay', 'Yageo'), false)
   })
 
   test('an MPN alone is weak; with a manufacturer, an NSN, an IPN or a SKU it is strong', () => {
-    assert.equal(strongKey({ kind: 'mpn', mpn: '1N4148' }), false)
-    assert.equal(strongKey({ kind: 'mpn', mpn: '1N4148', manufacturer: 'Diodes' }), true)
-    assert.equal(strongKey({ kind: 'nsn', nsn: '5961-01-123-4567' }), true)
-    assert.equal(strongKey({ kind: 'batch_code', batch_code: '2407' }), false)
-    assert.equal(searchable([{ kind: 'batch_code', batch_code: '2407' }]), false)
+    assert.strictEqual(strongKey({ kind: 'mpn', mpn: '1N4148' }), false)
+    assert.strictEqual(strongKey({ kind: 'mpn', mpn: '1N4148', manufacturer: 'Diodes' }), true)
+    assert.strictEqual(strongKey({ kind: 'nsn', nsn: '5961-01-123-4567' }), true)
+    assert.strictEqual(strongKey({ kind: 'batch_code', batch_code: '2407' }), false)
+    assert.strictEqual(searchable([{ kind: 'batch_code', batch_code: '2407' }]), false)
   })
 
   test("Examine's keys come from its candidates with the maker, its NSN and its match notes", () => {
@@ -168,7 +167,7 @@ describe('match-rules', () => {
     } as unknown as ExamineIdentityV1Dto
     const [key] = examineKeys(identity)
     assert.deepEqual(key, { kind: 'mpn', mpn: 'ABC123', manufacturer: maker })
-    assert.equal(strongKey(key), true)
+    assert.strictEqual(strongKey(key), true)
   })
 
   test('decisions set the modes: add stock, fill what is missing, new Part and already imported', () => {
@@ -195,7 +194,7 @@ describe('match-rules', () => {
       research: { stage: 'research', mode: 'full' },
       images: { stage: 'images', mode: 'full' },
     })
-    assert.equal(decisionModes('already_imported', undefined).images.mode, 'skipped')
+    assert.strictEqual(decisionModes('already_imported', undefined).images.mode, 'skipped')
   })
 
   test('a missing supplier Part alone offers no fill, and another batch’s lot offers no add stock', () => {
@@ -309,9 +308,9 @@ describe('match-rules', () => {
         }),
       ],
     })
-    assert.notEqual(coveredOf(imageless), coveredOf(result({ candidates: [part()] })))
+    assert.notStrictEqual(coveredOf(imageless), coveredOf(result({ candidates: [part()] })))
     // A missing supplier Part alone sets no mode, so it doesn't change what is covered.
-    assert.equal(
+    assert.strictEqual(
       coveredOf(result({ candidates: [part({ missing: [{ kind: 'supplier_part' }] })] })),
       coveredOf(result({ candidates: [part()] })),
     )
@@ -323,7 +322,7 @@ describe('match-rules', () => {
       stage: 'research',
     }))
     // Two lots' Images, each fitting alone, take the batch past 100 together.
-    assert.equal(
+    assert.strictEqual(
       jobsAfter(jobs, [
         { subjectId: 'a', stage: 'images' },
         { subjectId: 'b', stage: 'images' },
@@ -331,7 +330,7 @@ describe('match-rules', () => {
       101,
     )
     // A stage a lot already has adds no job, and a pair named twice counts once.
-    assert.equal(
+    assert.strictEqual(
       jobsAfter(jobs, [
         { subjectId: 'lot-0', stage: 'research' },
         { subjectId: 'a', stage: 'images' },
@@ -426,14 +425,14 @@ describe('match-rules', () => {
       { field: 'mpn' as const, value: '1N4148', stage: 'examine' as const, proposal_id: PROPOSAL },
       { field: 'manufacturer' as const, value: 'Diodes Inc.', stage: 'examine' as const },
     ]
-    assert.equal(amendmentKind(examine, amendment({ mpn: '1N4148W-7-F' })), 'refinement')
-    assert.equal(amendmentKind(examine, amendment({ mpn: '1N914' })), 'replacing')
-    assert.equal(amendmentKind(examine, amendment({ manufacturer: 'Vishay' })), 'replacing')
-    assert.equal(
+    assert.strictEqual(amendmentKind(examine, amendment({ mpn: '1N4148W-7-F' })), 'refinement')
+    assert.strictEqual(amendmentKind(examine, amendment({ mpn: '1N914' })), 'replacing')
+    assert.strictEqual(amendmentKind(examine, amendment({ manufacturer: 'Vishay' })), 'replacing')
+    assert.strictEqual(
       amendmentKind(examine, amendment({ manufacturer: 'Diodes Incorporated' })),
       'refinement',
     )
-    assert.equal(amendmentKind([], amendment({ mpn: '1N914' })), 'refinement')
+    assert.strictEqual(amendmentKind([], amendment({ mpn: '1N914' })), 'refinement')
     // A maker named only on Examine's candidate counts as the identity's.
     const lm358: ExamineIdentityV1Dto = {
       schema_version: 'examine-identity/1',
@@ -445,13 +444,16 @@ describe('match-rules', () => {
       candidates: [{ mpn: 'LM358', manufacturer: 'Texas Instruments', confidence: 'high' }],
     }
     const examined = mergeIdentity({ base: lm358, amendments: [], notes: [] }, PROPOSAL)
-    assert.equal(
+    assert.strictEqual(
       amendmentKind(examined, amendment({ mpn: 'LM358', manufacturer: 'STMicroelectronics' })),
       'replacing',
     )
-    assert.equal(amendmentKind(examine, amendment({ resolution: 'unresolved' })), 'unresolved')
+    assert.strictEqual(
+      amendmentKind(examine, amendment({ resolution: 'unresolved' })),
+      'unresolved',
+    )
     // An unresolved amendment that names another part is a replacement all the same.
-    assert.equal(
+    assert.strictEqual(
       amendmentKind(examined, amendment({ resolution: 'unresolved', mpn: 'LM324' })),
       'replacing',
     )
@@ -471,8 +473,8 @@ describe('match-rules', () => {
       },
       undefined,
     )
-    assert.equal(identifiedLabel(merged), '1N4148W-7-F diodes (TK-1N4148)')
-    assert.equal(identifiedLabel([]), undefined)
+    assert.strictEqual(identifiedLabel(merged), '1N4148W-7-F diodes (TK-1N4148)')
+    assert.strictEqual(identifiedLabel([]), undefined)
     // The amendment's MPN with its maker is a strong key; a house number isn't searched.
     const reel = amendment({
       mpn: '1N4148W-7-F',
@@ -484,7 +486,7 @@ describe('match-rules', () => {
       { kind: 'mpn', mpn: '1N4148W-7-F', manufacturer: 'Diodes Inc.' },
       { kind: 'sku', sku: 'TK-1N4148', house_number: true },
     ])
-    assert.equal(strongKey({ kind: 'sku', sku: 'TK-1N4148', house_number: true }), false)
+    assert.strictEqual(strongKey({ kind: 'sku', sku: 'TK-1N4148', house_number: true }), false)
     assert.deepEqual(
       searchedKeys([
         { kind: 'mpn', mpn: '1N4148W-7-F', manufacturer: 'Diodes Inc.' },
@@ -512,11 +514,11 @@ describe('match-rules', () => {
       { field: 'mpn' as const, value: '1N4148', stage: 'operator' as const },
       { field: 'manufacturer' as const, value: 'Diodes Inc.', stage: 'operator' as const },
     ]
-    assert.equal(amendmentKind(confirmed, amendment({ mpn: '1N4148W-7-F' })), 'replacing')
-    assert.equal(amendmentKind(confirmed, amendment({ mpn: '1n4148' })), 'refinement')
-    assert.equal(amendmentKind(confirmed, amendment({ manufacturer: 'Vishay' })), 'replacing')
+    assert.strictEqual(amendmentKind(confirmed, amendment({ mpn: '1N4148W-7-F' })), 'replacing')
+    assert.strictEqual(amendmentKind(confirmed, amendment({ mpn: '1n4148' })), 'refinement')
+    assert.strictEqual(amendmentKind(confirmed, amendment({ manufacturer: 'Vishay' })), 'replacing')
     // Even an unresolved amendment can't put another value over the operator's.
-    assert.equal(
+    assert.strictEqual(
       amendmentKind(confirmed, amendment({ resolution: 'unresolved', mpn: '1N4148W-7-F' })),
       'replacing',
     )
@@ -572,9 +574,9 @@ describe('match-rules', () => {
       manufacturer_pk: '61',
     }
     // A maker added to a weak MPN makes it a strong key Match never searched.
-    assert.equal(confirmedSearched([confirmedMpn], weak), false)
+    assert.strictEqual(confirmedSearched([confirmedMpn], weak), false)
     // Searched with an agreeing maker already: nothing new.
-    assert.equal(
+    assert.strictEqual(
       confirmedSearched(
         [confirmedMpn],
         [{ kind: 'mpn', mpn: '1N4148', manufacturer: 'Diodes Incorporated' }],
@@ -583,9 +585,12 @@ describe('match-rules', () => {
     )
     // A SKU with its supplier Match didn't search, and one it did.
     const sku = { kind: 'sku' as const, sku: 'RH-1', supplier: 'Reel House', supplier_pk: '62' }
-    assert.equal(confirmedSearched([sku], weak), false)
-    assert.equal(confirmedSearched([sku], [{ kind: 'sku', sku: 'rh-1', house_number: true }]), true)
+    assert.strictEqual(confirmedSearched([sku], weak), false)
+    assert.strictEqual(
+      confirmedSearched([sku], [{ kind: 'sku', sku: 'rh-1', house_number: true }]),
+      true,
+    )
     // Nothing confirmed changes nothing.
-    assert.equal(confirmedSearched([], weak), true)
+    assert.strictEqual(confirmedSearched([], weak), true)
   })
 })

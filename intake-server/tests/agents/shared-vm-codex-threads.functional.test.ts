@@ -3,9 +3,8 @@ import { useSystemClock } from '#test/support/clocks.ts'
 // the durable thread store over the thread paths of the fixed `CODEX_HOME`, so replacing the
 // sign-in version, and deleting the old one, leaves every thread resumable. Here a symbolic link
 // stands in for the keeper's bind mount (`container-specs.mjs` `versionMounts`).
-import { test, describe } from 'vitest'
+import { assert, expect, test, describe } from 'vitest'
 import { testCleanup, type TestHooks } from '@invimport/test-kit'
-import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { chmod, readFile, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
@@ -62,7 +61,7 @@ describe('shared-vm-codex-threads', () => {
 
   function threadIdOf(frame: { result?: unknown }) {
     const thread = (frame.result as { thread?: { id?: unknown } } | undefined)?.thread
-    assert.equal(typeof thread?.id, 'string', JSON.stringify(frame))
+    assert.strictEqual(typeof thread?.id, 'string', JSON.stringify(frame))
     return thread!.id as string
   }
 
@@ -75,7 +74,7 @@ describe('shared-vm-codex-threads', () => {
     // Version A is deleted, and version B mounted at the same home with the same thread store.
     await mountVersion(home, 'version-b', threads)
     const resumed = await appServer(home, 'thread/resume', { threadId })
-    assert.equal(resumed.error, undefined, JSON.stringify(resumed))
+    assert.strictEqual(resumed.error, undefined, JSON.stringify(resumed))
   })
 
   for (const provider of ['claude', 'codex'] as const) {
@@ -141,30 +140,32 @@ describe('shared-vm-codex-threads', () => {
               provider === 'codex'
                 ? 'run/codex-api/sessions'
                 : 'home/node/sessions/provider/claude-projects'
-            assert.equal(await readFile(join(root, saved, thread), 'utf8'), 'transcript')
+            assert.strictEqual(await readFile(join(root, saved, thread), 'utf8'), 'transcript')
             await rm(ephemeral, { recursive: true })
             await rm(mount)
             await keys.remove(id)
-            assert.equal(await keys.readSecret(id), undefined)
+            assert.strictEqual(await keys.readSecret(id), undefined)
             return thread
           }
           const first = await run('fixture-a')
-          assert.equal(await run('fixture-b', first), first)
+          assert.strictEqual(await run('fixture-b', first), first)
           if (provider === 'claude') {
             await writeFile(
               join(cwd, 'fake-session.json'),
               JSON.stringify({ ...settings, reflectVersion: true }),
             )
-            await assert.rejects(run('fixture-version'), { code: 'agent_policy_refused' })
-            assert.equal(forwarded, false)
+            await expect(run('fixture-version')).rejects.toMatchObject({
+              code: 'agent_policy_refused',
+            })
+            assert.strictEqual(forwarded, false)
             await rm(mount)
           }
           await writeFile(
             join(cwd, 'fake-session.json'),
             JSON.stringify({ ...settings, reflectModel: true }),
           )
-          await assert.rejects(run('fixture-c'), { code: 'agent_protocol_invalid' })
-          assert.equal(forwarded, false)
+          await expect(run('fixture-c')).rejects.toMatchObject({ code: 'agent_protocol_invalid' })
+          assert.strictEqual(forwarded, false)
         },
       )
     }

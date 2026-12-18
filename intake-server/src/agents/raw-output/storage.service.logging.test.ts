@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import { parametersLogged } from './storage.service.ts'
 
 useSystemClock()
@@ -41,34 +40,46 @@ describe('raw-output-storage.raw-output-logging', () => {
   ]
 
   test('limits set for the role, with no logging module loaded, log no bound value', async () => {
-    assert.equal(await parametersLogged(session({ limits: pinned('user') })), false)
-    assert.equal(await parametersLogged(session({ limits: pinned('database user') })), false)
+    assert.strictEqual(await parametersLogged(session({ limits: pinned('user') })), false)
+    assert.strictEqual(await parametersLogged(session({ limits: pinned('database user') })), false)
   })
 
   test('limits a reload or the client could change are refused, even at 0', async () => {
-    assert.equal(await parametersLogged(session({ limits: pinned('configuration file') })), true)
-    assert.equal(await parametersLogged(session({ limits: pinned('client') })), true)
-    assert.equal(await parametersLogged(session({ limits: pinned('default') })), true)
+    assert.strictEqual(
+      await parametersLogged(session({ limits: pinned('configuration file') })),
+      true,
+    )
+    assert.strictEqual(await parametersLogged(session({ limits: pinned('client') })), true)
+    assert.strictEqual(await parametersLogged(session({ limits: pinned('default') })), true)
   })
 
   test('a limit above 0, or one missing, is refused', async () => {
     const limits = pinned('user')
     limits[1] = { ...limits[1]!, setting: '64' }
-    assert.equal(await parametersLogged(session({ limits })), true)
-    assert.equal(await parametersLogged(session({ limits: pinned('user').slice(0, 1) })), true)
+    assert.strictEqual(await parametersLogged(session({ limits })), true)
+    assert.strictEqual(
+      await parametersLogged(session({ limits: pinned('user').slice(0, 1) })),
+      true,
+    )
   })
 
   test('a loaded auto_explain or pgAudit is refused, however it is configured', async () => {
-    assert.equal(await parametersLogged(session({ limits: pinned('user'), explain: '-1' })), true)
-    assert.equal(await parametersLogged(session({ limits: pinned('user'), audit: 'none' })), true)
+    assert.strictEqual(
+      await parametersLogged(session({ limits: pinned('user'), explain: '-1' })),
+      true,
+    )
+    assert.strictEqual(
+      await parametersLogged(session({ limits: pinned('user'), audit: 'none' })),
+      true,
+    )
   })
 
   test('a database or connection not in UTF-8 is refused, as a failed conversion quotes the bytes', async () => {
-    assert.equal(
+    assert.strictEqual(
       await parametersLogged(session({ limits: pinned('user'), server: 'LATIN1' })),
       true,
     )
-    assert.equal(
+    assert.strictEqual(
       await parametersLogged(session({ limits: pinned('user'), client: 'SQL_ASCII' })),
       true,
     )

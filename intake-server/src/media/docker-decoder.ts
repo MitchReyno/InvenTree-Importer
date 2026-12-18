@@ -1,3 +1,4 @@
+import { clock } from '#/time/clock.ts'
 import { DECODER_LABEL, decoderEngine, reapDecoder } from './decoder-cleanup.ts'
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
@@ -60,7 +61,7 @@ export async function launchDecoder(
     child.kill('SIGKILL')
   }
 
-  const timer = setTimeout(discard, MEDIA_LIMITS.wallMilliseconds)
+  const cancelTimer = clock.after(MEDIA_LIMITS.wallMilliseconds, discard)
   child.stdout.on('data', (chunk: Buffer) => {
     length += chunk.length
     if (length > MEDIA_LIMITS.totalOutputBytes + MEDIA_DECODER_HEADER_MAX_BYTES) {
@@ -81,7 +82,7 @@ export async function launchDecoder(
       await reapDecoder(name)
       throw error
     })
-    .finally(() => clearTimeout(timer))
+    .finally(() => cancelTimer())
   if (code !== 0 || exceeded || discarded) {
     await reapDecoder(name)
     throw new Error('decoder_interrupted')

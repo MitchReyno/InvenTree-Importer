@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
+import { assert, test, describe } from 'vitest'
 import { testCleanup, type TestHooks } from '@invimport/test-kit'
-import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { closeSync, constants, openSync } from 'node:fs'
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
@@ -20,7 +19,12 @@ import {
   type ChildLimits,
 } from '#/agents/child/child.ts'
 import { NativeSessionError } from '#/agents/failures/failure-model.ts'
-import { RawOutputRecorder, RawOutputSink, type ChildOutputTap } from './raw-output.ts'
+import {
+  rawOutputCutoff,
+  RawOutputRecorder,
+  RawOutputSink,
+  type ChildOutputTap,
+} from './raw-output.ts'
 import {
   runClaudeSession,
   runCodexSession,
@@ -74,7 +78,10 @@ describe('raw-output-capture', () => {
     } finally {
       await child.close()
     }
-    const record = await rec.finalize(new AbortController().signal, performance.now() + 60_000)
+    const record = await rec.finalize(
+      new AbortController().signal,
+      rawOutputCutoff(performance.now() + 60_000),
+    )
     return { error, record }
   }
 
@@ -92,7 +99,7 @@ describe('raw-output-capture', () => {
     // Lines under the frame limit, read as they come, until the 2 MiB turn limit is passed.
     const script = `for (let n = 0; n < 12; n++) process.stdout.write(${frame("'x'.repeat(200000)")} + '\\n')`
     const { error, record } = await capture(script)
-    assert.equal(codeOf(error), 'agent_output_capacity')
+    assert.strictEqual(codeOf(error), 'agent_output_capacity')
     assert.ok(record)
     assert.match(record.stdout.text, /\[raw-output: \d+ bytes refused: output limit\]/)
     assert.ok(record.stdout.bytes_refused > 0)
@@ -102,10 +109,10 @@ describe('raw-output-capture', () => {
   test('a line over the frame limit refuses it and the rest of its chunk', async () => {
     const script = `process.stdout.write(${frame("'ok'")} + '\\n' + 'y'.repeat(${300 * KIB}) + '\\n' + ${frame("'after'")} + '\\n')`
     const { error, record } = await capture(script)
-    assert.equal(codeOf(error), 'agent_frame_capacity')
+    assert.strictEqual(codeOf(error), 'agent_frame_capacity')
     assert.ok(record)
     const lines = record.stdout.text.split('\n')
-    assert.equal(JSON.parse(lines[0]!).text, 'ok')
+    assert.strictEqual(JSON.parse(lines[0]!).text, 'ok')
     assert.match(lines[1]!, /^\[raw-output: \d+ bytes refused: frame limit\]$/)
     // The pipe may deliver the write in several chunks; later ones are only counted.
     assert.ok(lines.slice(2).every((line) => AFTER_FAILURE.test(line)))
@@ -116,7 +123,7 @@ describe('raw-output-capture', () => {
   test('an unterminated line over the frame limit is refused after the loop', async () => {
     const script = `process.stdout.write('z'.repeat(${300 * KIB}))`
     const { error, record } = await capture(script)
-    assert.equal(codeOf(error), 'agent_frame_capacity')
+    assert.strictEqual(codeOf(error), 'agent_frame_capacity')
     const [first, ...rest] = record!.stdout.text.split('\n')
     assert.match(first!, /^\[raw-output: \d+ bytes refused: frame limit\]$/)
     assert.ok(rest.every((line) => AFTER_FAILURE.test(line)))
@@ -135,11 +142,11 @@ describe('raw-output-capture', () => {
     next()
     setTimeout(() => {}, 5000)`
     const { error, record } = await capture(script)
-    assert.equal(codeOf(error), 'agent_frame_capacity')
+    assert.strictEqual(codeOf(error), 'agent_frame_capacity')
     assert.ok(record)
     const [first, ...rest] = record.stdout.text.split('\n')
     assert.match(first!, /^\[raw-output: \d+ bytes refused: frame limit\]$/)
-    assert.equal(rest.length, 1)
+    assert.strictEqual(rest.length, 1)
     assert.match(rest[0]!, AFTER_FAILURE)
     assert.ok(Number(/(\d+) bytes read after/.exec(rest[0]!)![1]) >= 1000)
     assert.ok(!record.stdout.text.includes('wwww') && !record.stdout.text.includes('vvvv'))
@@ -150,12 +157,12 @@ describe('raw-output-capture', () => {
     process.stdout.write('{"type":"system","sub')
     setTimeout(() => process.stderr.write('e'.repeat(${130 * KIB})), 50)`
     const { error, record } = await capture(script)
-    assert.equal(codeOf(error), 'agent_output_capacity')
+    assert.strictEqual(codeOf(error), 'agent_output_capacity')
     assert.ok(record)
     assert.ok(record.stderr.bytes_refused > 0)
-    assert.equal(record.stderr.bytes_read, 130 * KIB)
+    assert.strictEqual(record.stderr.bytes_read, 130 * KIB)
     assert.match(record.stdout.text, /\[raw-output: 21 bytes refused: partial line\]/)
-    assert.equal(record.stdout.bytes_refused, 21)
+    assert.strictEqual(record.stdout.bytes_refused, 21)
   })
 
   test('the queued-byte limit refuses under the tool-session limits', async () => {
@@ -165,7 +172,7 @@ describe('raw-output-capture', () => {
       limits: TOOL_SESSION_LIMITS,
       beforeRead: () => new Promise((resolve) => setTimeout(resolve, 1500)),
     })
-    assert.equal(codeOf(error), 'agent_output_capacity')
+    assert.strictEqual(codeOf(error), 'agent_output_capacity')
     assert.match(record!.stdout.text, /\[raw-output: \d+ bytes refused: queue limit\]/)
   })
 
@@ -179,7 +186,7 @@ describe('raw-output-capture', () => {
         control.abort()
       },
     })
-    assert.equal(codeOf(error), 'agent_cancelled')
+    assert.strictEqual(codeOf(error), 'agent_cancelled')
     assert.match(record!.stdout.text, /\[raw-output: 11 bytes refused: partial line\]/)
   })
 
@@ -188,17 +195,17 @@ describe('raw-output-capture', () => {
     process.stdout.write('w'.repeat(${200 * KIB}))
     setTimeout(() => process.stdout.write('w'.repeat(${100 * KIB}) + '\\n'), 50)`
     const { error, record } = await capture(script)
-    assert.equal(codeOf(error), 'agent_frame_capacity')
+    assert.strictEqual(codeOf(error), 'agent_frame_capacity')
     // The earlier chunks of the line count as refused with the one that passed the limit; output
     // after the refusal is counted as refused too.
-    assert.equal(record!.stdout.bytes_refused, record!.stdout.bytes_read)
+    assert.strictEqual(record!.stdout.bytes_refused, record!.stdout.bytes_read)
     assert.ok(record!.stdout.bytes_refused > DEFAULT_LIMITS.frameBytes)
   })
 
   test('an unterminated last line is marked and the outcome is unchanged', async () => {
     const script = `process.stdout.write(${frame("'one'")} + '\\n' + '{"type":"result"')`
     const { error, record } = await capture(script)
-    assert.equal(codeOf(error), 'agent_truncated_frame')
+    assert.strictEqual(codeOf(error), 'agent_truncated_frame')
     assert.match(record!.stdout.text, /\[raw-output: unterminated line: 16 bytes\]$/)
   })
 
@@ -211,7 +218,7 @@ describe('raw-output-capture', () => {
     process.stdout.write('not json\\n')
     setTimeout(() => {}, 5000)`
     const { error, record } = await capture(script)
-    assert.equal(codeOf(error), 'agent_protocol_invalid')
+    assert.strictEqual(codeOf(error), 'agent_protocol_invalid')
     assert.ok(record)
     assert.ok(!record.stdout.text.includes('late'))
     assert.match(record.stdout.text, /\[raw-output: \d+ bytes read after the failure, not kept\]$/)
@@ -220,19 +227,19 @@ describe('raw-output-capture', () => {
   test('a long turn under the tool-session limits keeps its head and tail', async () => {
     const script = `for (let n = 0; n < 4000; n++) process.stdout.write(JSON.stringify({type:'system',subtype:'status',n,text:'p '.repeat(370)}) + '\\n')`
     const { error, record } = await capture(script, { limits: TOOL_SESSION_LIMITS })
-    assert.equal(error, undefined)
+    assert.strictEqual(error, undefined)
     assert.ok(record)
-    assert.equal(record.stdout.lines_read, 4000)
+    assert.strictEqual(record.stdout.lines_read, 4000)
     assert.match(record.stdout.text, /\[raw-output: \d+ lines, \d+ bytes omitted\]/)
-    assert.equal(JSON.parse(record.stdout.text.split('\n').at(-1)!).n, 3999)
+    assert.strictEqual(JSON.parse(record.stdout.text.split('\n').at(-1)!).n, 3999)
   })
 
   // 2.2.3 Invalid lines and memory exhaustion.
 
   test('a line that is not valid JSON is kept only as a size marker', async () => {
     const { error, record } = await capture(`process.stdout.write('not json at all\\n')`)
-    assert.equal(codeOf(error), 'agent_protocol_invalid')
-    assert.equal(record!.stdout.text, '[raw-output: line not valid JSON, 15 bytes]')
+    assert.strictEqual(codeOf(error), 'agent_protocol_invalid')
+    assert.strictEqual(record!.stdout.text, '[raw-output: line not valid JSON, 15 bytes]')
   })
 
   test('a memory kill keeps what the CLI printed before it', async () => {
@@ -264,9 +271,12 @@ describe('raw-output-capture', () => {
     } finally {
       await child.close()
     }
-    assert.equal(codeOf(error), 'agent_memory_exhausted')
-    const record = await rec.finalize(new AbortController().signal, performance.now() + 60_000)
-    assert.equal(JSON.parse(record!.stdout.text.split('\n')[0]!).text, 'before')
+    assert.strictEqual(codeOf(error), 'agent_memory_exhausted')
+    const record = await rec.finalize(
+      new AbortController().signal,
+      rawOutputCutoff(performance.now() + 60_000),
+    )
+    assert.strictEqual(JSON.parse(record!.stdout.text.split('\n')[0]!).text, 'before')
   })
 
   // 2.2.4 and 2.2.5 A failing recorder, and no recorder.
@@ -289,8 +299,8 @@ describe('raw-output-capture', () => {
       { tap: throwing, providerIsChild: true },
     )
     try {
-      assert.equal(((await child.next()) as { text: string }).text, 'ok')
-      assert.equal(await child.next(), undefined)
+      assert.strictEqual(((await child.next()) as { text: string }).text, 'ok')
+      assert.strictEqual(await child.next(), undefined)
     } finally {
       await child.close()
     }
@@ -305,7 +315,7 @@ describe('raw-output-capture', () => {
       new AbortController().signal,
     )
     try {
-      assert.equal(((await child.next()) as { text: string }).text, 'probe')
+      assert.strictEqual(((await child.next()) as { text: string }).text, 'probe')
     } finally {
       await child.close()
     }
@@ -337,14 +347,14 @@ describe('raw-output-capture', () => {
     const heapBefore = process.memoryUsage().heapUsed
     const { error, record } = await capture(script, { limits: TOOL_SESSION_LIMITS })
     const elapsed = performance.now() - started
-    assert.equal(error, undefined)
+    assert.strictEqual(error, undefined)
     assert.ok(record)
     assert.ok(elapsed < 15 * 60 * 1000)
     const lines = record.stdout.text.split('\n')
-    assert.equal(JSON.parse(lines.at(-1)!).subtype, 'error_during_execution')
+    assert.strictEqual(JSON.parse(lines.at(-1)!).subtype, 'error_during_execution')
     assert.match(lines.at(-3)!, /^\[raw-output: frame not inspected, \d+ bytes\]$/)
     const smallImage = JSON.parse(lines.at(-2)!)
-    assert.equal(
+    assert.strictEqual(
       smallImage.message.content[0].content[0].source.data,
       `[base64: ${200 * KIB} bytes]`,
     )
@@ -375,7 +385,7 @@ describe('raw-output-capture', () => {
         return Promise.resolve()
       },
     })
-    assert.equal(codeOf(error), 'agent_cancelled')
+    assert.strictEqual(codeOf(error), 'agent_cancelled')
     assert.ok(performance.now() - cancelledAt < 5000)
   })
 
@@ -483,7 +493,7 @@ describe('raw-output-capture', () => {
     test(`a ${provider} API-key turn returns a redacted record on success`, async (t) => {
       const h = await harness(t)
       await h.useMode('raw-output-canary')
-      const sink = new RawOutputSink(performance.now() + 60_000)
+      const sink = new RawOutputSink(rawOutputCutoff(performance.now() + 60_000))
       const run = provider === 'claude' ? runClaudeSession : runCodexSession
       await run(
         h.host,
@@ -496,14 +506,14 @@ describe('raw-output-capture', () => {
       )
       const record = await sink.take()
       assert.ok(record)
-      assert.equal(record.withheld, undefined)
+      assert.strictEqual(record.withheld, undefined)
       assert.match(record.stdout.text, /printed \[redacted: INTAKE_TOOL_CAPABILITY\]/)
       // Reasoning is kept, with the capability in it redacted.
       assert.match(record.stdout.text, /canary reasoning \[redacted: INTAKE_TOOL_CAPABILITY\]/)
       if (provider === 'claude') {
         assert.match(record.stdout.text, /"signature":"\[encrypted reasoning: 3 bytes\]"/)
       }
-      assert.equal(record.stderr.text, 'Authorization: [redacted: INTAKE_TOOL_CAPABILITY]')
+      assert.strictEqual(record.stderr.text, 'Authorization: [redacted: INTAKE_TOOL_CAPABILITY]')
       assertNoCanary(record, CAPABILITY, API_KEY, 'adapterCanaryOpenAi', h.root)
       if (provider === 'claude') {
         // The admission replies are kept with their reviewed fields.
@@ -515,7 +525,7 @@ describe('raw-output-capture', () => {
   test('a host subscription turn keeps totals only', async (t) => {
     const h = await harness(t)
     await h.useMode('raw-output-canary')
-    const sink = new RawOutputSink(performance.now() + 60_000)
+    const sink = new RawOutputSink(rawOutputCutoff(performance.now() + 60_000))
     await runClaudeSession(
       h.host,
       selection('claude', 'subscription'),
@@ -526,15 +536,15 @@ describe('raw-output-capture', () => {
       sink,
     )
     const record = await sink.take()
-    assert.equal(record?.withheld, 'credentials_unestablished')
-    assert.equal(record?.stdout.text, '')
+    assert.strictEqual(record?.withheld, 'credentials_unestablished')
+    assert.strictEqual(record?.stdout.text, '')
     assert.ok(record!.stdout.bytes_read > 0)
   })
 
   test('a failed turn keeps its error and its record', async (t) => {
     const h = await harness(t)
     await h.useMode('claude-api-error')
-    const sink = new RawOutputSink(performance.now() + 60_000)
+    const sink = new RawOutputSink(rawOutputCutoff(performance.now() + 60_000))
     const error = await settle(
       runClaudeSession(
         h.host,
@@ -546,7 +556,7 @@ describe('raw-output-capture', () => {
         sink,
       ),
     )
-    assert.equal(codeOf(error), 'agent_turn_failed')
+    assert.strictEqual(codeOf(error), 'agent_turn_failed')
     const record = await sink.take()
     assert.match(record!.stdout.text, /"subtype":"error_during_execution"/)
   })
@@ -554,7 +564,7 @@ describe('raw-output-capture', () => {
   test('an adapter refusal of a well-formed frame keeps that frame', async (t) => {
     const h = await harness(t)
     await h.useMode('deferred-call')
-    const sink = new RawOutputSink(performance.now() + 60_000)
+    const sink = new RawOutputSink(rawOutputCutoff(performance.now() + 60_000))
     const error = await settle(
       runClaudeSession(
         h.host,
@@ -566,7 +576,7 @@ describe('raw-output-capture', () => {
         sink,
       ),
     )
-    assert.equal(codeOf(error), 'agent_tool_refused')
+    assert.strictEqual(codeOf(error), 'agent_tool_refused')
     const record = await sink.take()
     assert.match(record!.stdout.text, /"name":"advisor"/)
   })
@@ -574,7 +584,7 @@ describe('raw-output-capture', () => {
   test('a host callback rejection after output keeps its error, and the sink its record', async (t) => {
     const h = await harness(t)
     await h.useMode('normal')
-    const sink = new RawOutputSink(performance.now() + 60_000)
+    const sink = new RawOutputSink(rawOutputCutoff(performance.now() + 60_000))
     const turn = sessionTurn(h, {
       onStarted: async () => {
         throw new Error('callback_failed')
@@ -583,7 +593,7 @@ describe('raw-output-capture', () => {
     const error = await settle(
       runClaudeSession(h.host, selection('claude', 'api_key'), turn, h.cwd, h.env, signal(), sink),
     )
-    assert.equal((error as Error).message, 'callback_failed')
+    assert.strictEqual((error as Error).message, 'callback_failed')
     const record = await sink.take()
     assert.match(record!.stdout.text, /"subtype":"init"/)
   })
@@ -597,7 +607,7 @@ describe('raw-output-capture', () => {
       claudeExecutable: join(h.root, 'missing'),
       codexExecutable: join(h.root, 'missing'),
     }
-    const claudeSink = new RawOutputSink(performance.now() + 60_000)
+    const claudeSink = new RawOutputSink(rawOutputCutoff(performance.now() + 60_000))
     const claudeError = await settle(
       runClaudeSession(
         host,
@@ -609,9 +619,9 @@ describe('raw-output-capture', () => {
         claudeSink,
       ),
     )
-    assert.equal(codeOf(claudeError), 'agent_version_unavailable')
-    assert.equal(await claudeSink.take(), undefined)
-    const codexSink = new RawOutputSink(performance.now() + 60_000)
+    assert.strictEqual(codeOf(claudeError), 'agent_version_unavailable')
+    assert.strictEqual(await claudeSink.take(), undefined)
+    const codexSink = new RawOutputSink(rawOutputCutoff(performance.now() + 60_000))
     const codexError = await settle(
       runCodexSession(
         host,
@@ -625,7 +635,7 @@ describe('raw-output-capture', () => {
     )
     // The adapter's first write can fail before the spawn error arrives; either way nothing ran.
     assert.ok(['agent_process_unavailable', 'agent_input_closed'].includes(codeOf(codexError)))
-    assert.equal(await codexSink.take(), undefined)
+    assert.strictEqual(await codexSink.take(), undefined)
   })
 
   test('a guest Codex subscription turn whose Codex is missing gives no snapshot, and one that ran gets a record', async (t) => {
@@ -638,7 +648,7 @@ describe('raw-output-capture', () => {
     await chmod(stderrOnly, 0o755)
     const run = async (executable: string) => {
       const host = { ...h.host, codexExecutable: executable, guestCodexSubscription: true }
-      const sink = new RawOutputSink(performance.now() + 60_000)
+      const sink = new RawOutputSink(rawOutputCutoff(performance.now() + 60_000))
       const error = await settle(
         runCodexSession(
           host,
@@ -654,11 +664,11 @@ describe('raw-output-capture', () => {
       return sink.take()
     }
     // Nothing started, so there is nothing to record.
-    assert.equal(await run(join(h.root, 'missing-codex')), undefined)
+    assert.strictEqual(await run(join(h.root, 'missing-codex')), undefined)
     // Codex itself is the child, so its start is proved and its output kept back, as on the host.
     const record = await run(stderrOnly)
-    assert.equal(record?.withheld, 'credentials_unestablished')
-    assert.equal(record?.stderr.text, '')
+    assert.strictEqual(record?.withheld, 'credentials_unestablished')
+    assert.strictEqual(record?.stderr.text, '')
   })
 
   // 2.2.11 and 2.2.15 The cutoff, and a shutdown during finalization.
@@ -666,7 +676,7 @@ describe('raw-output-capture', () => {
   test('a host turn that completes past its capture cutoff has no record', async (t) => {
     const h = await harness(t)
     await h.useMode('normal')
-    const sink = new RawOutputSink(performance.now() - 1)
+    const sink = new RawOutputSink(rawOutputCutoff(performance.now() - 1))
     await runClaudeSession(
       h.host,
       selection('claude', 'api_key'),
@@ -676,7 +686,7 @@ describe('raw-output-capture', () => {
       signal(),
       sink,
     )
-    assert.equal(await sink.take(), undefined)
+    assert.strictEqual(await sink.take(), undefined)
   })
 
   /**
@@ -727,7 +737,7 @@ describe('raw-output-capture', () => {
         guestClaudeToken: 'sk-ant-oat01-fifoCanaryToken0123456789',
         claudeTokenDirectory: store,
       }
-      const sink = new RawOutputSink(performance.now() + 60_000)
+      const sink = new RawOutputSink(rawOutputCutoff(performance.now() + 60_000))
       const error = await settle(
         runClaudeSession(
           host,
@@ -740,7 +750,7 @@ describe('raw-output-capture', () => {
         ),
       )
       // The outcome is known before finalization starts its read.
-      assert.equal(
+      assert.strictEqual(
         error === undefined ? 'finished' : codeOf(error),
         mode === 'normal' ? 'finished' : 'agent_turn_failed',
       )
@@ -748,30 +758,30 @@ describe('raw-output-capture', () => {
       await entered()
       if (end === 'shutdown') {
         sink.discard()
-        assert.equal(await taking, undefined)
+        assert.strictEqual(await taking, undefined)
         return
       }
       const record = await taking
-      assert.equal(record?.incomplete, true)
+      assert.strictEqual(record?.incomplete, true)
       assert.ok(record!.stdout.text.length > 0)
     })
   }
 
   test('the route table: text only where credentials are known', () => {
     const host = { claudeExecutable: 'c', codexExecutable: 'x', stateRoot: '/s', env: {} }
-    assert.equal(rawOutputRoute(host, selection('claude', 'api_key')).kind, 'text')
-    assert.equal(rawOutputRoute(host, selection('codex', 'api_key')).kind, 'text')
-    assert.equal(rawOutputRoute(host, selection('claude', 'subscription')).kind, 'withheld')
-    assert.equal(rawOutputRoute(host, selection('codex', 'subscription')).kind, 'withheld')
+    assert.strictEqual(rawOutputRoute(host, selection('claude', 'api_key')).kind, 'text')
+    assert.strictEqual(rawOutputRoute(host, selection('codex', 'api_key')).kind, 'text')
+    assert.strictEqual(rawOutputRoute(host, selection('claude', 'subscription')).kind, 'withheld')
+    assert.strictEqual(rawOutputRoute(host, selection('codex', 'subscription')).kind, 'withheld')
     const codexVm = { ...host, guestCodexSubscription: true }
-    assert.equal(rawOutputRoute(codexVm, selection('codex', 'subscription')).kind, 'withheld')
+    assert.strictEqual(rawOutputRoute(codexVm, selection('codex', 'subscription')).kind, 'withheld')
     const claudeNoStore = { ...host, guestClaudeToken: 'sk-ant-oat01-x0123456789' }
-    assert.equal(
+    assert.strictEqual(
       rawOutputRoute(claudeNoStore, selection('claude', 'subscription')).kind,
       'withheld',
     )
     const claudeVm = { ...claudeNoStore, claudeTokenDirectory: '/run/claude-token' }
-    assert.equal(
+    assert.strictEqual(
       rawOutputRoute(claudeVm, selection('claude', 'subscription')).kind,
       'claude_vm_subscription',
     )
@@ -802,7 +812,10 @@ describe('raw-output-capture', () => {
     await child.next()
     await new Promise((resolve) => setTimeout(resolve, 200))
     await child.close()
-    const record = await rec.finalize(new AbortController().signal, performance.now() + 60_000)
+    const record = await rec.finalize(
+      new AbortController().signal,
+      rawOutputCutoff(performance.now() + 60_000),
+    )
     // `t=` and the half secret form one unbroken token, cut whole.
     assert.ok(!record!.stderr.text.includes(secret.slice(0, 12)))
     assert.match(record!.stderr.text, /^\[raw-output: cut: 17 bytes\]$/)
@@ -817,7 +830,7 @@ describe('raw-output-capture', () => {
         guestClaudeToken: 'sk-ant-oat01-throwingStoreCanary0123456789',
         claudeTokenDirectory: join(h.root, 'no-store'),
       }
-      const sink = new RawOutputSink(performance.now() + 60_000)
+      const sink = new RawOutputSink(rawOutputCutoff(performance.now() + 60_000))
       const error = await settle(
         runClaudeSession(
           host,
@@ -829,12 +842,12 @@ describe('raw-output-capture', () => {
           sink,
         ),
       )
-      assert.equal(
+      assert.strictEqual(
         error === undefined ? 'finished' : codeOf(error),
         mode === 'normal' ? 'finished' : 'agent_turn_failed',
       )
       const record = await sink.take()
-      assert.equal(record?.incomplete, true)
+      assert.strictEqual(record?.incomplete, true)
       assert.ok(record!.stdout.text.length > 0)
     })
   }
@@ -848,7 +861,7 @@ describe('raw-output-capture', () => {
     })
     const script = `process.stderr.write('note ${secret.slice(0, 16)}', () => process.kill(process.pid, 'SIGKILL'))`
     const { error, record } = await capture(script, { rec })
-    assert.equal(codeOf(error), 'agent_process_failed')
+    assert.strictEqual(codeOf(error), 'agent_process_failed')
     assert.ok(!record!.stderr.text.includes(secret.slice(0, 12)))
     assert.match(record!.stderr.text, /^note \[raw-output: cut: 16 bytes\]$/)
   })
@@ -862,7 +875,7 @@ describe('raw-output-capture', () => {
     })
     const script = `process.stderr.write('note ${secret.slice(0, 16)}', () => process.exit(1))`
     const { error, record } = await capture(script, { rec })
-    assert.equal(codeOf(error), 'agent_process_failed')
+    assert.strictEqual(codeOf(error), 'agent_process_failed')
     assert.match(record!.stderr.text, /^note \[raw-output: cut: 16 bytes\]$/)
   })
 })

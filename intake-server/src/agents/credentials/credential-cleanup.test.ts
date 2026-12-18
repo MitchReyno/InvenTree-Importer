@@ -1,5 +1,4 @@
-import { describe, test, vi } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, describe, test, vi } from 'vitest'
 import { setImmediate } from 'node:timers/promises'
 import { systemClock } from '#/time/clock.ts'
 import { useClock } from '#test/support/clocks.ts'
@@ -28,10 +27,10 @@ describe('credential-cleanup', () => {
     vi.advanceTimersByTime(61000)
     scheduler.request()
     scheduler.request()
-    assert.equal(runs, 1)
+    assert.strictEqual(runs, 1)
     finish()
     await setImmediate()
-    assert.equal(runs, 2)
+    assert.strictEqual(runs, 2)
     await scheduler.close()
   })
 
@@ -66,6 +65,6 @@ describe('credential-cleanup', () => {
     await scheduler.close()
     vi.advanceTimersByTime(1200000)
     scheduler.request()
-    assert.equal(times.length, 3)
+    assert.strictEqual(times.length, 3)
   })
 })

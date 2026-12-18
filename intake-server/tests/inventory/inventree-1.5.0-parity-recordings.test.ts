@@ -1,5 +1,4 @@
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, test, describe } from 'vitest'
 import {
   caseNamed,
   declaredStatuses,
@@ -40,7 +39,7 @@ describe('inventree-1.5.0-parity-recordings', () => {
   }
 
   function refusal(entry: RecordedCase): Record<string, unknown> {
-    assert.equal(entry.response.status, 400, entry.name)
+    assert.strictEqual(entry.response.status, 400, entry.name)
     return objectBody(entry)
   }
 
@@ -66,33 +65,33 @@ describe('inventree-1.5.0-parity-recordings', () => {
   test('category names are unique under one parent, top level included, and case counts', () => {
     const top = objectBody(caseNamed('category_create_top_level'))
     const child = objectBody(caseNamed('category_create_child'))
-    assert.equal(top.parent, null)
-    assert.equal(child.parent, top.pk)
+    assert.strictEqual(top.parent, null)
+    assert.strictEqual(child.parent, top.pk)
     const duplicateWording = {
       non_field_errors: ['Duplicate names cannot exist under the same parent'],
     }
     assert.deepEqual(refusal(caseNamed('category_create_duplicate_under_parent')), duplicateWording)
     assert.deepEqual(refusal(caseNamed('category_create_duplicate_top_level')), duplicateWording)
     const otherCase = caseNamed('category_create_duplicate_other_case')
-    assert.equal(otherCase.response.status, 201)
-    assert.equal(objectBody(otherCase).parent, top.pk)
+    assert.strictEqual(otherCase.response.status, 201)
+    assert.strictEqual(objectBody(otherCase).parent, top.pk)
     const otherParent = caseNamed('category_create_same_name_other_parent')
-    assert.equal(otherParent.response.status, 201)
-    assert.equal(objectBody(otherParent).name, child.name)
-    assert.equal(objectBody(otherParent).parent, child.pk)
+    assert.strictEqual(otherParent.response.status, 201)
+    assert.strictEqual(objectBody(otherParent).name, child.name)
+    assert.strictEqual(objectBody(otherParent).parent, child.pk)
   })
 
   test('a category list for one parent holds only its direct children, and its name filter is exact', () => {
     const top = objectBody(caseNamed('category_create_top_level'))
     const child = objectBody(caseNamed('category_create_child'))
     const children = listBody(caseNamed('category_list_for_parent'))
-    assert.equal(children.count, 2)
-    assert.equal(children.next, null)
+    assert.strictEqual(children.count, 2)
+    assert.strictEqual(children.next, null)
     assert.ok(children.results.every((row) => row.parent === top.pk))
     const listedChild = children.results.find((row) => row.pk === child.pk)
-    assert.equal(listedChild?.subcategories, 2)
+    assert.strictEqual(listedChild?.subcategories, 2)
     const listedTop = listBody(caseNamed('category_list_top_level_by_name')).results[0]
-    assert.equal(listedTop?.subcategories, 4)
+    assert.strictEqual(listedTop?.subcategories, 4)
     assert.ok(Number(listedTop?.subcategories) > children.count)
     const byName = listBody(caseNamed('category_list_for_parent_by_name'))
     assert.deepEqual(
@@ -118,18 +117,18 @@ describe('inventree-1.5.0-parity-recordings', () => {
       'company_list_by_name_prefix',
     ]) {
       const page = listBody(caseNamed(name))
-      assert.equal(page.count, 0, name)
+      assert.strictEqual(page.count, 0, name)
       assert.deepEqual(page.results, [], name)
     }
   })
 
   test('template creates keep units, choices and checkbox, and refuse bad units', () => {
-    assert.equal(objectBody(caseNamed('template_create_units')).units, 'ohm')
-    assert.equal(
+    assert.strictEqual(objectBody(caseNamed('template_create_units')).units, 'ohm')
+    assert.strictEqual(
       objectBody(caseNamed('template_create_choices')).choices,
       'Commercial, Industrial, Military',
     )
-    assert.equal(objectBody(caseNamed('template_create_checkbox')).checkbox, true)
+    assert.strictEqual(objectBody(caseNamed('template_create_checkbox')).checkbox, true)
     assert.deepEqual(refusal(caseNamed('template_create_units_invalid')), {
       units: ['Invalid physical unit'],
     })
@@ -150,7 +149,7 @@ describe('inventree-1.5.0-parity-recordings', () => {
       listBody(caseNamed('template_list_by_name')).results.map((row) => row.pk),
       [created.pk],
     )
-    assert.equal(listBody(caseNamed('template_list_by_name_other_case')).count, 0)
+    assert.strictEqual(listBody(caseNamed('template_list_by_name_other_case')).count, 0)
     assert.deepEqual(
       listBody(caseNamed('template_search_other_case')).results.map((row) => row.pk),
       [created.pk],
@@ -159,9 +158,9 @@ describe('inventree-1.5.0-parity-recordings', () => {
 
   test('a category-template link is created once', () => {
     const link = caseNamed('category_parameter_create')
-    assert.equal(link.response.status, 201)
-    assert.equal(objectBody(link).category, requestBody(link).category)
-    assert.equal(objectBody(link).template, requestBody(link).template)
+    assert.strictEqual(link.response.status, 201)
+    assert.strictEqual(objectBody(link).category, requestBody(link).category)
+    assert.strictEqual(objectBody(link).template, requestBody(link).template)
     assert.deepEqual(refusal(caseNamed('category_parameter_create_duplicate')), {
       non_field_errors: ['The fields category, template must make a unique set.'],
     })
@@ -169,20 +168,26 @@ describe('inventree-1.5.0-parity-recordings', () => {
 
   test('a company name without an email is unique only in its exact case, as the name filter matches', () => {
     const maker = objectBody(caseNamed('manufacturer_create'))
-    assert.equal(maker.is_manufacturer, true)
-    assert.equal(maker.is_supplier, false)
-    assert.equal(maker.email, '')
+    assert.strictEqual(maker.is_manufacturer, true)
+    assert.strictEqual(maker.is_supplier, false)
+    assert.strictEqual(maker.email, '')
     assert.deepEqual(refusal(caseNamed('manufacturer_create_duplicate_name')), {
       non_field_errors: ['The fields name, email must make a unique set.'],
     })
     const otherCase = caseNamed('manufacturer_create_duplicate_name_other_case')
-    assert.equal(otherCase.response.status, 201)
-    assert.equal(caseNamed('company_list_by_name_same_case').request.path.includes('is_'), false)
+    assert.strictEqual(otherCase.response.status, 201)
+    assert.strictEqual(
+      caseNamed('company_list_by_name_same_case').request.path.includes('is_'),
+      false,
+    )
     assert.deepEqual(
       listBody(caseNamed('company_list_by_name_same_case')).results.map((row) => row.pk),
       [maker.pk],
     )
-    assert.equal(caseNamed('company_list_by_name_other_case').request.path.includes('is_'), false)
+    assert.strictEqual(
+      caseNamed('company_list_by_name_other_case').request.path.includes('is_'),
+      false,
+    )
     assert.deepEqual(
       listBody(caseNamed('company_list_by_name_other_case')).results.map((row) => row.pk),
       [objectBody(otherCase).pk],
@@ -195,15 +200,15 @@ describe('inventree-1.5.0-parity-recordings', () => {
       non_field_errors: ['The fields name, email must make a unique set.'],
     })
     const found = listBody(caseNamed('company_list_by_name'))
-    assert.equal(found.count, 1)
-    assert.equal(found.results[0]?.name, requestBody(clash).name)
-    assert.equal(found.results[0]?.email, '')
-    assert.equal(found.results[0]?.is_supplier, true)
-    assert.equal(found.results[0]?.is_manufacturer, false)
+    assert.strictEqual(found.count, 1)
+    assert.strictEqual(found.results[0]?.name, requestBody(clash).name)
+    assert.strictEqual(found.results[0]?.email, '')
+    assert.strictEqual(found.results[0]?.is_supplier, true)
+    assert.strictEqual(found.results[0]?.is_manufacturer, false)
     const filtered = caseNamed('company_list_manufacturer_by_name_supplier_only')
     assert.match(filtered.request.path, /[?&]is_manufacturer=true&/)
     assert.match(filtered.request.path, new RegExp(`[?&]name=${String(requestBody(clash).name)}&`))
-    assert.equal(listBody(filtered).count, 0)
+    assert.strictEqual(listBody(filtered).count, 0)
   })
 
   test('a stock create stores every detail but tags, and replies with the price as a number', () => {
@@ -211,30 +216,30 @@ describe('inventree-1.5.0-parity-recordings', () => {
     assert.ok(create && read)
     const sent = requestBody(create)
     for (const row of [firstRow(create), objectBody(read)]) {
-      assert.equal(row.batch, sent.batch)
-      assert.equal(row.packaging, 'Tube, sealed')
-      assert.equal(row.status, 50)
-      assert.equal(row.status_text, 'Attention needed')
-      assert.equal(row.notes, sent.notes)
-      assert.equal(row.purchase_price, 0.35)
-      assert.equal(row.purchase_price_currency, 'AUD')
+      assert.strictEqual(row.batch, sent.batch)
+      assert.strictEqual(row.packaging, 'Tube, sealed')
+      assert.strictEqual(row.status, 50)
+      assert.strictEqual(row.status_text, 'Attention needed')
+      assert.strictEqual(row.notes, sent.notes)
+      assert.strictEqual(row.purchase_price, 0.35)
+      assert.strictEqual(row.purchase_price_currency, 'AUD')
     }
   })
 
   test('a stock PATCH stores every detail', () => {
     const [before, patch, after] = sequenceNamed('sequence_stock_patch_details').steps
     assert.ok(before && patch && after)
-    assert.equal(objectBody(before).packaging, null)
-    assert.equal(objectBody(before).notes, null)
+    assert.strictEqual(objectBody(before).packaging, null)
+    assert.strictEqual(objectBody(before).notes, null)
     const sent = requestBody(patch)
     for (const step of [patch, after]) {
       const row = objectBody(step)
-      assert.equal(row.batch, sent.batch)
-      assert.equal(row.packaging, sent.packaging)
-      assert.equal(row.status, 55)
-      assert.equal(row.notes, sent.notes)
-      assert.equal(row.purchase_price, 1.25)
-      assert.equal(row.purchase_price_currency, 'USD')
+      assert.strictEqual(row.batch, sent.batch)
+      assert.strictEqual(row.packaging, sent.packaging)
+      assert.strictEqual(row.status, 55)
+      assert.strictEqual(row.notes, sent.notes)
+      assert.strictEqual(row.purchase_price, 1.25)
+      assert.strictEqual(row.purchase_price_currency, 'USD')
     }
   })
 
@@ -244,24 +249,24 @@ describe('inventree-1.5.0-parity-recordings', () => {
       { key: number; label: string }
     >
     const labels = new Map(Object.values(values).map((value) => [value.key, value.label]))
-    assert.equal(labels.get(10), 'OK')
-    assert.equal(labels.get(50), 'Attention needed')
-    assert.equal(labels.get(55), 'Damaged')
-    assert.equal(labels.get(75), 'Quarantined')
+    assert.strictEqual(labels.get(10), 'OK')
+    assert.strictEqual(labels.get(50), 'Attention needed')
+    assert.strictEqual(labels.get(55), 'Damaged')
+    assert.strictEqual(labels.get(75), 'Quarantined')
     const steps = sequenceNamed('sequence_stock_status_codes').steps
-    assert.equal(steps.length, 6)
+    assert.strictEqual(steps.length, 6)
     for (const [index, status] of [10, 55, 75].entries()) {
       const create = steps[index * 2]
       const read = steps[index * 2 + 1]
       assert.ok(create && read)
-      assert.equal(firstRow(create).status, status)
-      assert.equal(objectBody(read).status, status)
-      assert.equal(objectBody(read).status_text, labels.get(status))
+      assert.strictEqual(firstRow(create).status, status)
+      assert.strictEqual(objectBody(read).status, status)
+      assert.strictEqual(objectBody(read).status_text, labels.get(status))
     }
     const unknown = caseNamed('stock_create_status_invalid')
-    assert.equal(requestBody(unknown).status, 51)
-    assert.equal(unknown.response.status, 201)
-    assert.equal(firstRow(unknown).status, 10)
+    assert.strictEqual(requestBody(unknown).status, 51)
+    assert.strictEqual(unknown.response.status, 201)
+    assert.strictEqual(firstRow(unknown).status, 10)
   })
 
   test('packaging and batch lengths are refused, not truncated', () => {
@@ -275,15 +280,15 @@ describe('inventree-1.5.0-parity-recordings', () => {
 
   test('a price is rounded to six places, and the currency must be one the server offers', () => {
     const precise = caseNamed('stock_create_price_too_precise')
-    assert.equal(requestBody(precise).purchase_price, '0.1234567')
-    assert.equal(precise.response.status, 201)
-    assert.equal(firstRow(precise).purchase_price, 0.123457)
+    assert.strictEqual(requestBody(precise).purchase_price, '0.1234567')
+    assert.strictEqual(precise.response.status, 201)
+    assert.strictEqual(firstRow(precise).purchase_price, 0.123457)
     const stored = objectBody(caseNamed('stock_read_rounded_price'))
-    assert.equal(stored.pk, firstRow(precise).pk)
-    assert.equal(stored.purchase_price, 0.123457)
-    assert.equal(stored.purchase_price_currency, 'AUD')
+    assert.strictEqual(stored.pk, firstRow(precise).pk)
+    assert.strictEqual(stored.purchase_price, 0.123457)
+    assert.strictEqual(stored.purchase_price_currency, 'AUD')
     const offered = objectBody(caseNamed('currency_exchange'))
-    assert.equal(offered.base_currency, 'USD')
+    assert.strictEqual(offered.base_currency, 'USD')
     assert.deepEqual(Object.keys(offered.exchange_rates as object).sort(), [
       'AUD',
       'CAD',
@@ -301,14 +306,14 @@ describe('inventree-1.5.0-parity-recordings', () => {
     })
     const [create, read] = sequenceNamed('sequence_stock_price_without_currency').steps
     assert.ok(create && read)
-    assert.equal('purchase_price_currency' in requestBody(create), false)
-    assert.equal(objectBody(read).purchase_price, 0.35)
-    assert.equal(objectBody(read).purchase_price_currency, 'USD')
+    assert.strictEqual('purchase_price_currency' in requestBody(create), false)
+    assert.strictEqual(objectBody(read).purchase_price, 0.35)
+    assert.strictEqual(objectBody(read).purchase_price_currency, 'USD')
   })
 
   test('a tags PATCH replaces the set, a resend leaves it unchanged, and spelling follows the server', () => {
     const steps = sequenceNamed('sequence_stock_tags_replace').steps
-    assert.equal(steps.length, 12)
+    assert.strictEqual(steps.length, 12)
     const reads = steps.filter((step) => step.request.method === 'GET').map(tagsOf)
     const patches = steps.filter((step) => step.request.method === 'PATCH')
     const mixed = (requestBody(patches[3]!).tags as string[])[0]
@@ -317,7 +322,7 @@ describe('inventree-1.5.0-parity-recordings', () => {
     // stores them (sequence_stock_tag_writes).
     const itemB = objectBody(patches[4]!).pk
     for (const earlier of steps.slice(0, 8)) {
-      assert.notEqual(objectBody(earlier).pk, itemB)
+      assert.notStrictEqual(objectBody(earlier).pk, itemB)
     }
     assert.deepEqual(requestBody(patches[0]!).tags, [NSN_TAG, 'NOS'])
     assert.deepEqual(reads[0], ['NOS', NSN_TAG])
@@ -333,11 +338,11 @@ describe('inventree-1.5.0-parity-recordings', () => {
   test('a Part parameter PATCH replaces its value', () => {
     const [before, update, after] = sequenceNamed('sequence_parameter_update').steps
     assert.ok(before && update && after)
-    assert.equal(objectBody(before).data, '5%')
-    assert.equal(update.response.status, 200)
-    assert.equal(objectBody(update).data, '1%')
-    assert.equal(objectBody(after).data, '1%')
-    assert.equal(objectBody(after).model_type, 'part.part')
+    assert.strictEqual(objectBody(before).data, '5%')
+    assert.strictEqual(update.response.status, 200)
+    assert.strictEqual(objectBody(update).data, '1%')
+    assert.strictEqual(objectBody(after).data, '1%')
+    assert.strictEqual(objectBody(after).model_type, 'part.part')
   })
 
   test('manufacturer and supplier part lists for one Part page by count and next', () => {
@@ -346,19 +351,19 @@ describe('inventree-1.5.0-parity-recordings', () => {
       'supplier_part_list_for_part_paged',
     ]) {
       const page = listBody(caseNamed(name))
-      assert.equal(page.count, 2, name)
-      assert.equal(page.results.length, 1, name)
+      assert.strictEqual(page.count, 2, name)
+      assert.strictEqual(page.results.length, 1, name)
       assert.match(String(page.next), /^http:\/\/inventree\.test\/api\/company\/part\//)
       // PartBrief declares these decimals as strings; the server sends numbers.
       const partDetail = page.results[0]?.part_detail as Record<string, unknown>
-      assert.equal(typeof partDetail.pricing_min, 'number', name)
-      assert.equal(typeof partDetail.pricing_max, 'number', name)
+      assert.strictEqual(typeof partDetail.pricing_min, 'number', name)
+      assert.strictEqual(typeof partDetail.pricing_max, 'number', name)
     }
     const complete = listBody(caseNamed('manufacturer_part_list_for_part_and_manufacturer'))
-    assert.equal(complete.count, complete.results.length)
-    assert.equal(complete.next, null)
+    assert.strictEqual(complete.count, complete.results.length)
+    assert.strictEqual(complete.next, null)
     const empty = listBody(caseNamed('supplier_part_list_for_part_and_supplier_empty'))
-    assert.equal(empty.count, 0)
+    assert.strictEqual(empty.count, 0)
     assert.deepEqual(empty.results, [])
   })
 
@@ -372,11 +377,11 @@ describe('inventree-1.5.0-parity-recordings', () => {
     for (const [name, modelType, comment] of uploads) {
       const entry = caseNamed(name)
       const body = objectBody(entry)
-      assert.equal(entry.response.status, 201, name)
-      assert.equal(body.model_type, modelType)
-      assert.equal(body.comment, comment)
-      assert.equal(body.is_image, false)
-      assert.equal(
+      assert.strictEqual(entry.response.status, 201, name)
+      assert.strictEqual(body.model_type, modelType)
+      assert.strictEqual(body.comment, comment)
+      assert.strictEqual(body.is_image, false)
+      assert.strictEqual(
         body.attachment,
         `/media/attachments/${modelType}/${String(body.model_id)}/${String(body.filename)}`,
       )

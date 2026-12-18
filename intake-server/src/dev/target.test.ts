@@ -1,5 +1,4 @@
-import assert from 'node:assert/strict'
-import { test, describe } from 'vitest'
+import { assert, test, describe } from 'vitest'
 import { developmentTarget, developmentCredential, developmentStateRoot } from '#/dev/target.ts'
 
 describe('target', () => {
@@ -18,8 +17,8 @@ describe('target', () => {
       origin: 'https://inventory.example.invalid',
       credentialRef: 'synthetic',
     })
-    assert.equal(developmentCredential(env, target), 'synthetic-key')
-    assert.equal(
+    assert.strictEqual(developmentCredential(env, target), 'synthetic-key')
+    assert.strictEqual(
       developmentStateRoot(env, target, scope),
       developmentStateRoot(
         { ...env, INTAKE_DEV_API_KEY: 'rotated-synthetic' },
@@ -27,11 +26,11 @@ describe('target', () => {
         scope,
       ),
     )
-    assert.notEqual(
+    assert.notStrictEqual(
       developmentStateRoot({}, { kind: 'fake' }, scope),
       developmentStateRoot(env, target, scope),
     )
-    assert.notEqual(
+    assert.notStrictEqual(
       developmentStateRoot(env, target, scope),
       developmentStateRoot(
         env,
@@ -66,13 +65,24 @@ describe('target', () => {
       'file:///private/tmp/fixture',
       'broken',
     ]) {
-      assert.throws(
-        () => developmentTarget({ ...base, INTAKE_READ_ORIGIN: origin }),
-        (error) => {
-          assert.equal(String(error).includes('synthetic-secret'), false)
-          return true
-        },
-      )
+      {
+        let thrown: unknown = undefined
+        let didThrow = false
+        try {
+          ;(() => developmentTarget({ ...base, INTAKE_READ_ORIGIN: origin }))()
+        } catch (error) {
+          didThrow = true
+          thrown = error
+        }
+        assert.strictEqual(didThrow, true)
+        assert.strictEqual(
+          ((error) => {
+            assert.strictEqual(String(error).includes('synthetic-secret'), false)
+            return true
+          })(thrown),
+          true,
+        )
+      }
     }
     const target = developmentTarget({ ...base, INTAKE_READ_ORIGIN: 'https://example.invalid' })
     for (const key of [
@@ -98,7 +108,7 @@ describe('target', () => {
       origin: 'http://127.0.0.1:4320',
       credentialRef: 'local_inventree_dev',
     })
-    assert.equal(developmentCredential({}, target), undefined)
+    assert.strictEqual(developmentCredential({}, target), undefined)
     for (const extra of [
       { INTAKE_READ_ORIGIN: 'https://inventory.example.invalid' },
       { INTAKE_CREDENTIAL_REF: 'synthetic' },
@@ -115,12 +125,12 @@ describe('target', () => {
       instanceId: '1'.repeat(32),
     })
     assert.match(one, /\/local-inventree-[a-f0-9]{32}$/)
-    assert.notEqual(
+    assert.notStrictEqual(
       one,
       developmentStateRoot({}, target, { serverId: 'd'.repeat(32), instanceId: '2'.repeat(32) }),
       'a reset instance gets a fresh namespace',
     )
-    assert.notEqual(
+    assert.notStrictEqual(
       one,
       developmentStateRoot({}, target, { serverId: 'e'.repeat(32), instanceId: '1'.repeat(32) }),
     )

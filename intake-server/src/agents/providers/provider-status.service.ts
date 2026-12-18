@@ -30,9 +30,9 @@ export interface GuestStatusRead {
 
 /**
  * Where the route's guest status comes from; the session worker unless a test supplies one.
- * `refresh` is Check again: it skips the reused read and asks Codex for a fresh check.
+ * `invalidate` follows a change to what is in use or a check: the next read reuses nothing.
  */
-export type GuestStatusSource = ((refresh: boolean) => Promise<GuestStatusRead>) & {
+export type GuestStatusSource = (() => Promise<GuestStatusRead>) & {
   invalidate?: () => void
 }
 
@@ -41,23 +41,29 @@ const NOT_CONFIGURED: DisplayProviderStatuses = {
   codex: { state: 'unknown', reason: 'not_configured' },
 }
 
-/** Whether Codex has no check running that a reader may be waiting for. */
-function codexSettled(statuses: DisplayProviderStatuses | undefined) {
-  const codex = statuses?.codex
-  if (!codex) {
-    return true
+/**
+ * Whether an answer may be given to the next reader too. One that may differ a moment later is
+ * not: no answer from the worker, a provider that couldn't be read, or a Codex check a reader
+ * may be waiting for. A profile with no VM stays as it is.
+ */
+function reusable(statuses: DisplayProviderStatuses | undefined) {
+  if (!statuses) {
+    return false
   }
-  if (codex.state === 'unknown') {
-    return codex.reason !== 'checking'
+  const { claude, codex } = statuses
+  if (claude.state === 'unknown' || codex.state === 'unknown') {
+    return claude.state === codex.state && claude.reason === 'not_configured'
   }
   return !codex.refreshing
 }
 
 /**
- * Asks the session worker, at most once per cache window, with concurrent callers sharing a read.
- * Check again asks at once, sharing no read in flight, and its answer is reused like any other. An answer whose Codex check hasn't finished is never reused, so a client
- * waiting for that check reads the worker each time. A profile that runs no agent sessions has no
- * worker to ask.
+ * Asks the session worker, reusing an answer for the cache window, with concurrent callers
+ * sharing a read.
+ * The first read after `invalidate` shares no read in flight, here or in the worker, and its
+ * answer is reused like any other. An answer whose Codex check hasn't finished, or that couldn't
+ * read a provider, is never reused, so a client waiting for a check or trying again reads the
+ * worker each time. A profile that runs no agent sessions has no worker to ask.
  */
 export function workerStatusSource(
   pool: Pool,
@@ -65,12 +71,14 @@ export function workerStatusSource(
   cacheMs = PROVIDER_STATUS_CACHE_MS,
 ): GuestStatusSource {
   let cached: { read: Promise<GuestStatusRead>; until: number } | undefined
+  // Set by `invalidate`: a read in flight in the worker may predate the change.
+  let alone = false
 
-  const read = async (refresh: boolean): Promise<GuestStatusRead> => {
+  const read = async (unshared: boolean): Promise<GuestStatusRead> => {
     if (!config.profileId || !isSessionProfile(config.profileId)) {
       return { statuses: NOT_CONFIGURED, readAt: clock.wallNow() }
     }
-    const statuses = await requestProviderStatus(pool, config, undefined, refresh)
+    const statuses = await requestProviderStatus(pool, config, undefined, unshared)
     return { statuses, readAt: clock.wallNow() }
   }
 
@@ -82,7 +90,7 @@ export function workerStatusSource(
         if (cached?.read !== pending) {
           return
         }
-        if (codexSettled(answer.statuses)) {
+        if (reusable(answer.statuses)) {
           // Monotonic, so a wall-clock step back never keeps a read past its window.
           cached = { read: pending, until: clock.now() + cacheMs }
         } else {
@@ -97,23 +105,18 @@ export function workerStatusSource(
     )
   }
 
-  const source: GuestStatusSource = (refresh) => {
-    // Check again never joins a read in flight, which may have been asked for before a sign-in
-    // change; its answer is reused like any other.
-    if (refresh) {
-      const pending = read(true)
-      remember(pending)
-      return pending
-    }
+  const source: GuestStatusSource = () => {
     const time = clock.now()
     if (!cached || time >= cached.until) {
-      remember(read(false))
+      remember(read(alone))
+      alone = false
     }
     return cached!.read
   }
 
   source.invalidate = () => {
     cached = undefined
+    alone = true
   }
   return source
 }
@@ -166,14 +169,13 @@ export async function readProviderStatus(
   pool: Pool,
   config: ProcessingConfig,
   guest: GuestStatusSource,
-  refresh = false,
   details?: { worker?: CredentialCommandContext['worker'] },
 ): Promise<ProviderStatusDto> {
   const [read, failures, credentials] = await Promise.all([
-    guest(refresh),
+    guest(),
     lastSignInFailures(pool, config),
     details && vmAgentProfile(config.profileId)
-      ? credentialStatus(pool, details.worker)
+      ? credentialStatus(pool, config, details.worker)
       : undefined,
   ])
   return {

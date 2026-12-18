@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, describe } from 'vitest'
-import assert from 'node:assert/strict'
+import { assert, expect, test, describe } from 'vitest'
 import { controlledResearchSession } from '#/research/child-transport.ts'
 import { restrictedResearchRunner } from '#/research/adapter.ts'
 import type { ProcessingEnvelopeDto } from '@invimport/contracts'
@@ -66,15 +65,15 @@ describe('research-child', () => {
             }),
           ])
           assert.match(String(result), /research_cancelled/)
-          assert.equal(reaped, true, 'physical cleanup precedes callback release')
-          assert.equal(callbackSettled, false)
+          assert.strictEqual(reaped, true, 'physical cleanup precedes callback release')
+          assert.strictEqual(callbackSettled, false)
           assert.deepEqual(publications, ['proposal'])
         } finally {
           clearTimeout(guard)
           release()
           await settled
         }
-        assert.equal(
+        assert.strictEqual(
           callbackSettled,
           true,
           'an already-started callback remains an uncertain effect',
@@ -118,7 +117,7 @@ describe('research-child', () => {
           },
           createBroker: async () => ({
             async call(tool, args) {
-              assert.equal(tool, 'read_evidence')
+              assert.strictEqual(tool, 'read_evidence')
               const request = args as {
                 version_id: string
                 sha256: string
@@ -129,7 +128,7 @@ describe('research-child', () => {
                 (value) => value.versionId === request.version_id,
               )!
               assert.ok(requested)
-              assert.equal(request.sha256, requested.digest)
+              assert.strictEqual(request.sha256, requested.digest)
               const offset = Number(request.offset)
               const bytes = requested.bytes.subarray(offset, offset + Number(request.length))
               reads += 1
@@ -148,17 +147,17 @@ describe('research-child', () => {
         })
         await runner.run(fixture.input, async (message) => {
           if (message.kind === 'terminal') {
-            assert.equal(closed, true)
+            assert.strictEqual(closed, true)
           }
           messages.push(message)
         })
-        assert.equal(reads, 1)
+        assert.strictEqual(reads, 1)
         assert.deepEqual(
           messages.map((message) => message.kind),
           ['proposal', 'terminal'],
         )
         const result = messages[0]
-        assert.equal(result.kind, 'proposal')
+        assert.strictEqual(result.kind, 'proposal')
         if (result.kind === 'proposal' && 'sources' in result.payload) {
           assert.deepEqual(result.payload.sources, [
             {
@@ -212,7 +211,7 @@ describe('research-child', () => {
       })
       const emitted: ProcessingEnvelopeDto[] = []
       await runner.run(fixture.input, async (message) => {
-        assert.equal(reaped, true)
+        assert.strictEqual(reaped, true)
         emitted.push(message)
       })
       assert.deepEqual(
@@ -232,7 +231,7 @@ describe('research-child', () => {
       try {
         const result = await environment.messages[Symbol.asyncIterator]().next()
         const observed = result.value as { keys: string[]; canary: string | null }
-        assert.equal(observed.canary, null)
+        assert.strictEqual(observed.canary, null)
         assert.deepEqual(
           observed.keys,
           process.platform === 'darwin' ? ['LANG', '__CF_USER_TEXT_ENCODING'] : ['LANG'],
@@ -249,10 +248,21 @@ describe('research-child', () => {
       const ready = await stubborn.messages[Symbol.asyncIterator]().next()
       const pid = (ready.value as { pid: number }).pid
       await stubborn.close()
-      assert.throws(
-        () => process.kill(pid, 0),
-        (error: unknown) => (error as NodeJS.ErrnoException).code === 'ESRCH',
-      )
+      {
+        let thrown: unknown = undefined
+        let didThrow = false
+        try {
+          ;(() => process.kill(pid, 0))()
+        } catch (error) {
+          didThrow = true
+          thrown = error
+        }
+        assert.strictEqual(didThrow, true)
+        assert.strictEqual(
+          ((error: unknown) => (error as NodeJS.ErrnoException).code === 'ESRCH')(thrown),
+          true,
+        )
+      }
     },
   )
 
@@ -271,15 +281,11 @@ describe('research-child', () => {
         const session = child(mode)
         try {
           const iterator = session.messages[Symbol.asyncIterator]()
-          await assert.rejects(
-            async () => {
-              while (!(await iterator.next()).done) {
-                /* Drain bounded diagnostic fixtures. */
-              }
-            },
-            /research_(protocol_invalid|capacity)/,
-            mode,
-          )
+          await expect(async () => {
+            while (!(await iterator.next()).done) {
+              /* Drain bounded diagnostic fixtures. */
+            }
+          }, mode).rejects.toThrow(/research_(protocol_invalid|capacity)/)
         } finally {
           await session.close()
         }
@@ -303,20 +309,31 @@ describe('research-child', () => {
       const ready = await iterator.next()
       const pid = (ready.value as { pid: number }).pid
       controller.abort()
-      await assert.rejects(() => iterator.next(), /research_cancelled/)
+      await expect(() => iterator.next()).rejects.toThrow(/research_cancelled/)
       await session.close()
-      assert.throws(
-        () => process.kill(pid, 0),
-        (error: unknown) => (error as NodeJS.ErrnoException).code === 'ESRCH',
-      )
+      {
+        let thrown: unknown = undefined
+        let didThrow = false
+        try {
+          ;(() => process.kill(pid, 0))()
+        } catch (error) {
+          didThrow = true
+          thrown = error
+        }
+        assert.strictEqual(didThrow, true)
+        assert.strictEqual(
+          ((error: unknown) => (error as NodeJS.ErrnoException).code === 'ESRCH')(thrown),
+          true,
+        )
+      }
       const timed = child('ignore-term', 100)
       try {
         const timedIterator = timed.messages[Symbol.asyncIterator]()
-        await assert.rejects(async () => {
+        await expect(async () => {
           while (!(await timedIterator.next()).done) {
             /* Await the owned deadline. */
           }
-        }, /research_protocol_interrupted/)
+        }).rejects.toThrow(/research_protocol_interrupted/)
       } finally {
         await timed.close()
       }
@@ -341,7 +358,7 @@ describe('research-child', () => {
           created_at: '2026-11-05T00:00:00Z',
         } as never
       })
-      assert.equal(fixture.manifest.notes.length, 1, 'only the requested-automation note')
+      assert.strictEqual(fixture.manifest.notes.length, 1, 'only the requested-automation note')
       const messages: ProcessingEnvelopeDto[] = []
       const runner = restrictedResearchRunner({
         createSession: async () => child('proposal'),

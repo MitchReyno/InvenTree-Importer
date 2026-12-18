@@ -1,3 +1,4 @@
+import { clock } from '#/time/clock.ts'
 import { Worker } from 'node:worker_threads'
 
 /** The file a token version keeps its token in, as the versions store writes it. */
@@ -40,10 +41,12 @@ export function claudeTokenReader(
       }
       const worker = spawn(source, { directory, filename: TOKEN_FILENAME })
       let settled = false
+      let cancelTimer: (() => void) | undefined
 
       const finish = () => {
         settled = true
-        clearTimeout(timer)
+        cancelTimer?.()
+        cancelTimer = undefined
         signal?.removeEventListener('abort', onAbort)
         worker.off('message', onMessage)
       }
@@ -78,7 +81,11 @@ export function claudeTokenReader(
       // After the listeners: attaching a message listener refs the worker's port again.
       worker.unref()
       signal?.addEventListener('abort', onAbort, { once: true })
-      const timer = setTimeout(onAbort, timeoutMs)
-      timer.unref()
+      const cancel = clock.after(timeoutMs, onAbort, { unref: true })
+      if (settled) {
+        cancel()
+      } else {
+        cancelTimer = cancel
+      }
     })
 }
