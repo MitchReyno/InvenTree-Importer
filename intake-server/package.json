@@ -30,8 +30,7 @@
     "media:gc": "tsx src/media/gc-main.ts",
     "preview:manual": "tsx tests/fixtures/manual-browser.ts",
     "preview:attachments": "tsx tests/fixtures/part-attachment-browser.ts",
-    "operations": "tsx src/operations/main.ts",
-    "agents:run": "tsx src/agents/worker-main.ts"
+    "operations": "tsx src/operations/main.ts"
   },
   "dependencies": {
     "@dbos-inc/dbos-sdk": "5.4.0",
@@ -48,7 +47,6 @@
     "drizzle-orm": "0.45.4",
     "esbuild": "0.28.2",
     "fastify": "5.12.7",
-    "ipaddr.js": "2.5.0",
     "jsonc-parser": "3.3.1",
     "pg": "8.16.3",
     "pino": "10.4.0",

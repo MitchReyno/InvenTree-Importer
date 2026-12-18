@@ -86,6 +86,17 @@ function effectsDeployment(options: {
   return undefined
 }
 
+/**
+ * The Processing profile a fixture's server runs, and its synthetic route: the bridge route,
+ * which starts stage sessions without Match, unless the fixture serves Match.
+ */
+function processingProfile(options: { match?: boolean }): {
+  profileId: 'synthetic-session/1'
+  syntheticRoute: 'local' | 'bridge'
+} {
+  return { profileId: 'synthetic-session/1', syntheticRoute: options.match ? 'local' : 'bridge' }
+}
+
 /** Only fresh synthetic roles/credentials and random isolated databases on the shared owned PG. */
 export async function manualFixture(
   options: {
@@ -100,7 +111,10 @@ export async function manualFixture(
      * Preparation encodes `bench-effects-plan/4` for it.
      */
     fourth?: boolean
-    /** Also serves synthetic Processing on the same disposable database, for connected journeys. */
+    /**
+     * Also serves synthetic Processing on the same disposable database, for connected journeys:
+     * `synthetic-session/1` on the bridge route, which starts stage sessions without Match.
+     */
     processing?: boolean
     /**
      * Serves Match on the same database as a `/7` batch's pipeline: `synthetic-session/1` with
@@ -228,7 +242,11 @@ export async function manualFixture(
     if (purpose === 'api') {
       await grantFoundation(db.pool, name)
       await grantCapture(db.pool, name)
-      await db.pool.query(`GRANT SELECT ON processing_job,processing_question TO ${name}`)
+      // What the web's reads take without Processing served: a batch's jobs and questions, and
+      // its lead's sealed input, which says whether the Match gate applies.
+      await db.pool.query(
+        `GRANT SELECT ON processing_job,processing_question,processing_attempt,processing_input TO ${name}`,
+      )
       if (options.media) {
         await grantMedia(db.pool, name, 'api')
       }
@@ -291,9 +309,7 @@ export async function manualFixture(
     readOrigin: origin,
     ...(options.media ? { mediaEnabled: true } : {}),
     ...(options.processing ? { channelSecret: `synthetic-channel-${randomUUID()}` } : {}),
-    ...(options.match
-      ? { profileId: 'synthetic-session/1' as const, syntheticRoute: 'local' as 'local' | 'bridge' }
-      : {}),
+    ...processingProfile(options),
   }
   const transport = inventoryTransport({
     ...profile,
@@ -342,7 +358,7 @@ export async function manualFixture(
             input,
           ),
       },
-      options.match ? (config as never) : undefined,
+      options.match ? (config as never) : { ...config, channelSecret: '' },
       options.match ? { reader: (options.wrapMatchReader ?? ((value) => value))(matchReads) } : {},
     )
     if (store) {

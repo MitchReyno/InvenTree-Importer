@@ -25,7 +25,7 @@ import { requireDrainComplete, retainedVmWork } from '#/agents/vm-drain.service.
 import { runSessionTurn, type SessionDriver } from '#/agents/session/session-runner.service.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
 import { cancelProcessing, startProcessing } from '#/processing/jobs/jobs.service.ts'
-import { ResearchReapPendingError } from '#/research/errors.ts'
+import { ResearchReapPendingError } from '#/agents/reap-pending.ts'
 import { lockAgentSupervisor } from '#/agents/worker.service.ts'
 import { recoverHeldCapacity } from '#/agents/held-capacity.service.ts'
 

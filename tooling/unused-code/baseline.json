@@ -5,9 +5,6 @@
   "intake-server/src/operations/archive.service.ts | type | ArchiveManifest",
   "intake-server/src/processing/catalogue.ts | type | CatalogueAssessment",
   "intake-server/src/processing/catalogue.ts | type | CatalogueUnsupportedReason",
-  "intake-server/src/processing/model.ts | export | handlerVersion",
-  "intake-server/src/processing/model.ts | export | stageOrderFor",
   "intake-server/src/processing/stable-identity.service.ts | export | SUCCESSOR_STAGES",
-  "intake-server/src/processing/stable-identity.service.ts | export | lotRegrouped",
-  "intake-server/src/research/limits.ts | export | MAX_INVENTORY_READ_BYTES"
+  "intake-server/src/processing/stable-identity.service.ts | export | lotRegrouped"
 ]

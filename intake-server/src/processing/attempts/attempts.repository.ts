@@ -1,5 +1,5 @@
 import type { ProcessingQuestionDto } from '@invimport/contracts'
-import { and, eq, getTableColumns, inArray, notInArray } from 'drizzle-orm'
+import { and, eq, inArray, notInArray } from 'drizzle-orm'
 import type { Pool, PoolClient } from 'pg'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { commands } from '#/db/schema.ts'
@@ -10,69 +10,10 @@ import type {
   ProposalCurrentnessFacts,
   QueuedLot,
 } from '#/processing/model.ts'
-import {
-  processingAttempts,
-  processingInputs,
-  processingJobs,
-  processingMessages,
-  processingProfileRecords,
-  processingQuestions,
-} from '#/processing/schema.ts'
-
-export function selectAttemptProfileId(client: PoolClient, batchId: string, id: string) {
-  return executeDatabaseQuery(
-    queryDatabase(client)
-      .select({ profileId: processingAttempts.profileId })
-      .from(processingAttempts)
-      .where(and(eq(processingAttempts.batchId, batchId), eq(processingAttempts.id, id))),
-  )
-}
+import { processingAttempts, processingInputs, processingJobs } from '#/processing/schema.ts'
 
 export function insertAttempt(client: PoolClient, row: typeof processingAttempts.$inferInsert) {
   return executeDatabaseQuery(queryDatabase(client).insert(processingAttempts).values(row))
-}
-
-export function selectAttemptAuthority(client: PoolClient, id: string) {
-  return executeDatabaseQuery(
-    queryDatabase(client)
-      .select({
-        ...getTableColumns(processingAttempts),
-        manifestBytes: processingInputs.manifestBytes,
-        manifestDigest: processingInputs.manifestDigest,
-        captureRevision: processingInputs.captureRevision,
-        payloadBytes: commands.payloadBytes,
-        payloadDigest: commands.payloadDigest,
-        actorId: commands.actorId,
-        targetId: commands.targetId,
-        targetContextId: commands.targetContextId,
-        handlerVersion: commands.handlerVersion,
-        workflowId: commands.workflowId,
-        queueName: commands.queueName,
-        kind: commands.kind,
-        instructionBytes: processingProfileRecords.instructionBytes,
-        instructionDigest: processingProfileRecords.instructionDigest,
-        toolProfileVersion: processingProfileRecords.toolProfileVersion,
-        subjectId: processingJobs.subjectId,
-        stage: processingJobs.stage,
-        currentAttemptId: processingJobs.currentAttemptId,
-        jobState: processingJobs.state,
-      })
-      .from(processingAttempts)
-      .innerJoin(processingInputs, eq(processingInputs.id, processingAttempts.inputId))
-      .innerJoin(commands, eq(commands.id, processingAttempts.commandId))
-      .innerJoin(
-        processingProfileRecords,
-        eq(processingProfileRecords.id, processingAttempts.profileId),
-      )
-      .innerJoin(
-        processingJobs,
-        and(
-          eq(processingJobs.id, processingAttempts.jobId),
-          eq(processingJobs.batchId, processingAttempts.batchId),
-        ),
-      )
-      .where(eq(processingAttempts.id, id)),
-  )
 }
 
 export function selectBatchQuestions(client: PoolClient, snapshotId: string) {
@@ -430,34 +371,6 @@ export function selectProposalsMovedOnMatch(client: PoolClient, batchId: string)
      )
      SELECT id FROM moved`,
     [batchId],
-  )
-}
-
-export function selectRetainedQuestion(client: PoolClient, id: string) {
-  return executeDatabaseQuery(
-    queryDatabase(client)
-      .select({
-        ...getTableColumns(processingQuestions),
-        commandId: processingAttempts.commandId,
-        manifestDigest: processingInputs.manifestDigest,
-        envelopeBytes: processingMessages.envelopeBytes,
-        envelopeDigest: processingMessages.envelopeDigest,
-        disposition: processingMessages.disposition,
-      })
-      .from(processingQuestions)
-      .innerJoin(processingAttempts, eq(processingAttempts.id, processingQuestions.attemptId))
-      .innerJoin(processingInputs, eq(processingInputs.id, processingQuestions.inputId))
-      .innerJoin(processingMessages, eq(processingMessages.id, processingQuestions.messageId))
-      .where(eq(processingQuestions.id, id)),
-  )
-}
-
-export function selectCommandAttempt(client: PoolClient, commandId: string) {
-  return executeDatabaseQuery(
-    queryDatabase(client)
-      .select({ id: processingAttempts.id })
-      .from(processingAttempts)
-      .where(eq(processingAttempts.commandId, commandId)),
   )
 }
 

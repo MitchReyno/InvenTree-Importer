@@ -7,7 +7,6 @@ import { processingFixture } from '#test/support/processing.ts'
 import { headerWork } from '#/header/work.service.ts'
 import { scopedConnectionStatus } from '#/header/binding.service.ts'
 import { CredentialHolder } from '#/inventory/credential.ts'
-import { nativeProfileId } from '#/agents/policy.ts'
 import { singleProvider } from '#test/support/agent-settings.ts'
 import { saveAgentSettings } from '#/agents/settings.service.ts'
 import { manualFixture } from '#test/support/manual.ts'
@@ -20,7 +19,7 @@ useSystemClock()
 
 describe('header-work', () => {
   test('header retains physically occupied cancelled sessions and fences foreign scope', async () => {
-    const fixture = await processingFixture({ profileId: nativeProfileId })
+    const fixture = await processingFixture({ profileId: 'native-agent/2' })
     try {
       await grantManual(fixture.db.pool, fixture.api.name, 'api')
       const capture = await fixture.seedCapture()
@@ -36,7 +35,7 @@ describe('header-work', () => {
         schema_version: 'bench-intake-processing/1' as const,
         expected_capture_revision: capture.batch.revision,
         subject_ids: [capture.packetA.id],
-        stages: ['reading' as const],
+        stages: ['research' as const],
       }
       const queued = await startProcessing(
         fixture.api.pool,
@@ -51,8 +50,12 @@ describe('header-work', () => {
         attemptId,
         'cancelled',
       ])
+      // The cancelled session's child still holds its slot.
       await fixture.db.pool.query(
-        'INSERT INTO processing_lane(actor_id,attempt_id) VALUES ($1,$2) ON CONFLICT(actor_id) DO UPDATE SET attempt_id=excluded.attempt_id',
+        `INSERT INTO agent_slot(actor_id,slot_index,attempt_id,claimed_at,turn,turn_child)
+         VALUES ($1,0,$2,now(),1,'host')
+         ON CONFLICT (actor_id,slot_index) DO UPDATE SET attempt_id=EXCLUDED.attempt_id,
+           claimed_at=EXCLUDED.claimed_at,turn=EXCLUDED.turn,turn_child=EXCLUDED.turn_child`,
         [fixture.config.actorId, attemptId],
       )
       for (let index = 1; index <= 51; index += 1) {
@@ -69,8 +72,10 @@ describe('header-work', () => {
           [historicalId, index, commandId, attemptId],
         )
         await fixture.db.pool.query(
-          "INSERT INTO agent_session(attempt_id,queued_at) VALUES ($1,now()+($2 * interval '1 second'))",
-          [historicalId, index],
+          `INSERT INTO agent_session(attempt_id,queued_at,session_state,session_lineage_id)
+        SELECT $1,now()+($2 * interval '1 second'),'queued',session_lineage_id
+          FROM agent_session WHERE attempt_id=$3`,
+          [historicalId, index, attemptId],
         )
       }
       const firstHistory = await listAgentSessions(fixture.api.pool, fixture.config)
@@ -97,7 +102,8 @@ describe('header-work', () => {
       assert.strictEqual(result.work_truncated, false)
       assert.strictEqual(result.active_sessions[0].state, 'cancelled')
       assert.strictEqual(result.active_sessions[0].occupies_lane, true)
-      assert.strictEqual(result.lane_occupied, true)
+      // No attempt holds the actor's lane; a slot is what a session occupies.
+      assert.strictEqual(result.lane_occupied, false)
       assert.strictEqual(result.active_sessions[0].attempt_id, attemptId)
       assert(!JSON.stringify(result).includes('native_session_id'))
       assert.strictEqual(
@@ -177,7 +183,7 @@ describe('header-work', () => {
           schema_version: 'bench-intake-processing/1',
           expected_capture_revision: capture.batch.revision,
           subject_ids: [capture.packetA.id],
-          stages: ['reading'],
+          stages: ['research'],
         })
       }
       const config = {
@@ -195,7 +201,7 @@ describe('header-work', () => {
         (entry) => entry.kind === 'processing' && entry.batch_id === second.batch.id,
       )
       assert(current && current.kind === 'processing')
-      assert.deepEqual(current.steps, [{ stage: 'reading', state: 'queued' }])
+      assert.deepEqual(current.steps, [{ stage: 'research', state: 'queued' }])
       assert.strictEqual(current.steps_complete, false)
       assert.strictEqual(result.work_truncated, false)
     } finally {
@@ -213,13 +219,13 @@ describe('header-work', () => {
         schema_version: 'bench-intake-processing/1',
         expected_capture_revision: first.batch.revision,
         subject_ids: [first.packetA.id],
-        stages: ['reading'],
+        stages: ['research'],
       })
       await startProcessing(fixture.api.pool, fixture.config, second.batch.id, randomUUID(), {
         schema_version: 'bench-intake-processing/1',
         expected_capture_revision: second.batch.revision,
         subject_ids: [second.packetA.id, second.packetB.id],
-        stages: ['reading'],
+        stages: ['research'],
       })
       const config = {
         ...devConfig({
@@ -244,19 +250,19 @@ describe('header-work', () => {
 
       const open = await headerWork(fixture.api.pool, config, second.batch.id)
       assert.deepEqual(counted(open, second.batch.id), {
-        examine: { ...none, jobs: 2, queued: 2 },
-        research: none,
+        examine: none,
+        research: { ...none, jobs: 2, queued: 2 },
         images: none,
         inventory: none,
       })
-      assert.deepEqual(counted(open, first.batch.id)?.examine, { ...none, jobs: 1, queued: 1 })
+      assert.deepEqual(counted(open, first.batch.id)?.research, { ...none, jobs: 1, queued: 1 })
 
       await fixture.db.pool.query(
         `UPDATE processing_job SET state='ready' WHERE batch_id=$1 AND subject_id=$2`,
         [second.batch.id, second.packetA.id],
       )
       const global = await headerWork(fixture.api.pool, config)
-      assert.deepEqual(counted(global, second.batch.id)?.examine, {
+      assert.deepEqual(counted(global, second.batch.id)?.research, {
         ...none,
         jobs: 2,
         ready: 1,

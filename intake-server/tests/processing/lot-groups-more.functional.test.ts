@@ -14,6 +14,7 @@ import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import { settlePendingSearches } from '#/processing/match/settle.service.ts'
 import { wakePendingSessions } from '#/agents/session/session-execution.service.ts'
 import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.service.ts'
+import { UNPACED } from '#test/support/claim-pacing.ts'
 import { supersedeJobAttempts } from '#/processing/supersede.service.ts'
 import { cancelProcessing } from '#/processing/jobs/jobs.service.ts'
 import { appendSessionInbox } from '#/agents/tools/inbox.service.ts'
@@ -593,7 +594,7 @@ describe('lot-groups', () => {
     assert.strictEqual((await chat('While in the first session.')).status, 200)
     await requeueLot(fixture, batchId, lot)
     assert.strictEqual((await chat('While waiting for the next.')).status, 200)
-    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns())
+    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(), UNPACED)
     const g2 = (await stageJobs(fixture, batchId, 'research')).find(
       (row) => row.job_id === lot,
     )!.attempt_id!
@@ -648,7 +649,7 @@ describe('lot-groups', () => {
       })
     await leave([anchorJob])
     await leave(images.map((job) => job.job_id).filter((jobId) => jobId !== anchorJob))
-    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns())
+    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(), UNPACED)
     const next = (await stageJobs(fixture, batchId, 'images'))[0].attempt_id!
     assert.notStrictEqual(next, first)
 
@@ -684,7 +685,7 @@ describe('lot-groups', () => {
         [anchorJob.job_id],
       )
     })
-    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns())
+    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(), UNPACED)
     const reclaimed = (await stageJobs(fixture, batchId, 'images')).find(
       (job) => job.job_id === anchorJob.job_id,
     )!
@@ -750,7 +751,7 @@ describe('lot-groups', () => {
         expected_revision: await revision(job),
         expected_capture_revision: (await batch.read()).revision,
       })
-      await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns())
+      await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(), UNPACED)
       return (await stageJobs(fixture, batchId, 'research')).find((row) => row.job_id === job)!
     }
     await cancel(a.job_id)
@@ -760,7 +761,7 @@ describe('lot-groups', () => {
     await cancel(b.job_id)
     assert.strictEqual((await restart(b.job_id)).state, 'unclaimed')
     await transaction(fixture.runner.pool, (client) => releaseSessionSlot(client, attempt))
-    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns())
+    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(), UNPACED)
     assert.ok(
       (await stageJobs(fixture, batchId, 'research')).find((row) => row.job_id === b.job_id)
         ?.attempt_id,
@@ -786,16 +787,16 @@ describe('lot-groups', () => {
       ),
     )
     await fail(first)
-    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns())
+    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(), UNPACED)
     const waiting = await stageJobs(fixture, batchId, 'research')
     assert.ok(waiting.every((row) => row.state === 'unclaimed' && row.attempt_id === null))
     await transaction(fixture.runner.pool, (client) => releaseSessionSlot(client, first))
-    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns())
+    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(), UNPACED)
     const again = await stageJobs(fixture, batchId, 'research')
     assert.ok(again.every((row) => row.state === 'queued' && row.attempt_id !== first))
     const second = again[0].attempt_id!
     await fail(second)
-    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns())
+    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(), UNPACED)
     const settled = await stageJobs(fixture, batchId, 'research')
     // Failed twice in a row: no third session; Start fresh moves each on.
     assert.ok(settled.every((row) => row.attempt_id === second))
@@ -982,7 +983,7 @@ describe('lot-groups', () => {
       { kind: 'lot_left', lot_id: images[0].lot_id, why: 'released' },
     ])
     // The released lot joins a later group of its own.
-    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns())
+    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(), UNPACED)
     const claimed = (await stageJobs(fixture, batchId, 'images')).find(
       (row) => row.job_id === images[0].job_id,
     )!
@@ -1006,10 +1007,10 @@ describe('lot-groups', () => {
     const log = captureLogs(t)
     const runs = lotClaimRuns()
     const refusing = refusingClaims(fixture.writer.pool)
-    await claimLotGroups(refusing, fixture.config, runs)
-    await claimLotGroups(refusing, fixture.config, runs)
-    await claimLotGroups(fixture.writer.pool, fixture.config, runs)
-    await claimLotGroups(fixture.writer.pool, fixture.config, runs)
+    await claimLotGroups(refusing, fixture.config, runs, UNPACED)
+    await claimLotGroups(refusing, fixture.config, runs, UNPACED)
+    await claimLotGroups(fixture.writer.pool, fixture.config, runs, UNPACED)
+    await claimLotGroups(fixture.writer.pool, fixture.config, runs, UNPACED)
     assert.deepEqual(
       log.records.map((record) => [record.event, record.batch_id, record.stage]),
       [
@@ -1052,7 +1053,7 @@ describe('lot-groups', () => {
       ),
     ).rejects.toThrow(/lot_claim_entry_changed/)
     // The next pass claims the current entry, as a group of one on its own lineage.
-    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns())
+    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(), UNPACED)
     const [claimed] = await stageJobs(fixture, batchId, 'research')
     assert.strictEqual(claimed.state, 'queued')
     assert.ok(claimed.lineage_id, 'a one-lot claim is a group')

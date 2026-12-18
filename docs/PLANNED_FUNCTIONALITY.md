@@ -62,6 +62,46 @@ Adopt the Bench Intake Design System (tokens, light and dark themes, components,
 - Prerequisites: None to start. Agent-backed panels (sessions, live lots, region-level Map) arrive with BI-006 and fall back to retained jobs until then.
 - OpenSpec: [redesign-batch-workspace](../openspec/changes/archive/2026-11-09-redesign-batch-workspace/)
 
+#### BI-070 — Confidence and sources on every value
+
+Every value an agent gives carries one confidence level, High, Medium or Low, in place of today's three unrelated labels. Each value shows its sources apart from its confidence: how many and of what kind, a warning when it has none and a warning when they conflict. Examine records a lot's quantity, packaging, date code, condition and NOS signals apart from the identity Match searches, so correcting one of them no longer republishes the identity or releases the lot from its sessions. An agent can also say it could not determine a field. It is the first of four changes agreed on 2026-12-18 and changes no acceptance or hold behaviour.
+
+- Change: `confidence-and-sources-on-every-value`
+- Status: Planned — plan in review; CS-2, the display's look, awaits Mitch before the interface PR.
+- Size: XL — new output kinds and their readers, replaced stage packs with a cutover that removes existing batches, a sequence test, the display in Review and Processing, and a live VM check, in four delivery PRs.
+- Prerequisites: None.
+- OpenSpec: [confidence-and-sources-on-every-value](../openspec/changes/confidence-and-sources-on-every-value/)
+
+#### BI-071 — Decide fields from confidence
+
+The app decides from each value's confidence, sources, importance and the operator's settings whether it is accepted, provisional, asked about or holding. A hold says what it holds: later stages, approval or both, so a doubtful quantity holds approval and not Research. Agents write the question's prompt, alternatives and figures; the app adds its standard options and decides whether anything waits. Provisional values are confirmed before approval.
+
+- Change: `decide-fields-from-confidence`
+- Status: Idea — brief recorded; not yet planned.
+- Size: Unknown.
+- Prerequisites: [BI-070](#bi-070--confidence-and-sources-on-every-value) (`confidence-and-sources-on-every-value`). [BI-050](#bi-050--match-provisional-answers) should build on this change's provisional mechanism.
+- OpenSpec: [decide-fields-from-confidence](../openspec/changes/decide-fields-from-confidence/)
+
+#### BI-072 — Notify sessions of overrides
+
+When the operator overturns an agent's value, or an answer makes a different value the accepted one, the session that gave the value is told, and then every session that used it. Reliance is recorded per value, for identity and quantity first, so a changed quantity reaches a running session as a notice and release is left for real identity changes.
+
+- Change: `notify-sessions-of-overrides`
+- Status: Idea — brief recorded; not yet planned.
+- Size: Unknown.
+- Prerequisites: [BI-070](#bi-070--confidence-and-sources-on-every-value) (`confidence-and-sources-on-every-value`) and [BI-071](#bi-071--decide-fields-from-confidence) (`decide-fields-from-confidence`).
+- OpenSpec: [notify-sessions-of-overrides](../openspec/changes/notify-sessions-of-overrides/)
+
+#### BI-068 — Join ready lots to an existing session
+
+A Research or Images lot that becomes ready after a session was formed joins an existing session of its batch and stage when the mode and step text match and the session has room, instead of starting a new one. A direct fix already groups lots that arrive seconds apart; this covers a lot that arrives minutes later, after an operator's answer. An earlier full plan (#1009) did not converge in review and is superseded by the brief, which keeps its findings.
+
+- Change: `join-running-lot-group-sessions`
+- Status: Idea — brief recorded; not yet planned.
+- Size: Unknown.
+- Prerequisites: [BI-072](#bi-072--notify-sessions-of-overrides) (`notify-sessions-of-overrides`), whose notice delivery it builds on.
+- OpenSpec: [join-running-lot-group-sessions](../openspec/changes/join-running-lot-group-sessions/)
+
 ### Unassessed
 
 #### BI-004 — Automatic supplier logos
@@ -701,10 +741,10 @@ BI-066 lists the source files and core flows that lack a required test, reports 
 
 #### BI-069 — Sessions are the only processing mode
 
-Bench Intake still builds and tests an older one-shot Processing pipeline beside agent sessions, selectable with `INTAKE_USE_AGENT_SESSIONS=false`, although no instance depends on it. This change removes that pipeline with its worker, runner contracts and research broker, the read paths for stored shapes nothing writes any more, and the `shared-vm-agent/3` cutover drain with the `/2` and `/3` profiles. No fallback is kept: batches holding those rows are cleared with `pnpm dev:wipe-batches` before the app runs, as [database contents](../AGENTS.md#database-contents) allows until real batches exist. It takes over the three leftovers BI-011 listed from BI-040; the effects cutover, the `/6` pipeline and the old-link and old-image guards stay with BI-011.
+Bench Intake built and tested an older one-shot Processing pipeline beside agent sessions, although no instance depended on it. This change removes that pipeline with its worker, runner contracts and research broker, the read paths for stored shapes nothing writes any more, and the `shared-vm-agent/3` cutover drain with the `/2` and `/3` profiles. No fallback is kept: batches holding those rows are cleared with `pnpm dev:wipe-batches` before the app runs, as [database contents](../AGENTS.md#database-contents) allows until real batches exist. It takes over the three leftovers BI-011 listed from BI-040; the effects cutover, the `/6` pipeline and the old-link and old-image guards stay with BI-011.
 
 - Change: `remove-retired-processing-paths`
-- Status: Planned — plan in review on #1037.
+- Status: In progress — plan merged in #1037; tasks 1 and 2 of 10 merged in #1045 and #1050; task 3 (the server's one-shot code) in delivery.
 - Size: L — mostly deletion across the intake server, contracts, launcher and frontend, with about 30 test files moved to a session profile, in nine PRs after the plan.
 - Prerequisites: None. Coordinates with BI-040 (`save-agent-settings-together`), BI-029 (`capture-agent-raw-output`), BI-042 (`write-to-real-inventree`) and BI-033 (`provision-grants-once`), which touch the same files or requirements: whichever merges second adapts.
 - OpenSpec: [remove-retired-processing-paths](../openspec/changes/remove-retired-processing-paths/)

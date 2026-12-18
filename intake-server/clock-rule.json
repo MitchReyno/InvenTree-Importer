@@ -6,10 +6,8 @@
     "src/agents/shared-vm/guest-main.ts",
     "src/agents/shared-vm/rollback-main.ts",
     "src/agents/shared-vm/tool-worker.ts",
-    "src/agents/worker-main.ts",
     "src/dev/fake-main.ts",
     "src/dev/media-main.ts",
-    "src/dev/processing-main.ts",
     "src/dev/setup.ts",
     "src/execution/worker-main.ts",
     "src/main.ts",
@@ -35,8 +33,6 @@
     "tests/fixtures/manual-browser.ts",
     "tests/fixtures/media-browser.ts",
     "tests/fixtures/part-attachment-browser.ts",
-    "tests/fixtures/processing-browser.ts",
-    "tests/fixtures/research-processing-worker.ts",
     "tests/fixtures/session-browser.ts",
     "tests/fixtures/stalled-restore.ts",
     "tests/qualification/host-decoder-parity.ts",
@@ -45,8 +41,7 @@
     "tests/support/global-setup.ts",
     "tests/support/workers/dbos-worker.ts",
     "tests/support/workers/executor-supervisor.ts",
-    "tests/support/workers/executor-worker.ts",
-    "tests/support/workers/processing-worker.ts"
+    "tests/support/workers/executor-worker.ts"
   ],
   "realTime": [
     {

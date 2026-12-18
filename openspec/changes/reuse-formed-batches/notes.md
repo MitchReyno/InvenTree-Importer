@@ -71,3 +71,7 @@ Read-only review of [#1046](https://github.com/MitchReyno/InvenTree-Importer/pul
 Left below the bar. The lot-groups placement lines name `headerWork` as processing and leave out `header`. The stage-briefs lines say `currentBrief` and `startFreshEligibility` seal a brief, and they do not. The cross-area classification still holds. The reviewed note called a `#test/support/` import relative. Support modules import each other with `./`, and the sentence above now says that.
 
 Opening the pull request, marking it ready, and reopening it produced no Actions run. The next commit is this note, so a `synchronize` event can start CI. The code is unchanged from `651df844a`.
+
+## 2026-12-19T00:55+11:00
+
+Merged `main`. `claimLotGroups` now takes a pacing argument, and every lot-groups call passes `UNPACED`, including the two in `tests/support/lot-groups.ts`. There are 25 calls, the same number as the single file on `main`. The placement entries for `processing-worker.functional.test.ts` and `processing.integration.test.ts` went with those files. The four split files stay.

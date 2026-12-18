@@ -2,16 +2,12 @@ import { captureLogs } from '#test/support/logs.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, expect, test, type TestContext, describe } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
-import { randomUUID } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
-import { strictJson } from '@invimport/contracts/json'
-import { validate, type ProcessingReceiptDto } from '@invimport/contracts'
 import { processingFixture } from '#test/support/processing.ts'
 import { lotSession } from '#test/support/sessions.ts'
-import { singleProvider } from '#test/support/agent-settings.ts'
 import {
   interruptRunningSessions,
   runSessionTurn,
@@ -26,11 +22,6 @@ import {
   lockAgentSupervisor,
   type SupervisorLock,
 } from '#/agents/worker.service.ts'
-import { claimProcessingCommand } from '#/processing/runner.service.ts'
-import { startProcessing } from '#/processing/jobs/jobs.service.ts'
-import { saveAgentSettings } from '#/agents/settings.service.ts'
-import { nativeProfileId } from '#/agents/policy.ts'
-
 useSystemClock()
 
 describe('supervisor-fence', () => {
@@ -247,73 +238,6 @@ describe('supervisor-fence', () => {
     assert.strictEqual(recordOutcome.message, 'agent_supervisor_lock_lost')
     assert.strictEqual(await slotOf(fixture, recorded.attempt), undefined)
     assert.strictEqual(await sessionState(fixture, recorded.attempt), 'interrupted')
-  })
-
-  function receipt(value: unknown): ProcessingReceiptDto {
-    validate('ProcessingReceipt', value)
-    return value as ProcessingReceiptDto
-  }
-
-  test('a /1 worker that lost its lock claims no lane', async (t) => {
-    const { fixture, defer } = await fenceFixture(t, { profileId: nativeProfileId })
-    const capture = await fixture.seedCapture()
-    await saveAgentSettings(
-      fixture.api.pool,
-      fixture.config,
-      singleProvider({
-        expected_revision: '0',
-        selection: { provider: 'codex', authentication: 'subscription', model: 'gpt-test-one' },
-      }),
-    )
-    const queued = receipt(
-      await startProcessing(fixture.api.pool, fixture.config, capture.batch.id, randomUUID(), {
-        schema_version: 'bench-intake-processing/1',
-        expected_capture_revision: capture.batch.revision,
-        subject_ids: [capture.packetA.id],
-        stages: ['reading'],
-      }),
-    )
-    const retained = await fixture.db.pool.query(
-      'SELECT workflow_id,payload_bytes FROM command WHERE id=(SELECT command_id FROM processing_attempt WHERE id=$1)',
-      [queued.attempt_ids[0]],
-    )
-    const old = await lockAgentSupervisor(fixture.runner.pool, fixture.config)
-    await loseLock(fixture, old)
-    const replacement = await quietly(() =>
-      acquireAgentSupervisor(fixture.runner.pool, fixture.config, {}),
-    )
-    defer(() => replacement.owner.release(true))
-
-    await expect(
-      claimProcessingCommand(
-        fixture.runner.pool,
-        fixture.config,
-        retained.rows[0].workflow_id,
-        strictJson(retained.rows[0].payload_bytes.toString()),
-        'processing/4',
-        old.fence,
-      ),
-    ).rejects.toMatchObject({ message: 'agent_supervisor_lock_lost' })
-    const lane = await fixture.db.pool.query(
-      'SELECT attempt_id FROM processing_lane WHERE actor_id=$1 AND attempt_id IS NOT NULL',
-      [fixture.identity.actor],
-    )
-    assert.strictEqual(lane.rowCount, 0)
-    const attempt = await fixture.db.pool.query<{ state: string }>(
-      'SELECT state FROM processing_attempt WHERE id=$1',
-      [queued.attempt_ids[0]],
-    )
-    assert.strictEqual(attempt.rows[0].state, 'queued')
-
-    const claimed = await claimProcessingCommand(
-      fixture.runner.pool,
-      fixture.config,
-      retained.rows[0].workflow_id,
-      strictJson(retained.rows[0].payload_bytes.toString()),
-      'processing/4',
-      replacement.fence,
-    )
-    assert.ok(claimed)
   })
 
   test('a new supervisor waits for a claim past its fence, then checks the claimed slot', async (t) => {

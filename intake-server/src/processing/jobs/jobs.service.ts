@@ -1,4 +1,3 @@
-import { isSessionProfile } from '#/processing/sessions/session-policy.ts'
 import { awaitingFirstExamine } from '#/processing/examine-evidence.service.ts'
 import { leadInputVersion, configuredInputVersion } from '#/processing/stage-policy.service.ts'
 import type { Pool, PoolClient } from 'pg'
@@ -45,6 +44,11 @@ const SESSION_START_STAGES: readonly string[] = ['research', 'images', 'inventor
 /** A `/7` batch has no Inventory session; its lots' target comes from Match. */
 const STAGE_INPUT_START_STAGES: readonly string[] = ['research', 'images']
 
+/** Stage names the start contract still carries and no pipeline runs. */
+function isRemovedStage(stage: string) {
+  return stage === 'reading' || stage === 'identifying'
+}
+
 export async function startProcessing(
   pool: Pool,
   config: ProcessingConfig,
@@ -83,26 +87,21 @@ export async function startProcessing(
         await lockLane(client, config.actorId)
         const jobIds: string[] = []
         const attemptIds: string[] = []
-        // Session profiles queue Research and Images as independent per-lot sessions. Reading and
-        // identifying become the Examine lead session, and Inventory waits for a stable identity.
-        const sessions = config.profileId !== undefined && isSessionProfile(config.profileId)
-        // The batch follows its lead's sealed version, or the configuration's without a lead. A
-        // profile without sessions can't run a `/7` lead's pipeline.
+        // Research and Images are independent per-lot sessions, and Inventory waits for a stable
+        // identity. The batch follows its lead's sealed version, or the configuration's without
+        // a lead.
         const leadVersion = await leadInputVersion(client, batchId)
         const inputVersion = leadVersion ?? configuredInputVersion(config)
-        if (!sessions && inputVersion === 'bench-intake-input/7') {
-          fail('unsupported_processing_profile', 422)
-        }
         const startStages =
           inputVersion === 'bench-intake-input/7' ? STAGE_INPUT_START_STAGES : SESSION_START_STAGES
         const stages = stageOrder.filter(
-          (stage) => input.stages.includes(stage) && (!sessions || startStages.includes(stage)),
+          (stage) => input.stages.includes(stage) && startStages.includes(stage),
         )
-        if (!stages.length) {
+        if (!stages.length || input.stages.some(isRemovedStage)) {
           fail('unsupported_processing_stage', 422)
         }
         // Inventory waits for the lot's current Research and Images results.
-        if (sessions && stages.includes('inventory')) {
+        if (stages.includes('inventory')) {
           for (const subjectId of input.subject_ids) {
             if (!(await successorsCurrent(client, batchId, subjectId))) {
               fail('inventory_waiting', 409)
@@ -111,10 +110,11 @@ export async function startProcessing(
         }
         // Under `/7` Match decides what may start: each lot's stage runs in the mode its outcome
         // sets, pinned to the identity Match searched, and a stage Match holds isn't started.
-        if (sessions && inputVersion === 'bench-intake-input/7') {
+        if (inputVersion === 'bench-intake-input/7') {
           if (!leadVersion && (await awaitingFirstExamine(client, batchId))) {
             fail('match_waiting', 409)
           }
+          // TODO(#1051): a start with no channel secret is accepted, and its lots are never claimed.
           const started = await startMatchedStages(
             client,
             config,
@@ -133,7 +133,6 @@ export async function startProcessing(
         }
         await checkJobCapacity(client, batchId, input.subject_ids, stages)
         for (const subjectId of [...input.subject_ids].sort()) {
-          let dependencies: string[] = []
           for (const stage of stages) {
             const attempt = await queueJob(
               client,
@@ -141,16 +140,13 @@ export async function startProcessing(
               capture.snapshot,
               subjectId,
               stage,
-              dependencies,
               reservedMediaFor(media, subjectId),
               [],
-              { inputVersion: sessions ? inputVersion : undefined },
+              { inputVersion },
             )
             jobIds.push(attempt.jobId)
             // Only `/7` lots wait unclaimed, and they are queued above.
-            const attemptId = attempt.attemptId ?? fail('job_unclaimed', 500)
-            attemptIds.push(attemptId)
-            dependencies = sessions ? [] : [attemptId]
+            attemptIds.push(attempt.attemptId ?? fail('job_unclaimed', 500))
           }
         }
         await appendEvent(client, capture.streamId, 'processing_changed', { batch_id: batchId })

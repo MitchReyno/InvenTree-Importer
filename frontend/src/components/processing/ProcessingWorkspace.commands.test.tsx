@@ -198,6 +198,7 @@ test('uncertain start keeps the original payload and key across query refreshes'
   expect(client.start.mock.calls[0][1]).toMatchObject({
     expected_capture_revision: '8',
     subject_ids: [subjectId],
+    stages: ['research', 'images', 'inventory'],
   })
 })
 

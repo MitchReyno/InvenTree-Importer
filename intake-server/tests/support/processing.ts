@@ -1,5 +1,6 @@
 import { WEB_CONNECTION_LIMIT } from '#/dev/connection-limit.ts'
 import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.service.ts'
+import { UNPACED } from './claim-pacing.ts'
 import { systemClock } from '#/time/clock.ts'
 import { registerLive } from '#/live/routes.ts'
 import fastifyStatic from '@fastify/static'
@@ -29,6 +30,7 @@ import { PROCESSING_CONNECTION_LIMIT } from '../../src/agents/raw-output/storage
 import { cloneFormedTemplate, isolatedDatabase, seedAuthority } from './database.ts'
 import { requestProcessingFixtureJson } from './processing-http.ts'
 import { clientLevel } from './client-level.ts'
+import type { SessionProfileId } from '#/processing/sessions/session-policy.ts'
 
 export interface ProcessingFixtureAllocation {
   readonly databaseName: string
@@ -45,7 +47,7 @@ export interface FormedBatchSource {
     targetId: string
     targetContextId: string
     channelSecret: string
-    profileId: import('#/processing/model.ts').SelectedProcessingProfile | undefined
+    profileId: SessionProfileId
     credentialRef: string
     apiKey: string
     syntheticRoute?: 'local' | 'bridge'
@@ -53,7 +55,7 @@ export interface FormedBatchSource {
 }
 
 export interface ProcessingFixtureOptions {
-  profileId?: import('#/processing/model.ts').SelectedProcessingProfile
+  profileId?: SessionProfileId
   autoStart?: boolean
   onAllocation?: (allocation: ProcessingFixtureAllocation) => void
   bootstrapFault?: 'close_socket'
@@ -205,7 +207,7 @@ export async function processingFixture(options: ProcessingFixtureOptions = {}) 
       targetId: string
       targetContextId: string
       channelSecret: string
-      profileId: ProcessingFixtureOptions['profileId']
+      profileId: SessionProfileId
       credentialRef: string
       apiKey: string
       /** The test-only switch; a test turns it on to seal `/7` for new leads. */
@@ -219,7 +221,7 @@ export async function processingFixture(options: ProcessingFixtureOptions = {}) 
           targetId: identity.target,
           targetContextId: identity.context,
           channelSecret: `synthetic-channel-${randomUUID()}`,
-          profileId: options.profileId,
+          profileId: options.profileId ?? 'synthetic-session/1',
           credentialRef: 'processing_fixture',
           apiKey: 'synthetic-unused-no-target-transport',
         }
@@ -289,6 +291,8 @@ export async function processingFixture(options: ProcessingFixtureOptions = {}) 
     }
 
     /** `level` stands in for another browser build's client-level header; `undefined` omits a header. */
+    let claimAfterCommands = true
+
     async function http(
       path: string,
       body?: unknown,
@@ -316,10 +320,20 @@ export async function processingFixture(options: ProcessingFixtureOptions = {}) 
       })
       // A command that queued `/7` lots leaves them unclaimed; the session worker's claim, which
       // runs every pass, groups them before the test looks.
-      if (body !== undefined) {
-        await claimLotGroups(writer.pool, config, lotClaimRuns())
+      if (body !== undefined && claimAfterCommands) {
+        await claimLotGroups(writer.pool, config, lotClaimRuns(), UNPACED)
       }
       return response
+    }
+
+    /** Runs `work` with no claim after its commands, so it reads what a command itself left. */
+    async function beforeClaim<T>(work: () => Promise<T>): Promise<T> {
+      claimAfterCommands = false
+      try {
+        return await work()
+      } finally {
+        claimAfterCommands = true
+      }
     }
 
     async function seedCapture() {
@@ -381,6 +395,7 @@ export async function processingFixture(options: ProcessingFixtureOptions = {}) 
       scheduler,
       config,
       http,
+      beforeClaim,
       start,
       stop,
       seedCapture,

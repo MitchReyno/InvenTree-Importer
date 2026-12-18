@@ -19,7 +19,7 @@ import { Frames } from '#/agents/shared-vm/frames.ts'
 import { startSessionBridge, type BridgeProviderStatuses } from '#/agents/shared-vm/coordinator.ts'
 import { CodexAccount, type AccountRpc } from './credentials/codex-login.ts'
 import { VersionStore } from './credentials/credential-versions.ts'
-import { ResearchReapPendingError } from '#/research/errors.ts'
+import { ResearchReapPendingError } from '#/agents/reap-pending.ts'
 import { MAX_SESSION_SLOTS } from '#/agents/session/slots.service.ts'
 import {
   credentialStore,

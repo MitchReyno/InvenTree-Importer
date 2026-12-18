@@ -1,8 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, test, describe } from 'vitest'
 import type { PoolClient } from 'pg'
-import type { ProcessingSnapshotDto } from '@invimport/contracts'
-import { strictJson } from '@invimport/contracts/json'
 import { transaction } from '#/db/database.ts'
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import {
@@ -19,14 +17,12 @@ import {
   retiredLotIds,
 } from '#/processing/steps.ts'
 import { processingHeaderWork } from '#/header/processing.service.ts'
-import { processingFixture } from '#test/support/processing.ts'
-import { acceptEnvelope, claimProcessingCommand } from '#/processing/runner.service.ts'
+import { formedBatch } from '#test/support/lot-pipeline.ts'
+import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
 
 useSystemClock()
 
 describe('server-read-optimizations', () => {
-  type Fixture = Awaited<ReturnType<typeof processingFixture>>
-
   function instrumentClient(client: PoolClient) {
     const statements: string[] = []
     const original = client.query.bind(client)
@@ -49,197 +45,128 @@ describe('server-read-optimizations', () => {
     }
   }
 
-  async function askQuantityQuestion(
-    f: Fixture,
-    attemptId: string,
-    subjectId: string,
-    prompt: string,
-  ) {
-    const retained = await f.db.pool.query<{ workflow_id: string; payload_bytes: Buffer }>(
-      `SELECT command.workflow_id, command.payload_bytes FROM command
-     JOIN processing_attempt attempt ON attempt.command_id = command.id
-     WHERE attempt.id = $1`,
-      [attemptId],
+  type Batch = Awaited<ReturnType<typeof formedBatch>>
+
+  /** Runs the lot's Research session until it waits on the question its script asks. */
+  async function askResearchQuestion(batch: Batch, lotId: string) {
+    const research = (await batch.successors(lotId)).find((row) => row.stage === 'research')
+    assert.ok(research)
+    const turn = await runSessionTurn(batch.deps, research.attempt_id, new AbortController().signal)
+    assert.ok(['finished', 'waiting_input'].includes(turn), turn)
+    const open = await batch.fixture.db.pool.query(
+      "SELECT 1 FROM processing_question WHERE attempt_id=$1 AND state='open'",
+      [research.attempt_id],
     )
-    const claimed = await claimProcessingCommand(
-      f.runner.pool,
-      f.config,
-      retained.rows[0]!.workflow_id,
-      strictJson(retained.rows[0]!.payload_bytes.toString('utf8')),
-      'processing/2',
-    )
-    assert.ok(claimed)
-    assert.strictEqual(
-      await acceptEnvelope(f.runner.pool, f.config, claimed.channelToken, {
-        schema_version: 'bench-intake-runner/2',
-        job_id: claimed.payload.job_id,
-        attempt_id: claimed.payload.attempt_id,
-        command_id: claimed.payload.command_id,
-        input_sha256: claimed.payload.input_sha256,
-        profile_id: 'synthetic-research/2',
-        handler_version: 'processing/2',
-        sequence: '1',
-        kind: 'question',
-        payload: {
-          kind: 'quantity',
-          subject_id: subjectId,
-          prompt,
-          reason: 'Label smudged.',
-        },
-      }),
-      'accepted',
-    )
+    assert.strictEqual(open.rowCount, 1)
   }
 
-  test('bounded summary reads match full snapshot counts for inbox and masthead with zero proposal/answer/figure queries', async () => {
-    const f = await processingFixture()
-    try {
-      const capture = await f.seedCapture()
-      const batchId = capture.batch.id
+  test('bounded summary reads match full snapshot counts for inbox and masthead with zero proposal/answer/figure queries', async (t) => {
+    const batch = await formedBatch(t)
+    const { fixture: f, batchId } = batch
+    await askResearchQuestion(batch, (await batch.lot('led 0603 red')).id)
 
-      const started = await f.http(`/batches/${batchId}/processing`, {
-        schema_version: 'bench-intake-processing/1',
-        expected_capture_revision: capture.batch.revision,
-        subject_ids: [capture.packetA.id],
-        stages: ['reading'],
-      })
-      assert.strictEqual(started.status, 202, JSON.stringify(started.value))
-      const initial = await f.http(`/batches/${batchId}/processing`)
-      assert.strictEqual(initial.status, 200)
-      const reading = (initial.value as ProcessingSnapshotDto).jobs.find(
-        (job) => job.stage === 'reading',
-      )!
-      await askQuantityQuestion(
-        f,
-        reading.attempt_id!,
-        capture.packetA.id,
-        'Confirm Packet A count?',
-      )
+    // Pause the batch to verify paused flag parity as well.
+    await f.db.pool.query(
+      'INSERT INTO agent_batch_pause (batch_id, actor_id, paused_at) VALUES ($1, $2, NOW()) ON CONFLICT (batch_id) DO NOTHING',
+      [batchId, f.identity.actor],
+    )
 
-      // Pause the batch to verify paused flag parity as well.
-      await f.db.pool.query(
-        'INSERT INTO agent_batch_pause (batch_id, actor_id, paused_at) VALUES ($1, $2, NOW()) ON CONFLICT (batch_id) DO NOTHING',
-        [batchId, f.identity.actor],
-      )
+    await transaction(f.api.pool, async (client) => {
+      await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
+      const { snapshot: cap } = await captureInTransaction(client, f.config, batchId)
+      const full = await processingSnapshot(client, f.config, cap)
 
-      await transaction(f.api.pool, async (client) => {
-        await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
-        const { snapshot: cap } = await captureInTransaction(client, f.config, batchId)
-        const full = await processingSnapshot(client, f.config, cap)
+      const spy = instrumentClient(client)
+      try {
+        const summary = await processingSummary(client, f.config, cap)
+        const inbox = await inboxProcessing(client, f.config, cap)
+        const activity = await processingActivity(client, f.config)
+        const header = await processingHeaderWork(client, f.config, activity, batchId)
 
-        const spy = instrumentClient(client)
-        try {
-          const summary = await processingSummary(client, f.config, cap)
-          const inbox = await inboxProcessing(client, f.config, cap)
-          const activity = await processingActivity(client, f.config)
-          const header = await processingHeaderWork(client, f.config, activity, batchId)
+        // Exact parity with full snapshot projections.
+        assert.strictEqual(summary.paused, full.paused === true)
+        const fullActive = activeSubjectJobs(full.jobs, retiredLotIds(cap))
+        assert.deepEqual(inbox, {
+          open_questions: fullActive.flatMap((j) => j.questions).filter((q) => q.state === 'open')
+            .length,
+          active_jobs: fullActive.filter((j) => j.state === 'running' || j.state === 'queued')
+            .length,
+          steps: countSteps(fullActive),
+        })
+        assert.deepEqual(header.batchSteps[0], {
+          batch_id: batchId,
+          paused: full.paused === true,
+          lots: liveLotIds(cap).size,
+          steps: countStageWork(fullActive, liveLotIds(cap)),
+        })
 
-          // Exact parity with full snapshot projections.
-          assert.strictEqual(summary.paused, full.paused === true)
-          const fullActive = activeSubjectJobs(full.jobs, retiredLotIds(cap))
-          assert.deepEqual(inbox, {
-            open_questions: fullActive.flatMap((j) => j.questions).filter((q) => q.state === 'open')
-              .length,
-            active_jobs: fullActive.filter((j) => j.state === 'running' || j.state === 'queued')
-              .length,
-            steps: countSteps(fullActive),
-          })
-          assert.deepEqual(header.batchSteps[0], {
-            batch_id: batchId,
-            paused: full.paused === true,
-            lots: liveLotIds(cap).size,
-            steps: countStageWork(fullActive, liveLotIds(cap)),
-          })
-
-          // Zero proposal, answer, or figure queries on the summary paths.
-          const forbidden = spy.statements.filter(
-            (sql) =>
-              sql.includes('processing_proposal') ||
-              sql.includes('processing_answer') ||
-              sql.includes('processing_question_figure'),
-          )
-          assert.deepEqual(forbidden, [])
-        } finally {
-          spy.restore()
-        }
-      })
-    } finally {
-      await f.dispose()
-    }
+        // Zero proposal, answer, or figure queries on the summary paths.
+        const forbidden = spy.statements.filter(
+          (sql) =>
+            sql.includes('processing_proposal') ||
+            sql.includes('processing_answer') ||
+            sql.includes('processing_question_figure'),
+        )
+        assert.deepEqual(forbidden, [])
+      } finally {
+        spy.restore()
+      }
+    })
   })
 
-  test('full processingSnapshot batches proposal, question and figure queries across jobs and skips figure queries when there are no questions', async () => {
-    const f = await processingFixture()
-    try {
-      const capture = await f.seedCapture()
-      const batchId = capture.batch.id
+  test('full processingSnapshot batches proposal, question and figure queries across jobs and skips figure queries when there are no questions', async (t) => {
+    const batch = await formedBatch(t)
+    const { fixture: f, batchId } = batch
+    const led = await batch.lot('led 0603 red')
+    const crystal = await batch.lot('16 mhz crystal')
+    // The lead and both lots' Research and Images sessions.
+    await batch.successors(led.id)
+    await batch.successors(crystal.id)
+    const jobCount = 5
 
-      // Seed 6 jobs across Packet A and Packet B (reading, identifying, research).
-      const started = await f.http(`/batches/${batchId}/processing`, {
-        schema_version: 'bench-intake-processing/1',
-        expected_capture_revision: capture.batch.revision,
-        subject_ids: [capture.packetA.id, capture.packetB.id],
-        stages: ['reading', 'identifying', 'research'],
-      })
-      assert.strictEqual(started.status, 202, JSON.stringify(started.value))
-      const initial = await f.http(`/batches/${batchId}/processing`)
-      assert.strictEqual(initial.status, 200)
-      const jobs = (initial.value as ProcessingSnapshotDto).jobs
-      assert.strictEqual(jobs.length, 6)
-
-      // With 6 jobs and 0 questions: 1 batched proposal query (+1 currentness query), 1 question query, 0 figure queries.
-      await transaction(f.api.pool, async (client) => {
+    async function statementCounts() {
+      return transaction(f.api.pool, async (client) => {
         await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
         const { snapshot: cap } = await captureInTransaction(client, f.config, batchId)
         const spy = instrumentClient(client)
         try {
           const snapshot = await processingSnapshot(client, f.config, cap)
-          assert.strictEqual(snapshot.jobs.length, 6)
-          const proposalQueries = spy.statements.filter(
-            (s) => s.includes('WITH ranked AS') && s.includes('FROM public.processing_proposal'),
-          )
-          const questionQueries = spy.statements.filter(
-            (s) => s.includes('WITH ranked AS') && s.includes('FROM public.processing_question'),
-          )
-          const figureQueries = spy.statements.filter((s) =>
-            s.includes('processing_question_figure'),
-          )
-          assert.strictEqual(proposalQueries.length, 1)
-          assert.strictEqual(questionQueries.length, 1)
-          assert.strictEqual(figureQueries.length, 0)
+          assert.strictEqual(snapshot.jobs.length, jobCount)
+          return {
+            questions: snapshot.jobs.flatMap((job) => job.questions).length,
+            proposalQueries: spy.statements.filter(
+              (sql) =>
+                sql.includes('WITH ranked AS') && sql.includes('FROM public.processing_proposal'),
+            ).length,
+            questionQueries: spy.statements.filter(
+              (sql) =>
+                sql.includes('WITH ranked AS') && sql.includes('FROM public.processing_question'),
+            ).length,
+            figureQueries: spy.statements.filter((sql) =>
+              sql.includes('processing_question_figure'),
+            ).length,
+          }
         } finally {
           spy.restore()
         }
       })
-
-      // Add 1 question on the first reading job: figure query runs once (batched), still 1 question query.
-      const readingJob = jobs.find(
-        (j) => j.stage === 'reading' && j.subject_id === capture.packetA.id,
-      )!
-      await askQuantityQuestion(f, readingJob.attempt_id!, capture.packetA.id, 'Exact count?')
-
-      await transaction(f.api.pool, async (client) => {
-        await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
-        const { snapshot: cap } = await captureInTransaction(client, f.config, batchId)
-        const spy = instrumentClient(client)
-        try {
-          const snapshot = await processingSnapshot(client, f.config, cap)
-          assert.strictEqual(snapshot.jobs.length, 6)
-          assert.strictEqual(snapshot.jobs.flatMap((j) => j.questions).length, 1)
-          const questionQueries = spy.statements.filter(
-            (s) => s.includes('WITH ranked AS') && s.includes('FROM public.processing_question'),
-          )
-          const figureQueries = spy.statements.filter((s) =>
-            s.includes('processing_question_figure'),
-          )
-          assert.strictEqual(questionQueries.length, 1)
-          assert.strictEqual(figureQueries.length, 1)
-        } finally {
-          spy.restore()
-        }
-      })
-    } finally {
-      await f.dispose()
     }
+
+    // No questions: one batched proposal query, one question query and no figure query.
+    assert.deepEqual(await statementCounts(), {
+      questions: 0,
+      proposalQueries: 1,
+      questionQueries: 1,
+      figureQueries: 0,
+    })
+
+    // One question: the figure query runs once, and there is still one question query.
+    await askResearchQuestion(batch, led.id)
+    assert.deepEqual(await statementCounts(), {
+      questions: 1,
+      proposalQueries: 1,
+      questionQueries: 1,
+      figureQueries: 1,
+    })
   })
 })

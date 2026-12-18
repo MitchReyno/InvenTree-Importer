@@ -7,7 +7,6 @@ const { createServer: netServer } = require('node:net')
 const { spawn } = require('node:child_process')
 const { randomUUID } = require('node:crypto')
 const { watchCode, snapshot } = require('./dev/watch.cjs')
-const { processingWorker } = require('./dev/profile.cjs')
 const {
   resolveDevelopmentSettings,
   resolveVmSetup,
@@ -65,6 +64,12 @@ const baseEnv = Object.fromEntries(
 )
 // The same environment `pnpm vm:setup` gives Lima and Docker, so both use the same engine.
 const vmEnv = hostToolEnv()
+
+/** Every profile runs agent sessions, so this is the only processing worker. */
+const SESSION_WORKER = {
+  entry: 'src/agents/session/session-worker-main.ts',
+  ready: 'session supervisor ready',
+}
 
 /**
  * The session worker reports ready once its startup check of held slots is done: up to 45 s for
@@ -457,21 +462,14 @@ async function main() {
       INTAKE_BLOB_ROOT: state.blobRoot,
     }
     const profile = resolved.profile
-    const worker = processingWorker(profile)
-    let writerUrl
-    if (worker?.entry.endsWith('session-worker-main.ts')) {
-      const { readAgentWriterUrl } = await import(
-        pathToFileURL(join(intake, 'src/dev/agent-writer.ts')).href
-      )
-      writerUrl = await readAgentWriterUrl(root, state.databaseName)
-      if (!writerUrl) {
-        throw new Error('agent_writer_required')
-      }
+    const { readAgentWriterUrl } = await import(
+      pathToFileURL(join(intake, 'src/dev/agent-writer.ts')).href
+    )
+    const writerUrl = await readAgentWriterUrl(root, state.databaseName)
+    if (!writerUrl) {
+      throw new Error('agent_writer_required')
     }
     if (reapAgents) {
-      if (!worker) {
-        throw new Error('agent_worker_not_configured')
-      }
       const agentEnv = agentChildEnvironment({
         resolved,
         settings,
@@ -486,7 +484,7 @@ async function main() {
       const checker = launchSaved(
         'agents',
         process.execPath,
-        applicationArgs(worker.entry),
+        applicationArgs(SESSION_WORKER.entry),
         {
           cwd: intake,
           env: recoverOnlyEnv(env, scope, agentEnv),
@@ -576,27 +574,21 @@ async function main() {
       await child('media', 'src/dev/media-main.ts', { INTAKE_MEDIA_DECODER_IMAGE: image }, (text) =>
         text.includes('DEV_MEDIA_READY'),
       ).ready()
-      if (worker) {
-        const agentEnv = agentChildEnvironment({
-          resolved,
-          settings,
-          profile,
-          root,
-          state,
-          writerUrl,
-          publicOrigin,
-          tailnet,
-          targetEnv,
-          decoderImage: worker.entry.endsWith('session-worker-main.ts') ? image : undefined,
-        })
-        await child('agents', worker.entry, agentEnv, (text) => text.includes(worker.ready)).ready(
-          AGENTS_READY_MS,
-        )
-      } else {
-        await child('processing', 'src/dev/processing-main.ts', {}, (text) =>
-          text.includes('DEV_PROCESSING_READY'),
-        ).ready()
-      }
+      const agentEnv = agentChildEnvironment({
+        resolved,
+        settings,
+        profile,
+        root,
+        state,
+        writerUrl,
+        publicOrigin,
+        tailnet,
+        targetEnv,
+        decoderImage: image,
+      })
+      await child('agents', SESSION_WORKER.entry, agentEnv, (text) =>
+        text.includes(SESSION_WORKER.ready),
+      ).ready(AGENTS_READY_MS)
       group.confirm()
       starting = false
       await publishRunning(root, publicOrigin, children)

@@ -149,7 +149,6 @@ function intakeTier(tier) {
     'src/operations/operations.functional.test.ts',
     'tests/processing/lot-groups-more.functional.test.ts',
     'tests/processing/lot-groups.functional.test.ts',
-    'src/processing/processing-media.functional.test.ts',
     'src/processing/processing-suggestions.functional.test.ts',
     'tests/processing/stage-preparation.functional.test.ts',
     'tests/records/record-effects.functional.test.ts',
@@ -199,16 +198,7 @@ test('run-media-pg lists every process file for all-process, serial files last',
 })
 
 test('every named run-media-pg suite names a file that exists', () => {
-  for (const suite of [
-    'retention',
-    'renditions',
-    'backfill',
-    'inputs',
-    'research',
-    'research-processing',
-    'executor',
-    'startup',
-  ]) {
+  for (const suite of ['retention', 'renditions', 'backfill', 'inputs', 'executor', 'startup']) {
     const [file] = mediaPgList(suite)
     assert.ok(readFileSync(join(root, 'intake-server', file)).length > 0, suite)
   }

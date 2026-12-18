@@ -479,18 +479,6 @@ describe('provider-status', () => {
         codex: { state: 'unknown', reason: 'vm_unreachable', last_sign_in_failure: null },
         read_at: '2026-11-24T00:00:00.000Z',
       })
-
-      const native = await processingFixture()
-      testCleanup(t).after(() => native.dispose())
-      const none = await readProviderStatus(
-        native.api.pool,
-        native.config,
-        workerStatusSource(native.api.pool, native.config),
-      )
-      assert.deepEqual(
-        [none.claude, none.codex].map((status) => status.state === 'unknown' && status.reason),
-        ['not_configured', 'not_configured'],
-      )
     },
   )
 

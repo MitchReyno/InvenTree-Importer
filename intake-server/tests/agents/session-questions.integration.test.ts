@@ -16,7 +16,6 @@ import { issueSessionCapability } from '#/agents/tools/capability.service.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
 import { answerQuestion } from '#/processing/questions/answers.service.ts'
 import { lockCaptureForEdit } from '#/capture/capture.service.ts'
-import { acceptEnvelope, claimProcessingCommand } from '#/processing/runner.service.ts'
 import type { LockCapture } from '#/processing/capture.ts'
 import { MAX_PROCESSING_SNAPSHOT_BYTES } from '#/processing/limits.ts'
 import { openingText, STATUS_GUIDANCE } from '#/agents/session/session-runner.service.ts'
@@ -778,89 +777,6 @@ describe('session-questions', () => {
       assert.strictEqual((conflicting.value as { code: string }).code, 'payload_conflict')
       assert.deepEqual(await answerRows(fixture, a.job), { answers: '1', inbox: '1' })
     })
-  })
-
-  async function runnerQuestion(fixture: Fixture, capture: Capture) {
-    const started = await fixture.http(`/batches/${capture.batch.id}/processing`, {
-      schema_version: 'bench-intake-processing/1',
-      expected_capture_revision: capture.batch.revision,
-      subject_ids: [capture.packetA.id],
-      stages: ['reading'],
-    })
-    assert.strictEqual(started.status, 202, JSON.stringify(started.value))
-    const job = (await snapshot(fixture, capture.batch.id)).jobs.find(
-      (item) => item.stage === 'reading',
-    )!
-    const retained = await fixture.db.pool.query<{ workflow_id: string; payload_bytes: Buffer }>(
-      `SELECT command.workflow_id,command.payload_bytes FROM command
-     JOIN processing_attempt attempt ON attempt.command_id=command.id WHERE attempt.id=$1`,
-      [job.attempt_id],
-    )
-    const claimed = await claimProcessingCommand(
-      fixture.runner.pool,
-      fixture.config,
-      retained.rows[0].workflow_id,
-      strictJson(retained.rows[0].payload_bytes.toString('utf8')),
-      'processing/2',
-    )
-    assert.ok(claimed)
-    const accepted = await acceptEnvelope(
-      fixture.runner.pool,
-      fixture.config,
-      claimed.channelToken,
-      {
-        schema_version: 'bench-intake-runner/2',
-        job_id: claimed.payload.job_id,
-        attempt_id: claimed.payload.attempt_id,
-        command_id: claimed.payload.command_id,
-        input_sha256: claimed.payload.input_sha256,
-        profile_id: 'synthetic-research/2',
-        handler_version: 'processing/2',
-        sequence: '1',
-        kind: 'question',
-        payload: {
-          kind: 'quantity',
-          subject_id: capture.packetA.id,
-          prompt: 'How many are in Packet A?',
-          reason: 'The label is torn.',
-        },
-      },
-    )
-    assert.strictEqual(accepted, 'accepted')
-    return (await snapshot(fixture, capture.batch.id)).jobs.find((item) => item.id === job.id)!
-  }
-
-  test('a /2 answer to an earlier runner question is refused, and its /1 answer still succeeds', async () => {
-    const fixture = await processingFixture()
-    try {
-      const capture = await fixture.seedCapture()
-      const job = await runnerQuestion(fixture, capture)
-      const question = job.questions[0]
-      assert.ok('spec' in question)
-      assert.strictEqual(question.assumption, undefined)
-      const path = `/batches/${capture.batch.id}/questions/${question.id}/answers`
-      const base = {
-        expected_question_revision: question.revision,
-        expected_capture_revision: await captureRevision(fixture, capture.batch.id),
-        attempt_id: job.attempt_id,
-        input_sha256: job.input_sha256,
-      }
-      const stepped = await fixture.http(path, {
-        ...base,
-        schema_version: 'bench-intake-answer/2',
-        steps: [{ step_id: 'answer', value: { kind: 'number', value: '20', basis: 'counted' } }],
-      })
-      assert.strictEqual(stepped.status, 422, JSON.stringify(stepped.value))
-      assert.strictEqual((stepped.value as { code: string }).code, 'invalid_answer')
-      const single = await fixture.http(path, {
-        ...base,
-        schema_version: 'bench-intake-answer/1',
-        value: { kind: 'quantity', value: '20', basis: 'counted' },
-      })
-      assert.strictEqual(single.status, 200, JSON.stringify(single.value))
-    } finally {
-      await fixture.dispose()
-    }
   })
 
   test('the ask schema has steps, and the tool and opening carry the one-question guidance', async () => {

@@ -5,7 +5,6 @@ import { type TurnChildKind } from './schema.ts'
 import { interruptSessionState, type InterruptOutcome } from './session/session-runner.service.ts'
 import { log } from '#/events/log.ts'
 import { writeResult } from '#/events/interface-lines.ts'
-import { heldLaneAttempts } from '#/processing/reads.service.ts'
 import { selectHeldSlots, updateConfirmedSlotReleased } from './session/slots.repository.ts'
 import { selectAttemptStream, selectHeldSession } from './session/session-reads.repository.ts'
 import { timeoutSignal } from '#/time/clock.ts'
@@ -16,18 +15,16 @@ import { timeoutSignal } from '#/time/clock.ts'
  */
 export const STARTUP_REAP_CHECK_MS = 45_000
 
-/** A slot or the Processing lane still held by an attempt when a worker starts. */
-export type HeldCapacity =
-  | {
-      holds: 'slot'
-      attemptId: string
-      turn: bigint | null
-      child: TurnChildKind | null
-      vmCommand: string | null
-      /** Whether the attempt is in this worker's target and context, so it can interrupt it. */
-      inScope: boolean
-    }
-  | { holds: 'lane'; attemptId: string }
+/** A slot still held by an attempt when a worker starts. */
+export interface HeldCapacity {
+  holds: 'slot'
+  attemptId: string
+  turn: bigint | null
+  child: TurnChildKind | null
+  vmCommand: string | null
+  /** Whether the attempt is in this worker's target and context, so it can interrupt it. */
+  inScope: boolean
+}
 
 /** The guest's answer for a held VM turn: removal confirmed, not confirmed, or no bridge to ask. */
 export type VmReapProof = 'removed' | 'unconfirmed' | 'unavailable'
@@ -37,7 +34,6 @@ export type ReleaseReason = 'no_child' | 'vm_worker_removed'
 export type KeepReason =
   | 'turn_child_unrecorded'
   | 'host_child_unverifiable'
-  | 'lane_child_unverifiable'
   | 'vm_bridge_unavailable'
   | 'vm_reap_unconfirmed'
   | 'held_capacity_changed'
@@ -51,9 +47,6 @@ export type HeldCapacityVerdict =
  * a VM turn whose removal the guest confirmed, may be; every unknown keeps it.
  */
 export function heldCapacityVerdict(held: HeldCapacity, proof?: VmReapProof): HeldCapacityVerdict {
-  if (held.holds === 'lane') {
-    return { release: false, reason: 'lane_child_unverifiable' }
-  }
   // Releasing it would leave its session for a worker of another target or context to interrupt.
   if (!held.inScope) {
     return { release: false, reason: 'held_by_other_scope' }
@@ -97,8 +90,7 @@ async function readHeldCapacity(
   config: ProcessingConfig,
 ): Promise<HeldCapacity[]> {
   const slots = await selectHeldSlots(owner, config.actorId)
-  const lanes = await heldLaneAttempts(owner, config.actorId)
-  const heldSlots: HeldCapacity[] = slots.map((slot) => ({
+  return slots.map((slot) => ({
     holds: 'slot',
     attemptId: slot.attemptId!,
     turn: slot.turn,
@@ -106,11 +98,6 @@ async function readHeldCapacity(
     vmCommand: slot.vmCommand,
     inScope: slot.targetId === config.targetId && slot.targetContextId === config.targetContextId,
   }))
-  const heldLanes: HeldCapacity[] = lanes.map((lane) => ({
-    holds: 'lane',
-    attemptId: lane.attemptId!,
-  }))
-  return [...heldSlots, ...heldLanes]
 }
 
 /**
@@ -128,7 +115,7 @@ function attemptStillDriving(
 /** Asks the guest about a held VM turn within the check's bound; a failed ask confirms nothing. */
 async function vmReapProof(held: HeldCapacity, checks: HeldCapacityChecks): Promise<VmReapProof> {
   // Another scope's command is never sent to this worker's guest; its slot is kept anyway.
-  if (held.holds !== 'slot' || !held.inScope || held.child !== 'vm' || held.vmCommand === null) {
+  if (!held.inScope || held.child !== 'vm' || held.vmCommand === null) {
     return 'unconfirmed'
   }
   if (!checks.confirmVmReaped) {
@@ -154,7 +141,7 @@ async function vmReapProof(held: HeldCapacity, checks: HeldCapacityChecks): Prom
 async function releaseConfirmedSlot(
   owner: PoolClient,
   config: ProcessingConfig,
-  held: Extract<HeldCapacity, { holds: 'slot' }>,
+  held: HeldCapacity,
 ) {
   await owner.query('BEGIN')
   try {
@@ -218,7 +205,7 @@ async function interruptHeldSession(
 }
 
 /**
- * Checks each slot and the lane still held for this actor, and releases the slots confirmed gone.
+ * Checks each slot still held for this actor, and releases those confirmed gone.
  * `owner` is the connection holding the actor's supervisor lock, so no other worker runs these
  * turns; their sessions are left for `interruptRunningSessions`. Nothing is stopped or killed.
  */
@@ -254,7 +241,7 @@ export async function recoverHeldCapacity(
     const verdict = heldCapacityVerdict(item, proofs[index])
     let released = false
     let reason: HeldCapacityOutcome['reason'] = verdict.reason
-    if (verdict.release && item.holds === 'slot') {
+    if (verdict.release) {
       checks.signal?.throwIfAborted()
       released = await releaseConfirmedSlot(owner, config, item)
       if (!released) {

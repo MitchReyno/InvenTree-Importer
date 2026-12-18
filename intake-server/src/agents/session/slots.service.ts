@@ -2,6 +2,7 @@ import { recordCredentialTurn } from '../agent-readiness.repository.ts'
 import type { CredentialKind } from '../credentials/credential-holds.repository.ts'
 import { clock } from '#/time/clock.ts'
 import { drainFenced } from '#/agents/vm-drain.service.ts'
+import { randomUUID } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
 import { transaction } from '#/db/database.ts'
 import { workerRunsProfiles } from './worker-profiles.ts'
@@ -14,7 +15,6 @@ import {
   attemptStateForShare,
   groupedCurrentMember,
   jobCurrentAttemptForShare,
-  heldLaneAttempts,
   attemptsNotSealedFor,
   attemptsSealedFor,
 } from '#/processing/reads.service.ts'
@@ -47,10 +47,41 @@ async function sessionLimit(client: PoolClient, config: ProcessingConfig) {
 }
 
 /**
+ * The slots no session holds now: the limit, lowered by the turns the agent VM holds when
+ * `vmCapacity` is given, less the claimed slots.
+ */
+async function unclaimedSlots(
+  client: PoolClient,
+  config: ProcessingConfig,
+  vmCapacity?: () => number,
+) {
+  const occupied = await selectClaimedSlotCount(client, config.actorId)
+  const settingLimit = await sessionLimit(client, config)
+  const limit = vmCapacity === undefined ? settingLimit : Math.min(settingLimit, vmCapacity())
+  return limit - occupied[0].count
+}
+
+/**
+ * How many more sessions could take a slot now if they were queued now: the unclaimed slots less
+ * the queued sessions already waiting for one. A read that takes no lock, so the lot claim can
+ * leave lots unsealed while a session sealed for them could not start; `claimSessionSlot` still
+ * decides each start.
+ */
+export async function sessionSlotsToSpare(client: PoolClient, config: ProcessingConfig) {
+  const free = await unclaimedSlots(client, config)
+  if (free <= 0) {
+    return 0
+  }
+  // An attempt that doesn't exist yet queues behind every session waiting now.
+  const waiting = await queuedAhead(client, config, randomUUID())
+  return Math.max(0, free - waiting.length)
+}
+
+/**
  * Claims a slot for a queued session, or returns false to keep it queued. Claims for one actor
- * are serialized, the limit is read on each claim, a `/1` lane holder counts as one slot, and
- * queued sessions start oldest first, Examine lead sessions before per-lot ones. No session
- * waits behind a queued Inventory, which may be held at its gate. Lowering the limit only stops
+ * are serialized, the limit is read on each claim, and queued sessions start oldest first,
+ * Examine lead sessions before per-lot ones. No session waits behind a queued Inventory, which
+ * may be held at its gate. Lowering the limit only stops
  * new claims. `vmCapacity` reads the turns the agent VM holds, which lower the limit for VM
  * sessions; it is read once the claims are serialized, so a claim never uses an older value.
  */
@@ -72,11 +103,7 @@ export async function claimSessionSlot(
       slotIndex,
     })),
   )
-  const occupied = await selectClaimedSlotCount(client, config.actorId)
-  const lane = await heldLaneAttempts(client, config.actorId)
-  const settingLimit = await sessionLimit(client, config)
-  const limit = vmCapacity === undefined ? settingLimit : Math.min(settingLimit, vmCapacity())
-  const free = limit - occupied[0].count - lane.length
+  const free = await unclaimedSlots(client, config, vmCapacity)
   if (free <= 0) {
     return false
   }

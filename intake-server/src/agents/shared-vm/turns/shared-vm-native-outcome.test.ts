@@ -4,7 +4,7 @@ import { nativeTurnOutcome } from './native-outcome.ts'
 import { finalFrame } from './turn-end.ts'
 import { NativeSessionError } from '#/agents/failures/failure-model.ts'
 import { SessionResumeUnavailable } from '#/agents/session/session-adapters.ts'
-import { ResearchReapPendingError } from '#/research/errors.ts'
+import { ResearchReapPendingError } from '#/agents/reap-pending.ts'
 
 useSystemClock()
 

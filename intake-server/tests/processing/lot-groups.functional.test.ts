@@ -17,6 +17,7 @@ import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import { tellOutcome } from '#/processing/match/settle.service.ts'
 import { wakePendingSessions } from '#/agents/session/session-execution.service.ts'
 import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.service.ts'
+import { UNPACED } from '#test/support/claim-pacing.ts'
 import { supersedeJobAttempts } from '#/processing/supersede.service.ts'
 import { cancelProcessing } from '#/processing/jobs/jobs.service.ts'
 import { appendSessionInbox } from '#/agents/tools/inbox.service.ts'
@@ -564,8 +565,8 @@ describe('lot-groups', () => {
       }
     })
     await Promise.all([
-      claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns()),
-      claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns()),
+      claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(), UNPACED),
+      claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(), UNPACED),
     ])
     const live = await fixture.db.pool.query<{ job_id: string; holders: number }>(
       `SELECT m.job_id, count(*)::int AS holders FROM processing_attempt_lot m
@@ -617,11 +618,11 @@ describe('lot-groups', () => {
     assert.deepEqual(await restart(), accepted)
     const state = async () =>
       (await stageJobs(fixture, batchId, 'research')).find((row) => row.job_id === job.job_id)!
-    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns())
+    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(), UNPACED)
     assert.strictEqual((await state()).state, 'unclaimed')
     assert.strictEqual((await state()).attempt_id, null)
     await transaction(fixture.runner.pool, (client) => releaseSessionSlot(client, attempt))
-    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns())
+    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(), UNPACED)
     const next = await state()
     assert.ok(next.attempt_id)
     assert.notStrictEqual(next.attempt_id, attempt)
@@ -751,15 +752,15 @@ describe('lot-groups', () => {
     })
     const log = captureLogs(t)
     const runs = lotClaimRuns()
-    await claimLotGroups(refusingClaims(fixture.writer.pool), fixture.config, runs)
+    await claimLotGroups(refusingClaims(fixture.writer.pool), fixture.config, runs, UNPACED)
     // The old slot still holds the lot: the pair's work waits, so its failure stays open.
-    await claimLotGroups(fixture.writer.pool, fixture.config, runs)
+    await claimLotGroups(fixture.writer.pool, fixture.config, runs, UNPACED)
     assert.deepEqual(
       log.records.map((record) => record.event),
       ['lot_claim_retrying'],
     )
     await transaction(fixture.runner.pool, (client) => releaseSessionSlot(client, attempt))
-    await claimLotGroups(fixture.writer.pool, fixture.config, runs)
+    await claimLotGroups(fixture.writer.pool, fixture.config, runs, UNPACED)
     assert.deepEqual(
       log.records.map((record) => [record.event, record.batch_id, record.stage]),
       [
@@ -813,7 +814,7 @@ describe('lot-groups', () => {
         { requeue: true },
       ),
     )
-    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns())
+    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(), UNPACED)
     const replacement = (await stageJobs(fixture, batchId, 'research')).find(
       (lot) => lot.job_id === moved.job_id,
     )!
@@ -947,7 +948,7 @@ describe('lot-groups', () => {
     // A retry of the same command returns the same receipt.
     assert.deepEqual(await cancel(), first)
     assert.strictEqual((await settleClear(fixture)).length, 1)
-    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns())
+    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(), UNPACED)
     const cancelled = (await stageJobs(fixture, batchId, 'images')).find(
       (row) => row.job_id === images[2].job_id,
     )!

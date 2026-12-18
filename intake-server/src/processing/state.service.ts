@@ -3,7 +3,6 @@ import type { ProcessingStateDto } from '@invimport/contracts'
 import { fail, type Stage } from './model.ts'
 import { lockJobRow, updateActivePeerJobsState, updateJobState } from './jobs/jobs.repository.ts'
 import { lockMemberAttempt, updateAttemptState } from './attempts/attempt-state.repository.ts'
-import { updateLaneReleased } from './lanes.repository.ts'
 import { selectActiveGroupMembership } from './lot-groups.repository.ts'
 import { selectEndedGroupMember } from './attempts/attempt-lots.repository.ts'
 
@@ -103,13 +102,4 @@ export async function transitionAttempt(
   }
   // A lot group's other active lots follow its attempt too.
   await updateActivePeerJobsState(client, attempt.id, state, job.id)
-
-  if (state !== 'running') {
-    await releaseProcessingLane(client, attempt.id)
-  }
-}
-
-/** Exact-attempt compare prevents old settlement from releasing a newer claim. */
-export async function releaseProcessingLane(client: PoolClient, attemptId: string): Promise<void> {
-  await updateLaneReleased(client, attemptId)
 }

@@ -234,7 +234,7 @@ describe('held-capacity', () => {
     const fixture = await processingFixture()
     testCleanup(t).after(() => fixture.dispose())
     const capture = await fixture.seedCapture()
-    for (const label of ['Packet C', 'Packet D', 'Packet E', 'Packet F']) {
+    for (const label of ['Packet C', 'Packet D', 'Packet E']) {
       await capture.edit({ kind: 'add_lot', label, note: label, part_subject_id: null })
     }
     const lot = (label: string) => capture.batch.lots.find((item) => item.label === label)!
@@ -243,15 +243,10 @@ describe('held-capacity', () => {
     const unrecorded = await lotSession(fixture, capture, lot('Packet C'))
     const noBridge = await lotSession(fixture, capture, lot('Packet D'))
     const gone = await lotSession(fixture, capture, lot('Packet E'))
-    const lane = await lotSession(fixture, capture, lot('Packet F'))
     await heldSlot(fixture, 0, unconfirmed.attempt, 'vm', '{"command":"a"}')
     await heldSlot(fixture, 1, host.attempt, 'host')
     await heldSlot(fixture, 2, unrecorded.attempt, null)
     await heldSlot(fixture, 3, gone.attempt, 'none')
-    await fixture.db.pool.query('INSERT INTO processing_lane(actor_id,attempt_id) VALUES($1,$2)', [
-      fixture.identity.actor,
-      lane.attempt,
-    ])
     const { result, lines } = await logged(() =>
       acquireAgentSupervisor(fixture.runner.pool, fixture.config, {
         confirmVmReaped: async () => false,
@@ -281,12 +276,6 @@ describe('held-capacity', () => {
         attempt_id: unrecorded.attempt,
         reason: 'turn_child_unrecorded',
       },
-      {
-        event: 'agent_reap_unconfirmed',
-        holds: 'lane',
-        attempt_id: lane.attempt,
-        reason: 'lane_child_unverifiable',
-      },
     ])
     // What could be confirmed was released anyway; the rest stays held with its session as it was.
     assert.strictEqual(await slotOf(fixture, gone.attempt), undefined)
@@ -294,11 +283,6 @@ describe('held-capacity', () => {
       assert.ok(await slotOf(fixture, session.attempt))
       assert.strictEqual(await sessionState(fixture, session.attempt), 'running')
     }
-    const laneRow = await fixture.db.pool.query(
-      'SELECT 1 FROM processing_lane WHERE attempt_id=$1',
-      [lane.attempt],
-    )
-    assert.strictEqual(laneRow.rowCount, 1)
 
     // A worker without the VM bridge cannot ask the guest at all.
     await fixture.db.pool.query(

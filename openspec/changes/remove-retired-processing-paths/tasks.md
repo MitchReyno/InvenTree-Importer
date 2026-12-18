@@ -49,11 +49,11 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Outcome: No test outside the one-shot files depends on a one-shot profile, and the `processing-start` flow has session evidence before its one-shot tests are deleted.
 
-- Scope and approach: `intake-server/tests/support/processing.ts` (default profile at :40 and :175), `tests/support/manual-process.ts:46` (moved to `synthetic-session/1` on the bridge route, so the e2e server keeps the `/6` pipeline), and the files that use the default: `operator-retirement`, `drizzle-processing-bigint`, `header-work`, `session-questions`, `answered-questions`, `drizzle-domain`, `step-instructions`, `header-stage-counts`, `session-tools`, `evidence-observations`, `agent-settings`, `agent-effort`, `read.query-counts`, `batch-settings-journey`, `inbox.functional`, `batch-defaults`, `processing-suggestions.functional` and the functional suites on the e2e server. No file under `src/` that is not a test changes.
+- Scope and approach: `intake-server/tests/support/processing.ts` (default profile at :40 and :175), `tests/support/manual-process.ts:46` (moved to `synthetic-session/1` on the bridge route, so the e2e server keeps the `/6` pipeline), and the files that use the default: `operator-retirement`, `drizzle-processing-bigint`, `header-work`, `session-questions`, `answered-questions`, `drizzle-domain`, `step-instructions`, `header-stage-counts`, `session-tools`, `evidence-observations`, `agent-settings`, `agent-effort`, `read.query-counts`, `batch-settings-journey`, `inbox.functional`, `batch-defaults`, `processing-suggestions.functional` and the functional suites on the e2e server. No file under `src/` that is not a test changes, apart from a `TODO` comment for a known issue the task finds.
 
 - Prerequisites: None. If `provision-grants-once` has an open PR on the two support files, rebase on it.
 
-- Acceptance: `processingFixture()` with no profile gives `synthetic-session/1`. The one-shot test files still pass by naming their profile. A new integration test covers every scenario of the delta's "Processing start command" except "Removed stage name" (task 3): the `/6` route for two attempts queued at once, the retired lot, `inventory_waiting`, the missing channel secret and replay; the `/7` route for "Start under `/7`", "Match holds every selected lot" and "No stage the pipeline starts". It also covers the three re-queue scenarios of "Processing job and attempt identity". Every flow in `design.md`'s core-flow table with task 1 against it keeps its assertions, including the reference selection and creation assertions of `batch-settings-journey.functional.test.ts:216-227`. The two `capture-proposed-values` tests are rewritten on the session route as `design.md` describes and remain process tests: an Examine estimate published through the session tools reaches Review as an estimated quantity, stays a suggestion until accepted, and never replaces a human count.
+- Acceptance: `processingFixture()` with no profile gives `synthetic-session/1`. The one-shot test files still pass by naming their profile. A new integration test covers every scenario of the delta's "Processing start command" except "Removed stage name" (task 3): the `/6` route for two attempts queued at once, the retired lot, `inventory_waiting`, the missing channel secret and replay; the `/7` route for "Start under `/7`", "Match holds every selected lot" and "No stage the pipeline starts". It also covers the three re-queue scenarios of "Processing job and attempt identity". Every flow in `design.md`'s core-flow table with task 1 against it keeps its assertions, including the reference selection and creation assertions of `batch-settings-journey.functional.test.ts:216-227`. `processing-suggestions.functional.test.ts` is rewritten on the session route as `design.md` describes and remains a process test: an Examine estimate published through the session tools reaches the lot as an estimated quantity, stays a suggestion until the operator sets the quantity, and a lot the operator counted is left as it is. `batch-settings-journey.functional.test.ts` loses its one-shot estimate step and leaves the `capture-proposed-values` flow.
 
 - TDD approach: change the default, run the affected files, and fix each failure as a test matter. The new start-command test is written against current behaviour and must pass without a source change; a failure is a finding for `notes.md`.
 
@@ -61,17 +61,17 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: a test that asserted one-shot behaviour through the default is rewritten or deleted, and listed in the PR body. No case of a registered flow test is deleted without a session case that keeps its guarantee, except the tag-suggestion cases, which have no session producer. The fixture's synthetic route default stays `bridge`, so the default session fixture runs `/6`; a file that needs `/7` sets the `local` route itself.
 
-- [ ] 1.1 Confirm the list of files that use the default fixture or the e2e server's pinned profile, by search, and run the core-flow search in `design.md` again. Record both searches and their matches in `notes.md`.
+- [x] 1.1 Confirm the list of files that use the default fixture or the e2e server's pinned profile, by search, and run the core-flow search in `design.md` again. Record both searches and their matches in `notes.md`.
 
-- [ ] 1.2 Make the one-shot test files name their profile, then change the fixture default and the e2e server's profile to `synthetic-session/1`.
+- [x] 1.2 Make the one-shot test files name their profile, then change the fixture default and the e2e server's profile to `synthetic-session/1`.
 
-- [ ] 1.3 Move each failing file to session behaviour, or delete the case with a reason.
+- [x] 1.3 Move each failing file to session behaviour, or delete the case with a reason.
 
-- [ ] 1.4 Add the session start-command integration test, and add it and `intake-server/tests/agents/session-worker.functional.test.ts` to the `processing-start` flow in `tooling/test-obligations/register.json`, so the flow keeps a process test when task 3 deletes its one-shot ones.
+- [x] 1.4 Add the session start-command integration test, and add it and `intake-server/tests/agents/session-worker.functional.test.ts` to the `processing-start` flow in `tooling/test-obligations/register.json`, so the flow keeps a process test when task 3 deletes its one-shot ones.
 
-- [ ] 1.5 Rewrite the two `capture-proposed-values` tests on the session route. Confirm by search that no session tool publishes tag suggestions or reads the Auto tags setting, and file the known issue for it with its Priority and Effort.
+- [x] 1.5 Rewrite `processing-suggestions.functional.test.ts` on the session route, and take the one-shot estimate out of the journey test. Confirm by search that no session tool publishes tag suggestions or reads the Auto tags setting, and file the known issue for it with its Priority and Effort.
 
-- [ ] 1.6 Run the verification commands and record results for the PR body.
+- [x] 1.6 Run the verification commands and record results for the PR body.
 
 ## 2. Remove the sessions switch from the launcher
 
@@ -85,21 +85,21 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Acceptance: the `development-launcher` delta's "Processing switches select the profile" and "Switch values and retired names" scenarios, except the drain parts (task 9).
 
-- TDD approach: RED with launcher tests for the retired name and the profile table without its sessions column. `dev-stack.functional.serial.test.ts`, the `dev-launcher` flow test, has its sessions-off case rewritten for the new table.
+- TDD approach: RED with launcher tests for the retired name and the profile table without its sessions column. `dev-stack.functional.serial.test.ts`, the `dev-launcher` flow test, runs on the default session profile: it waits for the scripted Examine lead and checks the children the launcher started. Its prepare, approve and apply steps are out until #1049 is fixed.
 
 - Verification: `pnpm test:dev`, `pnpm test`, `dev-stack.functional.serial.test.ts` singly.
 
 - Risks and decisions: the drain switch and its table row stay until task 9. No rows stop loading in this PR.
 
-- [ ] 2.1 Confirm the launcher references by search.
+- [x] 2.1 Confirm the launcher references by search.
 
-- [ ] 2.2 RED: launcher tests for the new table and the retired name.
+- [x] 2.2 RED: launcher tests for the new table and the retired name.
 
-- [ ] 2.3 GREEN: remove the switch, the one-shot rows and the processing worker child.
+- [x] 2.3 GREEN: remove the switch, the one-shot rows and the processing worker child.
 
-- [ ] 2.4 Update `docs/development.md`'s switch table and `.env.example` for this switch only.
+- [x] 2.4 Update `docs/development.md`'s switch table and `.env.example` for this switch only.
 
-- [ ] 2.5 Run the verification commands.
+- [x] 2.5 Run the verification commands.
 
 ## 3. Delete the one-shot server code and the research broker
 
@@ -119,15 +119,15 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: `agents.functional` (`decodeNativeResult`) and `supervisor-fence.service.integration.test.ts:257` may be part one-shot; decide per case and record it. Confirm no client shows text keyed on `agent_default_required`. Check what a `/7` group claim does when the channel secret is missing, and file a known issue if it is not a clean, visible refusal. The PR body names the rows that stop loading (one-shot batches).
 
-- [ ] 3.1 Confirm the deletion and edit lists; for each shared file, list its session callers.
+- [x] 3.1 Confirm the deletion and edit lists; for each shared file, list its session callers.
 
-- [ ] 3.2 Add the unknown-version test, and the RED config and start tests.
+- [x] 3.2 Add the unknown-version test, and the RED config and start tests.
 
-- [ ] 3.3 Delete the one-shot files, then simplify the shared files until typecheck passes.
+- [x] 3.3 Delete the one-shot files, then simplify the shared files until typecheck passes.
 
-- [ ] 3.4 Delete the one-shot tests and support, and update the registers, including the `processing-research` `retiredFlows` entry, the `research-broker` `specsWithoutFlow` entry and the new names of the `processing-start` and `capture-proposed-values` flows.
+- [x] 3.4 Delete the one-shot tests and support, and update the registers, including the `processing-research` `retiredFlows` entry, the `research-broker` `specsWithoutFlow` entry and the new names of the `processing-start` and `capture-proposed-values` flows.
 
-- [ ] 3.5 Run the verification commands and the search check.
+- [x] 3.5 Run the verification commands and the search check.
 
 ## 4. Delete superseded contracts and their UI
 

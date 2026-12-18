@@ -8,15 +8,13 @@ import {
   type ProcessingAnswerDto,
   type ProcessingSnapshotDto,
 } from '@invimport/contracts'
-import { strictJson } from '@invimport/contracts/json'
 import { processingFixture } from '#test/support/processing.ts'
-import { legacySessionQuestion, lotSession, nextSessionAttempt } from '#test/support/sessions.ts'
+import { legacySessionQuestion, lotSession } from '#test/support/sessions.ts'
 import { sealed } from '#/processing/model.ts'
 import { transaction } from '#/db/database.ts'
 import { issueSessionCapability } from '#/agents/tools/capability.service.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
 import { acknowledgeSessionInbox, submitSessionInbox } from '#/agents/tools/inbox.service.ts'
-import { acceptEnvelope, claimProcessingCommand } from '#/processing/runner.service.ts'
 import { MAX_PROCESSING_SNAPSHOT_BYTES } from '#/processing/limits.ts'
 import { answerMemberBytes } from '#/processing/questions/answer-summary.ts'
 
@@ -341,101 +339,6 @@ describe('answered-questions', () => {
       const read = full(await question(fixture, capture.batch.id, asked.id!))
       assert.deepEqual(read.delivery, { state: 'read', read_at: null })
     })
-  })
-
-  /** An earlier runner's quantity question on packet A's Reading job. */
-  async function runnerQuestion(fixture: Fixture, capture: Capture) {
-    const started = await fixture.http(`/batches/${capture.batch.id}/processing`, {
-      schema_version: 'bench-intake-processing/1',
-      expected_capture_revision: capture.batch.revision,
-      subject_ids: [capture.packetA.id],
-      stages: ['reading'],
-    })
-    assert.strictEqual(started.status, 202, JSON.stringify(started.value))
-    const job = (await snapshot(fixture, capture.batch.id)).jobs.find(
-      (item) => item.stage === 'reading',
-    )!
-    const retained = await fixture.db.pool.query<{ workflow_id: string; payload_bytes: Buffer }>(
-      `SELECT command.workflow_id,command.payload_bytes FROM command
-     JOIN processing_attempt attempt ON attempt.command_id=command.id WHERE attempt.id=$1`,
-      [job.attempt_id],
-    )
-    const claimed = await claimProcessingCommand(
-      fixture.runner.pool,
-      fixture.config,
-      retained.rows[0].workflow_id,
-      strictJson(retained.rows[0].payload_bytes.toString('utf8')),
-      'processing/2',
-    )
-    assert.ok(claimed)
-    await acceptEnvelope(fixture.runner.pool, fixture.config, claimed.channelToken, {
-      schema_version: 'bench-intake-runner/2',
-      job_id: claimed.payload.job_id,
-      attempt_id: claimed.payload.attempt_id,
-      command_id: claimed.payload.command_id,
-      input_sha256: claimed.payload.input_sha256,
-      profile_id: 'synthetic-research/2',
-      handler_version: 'processing/2',
-      sequence: '1',
-      kind: 'question',
-      payload: {
-        kind: 'quantity',
-        subject_id: capture.packetA.id,
-        prompt: 'How many are in Packet A?',
-        reason: 'The label is torn.',
-      },
-    })
-    return (await snapshot(fixture, capture.batch.id)).jobs.find((item) => item.id === job.id)!
-  }
-
-  test('an earlier runner answer has its summary, no delivery, and the job check for its history', async () => {
-    const fixture = await processingFixture()
-    try {
-      const capture = await fixture.seedCapture()
-      const job = await runnerQuestion(fixture, capture)
-      const asked = job.questions[0]
-      const answered = await fixture.http(
-        `/batches/${capture.batch.id}/questions/${asked.id}/answers`,
-        {
-          schema_version: 'bench-intake-answer/1',
-          expected_question_revision: asked.revision,
-          expected_capture_revision: await captureRevision(fixture, capture.batch.id),
-          attempt_id: job.attempt_id,
-          input_sha256: job.input_sha256,
-          value: { kind: 'quantity', value: '20', basis: 'counted' },
-        },
-      )
-      assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
-      // The earlier native runner writes a session row with no state; it proves no history.
-      await fixture.db.pool.query('INSERT INTO agent_session(attempt_id) VALUES($1)', [
-        job.attempt_id,
-      ])
-      const history = await fixture.http(
-        `/batches/${capture.batch.id}/processing/${job.id}/history`,
-      )
-      assert.strictEqual(history.status, 404)
-      const runner = await question(fixture, capture.batch.id, asked.id)
-      assert.strictEqual(runner.session_history, false)
-      const summary = full(runner)
-      assert.deepEqual(
-        summary.values.map((value) => [value.step_id, value.prompt, value.text]),
-        [[null, 'How many are in Packet A?', '20 · counted']],
-      )
-      assert.strictEqual(summary.delivery, undefined)
-      assert.deepEqual(summary.effects, [
-        { kind: 'quantity', lot_id: capture.packetA.id, value: '20', basis: 'counted' },
-      ])
-
-      // A later session attempt of the same job makes its history readable, and the flag follows.
-      await nextSessionAttempt(fixture, capture, { job: job.id }, capture.packetA, 3, {
-        id: 'synthetic-session/1',
-      })
-      const reused = await question(fixture, capture.batch.id, asked.id)
-      assert.strictEqual(reused.session_history, true)
-      assert.strictEqual(full(reused).delivery, undefined)
-    } finally {
-      await fixture.dispose()
-    }
   })
 
   test('an ask may name the open question it replaces, and naming another is correctable', async () => {

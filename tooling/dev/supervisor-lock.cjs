@@ -15,7 +15,6 @@ const LEGACY_COMMAND_FRAGMENTS = {
   media: 'src/dev/media-main.ts',
   inventory: 'src/dev/fake-main.ts',
   apply: 'src/review/runner/runner-main.ts',
-  processing: 'src/dev/processing-main.ts',
   agents: 'src/agents/',
 }
 

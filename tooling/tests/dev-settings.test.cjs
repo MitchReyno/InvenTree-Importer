@@ -33,10 +33,8 @@ function refusal(settings, code) {
 
 test('the processing switches select each supported profile', () => {
   const cases = [
-    [{ INTAKE_USE_AGENT_SESSIONS: 'false' }, 'synthetic-research/2'],
     [{}, 'synthetic-session/1'],
     [{ INTAKE_RUN_AGENTS_IN_VM: 'true', ...VM }, 'synthetic-session/1'],
-    [{ INTAKE_USE_MOCK_AI_AGENTS: 'false', INTAKE_USE_AGENT_SESSIONS: 'false' }, 'native-agent/1'],
     [{ INTAKE_USE_MOCK_AI_AGENTS: 'false' }, 'native-agent/2'],
     [
       {
@@ -81,11 +79,46 @@ test('the secrets directory is an absolute path from the operator, or left for t
   )
 })
 
-test('VM agents need sessions; their pairing and port default under the state directory', () => {
-  refusal(
-    { INTAKE_RUN_AGENTS_IN_VM: 'true', INTAKE_USE_AGENT_SESSIONS: 'false', ...VM },
-    'unsupported_agent_settings',
-  )
+test('every combination of the agent switches selects a session profile', () => {
+  const sessionProfiles = new Set([
+    'synthetic-session/1',
+    'native-agent/2',
+    'shared-vm-agent/1',
+    'shared-vm-agent/4',
+  ])
+  for (const mock of ['true', 'false']) {
+    for (const vm of ['true', 'false']) {
+      for (const tools of ['true', 'false']) {
+        const settings = {
+          INTAKE_USE_MOCK_AI_AGENTS: mock,
+          INTAKE_RUN_AGENTS_IN_VM: vm,
+          INTAKE_VM_AGENT_TOOLS: tools,
+          ...VM,
+        }
+        const profile = resolveDevelopmentSettings(settings).profile
+        assert.ok(sessionProfiles.has(profile), `${JSON.stringify(settings)} gave ${profile}`)
+      }
+    }
+  }
+})
+
+test('the sessions switch is refused as unused, whatever it is set to', () => {
+  for (const value of ['false', 'true', '0']) {
+    assert.throws(
+      () => resolveDevelopmentSettings({ INTAKE_USE_AGENT_SESSIONS: value }),
+      (error) => {
+        assert.ok(error instanceof DevelopmentSettingsError)
+        assert.equal(error.message, 'retired_development_setting')
+        assert.deepEqual(error.names, [
+          { name: 'INTAKE_USE_AGENT_SESSIONS', hint: 'unused; remove it' },
+        ])
+        return true
+      },
+    )
+  }
+})
+
+test('VM pairing and port default under the state directory', () => {
   const defaulted = resolveDevelopmentSettings({ INTAKE_RUN_AGENTS_IN_VM: 'true' }, STATE)
   assert.deepEqual(defaulted.vmPairing, { pair: '/state/vm-pair', port: '14313' })
   assert.deepEqual(defaulted.defaulted, ['INTAKE_VM_PAIR', 'INTAKE_VM_PORT'])
@@ -229,15 +262,15 @@ test('contradictory or incomplete inventory settings are refused', () => {
 
 test('switches accept true/false/1/0 in any case and treat empty as unset', () => {
   assert.equal(
-    resolveDevelopmentSettings({ INTAKE_USE_AGENT_SESSIONS: 'FALSE' }).profile,
-    'synthetic-research/2',
+    resolveDevelopmentSettings({ INTAKE_USE_MOCK_AI_AGENTS: 'FALSE' }).profile,
+    'native-agent/2',
   )
   assert.equal(
-    resolveDevelopmentSettings({ INTAKE_USE_AGENT_SESSIONS: '0' }).profile,
-    'synthetic-research/2',
+    resolveDevelopmentSettings({ INTAKE_USE_MOCK_AI_AGENTS: '0' }).profile,
+    'native-agent/2',
   )
   assert.equal(
-    resolveDevelopmentSettings({ INTAKE_USE_AGENT_SESSIONS: '' }).profile,
+    resolveDevelopmentSettings({ INTAKE_USE_MOCK_AI_AGENTS: '' }).profile,
     'synthetic-session/1',
   )
   assert.deepEqual(resolveDevelopmentSettings({ INTAKE_INVENTREE_URL: '' }).targetSettings, {
@@ -257,7 +290,7 @@ test('an invalid switch value names the variable without echoing the value', () 
   }
 })
 
-test('retired names are refused with their replacements, the unused one as unused, and no values', () => {
+test('retired names are refused with their replacements, the unused ones as unused, and no values', () => {
   try {
     resolveDevelopmentSettings({
       INTAKE_TARGET_PROFILE: 'local-inventree',
@@ -265,6 +298,7 @@ test('retired names are refused with their replacements, the unused one as unuse
       INTAKE_READ_ORIGIN: 'https://inventory.example.invalid',
       INTAKE_DEV_API_KEY: 'synthetic-secret',
       INTAKE_PERSONAL_MANAGEMENT: '1',
+      INTAKE_USE_AGENT_SESSIONS: 'false',
     })
     assert.fail('expected a refusal')
   } catch (error) {
@@ -278,17 +312,25 @@ test('retired names are refused with their replacements, the unused one as unuse
         'INTAKE_READ_ORIGIN',
         'INTAKE_DEV_API_KEY',
         'INTAKE_PERSONAL_MANAGEMENT',
+        'INTAKE_USE_AGENT_SESSIONS',
       ],
     )
-    const replaced = error.names.filter((entry) => entry.name !== 'INTAKE_PERSONAL_MANAGEMENT')
+    const unusedNames = new Set(['INTAKE_PERSONAL_MANAGEMENT', 'INTAKE_USE_AGENT_SESSIONS'])
+    const replaced = error.names.filter((entry) => !unusedNames.has(entry.name))
     for (const entry of replaced) {
       assert.match(entry.replacement, /^INTAKE_[A-Z_]+/)
     }
+    const profile = error.names.find((entry) => entry.name === 'INTAKE_PROCESSING_PROFILE')
+    assert.equal(
+      profile.replacement,
+      'INTAKE_USE_MOCK_AI_AGENTS, INTAKE_RUN_AGENTS_IN_VM, INTAKE_VM_AGENT_TOOLS',
+    )
     const unused = error.names.find((entry) => entry.name === 'INTAKE_PERSONAL_MANAGEMENT')
     assert.equal(unused.replacement, undefined)
     const lines = settingsRefusalLines(error)
     assert.ok(lines.includes('  INTAKE_PERSONAL_MANAGEMENT: unused; remove it'), lines.join('\n'))
     assert.doesNotMatch(lines.join('\n'), /INTAKE_PERSONAL_MANAGEMENT: use/)
+    assert.ok(lines.includes('  INTAKE_USE_AGENT_SESSIONS: unused; remove it'), lines.join('\n'))
     assert.doesNotMatch(
       JSON.stringify(error.names),
       /synthetic-secret|native-agent|local-inventree/,

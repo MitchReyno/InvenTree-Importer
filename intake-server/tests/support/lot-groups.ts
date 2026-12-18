@@ -20,6 +20,7 @@ import { sessionTools, type SessionToolOutput } from '#/agents/tools/handlers.se
 import { settlePendingSearches } from '#/processing/match/settle.service.ts'
 
 import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.service.ts'
+import { UNPACED } from './claim-pacing.ts'
 import { supersedeJobAttempts } from '#/processing/supersede.service.ts'
 
 import { finishedIn, queueLotWork } from '#/processing/lot-work.service.ts'
@@ -126,7 +127,7 @@ export async function moveOn(fixture: Fixture, batchId: string, jobIds: readonly
       )
     }
   })
-  await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns())
+  await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(), UNPACED)
   const jobs = await stageJobs(fixture, batchId, 'images')
   return jobIds.map((jobId) => jobs.find((job) => job.job_id === jobId)!.attempt_id)
 }
@@ -256,7 +257,7 @@ export async function claimedResearchAtCapacity(t: Parameters<typeof groupBatch>
     stages: ['research'],
   })
   assert.strictEqual(start.status, 202, JSON.stringify(start.value))
-  await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns())
+  await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(), UNPACED)
   const lot = (await stageJobs(fixture, batchId, 'research')).find(
     (job) => job.lot_id === subject.id,
   )!

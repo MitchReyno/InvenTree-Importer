@@ -43,7 +43,7 @@ export function registerManual(
   config: ManualConfig,
   read: CaptureRead | undefined,
   attachmentRead: ManualAttachmentRead | undefined,
-  processing: ProcessingConfig = { ...config, channelSecret: '' },
+  processing: ProcessingConfig,
   /**
    * Match's InvenTree reads, for the validation preparation runs before approval, and the reader
    * of the operator's confirmed key-parameter fills.

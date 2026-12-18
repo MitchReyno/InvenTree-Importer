@@ -127,20 +127,12 @@ describe('session-slots', () => {
     }
   })
 
-  test('a /1 lane holder counts as one slot, and an occupied slot blocks a new supervisor', async () => {
+  test('an occupied slot blocks a new supervisor until every slot is released', async () => {
     const fixture = await processingFixture()
     try {
-      const [a, b, c, d] = await fourQueuedSessions(fixture)
-      await fixture.db.pool.query(
-        'INSERT INTO processing_lane(actor_id,attempt_id) VALUES($1,$2)',
-        [fixture.identity.actor, d.attempt],
-      )
+      const [a, b, c] = await fourQueuedSessions(fixture)
       assert.strictEqual(await claim(fixture, a.attempt), true)
       assert.strictEqual(await claim(fixture, b.attempt), true)
-      assert.strictEqual(await claim(fixture, c.attempt), false)
-      await fixture.db.pool.query('UPDATE processing_lane SET attempt_id=NULL WHERE actor_id=$1', [
-        fixture.identity.actor,
-      ])
       assert.strictEqual(await claim(fixture, c.attempt), true)
       await expect(acquireAgentSupervisor(fixture.runner.pool, fixture.config, {})).rejects.toThrow(
         /agent_reap_confirmation_required/,

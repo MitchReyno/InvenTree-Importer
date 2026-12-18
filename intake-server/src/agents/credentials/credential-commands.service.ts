@@ -20,7 +20,6 @@ import {
   type ProcessingConfig,
 } from '#/processing/attempts/attempts.service.ts'
 import { ProcessingError } from '#/processing/model.ts'
-import { isSessionProfile } from '#/processing/sessions/session-policy.ts'
 import type { CredentialCommand } from '#/agents/shared-vm/credentials/credential-command.ts'
 import type { StatusProvider } from '#/agents/shared-vm/provider-status.ts'
 import type { CredentialCommandClient, WorkerCommandAnswer } from './credential-command-channel.ts'
@@ -152,15 +151,11 @@ export function commandLocks(lockPool: Pool) {
 export type CommandLocks = ReturnType<typeof commandLocks>
 
 /**
- * Refuses at once when this profile runs no agent sessions, so no worker can answer, or when no
- * channel secret is configured, so nothing could be sealed against other database roles.
+ * Refuses at once when no channel secret is configured, so nothing could be sealed against other
+ * database roles.
  */
 export function requireSessions(config: ProcessingConfig) {
-  if (
-    !config.profileId ||
-    !isSessionProfile(config.profileId) ||
-    !processingChannelConfigured(config)
-  ) {
+  if (!processingChannelConfigured(config)) {
     throw new ProcessingError('credential_not_configured', 503)
   }
 }

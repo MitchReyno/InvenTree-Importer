@@ -7,7 +7,7 @@ import type {
   CatalogueRecordDto,
 } from '@invimport/contracts'
 import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
-import { database } from '#/db/database.ts'
+import { database, transaction } from '#/db/database.ts'
 import { grantFoundation } from '#/operations/grants.ts'
 import { grantCapture } from '#/capture/grants.ts'
 import { createServer } from '#/api/server.ts'
@@ -15,7 +15,9 @@ import { registerCapture } from '#/capture/routes.ts'
 import type { CatalogueReader } from '#/capture/catalogue.ts'
 import { saveAgentSettings, unsavedAgentSettings } from '#/agents/settings.service.ts'
 import { AUTO_TAGS_REQUESTED } from '#/capture/context-input.ts'
-import { inputManifest } from '#/processing/model.ts'
+import { resolveMediaInputs } from '#/media/inputs.service.ts'
+import { processingSubjectScope } from '#/processing/model.ts'
+import { sessionLotInputManifest } from '#/processing/session-input.ts'
 import { materialize } from '#/review/model.ts'
 import { clientLevel } from '#test/support/client-level.ts'
 import { singleProvider } from '#test/support/agent-settings.ts'
@@ -281,7 +283,16 @@ describe('batch-defaults', () => {
         })
       ).value as CaptureSnapshotDto
       const lot = withLot.lots[0]
-      const input = inputManifest(withLot, lot.id, 'reading', [], null)
+      const media = await transaction(api.db.pool, (client) =>
+        resolveMediaInputs(client, api.binding, batch.id, processingSubjectScope(withLot, lot.id)),
+      )
+      const input = sessionLotInputManifest(
+        withLot,
+        lot.id,
+        'research',
+        { manifest: media.bytes.toString('utf8'), sha256: media.digest.toString('hex') },
+        { id: 'synthetic-session/1' },
+      )
       const sealed = input.notes.map((item) => item.text).join('\n')
       assert.match(sealed, /"pk":"7"/)
       assert.match(sealed, new RegExp(AUTO_TAGS_REQUESTED))
