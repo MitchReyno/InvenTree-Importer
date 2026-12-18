@@ -284,6 +284,8 @@ Bar: a finding blocks when the plan, followed as written, would break the build 
 
 - **PR-G, adversarial pass (before round 1):** made per commit and recorded with each commit's impact acknowledgement. Across the two: the new function body against the old with the flag false; the API and runner roles calling it; another writer of the VM mark; the sequence generator on unchanged code without its `invalidate` event; a store holding each recorded removal at open and at process start, and one with an unknown op; a guest greeting `/1` and `/2`; a `/3` answer carrying a removed field; a `signing_in` status at the API contract; a search of tracked files for every removed name. Found and fixed before review: an architecture sentence said a page save marks lists. The end-to-end journeys were run on the branch tip.
 
+- **PR-G, round 1 (`29c4d076d`), 0 blocking, 1 non-blocking:** the reviewer confirmed the migration keeps the function's false-case behaviour, the generation fence and `complete_login` recovery. The note: the catalogue service reads a credential's secret without decoding `store.json`, so a store holding a recorded removal fails the credential process and the rollback conversion, not a catalogue read. That is the boundary the acceptance means by "fails to open": the store's own readers. No code change. The loop stops here.
+
 ## Open items
 
 - [#1042](https://github.com/MitchReyno/InvenTree-Importer/issues/1042): Auto tags has no effect on session profiles (found in task 1; the setting and its requirement stay).
