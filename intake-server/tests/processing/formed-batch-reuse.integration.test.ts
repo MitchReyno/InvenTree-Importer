@@ -27,6 +27,8 @@ describe('formed-batch reuse', () => {
       assert.equal(second.batchId, first.batchId)
       assert.equal(second.leadAttempt, first.leadAttempt)
       assert.notEqual(second.fixture.db.name, first.fixture.db.name)
+      assert.notEqual(second.fixture.api.name, first.fixture.api.name)
+      assert.notEqual(second.fixture.runner.name, first.fixture.runner.name)
       const notes = await second.fixture.db.pool.query<{ text: string }>(
         'SELECT text FROM media_evidence_note ORDER BY text',
       )

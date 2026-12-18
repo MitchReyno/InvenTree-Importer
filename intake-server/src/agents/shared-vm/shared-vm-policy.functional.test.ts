@@ -537,8 +537,12 @@ describe('shared-vm-policy', () => {
       assert.deepEqual(await readdir(join(root, 'policy')), [])
       assert.deepEqual(await readdir(join(root, 'reap')), [])
       assert.strictEqual(await readdir(sessionsRoot).catch(() => 'absent'), 'absent')
-      // The guest side is what this test checks; stop the coordinator's wait for a reconnect.
+      // The guest side is what this test checks. Aborting the turn starts the coordinator's
+      // removal proof, which waits out 45s and does not follow the turn signal. Ending those
+      // waits is what closing the bridge does.
+      socket.destroy()
       stop.abort()
+      bridge.endProofWaits()
       await session.catch(() => undefined)
     },
   )

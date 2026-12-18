@@ -217,8 +217,9 @@ async function sealFormedBatch(templateName: string, options: FormedBatchOptions
   const fixture = await processingFixture({
     profileId: options.profileId ?? 'synthetic-session/1',
   })
+  let formed: Awaited<ReturnType<typeof runLead>> | undefined
   try {
-    const formed = await runLead(fixture, options)
+    formed = await runLead(fixture, options)
     const source = sealedSource(fixture, templateName)
     const leadCheckpoint = await readFile(
       join(formed.stateRoot, 'sessions', formed.leadJob, 'synthetic-lead.json'),
@@ -234,11 +235,23 @@ async function sealFormedBatch(templateName: string, options: FormedBatchOptions
       leadCheckpoint,
     }
   } catch (error) {
-    await fixture.dispose().catch((cleanup: unknown) => {
+    await releaseSealAttempt(formed, fixture).catch((cleanup: unknown) => {
       throw new AggregateError([error, cleanup], 'formed_batch_seal_failed')
     })
     throw error
   }
+}
+
+/** Closes a seal that failed after the lead returned, then disposes the database it was building. */
+async function releaseSealAttempt(
+  formed: Awaited<ReturnType<typeof runLead>> | undefined,
+  fixture: Fixture,
+) {
+  await formed?.server.close().catch(() => undefined)
+  if (formed) {
+    await rm(formed.stateRoot, { recursive: true, force: true })
+  }
+  await fixture.dispose()
 }
 
 async function openSealedBatch(
@@ -253,20 +266,22 @@ async function openSealedBatch(
   profileId: NonNullable<FormedBatchOptions['profileId']>,
 ) {
   const fixture = await processingFixture({ source, profileId })
-  const stateRoot = await realpath(await mkdtemp(join(tmpdir(), 'stable-identity-')))
-  try {
-    // The lead's checkpoint is not in the database. A resumed turn continues from it, so a clone
-    // that starts empty treats the lead as new and does not extend the lots the seal already formed.
-    const sessionDir = join(stateRoot, 'sessions', sealed.leadJob)
-    await mkdir(sessionDir, { recursive: true, mode: 0o700 })
-    await writeFile(join(sessionDir, 'synthetic-lead.json'), sealed.leadCheckpoint, { mode: 0o600 })
-  } catch (error) {
-    await fixture.dispose().catch((cleanup: unknown) => {
-      throw new AggregateError([error, cleanup], 'formed_batch_clone_failed')
-    })
-    await rm(stateRoot, { recursive: true, force: true })
-    throw error
-  }
+  let stateRoot: string | undefined
+  let server: Awaited<ReturnType<typeof startSessionToolServer>> | undefined
+  // Registered before the checkpoint or the server, so a failure still drops this attempt.
+  testCleanup(t).after(async () => {
+    await server?.close()
+    await fixture.dispose()
+    if (stateRoot) {
+      await rm(stateRoot, { recursive: true, force: true })
+    }
+  })
+  stateRoot = await realpath(await mkdtemp(join(tmpdir(), 'stable-identity-')))
+  // The lead's checkpoint is not in the database. A resumed turn continues from it, so a clone
+  // that starts empty treats the lead as new and does not extend the lots the seal already formed.
+  const sessionDir = join(stateRoot, 'sessions', sealed.leadJob)
+  await mkdir(sessionDir, { recursive: true, mode: 0o700 })
+  await writeFile(join(sessionDir, 'synthetic-lead.json'), sealed.leadCheckpoint, { mode: 0o600 })
   const serverOptions = {
     pool: fixture.runner.pool,
     writerPool: fixture.writer.pool,
@@ -275,12 +290,7 @@ async function openSealedBatch(
     statusIntervalMs: 0,
     clock: systemClock,
   }
-  const server = await startSessionToolServer(serverOptions)
-  testCleanup(t).after(async () => {
-    await server.close()
-    await fixture.dispose()
-    await rm(stateRoot, { recursive: true, force: true })
-  })
+  server = await startSessionToolServer(serverOptions)
   return {
     fixture,
     deps: sessionDeps(fixture, stateRoot, server.url, profileId),

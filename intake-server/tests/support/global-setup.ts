@@ -1,5 +1,10 @@
 import '#/time/install.ts'
-import { adminPool, migratedTemplateName, testAdminUrl } from './database.ts'
+import {
+  adminPool,
+  dropAbandonedFormedTemplates,
+  migratedTemplateName,
+  testAdminUrl,
+} from './database.ts'
 import { STALE_ALLOCATION_POLICY, sweepStaleAllocations } from './stale-allocations.ts'
 
 /**
@@ -28,6 +33,16 @@ export async function globalSetup() {
   } finally {
     await admin.end()
   }
+  return globalTeardown
+}
+
+/**
+ * Drops sealed `formedBatch` databases whose process is already gone. Vitest calls this
+ * before it stops its workers, so a worker still running is left to its own stop hook.
+ * The node test runner calls it after its children have exited.
+ */
+export async function globalTeardown() {
+  await dropAbandonedFormedTemplates(process.pid, new Set())
 }
 
 /** The name Vitest calls. */

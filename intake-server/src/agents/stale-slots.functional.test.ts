@@ -33,6 +33,11 @@ describe('stale-slots', () => {
    * must beat (connection wait, removal proof) still leaves 15 s of real time.
    */
   const FAST_CLOCK_SPEED = 3
+  /**
+   * Monotonic milliseconds for the no-receipt probe only. At `FAST_CLOCK_SPEED` this is about
+   * 2 s of real time. Unset, the worker keeps `STARTUP_REAP_CHECK_MS`.
+   */
+  const NO_RECEIPT_REAP_CHECK_MS = 6_000
   /** Slower, so the late-proof window leaves 5 s of real time above the 15 s it takes at 2x. */
   const LATE_PROOF_SPEED = 2
 
@@ -191,7 +196,11 @@ describe('stale-slots', () => {
   }
 
   /** A fixture with one running `/3` Claude subscription turn dispatched to a paired fake guest. */
-  async function startVmTurn(t: TestHooks, fastClockSpeed?: number) {
+  async function startVmTurn(
+    t: TestHooks,
+    fastClockSpeed?: number,
+    extra: Record<string, string> = {},
+  ) {
     // Short: the pairing directory sits in it.
     const root = await mkdtemp('/tmp/stale-slots-')
     testCleanup(t).after(() => rm(root, { recursive: true, force: true }))
@@ -211,7 +220,7 @@ describe('stale-slots', () => {
     )
     const capture = await fixture.seedCapture()
     const port = await freePort()
-    const first = startWorker(own, fixture, root, port, {}, fastClockSpeed)
+    const first = startWorker(own, fixture, root, port, extra, fastClockSpeed)
     const offered = await workerLane(t, root, port)
     await until(
       async () => first.output(),
@@ -237,10 +246,15 @@ describe('stale-slots', () => {
     }
   }
 
-  async function runningVmTurn(t: TestHooks, fastClockSpeed?: number) {
+  async function runningVmTurn(
+    t: TestHooks,
+    fastClockSpeed?: number,
+    extra: Record<string, string> = {},
+  ) {
     const { own, root, fixture, port, first, started, capture } = await startVmTurn(
       t,
       fastClockSpeed,
+      extra,
     )
     const frames = await rawGuest(started, TOOL_GUEST_GREETING)
     const command = await frames.read()
@@ -516,6 +530,7 @@ describe('stale-slots', () => {
       const { root, fixture, port, first, command, attemptId } = await runningVmTurn(
         t,
         FAST_CLOCK_SPEED,
+        { INTAKE_TEST_REAP_CHECK_MS: String(NO_RECEIPT_REAP_CHECK_MS) },
       )
       await cancelAttempt(fixture, attemptId)
       await until(

@@ -492,7 +492,7 @@ export async function dropAbandonedFormedTemplates(pid: number, keep: ReadonlySe
           try {
             await session.query(`DROP ROLE ${role}`)
           } catch (error) {
-            // A copy still grants this role. The role goes when that database does.
+            // A copy still grants this role. Dropping that copy does not drop the role.
             if (!(error instanceof DatabaseError) || error.code !== '2BP01') {
               throw error
             }
