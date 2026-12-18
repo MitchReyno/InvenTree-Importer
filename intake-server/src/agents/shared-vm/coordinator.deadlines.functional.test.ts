@@ -26,7 +26,6 @@ useSystemClock()
 
 describe('coordinator-deadlines', () => {
   const versionId = '0123456789abcdef0123456789abcdef'
-  const revision = '11111111-1111-4111-8111-111111111111'
   const defaultFact = { epoch: versionId, generation: 0, version_id: null }
 
   async function scratch(t: TestHooks) {
@@ -159,7 +158,6 @@ describe('coordinator-deadlines', () => {
           provider_status: {
             provider: 'claude',
             state: 'not_saved',
-            revision,
             version_id: null,
             default: defaultFact,
           },
@@ -247,7 +245,6 @@ describe('coordinator-deadlines', () => {
           provider_status: {
             provider: 'claude',
             state: 'not_saved',
-            revision,
             version_id: null,
             default: defaultFact,
           },

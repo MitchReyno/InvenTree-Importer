@@ -151,7 +151,7 @@ const CHECKED_AT = '2026-11-24T05:00:00.000Z'
 
 /** A known Codex state, checked at `checkedAt`, with a newer check running when `refreshing`. */
 function codex(
-  state: 'signed_in' | 'signing_in' | 'signed_out',
+  state: 'signed_in' | 'signed_out',
   { checkedAt = CHECKED_AT, refreshing = false } = {},
 ): ProviderStatusDto['codex'] {
   return { state, checked_at: checkedAt, refreshing, last_sign_in_failure: null }

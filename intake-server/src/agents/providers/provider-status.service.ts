@@ -152,10 +152,7 @@ function codexView(
   }
 }
 
-/**
- * Each provider's sign-in status with its last-session line. The credential revision the guest
- * reports never reaches the API: saving needs the protected management read.
- */
+/** Each provider's sign-in status with its last-session line. */
 export async function readProviderStatus(
   pool: Pool,
   config: ProcessingConfig,

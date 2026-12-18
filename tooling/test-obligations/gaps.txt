@@ -422,7 +422,6 @@ intake-server/src/agents/instructions.service.ts unit-test
 intake-server/src/agents/locks.repository.ts integration-test
 intake-server/src/agents/locks.repository.ts unit-test
 intake-server/src/agents/model-catalog/cli-readers.ts unit-test
-intake-server/src/agents/model-catalog/model-catalog.repository.ts integration-test
 intake-server/src/agents/model-catalog/model-catalog.repository.ts unit-test
 intake-server/src/agents/model-catalog/model-catalog.service.ts integration-test
 intake-server/src/agents/model-catalog/model-catalog.service.ts unit-test
@@ -490,10 +489,8 @@ intake-server/src/agents/shared-vm/credentials/claude-token-reader.ts unit-test
 intake-server/src/agents/shared-vm/credentials/credential-catalog.ts unit-test
 intake-server/src/agents/shared-vm/credentials/credential-import.ts unit-test
 intake-server/src/agents/shared-vm/credentials/credential-intent.ts unit-test
-intake-server/src/agents/shared-vm/credentials/credential-process.ts unit-test
 intake-server/src/agents/shared-vm/credentials/credential-rollback.ts unit-test
 intake-server/src/agents/shared-vm/credentials/credential-start.ts unit-test
-intake-server/src/agents/shared-vm/credentials/credential-status.ts unit-test
 intake-server/src/agents/shared-vm/evidence/evidence-release.ts unit-test
 intake-server/src/agents/shared-vm/evidence/evidence-request.ts unit-test
 intake-server/src/agents/shared-vm/evidence/stage-evidence.ts unit-test
@@ -506,7 +503,6 @@ intake-server/src/agents/shared-vm/model-catalog.ts unit-test
 intake-server/src/agents/shared-vm/pair.ts unit-test
 intake-server/src/agents/shared-vm/protected-hosts.ts unit-test
 intake-server/src/agents/shared-vm/provider-proxy.ts unit-test
-intake-server/src/agents/shared-vm/provider-status.ts unit-test
 intake-server/src/agents/shared-vm/raw-output-trailer.ts unit-test
 intake-server/src/agents/shared-vm/rollback-main.ts unit-test
 intake-server/src/agents/shared-vm/session-manifest.ts unit-test

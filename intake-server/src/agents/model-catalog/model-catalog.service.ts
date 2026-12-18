@@ -13,7 +13,7 @@ import type {
 import {
   insertCatalogRow,
   lockCatalogGenerations,
-  lockCatalogSeqs,
+  lockCatalogGenerationSeq,
   selectCatalogRefreshRequest,
   selectCatalogRows,
   updateCatalogFailure,
@@ -50,10 +50,9 @@ export interface CatalogRow extends CatalogKey {
   staleSignIn: boolean
 }
 
-/** What a read saw when it started, so a request or invalidation during it isn't lost. */
+/** What a read saw when it started, so a request or sign-in change during it isn't lost. */
 export interface ReadStart {
   refreshSeq: string
-  invalidationSeq: string
   generationSeq: string
 }
 
@@ -103,15 +102,14 @@ export async function readCatalogRows(
 
 /**
  * The API's request: through the one function its role may execute on the table. It asks for a
- * read and leaves the list's sign-in mark as it is.
+ * read and answers whether the list is marked as from an earlier sign-in.
  */
 export async function requestCatalogRefresh(
   pool: Pool,
   scope: CaptureBinding,
   key: CatalogKey,
 ): Promise<boolean> {
-  const markStale = false
-  const result = await selectCatalogRefreshRequest(pool, keyParams(scope, key), markStale)
+  const result = await selectCatalogRefreshRequest(pool, keyParams(scope, key))
   return result.rows[0].stale
 }
 
@@ -130,7 +128,6 @@ export async function beginCatalogRead(
   const row = result.rows[0]
   return {
     refreshSeq: row.refresh_seq,
-    invalidationSeq: row.invalidation_seq,
     generationSeq: row.generation_seq,
   }
 }
@@ -188,10 +185,10 @@ export interface PublishedRead extends CatalogRead {
 }
 
 /**
- * Stores a read's list in one transaction, but only while no invalidation came during the read
- * and, for a fenced reader, the reply's generation equals `current` (taken from the source just
- * before) and the row's latest observed one. Otherwise it records what it saw and discards the
- * reply, so an old sign-in's list never becomes current. A read that lists no models records
+ * Stores a read's list in one transaction, but only while no sign-in change was observed during
+ * the read and, for a fenced reader, the reply's generation equals `current` (taken from the
+ * source just before) and the row's latest observed one. Otherwise it records what it saw and
+ * discards the reply, so an old sign-in's list never becomes current. A read that lists no models records
  * `not_listed` under the same fence and keeps the stored list.
  */
 export async function publishCatalogRead(
@@ -204,12 +201,9 @@ export async function publishCatalogRead(
   now: Date,
 ): Promise<'published' | 'discarded'> {
   return transaction(pool, async (client) => {
-    const locked = await lockCatalogSeqs(client, keyParams(scope, key))
-    // An invalidation, or a sign-in change a poll observed, since the read started.
-    const row = locked.rows[0]
-    const signInMoved =
-      row?.invalidation_seq !== started.invalidationSeq ||
-      row?.generation_seq !== started.generationSeq
+    const locked = await lockCatalogGenerationSeq(client, keyParams(scope, key))
+    // A sign-in change a poll observed since the read started.
+    const signInMoved = locked.rows[0]?.generation_seq !== started.generationSeq
     if (signInMoved) {
       return 'discarded'
     }
@@ -227,7 +221,6 @@ export async function publishCatalogRead(
         now,
         read.readIn,
         read.generation,
-        started.invalidationSeq,
         'not_listed',
       )
       return recorded.rowCount === 1 ? 'published' : 'discarded'
@@ -242,7 +235,6 @@ export async function publishCatalogRead(
       read.readIn,
       now,
       read.generation,
-      started.invalidationSeq,
       false,
     )
     return stored.rowCount === 1 ? 'published' : 'discarded'
@@ -269,7 +261,7 @@ export async function endCatalogDiscovery(
   started: ReadStart,
 ) {
   // The guest has said what its default is, so no sign-in change is left unconfirmed.
-  await updateCatalogReadEnded(pool, keyParams(scope, key), started, false)
+  await updateCatalogReadEnded(pool, keyParams(scope, key), started.refreshSeq, false)
 }
 
 /** A default discovery the guest was too busy for: the request stays for the next round. */

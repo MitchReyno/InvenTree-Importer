@@ -81,7 +81,7 @@ export async function grantProcessing(
       -- Save receipts: written with each save, pruned by later saves, never rewritten.
       GRANT SELECT, INSERT, DELETE ON agent_settings_save_receipt TO ${role};
       -- The model catalogue is the worker's; the API may only request a read.
-      GRANT EXECUTE ON FUNCTION request_model_catalog_refresh(uuid,uuid,uuid,text,text,boolean) TO ${role};`,
+      GRANT EXECUTE ON FUNCTION request_model_catalog_refresh(uuid,uuid,uuid,text,text) TO ${role};`,
     )
   } else {
     await pool.query(

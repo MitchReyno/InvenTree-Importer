@@ -293,7 +293,7 @@
       "writes": []
     },
     "request_model_catalog_refresh": {
-      "migration": "0043_agent_model_catalog.sql",
+      "migration": "0078_catalog_refresh_without_invalidation.sql",
       "reads": [],
       "writes": ["agent_model_catalog"]
     }

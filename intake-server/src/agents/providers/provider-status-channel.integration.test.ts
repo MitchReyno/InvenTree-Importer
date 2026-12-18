@@ -16,7 +16,6 @@ describe('provider-status-channel', () => {
   const statuses: BridgeProviderStatuses = {
     claude: {
       state: 'not_saved',
-      revision: '9f7a2b3c-1d4e-4f5a-8b6c-7d8e9f0a1b2c',
       checked_at: checkedAt,
     },
     codex: { state: 'signed_in', checked_at: checkedAt, refreshing: false },
@@ -45,7 +44,6 @@ describe('provider-status-channel', () => {
       for (let i = 0; i < 50 && !first; i++) {
         first = await requestProviderStatus(fixture.api.pool, fixture.config, 300)
       }
-      // Display states only: Claude's revision stays with the worker.
       const shown: DisplayProviderStatuses = {
         claude: { state: 'not_saved', checked_at: checkedAt },
         codex: { state: 'signed_in', checked_at: checkedAt, refreshing: false },

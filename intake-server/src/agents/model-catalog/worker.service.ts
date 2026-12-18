@@ -85,7 +85,6 @@ export function modelCatalogWorker(options: CatalogWorkerOptions) {
   let cleared: Promise<void> | undefined
   let discovering: Promise<void> | undefined
   let discoverAgain = false
-  const discoveryStarted = new Map<string, number>()
 
   const keyName = (key: CatalogKey) => key.provider + ':' + key.authentication
 
@@ -206,30 +205,16 @@ export function modelCatalogWorker(options: CatalogWorkerOptions) {
   }
 
   /**
-   * A scope request stands where no version read can answer: no version is known yet, or a
-   * sign-in change is unconfirmed. Asking the guest for the kind's default records it, and a
-   * failure is kept on the scope's row.
+   * A scope request stands where no version read can answer: no version is known yet. Asking the
+   * guest for the kind's default records it, and a failure is kept on the scope's row.
    */
-  /**
-   * A request is due at once. A sign-in change no discovery has confirmed is asked about again at
-   * the poll's pace, counted from the last discovery this worker started, whatever its outcome.
-   */
-  function discoveryDue(row: CatalogRow) {
-    if (row.refreshRequestedAt) {
-      return true
-    }
-    const last = discoveryStarted.get(keyName(row)) ?? Number.NEGATIVE_INFINITY
-
-    return row.staleSignIn && clock.now() - last >= pollMs
-  }
-
   async function discoverDefaults() {
     if (stopping.signal.aborted) {
       return
     }
     const rows = await readCatalogRows(pool, scope)
     for (const row of rows) {
-      if (!discoveryDue(row) || stopping.signal.aborted) {
+      if (!row.refreshRequestedAt || stopping.signal.aborted) {
         continue
       }
       const key = { provider: row.provider, authentication: row.authentication }
@@ -238,7 +223,6 @@ export function modelCatalogWorker(options: CatalogWorkerOptions) {
         await clearCatalogRequest(pool, scope, key)
         continue
       }
-      discoveryStarted.set(keyName(key), clock.now())
       const started = await beginCatalogRead(pool, scope, key, reader.readIn, clock.wallNow())
       // A stop that came during that write: nothing is asked, and the request stays.
       if (stopping.signal.aborted) {

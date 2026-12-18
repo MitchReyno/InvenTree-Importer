@@ -29,7 +29,7 @@ type Binding = Pick<ProcessingConfig, 'actorId' | 'targetId' | 'targetContextId'
 
 type UnknownStatus = { state: 'unknown'; reason: BridgeStatusUnknownReason }
 
-/** What the worker tells the API: Claude's credential revision stays with the worker. */
+/** What the worker tells the API about Claude. */
 export type ClaudeDisplayStatus =
   | { state: 'saved'; version_id?: string | null; saved_at: string | null; checked_at: string }
   | { state: 'not_saved'; version_id?: string | null; checked_at: string }
@@ -158,7 +158,7 @@ function claudeStatus(value: Record<string, unknown>): ClaudeDisplayStatus | und
 
 function codexStatus(value: Record<string, unknown>): CodexBridgeStatus | undefined {
   const state = value.state
-  if (state === 'signed_in' || state === 'signed_out' || state === 'signing_in') {
+  if (state === 'signed_in' || state === 'signed_out') {
     const checked = checkedAt(value)
     const refreshing = value.refreshing
     if (!checked || typeof refreshing !== 'boolean' || Object.keys(value).length !== 3) {
@@ -218,7 +218,7 @@ function replyStatus(value: unknown, id: string): DisplayProviderStatuses | unde
   return { claude: statuses.claude, codex: statuses.codex }
 }
 
-/** The coordinator's statuses without Claude's credential revision. */
+/** The fields of the coordinator's statuses a reply carries, and nothing else it holds. */
 export function displayStatuses(statuses: BridgeProviderStatuses): DisplayProviderStatuses {
   const claude = statuses.claude
   const version = 'version_id' in claude ? { version_id: claude.version_id } : {}

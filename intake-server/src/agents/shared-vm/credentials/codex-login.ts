@@ -15,15 +15,8 @@ import {
   type VersionStore,
 } from './credential-versions.ts'
 import type { RetireClient } from './credential-command.ts'
-import {
-  finishAtStart,
-  finishRecordedChange,
-  settleLogin,
-  type KeeperRetry,
-  type RemovalEffects,
-} from './credential-intent.ts'
+import { finishRecordedChange, settleLogin } from './credential-intent.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
-import { log } from '#/events/log.ts'
 import { failureRun, type FailureRun } from '#/events/failure-run.ts'
 
 type Device = { loginId: string; verificationUrl: string; userCode: string }
@@ -363,54 +356,12 @@ export class CodexAccount {
     }
   }
 
-  /**
-   * Finishes the change a stopped process recorded, before this process serves (design decision
-   * 3). A keeper it can't reach is retried, then the start fails; a sign-out a turn still holds
-   * stays recorded, and the next command tries it again.
-   */
-  async finishPendingChange(retry?: KeeperRetry) {
-    if (this.busy) {
-      throw unavailable()
-    }
-    this.busy = true
-    try {
-      await finishAtStart(this.store, this.removalEffects(), retry)
-    } finally {
-      this.busy = false
-    }
-  }
-
-  /** Finishes a recorded change; one that can't finish yet answers unavailable. */
+  /** Places a login a stopped command recorded; a change still recorded answers unavailable. */
   private async resumeChange() {
-    await finishRecordedChange(this.store, this.removalEffects())
+    await finishRecordedChange(this.store)
     if ((await this.store.intent()).pending !== null) {
       throw unavailable()
     }
-  }
-
-  /** The keeper and the logout a removal of one of this store's sign-ins needs. */
-  private removalEffects(): RemovalEffects {
-    return {
-      keeper: this.keeper,
-      // A failed logout gives a sign-out up, which keeps only its outcome; the record keeps why.
-      logOut: (versionId) =>
-        this.logOut(versionId).catch((error: unknown) => {
-          log.warn({ event: 'codex_logout_failed', error })
-          throw error
-        }),
-      onRetired: (versionId) => {
-        if (this.checkedVersion === versionId) {
-          this.check?.stop.abort()
-          this.forgetChecks()
-        }
-      },
-    }
-  }
-
-  /** The sign-out a turn still holds, if one is recorded for `versionId`. */
-  private async signingOut(versionId: string | undefined) {
-    const { pending } = await this.store.intent()
-    return pending?.op === 'sign_out' && pending.version_id === versionId
   }
 
   /** Logs a version's account out in its own home; one already gone needs nothing. */
@@ -460,11 +411,7 @@ export class CodexAccount {
       }
       const generation = this.generation
       const version = versionId ?? (await this.defaultVersion())
-      // A recorded sign-out the keeper couldn't retire yet still reads as signed out.
-      const present =
-        version !== undefined &&
-        !(await this.signingOut(version)) &&
-        (await exists(this.store.path(version)))
+      const present = version !== undefined && (await exists(this.store.path(version)))
       // A sign-in change may have started or finished while the store was read.
       // A pending hold isn't a change: it never touches the version asked about.
       const changedMeanwhile = generation !== this.generation || this.busy

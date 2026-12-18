@@ -2,14 +2,12 @@ import { modelCatalogWorker } from './worker.service.ts'
 import { assert, describe, test } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
 import { processingFixture } from '#test/support/processing.ts'
-import { markListStale } from '#test/support/catalog-mark.ts'
 import { observeDefault } from '../credentials/credential-default.service.ts'
 import { readModelCatalog } from './api.service.ts'
 import { beginVersionRead } from './vm-catalog.repository.ts'
 import { settleVersionRead } from './vm-catalog.service.ts'
 import { refreshModelCatalog } from './api.service.ts'
-import { useClock, useSystemClock } from '#test/support/clocks.ts'
-import { systemClock } from '#/time/clock.ts'
+import { useSystemClock } from '#test/support/clocks.ts'
 import { beginCatalogRead, recordCatalogFailure } from './model-catalog.service.ts'
 import { CatalogReadError } from './normalise.ts'
 
@@ -250,129 +248,6 @@ describe('vm-catalog', () => {
     )
   })
 
-  test('a marked list has the worker observe the changed default, and the earlier list reads as marked', async (t) => {
-    const fixture = await processingFixture({ profileId: 'shared-vm-agent/3', autoStart: false })
-    testCleanup(t).after(() => fixture.dispose())
-    const pool = fixture.runner.pool
-    const kind = { provider: 'claude', authentication: 'subscription' } as const
-    const a = 'a'.repeat(32)
-    const b = 'b'.repeat(32)
-    let unreadable = false
-    let busy = false
-    const readsAsked: (string | undefined)[] = []
-    const worker = modelCatalogWorker({
-      versioned: true,
-      pool,
-      scope: fixture.config,
-      providers: async () => assert.fail('scope settings were read'),
-      reader: () => ({
-        readIn: 'vm',
-        source: 'cli',
-        fenced: true,
-        async generation() {
-          if (busy) {
-            throw new CatalogReadError('unavailable')
-          }
-          await observeDefault(pool, kind, { epoch: a, generation: 2, version_id: b }, 2n)
-          return b
-        },
-        async read(_signal, version) {
-          readsAsked.push(version)
-          if (unreadable) {
-            throw new CatalogReadError('unavailable')
-          }
-          return { generation: version!, cliVersion: null, models: [listed] }
-        },
-      }),
-    })
-    testCleanup(t).after(() => worker.close())
-    await observeDefault(pool, kind, { epoch: a, generation: 1, version_id: a }, 1n)
-    await worker.pass()
-    await worker.idle()
-    const read = async () => (await readModelCatalog(fixture.api.pool, fixture.config)).claude
-    assert.strictEqual((await read()).state, 'current')
-    assert.strictEqual((await read()).read_underway, false)
-
-    // The guest replaced the sign-in and its answer was lost: only the mark says so.
-    unreadable = true
-    busy = true
-    assert.strictEqual(await markListStale(fixture, kind), true)
-    // Marked at once, and while the guest is too busy to say what its default is now.
-    assert.strictEqual((await read()).state, 'stale_sign_in')
-    // The state names the list shown; the read asked for with it is said apart.
-    assert.strictEqual((await read()).read_underway, true)
-    await worker.pass()
-    await worker.idle()
-    assert.strictEqual((await read()).state, 'stale_sign_in')
-    assert.ok(!readsAsked.includes(b))
-    busy = false
-    await worker.pass()
-    await worker.idle()
-    // The changed default was observed and its list asked for; the earlier list still shows.
-    assert.ok(readsAsked.includes(b))
-    assert.strictEqual((await read()).state, 'stale_sign_in')
-  })
-
-  test('a mark stays unconfirmed through a failed discovery, and a retry asks the guest again', async (t) => {
-    const fixture = await processingFixture({ profileId: 'shared-vm-agent/3', autoStart: false })
-    testCleanup(t).after(() => fixture.dispose())
-    const pool = fixture.runner.pool
-    const kind = { provider: 'claude', authentication: 'subscription' } as const
-    const a = 'a'.repeat(32)
-    let outdated = false
-    let asked = 0
-    let reads = 0
-    const worker = modelCatalogWorker({
-      versioned: true,
-      pool,
-      scope: fixture.config,
-      providers: async () => assert.fail('scope settings were read'),
-      reader: () => ({
-        readIn: 'vm',
-        source: 'cli',
-        fenced: true,
-        async generation() {
-          asked++
-          if (outdated) {
-            throw new CatalogReadError('guest_outdated')
-          }
-          return a
-        },
-        async read(_signal, version) {
-          reads++
-          return { generation: version!, cliVersion: null, models: [listed] }
-        },
-      }),
-    })
-    testCleanup(t).after(() => worker.close())
-    const round = async () => {
-      await worker.pass()
-      await worker.idle()
-      return (await readModelCatalog(fixture.api.pool, fixture.config)).claude
-    }
-    await observeDefault(pool, kind, { epoch: a, generation: 1, version_id: a }, 1n)
-    assert.strictEqual((await round()).state, 'current')
-    assert.strictEqual(reads, 1)
-
-    outdated = true
-    await markListStale(fixture, kind)
-    // The discovery fails and answers its request; the earlier version's list is not read again.
-    assert.strictEqual((await round()).state, 'stale_sign_in')
-    assert.strictEqual((await round()).state, 'stale_sign_in')
-    assert.strictEqual(reads, 1)
-
-    // Try again, which marks nothing, still goes to the guest first.
-    outdated = false
-    const before = asked
-    const receipt = await refreshModelCatalog(fixture.api.pool, fixture.config, {
-      provider: 'claude',
-    })
-    assert.strictEqual(receipt.stale_sign_in, true)
-    assert.strictEqual((await round()).state, 'current')
-    assert.strictEqual(asked, before + 1)
-    assert.strictEqual(reads, 2)
-  })
-
   test('a stop during the write that starts a discovery asks the guest nothing', async (t) => {
     const fixture = await processingFixture({ profileId: 'shared-vm-agent/3', autoStart: false })
     testCleanup(t).after(() => fixture.dispose())
@@ -402,72 +277,6 @@ describe('vm-catalog', () => {
     )
     assert.notStrictEqual(row.rows[0].refresh_requested_at, null)
     assert.strictEqual(row.rows[0].reading_since, null)
-  })
-
-  test("an unconfirmed mark is retried at the poll's pace, also while the guest is busy", async (t) => {
-    const fixture = await processingFixture({ profileId: 'shared-vm-agent/3', autoStart: false })
-    testCleanup(t).after(() => fixture.dispose())
-    const pool = fixture.runner.pool
-    const kind = { provider: 'claude', authentication: 'subscription' } as const
-    const a = 'a'.repeat(32)
-    let monotonic = 0
-    useClock(t, { ...systemClock, now: () => monotonic })
-    let answer: 'ok' | 'outdated' | 'busy' = 'ok'
-    let asked = 0
-    const worker = modelCatalogWorker({
-      versioned: true,
-      generationPollMs: 60_000,
-      pool,
-      scope: fixture.config,
-      providers: async () => assert.fail('scope settings were read'),
-      reader: () => ({
-        readIn: 'vm',
-        source: 'cli',
-        fenced: true,
-        async generation() {
-          asked++
-          if (answer !== 'ok') {
-            throw new CatalogReadError(answer === 'busy' ? 'unavailable' : 'guest_outdated')
-          }
-          return a
-        },
-        read: async (_signal, version) => ({
-          generation: version!,
-          cliVersion: null,
-          models: [listed],
-        }),
-      }),
-    })
-    testCleanup(t).after(() => worker.close())
-    const round = async () => {
-      await worker.pass()
-      await worker.idle()
-      return (await readModelCatalog(fixture.api.pool, fixture.config)).claude
-    }
-    await observeDefault(pool, kind, { epoch: a, generation: 1, version_id: a }, 1n)
-    assert.strictEqual((await round()).state, 'current')
-
-    answer = 'outdated'
-    await markListStale(fixture, kind)
-    await round()
-    assert.strictEqual(asked, 1)
-    // The supervisor's rounds come every half second; the guest is asked once a poll interval.
-    answer = 'busy'
-    monotonic += 500
-    await round()
-    assert.strictEqual(asked, 1)
-    monotonic += 60_000
-    await round()
-    assert.strictEqual(asked, 2)
-    monotonic += 500
-    await round()
-    monotonic += 500
-    assert.strictEqual((await round()).state, 'stale_sign_in')
-    assert.strictEqual(asked, 2)
-    answer = 'ok'
-    monotonic += 60_000
-    assert.strictEqual((await round()).state, 'current')
-    assert.strictEqual(asked, 3)
   })
 
   test('observing the default again does not hide a failed discovery', async (t) => {

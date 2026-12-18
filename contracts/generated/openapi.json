@@ -148831,10 +148831,6 @@
                         "type": "string"
                       },
                       {
-                        "const": "signing_in",
-                        "type": "string"
-                      },
-                      {
                         "const": "signed_out",
                         "type": "string"
                       }

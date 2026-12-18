@@ -53,3 +53,25 @@ The guest SHALL provide a distinct working directory per session, shell, script 
 - **GIVEN** an attempt sealed with public web access off
 - **WHEN** its session runs `curl` or `WebFetch` against a public site
 - **THEN** the egress proxy refuses the connection, and the provider connection keeps working
+
+### Requirement: Read-only provider sign-in status
+
+The intake server SHALL be able to read each VM provider's sign-in status without the management key: whether a Claude subscription token is stored (with its save time where recorded), and whether Codex has a committed ChatGPT account. Each known state SHALL say when it was checked. The answer SHALL carry no token, account identifier, key or pairing material. A guest that greets with an earlier status protocol SHALL read as outdated, not as signed out.
+
+#### Scenario: Status without the key
+
+- **GIVEN** a paired agent VM with a saved Claude token and Codex signed out
+- **WHEN** the server reads provider status
+- **THEN** it reports Claude saved with its time, and Codex not signed in, and the response holds no token or account detail.
+
+#### Scenario: VM unreachable
+
+- **GIVEN** the agent VM is stopped or unpaired
+- **WHEN** the server reads provider status
+- **THEN** it reports the VM as unreachable rather than any provider as signed out.
+
+#### Scenario: Guest image from before the status protocol
+
+- **GIVEN** a guest whose status service greets with an earlier protocol version
+- **WHEN** the server reads provider status
+- **THEN** it reports the guest as outdated, and no provider as signed out.

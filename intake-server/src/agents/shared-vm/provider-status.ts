@@ -16,9 +16,12 @@ import {
   type DefaultFact,
 } from './credentials/credential-versions.ts'
 
-export const STATUS_PROTOCOL = 'bench-provider-status/2'
-/** The protocol an outdated guest greets with; the coordinator refuses it and reports it outdated. */
-export const LEGACY_STATUS_PROTOCOL = 'bench-provider-status/1'
+export const STATUS_PROTOCOL = 'bench-provider-status/3'
+/** Earlier guests' greetings; the coordinator refuses each and reports its guest outdated. */
+export const LEGACY_STATUS_PROTOCOLS = [
+  'bench-provider-status/1',
+  'bench-provider-status/2',
+] as const
 /** In the credential container's private `/tmp`; reached only through `docker exec`. */
 export const STATUS_SOCKET = '/tmp/bench-status/status.sock'
 /** The guest's own bound on one read, cleanup included; the coordinator gives up a little later. */
@@ -48,28 +51,25 @@ interface VersionFacts {
 }
 
 /**
- * A guest's answer. The revision stays between the guest and the server. Codex answers from its
- * last check, `age_ms` old, measured on the guest so its clock never has to match the server's,
- * and says whether a newer check is running.
+ * A guest's answer. Codex answers from its last check, `age_ms` old, measured on the guest so its
+ * clock never has to match the server's, and says whether a newer check is running.
  */
 export type GuestProviderStatus =
   | ({
       provider: 'claude'
       state: 'saved'
-      revision: string
       saved_at: string | null
     } & VersionFacts)
-  | ({ provider: 'claude'; state: 'not_saved'; revision: string } & VersionFacts)
+  | ({ provider: 'claude'; state: 'not_saved' } & VersionFacts)
   | ({
       provider: 'codex'
-      state: 'signed_in' | 'signed_out' | 'signing_in'
+      state: 'signed_in' | 'signed_out'
       age_ms: number
       refreshing: boolean
     } & VersionFacts)
   | ({ provider: 'codex'; state: 'checking' } & VersionFacts)
   | { provider: StatusProvider; state: 'busy' | 'timeout' | 'unavailable' }
 
-const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/
 const isoTime = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/
 const VERSION_KEYS = ['version_id', 'default']
 
@@ -113,20 +113,17 @@ export function guestProviderStatus(provider: StatusProvider, value: unknown): G
   if (provider === 'codex') {
     return codexGuestStatus(answer, facts) ?? refuse()
   }
-  const revision = typeof answer.revision === 'string' && uuid.test(answer.revision)
-  const notSavedKeys = ['provider', 'state', 'revision', ...VERSION_KEYS]
-  if (state === 'not_saved' && revision && hasExactly(answer, notSavedKeys)) {
-    return { provider, state, revision: answer.revision as string, ...facts }
+  if (state === 'not_saved' && hasExactly(answer, ['provider', 'state', ...VERSION_KEYS])) {
+    return { provider, state, ...facts }
   }
   const savedAt =
     answer.saved_at === null ||
     (typeof answer.saved_at === 'string' && isoTime.test(answer.saved_at))
-  const savedKeys = ['provider', 'state', 'revision', 'saved_at', ...VERSION_KEYS]
-  if (state === 'saved' && revision && savedAt && hasExactly(answer, savedKeys)) {
+  const savedKeys = ['provider', 'state', 'saved_at', ...VERSION_KEYS]
+  if (state === 'saved' && savedAt && hasExactly(answer, savedKeys)) {
     return {
       provider,
       state,
-      revision: answer.revision as string,
       saved_at: answer.saved_at as string | null,
       ...facts,
     }
@@ -144,7 +141,7 @@ function codexGuestStatus(
       ? { provider: 'codex', state, ...facts }
       : undefined
   }
-  if (state !== 'signed_in' && state !== 'signed_out' && state !== 'signing_in') {
+  if (state !== 'signed_in' && state !== 'signed_out') {
     return undefined
   }
   const age = answer.age_ms

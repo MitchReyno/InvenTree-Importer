@@ -52,7 +52,7 @@ import { pairing } from './pair.ts'
 import { settled } from '#/events/settled.ts'
 import {
   guestProviderStatus,
-  LEGACY_STATUS_PROTOCOL,
+  LEGACY_STATUS_PROTOCOLS,
   MIN_STATUS_WITHIN_MS,
   STATUS_FRAME_LIMIT,
   STATUS_PROTOCOL,
@@ -124,7 +124,7 @@ type GuestService = 'status' | 'catalog' | 'command'
 
 /** The protocol each service's outdated guest greets with. */
 const LEGACY_SERVICE_PROTOCOLS = new Map<unknown, GuestService>([
-  [LEGACY_STATUS_PROTOCOL, 'status'],
+  ...LEGACY_STATUS_PROTOCOLS.map((protocol) => [protocol, 'status'] as const),
   [LEGACY_CATALOG_PROTOCOL, 'catalog'],
   ...LEGACY_COMMAND_PROTOCOLS.map((protocol) => [protocol, 'command'] as const),
 ])
@@ -238,15 +238,14 @@ export type ClaudeBridgeStatus =
   | {
       state: 'saved'
       version_id?: string | null
-      revision: string
       saved_at: string | null
       checked_at: string
     }
-  | { state: 'not_saved'; version_id?: string | null; revision: string; checked_at: string }
+  | { state: 'not_saved'; version_id?: string | null; checked_at: string }
   | UnknownStatus
 export type CodexBridgeStatus =
   | {
-      state: 'signed_in' | 'signed_out' | 'signing_in'
+      state: 'signed_in' | 'signed_out'
       version_id?: string | null
       checked_at: string
       refreshing: boolean
@@ -1009,7 +1008,7 @@ export async function startSessionBridge(
     if (version === null) {
       const checked_at = clock.wallNow().toISOString()
       return provider === 'claude'
-        ? { state: 'not_saved', revision: '', checked_at, version_id: null }
+        ? { state: 'not_saved', checked_at, version_id: null }
         : { state: 'signed_out', refreshing: false, checked_at, version_id: null }
     }
     // A read in flight may predate the credential change or check this one follows.
@@ -1881,15 +1880,13 @@ function bridgeStatus(
     case 'saved':
       return {
         state: status.state,
-        revision: status.revision,
         saved_at: status.saved_at,
         checked_at: received,
       }
     case 'not_saved':
-      return { state: status.state, revision: status.revision, checked_at: received }
+      return { state: status.state, checked_at: received }
     case 'signed_in':
     case 'signed_out':
-    case 'signing_in':
       return {
         state: status.state,
         checked_at: new Date(receivedAt - status.age_ms).toISOString(),

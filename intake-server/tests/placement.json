@@ -96,6 +96,12 @@
     "why": "cases build the guest bundles with scripts/build-guest.cjs and assert from the metafile that no bundle loads database code"
   },
   {
+    "file": "tests/agents/model-catalog-schema.integration.test.ts",
+    "reason": "outside-src",
+    "subject": "intake-server/migrations/0078_catalog_refresh_without_invalidation.sql",
+    "why": "the case reads the migrated schema's catalogue for the refresh function's signature and the model catalogue table's columns"
+  },
+  {
     "file": "tests/agents/qualification-chat.test.ts",
     "reason": "outside-src",
     "subject": "intake-server/scripts/native-session-qualification/chat.ts",

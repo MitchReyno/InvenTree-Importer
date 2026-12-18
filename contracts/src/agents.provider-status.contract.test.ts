@@ -17,7 +17,7 @@ const status: ProviderStatusDto = {
     last_sign_in_failure: failure,
   },
   codex: {
-    state: 'signing_in',
+    state: 'signed_in',
     checked_at: checkedAt,
     refreshing: false,
     last_sign_in_failure: null,
@@ -33,7 +33,7 @@ test('each provider reads as one of its states, or unknown with a listed reason'
   ]) {
     validate('ProviderStatus', { ...status, claude })
   }
-  for (const state of ['signed_in', 'signing_in', 'signed_out']) {
+  for (const state of ['signed_in', 'signed_out']) {
     for (const refreshing of [false, true]) {
       validate('ProviderStatus', {
         ...status,
@@ -78,6 +78,8 @@ test('each provider reads as one of its states, or unknown with a listed reason'
       },
     },
     { claude: status.claude, codex: status.codex },
+    // A pending sign-in is a hold, not a state of the version in use.
+    { ...status, codex: { ...status.codex, state: 'signing_in' } },
   ]
   for (const value of refused) {
     expect(() => validate('ProviderStatus', value)).toThrow(

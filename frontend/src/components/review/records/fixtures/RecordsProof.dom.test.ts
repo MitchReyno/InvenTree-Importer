@@ -31,7 +31,8 @@ describe('the records proof page', () => {
     proof = await import('./RecordsProof')
     await existingValue(await openRecord('category/82', 'Capacitors'), 'Name')
     cleanup()
-  })
+    // The first load compiles the contract validators, which outruns the default under coverage.
+  }, 30_000)
 
   afterEach(() => {
     cleanup()

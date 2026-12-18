@@ -48,16 +48,6 @@ export interface StoreState {
 /** The one multi-step change under way, recorded before its first effect (design decision 3). */
 export type PendingChange =
   | { op: 'import'; version_id: string }
-  /**
-   * The default signed out: retired, logged out and removed, the default moved to none. Nothing
-   * records one now; one an earlier build left is still finished.
-   */
-  | { op: 'sign_out'; version_id: string }
-  /**
-   * A version replaced as the default: retired, logged out (Codex) and removed. Nothing records
-   * one now; one an earlier build left is still finished.
-   */
-  | { op: 'remove_replaced'; version_id: string }
   | {
       op: 'complete_login'
       login_id: string
@@ -159,6 +149,15 @@ export class VersionLimitError extends IntakeError {
   }
 }
 
+/** The store holds a removal an earlier build recorded, which this build can't finish. */
+export class VersionStoreUnfinishedChangeError extends IntakeError {
+  readonly code = 'version_store_unfinished_change'
+
+  constructor(op: string) {
+    super('version_store_unfinished_change', { context: { op } })
+  }
+}
+
 /** The hash the import matches legacy material by; it never leaves the guest. */
 export function contentHash(content: string | Buffer) {
   return createHash('sha256').update(content).digest('hex')
@@ -230,7 +229,10 @@ function decodePending(value: unknown): PendingChange | null | undefined {
     return undefined
   }
   const change = value as Record<string, unknown>
-  if (change.op === 'import' || change.op === 'sign_out' || change.op === 'remove_replaced') {
+  if (change.op === 'sign_out' || change.op === 'remove_replaced') {
+    throw new VersionStoreUnfinishedChangeError(change.op)
+  }
+  if (change.op === 'import') {
     return isVersionId(change.version_id)
       ? { op: change.op, version_id: change.version_id }
       : undefined
@@ -389,8 +391,8 @@ export class VersionStore {
     await this.change((state) => ({ ...withDefault(state, null), rolled_back: false }))
   }
 
-  /** Records a sign-out or a login's completion before its first effect. */
-  async beginChange(pending: Exclude<PendingChange, { op: 'import' }>) {
+  /** Records a login's completion before its first effect. */
+  async beginChange(pending: Extract<PendingChange, { op: 'complete_login' }>) {
     await this.change((state) => {
       this.refuseSecondChange(state)
       return { ...state, pending }
@@ -400,20 +402,6 @@ export class VersionStore {
   /** Ends the change under way with nothing more to write: done, refused or dropped. */
   async endChange() {
     await this.change((state) => ({ ...state, pending: null }))
-  }
-
-  /**
-   * A recorded removal's store effects: the version is removed, then a default that names it moves
-   * to none. The change stays recorded until the keeper has released the version.
-   */
-  async finishRemoval(versionId: string) {
-    return this.serially(async () => {
-      await this.removeFiles(versionId)
-      const state = await this.readState()
-      if (state.default === versionId) {
-        await this.writeState(withDefault(state, null))
-      }
-    })
   }
 
   /** Ends a login's completion in one write: its answer is kept until its deadline. */

@@ -1,6 +1,5 @@
 // Wires a credential process's state into its status-only endpoint (`provider-status.ts`).
 import type { CodexAccount } from './codex-login.ts'
-import { legacyRevision } from './credential-command.ts'
 import { defaultOf, type VersionStore } from './credential-versions.ts'
 import { pairing } from '#/agents/shared-vm/pair.ts'
 import {
@@ -11,28 +10,23 @@ import {
 } from '#/agents/shared-vm/provider-status.ts'
 import { log } from '#/events/log.ts'
 
-/**
- * Claude's answer from its token versions: about the version asked for, or the default. The
- * revision is part of the status protocol; no command compares against it.
- */
+/** Claude's answer from its token versions: about the version asked for, or the default. */
 export function claudeStatusReader(tokens: VersionStore): StatusReader {
   return async (_signal, versionId): Promise<GuestProviderStatus> => {
     const listed = await tokens.list()
     const about = versionId ?? listed.default
     const version = listed.versions.find((listedVersion) => listedVersion.version_id === about)
-    const revision = legacyRevision(listed)
     const fact = defaultOf(listed)
     if (version) {
       return {
         provider: 'claude',
         state: 'saved',
-        revision,
         saved_at: version.created_at,
         version_id: version.version_id,
         default: fact,
       }
     }
-    return { provider: 'claude', state: 'not_saved', revision, version_id: null, default: fact }
+    return { provider: 'claude', state: 'not_saved', version_id: null, default: fact }
   }
 }
 
