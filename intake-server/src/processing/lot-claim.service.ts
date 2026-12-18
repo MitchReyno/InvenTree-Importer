@@ -123,7 +123,7 @@ interface Candidate {
  * allows now, all in one mode and queued with the same step instructions, up to the stage's
  * lots-per-session cap and the media input limits, each sealed with what it is allowed under now
  * and the step text it was queued with. A group is sealed only once `pacing` lets it (see
- * `groupWaits`), because sealing fixes its lots. A durable sweep: a lot left unclaimed by a restart
+ * `groupPace`), because sealing fixes its lots. A durable sweep: a lot left unclaimed by a restart
  * is taken by the next pass. Runs on the session worker's `agent_writer` connection. A failure is
  * recorded on the sweep's runs and retried next pass, never thrown. Returns the groups created.
  */
@@ -240,7 +240,9 @@ async function claimGroup(
     return 'waiting' as const
   }
   const cap = lotsPerSession(settings, stage)
-  if (await groupWaits(client, config, pacing, batchId, stage, jobs.rows.length >= cap)) {
+  // Fewer rows than the cap can't fill a group, so a pace that needs a full one waits here.
+  const pace = await groupPace(client, config, pacing, batchId, stage)
+  if (pace === 'wait' || (pace === 'full' && jobs.rows.length < cap)) {
     return 'waiting' as const
   }
   const retired = new Set(
@@ -273,7 +275,7 @@ async function claimGroup(
       versions.add(version)
     }
   }
-  if (!chosen.length) {
+  if (!chosen.length || (pace === 'full' && chosen.length < cap)) {
     return 'waiting' as const
   }
   let lotIds = chosen.map((candidate) => candidate.lotId)
@@ -347,29 +349,28 @@ async function claimGroup(
 }
 
 /**
- * Whether a group for the stage waits for a later pass: no session sealed now could take a slot,
- * or the queue is short of a full group and a lot joined it within the quiet period. A sealed
- * group takes no more lots, so waiting lets lots that become ready seconds apart, or while every
- * slot is busy, share a session. A queue that keeps growing is sealed once it holds a full group.
+ * What the pass may seal for the stage: nothing (`wait`) while no session sealed now could take a
+ * slot, only a full group (`full`) while a lot joined the queue within the quiet period, and
+ * otherwise any group. A sealed group takes no more lots, so waiting lets lots that become ready
+ * seconds apart, or while every slot is busy, share a session.
  */
-async function groupWaits(
+async function groupPace(
   client: PoolClient,
   config: ProcessingConfig,
   pacing: LotClaimPacing,
   batchId: string,
   stage: LotGroupStage,
-  fullGroupQueued: boolean,
 ) {
   const spare = await pacing.slotsToSpare(client, config)
   if (spare <= 0) {
-    return true
+    return 'wait' as const
   }
-  if (fullGroupQueued || pacing.quietMs <= 0) {
-    return false
+  if (pacing.quietMs <= 0) {
+    return 'any' as const
   }
   // TODO(#1039): a lot requeued more often than the quiet period keeps the others unclaimed.
   const recent = await selectRecentlyUnclaimedJob(client, batchId, stage, pacing.quietMs)
-  return recent.rows.length > 0
+  return recent.rows.length ? ('full' as const) : ('any' as const)
 }
 
 /**

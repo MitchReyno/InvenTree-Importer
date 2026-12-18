@@ -47,14 +47,14 @@ describe('lot claim pacing', () => {
   }
 
   /** Queues a lot's Research again, as Match or Start does. */
-  async function requeue(fixture: Fixture, batchId: string, job: Job) {
+  async function requeue(fixture: Fixture, batchId: string, job: Job, stepText?: string) {
     await transaction(fixture.api.pool, (client) =>
       queueLotWork(
         client,
         fixture.config,
         batchId,
         { id: job.id, subject_id: job.subject_id, stage: 'research' },
-        { requeue: true },
+        { requeue: true, ...(stepText === undefined ? {} : { step: { kept: stepText } }) },
       ),
     )
   }
@@ -138,6 +138,30 @@ describe('lot claim pacing', () => {
     assert.strictEqual(sealed.length, 2)
     assert.ok(sealed[0].current_attempt_id)
     assert.strictEqual(sealed[1].current_attempt_id, sealed[0].current_attempt_id)
+  })
+
+  test('lots that cannot share a session do not count towards a full group', async (t) => {
+    const { fixture, batchId } = await threeLots(t, { research: 2, images: 8 })
+    const [first, second, third] = await researchJobs(fixture, batchId)
+    const pacing = { quietMs: 600_000, slotsToSpare: SLOT_TO_SPARE }
+
+    // Two rows wait, as many as the cap, but the second's step text keeps it out of the first's group.
+    await requeue(fixture, batchId, first)
+    await requeue(fixture, batchId, second, 'Check the second source as well.')
+    assert.strictEqual(await claim(fixture, pacing), 0)
+    assert.strictEqual((await jobNow(fixture, batchId, first)).state, 'unclaimed')
+    assert.strictEqual((await jobNow(fixture, batchId, second)).state, 'unclaimed')
+
+    // A lot that can share the first's session fills the group, and the odd one waits on.
+    await requeue(fixture, batchId, third)
+    assert.strictEqual(await claim(fixture, pacing), 1)
+    const sealedFirst = await jobNow(fixture, batchId, first)
+    assert.ok(sealedFirst.current_attempt_id)
+    assert.strictEqual(
+      (await jobNow(fixture, batchId, third)).current_attempt_id,
+      sealedFirst.current_attempt_id,
+    )
+    assert.strictEqual((await jobNow(fixture, batchId, second)).state, 'unclaimed')
   })
 
   test('no group is sealed while no session queued now could take a slot', async (t) => {

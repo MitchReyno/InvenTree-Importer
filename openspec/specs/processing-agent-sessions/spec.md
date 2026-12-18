@@ -1490,7 +1490,7 @@ For `/7` work, a Research or Images session SHALL serve a lot group: 1 to N lot 
 
 ### Requirement: Lot groups are sealed when a session can start and the queue is still
 
-The claim SHALL seal a lot group only when a session queued now could take a concurrency slot: fewer sessions are already queued for a slot than slots are free under the session limit. It SHALL also wait until no lot has joined or rejoined the stage's queue in that batch for a quiet period of 20 seconds, unless the queue already holds as many claimable lots as the stage's cap. Until then the lots SHALL stay queued with no session.
+The claim SHALL seal a lot group only when a session queued now could take a concurrency slot: fewer sessions are already queued for a slot than slots are free under the session limit. It SHALL also wait until no lot has joined or rejoined the stage's queue in that batch for a quiet period of 20 seconds, unless the claim can fill a group to the stage's cap. Until then the lots SHALL stay queued with no session.
 
 #### Scenario: Lots that become ready seconds apart
 
