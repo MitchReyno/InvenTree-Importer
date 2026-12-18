@@ -251,9 +251,9 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: this sits beside the effects cutover, which is out of scope. Stop at the first reader that the cutover still uses.
 
-- [ ] 8.1 Check BI-042's open work against the file list and decide: delete here, or hand to BI-011.
+- [x] 8.1 Check BI-042's open work against the file list and decide: delete here, or hand to BI-011.
 
-- [ ] 8.2 Carry out that decision and run the verification commands.
+- [x] 8.2 Carry out that decision and run the verification commands.
 
 ## 9. Delete the cutover drain and the `/2` and `/3` profiles
 
