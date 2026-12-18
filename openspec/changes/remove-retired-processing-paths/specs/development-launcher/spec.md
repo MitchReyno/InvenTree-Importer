@@ -58,7 +58,7 @@ The development launcher SHALL select the processing profile from `INTAKE_USE_MO
 
 #### Scenario: Drain then switch
 
-- **GIVEN** VM tool sessions, with `INTAKE_VM_AGENT_DRAIN` set to any value
+- **GIVEN** VM tool sessions, with `INTAKE_VM_AGENT_DRAIN` set to any non-empty value
 - **WHEN** `pnpm dev` starts
 - **THEN** it refuses with `retired_development_setting` and starts nothing.
 

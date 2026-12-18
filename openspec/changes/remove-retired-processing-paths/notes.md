@@ -58,6 +58,14 @@ Bar: a finding blocks when the plan, followed as written, would break the build 
 
 - **Impact check before round 5:** both edits narrow a claim and add none. Re-read the two requirement blocks whole after the edit. The fixture default was read at `tests/support/processing.ts:165-172`; the `/7` part of the new start test sets the `local` route.
 
+- **Round 5 (`345e06d39`), 3 blocking, all accepted:**
+  1. The raw-output scenario still promised what a stored record holds. Fixed: retention and contents are left to processing-agent-sessions.
+  2. Task 6 required `match` on every `/7` input, which would reject Examine lead inputs. Fixed: lot inputs only (`stage-input.ts:19-30`).
+  3. The drain-switch scenario refused an empty value, which the retired-name guard treats as unset. Fixed: any non-empty value.
+  - Non-blocking, fixed: task 1.4 registers `session-worker.functional` on `processing-start`.
+
+- **Impact check before round 6:** read `stage-input.ts:17-31,72-81`: `match` is on the lot scope only, so the lead input is untouched by task 6. Searched the plan for every other mention of `match` being required and of "any value" for a retired switch; the env-file scenario names concrete non-empty values and needs no change.
+
 ## Open items
 
 - File the known issue for Auto tags having no session producer (task 1).

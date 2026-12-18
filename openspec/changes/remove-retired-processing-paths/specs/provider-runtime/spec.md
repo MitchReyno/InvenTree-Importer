@@ -88,7 +88,7 @@ Provider children SHALL be bounded to 256 KiB per frame, 2 MiB output, 128 KiB s
 
 - **GIVEN** a host API-key session turn whose CLI prints an accepted JSON frame containing the session capability on stdout and an error on stderr
 - **WHEN** the turn fails and is settled
-- **THEN** neither line appears in the server log, the failure diagnostic or any error response. When a raw output record is captured and stored for the turn, as processing-agent-sessions specifies, it holds them with the capability redacted.
+- **THEN** neither line appears in the server log, the failure diagnostic or any error response. Whether a raw output record is kept for the turn, and what it holds, are as processing-agent-sessions specifies.
 
 #### Scenario: Reap not confirmed
 

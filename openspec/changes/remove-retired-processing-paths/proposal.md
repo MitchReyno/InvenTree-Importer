@@ -32,7 +32,7 @@ One-shot pipeline:
 Leftovers nothing writes:
 
 - Session questions without a version and answer `/1` (`processing/retained.service.ts:174`, `brief/brief.service.ts:227`, `processing/read.service.ts:716`, `contracts/src/questions.ts:8-65`, `frontend/src/components/processing/questions/SingleAnswerForm.tsx`).
-- Fallbacks for `/7` inputs sealed without `match` (`agents/tools/stage-outputs.ts:166`) and session inputs sealed without `web` (`agents/session/session-runner.service.ts:647`).
+- Fallbacks for `/7` Research and Images inputs sealed without `match` (`agents/tools/stage-outputs.ts:166`) and session inputs sealed without `web` (`agents/session/session-runner.service.ts:647`).
 - The synthetic lead's checkpoint upgrade (`synthetic-lead-state.ts:352-405`) and the history cursor's nil-UUID form (`agents/tools/history.service.ts:322-333`).
 - The three BI-040 leftovers in `openspec/changes/remove-unused-legacy-code/README.md`, each rechecked as still unused.
 - Unused exports and a handful of frontend and launcher fallbacks, listed in `tasks.md`.

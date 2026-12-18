@@ -67,7 +67,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 1.3 Move each failing file to session behaviour, or delete the case with a reason.
 
-- [ ] 1.4 Add the session start-command integration test and add it to the `processing-start` flow in `tooling/test-obligations/register.json`.
+- [ ] 1.4 Add the session start-command integration test, and add it and `intake-server/tests/agents/session-worker.functional.test.ts` to the `processing-start` flow in `tooling/test-obligations/register.json`, so the flow keeps a process test when task 3 deletes its one-shot ones.
 
 - [ ] 1.5 Rewrite the two `capture-proposed-values` tests on the session route. Confirm by search that no session tool publishes tag suggestions or reads the Auto tags setting, and file the known issue for it with its Priority and Effort.
 
@@ -185,13 +185,13 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Outcome: Each stored shape has one reader, for the version written today.
 
-- Scope and approach: unversioned session questions (`retained.service.ts:174`, `brief.service.ts:227`, `read.service.ts:716`), answer `/1`, `LEGACY_QUESTION_STEP_ID` and `legacy_kind` (`contracts/src/questions.ts:8-65`), `SingleAnswerForm.tsx` and `answer-outcomes.ts:68-74`; required `match` on `/7` inputs (`stage-input.ts:26-28`, `stage-outputs.ts:166`, `synthetic-turn.ts:226`) and required `web` (`contracts/src/processing.ts:139-145`, `session-runner.service.ts:647`), with both manifest writers in `processing/session-input.ts` (:88 and :288) changed to seal `web` with both fields off for `synthetic-session/1`, which omits it today; the synthetic-lead checkpoint upgrade (`synthetic-lead-state.ts:352-405`); the nil-UUID history cursor (`history.service.ts:322-333`); `dev/scheduler-owner.ts`; unused exports (`stageOrderFor`, `hasSettingsIntent`, `mediaStoreIdentity`, `agentSessionRawOutput`, `SERVER_ENV_FILE`, `MAX_INVENTORY_READ_BYTES`, `CREDENTIAL_CLIENT_MARGIN_MS`, `TEMPLATE_CHOICES_MAX_CHARACTERS`, unused DTO aliases); frontend `records/useBatchRecords.ts` `existing` fallback and `capture/context.ts` `batchContext`; launcher `vm-provision.cjs:97-98,1116-1127` and `run-test-files.cjs` legacy mode.
+- Scope and approach: unversioned session questions (`retained.service.ts:174`, `brief.service.ts:227`, `read.service.ts:716`), answer `/1`, `LEGACY_QUESTION_STEP_ID` and `legacy_kind` (`contracts/src/questions.ts:8-65`), `SingleAnswerForm.tsx` and `answer-outcomes.ts:68-74`; required `match` on `/7` lot inputs, which are the Research and Images inputs; a `/7` Examine lead input has no `match` field and is unchanged (`stage-input.ts:19-30,75-80`, `stage-outputs.ts:166`, `synthetic-turn.ts:226`) and required `web` (`contracts/src/processing.ts:139-145`, `session-runner.service.ts:647`), with both manifest writers in `processing/session-input.ts` (:88 and :288) changed to seal `web` with both fields off for `synthetic-session/1`, which omits it today; the synthetic-lead checkpoint upgrade (`synthetic-lead-state.ts:352-405`); the nil-UUID history cursor (`history.service.ts:322-333`); `dev/scheduler-owner.ts`; unused exports (`stageOrderFor`, `hasSettingsIntent`, `mediaStoreIdentity`, `agentSessionRawOutput`, `SERVER_ENV_FILE`, `MAX_INVENTORY_READ_BYTES`, `CREDENTIAL_CLIENT_MARGIN_MS`, `TEMPLATE_CHOICES_MAX_CHARACTERS`, unused DTO aliases); frontend `records/useBatchRecords.ts` `existing` fallback and `capture/context.ts` `batchContext`; launcher `vm-provision.cjs:97-98,1116-1127` and `run-test-files.cjs` legacy mode.
 
 - Prerequisites: Task 4.
 
-- Acceptance: the `processing-agent-sessions` delta's "Web settings sealed per attempt" and "Answered questions report their answer and delivery"; `processing-workspace` "Answer kinds in the drawer" scenario "Earlier question format"; `processing-stage-pipeline` "Non-blocking questions with assumptions". An input without `match` or `web` is refused as invalid.
+- Acceptance: the `processing-agent-sessions` delta's "Web settings sealed per attempt" and "Answered questions report their answer and delivery"; `processing-workspace` "Answer kinds in the drawer" scenario "Earlier question format"; `processing-stage-pipeline` "Non-blocking questions with assumptions". A `/7` lot input without `match`, and any session input without `web`, is refused as invalid.
 
-- TDD approach: RED with contract tests that a `/7` input without `match` and a session input without `web` fail validation, that a `/1` answer is refused, and that a newly sealed `synthetic-session/1` lead input and lot input each validate against the revised contract.
+- TDD approach: RED with contract tests that a `/7` Research or Images input without `match` and a session input without `web` fail validation, that a `/7` Examine lead input still validates, that a `/1` answer is refused, and that a newly sealed `synthetic-session/1` lead input and lot input each validate against the revised contract.
 
 - Verification: `pnpm test`, frontend typecheck, lint, tests and build, `pnpm lint:unused` (its baseline shrinks), `pnpm test:dev`.
 
