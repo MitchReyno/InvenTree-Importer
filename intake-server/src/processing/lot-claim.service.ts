@@ -22,7 +22,7 @@ import { pinsOf } from './match/queue.service.ts'
 import { decodeIdentity, lockMatch, sameBinding } from './match/state.service.ts'
 import { pinnedIdentityCurrent } from './stable-identity.service.ts'
 import { configuredInputVersion } from './stage-policy.service.ts'
-import { isSessionProfile, type SessionProfileId } from './sessions/session-policy.ts'
+import type { SessionProfileId } from './sessions/session-policy.ts'
 import {
   createLotGroupAttempt,
   prepareSessionAttempt,
@@ -134,11 +134,7 @@ export async function claimLotGroups(
   pacing: LotClaimPacing = WORKER_CLAIM_PACING,
 ) {
   const profileId = config.profileId
-  if (
-    !profileId ||
-    !isSessionProfile(profileId) ||
-    configuredInputVersion(config) !== 'bench-intake-input/7'
-  ) {
+  if (configuredInputVersion(config) !== 'bench-intake-input/7') {
     return 0
   }
   await settleFailedGroups(writerPool, config, runs.settle)

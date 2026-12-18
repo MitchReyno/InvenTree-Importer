@@ -25,12 +25,10 @@ import { grantProjection } from '#/operations/grants.ts'
 import {
   assertStateServer,
   readDevState,
-  schedulerUrl,
   type DevState,
   type FakeDevState,
   type LocalDevState,
 } from './state.ts'
-import { reownProcessingRows } from './scheduler-owner.ts'
 import { developmentAdmin, serverIdentity } from './pg-identity.ts'
 import { developmentTarget, type DevelopmentTarget } from './target.ts'
 import { readonlyState } from './readonly-setup.ts'
@@ -271,7 +269,6 @@ async function main() {
   } finally {
     await db.close()
   }
-  await reownProcessingRows(schedulerUrl(state))
   process.stdout.write(
     'Owned development state ready; data retained across application restarts.\n',
   )

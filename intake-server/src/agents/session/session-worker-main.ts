@@ -49,7 +49,6 @@ import { dispatchProcessingCommands } from '#/processing/delivery.service.ts'
 import { requireHandlerVersion } from '#/workers/delivery.service.ts'
 import { processingApplication } from '#/processing/queue.ts'
 import {
-  isSessionProfile,
   sessionCommandQueue,
   sessionHandlerVersion,
   vmAgentProfile,
@@ -214,7 +213,7 @@ async function main() {
   // Recover-only mode (`pnpm agents:reap`) only checks held capacity: it never sets a fence.
   const recoverOnly = process.env.INTAKE_AGENT_RECOVER_ONLY === '1'
   const config = processingConfig(devConfig(process.env), process.env)
-  if (!config.profileId || !isSessionProfile(config.profileId) || !config.channelSecret) {
+  if (!config.channelSecret) {
     throw new Error('session_agent_configuration_required')
   }
   const vmBridge = vmBridgeConfiguration(process.env, config.profileId)

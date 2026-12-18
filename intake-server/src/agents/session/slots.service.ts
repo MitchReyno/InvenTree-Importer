@@ -127,7 +127,7 @@ export async function queuedAhead(client: PoolClient, config: ProcessingConfig, 
   const mine = await selectQueuedSession(client, attemptId)
   // During the drain, work this worker can't claim holds no place ahead of work it can.
   const runs = workerRunsProfiles(config.profileId)
-  const drainOnly = (await drainFenced(client, config.actorId, config.profileId ?? ''))
+  const drainOnly = (await drainFenced(client, config.actorId, config.profileId))
     ? 'only' in runs
       ? attemptsSealedFor(runs.only)
       : attemptsNotSealedFor(runs.except)

@@ -95,8 +95,6 @@ const SERVICE_EXTERNAL_MOUNTS = {
  */
 const MANAGEMENT_CONTAINERS = ['bench-claude-management', 'bench-codex-management']
 const MANAGEMENT_READY_FILE = '/tmp/bench-status/ready'
-/** The document reader the guest ran before web access moved to the turn's egress. */
-const RETIRED_CONTAINER = 'bench-public-reader'
 
 const BROWSER_POLICY = 'tooling/deployment/guest/browser-seccomp.json'
 const GUEST_MEMORY_SCRIPT = 'tooling/deployment/guest/memory.sh'
@@ -1113,24 +1111,12 @@ async function awaitCredentialImport(context) {
   }
 }
 
-/** Removes the retired document reader's container, which nothing runs any more. */
-async function removeRetiredReader(context) {
-  const reader = await containerState(context, RETIRED_CONTAINER)
-  // Only this installation's reader, which mounted exactly its `web` directory; another is left.
-  const web = `${context.guestDir}/web`
-  if (reader === null || reader.mounts.length !== 1 || reader.mounts[0] !== web) {
-    return false
-  }
-  await guestCommand(context, ['sudo', 'docker', 'rm', '-f', RETIRED_CONTAINER])
-  return true
-}
-
 /**
  * Brings each provider's services to the current image: stale ones are reprovisioned, stopped ones
  * started and confirmed running.
  */
 async function ensureGuestServices(context) {
-  let changed = await removeRetiredReader(context)
+  let changed = false
   const providers = await servicesState(context)
   for (const [provider, { state, stopped }] of Object.entries(providers)) {
     if (state === 'stale') {

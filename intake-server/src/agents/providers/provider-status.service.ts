@@ -10,7 +10,6 @@ import type {
   ProviderStatusDto,
 } from '@invimport/contracts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
-import { isSessionProfile } from '#/processing/sessions/session-policy.ts'
 import type { CodexBridgeStatus } from '#/agents/shared-vm/coordinator.ts'
 import {
   requestProviderStatus,
@@ -36,11 +35,6 @@ export type GuestStatusSource = (() => Promise<GuestStatusRead>) & {
   invalidate?: () => void
 }
 
-const NOT_CONFIGURED: DisplayProviderStatuses = {
-  claude: { state: 'unknown', reason: 'not_configured' },
-  codex: { state: 'unknown', reason: 'not_configured' },
-}
-
 /**
  * Whether an answer may be given to the next reader too. One that may differ a moment later is
  * not: no answer from the worker, a provider that couldn't be read, or a Codex check a reader
@@ -63,7 +57,7 @@ function reusable(statuses: DisplayProviderStatuses | undefined) {
  * The first read after `invalidate` shares no read in flight, here or in the worker, and its
  * answer is reused like any other. An answer whose Codex check hasn't finished, or that couldn't
  * read a provider, is never reused, so a client waiting for a check or trying again reads the
- * worker each time. A profile that runs no agent sessions has no worker to ask.
+ * worker each time.
  */
 export function workerStatusSource(
   pool: Pool,
@@ -75,9 +69,6 @@ export function workerStatusSource(
   let alone = false
 
   const read = async (unshared: boolean): Promise<GuestStatusRead> => {
-    if (!config.profileId || !isSessionProfile(config.profileId)) {
-      return { statuses: NOT_CONFIGURED, readAt: clock.wallNow() }
-    }
     const statuses = await requestProviderStatus(pool, config, undefined, unshared)
     return { statuses, readAt: clock.wallNow() }
   }

@@ -11,7 +11,6 @@ import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts
 import { reserveProcessingMedia, reservedMediaFor } from '#/processing/media.service.ts'
 import { commandScope, lockLane } from '#/processing/scope.service.ts'
 import { fail } from '#/processing/model.ts'
-import { isSessionProfile } from './session-policy.ts'
 import { batchInputVersion } from '#/processing/stage-policy.service.ts'
 import {
   createSessionAttempt,
@@ -71,9 +70,6 @@ export async function replaceSession(
 ) {
   validate('SessionReplacement', input)
   const profileId = config.profileId
-  if (!profileId || !isSessionProfile(profileId)) {
-    fail('unsupported_processing_profile', 422)
-  }
   return transaction(pool, async (client) => {
     await prepareMediaTransaction(client)
     return idempotent(

@@ -1205,7 +1205,6 @@ export const sessionSchemas = {
   SessionInboxSubmission,
   SessionInboxReceipt,
 }
-export type SessionLatestStatusDto = Static<typeof SessionLatestStatus>
 export type SessionHistoryDto = Static<typeof SessionHistory>
 export type SessionHistoryBriefDto = Static<typeof SessionHistoryBrief>
 export type SessionHistoryBriefRefDto = Static<typeof SessionHistoryBriefRef>
@@ -1219,14 +1218,11 @@ export type RegroupMoveDto = Static<typeof RegroupMove>
 export type LotFormingOutcomeDto = Static<typeof LotFormingOutcome>
 export type SessionEnvelopeDto = Static<typeof SessionEnvelope>
 export type SessionStateDto = Static<typeof SessionState>
-export type SessionStatusArgsDto = Static<typeof SessionStatusArgs>
 export type SessionAskArgsV2Dto = Static<typeof SessionAskArgsV2>
 export type SessionAnswerStepValueDto = Static<typeof SessionAnswerStepValue>
 export type SessionAnswerPayloadDto = Static<typeof SessionAnswerPayload>
-export type SessionReplyArgsDto = Static<typeof SessionReplyArgs>
 export type SessionReadInboxArgsDto = Static<typeof SessionReadInboxArgs>
 export type SessionFetchEvidenceArgsDto = Static<typeof SessionFetchEvidenceArgs>
-export type SessionProposeArgsDto = Static<typeof SessionProposeArgs>
 export type SessionStageProposeArgsDto = Static<typeof SessionStageProposeArgs>
 export type SessionStageAskArgsDto = Static<typeof SessionStageAskArgs>
 export type SessionInspectRegionArgsDto = Static<typeof SessionInspectRegionArgs>

@@ -488,8 +488,9 @@ export async function processingActivity(
   const heldAttemptId = laneRows[0]?.attemptId ?? null
   const jobs: ProcessingActivityDto['jobs'] = []
 
-  // Put the held lane first so truncation never hides an account claim. A foreign target/context
-  // contributes only the safe aggregate busy flag, never its batch or attempt identifiers.
+  // A job whose attempt holds the lane goes first, so truncation never hides it. A foreign
+  // target/context contributes only the safe aggregate busy flag, never its batch or attempt
+  // identifiers.
   if (heldAttemptId) {
     const held = await heldLaneJob(client, config, heldAttemptId)
     if (held) {

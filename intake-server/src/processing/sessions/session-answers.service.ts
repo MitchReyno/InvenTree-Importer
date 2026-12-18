@@ -195,7 +195,7 @@ export async function answerSessionQuestion(
     actorId: config.actorId,
     valueBytes: value.bytes,
     valueDigest: value.digest,
-    // No continuation attempt: the same session receives the answer.
+    // The session that asked receives the answer.
     continuationAttemptId: attempt.id,
     captureRevision: BigInt(snapshot.revision),
   })

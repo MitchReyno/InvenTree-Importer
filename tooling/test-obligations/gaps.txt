@@ -464,7 +464,6 @@ intake-server/src/agents/session/session-adapters.ts unit-test
 intake-server/src/agents/session/session-admission.ts functional-test
 intake-server/src/agents/session/session-execution.service.ts integration-test
 intake-server/src/agents/session/session-execution.service.ts unit-test
-intake-server/src/agents/session/session-list.repository.ts integration-test
 intake-server/src/agents/session/session-list.repository.ts unit-test
 intake-server/src/agents/session/session-lots.service.ts unit-test
 intake-server/src/agents/session/session-raw-output.ts unit-test
@@ -639,8 +638,6 @@ intake-server/src/dev/pg-identity.ts unit-test
 intake-server/src/dev/readonly-setup.ts integration-test
 intake-server/src/dev/readonly-setup.ts unit-test
 intake-server/src/dev/retained-grants.ts unit-test
-intake-server/src/dev/scheduler-owner.ts integration-test
-intake-server/src/dev/scheduler-owner.ts unit-test
 intake-server/src/dev/setup-refusal.ts unit-test
 intake-server/src/dev/setup.ts integration-test
 intake-server/src/dev/setup.ts unit-test

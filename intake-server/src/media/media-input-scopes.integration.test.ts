@@ -3,21 +3,16 @@ import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import { assert, expect, test, describe } from 'vitest'
 import type { PoolClient } from 'pg'
-import { assertMediaInputManifest } from '@invimport/contracts/media'
 import { validate, type CaptureSnapshotDto } from '@invimport/contracts'
-import { strictJson } from '@invimport/contracts/json'
 import {
   captureService,
   lockCaptureForInputs,
   lockCaptureForInputSettlement,
 } from '#/capture/capture.service.ts'
 import { CaptureError } from '#/capture/model.ts'
-import { sha256 } from '#/db/authority.ts'
 import { blobLockCoordinates } from './blobs/blob-digest.ts'
 import { lockBlob } from './blobs/blob-locks.service.ts'
-import { readCommandMediaInputs } from '#/media/command-inputs.service.ts'
 import { editMedia } from '#/media/edit.service.ts'
-import { canonicalMedia } from '#/media/encoding.service.ts'
 import { MediaInputUnavailableError } from '#/media/input-errors.ts'
 import {
   readMediaInputScopeResults,
@@ -285,16 +280,14 @@ describe('media-input-scopes', () => {
           [commandIds[index]],
         )
         assert.deepEqual(pins.rows, expectedPins(expected))
-        await readOnly(caller)
-        const retained = await readCommandMediaInputs(
-          caller,
-          fixture.binding,
-          fixture.batch.id,
-          commandIds[index],
+        const retained = await fixture.pool.query<{ manifest: string; digest: string }>(
+          `SELECT convert_from(manifest_bytes,'UTF8') AS manifest,encode(manifest_digest,'hex') AS digest
+         FROM media_command_binding WHERE command_id=$1`,
+          [commandIds[index]],
         )
-        assert.strictEqual(retained.bytes.toString('utf8'), handles[index].manifest)
-        assert.strictEqual(retained.digest.toString('hex'), handles[index].manifestDigest)
-        await caller.query('COMMIT')
+        assert.deepEqual(retained.rows, [
+          { manifest: handles[index].manifest, digest: handles[index].manifestDigest },
+        ])
       }
       const bindings = await fixture.pool.query(
         'SELECT count(*)::text AS count FROM media_command_binding',
@@ -382,140 +375,6 @@ describe('media-input-scopes', () => {
     }
   })
 
-  test('retained input reads reject missing pins and correctly hashed false version facts without repair', async () => {
-    const fixture = await mediaScopeFixture()
-    const client = await fixture.pool.connect()
-    try {
-      const [first] = await fixture.seedEvidence([fixture.firstLotId])
-      const [other] = await fixture.seedEvidence([fixture.secondLotId])
-      await client.query('BEGIN')
-      await lockCaptureForInputs(client, fixture.binding, fixture.batch.id)
-      const [handle] = await lockMediaInputScopes(client, fixture.binding, fixture.batch.id, [
-        [fixture.firstLotId],
-      ])
-      const valid = await insertScopeCommand(
-        client,
-        fixture.binding,
-        fixture.batch.id,
-        handle.manifestDigest,
-      )
-      await handle.pinCommand(valid)
-      const absent = await insertScopeCommand(
-        client,
-        fixture.binding,
-        fixture.batch.id,
-        handle.manifestDigest,
-      )
-      const missingPins = await insertScopeCommand(
-        client,
-        fixture.binding,
-        fixture.batch.id,
-        handle.manifestDigest,
-      )
-      await client.query(
-        `INSERT INTO media_command_binding(command_id,batch_id,actor_id,target_id,target_context_id,manifest_bytes,manifest_digest)
-       SELECT $1,batch_id,actor_id,target_id,target_context_id,manifest_bytes,manifest_digest
-       FROM media_command_binding WHERE command_id=$2`,
-        [missingPins, valid],
-      )
-      const changed = strictJson(handle.manifest)
-      assertMediaInputManifest(changed)
-      changed.versions[0].evidenceId = other.evidenceId
-      const falseBytes = Buffer.from(canonicalMedia(changed))
-      const falseFacts = await insertScopeCommand(
-        client,
-        fixture.binding,
-        fixture.batch.id,
-        sha256(falseBytes).toString('hex'),
-      )
-      await client.query(
-        `INSERT INTO media_command_binding(command_id,batch_id,actor_id,target_id,target_context_id,manifest_bytes,manifest_digest)
-       VALUES($1,$2,$3,$4,$5,$6,$7)`,
-        [
-          falseFacts,
-          fixture.batch.id,
-          fixture.binding.actorId,
-          fixture.binding.targetId,
-          fixture.binding.targetContextId,
-          falseBytes,
-          sha256(falseBytes),
-        ],
-      )
-      await client.query(
-        'INSERT INTO media_command_pin(command_id,batch_id,version_id,blob_digest) VALUES($1,$2,$3,$4)',
-        [falseFacts, fixture.batch.id, first.versionId, Buffer.from(first.digest, 'hex')],
-      )
-      const extraPin = await insertScopeCommand(
-        client,
-        fixture.binding,
-        fixture.batch.id,
-        handle.manifestDigest,
-      )
-      await handle.pinCommand(extraPin)
-      await client.query(
-        'INSERT INTO media_command_pin(command_id,batch_id,version_id,blob_digest) VALUES($1,$2,$3,$4)',
-        [extraPin, fixture.batch.id, other.versionId, Buffer.from(other.digest, 'hex')],
-      )
-      await client.query('COMMIT')
-      const otherCreated = await captureService(fixture.pool, fixture.binding).create(
-        randomUUID(),
-        {
-          title: 'Other retained-command scope',
-          note: '',
-        },
-      )
-      validate('CaptureSnapshot', otherCreated)
-      const otherBatchId = (otherCreated as CaptureSnapshotDto).id
-
-      await readOnly(client)
-      await expect(
-        readCommandMediaInputs(client, fixture.binding, otherBatchId, valid),
-      ).rejects.toSatisfy(
-        (value) => captureFailure('media_command_binding_missing')(value) === true,
-      )
-      assert.strictEqual(
-        (await readCommandMediaInputs(client, fixture.binding, fixture.batch.id, valid)).versions[0]
-          .versionId,
-        first.versionId,
-      )
-      await expect(
-        readCommandMediaInputs(client, fixture.binding, fixture.batch.id, absent),
-      ).rejects.toSatisfy(
-        (value) => captureFailure('media_command_binding_missing')(value) === true,
-      )
-      for (const commandId of [missingPins, falseFacts, extraPin]) {
-        await expect(
-          readCommandMediaInputs(client, fixture.binding, fixture.batch.id, commandId),
-        ).rejects.toSatisfy(
-          (value) => captureFailure('media_command_binding_corrupt')(value) === true,
-        )
-      }
-      await expect(
-        readCommandMediaInputs(
-          client,
-          { ...fixture.binding, actorId: randomUUID() },
-          fixture.batch.id,
-          valid,
-        ),
-      ).rejects.toSatisfy((value) => captureFailure('not_found')(value) === true)
-      await client.query('COMMIT')
-      const missing = await fixture.pool.query(
-        'SELECT count(*)::text AS count FROM media_command_pin WHERE command_id=$1',
-        [missingPins],
-      )
-      assert.strictEqual(missing.rows[0].count, '0')
-      const noBinding = await fixture.pool.query(
-        'SELECT count(*)::text AS count FROM media_command_binding WHERE command_id=$1',
-        [absent],
-      )
-      assert.strictEqual(noBinding.rows[0].count, '0')
-    } finally {
-      await rollback(client)
-      client.release()
-      await fixture.dispose()
-    }
-  })
-
   test('minimum reader grants permit archived settlement but deny human edits, media writes and pin creation', async () => {
     const fixture = await mediaScopeFixture()
     const administrator = await fixture.pool.connect()
@@ -550,13 +409,11 @@ describe('media-input-scopes', () => {
       const current = await readMediaInputs(reader, fixture.binding, fixture.batch.id, [
         fixture.firstLotId,
       ])
-      const retained = await readCommandMediaInputs(
-        reader,
-        fixture.binding,
-        fixture.batch.id,
-        commandId,
+      const retained = await reader.query<{ manifest_bytes: Buffer }>(
+        'SELECT manifest_bytes FROM media_command_binding WHERE command_id=$1',
+        [commandId],
       )
-      assert.deepEqual(retained.bytes, current.bytes)
+      assert.deepEqual(retained.rows[0]?.manifest_bytes, current.bytes)
       await reader.query('COMMIT')
       await reader.query('BEGIN')
       await lockCaptureForInputs(reader, fixture.binding, fixture.batch.id, fixture.batch.revision)

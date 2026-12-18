@@ -203,9 +203,9 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [x] 6.3 GREEN: seal `web` for synthetic sessions in both writers, make the fields required and delete the fallbacks, question and answer leftovers.
 
-- [ ] 6.4 Delete the checkpoint upgrade, the cursor form, the unused exports and the frontend and launcher fallbacks.
+- [x] 6.4 Delete the checkpoint upgrade, the cursor form, the unused exports and the frontend and launcher fallbacks.
 
-- [ ] 6.5 Run the verification commands.
+- [x] 6.5 Run the verification commands.
 
 ## 7. Delete the credential, status and catalogue leftovers
 

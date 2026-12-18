@@ -234,7 +234,7 @@ async function sealStageInput(
  */
 /** Refuses new work for a drained profile, before the command's first write. */
 export async function refuseWhileDraining(client: PoolClient, config: ProcessingConfig) {
-  if (config.profileId && (await drainFenced(client, config.actorId, config.profileId))) {
+  if (await drainFenced(client, config.actorId, config.profileId)) {
     fail('vm_agent_draining', 409)
   }
 }

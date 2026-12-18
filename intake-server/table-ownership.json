@@ -433,20 +433,20 @@
         "owner": "agents",
         "file": "src/agents/session/session-list.repository.ts",
         "name": "CLASSIFIED_SESSIONS",
-        "fingerprint": "d22aa416279cfac6"
+        "fingerprint": "96bd47302caa8127"
       },
       "constants": [],
       "consumers": [
         {
           "file": "src/agents/session/session-list.repository.ts",
-          "function": "selectEarlierAttempts",
-          "fingerprint": "07ceed31ef23d1cc",
+          "function": "selectSessionPage",
+          "fingerprint": "5fa4ff5aba2d71f1",
           "count": 1
         },
         {
           "file": "src/agents/session/session-list.repository.ts",
-          "function": "selectSessionPage",
-          "fingerprint": "5fa4ff5aba2d71f1",
+          "function": "selectEarlierAttempts",
+          "fingerprint": "89f994c61c638caf",
           "count": 1
         },
         {
@@ -1479,7 +1479,7 @@
     },
     {
       "file": "src/agents/session/session-list.repository.ts",
-      "fingerprint": "07ceed31ef23d1cc",
+      "fingerprint": "89f994c61c638caf",
       "count": 1,
       "access": "read",
       "tables": {
@@ -2188,15 +2188,6 @@
       "access": "read",
       "tables": { "command": "db", "executor_run": "execution" },
       "reason": "Reads when each approval's run was started, so the media snapshot shows pinned evidence with its run at one snapshot."
-    },
-    {
-      "file": "src/media/pins.repository.ts",
-      "fingerprint": "f2c72704c7659022",
-      "count": 1,
-      "access": "read",
-      "tables": { "command": "db", "media_command_binding": "media" },
-      "constants": ["commands"],
-      "reason": "Reads a command's media binding with the command's owner, so decode inputs are bound only for the command's own actor and target."
     },
     {
       "file": "src/media/previews.repository.ts",

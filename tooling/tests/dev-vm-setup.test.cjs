@@ -1141,29 +1141,6 @@ test('a stopped guest service is started and confirmed; a failed start names the
   })
 })
 
-test("the retired document reader is removed only when it is this installation's", async (t) => {
-  const fake = await world(t)
-  await fake.setup({ plan: { keepRunning: true } })
-  const reader = (mount) => ({
-    image: 'sha256:reader',
-    running: true,
-    mounts: [mount],
-  })
-  fake.state.containers['bench-public-reader'] = reader('/home/dev/other-install/web')
-  fake.actions.length = 0
-  await fake.setup({ plan: { keepRunning: true } })
-  assert.deepEqual(fake.actions, [])
-
-  // No mounts is no evidence: an unrelated container of that name stays.
-  fake.state.containers['bench-public-reader'] = { ...reader('unused'), mounts: [] }
-  await fake.setup({ plan: { keepRunning: true } })
-  assert.deepEqual(fake.actions, [])
-
-  fake.state.containers['bench-public-reader'] = reader(`${GUEST_DIR}/web`)
-  await fake.setup({ plan: { keepRunning: true } })
-  assert.deepEqual(fake.actions, ['remove bench-public-reader'])
-})
-
 /** A prepared VM, for the `pnpm dev` refresh. */
 async function prepared(t) {
   const fake = await world(t)

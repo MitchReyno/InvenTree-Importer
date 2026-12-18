@@ -6,6 +6,7 @@ import {
   type CaptureSnapshotDto,
   type InventoryPartSpecDto,
   type ProcessingSnapshotDto,
+  type RecordExistingLookupRequestDto,
 } from '@invimport/contracts'
 import { GlobalStyle } from '#/components/GlobalStyle'
 import { Masthead } from '#/components/masthead/Masthead'
@@ -371,7 +372,12 @@ function apply(change: CaptureEditDto['change']) {
     const started = id('a', parts.length + 1)
     parts = [
       ...parts,
-      { id: started, label: change.label, revision: '1', choice: { mode: 'create', spec: change.spec } },
+      {
+        id: started,
+        label: change.label,
+        revision: '1',
+        choice: { mode: 'create', spec: change.spec },
+      },
     ]
     lots = lots.map((item) =>
       change.lot_ids.includes(item.id) ? { ...item, part_subject_id: started } : item,
@@ -403,13 +409,13 @@ const captureClient = {
 /** The fixture's InvenTree: each mapped record's current values, as the target would return them. */
 const records = {
   read: async () => projectRecords({ capture: current, processing, lotGroups: null }),
-  existing: async () => {
+  existingLookup: async (_batchId: string, body: RecordExistingLookupRequestDto) => {
     const mapped = projectRecords({ capture: current, processing, lotGroups: null }).records.filter(
-      (record) => record.mapped,
+      (record) => record.mapped && body.keys.includes(record.key),
     )
     return {
       target_context_id: current.target_context_id,
-      records: mapped.slice(0, 50).map((record) => ({
+      records: mapped.map((record) => ({
         key: record.key,
         status: 'found' as const,
         fields: [
@@ -420,7 +426,7 @@ const records = {
           },
         ],
       })),
-      truncated: mapped.length > 50,
+      truncated: false,
     }
   },
 }

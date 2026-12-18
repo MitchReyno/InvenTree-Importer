@@ -30,30 +30,6 @@ export function insertVersion(client: PoolClient, version: typeof mediaVersions.
   return executeDatabaseQuery(queryDatabase(client).insert(mediaVersions).values(version))
 }
 
-export function selectPinnedVersionFacts(
-  client: PoolClient,
-  batchId: string,
-  versionIds: string[],
-) {
-  return executeDatabaseQuery(
-    queryDatabase(client)
-      .select({
-        versionId: mediaVersions.id,
-        evidenceId: mediaVersions.evidenceId,
-        kind: mediaVersions.kind,
-        digest: mediaVersions.blobDigest,
-        byteSize: mediaBlobs.byteSize,
-        mediaType: mediaVersions.mediaType,
-        recipeBytes: mediaVersions.recipeBytes,
-        recipeDigest: mediaVersions.recipeDigest,
-      })
-      .from(mediaVersions)
-      .innerJoin(mediaBlobs, eq(mediaVersions.blobDigest, mediaBlobs.digest))
-      .where(and(eq(mediaVersions.batchId, batchId), inArray(mediaVersions.id, versionIds)))
-      .orderBy(asc(mediaVersions.id)),
-  )
-}
-
 export function selectReadyVersions(client: PoolClient, batchId: string, versionIds: string[]) {
   return client.query<RetainedVersion>(
     `SELECT v.id,v.evidence_id,v.kind,v.blob_digest,b.byte_size,v.media_type,

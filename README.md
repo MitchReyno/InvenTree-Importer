@@ -99,7 +99,7 @@ Sign in once, with `pnpm dev` running: the dialogs reach the VM through the app 
 
 VM sessions can search the web through their provider and, while **Settings › Agents › Web research › Allow public web pages** is on (the default), read public pages through each turn's egress proxy. `INTAKE_VM_AGENT_TOOLS=false` selects `shared-vm-agent/1`, the same VM with one guest turn and no tools.
 
-**An existing setup** made by hand from an earlier version of this section: run `pnpm vm:setup` once with the same `INTAKE_VM_*` settings. It keeps your pairing and sign-ins, replaces the guest services on the current runner image, and removes the old `bench-public-reader` container. A pairing directory elsewhere can stay where it is: set `INTAKE_VM_PAIR` to it.
+**An existing setup** made by hand from an earlier version of this section: run `pnpm vm:setup` once with the same `INTAKE_VM_*` settings. It keeps your pairing and sign-ins, and replaces the guest services on the current runner image. A pairing directory elsewhere can stay where it is: set `INTAKE_VM_PAIR` to it.
 
 #### Running the VM side yourself
 

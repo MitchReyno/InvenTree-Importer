@@ -21,7 +21,6 @@ import { lockMatch, requestSearch } from './match/state.service.ts'
 import { searchKeysOf } from './match/identity.service.ts'
 import { reserveProcessingMedia, reservedMediaFor } from './media.service.ts'
 import { SUCCESSOR_STAGES } from './supersede.service.ts'
-import { isSessionProfile } from './sessions/session-policy.ts'
 import { batchInputVersion, configuredInputVersion } from './stage-policy.service.ts'
 import { readAgentSettings } from '#/agents/settings.service.ts'
 import { resolveSelection } from '#/agents/resolve-selection.ts'
@@ -260,7 +259,7 @@ export async function onLeadIdentity(
   // One read decides what to queue and is sealed into every successor, so a save landing
   // meanwhile can neither roll back this proposal nor split the successors across revisions.
   // A drained profile queues no successor; the identity stands for the switched profile's.
-  if (config.profileId && (await drainFenced(client, config.actorId, config.profileId))) {
+  if (await drainFenced(client, config.actorId, config.profileId)) {
     await tellDependents()
     return 'waiting'
   }
@@ -415,7 +414,7 @@ async function firstTurnStartedNothing(
 /** The agent settings successors seal; none for profiles that need no provider. */
 async function settingsForSuccessors(client: PoolClient, config: ProcessingConfig) {
   const profile = config.profileId
-  if (!profile || !isSessionProfile(profile) || profile === 'synthetic-session/1') {
+  if (profile === 'synthetic-session/1') {
     return undefined
   }
   return readAgentSettings(client, config)

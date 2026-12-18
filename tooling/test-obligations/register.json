@@ -67,6 +67,11 @@
       "test": "contracts/src/client.integration.test.ts"
     },
     {
+      "file": "intake-server/src/agents/session/session-list.repository.ts",
+      "kind": "integration-test",
+      "test": "intake-server/tests/agents/agent-session-rows.integration.test.ts"
+    },
+    {
       "file": "intake-server/src/processing/jobs/lot-jobs.repository.ts",
       "kind": "integration-test",
       "test": "intake-server/src/processing/lot-claim.service.pacing.integration.test.ts"

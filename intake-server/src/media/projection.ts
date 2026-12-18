@@ -75,7 +75,7 @@ function isLitViewRecipe(recipe: unknown) {
   )
 }
 
-export function decodeMediaRecipe(bytes: Buffer | null, digest: Buffer | null) {
+function decodeMediaRecipe(bytes: Buffer | null, digest: Buffer | null) {
   if (!bytes && !digest) {
     return null
   }

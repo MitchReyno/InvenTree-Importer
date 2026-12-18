@@ -157,10 +157,7 @@ function ExistingValues({
     )
   }
   if (!entry) {
-    // Only records past the per-request limit are left unread.
-    return query.data?.truncated ? (
-      <Small>This batch maps more records than one read covers; this one was not read.</Small>
-    ) : null
+    return null
   }
   if (entry.status !== 'found') {
     return (

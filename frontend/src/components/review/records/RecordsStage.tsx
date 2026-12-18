@@ -476,8 +476,7 @@ export function RecordsStage({
                   ask={askFor(selected)}
                   // A new location's path comes from its parent's existing values.
                   existing={
-                    (selected.mapped || selected.type === 'location') &&
-                    (client?.existingLookup || client?.existing)
+                    (selected.mapped || selected.type === 'location') && client?.existingLookup
                       ? existing
                       : undefined
                   }
