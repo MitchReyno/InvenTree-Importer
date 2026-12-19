@@ -376,3 +376,11 @@ Keep all upstream code, tests and other change records intact.
 
 Accepted Sol’s finding on 80c38ba96. The walkthrough and its stage reference could be read as requiring a web citation for Research. Checked both against `researchValueSources` and the publication checks.
 Allow delivered evidence and require any cited web page to appear in the proposal’s top-level sources. A listed page remains an agent report. No change to the Examine restrictions or publication order.
+
+## Final open items and archive impact
+
+Sol approved the citation correction on 51eca74f2. The implementation merged in #1089, #1096, #1098 and #1102. No unfinished decision, deferred implementation limit or new merged defect remains with this change.
+The six audit suggestions above were review options. A separate fresh-reader exercise was outside the agreed tasks. The intermittent provider-status replay failure is tracked in [#426](https://github.com/MitchReyno/InvenTree-Importer/issues/426).
+
+For archive review, block on lost records, broken lookup, premature completion, changes to the frozen register or unintended spec changes. Check the active list, history, cancellation redirect, legacy ID and canonical name separately.
+The frozen register preserves its original link. Use `pnpm openspec:backlog BI-074` for the current path. Adjust relative links inside the moved artifacts for the extra directory level.
