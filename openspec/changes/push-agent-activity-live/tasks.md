@@ -2,7 +2,7 @@
 
 ## Plan context
 
-Change `push-agent-activity-live` delivers [BI-028](../../../docs/PLANNED_FUNCTIONALITY.md). See the [proposal and reuse assessment](proposal.md) (recommendation: extend the existing hint channel, no new dependency), the [design](design.md), and the acceptance in [live-updates](specs/live-updates/spec.md), [header-workflow-status](specs/header-workflow-status/spec.md), [processing-agent-sessions](specs/processing-agent-sessions/spec.md), [processing-lot-forming](specs/processing-lot-forming/spec.md) and [capture-media](specs/capture-media/spec.md). Every branch and commit/PR subject includes `push-agent-activity-live`.
+Change `push-agent-activity-live` delivers [BI-028](planning.json). See the [proposal and reuse assessment](proposal.md) (recommendation: extend the existing hint channel, no new dependency), the [design](design.md), and the acceptance in [live-updates](specs/live-updates/spec.md), [header-workflow-status](specs/header-workflow-status/spec.md), [processing-agent-sessions](specs/processing-agent-sessions/spec.md), [processing-lot-forming](specs/processing-lot-forming/spec.md) and [capture-media](specs/capture-media/spec.md). Every branch and commit/PR subject includes `push-agent-activity-live`.
 
 PR-B is delivered as five PRs, PR-B1 to PR-B5 (tasks 3 to 7), each merged before the next starts. Where this plan or the design names PR-B without a number ("a PR-B tab", "a PR-B server"), it means a build with the series merged through the PR that ships the behaviour in question; a specific PR is numbered.
 
@@ -465,6 +465,6 @@ This list is a reference, not a checklist. A scenario is owned by the PR that sh
 - [ ] PR-B5: local review rounds clean on the exact head; independent exact-head review; selected CI green; merged.
 - [ ] PR-C: local review rounds clean on the exact head; independent exact-head review; selected CI green; merged.
 
-Keep `notes.md` current. Update BI-028's status in `docs/PLANNED_FUNCTIONALITY.md` as PRs land; it is Done only after PR-A, PR-B1 to PR-B5 and PR-C are merged and accepted. Before syncing or archiving, run `pnpm openspec:overlap --change push-agent-activity-live` and update the `live-updates` Purpose by hand to mention display-only progress.
+Keep `notes.md` current. Update BI-028's status in `planning.json` as PRs land; it is Done only after PR-A, PR-B1 to PR-B5 and PR-C are merged and accepted. Before syncing or archiving, run `pnpm openspec:overlap --change push-agent-activity-live` and update the `live-updates` Purpose by hand to mention display-only progress.
 
 After the sync-and-archive pull request merges into `main`, read and follow `openspec/schemas/bench-intake/guides/archive.md#post-merge-checkout-cleanup` to remove this change's safe worktrees and local branches and report any unsafe or ambiguous checkout. Do not add a checkbox for this removal; the change is fully archived only once every belonging checkout is removed or the user says to leave it.

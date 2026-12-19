@@ -16,13 +16,13 @@ The intended outcome, from ranked item 2 of the [technical debt register](../../
 
 Change name: `explicit-agent-turn-state`. Branches use a bundle suffix, for example `refactor/explicit-agent-turn-state-child`; subjects follow `refactor(explicit-agent-turn-state): …`.
 
-Linked item: [BI-031](../../../docs/PLANNED_FUNCTIONALITY.md#bi-031--make-agent-turn-lifecycle-state-explicit), planned here.
+Linked item: [BI-031](planning.json), planned here.
 
 Related items:
 
 - [BI-029](https://github.com/MitchReyno/InvenTree-Importer/pull/329) (`capture-agent-raw-output`, plan merged in #329; its PR-A, the recorder in `AgentChild`, merged in [#362](https://github.com/MitchReyno/InvenTree-Importer/pull/362); its PR-B, storage at settlement, is still to come) adds a recorder to `AgentChild` and stores a record per settlement path. Two slices of this change follow it; see [Impact and dependencies](#impact-and-dependencies).
 - Register item 3 ("Failure causes are lost or reported generically") keeps two related gaps; see [Scope and non-goals](#scope-and-non-goals).
-- [BI-022](../../../docs/PLANNED_FUNCTIONALITY.md#bi-022--agent-stage-inputs-and-outputs) (`agent-stage-inputs-outputs`) changes the session claim at activation (PR-G2). This change stays independent of it; see [Open decisions and assumptions](#open-decisions-and-assumptions).
+- [BI-022](../archive/2026-12-13-agent-stage-inputs-outputs/) (`agent-stage-inputs-outputs`) changes the session claim at activation (PR-G2). This change stays independent of it; see [Open decisions and assumptions](#open-decisions-and-assumptions).
 
 ## Current behavior and evidence
 
@@ -54,7 +54,7 @@ Included:
 - One settlement-path classification and one retention decision in the session runner, covering failure diagnostics and BI-029's raw-output records.
 - The refused-write fix in `AgentChild`, as an option only the Claude session adapter turns on, with its spec delta.
 - Relay capacity, admission and two cancellation scenarios in the opt-in smoke suite on a real paired VM, a hard deadline for the smoke script, and a manual memory measurement procedure.
-- Documentation: `agents/ARCHITECTURE.md`, `TESTING.md`, the deployment README, the register and the index.
+- Documentation: `agents/ARCHITECTURE.md`, `TESTING.md`, the deployment README, the debt register and `planning.json`.
 
 Not included:
 

@@ -37,7 +37,7 @@ The other Settings pages keep saving as they change, and Pause all agents stays 
 ## Change identity and linked items
 
 - Change: `save-agent-settings-together`
-- Index item: [BI-040 — Save agent settings together](../../../docs/PLANNED_FUNCTIONALITY.md#bi-040--save-agent-settings-together)
+- Legacy ID: [BI-040 — Save agent settings together](planning.json)
 - Design: Bench Intake Redesign canvas boards:
 
   - "Settings › Agents › Claude/Codex Authentication Modals" (S1);

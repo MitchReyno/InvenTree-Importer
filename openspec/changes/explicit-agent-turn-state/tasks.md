@@ -2,7 +2,7 @@
 
 ## Plan context
 
-- Change: `explicit-agent-turn-state`, delivering [BI-031](../../../docs/PLANNED_FUNCTIONALITY.md#bi-031--make-agent-turn-lifecycle-state-explicit) and ranked item 2 of the [technical debt register](../../../docs/tech-debt.md#2-agent-turn-lifecycle-state-is-implicit).
+- Change: `explicit-agent-turn-state`, delivering [BI-031](planning.json) and ranked item 2 of the [technical debt register](../../../docs/tech-debt.md#2-agent-turn-lifecycle-state-is-implicit).
 - Plan: [proposal](proposal.md), [design](design.md), and the [`processing-agent-sessions` delta](specs/processing-agent-sessions/spec.md) for the one behaviour change (task 5). The reuse recommendation is custom transition functions with no new dependency.
 - Every branch and commit or PR subject contains `explicit-agent-turn-state`.
 - Before writing, changing or reviewing code, read `AGENTS.md`, `CODE_GUIDELINES.md` and `intake-server/CODE_GUIDELINES.md` in the same session, and `intake-server/TESTING.md` for test work. Name them in any delegated brief.
@@ -300,8 +300,8 @@ For each PR, before publication: update `notes.md` with departures and surprises
 - [x] PR-F reviewed independently at its exact head, smoke runs attached, CI green, merged. Merged in [#381](https://github.com/MitchReyno/InvenTree-Importer/pull/381) (`87ba2111`) after three review rounds without a clean one; its post-merge review is in [notes](notes.md#pr-f-post-merge-review).
   Two steps after the six PRs, owned outside them:
 
-- [ ] Status closeout, a docs-only change raised once all six merges are evidenced (each PR's merge commit recorded here): set item 2's status in `docs/tech-debt.md` and BI-031's in `docs/PLANNED_FUNCTIONALITY.md` to Done.
+- [ ] Status closeout, a docs-only change raised once all six merges are evidenced (each PR's merge commit recorded here): set item 2's status in `docs/tech-debt.md` and BI-031's in `planning.json` to Done.
 
-- [ ] Spec sync and archive, a separate step run only when the user authorizes it: sync the delta into `openspec/specs/processing-agent-sessions/spec.md`, archive the change, and update the index's OpenSpec link to the archived path.
+- [ ] Spec sync and archive, a separate step run only when the user authorizes it: sync the delta into `openspec/specs/processing-agent-sessions/spec.md`, archive the change, and repair active links to the archive.
 
 After the sync-and-archive pull request merges into `main`, read and follow `openspec/schemas/bench-intake/guides/archive.md#post-merge-checkout-cleanup` to remove this change's safe worktrees and local branches and report any unsafe or ambiguous checkout. Do not add a checkbox for this removal; the change is fully archived only once every belonging checkout is removed or the user says to leave it.

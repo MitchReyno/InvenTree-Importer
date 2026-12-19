@@ -1,0 +1,11 @@
+{
+  "legacyIds": ["BI-045"],
+  "type": "Improvement",
+  "priority": "Unassessed",
+  "size": "M",
+  "decision": "Proposed",
+  "conditions": "BI-044 (Done, satisfied).",
+  "estimate": "M — a padding parameter on the crop route with its contract and cache key, and the chip's frame.",
+  "prerequisites": ["frame-photos-by-shape"],
+  "intent": "Region chips and crops show exactly the region, so a tight region loses the edges that help an operator recognise it. The approved design pads each chip by about 12 % of the region on every side, clamped to the page. This needs a padding parameter on the observation crop route and chips that keep their width rule with the padding included. Deferred from BI-044."
+}

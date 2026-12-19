@@ -2,7 +2,7 @@
 
 ## Plan context
 
-- Change: `name-agent-failure-causes`, delivering [BI-032](../../../docs/PLANNED_FUNCTIONALITY.md#bi-032--name-the-cause-of-agent-failures) and ranked item 3 of the [technical debt register](../../../docs/tech-debt.md#3-failure-causes-are-lost-or-reported-generically).
+- Change: `name-agent-failure-causes`, delivering [BI-032](planning.json) and ranked item 3 of the [technical debt register](../../../docs/tech-debt.md#3-failure-causes-are-lost-or-reported-generically).
 - Plan: [proposal](proposal.md), [design](design.md) and the [`processing-agent-sessions`](specs/processing-agent-sessions/spec.md) and [`shared-vm-execution`](specs/shared-vm-execution/spec.md) deltas. The reuse recommendation is a custom codec over the existing normalizers, with no new dependency.
 - Every branch and commit or PR subject carries the exact change name. Implementers read the shared and intake-server code guidelines, `intake-server/TESTING.md` and `intake-server/src/agents/ARCHITECTURE.md` first, as `AGENTS.md` requires.
 - Adjacent plans: BI-029 (`capture-agent-raw-output`, plan merged in #329) and BI-031 (`explicit-agent-turn-state`, plan merged in #337). The design's [order table](design.md#order-against-bi-029-and-bi-031) says which of their slices each PR here must follow or should precede.
@@ -248,7 +248,7 @@ For each PR, before publication: update `notes.md` with departures and surprises
 
 Two steps after the five PRs, owned outside them:
 
-- [ ] Status closeout, a docs-only change raised once all five merges are evidenced (each PR's merge commit recorded here): set item 3's status in `docs/tech-debt.md` and BI-032's in `docs/PLANNED_FUNCTIONALITY.md` to Done.
-- [ ] Sync the delta into the main specs and archive the change, when authorized: run `pnpm openspec:overlap --change name-agent-failure-causes` first and resolve what it reports, reconciling "Memory exhaustion is its own failure" with BI-031's delta if that has synced first; then update the index's OpenSpec link.
+- [ ] Status closeout, a docs-only change raised once all five merges are evidenced (each PR's merge commit recorded here): set item 3's status in `docs/tech-debt.md` and BI-032's in `planning.json` to Done.
+- [ ] Sync the delta into the main specs and archive the change, when authorized: run `pnpm openspec:overlap --change name-agent-failure-causes` first and resolve what it reports, reconciling "Memory exhaustion is its own failure" with BI-031's delta if that has synced first; then repair active links to the archive.
 
 After the sync-and-archive pull request merges into `main`, read and follow `openspec/schemas/bench-intake/guides/archive.md#post-merge-checkout-cleanup` to remove this change's safe worktrees and local branches and report any unsafe or ambiguous checkout. Do not add a checkbox for this removal; the change is fully archived only once every belonging checkout is removed or the user says to leave it.

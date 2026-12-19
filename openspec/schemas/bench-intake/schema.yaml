@@ -13,8 +13,7 @@ artifacts:
       Establish the problem, intended outcome, scope, non-goals and impact using
       repository evidence. Keep the CLI's canonical kebab-case change name in the
       change directory, all delivering branches and every commit/PR subject. Link
-      applicable BI entries in docs/PLANNED_FUNCTIONALITY.md without duplicating
-      mutable backlog metadata.
+      related changes directly. Keep optional decisions in planning.json.
 
       Include an explicit reuse and dependency assessment before recommending
       custom implementation, comparing meaningful options with primary evidence.

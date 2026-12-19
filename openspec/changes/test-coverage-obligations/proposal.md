@@ -22,7 +22,7 @@ The owner's decisions on 2026-12-17:
 ## Change identity and linked items
 
 - Canonical change name: `test-coverage-obligations` (used in the directory, all delivering branches and every commit/PR subject).
-- Linked BI items: [BI-066](../../../docs/PLANNED_FUNCTIONALITY.md). The follow-up that brings existing files up is [BI-067](../../../docs/PLANNED_FUNCTIONALITY.md), which this change does not deliver.
+- Linked BI items: [BI-066](planning.json). The follow-up that brings existing files up is [BI-067](../cover-existing-source-files/), which this change does not deliver.
 
 ## Current behavior and evidence
 

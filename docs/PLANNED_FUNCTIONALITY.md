@@ -1,3 +1,6 @@
+> **Retired.** This historical copy is read-only. All instructions below applied before retirement. Use [OpenSpec planning](openspec.md) and `pnpm openspec:backlog` for current work.
+> [Original register and relative links](https://github.com/MitchReyno/InvenTree-Importer/blob/7f6b38fc111e293061d1e6e312513ac86e31a5fb/docs/PLANNED_FUNCTIONALITY.md)
+
 # Planned Bench Intake functionality
 
 This repository index tracks requested future features, fixes, improvements and maintenance for the interactive app on `main`. Each item links directly to its OpenSpec change for details. Plans are not implementation or release commitments.

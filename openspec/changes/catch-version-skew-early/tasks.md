@@ -5,7 +5,7 @@
 - Proposal: [proposal.md](proposal.md). Design: [design.md](design.md). Reuse recommendation: extend the existing greeting, contracts, CI and tool wrappers; no new dependency and no migration.
 - Specs: [shared-vm-execution](specs/shared-vm-execution/spec.md) and [processing-agent-sessions](specs/processing-agent-sessions/spec.md) deltas. The client-level test has no delta.
 - Change name: `catch-version-skew-early`. Every branch and commit/PR subject includes it.
-- Linked item: BI-034 in `docs/PLANNED_FUNCTIONALITY.md`; the [technical debt register](../../../docs/tech-debt.md#5-version-skew-between-components-fails-late)'s item 5 links here. Operation IDs are the [#388](https://github.com/MitchReyno/InvenTree-Importer/issues/388) follow-up, not part of this change. PR-E fixes [#386](https://github.com/MitchReyno/InvenTree-Importer/issues/386). Deferred: the lead's unreconciled uncertain writes, registered by task 7.6. Found in review, in today's code: [#434](https://github.com/MitchReyno/InvenTree-Importer/issues/434).
+- Linked item: BI-034 in `planning.json`; the [technical debt register](../../../docs/tech-debt.md#5-version-skew-between-components-fails-late)'s item 5 links here. Operation IDs are the [#388](https://github.com/MitchReyno/InvenTree-Importer/issues/388) follow-up, not part of this change. PR-E fixes [#386](https://github.com/MitchReyno/InvenTree-Importer/issues/386). Deferred: the lead's unreconciled uncertain writes, registered by task 7.6. Found in review, in today's code: [#434](https://github.com/MitchReyno/InvenTree-Importer/issues/434).
 - Read before any code or review: `AGENTS.md`, `CODE_GUIDELINES.md`, `intake-server/CODE_GUIDELINES.md`, `intake-server/TESTING.md`, `intake-server/ARCHITECTURE.md` and `intake-server/src/agents/ARCHITECTURE.md`; for the failure text, `frontend/CODE_GUIDELINES.md` and `frontend/ARCHITECTURE.md`.
 
 ## Completion and commit ordering
@@ -321,14 +321,14 @@ PR-A and PR-B can proceed in parallel. PR-C1 follows PR-A; PR-C2 needs PR-B and 
 
 - [ ] 9.2 Run `pnpm openspec:overlap --change catch-version-skew-early`, then sync the delta specs into the main specs.
 
-- [ ] 9.3 Record the final open items in `notes.md`, archive the change and update BI-034's link to the archived path.
+- [ ] 9.3 Record the final open items in `notes.md`, archive the change and repair active links to the archive.
 
 After the sync-and-archive pull request merges into `main`, read and follow `openspec/schemas/bench-intake/guides/archive.md#post-merge-checkout-cleanup` to remove this change's safe worktrees and local branches and report any unsafe or ambiguous checkout. Do not add a checkbox for this removal; the change is fully archived only once every belonging checkout is removed or the user says to leave it.
 
 ## Delivery evidence and lifecycle follow-up
 
 - [ ] PR-A to PR-E: each implemented, reviewed independently at its exact head until a round finds nothing new, published with local PG and process results in the description (CI runs those tiers only when Intake is selected), CI green, and merged when authorized, in the order the map allows.
-- [ ] Update BI-034's status in `docs/PLANNED_FUNCTIONALITY.md` and item 5's status in `docs/tech-debt.md` as PRs merge; Done only after the required PRs have merged.
+- [ ] Update BI-034's status in `planning.json` and item 5's status in `docs/tech-debt.md` as PRs merge; Done only after the required PRs have merged.
 - [ ] Sync and archive through task 9, in PR-Z.
 
 After that pull request merges into `main`, remove the change's worktrees and local branches. The change is fully archived only then. Do not make that removal a checkbox.

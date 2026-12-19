@@ -23,32 +23,32 @@ This change brings those writes into the app's approved plan and executor, so an
 
 The canonical change name is `import-parity-with-cli`. Every delivering branch and every commit or PR subject carries it, as in `feat(import-parity-with-cli): write stock batch and tags`.
 
-This change delivers [BI-043](../../../docs/PLANNED_FUNCTIONALITY.md#bi-043--import-parity-with-the-cli). It builds on [BI-042](../../../docs/PLANNED_FUNCTIONALITY.md#bi-042--write-approved-imports-to-a-real-inventree) (`write-to-real-inventree`) and coordinates with:
+This change delivers [BI-043](planning.json). It builds on [BI-042](../write-to-real-inventree/) (`write-to-real-inventree`) and coordinates with:
 
 - BI-005 (`purchase-order-support`): orders and invoice scans;
 - BI-015 (`complete-design-refresh-backend`): descriptions;
 - BI-022 (`agent-stage-inputs-outputs`): gaps fills and agent proposals.
 
-The repository index owns current metadata.
+`planning.json` owns current metadata.
 
 ## Current behavior and evidence
 
 What the app already holds, and where it stops:
 
-| CLI writes | App holds today | In Review | In the plan |
-| --- | --- | --- | --- |
-| Stock batch (date code) | Examine `date_code` in `examine-identity/1` (`contracts/src/processing.ts`). Match uses a batch code only to narrow stock. | No. Review's "D/C" reads a Part parameter (`frontend/src/operator/part-facts.ts`). | No |
-| Stock tags (`NOS`, `nsn:`) | Lot context `tags` (migration 0012), batch `shared_tags`, Examine `nos_signals` and `nsn` | Only as Part tags | No. Part tags at create only (`effects-body.service.ts`). |
-| Packaging and seal; condition; notes | Examine `packaging {kind, seal}` and free-text `condition`; human lot notes (`capture_note`); Research notes | Packaging and condition: no. Notes: in Capture only. | No |
-| Purchase price and currency | Catalogue `supplier.price` in proposal `/5` only | "Supplier prices are not supported yet" (`contracts/src/records-projection.ts`) | No |
-| Part IPN, keywords, link | Research `datasheet.url`; `ipn` only as a Match identifier | No | No (`InventoryPartSpec` has none) |
-| Category, parameter template and category-template link creation | Agent `proposed_new` categories, `config_gaps`, unmapped templates | "Creating a category is not supported yet" with a nearest choice (`contracts/src/catalogue-assessment.ts`) | No. The manifest says `categoryTemplateCompanyCreation: false`. |
-| Manufacturer company creation | Proposals naming a new manufacturer | "Not supported yet" (spec `review-records` "Records by type") | No. `/2` creates suppliers only. |
-| Datasheet on Part and ManufacturerPart; URL copy; page range | A retained PDF selected as a Part attachment; Research `datasheet.url` and `pages`. Web pages keep no saved copy. | A fill or a "needs file" note | Existing Part: `datasheet_fill` commented "Datasheet". New Part: a plain attachment commented `Bench Intake artifact <key>`. No ManufacturerPart attachment, URL copy or page cut. |
-| Supplier part link and packaging; ManufacturerPart or SupplierPart on an existing Part | `spec.supplier {company, sku}` for new Parts only | New Parts only | `supplier` effect for new Parts only |
-| Changing an existing Part's populated parameter | Research values for an existing Part | "Changing fields of an existing Part is not supported yet" (`contracts/src/records-proposed.ts` `existingPartUnsupported`) | Only `/3` fills of empty fields |
-| Provenance per record | Proposal `sources` and `relies_on`, per-value `source_kind`, operator edit history (`capture_revision`), fill confirmations, evidence observations, the executor journal | Source chips | No |
-| Import archive | Retained originals, crops, notes, observations, proposals, approval bytes | – | No |
+| CLI writes                                                                             | App holds today                                                                                                                                                          | In Review                                                                                                                  | In the plan                                                                                                                                                                        |
+| -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Stock batch (date code)                                                                | Examine `date_code` in `examine-identity/1` (`contracts/src/processing.ts`). Match uses a batch code only to narrow stock.                                               | No. Review's "D/C" reads a Part parameter (`frontend/src/operator/part-facts.ts`).                                         | No                                                                                                                                                                                 |
+| Stock tags (`NOS`, `nsn:`)                                                             | Lot context `tags` (migration 0012), batch `shared_tags`, Examine `nos_signals` and `nsn`                                                                                | Only as Part tags                                                                                                          | No. Part tags at create only (`effects-body.service.ts`).                                                                                                                          |
+| Packaging and seal; condition; notes                                                   | Examine `packaging {kind, seal}` and free-text `condition`; human lot notes (`capture_note`); Research notes                                                             | Packaging and condition: no. Notes: in Capture only.                                                                       | No                                                                                                                                                                                 |
+| Purchase price and currency                                                            | Catalogue `supplier.price` in proposal `/5` only                                                                                                                         | "Supplier prices are not supported yet" (`contracts/src/records-projection.ts`)                                            | No                                                                                                                                                                                 |
+| Part IPN, keywords, link                                                               | Research `datasheet.url`; `ipn` only as a Match identifier                                                                                                               | No                                                                                                                         | No (`InventoryPartSpec` has none)                                                                                                                                                  |
+| Category, parameter template and category-template link creation                       | Agent `proposed_new` categories, `config_gaps`, unmapped templates                                                                                                       | "Creating a category is not supported yet" with a nearest choice (`contracts/src/catalogue-assessment.ts`)                 | No. The manifest says `categoryTemplateCompanyCreation: false`.                                                                                                                    |
+| Manufacturer company creation                                                          | Proposals naming a new manufacturer                                                                                                                                      | "Not supported yet" (spec `review-records` "Records by type")                                                              | No. `/2` creates suppliers only.                                                                                                                                                   |
+| Datasheet on Part and ManufacturerPart; URL copy; page range                           | A retained PDF selected as a Part attachment; Research `datasheet.url` and `pages`. Web pages keep no saved copy.                                                        | A fill or a "needs file" note                                                                                              | Existing Part: `datasheet_fill` commented "Datasheet". New Part: a plain attachment commented `Bench Intake artifact <key>`. No ManufacturerPart attachment, URL copy or page cut. |
+| Supplier part link and packaging; ManufacturerPart or SupplierPart on an existing Part | `spec.supplier {company, sku}` for new Parts only                                                                                                                        | New Parts only                                                                                                             | `supplier` effect for new Parts only                                                                                                                                               |
+| Changing an existing Part's populated parameter                                        | Research values for an existing Part                                                                                                                                     | "Changing fields of an existing Part is not supported yet" (`contracts/src/records-proposed.ts` `existingPartUnsupported`) | Only `/3` fills of empty fields                                                                                                                                                    |
+| Provenance per record                                                                  | Proposal `sources` and `relies_on`, per-value `source_kind`, operator edit history (`capture_revision`), fill confirmations, evidence observations, the executor journal | Source chips                                                                                                               | No                                                                                                                                                                                 |
+| Import archive                                                                         | Retained originals, crops, notes, observations, proposals, approval bytes                                                                                                | –                                                                                                                          | No                                                                                                                                                                                 |
 
 Sources: the investigation of 2026-12-11 over `intake-server/src`, `contracts/src`, `frontend/src` and `backend/README.md` "import-stock". The CLI's write payloads are in `backend/src/invimport/inventree/stock.py`, `parts.py`, `stockimport.py`, `datasheets.py` and `archive.py`.
 
@@ -66,6 +66,7 @@ BI-042's first task records the stock and tags behaviour on the local stack; thi
 In scope, each value confirmed by the operator in Review before it is planned:
 
 - **Stock details per lot:**
+
   - batch, with Examine's date code proposed;
   - stock tags, with lot and batch context tags, `NOS` and a normalised `nsn:` tag proposed;
   - packaging with seal state;
@@ -73,20 +74,22 @@ In scope, each value confirmed by the operator in Review before it is planned:
   - notes, from lot notes, markings and Research stock notes, rendered as the CLI does;
   - unit purchase price and currency;
   - an "approximate quantity" mark kept after an estimate is accepted.
-  
+
   The CLI's new-old-stock rule applies: a lot tagged `NOS` must give packaging and seal.
 - **New Part fields:** IPN when the operator gives one, keywords, and link.
 - **Catalogue creation:**
+
   - categories, under an existing category or one created in the same batch;
   - parameter templates, with name, units, choices and checkbox;
   - linking a template to a category;
   - manufacturer companies.
-  
+
   Each is a draft the operator confirms, created before the Parts that use it.
 - **Existing Parts:**
+
   - add a ManufacturerPart or SupplierPart the Part doesn't have;
   - change a populated parameter value, checked against the value Review showed just before the write.
-  
+
   The name, description and category of an existing Part stay unchanged, as in the CLI.
 - **Supplier part:** link and packaging.
 - **Datasheets:**
@@ -119,14 +122,14 @@ The relevant code already exists:
 - **Media and fetching:** retained media, derivations and the bounded media decoder (`media-decoder/`, migration 0005); the research source fetch policy (`intake-server/src/research/`).
 - **CLI reference:** the CLI's payload choices (`backend/src/invimport/inventree/`).
 
-| Option and relevant version | Goal fit and strengths | Limitations, risks and total adoption cost | Primary evidence and date checked | Unknowns / proof of fit |
-| --- | --- | --- | --- | --- |
-| Extend the effects plan, capture edits and records read, as `/3` did | Same authority, review gate and recovery for every new write. `/3` is a worked template (#316). | Many surfaces per kind (contract, capture, records, preparation, plan, executor, fake, UI). | `intake-server/src/execution/ARCHITECTURE.md` "Part images and gaps fills"; commit `88385191` | – |
-| Run the CLI for the extra records after the app's apply | Reuses CLI payloads. | Two writers on one target, no shared journal or approval, and the CLI needs its own import file. Contradicts BI-042's chosen architecture. | `docs/import-run.md` | Rejected |
-| PDF page extraction: `pdf-lib` (npm, MIT) in the media decoder | Pure-JS page copy into a new document, no native binary. | A new dependency in the decoder's sandbox; must not render or run PDF scripts. | <https://github.com/Hopding/pdf-lib> (2026-12-11; check the latest release and maintenance status at task time) | Fit for page copy of scanned data-book PDFs; encrypted PDFs |
-| PDF page extraction: `qpdf` or `pdfseparate` binary in the decoder container | Mature and fast. | A native binary in the decoder image, plus an extra process boundary and license review. | <https://qpdf.readthedocs.io> (2026-12-11) | Image size and license |
-| PDF page extraction with the decoder's existing `pdfjs-dist` 6.4.299 | No new dependency. | `pdfjs-dist` parses and renders PDFs; it has no API to write a new document, so it can't cut pages. | `media-decoder/package.json`; <https://mozilla.github.io/pdf.js/api/> (2026-12-11) | Rejected for writing; still used to check page count and that the extract opens |
-| Zip archive: `yazl` (npm, MIT) or Node's `zlib` with a hand-written store-only zip | Deterministic output is possible with fixed timestamps and order. | Another dependency, or custom container code. | <https://github.com/thejoshwolfe/yazl> (2026-12-11) | Byte determinism across Node versions |
+| Option and relevant version                                                        | Goal fit and strengths                                                                          | Limitations, risks and total adoption cost                                                                                                 | Primary evidence and date checked                                                                               | Unknowns / proof of fit                                                         |
+| ---------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| Extend the effects plan, capture edits and records read, as `/3` did               | Same authority, review gate and recovery for every new write. `/3` is a worked template (#316). | Many surfaces per kind (contract, capture, records, preparation, plan, executor, fake, UI).                                                | `intake-server/src/execution/ARCHITECTURE.md` "Part images and gaps fills"; commit `88385191`                   | –                                                                               |
+| Run the CLI for the extra records after the app's apply                            | Reuses CLI payloads.                                                                            | Two writers on one target, no shared journal or approval, and the CLI needs its own import file. Contradicts BI-042's chosen architecture. | `docs/import-run.md`                                                                                            | Rejected                                                                        |
+| PDF page extraction: `pdf-lib` (npm, MIT) in the media decoder                     | Pure-JS page copy into a new document, no native binary.                                        | A new dependency in the decoder's sandbox; must not render or run PDF scripts.                                                             | <https://github.com/Hopding/pdf-lib> (2026-12-11; check the latest release and maintenance status at task time) | Fit for page copy of scanned data-book PDFs; encrypted PDFs                     |
+| PDF page extraction: `qpdf` or `pdfseparate` binary in the decoder container       | Mature and fast.                                                                                | A native binary in the decoder image, plus an extra process boundary and license review.                                                   | <https://qpdf.readthedocs.io> (2026-12-11)                                                                      | Image size and license                                                          |
+| PDF page extraction with the decoder's existing `pdfjs-dist` 6.4.299               | No new dependency.                                                                              | `pdfjs-dist` parses and renders PDFs; it has no API to write a new document, so it can't cut pages.                                        | `media-decoder/package.json`; <https://mozilla.github.io/pdf.js/api/> (2026-12-11)                              | Rejected for writing; still used to check page count and that the extract opens |
+| Zip archive: `yazl` (npm, MIT) or Node's `zlib` with a hand-written store-only zip | Deterministic output is possible with fixed timestamps and order.                               | Another dependency, or custom container code.                                                                                              | <https://github.com/thejoshwolfe/yazl> (2026-12-11)                                                             | Byte determinism across Node versions                                           |
 
 **Recommendation.** Extend the effects plan as `/3` did; it is the only option that keeps one approval and one journal.
 

@@ -14,7 +14,7 @@ This change is one of four that together build "Match with Examine", split on 20
 ## Change identity and linked items
 
 - Change: `match-outcome-levels`. Branches `feat/match-outcome-levels-<suffix>`; subjects `type(match-outcome-levels): …`.
-- Index: [BI-049 — Match outcome levels](../../../docs/PLANNED_FUNCTIONALITY.md#bi-049--match-outcome-levels).
+- Legacy ID: [BI-049 — Match outcome levels](planning.json).
 - Origin: BI-022 (`agent-stage-inputs-outputs`) receiver decision D8 (2026-12-10), which made Match with Examine one design (M2, extended) after BI-022 PR-G2c. This part was planned in `match-with-examine` until the 2026-12-11 split.
 - Design: the levels half of the canvas board "M2 · Examine advises on the question, and Match settles every level", in the look Mitch approved on 2026-12-10. This plan departs from the board where the design's decisions say so: no stock question.
 

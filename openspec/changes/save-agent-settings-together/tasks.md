@@ -3,7 +3,7 @@
 ## Plan context
 
 - Change name: `save-agent-settings-together`.
-- Linked item: [BI-040](../../../docs/PLANNED_FUNCTIONALITY.md#bi-040--save-agent-settings-together).
+- Linked item: [BI-040](planning.json).
 - Proposal, design and deltas: [proposal.md](proposal.md), [design.md](design.md), and the [app-settings](specs/app-settings/spec.md), [shared-vm-execution](specs/shared-vm-execution/spec.md) and [provider-runtime](specs/provider-runtime/spec.md) deltas.
 - No new dependency.
   - BI-035's credential-command channel is extended with check, `list` and `delete` commands over credential versions (design decisions 3 and 4).
@@ -797,4 +797,4 @@ After the sync-and-archive pull request merges into `main`, read and follow `ope
 
 PR-A to PR-E each get local review rounds, then independent exact-head review and selected green CI before merge. Merge only with authorization. Record the reviewed commit and the merge in the PR description after they happen. Do not check those outcomes in this file early.
 
-BI-040 stays Planned until the implementation is accepted and merged. The index link moves to the archive in task 12.4.
+BI-040 stays Planned until the implementation is accepted and merged. Repair active links to the archive in task 12.4.

@@ -11,7 +11,7 @@ proposal → specs → design → tasks → apply (notes) → sync and archive �
 This schema deliberately uses specs before design, while allowing findings in later phases to revise earlier artifacts within authorized scope. `schema.yaml` defines artifact dependencies and concise instructions; `templates/` defines document shape; `guides/` holds the detailed phase-specific rules so agents only load what each phase needs:
 
 - [guides/planning.md](guides/planning.md) — discovery, change identity, reuse research, delta specs, proportional design, task slicing, TDD, PR delivery maps and artifact review (`propose` / `update`).
-- [guides/apply.md](guides/apply.md) — prerequisite verification, execution, commit-and-checkbox ordering, `notes.md`, independent review, merge holds and BI index updates (`apply`).
+- [guides/apply.md](guides/apply.md) — prerequisite verification, execution, commit-and-checkbox ordering, `notes.md`, independent review, merge holds and change-local decisions (`apply`).
 - [guides/archive.md](guides/archive.md) — reconciling `tasks.md`, overlap check, spec sync, archival, and post-merge worktree and local-branch cleanup (`archive` / PR-Z).
 
 Standard OpenSpec skills own creation, status, apply, updates, synchronization and archival; project instructions and existing project-level skills own implementation standards, source access, Git, review and CI. Schema prose guides the agent; CLI validation and artifact existence do not prove approval, correctness or execution guarantees.
