@@ -224,6 +224,8 @@ Design D10 said the change stops here for a plan revision. Mitch chose to raise 
 
 - **Round 18** (GPT-6.2 Sol on `b6db04b42`): round 17's fixes hold. Reading the whole typed-output section found three more claims the code doesn't support. One is this change's: it said every agent value carries a confidence, but a Research datasheet link carries only its sources. That is now scoped. The other two come from #1098's text on `main` (republished identities, question de-duplication) and are filed as [#1103](https://github.com/MitchReyno/InvenTree-Importer/issues/1103), outside this change's scope.
 
+- **Round 19** (GPT-6.2 Sol on `9f84897ba`): 1 blocking, the same class as round 18's. The confidence claim still covered markings, match-note keys and Research's conflict lists, which have no level. Two rounds in a row found one more exception each, so the claim now names the values that carry confidence and the ones that keep only sources, both taken from `contracts/src/processing.ts`. D1 states the same list.
+
 ## Open items
 
 - [#1103](https://github.com/MitchReyno/InvenTree-Importer/issues/1103) (Bug, Low): `stages.md` overstates republished identities and question de-duplication; text from #1098, found by round 18.
