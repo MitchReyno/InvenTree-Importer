@@ -101,7 +101,6 @@ PR-A to PR-H are independent of each other and may merge in any order; PR-I come
 - Scope and approach: split per design D1. Candidates, each confirmed before moving:
   - `stage-preparation.functional`: the 20 preparation-only cases.
   - `raw-output/storage.service.functional`: 35 of 38 cases (keep the `docker logs` and `pg_dump` cases); move its `intake/raw-output-storage` seeded harness to the new integration file, and change that `deep.yml` matrix entry's file path and kind to match. The PR's Deep run (it changes `deep.yml`) must report `intake/raw-output-storage`.
-  - `inbox.functional`: the cases that start no process.
   - `manual.functional`: 8 no-child cases.
   - `effects-activation.functional`: 4 no-child cases.
   - `agent-effort.functional`: 4 cases.
@@ -246,7 +245,8 @@ PR-A to PR-H are independent of each other and may merge in any order; PR-I come
     - most of `image-tools.service.functional`;
     - `media-backfill.functional`;
     - `media-renditions.functional`'s route and failure cases.
-  - Seed decoded photos by SQL where only an input is needed, for example `inbox`'s preview case.
+  - Seed decoded photos by SQL where only an input is needed.
+  - `inbox`, all of it: seed the preview case's decoded photo by SQL, move every case of `inbox.functional` to a new `inbox.integration`, delete the functional file, and update `capture-archive-resume`'s register entry in the same commit.
   - `processing-suggestions.functional` stays functional (it is `capture-proposed-values`' only server test).
 
 - Prerequisites: None.

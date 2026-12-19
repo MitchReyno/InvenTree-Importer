@@ -86,6 +86,12 @@ One blocking finding, accepted: D2 let a caller needing a second CA keep `openss
 
 Impact check before round 6: searched the change for `openssl`, `fresh CA` and `pairedCertificates`. Every match now agrees; the proposal's reuse table still describes a committed fixture, which holds.
 
+### Round 6 (GPT-6.2 Sol via Codex, plan commit `6988f1ea`)
+
+One blocking finding, accepted. Task 2 moved `inbox`'s process-free cases and task 6 removed the preview case's decoder. Whichever landed second would have left `inbox.functional` starting no process, which the placement guard rejects. All of `inbox` now belongs to task 6, including the file move and the register update.
+
+Impact check before round 7: searched the change for `inbox` and for every other file named in more than one task. `inbox` and `stop-report` (fixed in round 4) were split by ownership. `executor-dbos`, `manual-runner` and `operations` are named in two tasks, but each keeps a process case: the first two keep the physical apply child, and `operations` keeps its `pg_dump` dump/restore case.
+
 ## Investigation (task 1, first pass)
 
 Measured on `db12f668` with `pnpm db:intake test:files src/processing/operator-retirement.integration.test.ts`, using temporary timers that were removed afterwards.
