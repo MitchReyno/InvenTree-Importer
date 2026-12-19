@@ -61,3 +61,19 @@ Decisions: the duplicated credential support is in scope and will be extracted b
 Fix since round 1: shared credential support moved to `src/test/agents-credentials.ts`, and the architecture sentence names the three OperatorReview files.
 
 Readers: both credential suites import the moved helpers and still stage checks with `credentialChecks.push`. Search `installCredentialChecks|credentialChecks|function credentialRow|let checks` under `frontend/src/components/settings` and `frontend/src/test`: the only remaining local `let checks` is `CredentialCheckDialog.test.tsx`, a different suite. Titles in the two credential files: 31 before and 31 after, none missing or added. `installCredentialChecks` still runs after `installAgentsSectionTest`. Hold routes still answer without taking from the queue. An empty queue still throws `unexpected_check`. The architecture sentence names files that exist. No defect found to fix before the next round.
+
+## 2026-12-19T19:29+11:00 — Review round 2 on `641ac352f`
+
+Codex `gpt-6.2-sol` reviewed `641ac352f4e51862802ecdcbc9cedbbac3abd4ea` read-only and returned `BLOCKING: 0 | NON-BLOCKING: 0`. It found the round 1 credential-support duplication resolved, the original assertions and required mounts still in place, and the Frontend rollup failing unless both child jobs succeed. No out-of-scope findings. No tests were run. The new CI jobs still have not run on this draft.
+
+## 2026-12-19T19:35+11:00 — Docs budget after merging `main`
+
+CI run 50464757254 on `641ac352f` failed **Lint / Markdown**: `pnpm docs:check --ci` found `frontend/ARCHITECTURE.md` 31284 → 31286, `TESTING.md` 8029 → 8067 and `README.md` 3020 → 3048. `main` had moved to `1c7f42188` and now runs that checker. Existing excess can shrink; further growth above budget fails. `origin/main` is merged into the branch as `deec7924a`. `TESTING.md`, `README.md` and `frontend/ARCHITECTURE.md` are restored to `origin/main`. The architecture sentence still names `OperatorReview.test.tsx`, which exists. `frontend/TESTING.md` stays under its 3000-word budget and still names `Test / Frontend other`, `Test / Frontend component` and the required rollup. `pnpm docs:check --base origin/main` then reported 0 blocking documentation findings.
+
+The root testing guide still names `Test / Frontend` as the job that sets `TEST_COVERAGE_DIR`. After this change the child jobs measure coverage, and Coverage still reads the rollup result. That sentence cannot be corrected in `TESTING.md` without growing a guide that is already over budget. The frontend testing guide is the owner of the CI layout.
+
+## 2026-12-19T19:38+11:00 — Pre-review pass after the docs restore
+
+Fix since round 2: merge `origin/main`, restore the three over-budget guides, keep the CI job description in `frontend/TESTING.md`.
+
+Readers: `frontend/TESTING.md` is the guide that names the two jobs and the rollup. Root `TESTING.md` and `README.md` still name the required check `Test / Frontend`, which this change keeps. Search `Test / Frontend` in `TESTING.md`, `README.md`, `frontend/TESTING.md`, `.github/workflows/test.yml` and `.github/workflows/ci.yml`: the required check name is unchanged; Coverage still reads `jobs.frontend.result`; both children upload `coverage-part-frontend` and `coverage-part-frontend-component`. `test.yml` still has six `!inputs.draft` guards, matching `.github/scripts/test_changes_code.py`. The rollup still uses `always()` and fails unless both children succeeded. No defect found to fix before the next round.
