@@ -94,6 +94,10 @@ export const examinedFactsInConflict: ExamineFactsV1Dto = {
 export const examinedBatch = {
   notes: [],
   lots: [{ id: examineIds.lot, observation_set_version: '1' }],
+  proposals: new Map([
+    [examineIds.identity, 'examine-identity/2'],
+    [examineIds.facts, 'examine-facts/1'],
+  ]),
   evidence_observations: [
     { id: examineIds.label, revision: '2', status: 'active', lot_id: examineIds.lot },
     { id: examineIds.body, revision: '1', status: 'active', lot_id: examineIds.lot },

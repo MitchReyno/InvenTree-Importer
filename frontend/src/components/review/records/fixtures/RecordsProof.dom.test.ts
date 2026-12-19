@@ -36,15 +36,20 @@ describe('the records proof page', () => {
   }, 30_000)
 
   it('holds only Examine records the server takes', () => {
-    const { batch, values } = proof.proofExamined()
-    const examined = values.filter(
-      (value) =>
-        value.schema_version === 'examine-identity/2' || value.schema_version === 'examine-facts/1',
+    const { batch, proposals } = proof.proofExamined()
+    const kinds = new Map(proposals.map((item) => [item.id, item.value.schema_version]))
+    const examined = proposals.filter(
+      (item) =>
+        item.value.schema_version === 'examine-identity/2' ||
+        item.value.schema_version === 'examine-facts/1',
     )
 
     expect(examined).toHaveLength(2)
-    for (const value of examined) {
-      expect(examineRefusals(value as never, batch), value.schema_version).toEqual([])
+    for (const { value } of examined) {
+      expect(
+        examineRefusals(value as never, { ...batch, proposals: kinds }),
+        value.schema_version,
+      ).toEqual([])
     }
   })
 

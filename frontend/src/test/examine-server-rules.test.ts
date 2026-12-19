@@ -22,7 +22,6 @@ describe('examineRefusals', () => {
     const batch = {
       ...examinedBatch,
       lots: [{ id: examineIds.lot, observation_set_version: '2' }],
-      proposals: new Map([[examineIds.facts, 'examine-facts/1']]),
     }
 
     expect(examineRefusals(onFacts, batch)).toEqual([

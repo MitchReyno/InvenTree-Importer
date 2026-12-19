@@ -562,7 +562,7 @@ const processingClient = {
 export function proofExamined() {
   return {
     batch: current,
-    values: processing.jobs.flatMap((job) => job.proposals.map((proposal) => proposal.value)),
+    proposals: processing.jobs.flatMap((job) => job.proposals),
   }
 }
 

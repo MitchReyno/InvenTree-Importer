@@ -12,7 +12,7 @@ export type ExamineBatch = {
   notes: readonly { id: string }[]
   lots: readonly { id: string; observation_set_version?: string }[]
   /** The schema of each proposal a record may rely on, by id. */
-  proposals?: ReadonlyMap<string, string>
+  proposals: ReadonlyMap<string, string>
   evidence_observations?: readonly {
     id: string
     revision: string
@@ -95,8 +95,7 @@ export function examineRefusals(value: Examine, batch: ExamineBatch): string[] {
     !facts &&
     sources.some(
       (source) =>
-        source.kind === 'proposal' &&
-        batch.proposals?.get(source.proposal_id) === 'examine-facts/1',
+        source.kind === 'proposal' && batch.proposals.get(source.proposal_id) === 'examine-facts/1',
     )
   ) {
     refusals.push('an identity does not rest on the lot’s facts')

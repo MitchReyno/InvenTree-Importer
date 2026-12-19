@@ -106,6 +106,25 @@ describe('examineRecords', () => {
     ])
   })
 
+  it('keeps the lot’s identity when a newer record only reads its markings', () => {
+    const { maker: _maker, nsn: _nsn, match_notes: _notes, ...rest } = examinedIdentity
+    const markingsOnly = {
+      ...rest,
+      candidates: [],
+      relies_on: { ...examinedIdentity.relies_on, fields: ['markings' as const] },
+    }
+    const [identity] = examineRecords(
+      [
+        proposal('markings', markingsOnly, { state: 'current' }),
+        proposal(examineIds.identity, examinedIdentity, { state: 'current' }),
+      ],
+      examineIds.lot,
+      photos,
+    )
+
+    expect(identity).toMatchObject({ kind: 'identity', proposalId: examineIds.identity })
+  })
+
   it('says a value conflicts when its own alternatives differ', () => {
     const conflicting = {
       ...examinedFacts,

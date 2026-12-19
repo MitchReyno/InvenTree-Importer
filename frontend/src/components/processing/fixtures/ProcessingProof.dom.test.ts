@@ -26,10 +26,15 @@ describe.each(VARIANTS)('the proof fixture%s', (search) => {
     const snapshot = proof.proofSnapshot()
     validate('ProcessingSnapshot', snapshot)
     validate('CaptureSnapshot', proof.proofBatch())
-    for (const proposal of snapshot.jobs.flatMap((job) => job.proposals)) {
+    const proposals = snapshot.jobs.flatMap((job) => job.proposals)
+    const examineBatch = {
+      ...proof.proofBatch(),
+      proposals: new Map(proposals.map((item) => [item.id, item.value.schema_version])),
+    }
+    for (const proposal of proposals) {
       const value = proposal.value
       if (value.schema_version === 'examine-identity/2' || value.schema_version === 'examine-facts/1') {
-        expect(examineRefusals(value, proof.proofBatch()), proposal.id).toEqual([])
+        expect(examineRefusals(value, examineBatch), proposal.id).toEqual([])
       }
     }
     const list = proof.proofSessions()

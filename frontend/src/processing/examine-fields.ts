@@ -217,6 +217,22 @@ export function examineFields(value: Value, proposalId: string, media: MediaKind
 }
 
 /**
+ * Whether a record says what the lot is, as the intake server judges it (`carriesIdentity` and
+ * `requireOwnObservationSet` in `agents/tools/handlers.service.ts`). A markings-only identity
+ * doesn't, and leaves the lot's identity as it was.
+ */
+function namesTheItem(value: Proposal['value']) {
+  if (value.schema_version !== 'examine-identity/2') {
+    return true
+  }
+  return (
+    value.relies_on.fields.includes('identity') ||
+    value.candidates.length > 0 ||
+    [value.maker, value.nsn, value.match_notes].some((item) => item !== undefined)
+  )
+}
+
+/**
  * The lot's newest identity and facts records from Examine, each value with its level and sources
  * summary. Proposals come newest first, so the first of each kind is the lot's own.
  */
@@ -228,7 +244,9 @@ export function examineRecords(
   const own = proposals.filter((proposal) => proposal.value.subject_id === lotId)
   return (['identity', 'facts'] as const).flatMap((kind) => {
     const schema = kind === 'identity' ? 'examine-identity/2' : 'examine-facts/1'
-    const proposal = own.find((candidate) => candidate.value.schema_version === schema)
+    const proposal = own.find(
+      (candidate) => candidate.value.schema_version === schema && namesTheItem(candidate.value),
+    )
     const fields = proposal ? (examineFields(proposal.value, proposal.id, media) ?? []) : []
     // An identity whose candidates name nothing has no row to show.
     if (!proposal || fields.length === 0) {

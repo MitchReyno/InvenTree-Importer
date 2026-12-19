@@ -52,6 +52,7 @@ function SourceEntry({ known, entry }: EntryProps) {
         </Item>
       )
     }
+    // TODO(#1110): two versions of one file read alike and open the same file.
     case 'photo':
     case 'document':
       return (
