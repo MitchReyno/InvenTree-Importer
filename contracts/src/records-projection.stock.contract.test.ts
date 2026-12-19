@@ -629,3 +629,33 @@ test('a detail merged lots disagreed on says it is still to be chosen, not taken
   }
   assert.ok(!record.fields.some((field) => field.value?.includes('spares')))
 })
+
+test('a confirmed NOS tag keeps the conflict its signals showed, alone or beside the NSN', () => {
+  const [factsProposal, identityProposal] = examined(740, identity)
+  const facts = factsProposal.value as { nos_signals: Record<string, unknown> }
+  facts.nos_signals = {
+    ...facts.nos_signals,
+    alternatives: [{ value: ['Reprinted label'], confidence: 'low', sources: [noteReference] }],
+  }
+  const run = processing([job(702, 'examine', [factsProposal, identityProposal])])
+  const proposed = stockRecord({ capture: capture(), processing: run })
+  const nos = proposed.proposed_values!.find((value) => value.value === 'NOS')!
+  assert.strictEqual(nos.sources?.conflict, true, JSON.stringify(nos))
+
+  const withTags = (tags: string[]) =>
+    stockRecord({
+      capture: capture({
+        stock: { defaults: {}, lots: [{ lot_id: lot, tags: { mode: 'set', value: tags } }] },
+      }),
+      processing: run,
+    }).fields.find((field) => field.name === 'tags')?.origin as {
+      confidence?: string
+      sources?: RecordSourcesDto
+    }
+  const alone = withTags(['NOS'])
+  assert.strictEqual(alone.confidence, nos.confidence)
+  assert.deepEqual(alone.sources, nos.sources)
+  const both = withTags(['NOS', 'nsn:5961-00-123-4567'])
+  assert.strictEqual(both.sources?.conflict, true)
+  assert.deepEqual(both.sources?.others, nos.sources?.others)
+})

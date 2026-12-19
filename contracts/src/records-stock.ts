@@ -330,7 +330,7 @@ const LEVELS = ['low', 'medium', 'high'] as const
 
 /**
  * The tags field's origin when the lot sets them and Examine read each: every tag's sources
- * together at the lowest of their levels, since tags never conflict. It names the first tag's
+ * and conflicts together at the lowest of their levels; one tag keeps its own. It names the first tag's
  * record, as one origin names one proposal.
  */
 function tagsOrigin(
@@ -347,20 +347,29 @@ function tagsOrigin(
   return { kind: 'step', step: 'examine', proposal_id: used[0].proposalId, ...joined(tags, used) }
 }
 
-/** Several read values' sources together, at the lowest of their levels. */
+/** Several read values' sources and conflicts together, at the lowest of their levels. */
 function joined(tags: readonly string[], used: readonly ReadTag[]) {
+  // One tag keeps its own summary, conflicts included.
+  if (used.length === 1) {
+    return used[0].evidence
+  }
   const levels = used.map((item) => item.evidence.confidence)
   const confidence = levels.every((level) => level !== undefined)
     ? LEVELS.find((level) => levels.includes(level))
     : undefined
-  return said(
-    confidence,
-    recordSources({
-      value: tags.join(', '),
-      compare: 'exact',
-      entries: used.flatMap((item) => item.evidence.sources?.entries ?? []),
-    }),
-  )
+  const sources = recordSources({
+    value: tags.join(', '),
+    compare: 'exact',
+    entries: used.flatMap((item) => item.evidence.sources?.entries ?? []),
+  })
+  // Each tag's other values stay listed, as the tag's own summary listed them.
+  const others = used.flatMap((item) => item.evidence.sources?.others ?? []).slice(0, 8)
+  return said(confidence, {
+    ...sources,
+    conflict: others.length > 0,
+    conflicting: others.length ? Math.min(9, others.length + 1) : 0,
+    others,
+  })
 }
 
 /** A tag's comparison key once stored, or none when it can't be stored as read. */

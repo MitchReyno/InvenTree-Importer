@@ -210,6 +210,8 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Verification: `pnpm lint:frontend`, `pnpm test:frontend`, `pnpm typecheck`, `pnpm build`, the Review journey under `e2e/` if it reads a changed label, and a demo recording attached to the PR.
 
+- Carried from PR-B's review (round 7): a Research parameter offered to an existing Part as a fill (`RecordFill`, `existingPartFills` in `contracts/src/records-proposed.ts`) carries only its value and proposal, not its level and sources summary. This task adds them to `RecordFill`, from `citingEvidence` as the proposed values do, and shows them with the fill.
+
 - Risks and decisions: warning noise; if most fixture values show "No sources", check the fixtures cite sources as real agents must and review how the warning is presented; which values require sources is already decided.
 
 - [ ] 7.1 RED: component tests for the chip, the popover and the Examine field list.

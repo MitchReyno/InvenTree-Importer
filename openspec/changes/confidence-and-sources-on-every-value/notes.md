@@ -181,6 +181,8 @@ Design D10 said the change stops here for a plan revision. Mitch chose to raise 
 
 - **Round 6** (GPT-6.2 Sol on `269db2802`; 1 blocking, the same class): an MPN Match merged under a maker it could not resolve to a company was still counted as the spec's by its number alone, so the confirmed MPN and the spec's company took Examine's level and sources. A candidate may now say whether the spec holds it as given (`confirms`); the MPN's needs a resolved company with the spec's PK, else it is neither shown nor credited. The other candidates already match by identity (name and description by text, parameter by template PK and value, category by PK). Test fails without the check.
 
+- **Round 7** (GPT-6.2 Sol on `d1cec3dae`; 1 blocking, 1 non-blocking): (1, blocking, the same class) the joined tags origin rebuilt its summary from sources alone, so a confirmed NOS tag lost the conflict its signals' alternatives gave, even alone. One tag now keeps its own summary exactly; several keep every tag's other values and their conflict. Test with an NOS alternative, alone and beside the NSN; fails without the fix. (2) A Research parameter offered to an existing Part as a fill carries no level or sources. That is a gap in what this change builds for display, not a defect in merged code, so it moves to task 7 (PR-C), which adds the summary to `RecordFill` and shows it.
+
 ## Open items
 
 - [#1093](https://github.com/MitchReyno/InvenTree-Importer/issues/1093) (Bug, Low): a lot's `examine-identity/2` may also rely on another lot's observation set, so a regroup of that lot reworks it. Older than this change, which refuses the same on facts; `TODO(#1093)` at the identity branch of `refuseExamineReliance`.
