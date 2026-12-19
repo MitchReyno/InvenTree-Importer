@@ -35,6 +35,12 @@ CI_WORKFLOW = "ci.yml"
 CI_WORKFLOW_PATH = f".github/workflows/{CI_WORKFLOW}"
 # Older runs still upload intake-shard-process-*; reuse of those reports has to find them.
 SHARD_ARTIFACT = re.compile(r"intake-shard-(pg|process|functional)-\d+")
+WORKFLOW_SCRIPT = re.compile(r"script: '([^']+)'")
+# The current workflow can still run a checkout that only has the old names.
+SCRIPT_FALLBACK = {
+    "test:functional:parallel": "test:process:parallel",
+    "test:functional:serial": "test:process:serial",
+}
 
 
 @dataclass(frozen=True)
@@ -173,6 +179,88 @@ def _summary(sha: str, rejected: dict[tuple[int, int], list[str]]) -> str:
     )
 
 
+def git_output(args: list[str]) -> str:
+    result = subprocess.run(
+        ["git", *args],
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=GH_SECONDS,
+    )
+    return result.stdout
+
+
+def default_branch_name(git: Callable[[list[str]], str] = git_output) -> str:
+    ref = git(["rev-parse", "--abbrev-ref", "origin/HEAD"]).strip()
+    return ref.split("/", 1)[-1]
+
+
+def measured_scripts(
+    sha: str, git: Callable[[list[str]], str] = git_output
+) -> set[str]:
+    package = json.loads(git(["show", f"{sha}:intake-server/package.json"]))
+    scripts = package.get("scripts", {})
+    return set(scripts) if isinstance(scripts, dict) else set()
+
+
+def workflow_at(
+    ref: str, git: Callable[[list[str]], str] = git_output
+) -> tuple[set[str], str]:
+    text = git(["show", f"origin/{ref}:.github/workflows/intake-tests.yml"])
+    return set(WORKFLOW_SCRIPT.findall(text)), text
+
+
+def workflow_can_measure(
+    ref: str, sha: str, git: Callable[[list[str]], str] = git_output
+) -> bool:
+    """Whether that ref's shard workflow can run the measured checkout's scripts."""
+    have = measured_scripts(sha, git)
+    needed, text = workflow_at(ref, git)
+    for script in needed:
+        if script in have:
+            continue
+        fallback = SCRIPT_FALLBACK.get(script)
+        if fallback and fallback in have and fallback in text:
+            continue
+        return False
+    return True
+
+
+def remote_branches_containing(
+    sha: str, git: Callable[[list[str]], str] = git_output
+) -> list[str]:
+    names = []
+    for line in git(["branch", "-r", "--contains", sha]).splitlines():
+        name = line.strip()
+        if name.startswith("origin/") and "->" not in name:
+            names.append(name.split("/", 1)[1])
+    return names
+
+
+def compatible_workflow_ref(
+    sha: str,
+    explicit: str | None = None,
+    git: Callable[[list[str]], str] = git_output,
+) -> str | None:
+    """The pushed workflow a baseline of `sha` should use.
+
+    `--workflow-ref` wins. Otherwise the default branch is kept when it can run
+    the measured scripts. A pull-request head uses a branch that contains it and
+    whose workflow matches those scripts, because GitHub would otherwise start
+    the default branch's workflow.
+    """
+    if explicit:
+        return explicit
+    containing = remote_branches_containing(sha, git)
+    default = default_branch_name(git)
+    if default in containing and workflow_can_measure(default, sha, git):
+        return None
+    for branch in containing:
+        if branch != default and workflow_can_measure(branch, sha, git):
+            return branch
+    return None
+
+
 class GithubCli:
     """The `gh` command, in the repository of the working directory."""
 
@@ -232,8 +320,9 @@ class GithubCli:
 
     def dispatch(self, sha: str) -> None:
         command = ["gh", "workflow", "run", BASELINE_WORKFLOW, "-f", f"sha={sha}"]
-        if self.workflow_ref:
-            command += ["--ref", self.workflow_ref]
+        ref = compatible_workflow_ref(sha, self.workflow_ref)
+        if ref:
+            command += ["--ref", ref]
         subprocess.run(
             command, check=True, capture_output=True, text=True, timeout=GH_SECONDS
         )
@@ -250,7 +339,7 @@ def main(argv: list[str]) -> int:
     parser.add_argument(
         "--workflow-ref",
         default=None,
-        help="Branch whose tier-baseline.yml a started run uses, to try a change to it",
+        help="Branch whose tier-baseline.yml a started run uses. Default: a pushed workflow that can run the measured scripts",
     )
     options = parser.parse_args(argv)
     if not re.fullmatch(r"[0-9a-f]{40}", options.sha):

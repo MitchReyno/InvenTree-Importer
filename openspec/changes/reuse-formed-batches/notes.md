@@ -103,3 +103,23 @@ Read-only review by GPT 6.2. Verdict: request changes. Not posted.
 Blocking. `pnpm tier:reports` downloaded pre-rename `intake-shard-process-*` artifacts, then rejected their `test:process:parallel` and `test:process:serial` metadata. A baseline of that commit then called `test:functional:*` on a checkout that does not have those scripts. `problems()` now counts both spellings as the same shard. The shard step runs the old script when the measured `package.json` lacks the new name. A complete old-format run is reused and starts no new baseline.
 
 Below the bar. `tooling/tests/duration-shard.test.mjs` takes its expected file list from the same `projectFiles()` helper the runner uses. The collection check and the CI rollup still compare against Vitest's own list. Left here.
+
+## Pre-review impact check, round 2
+
+The fix changes `problems()` so a report that names `test:process:parallel` or `test:process:serial` counts as the matching functional shard. `tier_reports.py` and `tier-baseline.yml` read that result. `shard_report.py` reads the shard name, not the script. The intake shard step runs the old script only when the measured `package.json` lacks the new name. Current CI still has the new names. A mixed complete set of old and new names passes. An old `1/4` standing in for a missing `2/4` still fails.
+
+Adversarial pass before review of `4d25fca31`. A complete pre-rename report set is accepted. The reuse test starts no new baseline. The workflow fallback keeps the new names on this checkout and resolves `main`'s `package.json` to the old parallel and serial scripts. `test:pg` stays. The GitHub script tests and the collection check passed. Full tiers stay in CI.
+
+## Review round 2, commit 4d25fca31
+
+Read-only review by GPT 6.2. Verdict: request changes. Not posted.
+
+Blocking, same class as round 1. The workflow and the measured checkout can still disagree on script names. Round 1 made a new workflow run an old checkout. A default baseline of this pull request's head still starts `main`'s workflow, which calls `test:process:parallel` and `test:process:serial` on a checkout that no longer has those scripts. The shared rule is that a baseline uses a pushed workflow whose shard scripts the measured checkout can run. `pnpm tier:reports` now keeps the default branch when it can, otherwise a branch that contains the commit and whose workflow matches. `--workflow-ref` still overrides that. The four pairings of old and new workflow and checkout are tested.
+
+Below the bar, unchanged from round 1: the duration-shard partition test still takes its expected list from `projectFiles()`. Below the bar, same compatibility class: the workflow test only checks that the old names appear. Left here.
+
+## Pre-review impact check, round 3
+
+The dispatch path now chooses a workflow ref. Readers are `GithubCli.dispatch` and `pnpm tier:reports`. Reuse is unchanged: a compatible ref is chosen only when a baseline starts. `TESTING.md` describes the default. An explicit `--workflow-ref` still wins.
+
+Adversarial pass before the next review. `main`'s workflow can measure `main` and cannot measure this head. This branch's workflow can measure both. The chosen ref for this head is `test/reuse-formed-batches-shards`. The chosen ref for `main` stays the default. The GitHub script tests passed. Full tiers stay in CI.

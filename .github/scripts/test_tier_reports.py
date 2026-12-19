@@ -11,9 +11,11 @@ from tier_reports import (
     POLL_SECONDS,
     NoReports,
     Run,
+    compatible_workflow_ref,
     find_reports,
     runs_from_api,
     shard_artifacts,
+    workflow_can_measure,
 )
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -319,6 +321,71 @@ class ShardArtifactsTests(unittest.TestCase):
                 "intake-shard-pg-0",
                 "intake-shard-process-3",
             ],
+        )
+
+
+class WorkflowRefTests(unittest.TestCase):
+    def git(self, files, containing, default="main"):
+        def run(args):
+            if args[:2] == ["rev-parse", "--abbrev-ref"]:
+                return f"origin/{default}\n"
+            if args[:2] == ["branch", "-r"]:
+                return "".join(f"  origin/{name}\n" for name in containing)
+            if args[0] == "show":
+                return files[args[1]]
+            raise AssertionError(args)
+
+        return run
+
+    def files(self):
+        old_workflow = "script: 'test:pg'\nscript: 'test:process:parallel'\nscript: 'test:process:serial'\n"
+        new_workflow = (
+            "script: 'test:pg'\n"
+            "script: 'test:functional:parallel'\n"
+            "script: 'test:functional:serial'\n"
+            "test:process:parallel\n"
+            "test:process:serial\n"
+        )
+        old_package = json.dumps(
+            {
+                "scripts": {
+                    "test:pg": "vitest",
+                    "test:process:parallel": "vitest",
+                    "test:process:serial": "vitest",
+                }
+            }
+        )
+        new_package = json.dumps(
+            {
+                "scripts": {
+                    "test:pg": "vitest",
+                    "test:functional:parallel": "vitest",
+                    "test:functional:serial": "vitest",
+                }
+            }
+        )
+        return {
+            f"{SHA}:intake-server/package.json": new_package,
+            f"{OTHER}:intake-server/package.json": old_package,
+            "origin/main:.github/workflows/intake-tests.yml": old_workflow,
+            "origin/topic:.github/workflows/intake-tests.yml": new_workflow,
+        }
+
+    def test_each_pairing_of_workflow_and_checkout_is_judged(self):
+        git = self.git(self.files(), ["main", "topic"])
+        self.assertTrue(workflow_can_measure("main", OTHER, git))
+        self.assertFalse(workflow_can_measure("main", SHA, git))
+        self.assertTrue(workflow_can_measure("topic", SHA, git))
+        self.assertTrue(workflow_can_measure("topic", OTHER, git))
+
+    def test_a_head_commit_uses_a_workflow_that_can_run_its_scripts(self):
+        git = self.git(self.files(), ["topic"])
+        self.assertEqual(compatible_workflow_ref(SHA, git=git), "topic")
+        self.assertIsNone(
+            compatible_workflow_ref(OTHER, git=self.git(self.files(), ["main"]))
+        )
+        self.assertEqual(
+            compatible_workflow_ref(SHA, explicit="other", git=git), "other"
         )
 
 
