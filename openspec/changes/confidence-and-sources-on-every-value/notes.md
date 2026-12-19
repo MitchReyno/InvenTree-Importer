@@ -206,6 +206,8 @@ Design D10 said the change stops here for a plan revision. Mitch chose to raise 
 
 - **Not converging, so the approach changed.** Rounds 11 and 12 each found one more rule lost by squeezing the processing guide, which owns the facts record's lifecycle, back under a budget it already exceeded. Rather than restore one sentence per round, the guide's facts bullet is restored in full, and `tooling/docs/policy.json` gives that one guide a reviewed size exception (5,000 words, with its reason and review trigger), as `DOCUMENTATION.md` provides. The docs tool's tests copied the real policy into synthetic trees, so any real exception failed them. They now take the real budgets without the repository's exceptions (`policy.test.cjs`, `docs-check.test.mjs`, `impact-analysis.test.cjs`).
 
+- **Round 13** (GPT-6.2 Sol on `0e3fce8cf`): 1 blocking: the restored bullet said a regroup leaves the identity current; a regroup stales both. Reworded so only a quantity edit or answer leaves the identity current. The exception and the test fixture changes checked out.
+
 ## Open items
 
 - [#1100](https://github.com/MitchReyno/InvenTree-Importer/issues/1100) (Testing, Medium): the confirmed-origin generators draw no parameters, Research amendments or several proposals per Part, and compare only the level and conflict flag of several tags; `TODO(#1100)` at each generator.
