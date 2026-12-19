@@ -173,3 +173,54 @@ test('moving the last source file changes both reading paths and warns on the ol
       .files.includes('frontend/src/a/README.md'),
   )
 })
+
+test('repairs invalid prior policy without discarding the actual guide baseline', (t) => {
+  const { write, run, git, commit } = repo(t)
+  const path = 'tooling/docs/policy.json'
+  const valid = git('show', 'HEAD:' + path)
+  const stale = JSON.parse(valid)
+  stale.exceptions['docs/missing.md'] = {
+    max: 6000,
+    reason: 'Long reference',
+    review: 'Next revision',
+  }
+  for (const invalid of [JSON.stringify(stale), '{']) {
+    write(path, invalid)
+    run(2)
+    commit()
+    write(path, valid)
+    assert.match(run(0), /Invalid base policy/)
+    write('TESTING.md', sizedGuide(5001))
+    assert.match(run(1), /5000 -> 5001/)
+    write('TESTING.md', sizedGuide(5000))
+  }
+})
+
+test('initial transition includes the frontend root guide once and keeps layout advice conditional', (t) => {
+  const { write, git, commit, run } = repo(t)
+  const policy = git('show', 'HEAD:tooling/docs/policy.json')
+  git('rm', '-q', 'tooling/docs/policy.json', 'TESTING.md')
+  write('AGENTS.md', guide + 'Read the frontend guides.')
+  write('frontend/README.md', guide + 'Read the [root README](../README.md).')
+  write('docs/layout.md', guide)
+  commit()
+  write('tooling/docs/policy.json', policy)
+  write(
+    'AGENTS.md',
+    guide +
+      '## Required reading\n\n- **Always** [shared](README.md)\n- **Frontend** [frontend](frontend/README.md)',
+  )
+  write(
+    'frontend/README.md',
+    guide +
+      '## Required reading\n\n- **Always** [root](../README.md)\n\nRead [layout](../docs/layout.md) before changing layout.',
+  )
+  git('add', '-A')
+  const report = JSON.parse(run(0, '--json'))
+  const route = report.routes.find((r) => r.key === 'frontend tests')
+  assert.deepEqual(route.files.sort(), ['AGENTS.md', 'README.md', 'frontend/README.md'])
+  assert.equal(
+    route.before,
+    report.guides.filter((g) => route.files.includes(g.path)).reduce((n, g) => n + g.before, 0),
+  )
+})

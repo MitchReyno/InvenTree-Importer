@@ -1,6 +1,6 @@
 'use strict'
 const { collect, readPolicy, policyPath } = require('./snapshot.cjs')
-const { inspect, classify } = require('./policy.cjs')
+const { inspect, classify, validate } = require('./policy.cjs')
 
 function bySize(a, b) {
   return b.words - a.words || a.path.localeCompare(b.path)
@@ -20,7 +20,21 @@ function deltas(current, previous, field) {
 function analyse({ before, after }) {
   const policy = readPolicy(after)
   const established = before.texts.has(policyPath)
-  const original = established ? readPolicy(before) : policy
+  // A repair must still compare against actual base content. Never inherit a
+  // waiver from the candidate when reconstructing an unreadable base policy.
+  let original = { ...policy, exceptions: {} }
+  let recovery
+  if (established) {
+    try {
+      const previous = readPolicy(before)
+      validate(previous, before.texts)
+      original = previous
+    } catch (error) {
+      recovery =
+        'Invalid base policy. Comparing base files under the repaired rules without exceptions. ' +
+        error.message
+    }
+  }
   const cache = new Map()
   const oldDocs = collect(before, original, cache)
   const nextDocs = collect(after, policy, cache)
@@ -35,6 +49,14 @@ function analyse({ before, after }) {
         urls: [area + '/CODE_GUIDELINES.md', area + '/ARCHITECTURE.md', area + '/README.md'],
       })
     }
+    const frontend = oldDocs.get('frontend/README.md')
+    if (frontend && !frontend.hasReading) {
+      oldDocs.set('frontend/README.md', {
+        ...frontend,
+        hasReading: true,
+        required: [{ trigger: 'always', urls: ['../README.md'] }],
+      })
+    }
     oldDocs.set('AGENTS.md', { ...oldDocs.get('AGENTS.md'), required, hasReading: true })
   }
   const prior = inspect(oldDocs, before.files, original, { legacy: !established })
@@ -44,6 +66,9 @@ function analyse({ before, after }) {
   const findings = []
   const push = (level, rule, path, message) =>
     findings.push({ level, rule, path, line: 1, message })
+  if (recovery) {
+    push('warning', 'recovery', policyPath, recovery)
+  }
   const existing = new Map()
   function identity(i) {
     return JSON.stringify([i.path, i.rule, i.message])

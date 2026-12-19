@@ -1,5 +1,6 @@
 'use strict'
 const { posix } = require('node:path')
+const { parseFragment } = require('parse5')
 const Slugger = require('github-slugger').default
 const processor = require('unified')
   .unified()
@@ -7,7 +8,47 @@ const processor = require('unified')
   .use(require('remark-frontmatter').default)
   .use(require('remark-gfm').default)
 
+// Parse fragments as data once. Inline tags may be separate Remark nodes.
+function htmlContent(source) {
+  const anchors = []
+  const links = []
+  function read(node) {
+    if (node.nodeName === '#text') {
+      return node.value
+    }
+    if (['script', 'style', 'template'].includes(node.tagName)) {
+      return ''
+    }
+    const attrs = Object.fromEntries((node.attrs ?? []).map((a) => [a.name, a.value]))
+    if (attrs.id) {
+      anchors.push(attrs.id)
+    }
+    if (node.tagName === 'a' && attrs.name) {
+      anchors.push(attrs.name)
+    }
+    const url = node.tagName === 'a' ? attrs.href : attrs.src
+    if (url) {
+      links.push({ url, offset: node.sourceCodeLocation.startLine - 1 })
+    }
+    if (node.tagName === 'img') {
+      return ' ' + (attrs.alt ?? '') + ' '
+    }
+    const text = (node.childNodes ?? []).map(read).join('')
+    return /^(?:br|hr|div|p|li|h[1-6]|td|th|tr|section|summary|pre|blockquote)$/.test(node.tagName)
+      ? ' ' + text + ' '
+      : text
+  }
+  const text = read(parseFragment(source, { sourceCodeLocationInfo: true }))
+  return { text, links, anchors }
+}
+
 function visible(node) {
+  if (node.type === 'break') {
+    return ' '
+  }
+  if (node.type === 'html') {
+    return node.content.text
+  }
   if (['text', 'inlineCode'].includes(node.type)) {
     return node.value
   }
@@ -17,9 +58,16 @@ function visible(node) {
   return (node.children || [])
     .map(visible)
     .join(
-      ['strong', 'emphasis', 'link', 'paragraph', 'heading', 'delete', 'linkReference'].includes(
-        node.type,
-      )
+      [
+        'strong',
+        'emphasis',
+        'link',
+        'paragraph',
+        'heading',
+        'delete',
+        'linkReference',
+        'tableCell',
+      ].includes(node.type)
         ? ''
         : ' ',
     )
@@ -54,6 +102,11 @@ function scopeField(node, label) {
 
 function parse(source) {
   const tree = processor.parse(source)
+  visit(tree, (node) => {
+    if (node.type === 'html') {
+      node.content = htmlContent(node.value)
+    }
+  })
   const blocks = tree.children.filter((n) => n.type !== 'yaml')
   const scope = ['Purpose', 'Include', 'Exclude']
   const scoped =
@@ -123,10 +176,11 @@ function parse(source) {
         doc.examples += count(node.value)
       }
       if (node.type === 'html') {
-        for (const match of node.value.matchAll(
-          /<[\w-]+\b[^>]*?\s(?:id|name)=["']([^"']+)["']/gi,
-        )) {
-          doc.anchors.add(match[1])
+        for (const anchor of node.content.anchors) {
+          doc.anchors.add(anchor)
+        }
+        for (const { url, offset } of node.content.links) {
+          doc.links.push({ url, line: at + offset, quoted: block.type === 'blockquote' })
         }
       }
       if (['link', 'image', 'linkReference', 'imageReference'].includes(node.type)) {

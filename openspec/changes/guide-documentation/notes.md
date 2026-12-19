@@ -282,3 +282,10 @@ Block on reproducible failures of tasks 1–2, including lost instructions, misl
 
 Traced the reading lists, parser dependencies, both CLI consumers, CI events and the hook. Counting nested READMEs on the old tree hid new obligations, so the initial comparison now follows the original package-level rule.
 Knip needed the parser as an entry. Tried divergent histories, missing objects, stale exceptions, moved code, unstaged fixes, deleted images, duplicate headings, cycles and symlinks. The fixture now counts the title text without the Markdown heading marker.
+
+## 2026-12-19T17:57+11:00 — PR-A review 1 and second impact check
+
+Sol found four issues on 36008f447. Accepted all four. Separate hard breaks and preserve inline word boundaries in cells. Count embedded HTML with the already locked MIT parser parse5. Combine documentation and area triggers, and include the frontend root README obligation on both sides of the transition.
+Layout references stay conditional. An invalid previous policy now produces a recovery warning while the repaired policy measures the original tree without historical exceptions.
+
+Rechecked parser and report consumers, dependency pins and the frontend reading list. Tried both hard-break forms, nested inline markup, HTML anchors and images, overlapping reading lists, malformed JSON and stale exceptions. A repair still rejects growth against actual base text.

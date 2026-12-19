@@ -81,6 +81,7 @@ function validate(policy, docs) {
   for (const [path, ex] of Object.entries(policy.exceptions)) {
     const type = classify(path, policy)
     if (
+      !markdown.test(path) ||
       !docs.has(path) ||
       /[*?\[\]]/.test(path) ||
       !classes.includes(type) ||
@@ -222,7 +223,7 @@ function readingRoutes(docs, files, policy, issue, legacy) {
       }
     }
     add(policy.entry)
-    if (path !== '.') {
+    if (path !== '.' && kind !== 'documentation') {
       let dir = ''
       for (const part of legacy ? [area] : path.split('/')) {
         dir = posix.join(dir, part)
@@ -236,6 +237,9 @@ function readingRoutes(docs, files, policy, issue, legacy) {
     routes.push({ key: path + ' ' + kind, path, kind, files: [...seen], words })
   }
   route('.', 'documentation')
+  for (const area of policy.areas) {
+    route(area, 'documentation')
+  }
   for (const path of places) {
     route(path, 'code')
     route(path, 'tests')
@@ -328,4 +332,4 @@ function inspect(docs, files, policy, { legacy = false } = {}) {
   return { issues, guides, routes }
 }
 
-module.exports = { inspect, classify, markdown }
+module.exports = { inspect, classify, markdown, validate }

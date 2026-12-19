@@ -98,3 +98,22 @@ test('unknown paths, wildcards and incomplete exception records are rejected', (
     assert.throws(() => analyse(root, { ...policy, exceptions }), /exception/)
   }
 })
+
+test('application documentation combines its area and writing triggers without code-only obligations', () => {
+  const { routes } = analyse({
+    ...root,
+    [entry]:
+      root[entry] +
+      '\n- **Documentation** [writing](DOCUMENTATION.md)\n- **Frontend** [ownership](frontend/ARCHITECTURE.md)',
+    'DOCUMENTATION.md': scope,
+    'frontend/ARCHITECTURE.md': scope,
+    'frontend/README.md': scope,
+    'frontend/src/widget.ts': '',
+  })
+  assert.deepEqual(routes.find((r) => r.key === 'frontend documentation')?.files.sort(), [
+    entry,
+    'DOCUMENTATION.md',
+    'frontend/ARCHITECTURE.md',
+    'shared.md',
+  ])
+})

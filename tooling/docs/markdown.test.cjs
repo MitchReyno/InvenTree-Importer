@@ -24,3 +24,21 @@ test('decode fragments, do not follow non-local links or escape the checkout', (
     assert.throws(() => resolveLink('a.md', url))
   }
 })
+
+test('hard breaks separate words while inline formatting inside cells keeps words together', () => {
+  assert.equal(parse('one  \ntwo').words, 2)
+  assert.equal(parse('one\\\ntwo').words, 2)
+  assert.equal(parse('| first | last |\n| --- | --- |\n| foo**bar** | a<br>b |').words, 5)
+})
+
+test('embedded HTML contributes visible text, active destinations and anchors only', () => {
+  const doc = parse(
+    '<p id="one">Two <b>visible</b> words</p><p><a href="b.md">Link</a><img src="i.png" alt="diagram"></p><!-- hidden -->',
+  )
+  assert.equal(doc.words, 5)
+  assert.ok(doc.anchors.has('one'))
+  assert.deepEqual(
+    doc.links.map((link) => link.url),
+    ['b.md', 'i.png'],
+  )
+})

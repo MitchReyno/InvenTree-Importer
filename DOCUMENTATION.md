@@ -70,5 +70,8 @@ Check the [policy](tooling/docs/policy.json) before expanding a guide. New guide
 Module size and editorial signals are advisory. During rollout, fix new scope and local link problems. Existing ones remain visible in the report.
 
 Under “Required reading”, start each bullet with a bold trigger such as **Always**, **Documentation**, **Frontend** or **Frontend tests**, then link directly to the required files. Check the resulting paths against what readers actually need.
+Keep specialist lookups conditional, such as reading the prototype before changing layout.
+
+The count includes visible Markdown and embedded HTML text. Fenced examples are reported separately. If a previous policy is invalid, repair it in the candidate. The checker identifies the recovery and measures the original files under the repaired rules without applying exceptions to the base.
 
 CI checks the tested merge against its target parent and pushes against the preceding tip. Fetch missing history before comparing revisions. Only a push creating the initial commit uses an empty baseline.

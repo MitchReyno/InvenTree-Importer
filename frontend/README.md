@@ -2,7 +2,9 @@
 
 React + TypeScript + Vite with styled-components, managed by the root pnpm workspace. Manual batches, human notes, distinct lots/shared Part proposals and exact selections are retained through the same-origin intake API/PostgreSQL. Refresh resumes saved work. Capture supports optional retained uploads and documentary cropping; Review and Changes use explicit retained commands against an owned fake. Actual provider inference and real inventory mutation remain unavailable. Read-only existing Part/location observations require an explicitly configured fixed server target, never browser credentials.
 
-Read the [root README](../README.md), [shared architecture](../ARCHITECTURE.md), [frontend architecture](ARCHITECTURE.md), [shared guidelines](../CODE_GUIDELINES.md) and [frontend guidelines](CODE_GUIDELINES.md) for responsibilities and change policy.
+## Required reading
+
+- **Always** [Root README](../README.md), [shared architecture](../ARCHITECTURE.md), [frontend architecture](ARCHITECTURE.md), [shared guidelines](../CODE_GUIDELINES.md) and [frontend guidelines](CODE_GUIDELINES.md).
 
 ## Setup and commands
 
