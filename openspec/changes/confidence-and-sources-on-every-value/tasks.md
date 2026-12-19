@@ -144,7 +144,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [x] 4.3 Remove `examine-identity/1`, `agreement` and their readers, and update fixtures.
 
-- [ ] 4.4 Run the checks above and write the cutover statement in the PR body.
+- [x] 4.4 Run the checks above and write the cutover statement in the PR body.
 
 ## 5. Sequence test of facts and identity
 
