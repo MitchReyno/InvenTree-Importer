@@ -1,5 +1,6 @@
 import { evidenceFormatHeader } from '#/agents/shared-vm/evidence/evidence-release.ts'
 import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify'
+import type { Server } from 'node:http'
 import type { Socket } from 'node:net'
 import type { Pool } from 'pg'
 import type { DeliveredMedia } from './handlers.service.ts'
@@ -235,6 +236,32 @@ export interface SessionToolServerOptions {
   imageOperations?: SessionImageOperations
 }
 
+/**
+ * Track sockets that have not yet dispatched an HTTP request and return a shutdown callback that
+ * destroys those still at zero bytes read. Node counts zero-request sockets as active rather than
+ * idle, so `closeIdleConnections()` leaves them open until the peer drops them (e.g. undici's 4 s
+ * keep-alive after an aborted SSE GET).
+ */
+export function trackUnusedSockets(server: Server) {
+  const unusedSockets = new Set<Socket>()
+  server.on('connection', (socket) => {
+    unusedSockets.add(socket)
+    socket.once('close', () => {
+      unusedSockets.delete(socket)
+    })
+  })
+  server.on('request', (request) => {
+    unusedSockets.delete(request.socket)
+  })
+  return () => {
+    for (const socket of unusedSockets) {
+      if (socket.bytesRead === 0) {
+        socket.destroy()
+      }
+    }
+  }
+}
+
 /** The worker's loopback MCP endpoint. The web process never hosts it. */
 export async function startSessionToolServer(options: SessionToolServerOptions) {
   const deliveredMedia: DeliveredMedia = new Map()
@@ -354,25 +381,7 @@ export async function startSessionToolServer(options: SessionToolServerOptions) 
     }
   }
 
-  // Node counts a socket that never sent a request as active, so closeIdleConnections() leaves it
-  // open until the peer drops it (e.g. undici's 4 s keep-alive after an aborted SSE GET).
-  const unusedSockets = new Set<Socket>()
-  app.server.on('connection', (socket) => {
-    unusedSockets.add(socket)
-    socket.once('close', () => {
-      unusedSockets.delete(socket)
-    })
-  })
-  app.server.on('request', (request) => {
-    unusedSockets.delete(request.socket)
-  })
-  app.addHook('preClose', () => {
-    for (const socket of unusedSockets) {
-      if (socket.bytesRead === 0) {
-        socket.destroy()
-      }
-    }
-  })
+  app.addHook('preClose', trackUnusedSockets(app.server))
 
   app.post('/mcp', handle)
   app.get('/mcp', handle)
