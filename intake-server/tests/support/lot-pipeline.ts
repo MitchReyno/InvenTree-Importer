@@ -256,6 +256,7 @@ const formedReleases = new WeakMap<TestHooks, Array<() => Promise<void>>>()
 
 /** One hook releases every formed batch in the test, so one failure still releases the others. */
 function onFormedBatchEnd(t: TestHooks, release: () => Promise<void>) {
+  // TODO(#1075): a Vitest retry keeps the old release list and registers no new hook.
   let releases = formedReleases.get(t)
   if (!releases) {
     releases = []

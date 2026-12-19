@@ -135,4 +135,4 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: None.
 
-- [ ] 5.1 Archive `reuse-formed-batches` after PR-A, PR-B, PR-C and PR-D merge, with no spec sync.
+- [x] 5.1 Archive `reuse-formed-batches` after PR-A, PR-B, PR-C and PR-D merge, with no spec sync.

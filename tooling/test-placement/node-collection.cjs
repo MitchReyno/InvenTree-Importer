@@ -357,6 +357,7 @@ function ownerOf(pkg, file) {
   return { runner: project === null ? NODE_TEST : VITEST, project }
 }
 
+// TODO(#1069): a braced workflow script variable is skipped.
 const WORKFLOW_CALL =
   /pnpm --filter ['"]?@invimport\/([a-z-]+)['"]? (?:run )?("?\$[A-Za-z_]+"?|[\w:-]+)([^\n]*)/g
 const MATRIX_ENTRY = /script: '([^']+)'(?:, shard: '([^']*)')?/g
