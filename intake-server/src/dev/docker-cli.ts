@@ -47,18 +47,21 @@ export const DOCKER_NOT_RUNNING_MESSAGE = 'Docker is not running. Start Docker a
  */
 export const DOCKER_NOT_RUNNING_STATUS = 78
 
-export interface DockerNotRunning extends Error {
-  explained: boolean
+export class DockerNotRunningError extends Error {
+  readonly explained: boolean
+
+  constructor(explained = false) {
+    super(DOCKER_NOT_RUNNING)
+    this.name = 'DockerNotRunningError'
+    this.explained = explained
+  }
 }
 
-export function dockerNotRunning(explained = false): DockerNotRunning {
-  const error = new Error(DOCKER_NOT_RUNNING) as DockerNotRunning
-  error.name = 'DockerNotRunningError'
-  error.explained = explained
-  return error
+export function dockerNotRunning(explained = false): DockerNotRunningError {
+  return new DockerNotRunningError(explained)
 }
 
-export function isDockerNotRunning(error: unknown): error is DockerNotRunning {
+export function isDockerNotRunning(error: unknown): error is DockerNotRunningError {
   return error instanceof Error && error.message === DOCKER_NOT_RUNNING
 }
 
