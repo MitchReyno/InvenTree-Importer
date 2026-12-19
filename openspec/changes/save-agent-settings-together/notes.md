@@ -3491,6 +3491,8 @@ The GPT-6.2 Sol reviewer declined without opening a file; a fresh read-only Clau
 - **The docs said "host" where the rule is "not a guest tool session".** A VM lane without the tool worker still uses `--bare`. `ARCHITECTURE.md` and the probe README now name the rule.
 - **The new test's turns are not started through `ownedTask`,** like the file's other turns: two more cases of #726 (Low), named on the PR.
 
+**CI on `44ad502b4`.** Two checks failed after `main` gained the documentation checker (#1089), merged into the branch. `intake-server/src/agents/ARCHITECTURE.md` is far over its word budget and may not grow: its two bare-mode passages are rewritten to net fewer words than on `main`, and the Adapters entry no longer says Claude disables built-in tools (guest tool sessions have eight). The written-lines coverage rule wanted the new adapter lines run by unit tests: the two rules move to `session/claude-auth.ts` (`claudeBareMode`, `requireClaudeKeySource`) with a unit test beside it, since `session-admission.ts` is on the functional-test gap list and may not grow.
+
 ## Open items
 
 - \#1008 — a status stamped above the settings on screen is shown beside them (two tabs). Medium.
