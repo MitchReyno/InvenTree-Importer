@@ -207,3 +207,7 @@ Confirmed against `main` CI run `50456136024` (`be2221dbe`) and local profiles o
 - **Pre-round-2 impact check:**
   - Readers & siblings: `trackUnusedSockets` is a new named export on `server.ts` used only by `startSessionToolServer` and `server.test.ts`; no other callers affected. Checked `testCleanup` execution order in `test-kit/src/cleanup.ts` (FIFO) so `socket?.destroy()` runs before `server.close()`.
   - Self-check inputs/orders: verified mutation RED for removing `socket.bytesRead === 0` and removing `app.addHook('preClose', ...)`, verified zero open handles/dangling timers, verified `server.test.ts` passes cleanly (7/7 in \~90 ms).
+
+### Round 2 — Codex (`gpt-6.2-sol`) on `f9fbadc23` (2026-12-19T19:50+11:00)
+
+- **Verdict:** `BLOCKING: 0 | NON-BLOCKING: 0`. Both Round 1 findings verified fixed; no new findings within scope and bar.
