@@ -15,7 +15,8 @@ export interface LotSession {
 
 /**
  * The photo note's items: the lead forms one lot for each. The first two are `formedBatch`'s
- * default note, so two sessions reuse its sealed batch.
+ * default note, so two sessions reuse its sealed batch. Ten cover the VM smoke rows' largest
+ * session limit (`sessionLimit`, `vm-smoke.ts`) plus the two the capacity row queues past it.
  */
 const NOTE_ITEMS = [
   '16 MHz crystal',
@@ -26,6 +27,8 @@ const NOTE_ITEMS = [
   'BC547 transistor',
   '22 pF capacitor 0603',
   'LM358 op amp',
+  'NE555 timer',
+  '470 uF capacitor',
 ]
 
 type LotSessionOptions = {
