@@ -2,7 +2,7 @@
 
 ### Requirement: Short source chips with details on demand
 
-An agent's value SHALL show one chip in two halves: its confidence (High, Medium or Low, each with a level mark that differs in shape) and its sources (their number, `!` No sources, or `×` Sources conflict), then an info indicator. A warning SHALL mark only the sources half. Where space is tight the sources half SHALL shorten to an icon and the number, with the warning glyph in the icon's place; for a conflict the number SHALL be the count of different values in conflict, the shown one included, and a value two steps both gave SHALL count once. Any other value's chip SHALL stay as it is: the source and an info indicator, plus a leading glyph when the certainty needs attention (`?` for an Estimate, `×` for Sources conflict, `✎` for the operator's edit). A chip SHALL be a button whose accessible name and tooltip give, for an agent's value, the confidence level and the state of the sources, and for any other value its source and certainty. Activating it SHALL open a popover with the field and value, the confidence level (the certainty, for any other value), one sentence on why, each source with its kind and its crop where it has one, where else the value appears, and Open evidence and Edit value actions.
+An agent's value SHALL show one chip in two halves: its confidence (High, Medium or Low, each with a level mark that differs in shape) and its sources (a sources icon and their number, `!` No sources, or `×` and the number of values in conflict, as in "2 values conflict"), then an info indicator. A warning SHALL mark only the sources half. Where space is tight the sources half SHALL shorten to an icon and the number, with the warning glyph in the icon's place; for a conflict the number SHALL be the count of different values in conflict, the shown one included, and a value two steps both gave SHALL count once. Any other value's chip SHALL stay as it is: the source and an info indicator, plus a leading glyph when the certainty needs attention (`?` for an Estimate, `×` for Sources conflict, `✎` for the operator's edit). A chip SHALL be a button whose accessible name and tooltip give, for an agent's value, the confidence level and the state of the sources, and for any other value its source and certainty. Activating it SHALL open a popover with the field and value, the confidence level (the certainty, for any other value), one sentence on why, each source with its kind and its crop where it has one, where else the value appears, and Open evidence and Edit value actions.
 
 #### Scenario: Read why a value is trusted
 
@@ -14,7 +14,7 @@ An agent's value SHALL show one chip in two halves: its confidence (High, Medium
 
 - **GIVEN** a value whose sources conflict
 - **WHEN** it renders in either theme
-- **THEN** the sources half of its chip shows `×` and "Sources conflict", so the warning doesn't rely on colour
+- **THEN** the sources half of its chip shows `×` and how many values conflict, such as "2 values conflict", so the warning doesn't rely on colour
 
 #### Scenario: No sources
 

@@ -99,7 +99,7 @@ Research's brief gains one `facts` entry for the lot's current facts record, in 
 
 ### D9. The display extends the source chip
 
-The chip defined by "Short source chips with details on demand" becomes, for an agent's value, one chip in two halves: the confidence level and the sources (a count, No sources or Sources conflict), with a compact form for tables. It no longer names the source on the chip itself; the popover lists the sources. Processing › Examine gains a list of each lot's fields, which it has never shown. The look is CS-2, decided on 2026-12-19 and recorded in [notes.md](notes.md).
+The chip defined by "Short source chips with details on demand" becomes, for an agent's value, one chip in two halves: the confidence level and the sources (a count, No sources, or how many values conflict), with a compact form for tables. It no longer names the source on the chip itself; the popover lists the sources. Processing › Examine gains a list of each lot's fields, which it has never shown. The look is CS-2, decided on 2026-12-19 and recorded in [notes.md](notes.md).
 
 ### D10. Limits stay as they are
 
