@@ -154,8 +154,9 @@ size rules do not apply. Flag unclassified files for review.
 ### One checker for local work, impact and CI
 
 `pnpm docs:check` compares the working tree against HEAD by default. Impact reporting compares the
-Git index against HEAD and describes affected readers. CI compares the tested tree to the PR merge
-base or push predecessor, fetching history explicitly. Use a documented empty baseline only for a
+Git index against HEAD and describes affected readers. For PRs, CI compares the tested merge tree with its first parent, the target tip included in that merge.
+Follow the [comparison commit rule](../../../TESTING.md#what-a-change-ships). The feature branch’s fork point can conceal changes already made on the target.
+For pushes compare with the pre-push tip. Fetch the required history explicitly. Use a documented empty baseline only for a
 genuine initial commit. Missing comparison data fails with a remedy. Read Git objects as data and
 never execute base-revision code. Limit traversal to tracked repository content plus explicitly
 selected local additions. Never follow paths outside the checkout, fetch remote URLs or read
@@ -232,6 +233,15 @@ stable permalink to the pre-cutover revision for old relative links that later m
 rows. For BI-007 preserve the cancellation without creating work. For BI-012 preserve the redirect
 and remove the superseded empty scaffold from active discovery after confirming it remains empty. Do
 not run the delivery archive process on a cancelled brief.
+
+Enforce the freeze from the target side. PR-B must reconcile the tested merge tree against the latest target, including any rows added during review.
+When the target already has the retirement notice, CI rejects any change to the snapshot, including removal, renaming or dropping the notice.
+Determine this from the comparison tree even if the incoming branch edits the policy. Run this check for every candidate merge and main push.
+Keep historical reference repairs outside the frozen file.
+
+At cutover, identify open branches touching the register. Require a fresh check against the post-cutover target before merging them, even if earlier checks passed.
+If the target advances, refresh the merge result and rerun the check. Transfer still-valid intent and evidence into the owning change, restore the target snapshot and recheck.
+Resolve uncertain or history-only IDs with the owner before creating work. A push-time failure requires restoring the snapshot and reconciling any missing facts.
 
 Update config, schema, templates, phase guides, skills, live references and pending task
 instructions together. Accept `@planned change-name reason` against known changes while preserving

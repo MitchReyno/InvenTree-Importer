@@ -164,7 +164,7 @@ Module READMEs have a separate advisory threshold. Calibrate against real readin
   Measure code, code with tests and documentation separately. Cover shared packages. Flag unclassified material and review changes that could hide a required edge.
 - Count visible words once, including headings, lists, table contents and inline code. Exclude destinations, frontmatter and fenced examples. Report example size separately. Retain link checks on active material exempt from prose budgets.
 - `pnpm docs:check` compares the working tree to HEAD. Impact uses the staged snapshot against HEAD.
-  CI uses the tested tree and PR merge base or push predecessor. Missing history needs an actionable error. Use an empty baseline only for a genuine first commit.
+  CI compares the tested merge tree with its target parent, or a push with the pre-push tip. Missing history needs an actionable error. Use an empty baseline only for a genuine first commit.
 - Read repository snapshots as data. Never execute the base revision or fetch external links.
   Handle directories, images, encoded fragments, duplicate headings, explicit anchors and unchanged inbound links to moved or deleted targets. Include non-Markdown target changes in CI selection.
 - Fail malformed policy, missing required targets, broken active local references and missing scope fields after rollout. Initially prevent new violations and worsening old ones.
@@ -257,3 +257,9 @@ The closing recommendation was to resolve these points proportionately, obtain a
 Review covers the plan and BI-012 replacement. Block on a concrete contradiction, lost scope or identity, a missing safety constraint or an acceptance gap that prevents reliable delivery. Editorial preferences and speculative implementation choices are advisory. No application implementation is under review.
 
 The pre-review pass checked the live base, index history and references to BI-012, BI-074 and both change names. It traced active and cancelled lookups, distinguished task counts from acceptance, and checked how moving guidance could hide required reading. No additional active dependents or ID collision appeared.
+
+## 2026-12-19T17:06+11:00 — Plan review findings and round 2 impact check
+
+GPT-6.2 Sol requested two changes on `14d45cb09`. Both were accepted. A stale branch could edit the frozen register after cutover or conceal growth by comparing with an older, larger guide. The design and tasks now specify target-side checks and divergent-history regressions.
+
+The follow-up pass traced PR and push comparisons, refreshed merges, cutover ordering and old-ID recovery. Searches for “merge base”, “push predecessor”, “frozen” and “cutover” covered the design, notes and tasks. A clean text merge or earlier green run cannot establish that a later candidate preserves the snapshot.

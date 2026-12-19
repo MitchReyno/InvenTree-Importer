@@ -99,6 +99,8 @@ disposable snapshots. Avoid accidental reads of working files during staged chec
 - [ ] 2.4 Integrate impact reporting, CI revision selection and path filters. Prove staged and
   unstaged changes differ, existing violations can shrink and new violations fail. Test push,
   PR, checker-only edits and deleted link targets.
+  - [ ] 2.4.1 In a divergent Git fixture, reduce a guide on the target from 5,000 to 4,000 words against a 3,000-word budget.
+    Merge a stale branch adding 100 words elsewhere in the guide. Prove the 4,100-word result fails against the target parent, an unchanged guide passes and missing history fails clearly.
 - [ ] 2.5 Refactor shared parsing and run
   `node --test tooling/tests/docs-check.test.mjs tooling/tests/impact-analysis.test.cjs`,
   adjacent tests, `python3 -m unittest discover -s .github/scripts -p test_ci_paths.py`,
@@ -117,6 +119,8 @@ Preserve all historical identities and explicit acceptance evidence.
   loss of brief-only ideas, ambiguous IDs, missing prerequisites, cycles and false completion
   from checked tasks. Cover unregistered work, multiple IDs, archived lookups, blocked decisions
   and both cancellations.
+  - [ ] 3.2.1 Start a branch before retirement. Show that a clean merge can add a row or edit a status after cutover.
+    Cover a history-only ID, a removed notice, a renamed snapshot and a previously green check on an older target.
 - [ ] 3.3 GREEN — implement change-local metadata validation, deterministic read-only summary and
   lookup. Dry-run the mapping in a disposable tree. Preserve descriptions unique to the index in
   the active owner. Verify every row and unregistered change, including evidence and unknown
@@ -129,6 +133,8 @@ Preserve all historical identities and explicit acceptance evidence.
   anchors and redirect BI-012 to this change. Retire only the verified empty placeholder and
   retain BI-007's historical cancellation. Verify a new brief, proposal, review, cancellation
   and archive in disposable projects without index writes or new IDs.
+  - [ ] 3.5.1 Wire the target-side freeze into CI on every merge candidate and main push. Check open register writers and require refreshed checks after cutover.
+    Verify a concurrent pre-cutover addition is reconciled and a post-cutover write fails. Transfer valid changes to their owners and prove the restored snapshot passes without reviving cancelled work.
 - [ ] 3.6 Run `pnpm openspec:backlog`, `openspec list --json`,
   `openspec schema validate bench-intake --json`, `pnpm test:openspec`,
   `node --test tooling/tests/openspec-backlog.test.mjs tooling/tests/unused-code.test.mjs`,
