@@ -1,3 +1,4 @@
+import { CI_COUNTS, runs } from '@invimport/test-kit'
 import { check, fc } from '@invimport/test-kit/sequence'
 import { assert, test } from 'vitest'
 import {
@@ -798,5 +799,8 @@ test('a confirmed stock field credits Examine only with the level and summary it
       )
     }
   })
-  assert.deepEqual([...credited].sort(), ['batch', 'condition', 'packaging', 'tags'])
+  // A short run may miss a field by chance; a `ci` run or longer reaches each.
+  if (runs('contracts/confirmed-origins') >= CI_COUNTS['contracts/confirmed-origins']) {
+    assert.deepEqual([...credited].sort(), ['batch', 'condition', 'packaging', 'tags'])
+  }
 })
