@@ -88,6 +88,10 @@ Rounds:
 
 6. GPT-6.2 Sol on `9cf6e0c04`. The round 5 fix was verified. One finding: the property never checked `count`, since every case had no sources. Rounds 5 and 6 found the same class, an output the property left unchecked, so the property now checks every field of the summary rather than one more case. It draws random sources and checks `count`, `sources` and `kinds` against independently computed values. It also asserts the summary has exactly the fields it checks, so a new field cannot go unchecked. Mutations caught: `count` with the conflicts added, one source dropped, kinds with zero counts, and an extra field.
 
+7. GPT-6.2 Sol on `c61b23843`. Two more test-strength findings, both fixed. First, the expected sources were read from the input after the call, so an implementation changing its input would slip by. The property now snapshots the input, checks it is unchanged, and compares with the snapshot, and the hand-written vector lists its sources literally. Second, a group's value was compared by reference, which would reject a valid copy; it is now compared structurally. A mutation sorting the input in place was caught. A summary returning copied values passes.
+
+   **Bar correction.** From round 5, my briefs made any gap in the property blocking. That is stricter than the project's bar for weak tests, under which a weak test blocks only when the mutation it misses is a real defect in the code now. None of the findings in rounds 5–7 was such a defect. The final round uses the correct bar, and any further test-strength finding becomes one Testing known issue.
+
 ## Open items
 
 - For PR-B: `ExamineFactsV1` is the first contract with an `anyOf` beside an object's properties (the at-least-one-field rule). When it is registered, check the generated OpenAPI and types, and that the deep validation-equivalence test covers it.

@@ -49,7 +49,13 @@ describe('summariseSources', () => {
       { kind: 'answer', count: 1 },
       { kind: 'web_page', count: 1 },
     ])
-    assert.deepStrictEqual(summary.sources, sources)
+    assert.deepStrictEqual(summary.sources, [
+      { kind: 'web_page', label: 'Datasheet' },
+      { kind: 'photo', label: 'Reel label' },
+      { kind: 'answer', label: 'Quantity answer' },
+      { kind: 'observation', label: 'Label reading' },
+      { kind: 'photo', label: 'Reel side' },
+    ])
     assert.strictEqual(summary.conflict, false)
   })
 
@@ -196,7 +202,9 @@ describe('summariseSources over random values', () => {
           const alternatives: GivenValue<string>[] = alts.map(tag('alternative'))
           const sources = sourceKinds.map((kind, at) => ({ kind, label: `source${at}` }))
           const input = { value, compare, sources, earlier, alternatives }
+          const untouched = structuredClone(input)
           const summary = summariseSources(input)
+          assert.deepStrictEqual(input, untouched, 'the input was changed')
           const listed = summary.others.flatMap((other) => other.from)
 
           assert.strictEqual(new Set(listed).size, listed.length, 'a giver is listed twice')
@@ -238,7 +246,11 @@ describe('summariseSources over random values', () => {
             const head = [...earlier, ...alternatives].find((given) => given.from === other.from[0])
             assert.isNotEmpty(other.from, 'a group has no giver')
             assert.isDefined(head, 'a group’s first giver is not an input')
-            assert.strictEqual(other.value, head?.value, 'a group is not its first giver’s value')
+            assert.deepStrictEqual(
+              other.value,
+              head?.value,
+              'a group is not its first giver’s value',
+            )
             assert.deepStrictEqual(
               other.from,
               [...other.from].sort((a, b) => position(a) - position(b)),
@@ -248,7 +260,7 @@ describe('summariseSources over random values', () => {
           assert.strictEqual(summary.conflict, summary.others.length > 0)
           assert.strictEqual(summary.conflicting, summary.conflict ? summary.others.length + 1 : 0)
           assert.strictEqual(summary.count, sources.length)
-          assert.deepStrictEqual(summary.sources, sources)
+          assert.deepStrictEqual(summary.sources, untouched.sources)
           const expectedKinds = SOURCE_SUMMARY_KINDS.map((kind) => ({
             kind,
             count: sourceKinds.filter((drawn) => drawn === kind).length,
