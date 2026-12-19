@@ -5,12 +5,15 @@ import { saveAgentSettings } from '#/agents/settings.service.ts'
 import { singleProvider } from './agent-settings.ts'
 import { formedBatch } from './lot-pipeline.ts'
 import { receiptAttempts } from './stage-sessions.ts'
+import { sessionLineageFor } from '#/processing/lot-groups.service.ts'
 
 /** A queued lot session of a formed batch, as a test runs or cancels it. */
 export interface LotSession {
   job: string
   attempt: string
   batch: string
+  /** The lot group's lineage, which names the session's directory in the guest. */
+  lineage: string
 }
 
 /**
@@ -92,7 +95,9 @@ export async function formedLotBatch(t: TestHooks, options: LotSessionOptions) {
       assert.strictEqual(started.status, 202, JSON.stringify(started.value))
       const [job] = (started.value as { job_ids: string[] }).job_ids
       const [attempt] = await receiptAttempts(fixture, started.value)
-      sessions.push({ job, attempt, batch: batchId })
+      const client = await fixture.db.pool.connect()
+      const lineage = await sessionLineageFor(client, job).finally(() => client.release())
+      sessions.push({ job, attempt, batch: batchId, lineage })
     }
     return sessions
   }

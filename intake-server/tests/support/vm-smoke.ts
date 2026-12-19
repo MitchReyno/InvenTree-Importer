@@ -4,6 +4,7 @@ import { performance } from 'node:perf_hooks'
 import { randomBytes } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { Pool } from 'pg'
+import { STAGE_RESEARCH_SESSION_TOOLS } from '../../src/agents/session/session-runner.service.ts'
 
 /**
  * The real-VM smoke modes' view of the dedicated qualification VM, through `limactl`, as
@@ -87,7 +88,7 @@ const sessionDirectory = (lineage: string) => {
 }
 
 /**
- * Writes `name` into the tool worker's session directory for `lineage` (a lot session's job),
+ * Writes `name` into the tool worker's session directory for `lineage` (a lot session's group lineage),
  * where the fake CLI runs: `/home/node/sessions/<lineage>` in the worker.
  */
 export async function writeSessionFile(lineage: string, name: string, content = '') {
@@ -134,6 +135,7 @@ export async function controlRequests(lineage: string, ms?: number) {
 /**
  * The fake CLI's settings for `lineage`: always the `guest-tools` mode, so its `system/init`
  * reports the built-ins the sealed manifest passes, with the admission and hold options apart.
+ * Its intake tools are a `/7` Research session's, the only kind `smokeWorld` forms.
  */
 export function configureFakeCli(
   lineage: string,
@@ -155,7 +157,7 @@ export function configureFakeCli(
   return writeSessionFile(
     lineage,
     'fake-session.json',
-    JSON.stringify({ mode: 'guest-tools', ...options }),
+    JSON.stringify({ mode: 'guest-tools', tools: STAGE_RESEARCH_SESSION_TOOLS, ...options }),
   )
 }
 

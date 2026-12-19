@@ -71,6 +71,8 @@ describe('session-worker', () => {
             INTAKE_TARGET_CONTEXT_ID: fixture.config.targetContextId,
             INTAKE_PROCESSING_CHANNEL_SECRET: fixture.config.channelSecret,
             INTAKE_PROCESSING_PROFILE: 'synthetic-session/1',
+            // The worker refuses a pairing whose route disagrees; the fixture seals the bridge route.
+            INTAKE_SYNTHETIC_ROUTE: process.env.INTAKE_VM_PAIR ? 'bridge' : 'local',
           },
           stdio: ['ignore', 'pipe', 'pipe'],
         },
