@@ -164,11 +164,11 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: none.
 
-- [ ] 5.1 Write the generator, the invariants and the register entry.
+- [x] 5.1 Write the generator, the invariants and the register entry.
 
-- [ ] 5.2 Prove each invariant detects its fault, and run the seed search at `deep`.
+- [x] 5.2 Prove each invariant detects its fault, and run the seed search at `deep`.
 
-- [ ] 5.3 Fold in fixes and regressions for anything found.
+- [x] 5.3 Fold in fixes and regressions for anything found.
 
 ## 6. Approve the display
 

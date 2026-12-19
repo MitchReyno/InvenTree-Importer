@@ -30,6 +30,12 @@
     "why": "seven cases call sweepStaleAllocations, withAdvisoryLock and STALE_ALLOCATION_POLICY, four call isolatedDatabase, migratedTemplateName and testAdminUrl from tests/support/database.ts; migrate() is called once with nothing asserted on it. Doubt: two support modules are the subjects and the register takes one path"
   },
   {
+    "file": "tests/processing/facts-identity-sequence.integration.test.ts",
+    "reason": "cross-area",
+    "areas": ["processing", "agents", "records", "media"],
+    "why": "the seeded sequence publishes facts and identities through the session tools and runs Research turns (agents), removes and restores evidence with editMedia (media), and checks current facts, identities, Match's searches and successors (processing) and the records read's estimate (records) after every step"
+  },
+  {
     "file": "tests/processing/examine-facts.integration.test.ts",
     "reason": "cross-area",
     "areas": ["processing", "agents", "records"],
