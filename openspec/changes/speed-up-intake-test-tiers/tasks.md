@@ -21,7 +21,7 @@ These apply to tasks 2–9 and are not repeated in each.
 - The PR body lists each moved case's old and new file, the seam test that remains, and the before/after Intake Tests speed reports.
 - Verification for each:
   - `pnpm test`, `pnpm test:obligations`, `pnpm typecheck:intake` and `pnpm lint:readability`;
-  - each touched or new integration and functional file via `pnpm db:intake test:files <file>...`;
+  - each touched or new integration and functional file via `pnpm db:intake test:files <file>...`, and each new unit file via `pnpm exec vitest run <file>` from `intake-server`;
   - full tiers in CI;
   - the case ledger in design.md's verification strategy: `Tier baseline` on base and head with `fast: true`, every base case kept, removed with its replacement named, or sent to Deep with its Deep entry named.
 
@@ -141,7 +141,7 @@ PR-A to PR-H are independent of each other and may merge in any order; PR-I come
 - Scope and approach: design D2.
   - Add the fixture, its README and a regeneration script.
   - Change `pairedCertificates` to copy the fixture.
-  - Move the shared-VM cases listed in the second sweep: `shared-vm-lanes` (44 of 48), `coordinator.turn-capacity`, `shared-vm-credential-command`, `stage-profile-vm`, `shared-vm-turn-end`, `shared-vm-provider-status` (28 of 31), `shared-vm-lane-sequence`, `model-catalog` (3–5), and the few in `shared-vm-policy`, `provider-status.service` and `stale-slots`.
+  - Move the shared-VM cases listed in the second sweep: `shared-vm-lanes` (44 of 48), `coordinator.turn-capacity`, `coordinator.deadlines`, `shared-vm-credential-command`, `stage-profile-vm`, `shared-vm-turn-end`, `shared-vm-provider-status` (28 of 31), `shared-vm-lane-sequence`, `model-catalog` (3–5), and the few in `shared-vm-policy`, `provider-status.service` and `stale-slots`.
 
 - Prerequisites: None.
 

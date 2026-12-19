@@ -131,7 +131,7 @@ Each gets a unit test showing the default is unchanged. Test-only overrides are 
 
 - **Per PR.**
   - `pnpm test` (unit and policy), `pnpm test:obligations`, and the placement and collection checks.
-  - Each moved or new file run locally with `pnpm db:intake test:files <file>...`.
+  - Each moved or new integration and functional file run locally with `pnpm db:intake test:files <file>...`; each moved or new unit file with `pnpm exec vitest run <file>` from `intake-server`.
   - The full Integration and Functional tiers run in CI.
   - A case ledger, the one rule for what may leave a tier. The `Tier baseline` workflow runs on the base and head commits with `fast: true`, so the fast suite's unit cases are counted with the integration and functional ones. Every base case ends in exactly one class:
     - **kept:** it runs once on the head with the same outcome, in the same file or a new one;

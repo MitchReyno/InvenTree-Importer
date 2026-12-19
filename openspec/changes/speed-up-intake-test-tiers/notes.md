@@ -111,6 +111,12 @@ One blocking finding, accepted: task 8.6 asked for post-merge evidence inside PR
 
 Impact check before round 9: searched the change for `after merge` and `post-merge`. The only other match is PR-Z's checkout cleanup, which the planning guide places there.
 
+### Round 9 (GPT-6.2 Sol via Codex, plan commit `8c2d058f`)
+
+One blocking finding, accepted: design's verification strategy sent unit files through `pnpm db:intake test:files`, which runs only integration and functional files. Unit files now run with `pnpm exec vitest run <file>`, in design and in the shared rules. One non-blocking finding, also taken: `coordinator.deadlines.functional` joins task 3's candidates.
+
+Impact check before round 10: searched the change for `test:files` and `vitest run`. Every match is scoped to the right kinds.
+
 ## Investigation (task 1, first pass)
 
 Measured on `db12f668` with `pnpm db:intake test:files src/processing/operator-retirement.integration.test.ts`, using temporary timers that were removed afterwards.
