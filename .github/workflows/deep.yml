@@ -95,6 +95,9 @@ jobs:
         run: pnpm --filter @invimport/test-kit test
       - name: Test contracts at depth
         run: pnpm --filter @invimport/contracts test:deep 2>&1 | tee -a "$RUNNER_TEMP/deep.log"
+      - name: Test contracts' seeded harnesses at depth
+        # Their harnesses sit in unit tests, which test:deep leaves out.
+        run: pnpm --filter @invimport/contracts test:unit 2>&1 | tee -a "$RUNNER_TEMP/deep.log"
       - name: Executed tuples
         if: ${{ !cancelled() }}
         run: >-

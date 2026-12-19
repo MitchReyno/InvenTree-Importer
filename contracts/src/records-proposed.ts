@@ -5,6 +5,7 @@ import { isDraftReference, type CapturePartSpecDto } from './capture-catalogue.t
 import type { BatchMatchDto, MatchLotDto } from './match.ts'
 import type { CatalogueProposalDto, ProcessingSnapshotDto, ResearchV1Dto } from './processing.ts'
 import { assessCatalogue } from './catalogue-assessment.ts'
+import { companiesAgree, partNumber } from './identifiers.ts'
 import type {
   BatchRecordDto,
   FillSourceDto,
@@ -50,57 +51,6 @@ export function researchCatalogue(value: ResearchV1Dto): CatalogueProposalDto {
     supplier: null,
     ...(value.description ? { description: value.description } : {}),
   } as CatalogueProposalDto
-}
-
-/** Part numbers compare as Match compares them: NFKC, upper case, whitespace removed. */
-function partNumber(value: string) {
-  return value.normalize('NFKC').toUpperCase().replace(/\s+/gu, '')
-}
-
-const LEGAL_SUFFIXES = new Set([
-  'inc',
-  'incorporated',
-  'corp',
-  'corporation',
-  'co',
-  'company',
-  'ltd',
-  'limited',
-  'llc',
-  'gmbh',
-  'ag',
-  'sa',
-  'bv',
-  'plc',
-  'semiconductor',
-  'semiconductors',
-  'electronics',
-])
-
-function companyWords(name: string) {
-  const words = name
-    .normalize('NFKC')
-    .toLowerCase()
-    .split(/[^\p{L}\p{N}]+/u)
-    .filter(Boolean)
-  while (words.length > 1 && LEGAL_SUFFIXES.has(words[words.length - 1])) {
-    words.pop()
-  }
-  return words.join(' ')
-}
-
-/** Match's company rule: equal, or one starting the other from three characters. */
-function companiesAgree(left: string, right: string) {
-  const a = companyWords(left)
-  const b = companyWords(right)
-  if (!a || !b) {
-    return false
-  }
-  if (a === b) {
-    return true
-  }
-  const [shorter, longer] = a.length < b.length ? [a, b] : [b, a]
-  return shorter.length >= 3 && longer.startsWith(shorter)
 }
 
 const clip = (text: string) => (text.length > 256 ? `${text.slice(0, 255)}…` : text)

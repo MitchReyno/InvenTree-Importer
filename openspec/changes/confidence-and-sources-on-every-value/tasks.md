@@ -42,7 +42,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Outcome: `contracts` exports the `Confidence` type, the `examine-identity/2` and `examine-facts/1` schemas as objects that no union or registry names yet, and a function that builds a value's sources summary.
 
-- Scope and approach: `contracts/src/value-evidence.ts` (`Confidence`, with agent-visible descriptions of each level, beside `SourceAgreement`, which stays), a new module for the two Examine schemas (values that name sources by reference, the required quantity basis, "could not determine"), a new module for the summary function (`count`, `kinds`, `conflict`, design D2 and D7), and builders beside the contract tests under `contracts/tests`. Nothing existing changes shape, so no session, projection or consumer is affected. Design D1, D3, D4 and D11.
+- Scope and approach: `contracts/src/value-evidence.ts` (`Confidence`, with agent-visible descriptions of each level, beside `SourceAgreement`, which stays), the two Examine schemas in `processing.ts` beside `ExamineIdentityV1` (a new module would form an import cycle with PR-B's registration; see [notes.md](notes.md#pr-a-the-types-the-examine-schemas-and-the-sources-summary-task-1)) (values that name sources by reference, the required quantity basis, "could not determine"), a new module for the summary function (`count`, `kinds`, `conflict`, design D2 and D7), and builders beside the contract tests under `contracts/tests`. Nothing existing changes shape, so no session, projection or consumer is affected. Design D1, D3, D4 and D11.
 
 - Prerequisites: None.
 
@@ -54,13 +54,13 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: an unregistered schema can drift from its later registration; task 2 registers these same objects without editing them, or records why in `notes.md`. If `pnpm lint:unused` refuses exports that only tests use, this task is delivered in PR-B instead and PR-A is dropped; record that in `notes.md`.
 
-- [ ] 1.1 Confirm the fields and readers in [proposal.md](proposal.md#current-behavior-and-evidence) against current source, and start `notes.md`.
+- [x] 1.1 Confirm the fields and readers in [proposal.md](proposal.md#current-behavior-and-evidence) against current source, and start `notes.md`.
 
-- [ ] 1.2 RED: contract tests for the type, the two schemas and the summary function.
+- [x] 1.2 RED: contract tests for the type, the two schemas and the summary function.
 
-- [ ] 1.3 GREEN: the modules and builders.
+- [x] 1.3 GREEN: the modules and builders.
 
-- [ ] 1.4 Run the checks above.
+- [x] 1.4 Run the checks above.
 
 ## 2. Register the kinds and project them
 

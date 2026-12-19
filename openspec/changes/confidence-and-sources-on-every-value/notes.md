@@ -7,14 +7,98 @@
 Three options were drawn on the design canvas (Proposals page, board "Confidence and sources on every value"): A, two separate chips; B, one joined chip; C, a meter and a count. Mitch chose B and added the compact form.
 
 - **The chip.** One chip in two halves. The left half is the confidence: a three-bar meter and the word High, Medium or Low. The mark and the word are green for High, amber for Medium and red for Low, and the mark's bars differ too, so the level does not rely on colour. The half keeps the chip's plain background. The right half is the sources: "2 sources", "No sources" with a `!` glyph in the warning colour, or "Sources conflict" with a `×` glyph in the error colour. A warning fills only the sources half, so a filled half always means a sources warning.
-- **The compact form**, for tables and other tight rows. The confidence half is unchanged. The sources half is an icon and the number. A warning's glyph takes the icon's place: `! 0` for no sources, and `×` with the number of differing values for a conflict. The tooltip gives the words.
+- **The compact form**, for tables and other tight rows. The confidence half is unchanged. The sources half is an icon and the number. A warning's glyph takes the icon's place: `! 0` for no sources, and `×` with the number of different values for a conflict, the shown one included. The tooltip gives the words.
 - **Operator values** keep the "You" chip and show no confidence.
 - **Source kinds** are listed in the popover, not beside the count on the chip. This replaces the earlier wording "kinds shown beside the count" of 2026-12-18.
-- **The popover** is the same for both forms: the field and value, the confidence with the agent's one-line reason, then the sources by kind, or the no-sources warning, or the conflict warning followed by each stage's value with its own sources. "Open evidence" and "Edit value" stay.
+- **The popover** is the same for both forms: the field and value, the confidence with the agent's one-line reason, then the sources by kind, or the no-sources warning, or the conflict warning followed by each different value once, with every step that gave it and their sources (changed 2026-12-19 with option A below; the board shows it). "Open evidence" and "Edit value" stay.
 
 Departures from the plan as first written, now folded into [design D9](design.md#d9-the-display-extends-the-source-chip) and the `ui-design-system` delta: an agent's value no longer names its source on the chip, since the sources half gives their number and the popover lists them; and Medium or Low confidence shows on the level mark, not as a `?` glyph. The chip is still a button that opens the popover, and no state relies on colour alone.
 
+## Implementation
+
+### PR-A: the types, the Examine schemas and the sources summary (task 1)
+
+Task 1.1 checked [proposal.md](proposal.md#current-behavior-and-evidence) against `main` at `099ec6f79` on 2026-12-19: every reader it names is where it says, `ExamineIdentityV1` holds the fields listed, and `SourceAgreement` is still optional on Research's values and readings. The lot's `quantity_basis` is free text of up to 512 characters, the same as the identity's quantity basis, so the facts record keeps that shape.
+
+Departures from the plan:
+
+- **The schemas are in `processing.ts`, not a new module.** They are built from `stageBase`, `stageSources` and `matchNotes`, which live there, and PR-B adds them to `StageProposal` in the same file. A separate module would import `processing.ts` and be imported back by it.
+- **An answer is named as an inbox item.** The relied-on sources have no answer kind: an answer reaches a session as an inbox item and is relied on as `inbox_item`. `ValueSourceReference` therefore names an evidence observation, a media version, a note or an inbox item, and the summary's `answer` kind comes from resolving an inbox item whose kind is an answer (PR-B).
+- **A facts record must hold at least one field.** An empty record would supersede the lot's earlier one and leave no facts.
+- **The schema does not name a disallowed field.** Every contract reports an unsupported field at its parent's path. The server's stage-field check (`agents/tools/stage-outputs.ts`, `VALUE_FIELDS`) names it, and PR-B extends that check to the new kinds, so the scenario "An identity field among the facts" is met there.
+- **Match's identifier rules moved to `identifiers.ts`.** `partNumber` and `companiesAgree` were private to `records-proposed.ts`. The sources summary needs them, and PR-B makes `records-proposed.ts` import the summary, so they moved to a module both import, unchanged.
+- **The refinement rule, pinned (CS-6).** A part number refines an earlier one when, after normalisation, it begins with it; a later value that drops a suffix is a conflict. A manufacturer follows Match's company rule, which is symmetric. A declared alternative is a conflict unless it is the same value as the one shown.
+
+#### PR-A review
+
+Scope: the task 1 types, the two Examine schemas, the sources summary and the move of the identifier rules. Non-goals: registering the kinds, the server, the display (PR-B and PR-C). The bar: nothing deployed reads this code, so a blocking finding is one PR-B would build on. That is a schema that accepts a record the design refuses or refuses one it accepts, a summary result against CS-1 to CS-6, or any change to a registered contract's generated schema. Wording and test-style findings are batched.
+
+Pre-review adversarial pass on `0d519ac70` (mine):
+
+- **Facts records.** A record with no field, a quantity with no source or no basis, an identity field among the facts, duplicate references, a value beside `determined: false`, and `undefined` written out. All are refused. Mutations removing the at-least-one rule and making quantity sources optional were each caught.
+- **Identity.** A candidate with no sources, a bad NSN and a fact inside the identity are refused. The V1 refactor leaves the generated schema byte-identical.
+- **Summary.** Reversing the refinement was caught by three tests. Suffix-dropping counts as a conflict.
+- **Sibling search** (NFKC, `companyWords` and suffix lists in `contracts`, `intake-server` and `frontend`). It found Match's own copy in `match/keys.ts`, which has drifted. Filed as #1061.
+
+Rounds:
+
+1. GPT-6.2 Sol on `8365602c9`. Two blocking findings, one non-blocking, all fixed:
+
+   - **A fact's alternatives carried no level.** D2 gives Examine's facts the same alternatives as Research's, which carry `valueEvidence` and so a required `confidence` after PR-B. Each alternative now requires `confidence`.
+   - **The summary dropped declared alternatives.** D7 keeps the other values for the conflict display, and CS-2's compact chip shows how many differ. The summary now returns `alternatives` beside `differing`, plus `conflicting`, the count of both.
+   - **The builders did not rely on the lot's observation set** (D3; non-blocking). Both builders now name it.
+
+   Impact check of the fixes:
+
+   - **Readers.** Only tests read `summariseSources` and the builders.
+   - **Siblings.** Searched for `factAlternatives`. It serves the quantity and every other fact, so each now requires the level.
+   - **Moved code.** Nothing moved.
+   - Mutations making an alternative's level optional, and leaving alternatives out of `conflicting`, were each caught.
+
+2. GPT-6.2 Sol on `4f9a6e8df`. The first two runs made no shell calls, because `codex exec` cannot answer the approval prompt; the third ran with approvals off. One blocking finding, fixed:
+
+   - **`conflicting` left out the value itself.** The spec's compact chip shows `× 2` for a value two steps give differently. `conflicting` now counts every different value in the conflict, this one included, and is 0 when there is none.
+
+   Impact check: only tests read `conflicting`, and `conflict` is unchanged. A mutation dropping the `+ 1` was caught.
+
+3. GPT-6.2 Sol on `a05b751bf`. One blocking finding: a value an earlier step gave and the winner listed as an alternative counted twice (`× 3` for two values). Rounds 2 and 3 both found the count wrong, so the loop stopped and Mitch chose option A on 2026-12-19:
+
+   - **Option A.** The summary groups the other values. It returns one entry per different value in `others`, each with everyone who gave it. Whether two values are the same follows the field's comparison: part number, company or exact. `conflicting` is the number of groups plus one.
+   - **Not chosen.** Option B, no number on the compact chip. Option C, counting every value given.
+   - **Effect on the display.** The board's conflict popover now lists one row per value (canvas v362), and the CS-2 wording above changed with it.
+   - **Tests.** A fast-check property (`contracts/sources-summary`, added to `CI_COUNTS` and the test kit as a dev dependency of `contracts`) draws random mixes of earlier values and alternatives from pools of near-duplicates. It checks four things: each giver is listed at most once, and exactly when its value differs; no group repeats another or the shown value; each giver is in the group of its own value; and the count. Five mutations were each caught: no grouping, the count without the shown value, no refinement, an alternative equal to the shown value kept, and raw string equality.
+   - **Non-blocking finding, fixed.** Calls to the builders shared source objects, so changing one record's source changed the next. Each builder now clones its result, and a regression checks it; a mutation removing the clone was caught.
+
+   Impact check:
+
+   - **Readers.** Only tests read `summariseSources`. The new input fields (`value`, `compare`, `earlier`) replace `replaced`, and PR-B's projection is the first real caller.
+   - **Siblings.** Searched for `conflict`, `differing` and `alternatives` in `contracts/src` outside the new files. Research's parameter alternatives in `records-projection.ts` are read only by today's display, which PR-B moves onto the summary.
+   - **Package changes.** The test kit is a new dev dependency of `contracts`. It does not depend on `contracts`, so there is no cycle.
+
+4. GPT-6.2 Sol on `6e3bc5305` (the first run made no shell calls and was rerun). Clean, with two non-blocking findings, both fixed:
+
+   - The property did not pin the first-matching-group rule or the order of groups and givers. It now checks that each giver skips no earlier group it matches, that groups follow their first giver's input order, that givers keep input order, and that a group's value is its first giver's. Mutations taking the last matching group, reversing givers, reversing groups and letting a group take its last giver's value were each caught.
+   - `deep.yml` ran only the contracts `deep` project, so the new harness never ran at `deep`. The job now also runs the contracts unit level into its captured log, which keeps the executed tuples.
+
+   Impact check: the extra step reads the same `deep.log` that the tuple summary already parses. The test kit's own step keeps its separate log, as before. Nothing else names the step.
+
+5. GPT-6.2 Sol on `f30deafbb`. The workflow step is clean. One finding on the property, fixed: an empty group with an undefined value would pass, because its missing first giver matched both the value and the order checks. Each group must now have a giver that is one of the inputs. A mutation adding such a group was caught.
+
+   Impact check: the change is two assertions in a test; no reader.
+
+6. GPT-6.2 Sol on `9cf6e0c04`. The round 5 fix was verified. One finding: the property never checked `count`, since every case had no sources. Rounds 5 and 6 found the same class, an output the property left unchecked, so the property now checks every field of the summary rather than one more case. It draws random sources and checks `count`, `sources` and `kinds` against independently computed values. It also asserts the summary has exactly the fields it checks, so a new field cannot go unchecked. Mutations caught: `count` with the conflicts added, one source dropped, kinds with zero counts, and an extra field.
+
+7. GPT-6.2 Sol on `c61b23843`. Two more test-strength findings, both fixed. First, the expected sources were read from the input after the call, so an implementation changing its input would slip by. The property now snapshots the input, checks it is unchanged, and compares with the snapshot, and the hand-written vector lists its sources literally. Second, a group's value was compared by reference, which would reject a valid copy; it is now compared structurally. A mutation sorting the input in place was caught. A summary returning copied values passes.
+
+   **Bar correction.** From round 5, my briefs made any gap in the property blocking. That is stricter than the project's bar for weak tests, under which a weak test blocks only when the mutation it misses is a real defect in the code now. None of the findings in rounds 5–7 was such a defect. The final round uses the correct bar, and any further test-strength finding becomes one Testing known issue.
+
+8. GPT-6.2 Sol on `cde9ce304`. Clean: the round 7 fixes were confirmed, and no defect was found in the summary or the schemas. Two Low test-strength notes remain: the property takes its kinds from the constant it tests, and the exact pool never reorders object keys. Both are filed as #1068 (Testing, Low, XS), with a `TODO(#1068)` at the property's generator.
+
 ## Open items
 
+- For PR-B: `ExamineFactsV1` is the first contract with an `anyOf` beside an object's properties (the at-least-one-field rule). When it is registered, check the generated OpenAPI and types, and that the deep validation-equivalence test covers it.
+- For PR-B: [#1061](https://github.com/MitchReyno/InvenTree-Importer/issues/1061). The company rule in `identifiers.ts` has drifted from Match's in `match/keys.ts`. Fix it before the projection compares manufacturers with `summariseSources`, or names Match treats as one company will show a false conflict.
+- For PR-B: an inbox item a value cites may be an operator's reply rather than an answer. The resolver decides which summary kind such an entry counts as; the summary has no kind for a reply.
+- [#1068](https://github.com/MitchReyno/InvenTree-Importer/issues/1068) (Testing, Low): the sources summary property takes its kinds from the constant it tests, and its exact pool never reorders object keys. Left in merged code with a `TODO(#1068)`.
 - Still to draw before PR-C (task 6.3): the could-not-determine state, the Examine field list, observation readings and session history, in both themes. The board shows the light theme, Review › Records and the parameter table only.
 - Before this change syncs (PR-Z): `pnpm openspec:overlap` reports that `remove-retired-processing-paths` also modifies the `processing-stage-pipeline` requirement "Examine stage and parallel successors" (it rewrites the "Legacy batch display" scenario; this change edits the requirement's first paragraph). Whichever change syncs second takes the other's text into its delta first. That change is further along, so this one is expected to rebase its delta once the other has synced.

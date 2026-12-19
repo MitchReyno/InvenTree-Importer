@@ -1,6 +1,11 @@
 import type { CaptureSnapshotDto } from '../capture.ts'
-import type { ProcessingJobDto, ProcessingSnapshotDto } from '../processing.ts'
-import { ProcessingJob } from '../processing.ts'
+import type {
+  ExamineFactsV1Dto,
+  ExamineIdentityV2Dto,
+  ProcessingJobDto,
+  ProcessingSnapshotDto,
+} from '../processing.ts'
+import { ExamineFactsV1, ExamineIdentityV2, ProcessingJob } from '../processing.ts'
 import { checkedCapture } from './capture.ts'
 import { checked, checkedArgument, checkedPart } from './checked.ts'
 import { TEST_IDS } from './ids.ts'
@@ -39,6 +44,60 @@ export function processingJob(overrides: Partial<ProcessingJobDto> = {}): Proces
     throw new Error(`ProcessingJob refuses the built value: ${shape}`)
   }
   return job
+}
+
+/** The default lot's photo, as a proposal relies on it and as a value names it. */
+const examinePhoto = {
+  kind: 'media_version' as const,
+  evidence_id: TEST_IDS.evidence,
+  version_id: TEST_IDS.version,
+  sha256: 'b'.repeat(64),
+}
+const examinePhotoReference = { kind: 'media_version' as const, version_id: TEST_IDS.version }
+const examineObservationSet = {
+  kind: 'observation_set' as const,
+  lot_id: TEST_IDS.lot,
+  version: '1',
+}
+
+/** Examine's identity of the default lot: one candidate read from its photo. */
+export function examineIdentity(
+  overrides: Partial<ExamineIdentityV2Dto> = {},
+): ExamineIdentityV2Dto {
+  checkedArgument('ExamineIdentityV2', overrides)
+  return structuredClone(
+    checkedPart('ExamineIdentityV2', ExamineIdentityV2, {
+      schema_version: 'examine-identity/2',
+      subject_id: TEST_IDS.lot,
+      summary: 'A bag of 1N4148 diodes.',
+      sources: [examinePhoto],
+      relies_on: { fields: ['identity'], sources: [examinePhoto, examineObservationSet] },
+      markings: [{ observation_id: TEST_IDS.observation, text: ['1N4148'] }],
+      candidates: [{ mpn: '1N4148', confidence: 'high', sources: [examinePhotoReference] }],
+      ...overrides,
+    }),
+  )
+}
+
+/** Examine's facts for the default lot: a quantity counted in its photo. */
+export function examineFacts(overrides: Partial<ExamineFactsV1Dto> = {}): ExamineFactsV1Dto {
+  checkedArgument('ExamineFactsV1', overrides)
+  return structuredClone(
+    checkedPart('ExamineFactsV1', ExamineFactsV1, {
+      schema_version: 'examine-facts/1',
+      subject_id: TEST_IDS.lot,
+      summary: 'Ten diodes in a bag.',
+      sources: [examinePhoto],
+      relies_on: { fields: ['quantity'], sources: [examinePhoto, examineObservationSet] },
+      quantity: {
+        value: '10',
+        basis: 'Counted in the photo.',
+        confidence: 'high',
+        sources: [examinePhotoReference],
+      },
+      ...overrides,
+    }),
+  )
 }
 
 const PROCESSING_OWNED = ['batch_id', 'capture_revision', 'cursor']

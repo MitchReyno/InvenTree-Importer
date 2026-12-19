@@ -11,6 +11,8 @@ export {
   type CaptureStep,
 } from './capture.ts'
 export {
+  examineFacts,
+  examineIdentity,
   nextProcessing,
   processingJob,
   jobsProblem,

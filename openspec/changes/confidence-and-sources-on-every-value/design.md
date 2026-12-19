@@ -28,8 +28,10 @@ Complexity: high in breadth, moderate in depth. It adds no table and no process.
 
 A value's sources conflict when either holds:
 
-- The value carries `alternatives`. Research's parameters have them today; this change adds the same optional list to Research's other sourced values and to Examine's facts.
+- The value carries an alternative that is not the same value as it. Research's parameters have them today; this change adds the same optional list to Research's other sourced values and to Examine's facts.
 - A later stage's current output replaces an earlier stage's value for the field with a different one. The rule is applied where the projection already chooses between stages, to the value that wins: for the MPN and manufacturer, `mpnCandidate` (`contracts/src/records-proposed.ts`) takes Research's catalogue value first, then Match's merged identity, whose fields record their stage and proposal (`MergedIdentityField` in `contracts/src/match.ts`). Today a merged value gets empty evidence. The projection now reads the proposals behind the winning and the losing values from the lot's step proposals, fills the winner's confidence and sources, keeps each differing loser's value, stage and sources for the conflict display, and compares after identifier normalisation. A value that only extends the earlier one (CS-6) is not a conflict.
+
+The conflict display lists each different value once, with every stage or alternative that gave it, so a value an earlier stage gave and the winner's sources also gave as an alternative is one value, not two. Whether two values are the same follows the field: part numbers after normalisation, companies by Match's company rule, and Examine's facts exactly, ignoring only the order of an object's keys. The count on the compact chip is the number of different values in conflict, the shown one included.
 
 Rejected: keeping `disagree` as a third label. It repeats what `alternatives` says and cannot express a cross-stage conflict.
 
@@ -89,7 +91,7 @@ The synthetic profile's one-line packs say nothing about these fields and stay a
 
 ### D7. The sources summary is computed in `contracts`
 
-`RecordProposedValue` and the step origin gain `confidence` and `sources`: `count`, `kinds`, `conflict`, the resolved entries themselves for the popover, and, for a conflict, the other values with their stage and sources. `kinds` come from the source entries (photo, document, observation, note, answer, web page), not from the agent's `source_kind`, which stays as the agent's description of the medium and is shown in the popover. The frontend renders the summary and computes nothing.
+`RecordProposedValue` and the step origin gain `confidence` and `sources`: `count`, `kinds`, `conflict`, the resolved entries themselves for the popover, and, for a conflict, each different value once with every stage or alternative that gave it and their sources (D2). The projection passes the field's comparison (part number, company or exact) with the value. `kinds` come from the source entries (photo, document, observation, note, answer, web page), not from the agent's `source_kind`, which stays as the agent's description of the medium and is shown in the popover. The frontend renders the summary and computes nothing.
 
 ### D8. Research's brief carries the lot's facts
 
