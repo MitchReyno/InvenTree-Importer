@@ -97,6 +97,8 @@ if ('inspectTerminal' in packet) {
 } else {
   const identity = packet.attemptId as string
   await record(`start ${identity}`)
+  // The directory the real guest runs the turn in is named by this lineage.
+  await record(`lineage ${identity} ${String(packet.lineage)}`)
   await waitBarrier(admitRelease, admitMs, closed.signal)
   if (!closed.signal.aborted) {
     await record(`admitted ${identity}`)

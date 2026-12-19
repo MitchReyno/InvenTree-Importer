@@ -60,7 +60,7 @@ describe('shared-vm-admission', () => {
     async (t) => {
       const world = await smokeWorld(t, { sessions: 1, sessionLimit: sessionLimit() })
       const [session] = world.sessions
-      await configureFakeCli(session.lineage, { admission: SLOW })
+      await configureFakeCli(session, { admission: SLOW })
       for (let retry = 1; retry <= MAX_STARTUP_RETRIES; retry++) {
         progress(`always slow: attempt ${retry}`)
         assert.equal(await attempt(world, session), 'queued')
@@ -76,7 +76,7 @@ describe('shared-vm-admission', () => {
         JSON.stringify(failures),
       )
       // Each attempt's delayed request reached the fake CLI, so none was refused before it.
-      const requests = await controlRequests(session.lineage)
+      const requests = await controlRequests(session)
       assert.equal(requests.filter((each) => each === 'initialize').length, MAX_STARTUP_RETRIES + 1)
       // Each attempt's guest greeted and its command was recorded before admission timed out.
       assert.equal(world.commandsRecorded(session), MAX_STARTUP_RETRIES + 1)
@@ -91,9 +91,9 @@ describe('shared-vm-admission', () => {
     async (t) => {
       const world = await smokeWorld(t, { sessions: 1, sessionLimit: sessionLimit() })
       const [session] = world.sessions
-      await configureFakeCli(session.lineage, { admission: { ...SLOW, once: true } })
+      await configureFakeCli(session, { admission: { ...SLOW, once: true } })
       assert.equal(await attempt(world, session), 'queued')
-      assert.ok(await sessionFileExists(session.lineage, 'admission-held'))
+      assert.ok(await sessionFileExists(session, 'admission-held'))
       assert.equal((await sessionState(world.pool, session.attempt)).startup_timeouts, 1)
       progress('slow once: driving the requeued session')
       assert.equal(await attempt(world, session), 'finished')
@@ -122,17 +122,17 @@ describe('shared-vm-admission', () => {
         timing: smokeControl ? { startupHoldMs: 0 } : {},
       })
       const [first, second] = world.sessions
-      await configureFakeCli(first.lineage, {
+      await configureFakeCli(first, {
         admission: { subtype: 'initialize', release: 'release-admission' },
         holdStart: 'release-start',
         holdTurn: 'release-turn',
       })
-      await configureFakeCli(second.lineage, {})
+      await configureFakeCli(second, {})
       const firstRun = world.run(first)
 
       // Readiness, checked only before the second turn's driver is entered.
       await within(
-        (ms) => sessionFileExists(first.lineage, 'admission-held', ms),
+        (ms) => sessionFileExists(first, 'admission-held', ms),
         'the first CLI holds its admission reply',
         120_000,
       )
@@ -174,18 +174,18 @@ describe('shared-vm-admission', () => {
         assert.equal(firstEnded, false, 'the first turn was still running at the witness')
         assert.equal(world.started.has(first.attempt), false, 'the first turn was still held')
         assert.ok(
-          await sessionFileExists(first.lineage, 'admission-held'),
+          await sessionFileExists(first, 'admission-held'),
           'the first CLI still holds its admission reply',
         )
         assert.equal(
-          (await controlRequests(first.lineage)).includes('mcp_status'),
+          (await controlRequests(first)).includes('mcp_status'),
           false,
           'its admission got no further',
         )
         progress(`bypass: the second turn launched guest ${runId} early`)
-        await writeSessionFile(first.lineage, 'release-admission')
-        await writeSessionFile(first.lineage, 'release-start')
-        await writeSessionFile(first.lineage, 'release-turn')
+        await writeSessionFile(first, 'release-admission')
+        await writeSessionFile(first, 'release-start')
+        await writeSessionFile(first, 'release-turn')
         const both = deadline(ATTEMPT_MS)
         assert.equal(await before(firstRun, both, 'the first turn finishes'), 'finished')
         await before(Promise.allSettled([secondRun]), both, 'the second turn ends')
@@ -202,13 +202,13 @@ describe('shared-vm-admission', () => {
       assert.equal(world.commandsRecorded(second), 0, 'no command of the second turn')
       progress('no launch while held at admission; releasing it to the start report')
 
-      await writeSessionFile(first.lineage, 'release-admission')
+      await writeSessionFile(first, 'release-admission')
       await within(
-        (ms) => sessionFileExists(first.lineage, 'start-held', ms),
+        (ms) => sessionFileExists(first, 'start-held', ms),
         'the first CLI is admitted and holds its start report',
         60_000,
       )
-      assert.ok((await controlRequests(first.lineage)).includes('mcp_status'), 'MCP validation ran')
+      assert.ok((await controlRequests(first)).includes('mcp_status'), 'MCP validation ran')
       assert.equal(world.started.has(first.attempt), false, 'no start report yet')
       const startHold = deadline(WINDOW_MS)
       await delay(WINDOW_MS)
@@ -222,7 +222,7 @@ describe('shared-vm-admission', () => {
       assert.equal(world.started.has(first.attempt), false, 'the first start report is still held')
       assert.ok(gateExpiry.remaining() > 0, 'both windows ended inside the gate hold')
 
-      await writeSessionFile(first.lineage, 'release-start')
+      await writeSessionFile(first, 'release-start')
       // Only the first start report may now release the gate, before the gate's own hold ends:
       // the second lane's `go` must follow the report's receipt, both on this test's clock.
       await within(
@@ -246,17 +246,17 @@ describe('shared-vm-admission', () => {
         gateExpiry,
       )
       await within(
-        (ms) => sessionFileExists(first.lineage, 'turn-held', ms),
+        (ms) => sessionFileExists(first, 'turn-held', ms),
         'the first turn is held',
         30_000,
       )
       await within(
-        async (ms) => (await controlRequests(second.lineage, ms)).includes('initialize'),
+        async (ms) => (await controlRequests(second, ms)).includes('initialize'),
         'the second turn reaches admission',
         60_000,
       )
       assert.equal((await sessionState(world.pool, first.attempt)).session_state, 'running')
-      await writeSessionFile(first.lineage, 'release-turn')
+      await writeSessionFile(first, 'release-turn')
       const both = deadline(ATTEMPT_MS)
       assert.equal(await before(firstRun, both, 'the first turn finishes'), 'finished')
       assert.equal(await before(secondRun, both, 'the second turn finishes'), 'finished')

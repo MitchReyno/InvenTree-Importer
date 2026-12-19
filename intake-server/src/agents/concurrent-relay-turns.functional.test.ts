@@ -115,6 +115,7 @@ exit 2
     })
     const fixture: Fixture = lots.fixture
     const sessions = lots.sessions.map((session) => session.attempt)
+    const lotSessions = lots.sessions
     const port = await freePort()
     const bridge = await startSessionBridge(join(root, 'bench-coordinator'), port, {
       protectedHosts: [],
@@ -156,7 +157,7 @@ exit 2
         ),
       )
 
-    return { root, fixture, sessions, run, port, releaseHold, releaseAdmit, entered }
+    return { root, fixture, sessions, lotSessions, run, port, releaseHold, releaseAdmit, entered }
   }
 
   async function sessionRow(fixture: Fixture, attemptId: string) {
@@ -197,7 +198,7 @@ exit 2
   async function turnLog(root: string) {
     const turns = new Map<string, Partial<Record<TurnEvent, number>>>()
     for (const [event, attemptId, at] of await logLines(root)) {
-      if (event === 'launch') {
+      if (event === 'launch' || event === 'lineage') {
         continue
       }
       const turn = turns.get(attemptId) ?? {}
@@ -205,6 +206,17 @@ exit 2
       turns.set(attemptId, turn)
     }
     return turns
+  }
+
+  /** The lineage each turn's command named, by attempt: the guest's session directory. */
+  async function commandLineages(root: string) {
+    const lineages = new Map<string, string>()
+    for (const [event, attemptId, lineage] of await logLines(root)) {
+      if (event === 'lineage') {
+        lineages.set(attemptId, lineage)
+      }
+    }
+    return lineages
   }
 
   /** Resolves once a process other than this one has a connection open to the coordinator. */
@@ -267,7 +279,7 @@ exit 2
     'two tool turns for one provider run at once through one relay',
     { timeout: 150_000 },
     async (t) => {
-      const { root, fixture, sessions, run, releaseHold } = await twoSessions(t, {
+      const { root, fixture, sessions, lotSessions, run, releaseHold } = await twoSessions(t, {
         holdUntilRelease: true,
       })
       const [first, second] = sessions
@@ -287,6 +299,13 @@ exit 2
         assert.deepEqual(await failureCodes(fixture, attemptId), [])
       }
       assert.deepEqual(await heldSlots(fixture), [])
+      // The VM tests key a session's files by `LotSession.lineage`: the guest must run there.
+      // It differs from the job, so keying by the job would fail here.
+      for (const session of lotSessions) assert.notStrictEqual(session.lineage, session.job)
+      assert.deepEqual(
+        await commandLineages(root),
+        new Map(lotSessions.map((session) => [session.attempt, session.lineage])),
+      )
     },
   )
 

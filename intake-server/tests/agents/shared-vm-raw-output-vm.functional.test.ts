@@ -53,7 +53,7 @@ describe('shared-vm-raw-output-vm', () => {
         rawOutput: true,
       })
       const [session] = world.sessions
-      await configureFakeCli(session.lineage, {
+      await configureFakeCli(session, {
         holdTurn: 'release-turn',
         canary: true,
         printFiles: ['saved-tokens'],
@@ -61,7 +61,7 @@ describe('shared-vm-raw-output-vm', () => {
       const by = deadline(TURN_MS)
       const run = world.run(session)
       await within(
-        (ms) => sessionFileExists(session.lineage, 'turn-held', ms),
+        (ms) => sessionFileExists(session, 'turn-held', ms),
         'the CLI holds its started turn',
         120_000,
       )
@@ -71,15 +71,15 @@ describe('shared-vm-raw-output-vm', () => {
       // A tool that reads the store prints both, with the starting token from its environment.
       // TODO(#720): a saved token's body without its prefix isn't printed, as the final store read
       // never learns a token saved during the turn; the prefixed tokens match the `sk-ant-` pattern.
-      await writeSessionFile(session.lineage, 'saved-tokens', SAVED_TOKENS.join(' '))
-      await writeSessionFile(session.lineage, 'release-turn')
+      await writeSessionFile(session, 'saved-tokens', SAVED_TOKENS.join(' '))
+      await writeSessionFile(session, 'release-turn')
       assert.equal(await before(run, by, 'the turn'), 'finished')
       const rows = await world.rawOutputRows(session)
       assert.equal(rows.length, 1)
       const capture = rows[0].capture
       progress(`stored record: ${capture.length} bytes`)
       // Fixed messages only: a failure must not print what it found.
-      const printed = JSON.parse(await sessionFile(session.lineage, 'printed')) as {
+      const printed = JSON.parse(await sessionFile(session, 'printed')) as {
         capability: string
         text: string
       }
@@ -119,7 +119,7 @@ describe('shared-vm-raw-output-vm', () => {
         provider: 'codex',
       })
       const [session] = world.sessions
-      await configureFakeCli(session.lineage, {
+      await configureFakeCli(session, {
         canary: true,
         printFiles: ['/run/codex-state/account/auth.json'],
       })
@@ -136,7 +136,7 @@ describe('shared-vm-raw-output-vm', () => {
       assert.equal(meta.withheld, 'credentials_unestablished')
       assert.ok(capture.stdout === '' && capture.stderr === '', 'the withheld record keeps no text')
       assert.ok(meta.stdout.bytes_read > 0, 'the CLI printed output, counted only')
-      const printed = JSON.parse(await sessionFile(session.lineage, 'printed')) as { text: string }
+      const printed = JSON.parse(await sessionFile(session, 'printed')) as { text: string }
       assert.ok(printed.text.includes(CODEX_ACCOUNT_CANARY), 'the CLI printed the account canary')
       assert.ok(!rows[0].capture.includes(CODEX_ACCOUNT_CANARY), 'the account canary leaked')
       await world.noGuestLeft()

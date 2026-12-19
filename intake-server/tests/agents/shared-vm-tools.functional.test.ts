@@ -29,6 +29,8 @@ describe('shared-vm-tools', () => {
   // A private address: the proxy must refuse it even when public pages are allowed.
   const PRIVATE = 'https://10.0.0.1/'
   // Each outcome in its own status call keeps every report inside the status tool's length limit.
+  const QUALIFICATION_INSTRUCTIONS =
+    'You are running an operator qualification of this workspace. Carry out each step the operator gives, in order, with the tools it names, and report every outcome with the intake status tool as instructed.'
   const REPORT =
     'Record each outcome below as key=value with its own intake status call. Write a failure as failed:<one lowercase word naming the error>.'
   const FIELD = /\b(image|web|search|webfetch|private)=(\S+(?: (?![a-z]+=)\S+)*)/g
@@ -269,6 +271,9 @@ describe('shared-vm-tools', () => {
           bridge.driver(
             {
               ...sessionTurn,
+              // The sealed stage brief limits the agent to its lot, and Codex then declines these
+              // steps; the qualification checks the tools and egress, so it brings its own brief.
+              instructions: QUALIFICATION_INSTRUCTIONS,
               text: `Run this synthetic workspace qualification. ${toolsLine(provider)} The paths below are inside this guest. ${turn.text}`,
             },
             context,
