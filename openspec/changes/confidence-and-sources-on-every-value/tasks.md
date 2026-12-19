@@ -138,11 +138,11 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: the pack text is agent-facing prose; task 8 checks that real agents follow it.
 
-- [ ] 4.1 Confirm no migration since `0044` has replaced a pack or guide row, so this is the first.
+- [x] 4.1 Confirm no migration since `0044` has replaced a pack or guide row, so this is the first.
 
-- [ ] 4.2 Write the pack and guide text and the migration, and pin the digests.
+- [x] 4.2 Write the pack and guide text and the migration, and pin the digests.
 
-- [ ] 4.3 Remove `examine-identity/1`, `agreement` and their readers, and update fixtures.
+- [x] 4.3 Remove `examine-identity/1`, `agreement` and their readers, and update fixtures.
 
 - [ ] 4.4 Run the checks above and write the cutover statement in the PR body.
 
