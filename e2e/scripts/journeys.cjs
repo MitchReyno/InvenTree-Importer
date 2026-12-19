@@ -103,7 +103,8 @@ async function dropLeftovers(logPath, allocationsMayStillCommit) {
 
 async function waitForLoggedAllocations(client, databases, roles) {
   // CREATE DATABASE can finish after the fixture is killed; an absent name is not yet gone.
-  const deadline = Date.now() + 15_000
+  // The fixture's admin statements are bounded at 120s, with a 130s client query timeout.
+  const deadline = Date.now() + 130_000
   while (Date.now() < deadline) {
     let pending = false
     for (const name of databases) {
