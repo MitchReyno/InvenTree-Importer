@@ -1,0 +1,75 @@
+import { validate, type ExamineFactsV1Dto, type ExamineIdentityV2Dto } from '@invimport/contracts'
+
+const id = (n: number) => `5d0c4c1e-7a2b-4f3e-9c1d-${n.toString(16).padStart(12, '0')}`
+
+export const examineIds = {
+  lot: id(1),
+  label: id(2),
+  body: id(3),
+  evidence: id(4),
+  version: id(5),
+  identity: id(6),
+  facts: id(7),
+}
+
+const photo = {
+  kind: 'media_version' as const,
+  evidence_id: examineIds.evidence,
+  version_id: examineIds.version,
+  sha256: 'a'.repeat(64),
+}
+const reliance = {
+  fields: ['identity' as const, 'quantity' as const],
+  sources: [
+    photo,
+    {
+      kind: 'evidence_observation' as const,
+      evidence_observation_id: examineIds.label,
+      revision: '2',
+    },
+    {
+      kind: 'evidence_observation' as const,
+      evidence_observation_id: examineIds.body,
+      revision: '1',
+    },
+  ],
+}
+
+/** The spec's lot: a High candidate from two label readings. */
+export const examinedIdentity: ExamineIdentityV2Dto = {
+  schema_version: 'examine-identity/2',
+  subject_id: examineIds.lot,
+  summary: 'LM337T from the label.',
+  relies_on: reliance,
+  sources: [photo],
+  markings: [{ observation_id: examineIds.label, text: ['LM337T'] }],
+  candidates: [
+    {
+      mpn: 'LM337T',
+      confidence: 'high',
+      sources: [
+        { kind: 'evidence_observation', evidence_observation_id: examineIds.label },
+        { kind: 'evidence_observation', evidence_observation_id: examineIds.body },
+      ],
+    },
+  ],
+}
+
+/** The spec's lot: 500 at Medium from one photo, and a date code Examine could not read. */
+export const examinedFacts: ExamineFactsV1Dto = {
+  schema_version: 'examine-facts/1',
+  subject_id: examineIds.lot,
+  summary: 'Five hundred; no date code.',
+  relies_on: reliance,
+  sources: [photo],
+  quantity: {
+    value: '500',
+    basis: 'The reel label.',
+    confidence: 'medium',
+    sources: [{ kind: 'media_version', version_id: examineIds.version }],
+  },
+  date_code: { determined: false, why: 'The code is scratched off.' },
+}
+
+validate('ExamineIdentityV2', examinedIdentity)
+validate('ExamineFactsV1', examinedFacts)

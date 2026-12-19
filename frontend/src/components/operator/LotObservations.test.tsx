@@ -155,43 +155,43 @@ it('requests the new crop when a mounted observation’s region is edited', () =
   }
 })
 
-it('says in words what each reading came from and how sure Examine was', () => {
+it('shows how sure Examine was of each reading, saying why in its tooltip', () => {
   const said = {
     ...batch,
     evidence_observations: [
       {
         ...observation('o1', 'LED 0603 red', 'l1'),
-        readings: { markings: ['LED 0603 red'], source_kind: 'label', confidence: 'medium' },
+        readings: { markings: ['LED 0603 red'], source_kind: 'label', confidence: 'low' },
       },
     ],
   } as unknown as CaptureSnapshotDto
   render(<LotObservations batch={said} lot={lot} disabled={false} />)
-  expect(screen.getByTitle('Examine · Label · Likely')).toBeInTheDocument()
+
+  expect(
+    screen.getByTitle(
+      'Low confidence. Read from label. Examine was unsure of this reading; check it against the evidence.',
+    ),
+  ).toHaveTextContent(/^Low$/)
+  expect(screen.queryByRole('button', { name: /^Source: Examine/ })).not.toBeInTheDocument()
 })
 
-it('says why Examine was unsure of a reading in its source chip', async () => {
-  const disputed = {
-    ...observation('o1', 'LED 0603 red', 'l1'),
-    readings: { markings: ['LED 0603 red'], source_kind: 'label', confidence: 'low' },
-  }
-  render(
-    <LotObservations
-      batch={{ ...batch, evidence_observations: [disputed] } as unknown as CaptureSnapshotDto}
-      lot={lot}
-      disabled={false}
-    />,
-  )
-  const chip = screen.getByRole('button', {
-    name: 'Source: Examine · Label, Unsure. Show details.',
-  })
-  expect(chip).toHaveTextContent('?Examine · Label')
+it('shows the operator’s own reading as theirs, with no level', () => {
+  const corrected = {
+    ...batch,
+    evidence_observations: [
+      {
+        ...observation('o1', 'LED 0603 red', 'l1'),
+        origin: 'operator',
+        readings: { markings: ['LED 0603 red'], confidence: 'high' },
+      },
+    ],
+  } as unknown as CaptureSnapshotDto
+  render(<LotObservations batch={corrected} lot={lot} disabled={false} />)
 
-  await userEvent.click(chip)
-  const details = await screen.findByRole('dialog', { name: 'Reading source' })
-  expect(details).toHaveTextContent('Reading · LED 0603 red')
-  expect(details).toHaveTextContent(
-    'Examine was unsure of this reading; check it against the evidence.',
-  )
+  expect(
+    screen.getByRole('button', { name: 'Source: You, Your edit. Show details.' }),
+  ).toBeVisible()
+  expect(screen.queryByText('High')).not.toBeInTheDocument()
 })
 
 it('shows each region as a chip as wide as the region, fitting a slip line whole', () => {

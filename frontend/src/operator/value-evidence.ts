@@ -77,6 +77,15 @@ export function readingSource(observation: Observation) {
   }
 }
 
+/** Why a reading is as certain as it is, with what it was read from: a confidence mark's title. */
+export function readingTitle(
+  readings: Pick<Observation['readings'], 'source_kind' | 'confidence'>,
+) {
+  const kind = readings.source_kind ? KIND_WORDS[readings.source_kind] : undefined
+  const why = readings.confidence ? CONFIDENCE_WHY[readings.confidence] : ''
+  return kind ? `Read from ${kind.toLowerCase()}. ${why}`.trim() : why
+}
+
 /** What a source list needs from the batch to name each source and link to it. */
 export type KnownSources = {
   batchId: string

@@ -6,7 +6,9 @@ import type {
   ProcessingSnapshotDto,
 } from '@invimport/contracts'
 import { evidenceDisplayNames } from '#/media/identity-labels'
-import { readingSource } from '#/operator/value-evidence'
+import { knownSources, readingSource } from '#/operator/value-evidence'
+import { examineRecords } from '#/processing/examine-fields'
+import { mediaKindsOf } from '@invimport/contracts'
 import { observationImage } from '#/media/images'
 import { batchHref } from '#/navigation/batch-route'
 import { color, space, type } from '#/theme/generated/tokens'
@@ -25,6 +27,8 @@ import {
 import { RegionStage } from '#/components/review/RegionStage'
 import { Card, CardTitle, Muted, plural } from './ProcessingParts'
 import { ProcessingSources } from './ProcessingSources'
+import { LotFields } from './LotFields'
+import { ReadingMark } from '#/components/operator/ReadingMark'
 import type { CaptureEdit } from '#/capture/types'
 import { useDirtySources } from '#/operator/useDirtySources'
 import { ReadingEdit } from './ReadingEdit'
@@ -125,6 +129,8 @@ export function ExamineView({
   requestStore?: SharperRequestStore
 }) {
   const [lens, setLens] = useState<'photo' | 'lot'>('photo')
+  const known = knownSources(batch)
+  const mediaKinds = mediaKindsOf(media?.evidence ?? [])
   const [editing, setEditing] = useState<string | null>(null)
   const [adjusting, setAdjusting] = useState<string | null>(null)
   // One correction at a time: saving reloads Processing, which would drop any other draft.
@@ -326,14 +332,20 @@ export function ExamineView({
                               onDirty={dirtyEditor(`reading:${observation.id}`)}
                             />
                           )}
-                          <SourceChip
-                            {...chip}
-                            field="Reading"
-                            value={readings(observation)}
-                            evidence={crop(observation) ?? `Document ${region(observation)}`}
-                            onOpen={() => {
-                              location.hash = capture
-                            }}
+                          <ReadingMark
+                            readings={observation.readings}
+                            operator={chip.source === 'You'}
+                            chip={
+                              <SourceChip
+                                {...chip}
+                                field="Reading"
+                                value={readings(observation)}
+                                evidence={crop(observation) ?? `Document ${region(observation)}`}
+                                onOpen={() => {
+                                  location.hash = capture
+                                }}
+                              />
+                            }
                           />
                           <DebugDetails
                             label="Region"
@@ -373,8 +385,17 @@ export function ExamineView({
           </Button>
         </FormedHead>
         {formed.slice(0, LOTS_SHOWN).map((lot) => {
+          const records = examineRecords(lead?.proposals ?? [], lot.id, mediaKinds)
+          // The field list stands for every record of its kind: older ones are superseded, and
+          // the session history keeps them. A kind it doesn't show keeps its summary line.
+          const shown = new Set<string>(
+            records.map((record) =>
+              record.kind === 'identity' ? 'examine-identity/2' : 'examine-facts/1',
+            ),
+          )
           const candidates = (lead?.proposals ?? []).filter(
-            (proposal) => proposal.value.subject_id === lot.id,
+            (proposal) =>
+              proposal.value.subject_id === lot.id && !shown.has(proposal.value.schema_version),
           )
           const members = observations.filter((item) => item.lot_id === lot.id)
           return (
@@ -420,15 +441,11 @@ export function ExamineView({
                   </li>
                 ))}
               </List>
+              <LotFields known={known} records={records} />
               {candidates.map((proposal) => (
                 <Candidate key={proposal.id}>
                   <span>
-                    <strong>
-                      {proposal.value.schema_version === 'examine-facts/1'
-                        ? 'Facts:'
-                        : 'Candidate:'}
-                    </strong>{' '}
-                    {proposal.value.summary}{' '}
+                    <strong>Candidate:</strong> {proposal.value.summary}{' '}
                     {proposal.currentness?.state === 'stale' && <Pill tone="warn">Stale</Pill>}
                     {proposal.currentness?.state === 'provisional' && (
                       <Pill tone="neutral">Provisional</Pill>

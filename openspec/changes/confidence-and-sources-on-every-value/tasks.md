@@ -214,9 +214,9 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: warning noise; if most fixture values show "No sources", check the fixtures cite sources as real agents must and review how the warning is presented; which values require sources is already decided.
 
-- [ ] 7.1 RED: component tests for the chip, the popover and the Examine field list.
+- [x] 7.1 RED: component tests for the chip, the popover and the Examine field list.
 
-- [ ] 7.2 GREEN: the components and their fixtures.
+- [x] 7.2 GREEN: the components and their fixtures.
 
 - [ ] 7.3 Run the checks above and record the demo.
 

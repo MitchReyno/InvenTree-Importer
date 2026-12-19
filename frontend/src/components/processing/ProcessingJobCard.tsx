@@ -16,6 +16,7 @@ import {
 } from '#/components/ui'
 import { workPill } from '#/header/workSegments'
 import { ProcessingSources } from './ProcessingSources'
+import { STALE_REASON } from '#/processing/examine-fields'
 
 type Job = ProcessingJobDto
 
@@ -42,19 +43,6 @@ function sessionReason(job: Job) {
   }
   const interrupted = job.session_state === 'interrupted' && !job.continuation.stopped
   return interrupted ? `Interrupted. ${advice}` : advice
-}
-
-/** Why a candidate stopped being current, in the operator's terms. */
-const STALE_REASON: Record<
-  Extract<NonNullable<Job['proposals'][number]['currentness']>, { state: 'stale' }>['reason'],
-  string
-> = {
-  answer_received: 'an answer changed what it relied on',
-  operator_correction: 'you corrected what it relied on',
-  evidence_removed: 'evidence it cited left the lot',
-  lot_regrouped: 'the lot was regrouped',
-  source_superseded: 'a source it relied on changed',
-  subject_retired: 'the lot was retired',
 }
 
 const blockerLabels: Record<NonNullable<Job['blocked_code']>, string> = {

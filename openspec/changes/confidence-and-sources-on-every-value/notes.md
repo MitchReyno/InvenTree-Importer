@@ -242,7 +242,30 @@ Design D10 said the change stops here for a plan revision. Mitch chose to raise 
 
 - **Round 22** (GPT-6.2 Sol on `057c31f47`): the contract-reference approach holds. Every confidence field in `processing.ts` gets its level from `Confidence` or `valueEvidence`, and every named exception has none. Its one finding: D1 and these notes named only `processing.ts`, but readings take their level from `evidence-observations.ts`. Both now name it. This is a wording fix to a reviewed approach, so it ships without another round under the doc-drift bar.
 
+### PR-C: the display (tasks 6.3 and 7)
+
+Started 2026-12-20 on `feat/confidence-and-sources-on-every-value-interface`, off `main` at `ea54e3f2b`. Task 6.3 is recorded under CS-2 above.
+
+Decisions and departures:
+
+- **One joined chip replaces the source chip for an agent's value that has a level and a sources summary** (`ValueChip`, `AgentValueChip`). A retained value without them, an estimate and the operator's own value keep the attribution chip.
+- **A key-parameter fill carries Research's level and sources** (`RecordFill.proposed`, from `citingEvidence` as the proposed values do), carried from PR-B's round 7.
+- **An answer source is plain text.** An inbox item is an answer or a reply, and no page shows one alone, so it doesn't link to a question.
+- **Examine's field list shows Examine's values.** The drawing's "You" row is Review's: an operator's value lives in Capture, not in Examine's records. A field the record leaves out has no row, rather than the drawing's "None given". The field list offers no "Enter value"; Review does.
+- **The field list shows each lot's newest identity and facts record.** Older records are superseded; the session history keeps them. A stale one stays, dimmed, under its tag and the reason it went stale; a provisional one is tagged while a question about it is open. A record with nothing to show keeps its summary line instead. The reasons' words moved from the job card to `processing/examine-fields.ts`, which both use.
+- **Readings show the mark and word, with the source and why in the tooltip** (`ReadingMark`). A correction saves readings without a level, so a corrected reading keeps the "You" chip.
+- **Session history lists a facts or identity record's values with compact chips.** The history's links name each source; they don't say photo or document, which the compact chip doesn't show.
+
+Deferred, filed as known issues:
+
+- [#1105](https://github.com/MitchReyno/InvenTree-Importer/issues/1105) (Bug, Low): Review's popover for a facts value gives a generic reason, as the record origin drops the fact's `why`. Carrying it changes the record contract and the candidate merge in `records-stock.ts`, out of proportion for the display PR. `TODO(#1105)` at `factEvidence`.
+- [#1106](https://github.com/MitchReyno/InvenTree-Importer/issues/1106) (Bug, Low): session history shows a corrected reading as Examine's, as its observation has no origin. Older than this change. `TODO(#1106)` in `ObservationReading`.
+
 ## Open items
+
+- [#1105](https://github.com/MitchReyno/InvenTree-Importer/issues/1105) (Bug, Low): Review's popover for a facts value lacks Examine's reason; `TODO(#1105)` at `factEvidence`.
+
+- [#1106](https://github.com/MitchReyno/InvenTree-Importer/issues/1106) (Bug, Low): session history shows a corrected reading as Examine's; `TODO(#1106)` in `ObservationReading`.
 
 - [#1103](https://github.com/MitchReyno/InvenTree-Importer/issues/1103) (Bug, Low): `stages.md` overstates republished identities and question de-duplication; text from #1098, found by round 18.
 

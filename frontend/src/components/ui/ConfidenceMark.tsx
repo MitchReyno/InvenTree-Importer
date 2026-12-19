@@ -28,8 +28,8 @@ type ConfidenceMarkProps = {
   level: ConfidenceLevel
   /** Words after the level, such as " confidence". */
   suffix?: string
-  /** Gives the words as a tooltip, for a mark shown with no chip around it. */
-  title?: boolean
+  /** A tooltip: true gives "High confidence"; text follows it, saying why. */
+  title?: boolean | string
 }
 
 /** A value's confidence: three bars, filled by level, and the level's word in its colour. */
@@ -37,7 +37,14 @@ export function ConfidenceMark({ level, suffix = '', title = false }: Confidence
   const words = `${CONFIDENCE_WORD[level]}${suffix}`
 
   return (
-    <Mark $level={level} title={title ? `${CONFIDENCE_WORD[level]} confidence` : undefined}>
+    <Mark
+      $level={level}
+      title={
+        title
+          ? `${CONFIDENCE_WORD[level]} confidence${typeof title === 'string' ? `. ${title}` : ''}`
+          : undefined
+      }
+    >
       <Bars aria-hidden="true" $level={level}>
         {[0, 1, 2].map((bar) => (
           <i key={bar} data-bar={bar < FILLED[level] ? 'on' : 'off'} />
