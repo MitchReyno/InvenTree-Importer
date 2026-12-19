@@ -3,7 +3,7 @@
 ## Plan context
 
 - Change name: `test-coverage-obligations` (appears in every delivering branch and commit/PR subject).
-- Linked items: [BI-066](../../../docs/PLANNED_FUNCTIONALITY.md). [BI-067](../../../docs/PLANNED_FUNCTIONALITY.md) is the follow-up that works the gaps down.
+- Linked items: [BI-066](planning.json). [BI-067](../cover-existing-source-files/) is the follow-up that works the gaps down.
 - Artifacts: [proposal.md](proposal.md), [design.md](design.md). The change declares `skip_specs: true`.
 - Reuse decision: a checker in `tooling/test-obligations/` that reads the lcov files `pnpm coverage` writes and the placement tooling's list of test files and kinds. No new dependency.
 
@@ -314,7 +314,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 10.2 Run `pnpm openspec:overlap --change test-coverage-obligations`. The change declares `skip_specs: true`, so there is nothing to sync.
 
-- [ ] 10.3 Record final open items in `notes.md`, archive the change and update any functionality index links to the archived path.
+- [ ] 10.3 Record final open items in `notes.md`, archive the change and repair active links to the archive.
 
 After PR-Z merges into `main`, read and follow `openspec/schemas/bench-intake/guides/archive.md#post-merge-checkout-cleanup` to remove this change's safe worktrees and local branches and report any unsafe or ambiguous checkout. Do not add a checkbox for this removal; the change is fully archived only once every belonging checkout is removed or the user says to leave it.
 
@@ -352,4 +352,4 @@ After PR-Z merges into `main`, read and follow `openspec/schemas/bench-intake/gu
 
 ## Delivery evidence and lifecycle follow-up
 
-Follow `openspec/schemas/bench-intake/guides/apply.md#pr-delivery-review-and-index-updates` and `openspec/schemas/bench-intake/guides/archive.md`. Record each bundle's reviewed commit, checks and merge state only after they occur, attach evidence to PR descriptions rather than committing it, and keep `notes.md` current as departures happen.
+Follow `openspec/schemas/bench-intake/guides/apply.md#pr-delivery-review-and-decisions` and `openspec/schemas/bench-intake/guides/archive.md`. Record each bundle's reviewed commit, checks and merge state only after they occur, attach evidence to PR descriptions rather than committing it, and keep `notes.md` current as departures happen.

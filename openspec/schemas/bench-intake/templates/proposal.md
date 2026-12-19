@@ -9,7 +9,7 @@ Describe the concrete problem, who experiences it and the observable improvement
 ## Change identity and linked items
 
 - Canonical change name: `<change-name>` (used in the directory, all delivering branches and every commit/PR subject).
-- Linked BI items: Link applicable entries in `docs/PLANNED_FUNCTIONALITY.md`, or state `None` with a reason.
+- Related changes: Link relevant changes directly, or state why none apply.
 
 ## Current behavior and evidence
 
@@ -23,9 +23,9 @@ State the cohesive outcome, included changes, deliberate exclusions, compatibili
 
 Compare relevant existing-stack reuse, maintained external options (with primary evidence) and custom implementation, or explain concisely why external research does not apply.
 
-| Option and relevant version | Goal fit and strengths | Limitations, risks and total adoption cost | Primary evidence and date checked | Unknowns / proof of fit |
-| --------------------------- | ---------------------- | ------------------------------------------ | --------------------------------- | ----------------------- |
-| Replace with real viable option or concise not-applicable assessment | Goals met | Concrete downsides | Official docs, release/source links and repo facts | Untested integration assumptions |
+| Option and relevant version                                          | Goal fit and strengths | Limitations, risks and total adoption cost | Primary evidence and date checked                  | Unknowns / proof of fit          |
+| -------------------------------------------------------------------- | ---------------------- | ------------------------------------------ | -------------------------------------------------- | -------------------------------- |
+| Replace with real viable option or concise not-applicable assessment | Goals met              | Concrete downsides                         | Official docs, release/source links and repo facts | Untested integration assumptions |
 
 State the recommended direction, why it wins and why meaningful alternatives were rejected.
 

@@ -16,7 +16,7 @@ The intended outcome, from ranked item 3 of the [technical debt register](../../
 
 Change name: `name-agent-failure-causes`. Branches use a bundle suffix, for example `fix/name-agent-failure-causes-categories`; subjects follow `fix(name-agent-failure-causes): …` or `refactor(name-agent-failure-causes): …`.
 
-Linked item: [BI-032](../../../docs/PLANNED_FUNCTIONALITY.md#bi-032--name-the-cause-of-agent-failures), planned here.
+Linked item: [BI-032](planning.json), planned here.
 
 Related items:
 
@@ -27,11 +27,11 @@ Related items:
 
 **Three hops, three copies.** A VM turn's result crosses up to three boundaries, each with its own encoder and decoder of the same fields:
 
-| Hop | Encoder | Decoder |
-| --- | --- | --- |
-| Tool worker → guest supervisor | `workerFailure` (`shared-vm/worker-outcome.ts:14–34`), frame `{ outcome, provider_error?, cause? }` | `workerOutcomeError` (`worker-outcome.ts:40–55`), called from `tool-client.ts:28` |
-| Guest → coordinator, final frame | `nativeTurnOutcome` reports provider error and cause through two callbacks (`native-outcome.ts:26–48`); `finalFrame` (`guest-turn.ts:272–283`), frame `{ done: true }` or `{ failure, provider_error?, cause? }` | inline in `runTurn` (`coordinator.ts:892–906`) with `settledFailure` (`coordinator.ts:166–171`) |
-| Guest → coordinator, journal probe | `recordedOutcome` (`journal.ts:24–36`), frame `{ terminalOutcome }` (`guest-turn.ts:155–156`) | `probeTerminal` (`coordinator.ts:1220`) and the probe branch (`coordinator.ts:1061–1070`) |
+| Hop                                | Encoder                                                                                                                                                                                                          | Decoder                                                                                         |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| Tool worker → guest supervisor     | `workerFailure` (`shared-vm/worker-outcome.ts:14–34`), frame `{ outcome, provider_error?, cause? }`                                                                                                              | `workerOutcomeError` (`worker-outcome.ts:40–55`), called from `tool-client.ts:28`               |
+| Guest → coordinator, final frame   | `nativeTurnOutcome` reports provider error and cause through two callbacks (`native-outcome.ts:26–48`); `finalFrame` (`guest-turn.ts:272–283`), frame `{ done: true }` or `{ failure, provider_error?, cause? }` | inline in `runTurn` (`coordinator.ts:892–906`) with `settledFailure` (`coordinator.ts:166–171`) |
+| Guest → coordinator, journal probe | `recordedOutcome` (`journal.ts:24–36`), frame `{ terminalOutcome }` (`guest-turn.ts:155–156`)                                                                                                                    | `probeTerminal` (`coordinator.ts:1220`) and the probe branch (`coordinator.ts:1061–1070`)       |
 
 The gating rules ("provider error only on `agent_turn_failed` or `agent_login_required`", "cause only when it differs from the outcome") are written twice (`worker-outcome.ts:25–32`, `guest-turn.ts:276–281`), and the outcome mapping three times (`worker-outcome.ts:15–23`, `native-outcome.ts:31–55`, `coordinator.ts:166–171`). Nothing reports a field a decoder dropped.
 
@@ -59,7 +59,7 @@ Included:
 - The category review: a VM failed turn described by its cause, five remaps to existing categories with one new code description, and `agent_vm_unavailable` for the two untyped no-connection errors.
 - The decoder summary naming the stopped error's code and message.
 - Regression tests that pin the relay capacity miss and the admission timeout as they are.
-- Documentation: `agents/ARCHITECTURE.md`, `intake-server/ARCHITECTURE.md` (decoder), the deployment README (journal), the register and the index.
+- Documentation: `agents/ARCHITECTURE.md`, `intake-server/ARCHITECTURE.md` (decoder), the deployment README (journal), the debt register and `planning.json`.
 
 Not included:
 
@@ -76,12 +76,12 @@ Compatibility: no database migration. A first report's final frame is unchanged;
 
 Everything needed exists: the frame transport (`shared-vm/frames.ts`), the allowlist normalizers `retainedProviderError` and `retainedCause` (`failure-model.ts:130–143, 281–286`), the journal's write and fsync pattern, and the stop report. The contracts package already depends on TypeBox 0.34.52 (`contracts/package.json`, `pnpm-lock.yaml`) for validated schemas.
 
-| Option and relevant version | Goal fit and strengths | Limitations, risks and total adoption cost | Primary evidence and date checked | Unknowns / proof of fit |
-| --- | --- | --- | --- | --- |
-| Keep a codec per hop, fix each copy | Smallest diff | The copies are what drift; BI-029 would add its trailer at each hop | Current code, read 2026-12-07 | None |
-| A TypeBox schema for the turn-end fields in `contracts`, checked with `validate()` | One schema, already a dependency, the pattern BI-029 uses for its record | `validate()` refuses a whole value; these fields must be normalized one by one (an unlisted provider kind becomes `unknown`, an unregistered cause is dropped while the outcome stands), which the normalizers already do. A refused frame would change settlement | `contracts/src/index.ts:375`, `failure-model.ts:104–143`, 2026-12-07 | None; rejected on fit |
-| A schema-driven serialization library (protocol buffers or similar) | Typed messages, field numbering | A wire format change on a JSON length-prefixed protocol shared by mixed versions (`frames.ts`), with a new dependency on both sides | `frames.ts:1–60`, 2026-12-07 | Rejected |
-| A custom codec module in `shared-vm/` reusing the existing normalizers (recommended) | One encoder and decoder per field, the same bytes on the wire, the normalizers unchanged | Our code; the envelope key differs per hop (`outcome`, `failure`/`done`, `terminalOutcome`) and must stay, for mixed versions | Current code, 2026-12-07 | Frames equal, field for field, to today's encoders' output are checked in task 4 |
+| Option and relevant version                                                          | Goal fit and strengths                                                                   | Limitations, risks and total adoption cost                                                                                                                                                                                                                         | Primary evidence and date checked                                    | Unknowns / proof of fit                                                          |
+| ------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| Keep a codec per hop, fix each copy                                                  | Smallest diff                                                                            | The copies are what drift; BI-029 would add its trailer at each hop                                                                                                                                                                                                | Current code, read 2026-12-07                                        | None                                                                             |
+| A TypeBox schema for the turn-end fields in `contracts`, checked with `validate()`   | One schema, already a dependency, the pattern BI-029 uses for its record                 | `validate()` refuses a whole value; these fields must be normalized one by one (an unlisted provider kind becomes `unknown`, an unregistered cause is dropped while the outcome stands), which the normalizers already do. A refused frame would change settlement | `contracts/src/index.ts:375`, `failure-model.ts:104–143`, 2026-12-07 | None; rejected on fit                                                            |
+| A schema-driven serialization library (protocol buffers or similar)                  | Typed messages, field numbering                                                          | A wire format change on a JSON length-prefixed protocol shared by mixed versions (`frames.ts`), with a new dependency on both sides                                                                                                                                | `frames.ts:1–60`, 2026-12-07                                         | Rejected                                                                         |
+| A custom codec module in `shared-vm/` reusing the existing normalizers (recommended) | One encoder and decoder per field, the same bytes on the wire, the normalizers unchanged | Our code; the envelope key differs per hop (`outcome`, `failure`/`done`, `terminalOutcome`) and must stay, for mixed versions                                                                                                                                      | Current code, 2026-12-07                                             | Frames equal, field for field, to today's encoders' output are checked in task 4 |
 
 Recommendation: the custom codec. The job is mapping and allowlisting, which the existing normalizers already own; a library would add a dependency without owning either. The precedence function, the category table and the decoder summary are small pure functions over existing types and need no package.
 

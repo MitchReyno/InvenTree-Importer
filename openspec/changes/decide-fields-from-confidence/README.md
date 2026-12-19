@@ -1,6 +1,6 @@
 # decide-fields-from-confidence
 
-Status: brief only. No proposal, design or tasks yet. It is the second of four changes agreed on 2026-12-18; [`confidence-and-sources-on-every-value`](../confidence-and-sources-on-every-value/proposal.md) lists all four. Index item: [BI-071](../../../docs/PLANNED_FUNCTIONALITY.md#bi-071--decide-fields-from-confidence).
+Status: brief only. No proposal, design or tasks yet. It is the second of four changes agreed on 2026-12-18; [`confidence-and-sources-on-every-value`](../confidence-and-sources-on-every-value/proposal.md) lists all four. Legacy ID: [BI-071](planning.json).
 
 ## Intended outcome
 

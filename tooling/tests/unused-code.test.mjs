@@ -90,3 +90,16 @@ test('lets the baseline only shrink', () => {
     { grown: ['c.ts | type | New'], shrunk: [] },
   )
 })
+
+test('planned code can name existing active and archived changes, never unknown names', (t) => {
+  const root = tree(t, {
+    'openspec/changes/current-plan/README.md': '# Current',
+    'openspec/changes/archive/2026-12-01-past-plan/proposal.md': '# Past',
+    'frontend/src/tag.ts':
+      '// @planned current-plan reason\n// @planned past-plan reason\n// @planned missing-plan reason\n// @planned current-plan',
+  })
+  assert.deepEqual(
+    invalidPlannedTags(root),
+    [3, 4].map((line) => ({ file: 'frontend/src/tag.ts', line })),
+  )
+})

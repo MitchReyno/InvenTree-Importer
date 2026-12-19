@@ -4,7 +4,7 @@
 
 - Proposal: [proposal.md](proposal.md). Design: [design.md](design.md). Spec: [processing-match](specs/processing-match/spec.md).
 - Reuse recommendation: extend Match's own search, covered fingerprint and outcomes, and BI-022's honest display of what a deployment can't apply, with no new dependency (proposal, "Reuse and dependency assessment").
-- Change name: `match-outcome-levels`. Index: BI-049.
+- Change name: `match-outcome-levels`. Legacy ID: BI-049.
 - Before PR-A, resolve PM-3 and PM-8 ([design, Risks and open decisions](design.md#risks-and-open-decisions)) with Mitch. The tasks are written to the recommendations. PM-9 is decided (Mitch, 2026-12-11): a new effects plan version after BI-043's `/5`.
 - Prerequisites:
   - BI-022 (`agent-stage-inputs-outputs`) through PR-G2c, which gives the `/7` pipeline and Processing › Match, before PR-A. PR-A waits on nothing else.
@@ -97,7 +97,7 @@ Each migration takes the next free number when its PR is cut. Task 3 inserts its
 - Outcome: a reviewed plan for apply creating a missing manufacturer or supplier Part under an existing Part and linking new stock to its supplier Part, written against the merged BI-042 and BI-043 code, in a new effects plan version after `/5` (PM-9).
 
 - Scope:
-  - After BI-043 archives, BI-049 owns the effect deltas: a design addendum here covering the design's "What the addendum must cover" and stating how it meets each of constraints C1–C6; spec deltas against the then-current main specs, including the modified capability gates C2 names; delivery tasks, inserted before task 4, with their PR map; the index entry's prerequisites (C1); and a state table for every persisted field the effects add.
+  - After BI-043 archives, BI-049 owns the effect deltas: a design addendum here covering the design's "What the addendum must cover" and stating how it meets each of constraints C1–C6; spec deltas against the then-current main specs, including the modified capability gates C2 names; delivery tasks, inserted before task 4, with their PR map; the prerequisites in `planning.json` (C1); and a state table for every persisted field the effects add.
 
 - Approach: read the merged effects plan, capability, cutover and recovery code first, then write the addendum. Record what changed from the earlier `/6` design in `notes.md`.
 
@@ -119,6 +119,6 @@ Each migration takes the next free number when its PR is cut. Task 3 inserts its
 
 - [ ] 4.3 Sync the delta specs.
 
-- [ ] 4.4 Record open items in `notes.md`, archive and update the index links.
+- [ ] 4.4 Record open items in `notes.md`, archive and repair active links to the archive.
 
 After the sync-and-archive pull request merges into `main`, read and follow `openspec/schemas/bench-intake/guides/archive.md#post-merge-checkout-cleanup` to remove this change's safe worktrees and local branches and report any unsafe or ambiguous checkout. Do not add a checkbox for this removal; the change is fully archived only once every belonging checkout is removed or the user says to leave it.

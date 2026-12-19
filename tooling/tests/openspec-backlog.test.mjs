@@ -1,0 +1,159 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, rmSync, writeFileSync, mkdirSync, renameSync, symlinkSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import process from 'node:process'
+import '../openspec/backlog.test.cjs'
+import { inventory, select } from '../openspec/backlog.cjs'
+import { verify, notice, marker, register } from '../openspec/retirement.cjs'
+
+function fixture(t) {
+  const root = mkdtempSync(join(tmpdir(), 'backlog-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const env = { ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' }
+  for (const k of ['GIT_DIR', 'GIT_INDEX_FILE', 'GIT_WORK_TREE']) {
+    delete env[k]
+  }
+  const git = (...args) => execFileSync('git', args, { cwd: root, env, encoding: 'utf8' }).trim()
+  const write = (file, text) => writeFileSync(join(root, file), text)
+  for (const dir of ['docs', 'openspec/changes/idea', 'openspec/changes/archive/2026-10-01-old']) {
+    mkdirSync(join(root, dir), { recursive: true })
+  }
+  git('init', '-qb', 'main')
+  git('config', 'user.name', 'Planner')
+  git('config', 'user.email', 'planner@example.invalid')
+  const commit = () => {
+    git('add', '-A')
+    git('commit', '-qm', 'fixture')
+    return git('rev-parse', 'HEAD')
+  }
+  write('openspec/changes/idea/README.md', '# Small idea')
+  write('openspec/changes/archive/2026-10-01-old/proposal.md', '# Earlier plan')
+  return { root, write, git, commit }
+}
+
+test('brief-only and unregistered work remains visible, archives need explicit history or lookup', (t) => {
+  const { root } = fixture(t)
+  const rows = inventory(root, [{ name: 'idea', totalTasks: 0, completedTasks: 0 }], [])
+  assert.equal(select(rows)[0].title, 'Small idea')
+  assert.equal(select(rows).length, 1)
+  assert.equal(select(rows, 'old')[0].title, 'Earlier plan')
+})
+
+test('fixed pair rejects stale branches, missing notice, marker replacement and inherited damage until exact restoration', (t) => {
+  const { root, write, git, commit } = fixture(t)
+  const original = '# Old register\n\n## Features\n'
+  write(register, original)
+  const base = commit()
+  git('switch', '-qc', 'stale')
+  write(register, original + '#### BI-073 — Other work\n')
+  commit()
+  git('switch', '-q', 'main')
+  const restore = () => {
+    write(register, notice(base) + original)
+    write(marker, base + '\n')
+  }
+  restore()
+  const cut = commit()
+  verify(root, base, cut)
+  git('merge', '--no-ff', '-qm', 'stale', 'stale')
+  assert.throws(() => verify(root, cut, 'HEAD'))
+  restore()
+  const repaired = commit()
+  verify(root, repaired, repaired)
+  for (const damage of [
+    () => write(register, original),
+    () => write(marker, 'other'),
+    () => rmSync(join(root, marker)),
+    () => renameSync(join(root, register), join(root, 'moved')),
+    () => {
+      rmSync(join(root, register))
+      symlinkSync('moved', join(root, register))
+    },
+  ]) {
+    damage()
+    const bad = commit()
+    assert.throws(() => verify(root, bad, bad))
+    write('unrelated', 'another ' + bad)
+    const inherited = commit()
+    assert.throws(() => verify(root, inherited, inherited))
+    git('restore', '--source', cut, '--', register, marker)
+    const fixed = commit()
+    verify(root, fixed, fixed)
+  }
+  write(register, original)
+  write(marker, 'broken')
+  commit()
+  write(marker, base + '\n')
+  const partial = commit()
+  assert.throws(() => verify(root, partial, partial))
+  restore()
+  commit()
+  write('next', 'unrelated')
+  const clean = commit()
+  verify(root, clean, clean)
+  assert.throws(() => verify(root, 'missing', 'HEAD'))
+})
+
+test('the initial transition cannot freeze an edited register or become trusted after a later commit', (t) => {
+  const { root, write, commit } = fixture(t)
+  write(register, '# Original\n')
+  const base = commit()
+  write(marker, base + '\n')
+  write(register, notice(base) + '# Altered\n')
+  const bad = commit()
+  assert.throws(() => verify(root, base, bad))
+  assert.throws(() => verify(root, bad, bad))
+})
+
+test('a concurrent addition requires a refreshed source, and shallow history cannot bless a marker', (t) => {
+  const { root, git, write, commit } = fixture(t)
+  write(register, '# Original\n')
+  const base = commit()
+  write(register, '# Original\n\nBI-073\n')
+  const target = commit()
+  write(marker, base + '\n')
+  write(register, notice(base) + '# Original\n')
+  const stale = commit()
+  assert.throws(() => verify(root, target, stale), /Reconcile/)
+  git('switch', '-qc', 'refresh', target)
+  write(marker, target + '\n')
+  write(register, notice(target) + '# Original\n\nBI-073\n')
+  const fixed = commit()
+  verify(root, target, fixed)
+  write('.git/shallow', fixed + '\n')
+  assert.throws(() => verify(root, fixed, fixed), /history/)
+})
+
+test('missing owners, invented IDs and changed historical identities fail', (t) => {
+  const { root, write } = fixture(t)
+  const record = { id: 'BI-001', name: 'idea' }
+  assert.throws(() => inventory(root, [], [record]), /owner/)
+  write('openspec/changes/idea/planning.json', JSON.stringify({ legacyIds: ['BI-001'] }))
+  assert.throws(() => inventory(root, [], [{ ...record, name: 'another' }]), /reassignment/)
+  assert.throws(() => inventory(root, [], []), /unknown legacy/i)
+})
+
+test('an archived implementation can have a distinct active qualification owner only with exact provenance', (t) => {
+  const { root, write } = fixture(t)
+  const legacy = [{ id: 'BI-026', name: 'old' }]
+  const record = { legacyIds: ['BI-026'], decision: 'In progress', priorChange: 'old' }
+  const update = (data) => write('openspec/changes/idea/planning.json', JSON.stringify(data))
+  update(record)
+  assert.equal(select(inventory(root, [], legacy), 'BI-026')[0].name, 'idea')
+  update({ ...record, priorChange: 'older' })
+  assert.throws(() => inventory(root, [], legacy), /reassignment/)
+  update(record)
+  assert.throws(() => inventory(root, [], [{ ...legacy[0], closed: true }]), /reassignment/)
+})
+
+test('cancelled briefs stay available for lookup but cannot satisfy prerequisites', (t) => {
+  const { root, write } = fixture(t)
+  write('openspec/changes/idea/planning.json', '{"decision":"Cancelled"}')
+  const rows = inventory(root, [], [])
+  assert.equal(select(rows).length, 0)
+  assert.equal(select(rows, 'idea')[0].decision, 'Cancelled')
+  assert.equal(select(rows, undefined, true).length, 2)
+})

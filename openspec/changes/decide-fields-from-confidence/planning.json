@@ -1,0 +1,11 @@
+{
+  "legacyIds": ["BI-071"],
+  "type": "Feature",
+  "priority": "High",
+  "size": "Unknown",
+  "decision": "Idea",
+  "conditions": "BI-070 (`confidence-and-sources-on-every-value`). BI-050 should build on this change's provisional mechanism.",
+  "evidence": "Idea — brief recorded; not yet planned.",
+  "prerequisites": ["confidence-and-sources-on-every-value"],
+  "intent": "The app decides from each value's confidence, sources, importance and the operator's settings whether it is accepted, provisional, asked about or holding. A hold says what it holds: later stages, approval or both, so a doubtful quantity holds approval and not Research. Agents write the question's prompt, alternatives and figures; the app adds its standard options and decides whether anything waits. Provisional values are confirmed before approval."
+}

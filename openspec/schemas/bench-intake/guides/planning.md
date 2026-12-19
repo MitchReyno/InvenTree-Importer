@@ -22,7 +22,7 @@ Every delivering Git branch and every conventional commit and PR subject retains
 - Commit and PR subjects use `type(change-name): description`, for example `feat(add-bulk-lot-editing): validate bulk edits`.
 - Additional BI references may appear in bodies when useful.
 
-The [functionality index](../../../../docs/PLANNED_FUNCTIONALITY.md) owns current BI item metadata (short descriptions, status, priority, relative size and prerequisites) and links directly to OpenSpec changes for detail. One cohesive change may address several related items; unregistered work states `None` with a reason. Do not duplicate mutable backlog metadata in OpenSpec artifacts or create a second per-item detail directory.
+Search [active and archived changes](../../../../docs/openspec.md#capture-and-change-identity) before creating a brief. Link related changes directly. Keep optional assessments in the owning change’s `planning.json`.
 
 ## Proposal and reuse research
 
@@ -104,7 +104,7 @@ Define an explicit PR delivery map before implementation:
 - Assign each whole top-level task to exactly one PR; never split its subtasks or checklist work across PRs. A PR may include one or several whole top-level tasks. If a task is too broad for a sensible PR, refine it into meaningful top-level tasks before assigning bundles.
 - Choose boundaries for coherent review and delivery, compatibility, rollout and migration order, risk and independent verification rather than fixed task counts or line quotas.
 - Cover all planned work without unexplained gaps or duplicate ownership, and keep the map current when discoveries change a bundle boundary.
-- Separate implemented-and-verified task completion from publication, merge and BI item Done. Include explicit final work for independent exact-head review, selected green CI, documentation and evidence updates, and the merge decision. A merge hold is a valid delivery boundary.
+- Separate implemented-and-verified task completion from publication, merge and accepted delivery. Include explicit final work for independent exact-head review, selected green CI, documentation and evidence updates, and the merge decision. A merge hold is a valid delivery boundary.
 - End every change with a final sync-and-archive task, delivered as the last PR bundle (`PR-Z`) once every other bundle has merged. Keep that task and its post-merge cleanup pointer to `openspec/schemas/bench-intake/guides/archive.md` in every plan, and never add a checkbox for removing worktrees or local branches.
 
 ## Artifact review before implementation

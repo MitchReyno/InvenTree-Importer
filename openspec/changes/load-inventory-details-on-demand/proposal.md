@@ -6,14 +6,16 @@ An operator opening Capture to add evidence can trigger two catalogue scans befo
 
 ## Change identity and linked items
 
-`load-inventory-details-on-demand`. Related prior work includes [BI-003, Batch settings overhaul](../../../docs/PLANNED_FUNCTIONALITY.md#bi-003--batch-settings-overhaul). This follow-up covers read timing and selection across Capture, Agents, Settings and Review, and delivery of route-specific JavaScript.
+`load-inventory-details-on-demand`. Related prior work includes [BI-003, Batch settings overhaul](../archive/2026-11-05-batch-settings-overhaul/). This follow-up covers read timing and selection across Capture, Agents, Settings and Review, and delivery of route-specific JavaScript.
 
 ## Current behavior and evidence
 
 - Capture's `BatchSettingsPanel` enables both `useCatalogue` queries whenever editable. Settings' `BatchDefaultRow` enables each query on mount. Saved labels already come from capture observations or saved defaults. Each cold candidate request can page through five groups of 100 in `intake-server/src/capture/catalogue.ts`. Ten upstream reads is a worst-case bound for two lists, not a latency measurement.
+
 - `RecordsStage` already waits for a mapped selection or the Locations list. The existing-values route resolves the batch and slices the first 50 mapped records irrespective of demand. A later selected record can therefore be absent.
 
 - The Agents page reads a capture snapshot for every batch group to derive titles, subject labels and lot links. Agent settings loads readiness and polls the session list even when their subsections are offscreen. Records loads Processing for Ask on a plain list.
+
 - `frontend/src/App.tsx` statically imports Settings, Agents and Batch. Assess route splitting against a production inbox load and first navigation on the same build configuration.
 
 Opening a batch reproduced a false “Intake service degraded” warning while Intake health returned 200. The Capture availability observer installs `skipToken` on the shared header connection query. A live-ready invalidation then attempts to run it and leaves the query in error. Correcting this is part of the frontend delivery.
@@ -26,12 +28,12 @@ Cover the Supplier, Default location and Parent location menus wherever those re
 
 Priority applies within the server work. It reflects how often a path runs, how much repeated work can be removed, and the cost of preserving correctness. Latency gains remain to be measured.
 
-| Rank | Improvement | Expected value and acceptance |
-| --- | --- | --- |
-| 1 | Reuse Processing within a batch attention request | Attention reads Processing directly and again through Records. Supply the same scoped result to both projections. A configured successful attention request builds Processing once and returns equivalent attention and record-derived counts. |
-| 2 | Use narrow Processing reads for inbox and masthead counts | The inbox can build full snapshots for ten listed batches with jobs, and masthead step counts can do so for five batches. Read the current job states and question counts needed by each consumer. Summary-only paths perform zero proposal-body and answer-history loads while preserving counts and truncation. |
-| 3 | Batch database reads for full Processing snapshots | Proposal, question and figure queries run per retained job. At the 100-job cap those three families alone can issue 300 queries. Bound their round trips by query family and chunk count, preserving per-job limits, ordering and integrity checks. |
-| 4 | Reduce repeated work on conditional media previews | A matching ETag currently saves transfer after the preview bytes have been read and hashed. Resolve scope, removal state and rendition identity first. Avoid repeated blob work only where present-file integrity is established; measure cold, warm and changed-file paths separately. |
+| Rank | Improvement                                               | Expected value and acceptance                                                                                                                                                                                                                                                                                     |
+| ---- | --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1    | Reuse Processing within a batch attention request         | Attention reads Processing directly and again through Records. Supply the same scoped result to both projections. A configured successful attention request builds Processing once and returns equivalent attention and record-derived counts.                                                                    |
+| 2    | Use narrow Processing reads for inbox and masthead counts | The inbox can build full snapshots for ten listed batches with jobs, and masthead step counts can do so for five batches. Read the current job states and question counts needed by each consumer. Summary-only paths perform zero proposal-body and answer-history loads while preserving counts and truncation. |
+| 3    | Batch database reads for full Processing snapshots        | Proposal, question and figure queries run per retained job. At the 100-job cap those three families alone can issue 300 queries. Bound their round trips by query family and chunk count, preserving per-job limits, ordering and integrity checks.                                                               |
+| 4    | Reduce repeated work on conditional media previews        | A matching ETag currently saves transfer after the preview bytes have been read and hashed. Resolve scope, removal state and rendition identity first. Avoid repeated blob work only where present-file integrity is established; measure cold, warm and changed-file paths separately.                           |
 
 These are internal optimizations to existing reads. Preserve response meanings, scope checks and failures relevant to the requested data. A valid bounded inbox or header summary remains available when full Processing detail exceeds its separate byte budget.
 

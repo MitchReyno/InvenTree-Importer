@@ -17,7 +17,7 @@ This change is the first of four that together build "Match with Examine". On 20
 ## Change identity and linked items
 
 - Change: `match-with-examine`. Branches `feat/match-with-examine-<suffix>`; subjects `type(match-with-examine): …`.
-- Index: [BI-048 — Match with Examine](../../../docs/PLANNED_FUNCTIONALITY.md#bi-048--match-with-examine).
+- Legacy ID: [BI-048 — Match with Examine](planning.json).
 - Origin: BI-022 (`agent-stage-inputs-outputs`) receiver decision D8 (2026-12-10), which made this one design (M2, extended) and its own change after BI-022 PR-G2c. D9 had BI-022 PR-G2b build the shared helpers this change extends, and they are in `main` (#600) in `intake-server/src/processing/match/work.ts`: `matchOwningStage(lot, researchOwned)` gives a lot's owning stage, Research when the lot is identifying or in `researchOwnedLots(client, batchId)` (Research claimed for it at least once, or an outcome that routed it to Research to identify), else Examine; `matchSettled` decides when its Match has settled; and `matchWork` counts holds per stage as `held: {research, images}`, each `{choice, other}`. The change still waits for BI-022 PR-G2c, which activates the `/7` pipeline.
 - Design: the advice half of the canvas board "M2 · Examine advises on the question, and Match settles every level", in the look Mitch approved on 2026-12-10 ("Okay, I like this. This is the final version we should go ahead with"). This plan departs from the board where the design's decisions say so: no compared photos.
 

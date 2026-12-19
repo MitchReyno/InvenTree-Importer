@@ -1,10 +1,10 @@
 # Technical debt register
 
-This register lists technical debt and improvement opportunities in the interactive app, ranked by current impact, with each item's location, effect, relative size and status. Larger items are planned as OpenSpec changes and linked from here once captured; the [planned functionality index](PLANNED_FUNCTIONALITY.md) stays the owner of BI items.
+This register lists technical debt and improvement opportunities in the interactive app, ranked by current impact, with each item's location, effect, relative size and status. Larger items are planned as OpenSpec changes and linked from here once captured. [OpenSpec changes](openspec.md) own their planning decisions.
 
 The items were collected in December 2026 from agents working on `interactive-app`, each describing code it had already worked on. Each entry separates what the code shows from what was observed during test runs and reviews. Code claims were first checked at `e922f90c`; the version skew, scripting guidance, model catalogue and effects cutover entries were rechecked at `39d329ad`, after the cutover merged; the observations are reports, not evidence kept in this repository.
 
-Sizes use the index's scale: S is a small change within one area, M several related changes and L substantial cross-area work.
+Relative estimates use this scale: S is a small change within one area, M several related changes and L substantial cross-area work.
 
 ## Quick wins
 

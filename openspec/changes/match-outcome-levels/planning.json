@@ -1,0 +1,16 @@
+{
+  "legacyIds": ["BI-049"],
+  "type": "Feature",
+  "priority": "Unassessed",
+  "size": "L",
+  "decision": "Planned",
+  "conditions": "the Match part (PR-A) waits only on BI-022 (`agent-stage-inputs-outputs`) PR-G2c. The level effects planning task waits on BI-043's (`import-parity-with-cli`) archive, which follows BI-042's (`write-to-real-inventree`), and this change owns the effect deltas and their delivery PRs. This change's sync waits on BI-022's archive and on the level effects merging. Independent of BI-048.",
+  "estimate": "L — level and uncoded stock reads, outcome levels, pass 3 findings and the not-created display in one delivery PR; then a plan PR for the level effects, which adds their delivery PRs here.",
+  "evidence": "Planned — plan in review; PM-3 and PM-8 await Mitch before delivery; PM-9 is decided.",
+  "prerequisites": [
+    "agent-stage-inputs-outputs",
+    "import-parity-with-cli",
+    "write-to-real-inventree"
+  ],
+  "intent": "Match settles the manufacturer Part and supplier Part of an existing target from complete reads, pass 3 checks them, and the Part's stock without a batch code shows on the candidate. Review shows a level to be created as not created by this import. Apply creating a missing manufacturer or supplier Part under the existing Part is a planning task in this change, \"Plan the level effects after BI-043 merges\". The level effects get a new effects plan version after BI-043's `/5` (PM-9, decided by Mitch on 2026-12-11), planned here against the archived BI-042 and BI-043 code. Clear verdicts and operator-chosen Parts plan as today."
+}

@@ -1099,6 +1099,13 @@ class WorkflowRouteTests(unittest.TestCase):
         ):
             with self.subTest(path=path):
                 self.assertIn("pnpm docs:check --ci", ci_commands([path]))
+                self.assertIn(
+                    "node tooling/openspec/retirement.cjs", ci_commands([path])
+                )
+                self.assertIn(
+                    "node tooling/openspec/backlog.cjs --validate-only",
+                    ci_commands([path]),
+                )
         self.assertIn("pnpm lint:markdown", ci_commands(["README.md"]))
         self.assertNotIn("pnpm lint:markdown", ci_commands(["figure.png"]))
 

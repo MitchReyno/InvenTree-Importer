@@ -7,7 +7,7 @@
   - [approval-preparation](specs/approval-preparation/spec.md);
   - [header-workflow-status](specs/header-workflow-status/spec.md).
 - Reuse recommendation: share Match's own answer decision logic, outcome revision and approval gate, with no new dependency (proposal, "Reuse and dependency assessment").
-- Change name: `match-provisional-answers`. Index: BI-050.
+- Change name: `match-provisional-answers`. Legacy ID: BI-050.
 - Before the first delivery PR, resolve PM-4 and PM-7 ([design, Risks and open decisions](design.md#risks-and-open-decisions)) with Mitch. The tasks are written to the recommendations.
 - Prerequisites:
   - BI-048 (`match-with-examine`) PR-A merged: `match_advice`, `questionAnswerableNow`, `routeQuestion`, `operator_only`, tools `/2` and the base sequence generator task 3 extends.
@@ -122,6 +122,6 @@ PR-A takes the next free migration number when it is cut (`0069` is free today).
 
 - [ ] 5.3 Sync the delta specs.
 
-- [ ] 5.4 Record open items in `notes.md`, archive and update the index links.
+- [ ] 5.4 Record open items in `notes.md`, archive and repair active links to the archive.
 
 After the sync-and-archive pull request merges into `main`, read and follow `openspec/schemas/bench-intake/guides/archive.md#post-merge-checkout-cleanup` to remove this change's safe worktrees and local branches and report any unsafe or ambiguous checkout. Do not add a checkbox for this removal; the change is fully archived only once every belonging checkout is removed or the user says to leave it.

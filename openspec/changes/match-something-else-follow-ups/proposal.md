@@ -13,7 +13,7 @@ This change is one of four that together build "Match with Examine", split on 20
 ## Change identity and linked items
 
 - Change: `match-something-else-follow-ups`. Branches `feat/match-something-else-follow-ups-<suffix>`; subjects `type(match-something-else-follow-ups): …`.
-- Index: [BI-051 — Match Something else follow-ups](../../../docs/PLANNED_FUNCTIONALITY.md#bi-051--match-something-else-follow-ups).
+- Legacy ID: [BI-051 — Match Something else follow-ups](planning.json).
 - Origin: BI-022 (`agent-stage-inputs-outputs`) receiver decision D8 (2026-12-10), which made Match with Examine one design (M2, extended). This part was planned in `match-with-examine` until the 2026-12-11 split.
 - Design: the canvas board "M2 · Something else goes to the stage's agent", in the look Mitch approved on 2026-12-10. This plan departs from the board where the design's decisions say so: Research-owned Something else stays held.
 

@@ -364,7 +364,7 @@ For each bundle, record the reviewed commit, check results and merge state only 
 - [x] PR-D reviewed independently at its exact head, CI green, demo attached, merged (#572).
 - [x] PR-E reviewed independently at its exact head, CI green, merged with tasks 7.1–7.5 and retention still off (#629).
 - [ ] PR-F reviewed independently at its exact head, CI green, merged with task 7.6, which turns retention on; task 7.7's real VM turns follow on the merged build.
-- [ ] BI-029 moved to Done in `docs/PLANNED_FUNCTIONALITY.md` once all six have merged with their acceptance evidence and task 7.7 is done.
+- [ ] BI-029 moved to Done in `planning.json` once all six have merged with their acceptance evidence and task 7.7 is done.
 - [x] `pnpm openspec:overlap --change capture-agent-raw-output` passes before the specs are synced or the change is archived.
 - [ ] Once the delivered work has merged, archive the change and push that commit.
 

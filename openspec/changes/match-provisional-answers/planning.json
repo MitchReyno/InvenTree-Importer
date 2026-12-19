@@ -1,0 +1,12 @@
+{
+  "legacyIds": ["BI-050"],
+  "type": "Feature",
+  "priority": "Unassessed",
+  "size": "L",
+  "decision": "Planned",
+  "conditions": "BI-048 (`match-with-examine`) PR-A and BI-049 (`match-outcome-levels`) PR-A merged. BI-048's and BI-022's archives before this change's sync; not BI-049's, which waits on its level effects, which this change doesn't use.",
+  "estimate": "L — the provisional check and record, Confirm with an approval gate, a sequence test, in one delivery PR plus a live VM check.",
+  "evidence": "Planned — plan in review; PM-4 and PM-7 await Mitch before delivery.",
+  "prerequisites": ["match-with-examine", "match-outcome-levels", "agent-stage-inputs-outputs"],
+  "intent": "Examine may answer a match question it owns provisionally, only with add stock or add stock and fill what's missing on the one exact candidate, and only when the app's own checks agree. The decision's stage modes apply at once, and the operator can change it at any time. Approval waits until the operator confirms every provisional answer in Review › Ready."
+}

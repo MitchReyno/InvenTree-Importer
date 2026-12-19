@@ -3,8 +3,8 @@
 ## Plan context
 
 `guide-documentation` covers
-[BI-074](../../../docs/PLANNED_FUNCTIONALITY.md#bi-074--keep-documentation-focused) and superseded
-[BI-012](../../../docs/PLANNED_FUNCTIONALITY.md#bi-012--improve-markdown-readability). Follow the
+[BI-074](planning.json) and superseded
+[BI-012](planning.json). Follow the
 [proposal](proposal.md), [design](design.md) and [audit](README.md). Reuse Remark, Git and the
 OpenSpec CLI. Internal tooling and editorial changes use `skip_specs: true`.
 
@@ -112,32 +112,32 @@ disposable snapshots. Avoid accidental reads of working files during staged chec
 PR-B after A. Apply [OpenSpec ownership](design.md#openspec-owns-planned-work) in one cutover.
 Preserve all historical identities and explicit acceptance evidence.
 
-- [ ] 3.1 Inventory the current base including all register rows, history-only IDs, active and
+- [x] 3.1 Inventory the current base including all register rows, history-only IDs, active and
   archived changes, pending tasks, known-issue links, workflow consumers and planned-code
   markers. Detect additions since the audit.
-- [ ] 3.2 RED — add adjacent unit tests and `tooling/tests/openspec-backlog.test.mjs`. Demonstrate
+- [x] 3.2 RED — add adjacent unit tests and `tooling/tests/openspec-backlog.test.mjs`. Demonstrate
   loss of brief-only ideas, ambiguous IDs, missing prerequisites, cycles and false completion
   from checked tasks. Cover unregistered work, multiple IDs, archived lookups, blocked decisions
   and both cancellations.
-  - [ ] 3.2.1 Start a branch before retirement. Show that a clean merge can add a row or edit a status after cutover.
+  - [x] 3.2.1 Start a branch before retirement. Show that a clean merge can add a row or edit a status after cutover.
     Cover a history-only ID, a removed notice, a renamed snapshot and a previously green check on an older target.
-- [ ] 3.3 GREEN — implement change-local metadata validation, deterministic read-only summary and
+- [x] 3.3 GREEN — implement change-local metadata validation, deterministic read-only summary and
   lookup. Dry-run the mapping in a disposable tree. Preserve descriptions unique to the index in
   the active owner. Verify every row and unregistered change, including evidence and unknown
   values. Stop on conflicts.
-- [ ] 3.4 Replace index instructions across OpenSpec config, schema, templates, guides, mirrored
+- [x] 3.4 Replace index instructions across OpenSpec config, schema, templates, guides, mirrored
   capture skills, AGENTS, active plans including this one, and live references. Preserve task
   and BI markers and test change-name support in the unused-code check. Keep known issues
   independent.
-- [ ] 3.5 Reconcile the latest base again. Freeze historical lookup at the old path, preserve
+- [x] 3.5 Reconcile the latest base again. Freeze historical lookup at the old path, preserve
   anchors and redirect BI-012 to this change. Retire only the verified empty placeholder and
   retain BI-007's historical cancellation. Verify a new brief, proposal, review, cancellation
   and archive in disposable projects without index writes or new IDs.
-  - [ ] 3.5.1 Verify the initial transition, then enforce the original cutover pair on every merge candidate and main push. Check open register writers and require refreshed checks after cutover.
+  - [x] 3.5.1 Verify the initial transition, then enforce the original cutover pair on every merge candidate and main push. Check open register writers and require refreshed checks after cutover.
     Verify a concurrent pre-cutover addition is reconciled and a post-cutover write fails. Transfer valid changes to their owners and prove the restored snapshot passes without reviving cancelled work.
-  - [ ] 3.5.2 Test sequences against the same fixed reference. Vary stale edits, damaged main pushes, notice or marker removal, replacement markers, unrelated commits, and repairs.
+  - [x] 3.5.2 Test sequences against the same fixed reference. Vary stale edits, damaged main pushes, notice or marker removal, replacement markers, unrelated commits, and repairs.
     Reject inherited damage and partial repairs. Accept exact restoration and subsequent clean changes. Confirm incomplete history or an invalid initial transition cannot silently establish a baseline.
-- [ ] 3.6 Run `pnpm openspec:backlog`, `openspec list --json`,
+- [x] 3.6 Run `pnpm openspec:backlog`, `openspec list --json`,
   `openspec schema validate bench-intake --json`, `pnpm test:openspec`,
   `node --test tooling/tests/openspec-backlog.test.mjs tooling/tests/unused-code.test.mjs`,
   adjacent tests, `pnpm workflow-sync`, `pnpm test:known-issues`, `pnpm lint:unused` and

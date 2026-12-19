@@ -13,7 +13,7 @@ This change is one of four that together build "Match with Examine", split on 20
 ## Change identity and linked items
 
 - Change: `match-provisional-answers`. Branches `feat/match-provisional-answers-<suffix>`; subjects `type(match-provisional-answers): …`.
-- Index: [BI-050 — Match provisional answers](../../../docs/PLANNED_FUNCTIONALITY.md#bi-050--match-provisional-answers).
+- Legacy ID: [BI-050 — Match provisional answers](planning.json).
 - Origin: BI-022 (`agent-stage-inputs-outputs`) receiver decision D8 (2026-12-10), which made Match with Examine one design (M2, extended). This part was planned in `match-with-examine` until the 2026-12-11 split.
 - Design: the canvas board "M2 · Examine answers provisionally; you change or confirm", in the look Mitch approved on 2026-12-10.
 
