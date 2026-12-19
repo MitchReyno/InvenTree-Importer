@@ -34,10 +34,10 @@ const STEPS: Record<PastedKindKey, { steps: ReactNode[]; note: string }> = {
         </Outside>{' '}
         and choose Create key.
       </>,
-      'Pick the workspace the agents should bill to and name the key, for example Bench Intake.',
+      'Scope the key to the workspace the agents should bill to, not the whole organisation, and name it, for example Bench Intake.',
       <>
-        Copy the key (it starts <code>sk-ant-api03-</code>) and paste it below. The Console shows it
-        only once.
+        Copy the key (it starts <code>sk-ant-</code>) and paste it below. The Console shows it only
+        once.
       </>,
     ],
     note: 'Agent work is billed to the Console organisation’s API credits, not to a Claude plan. The key is sent only to the agent VM and never shown again.',

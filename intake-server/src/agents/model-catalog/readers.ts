@@ -416,6 +416,7 @@ export type AnthropicCredential = { apiKey: string } | { oauthToken: string }
 
 function anthropicHeaders(credential: AnthropicCredential): Record<string, string> {
   if ('apiKey' in credential) {
+    // TODO(#1065): an organisation-scoped key also needs `anthropic-workspace-id`, never sent.
     return { 'x-api-key': credential.apiKey, 'anthropic-version': ANTHROPIC_VERSION }
   }
   return {

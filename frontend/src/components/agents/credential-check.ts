@@ -36,7 +36,7 @@ const TEXT = {
     vendor: 'Anthropic',
     pattern: CLAUDE_TOKEN,
     otherMethod: {
-      pattern: /^sk-ant-api/,
+      pattern: CLAUDE_KEY,
       problem:
         'That looks like an API key, not a subscription token. Ensure the token you provide is generated using the instructions above, or switch to API key authentication.',
     },

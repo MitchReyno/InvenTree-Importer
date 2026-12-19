@@ -1,3 +1,4 @@
+import { CLAUDE_API_KEY_PATTERN, OPENAI_API_KEY_PATTERN } from '@invimport/contracts'
 import { clock } from '#/time/clock.ts'
 import { registerSecret } from '#/redaction/secrets.ts'
 // The paired command endpoint manages token, sign-in and API-key versions. Like the status endpoint, only the paired coordinator can connect, and it
@@ -41,6 +42,9 @@ const MAX_COMMAND_CONNECTIONS = 2
 /** The token shape the guest accepts, as the dialog checks it. API keys are refused. */
 export const CLAUDE_TOKEN_PATTERN = /^sk-ant-oat01-[A-Za-z0-9_-]{10,2048}$/
 const loginIdPattern = /^[a-fA-F0-9-]{36}$/
+/** The key shapes the guest accepts: the contract's, as the dialog checks them. */
+const CLAUDE_API_KEY = new RegExp(CLAUDE_API_KEY_PATTERN)
+const OPENAI_API_KEY = new RegExp(OPENAI_API_KEY_PATTERN)
 
 export type ClaudeCommand =
   | { provider: 'claude'; action: 'check'; kind: 'token'; token: string; owner_id: string }
@@ -230,10 +234,7 @@ function keyCommand(
     typeof owner_id === 'string' &&
     OWNER_ID_PATTERN.test(owner_id)
   ) {
-    const pattern =
-      provider === 'claude'
-        ? /^sk-ant-api03-[A-Za-z0-9_-]{10,2048}$/
-        : /^sk-(?!ant-)[A-Za-z0-9_-]{10,2048}$/
+    const pattern = provider === 'claude' ? CLAUDE_API_KEY : OPENAI_API_KEY
     if (pattern.test(key)) {
       return { ...base, action, key: registerSecret(key, 'api key'), owner_id }
     }
@@ -935,6 +936,7 @@ export async function serveCredentialCommands(options: CommandServiceOptions): P
         }
       },
       // A refused peer, a closed connection or a bad request ends that connection only.
+      // TODO(#1067): a command this guest cannot parse gets no answer, so a host ahead of it can't say it is outdated.
       (_error, connection) => connection.destroy(),
     ),
   )
