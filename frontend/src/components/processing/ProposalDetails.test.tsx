@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { expect, it } from 'vitest'
 import type { SessionHistoryDetailsDto, SessionHistoryEntryDto } from '@invimport/contracts'
 import { render } from '#/test/render'
-import { examinedFacts, examineIds } from '#/test/examine-records'
+import { examinedFacts, examinedFactsInConflict, examineIds } from '#/test/examine-records'
 import { ProposalDetails } from './ProposalDetails'
 
 const details = {
@@ -53,4 +53,31 @@ it('shows a facts record’s values with compact chips listing their sources, an
   await user.click(quantity)
   const popover = await screen.findByRole('dialog', { name: 'Quantity: confidence and sources' })
   expect(within(popover).getByRole('link', { name: /Reel label/ })).toBeVisible()
+})
+
+it('lists each value in conflict with its own sources', async () => {
+  const user = userEvent.setup()
+  const conflicted = { ...details, proposal: examinedFactsInConflict }
+  render(
+    <ProposalDetails
+      entry={{ ...entry, details: conflicted } as SessionHistoryEntryDto}
+      details={conflicted}
+      context={{ batchId: 'b', jobId: 'j', step: 'examine' }}
+    />,
+  )
+
+  await user.click(
+    screen.getByRole('button', {
+      name: 'Quantity: Medium confidence, sources conflict, 2 different values. Show details.',
+    }),
+  )
+  const popover = await screen.findByRole('dialog', { name: 'Quantity: confidence and sources' })
+  const values = within(
+    within(popover).getByRole('list', { name: 'Values in conflict' }),
+  ).getAllByRole('listitem')
+
+  expect(values.map((item) => item.textContent)).toEqual([
+    expect.stringMatching(/^500 · shown: .*Reel label/),
+    '50 · the alternative: an observation',
+  ])
 })

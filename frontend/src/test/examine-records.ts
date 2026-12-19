@@ -18,8 +18,10 @@ const photo = {
   version_id: examineIds.version,
   sha256: 'a'.repeat(64),
 }
-const reliance = {
-  fields: ['identity' as const, 'quantity' as const],
+
+/** A lot's facts rely on quantity alone, and its identity not on quantity, as the server takes them. */
+const reliance = (field: 'identity' | 'quantity') => ({
+  fields: [field],
   sources: [
     photo,
     {
@@ -33,14 +35,14 @@ const reliance = {
       revision: '1',
     },
   ],
-}
+})
 
 /** The spec's lot: a High candidate from two label readings. */
 export const examinedIdentity: ExamineIdentityV2Dto = {
   schema_version: 'examine-identity/2',
   subject_id: examineIds.lot,
   summary: 'LM337T from the label.',
-  relies_on: reliance,
+  relies_on: reliance('identity'),
   sources: [photo],
   markings: [{ observation_id: examineIds.label, text: ['LM337T'] }],
   candidates: [
@@ -60,7 +62,7 @@ export const examinedFacts: ExamineFactsV1Dto = {
   schema_version: 'examine-facts/1',
   subject_id: examineIds.lot,
   summary: 'Five hundred; no date code.',
-  relies_on: reliance,
+  relies_on: reliance('quantity'),
   sources: [photo],
   quantity: {
     value: '500',
@@ -71,5 +73,21 @@ export const examinedFacts: ExamineFactsV1Dto = {
   date_code: { determined: false, why: 'The code is scratched off.' },
 }
 
+/** The facts record with a second count Examine considered, from the label reading. */
+export const examinedFactsInConflict: ExamineFactsV1Dto = {
+  ...examinedFacts,
+  quantity: {
+    ...examinedFacts.quantity,
+    alternatives: [
+      {
+        value: '50',
+        confidence: 'low',
+        sources: [{ kind: 'evidence_observation', evidence_observation_id: examineIds.label }],
+      },
+    ],
+  } as ExamineFactsV1Dto['quantity'],
+}
+
 validate('ExamineIdentityV2', examinedIdentity)
 validate('ExamineFactsV1', examinedFacts)
+validate('ExamineFactsV1', examinedFactsInConflict)

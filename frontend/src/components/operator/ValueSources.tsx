@@ -19,10 +19,19 @@ function SourceEntry({ known, entry }: EntryProps) {
       const observation = known.observations.find(
         (item) => item.id === entry.evidence_observation_id,
       )
+      // A reading corrected or moved since it was cited is not what the value relied on.
+      const changed = observation && observation.revision !== entry.revision
       return (
         <Item>
           <Kind>Observation</Kind>
-          {observation ? (
+          {observation && changed ? (
+            <Observed>
+              <Gone>Changed since; now reads</Gone>
+              <a href={batchHref(known.batchId, { tab: 'processing', step: 'examine' })}>
+                {observation.words}
+              </a>
+            </Observed>
+          ) : observation ? (
             <Observed>
               {observation.crop && (
                 <Crop>

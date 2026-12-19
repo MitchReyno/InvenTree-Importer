@@ -261,6 +261,18 @@ Deferred, filed as known issues:
 - [#1105](https://github.com/MitchReyno/InvenTree-Importer/issues/1105) (Bug, Low): Review's popover for a facts value gives a generic reason, as the record origin drops the fact's `why`. Carrying it changes the record contract and the candidate merge in `records-stock.ts`, out of proportion for the display PR. `TODO(#1105)` at `factEvidence`.
 - [#1106](https://github.com/MitchReyno/InvenTree-Importer/issues/1106) (Bug, Low): session history shows a corrected reading as Examine's, as its observation has no origin. Older than this change. `TODO(#1106)` in `ObservationReading`.
 
+Demo fixes (`3feb66b3f`): the records proof's batch lacked the tray reading its Examine records cite, so the popover said "No longer in the batch"; the processing proof gained `?examined`; the job card labels a facts record "Facts:".
+
+Review round 1 (GPT-6.2 Sol on `3feb66b3f`): 5 blocking, all fixed.
+
+1. The processing proof's and the test fixtures' Examine records relied on both identity and quantity, which the server refuses (`refuseExamineReliance`). Facts now rely on quantity, identity on identity.
+2. The five-lot limit hid the field lists of later lots. "Show N more lots" lists the rest.
+3. A source resolved an observation by id alone, so a corrected or moved reading showed as what a stale record relied on, with its new crop. A cited revision that differs from the reading's now shows "Changed since; now reads …" without the crop (`KnownSources` carries the revision).
+4. The By lot lens showed readings without their level. Both lenses share one reading-mark helper.
+5. Session history's conflict list named the values without their sources. Each value now lists its own.
+
+Impact check of the fixes: the only site resolving a cited observation is `SourceList` (search: `known.observations`, `evidence_observation_id ===`). Every `KnownSources` fixture gained a revision; the processing proof's readings lacked one and the batch was never validated, so its batch is now validated as `CaptureSnapshot` in every variant. `allLots` is view state, reset on remount. Each new test fails with its fix removed.
+
 ## Open items
 
 - [#1105](https://github.com/MitchReyno/InvenTree-Importer/issues/1105) (Bug, Low): Review's popover for a facts value lacks Examine's reason; `TODO(#1105)` at `factEvidence`.

@@ -126,6 +126,17 @@ function examinedRow(
     }
   }
   const { sources } = field
+
+  const list = (entries: readonly RecordSourceEntryDto[]) =>
+    entries.length
+      ? entries.map((entry, index) => (
+          <span key={index}>
+            {index > 0 && ', '}
+            {entrySource(entry, links, context)}
+          </span>
+        ))
+      : 'no sources'
+
   return {
     label: field.label,
     value: field.value,
@@ -146,10 +157,15 @@ function examinedRow(
           </DetailList>
         }
         conflicts={
-          <DetailList>
-            <li>{field.value} · shown</li>
+          <DetailList aria-label="Values in conflict">
+            <li>
+              {field.value} · shown: {list(sources.entries)}
+            </li>
             {sources.others.map((other) => (
-              <li key={other.value}>{other.value}</li>
+              <li key={other.value}>
+                {other.value} · the alternative:{' '}
+                {list(other.from.flatMap((giver) => giver.sources))}
+              </li>
             ))}
           </DetailList>
         }

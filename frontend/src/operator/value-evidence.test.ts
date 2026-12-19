@@ -34,11 +34,13 @@ describe('knownSources', () => {
       evidence_observations: [
         {
           id: 'o1',
+          revision: '3',
           region: { kind: 'pixels' },
           readings: { text: 'RES 10K', markings: ['10K'], confidence: 'high' },
         },
         {
           id: 'o2',
+          revision: '1',
           region: { kind: 'lines' },
           readings: { markings: ['ST', 'LM337T'], confidence: 'medium' },
         },
@@ -48,8 +50,8 @@ describe('knownSources', () => {
     expect(knownSources(batch)).toEqual({
       batchId: 'b',
       observations: [
-        { id: 'o1', words: 'RES 10K', crop: true },
-        { id: 'o2', words: 'ST · LM337T', crop: false },
+        { id: 'o1', revision: '3', words: 'RES 10K', crop: true },
+        { id: 'o2', revision: '1', words: 'ST · LM337T', crop: false },
       ],
       notes: [{ id: 'n', text: 'From the 10K drawer' }],
     })

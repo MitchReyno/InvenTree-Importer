@@ -60,6 +60,9 @@ const examinedObservations = [
   { id: countReading, words: ['QTY 100'], confidence: 'medium', lines: [3, 3] },
 ].map((reading) => ({
   id: reading.id,
+  revision: '1',
+  supersedes_observation_id: null,
+  agent_session_id: null,
   evidence_version_id: labelPage.version_id,
   page: 1,
   region: { kind: 'lines', from_line: reading.lines[0], to_line: reading.lines[1] },
@@ -72,13 +75,14 @@ const examinedObservations = [
   suggested_lot_ids: [],
 }))
 
-const examinedReliance = {
-  fields: ['identity', 'quantity'],
+// The server takes a lot's facts relying on quantity alone, and an identity not on quantity.
+const examinedReliance = (field: 'identity' | 'quantity') => ({
+  fields: [field],
   sources: [
     { kind: 'evidence_observation', evidence_observation_id: labelReading, revision: '1' },
     { kind: 'evidence_observation', evidence_observation_id: countReading, revision: '1' },
   ],
-}
+})
 
 const cites = (...observations: string[]) =>
   observations.map((observation) => ({
@@ -96,7 +100,7 @@ const examinedProposals = [
       schema_version: 'examine-facts/1',
       subject_id: lot(1),
       summary: 'About 100 on cut tape; no date code.',
-      relies_on: examinedReliance,
+      relies_on: examinedReliance('quantity'),
       sources: [{ kind: 'note', note_id: id(97), text_sha256: 'c'.repeat(64) }],
       quantity: {
         value: '100',
@@ -117,7 +121,7 @@ const examinedProposals = [
       schema_version: 'examine-identity/2',
       subject_id: lot(1),
       summary: 'Yageo RC0603FR-0710KL from the packet label.',
-      relies_on: examinedReliance,
+      relies_on: examinedReliance('identity'),
       sources: [{ kind: 'note', note_id: id(97), text_sha256: 'c'.repeat(64) }],
       markings: [{ observation_id: labelReading, text: ['YAGEO', 'RC0603FR-0710KL'] }],
       candidates: [
@@ -881,6 +885,11 @@ export function proofHistory() {
 }
 
 /** The Processing read the proof serves, as the server gives it under the current pause. */
+/** The batch the proof reads, as Capture serves it. */
+export function proofBatch(): CaptureSnapshotDto {
+  return batch
+}
+
 export function proofSnapshot(): ProcessingSnapshotDto {
   const read = snapshot()
   return {

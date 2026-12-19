@@ -24,6 +24,7 @@ describe.each(VARIANTS)('the proof fixture%s', (search) => {
     const proof = await proofUnder(search)
     const snapshot = proof.proofSnapshot()
     validate('ProcessingSnapshot', snapshot)
+    validate('CaptureSnapshot', proof.proofBatch())
     const list = proof.proofSessions()
     validate('AgentSessionList', list)
     const history = proof.proofHistory()

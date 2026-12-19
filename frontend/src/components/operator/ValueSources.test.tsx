@@ -14,7 +14,7 @@ const PROPOSAL = '00000000-0000-4000-8000-000000000007'
 
 const known = {
   batchId: BATCH,
-  observations: [{ id: OBSERVATION, words: 'RES 10K 1%', crop: true }],
+  observations: [{ id: OBSERVATION, revision: '3', words: 'RES 10K 1%', crop: true }],
   notes: [{ id: NOTE, text: 'From the drawer marked 10K' }],
 }
 
@@ -63,6 +63,19 @@ describe('SourceList', () => {
     )
 
     expect(screen.getByRole('listitem')).toHaveTextContent('ObservationNo longer in the batch')
+  })
+
+  it('says when a reading has changed since the value cited it, without its old crop', () => {
+    render(
+      <SourceList
+        known={known}
+        entries={[{ kind: 'observation', evidence_observation_id: OBSERVATION, revision: '2' }]}
+      />,
+    )
+    const item = screen.getByRole('listitem')
+
+    expect(item).toHaveTextContent('ObservationChanged since; now readsRES 10K 1%')
+    expect(within(item).queryByRole('img')).not.toBeInTheDocument()
   })
 })
 

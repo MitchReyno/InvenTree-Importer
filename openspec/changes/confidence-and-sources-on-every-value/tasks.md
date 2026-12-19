@@ -218,7 +218,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [x] 7.2 GREEN: the components and their fixtures.
 
-- [ ] 7.3 Run the checks above and record the demo.
+- [x] 7.3 Run the checks above and record the demo.
 
 ## 8. Live VM check
 

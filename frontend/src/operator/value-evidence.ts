@@ -89,7 +89,7 @@ export function readingTitle(
 /** What a source list needs from the batch to name each source and link to it. */
 export type KnownSources = {
   batchId: string
-  observations: { id: string; words: string; crop: boolean }[]
+  observations: { id: string; revision: string; words: string; crop: boolean }[]
   notes: { id: string; text: string }[]
 }
 
@@ -104,6 +104,7 @@ export function knownSources(batch: CaptureSnapshotDto): KnownSources {
     batchId: batch.id,
     observations: (batch.evidence_observations ?? []).map((observation) => ({
       id: observation.id,
+      revision: observation.revision,
       words: readingWords(observation.readings),
       // Only a region of a photo has a crop; a document's lines do not.
       crop: observation.region.kind === 'pixels',

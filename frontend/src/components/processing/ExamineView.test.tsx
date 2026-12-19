@@ -606,6 +606,49 @@ it('shows how sure Examine was of a reading, with what it was read from in its t
   ).toHaveTextContent(/^Low$/)
 })
 
+it('shows a reading’s level in the lots formed as well as by photo', async () => {
+  const said = {
+    ...batch,
+    evidence_observations: [
+      {
+        ...observation('o1', 'v1', 'LED 0603 red', 'led'),
+        readings: { markings: ['LED 0603 red'], source_kind: 'label', confidence: 'high' },
+      },
+    ],
+  } as unknown as CaptureSnapshotDto
+  render(<ExamineView batch={said} lead={lead} />)
+  await userEvent.click(screen.getByRole('button', { name: 'By lot' }))
+
+  expect(
+    within(screen.getByRole('region', { name: 'Lots formed' })).getByTitle(
+      /^High confidence\. Read from label\./,
+    ),
+  ).toHaveTextContent(/^High$/)
+})
+
+it('lists every lot formed with its fields once asked to show the rest', async () => {
+  const ids = ['a', 'b', 'c', 'd', 'e', 'f', 'g']
+  const many = {
+    ...batch,
+    lots: ids.map((id) => ({
+      ...batch.lots[0]!,
+      id,
+      label: `Lot ${id}`,
+      evidence_observation_ids: [`o-${id}`],
+    })),
+    evidence_observations: ids.map((id) => observation(`o-${id}`, 'v1', `Mark ${id}`, id)),
+  } as unknown as CaptureSnapshotDto
+  render(<ExamineView batch={many} lead={lead} />)
+  await userEvent.click(screen.getByRole('button', { name: 'By lot' }))
+  const formed = screen.getByRole('region', { name: 'Lots formed' })
+  expect(within(formed).queryByText('Lot g')).not.toBeInTheDocument()
+
+  await userEvent.click(within(formed).getByRole('button', { name: 'Show 2 more lots' }))
+
+  expect(within(formed).getByText('Lot g')).toBeVisible()
+  expect(within(formed).queryByRole('button', { name: /more lot/ })).not.toBeInTheDocument()
+})
+
 it('releases the guard when Examine unmounts with an unsaved reading', async () => {
   const user = userEvent.setup()
   const dirty: boolean[] = []

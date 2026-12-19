@@ -6,7 +6,7 @@ import { AgentValueChip } from './AgentValueChip'
 
 const known = {
   batchId: 'b',
-  observations: [{ id: 'o', words: '500 PCS', crop: false }],
+  observations: [{ id: 'o', revision: '1', words: '500 PCS', crop: false }],
   notes: [],
 }
 
