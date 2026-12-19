@@ -222,7 +222,11 @@ Design D10 said the change stops here for a plan revision. Mitch chose to raise 
 
 - **Round 17** (GPT-6.2 Sol on `fce36c442`, the merge's ported docs): 3 blocking, all in `stages.md`. The ported line dropped the rule that a Research value may cite only a page its proposal lists (`refuseUnlistedValuePages`). It said both Examine kinds rely only on their own lot, when an identity still may rely on another lot's (#1093). And it said `propose` takes three kinds, not four. All three are fixed. Impact check: a search for "both Examine kinds", "other three" and "top-level sources" across the guides finds no other site.
 
+- **Round 18** (GPT-6.2 Sol on `b6db04b42`): round 17's fixes hold. Reading the whole typed-output section found three more claims the code doesn't support. One is this change's: it said every agent value carries a confidence, but a Research datasheet link carries only its sources. That is now scoped. The other two come from #1098's text on `main` (republished identities, question de-duplication) and are filed as [#1103](https://github.com/MitchReyno/InvenTree-Importer/issues/1103), outside this change's scope.
+
 ## Open items
+
+- [#1103](https://github.com/MitchReyno/InvenTree-Importer/issues/1103) (Bug, Low): `stages.md` overstates republished identities and question de-duplication; text from #1098, found by round 18.
 
 - [#1100](https://github.com/MitchReyno/InvenTree-Importer/issues/1100) (Testing, Medium): the confirmed-origin generators draw no parameters, Research amendments or several proposals per Part, and compare only the level and conflict flag of several tags; `TODO(#1100)` at each generator.
 
